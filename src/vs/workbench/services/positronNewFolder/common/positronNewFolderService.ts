@@ -56,6 +56,9 @@ export class PositronNewFolderService extends Disposable implements IPositronNew
 	// Runtime metadata for the new folder
 	private _runtimeMetadata: ILanguageRuntimeMetadata | undefined;
 
+	// Prompt for Posit Assistant entered in the New Folder Flow for this window
+	private _generateWithAIPrompt: string | undefined;
+
 	// Add a single log prefix for notebook-startup related messages
 	private readonly _nbLogPrefix = '[New folder notebook]';
 
@@ -1000,6 +1003,7 @@ export class PositronNewFolderService extends Disposable implements IPositronNew
 		if (this._newFolderConfig) {
 			// We're in the new folder window, so we can clear the config from the storage service.
 			this.clearNewFolderConfig();
+			this._generateWithAIPrompt = this._newFolderConfig.generateWithAIPrompt;
 
 			// Apply layout before awaiting trust since layout changes don't require trust.
 			this._startupPhase.set(
@@ -1093,6 +1097,13 @@ export class PositronNewFolderService extends Disposable implements IPositronNew
 	 */
 	public get newFolderRuntimeMetadata(): ILanguageRuntimeMetadata | undefined {
 		return this._runtimeMetadata;
+	}
+
+	/**
+	 * Returns the prompt for Posit Assistant entered for the new folder.
+	 */
+	public get newFolderGenerateWithAIPrompt(): string | undefined {
+		return this._generateWithAIPrompt;
 	}
 
 	//#endregion Getters and Setters
