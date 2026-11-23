@@ -28,6 +28,7 @@ import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { PlotSizeEditor } from './plotSizeEditor.js';
+import { PdfSizeChoice } from './pdfPageSize.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { usePlotSizeDialog } from './usePlotSizeDialog.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
@@ -45,6 +46,8 @@ export interface SavePlotOptions {
 	 * on, so remembering it would carry a 1x save on a 1x monitor over to a 2x screen.
 	 */
 	resolutionPicked?: boolean;
+	/** The PDF page size the plot was saved at; undefined for other formats. */
+	pdfSize?: PdfSizeChoice;
 }
 
 export interface SavePlotDialogOptions {
@@ -62,6 +65,8 @@ export interface SavePlotDialogOptions {
 	suggestedFormat?: PlotRenderFormat;
 	/** The pre-selected resolution for raster formats, if it is still offered. */
 	suggestedResolution?: number;
+	/** The pre-selected PDF page size. */
+	suggestedPdfSize?: PdfSizeChoice;
 	/** The element to show the dialog in; defaults to the active window's. */
 	container?: HTMLElement;
 }
