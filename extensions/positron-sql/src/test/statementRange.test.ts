@@ -11,27 +11,24 @@ import { sqlDocument, testAnalyzer } from './support';
 
 suite('SqlStatementRangeProvider', () => {
 	suiteSetup(async () => {
-		// The provider is registered once the extension is active and `sql.enabled` is on.
+		// The provider is registered once the extension is active, `sql.enabled` being on by default.
 		await vscode.extensions.getExtension('positron.positron-sql')!.activate();
-		await setEnabled(true);
-	});
-
-	suiteTeardown(async () => {
-		await setEnabled(undefined);
 	});
 
 	teardown(async () => {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	});
 
-	test('not registered while sql.enabled is off', async () => {
-		await setEnabled(false);
+	test('sql.enabled switched off and back on unregisters the provider and registers it again', async () => {
 		try {
-			const result = await getStatementRange('SELECT 1;\n', new vscode.Position(0, 3));
+			await setEnabled(false);
+			const off = await getStatementRange('SELECT 1;\n', new vscode.Position(0, 3));
+			await setEnabled(undefined);
+			const on = await getStatementRange('SELECT 1;\n', new vscode.Position(0, 3));
 
-			assert.strictEqual(result, undefined);
+			assert.deepStrictEqual({ off: off === undefined, on: on !== undefined }, { off: true, on: true });
 		} finally {
-			await setEnabled(true);
+			await setEnabled(undefined);
 		}
 	});
 

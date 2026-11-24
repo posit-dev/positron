@@ -24,36 +24,17 @@ import { AUTOMATIC, ConnectionStatusBar, describeSelection, DialectInUse, explai
 /** The configuration section every setting this extension reads lives under. */
 export const CONFIGURATION_SECTION = 'sql';
 
-/** The setting, under {@link CONFIGURATION_SECTION}, that turns every feature on. Off by default. */
+/** The setting, under {@link CONFIGURATION_SECTION}, that turns every feature on. */
 export const ENABLED_SETTING = 'enabled';
-
-/** The command that re-reads the tables and columns of the user's data connections. */
-const REFRESH_SCHEMA_COMMAND = 'sql.refreshDatabaseSchema';
 
 /** The setting that switches Data Connections, and so every connection this reads, on and off. */
 const DATA_CONNECTIONS_ENABLED_SETTING = 'dataConnections.enabled';
 
-/** The command behind the status bar item, which scopes a file to one data connection. */
-const SELECT_CONNECTION_COMMAND = 'sql.selectDataConnection';
-
 /**
- * The command bound to cmd/ctrl+enter in a SQL editor, which runs one statement.
- *
- * It takes the binding over the Console's own Execute Code, which cannot serve a SQL file: that
- * command resolves a console from the document's language id, and there is no runtime for `sql`.
- * The statement runs in a ggsql console instead; see `execution.ts`.
+ * The command behind the status bar item, which scopes a file to one data connection. Registered
+ * by `extension.ts`, like the extension's other commands.
  */
-const RUN_STATEMENT_COMMAND = 'sql.runStatement';
-
-/**
- * The SQL counterparts of the Console's other run commands, on the same keys in a SQL editor:
- * Execute Code Without Advancing, and Execute Code From Beginning To Current Line and From Current
- * Line To End. They take those keys over for the same reason {@link RUN_STATEMENT_COMMAND} takes
- * cmd/ctrl+enter.
- */
-const RUN_STATEMENT_WITHOUT_ADVANCING_COMMAND = 'sql.runStatementWithoutAdvancing';
-const RUN_TO_CURRENT_LINE_COMMAND = 'sql.runToCurrentLine';
-const RUN_FROM_CURRENT_LINE_COMMAND = 'sql.runFromCurrentLine';
+export const SELECT_CONNECTION_COMMAND = 'sql.selectDataConnection';
 
 /**
  * Context key: whether the active editor is a SQL file, wherever focus is.
@@ -342,22 +323,6 @@ export class SqlSession implements vscode.Disposable {
 					: hoverFor(document, position, this._analyze(document), this._schemaFor(document)),
 			}),
 
-			vscode.commands.registerCommand(REFRESH_SCHEMA_COMMAND, () => {
-				// Asked for by hand, so a connection that failed to open is worth trying again, and
-				// one that stayed open may have new tables in it.
-				this._attempted.clear();
-				return this.refreshSchema(true);
-			}),
-			vscode.commands.registerCommand(SELECT_CONNECTION_COMMAND, () => this._selectConnection()),
-			vscode.commands.registerCommand(RUN_STATEMENT_COMMAND,
-				() => this._runStatement(editor => this._statementToRun(editor, true))),
-			vscode.commands.registerCommand(RUN_STATEMENT_WITHOUT_ADVANCING_COMMAND,
-				() => this._runStatement(editor => this._statementToRun(editor, false))),
-			vscode.commands.registerCommand(RUN_TO_CURRENT_LINE_COMMAND,
-				() => this._runStatement(editor => this._statementsByLine(editor, 'to'))),
-			vscode.commands.registerCommand(RUN_FROM_CURRENT_LINE_COMMAND,
-				() => this._runStatement(editor => this._statementsByLine(editor, 'from'))),
-
 			// The item speaks for the file in front of the user, so it changes with the editor.
 			vscode.window.onDidChangeActiveTextEditor(() => {
 				this._noteActive();
@@ -563,6 +528,15 @@ export class SqlSession implements vscode.Disposable {
 			this._log.warn(`Could not open ${chosen.name}, which`
 				+ ` ${document.uri.toString(true)} is written against: ${error}`);
 		}
+	}
+
+	/**
+	 * Re-reads every open connection because the user asked: a connection that failed to open is
+	 * worth trying again, and one that stayed open may have new tables in it.
+	 */
+	public refreshSchemaByHand(): Promise<void> {
+		this._attempted.clear();
+		return this.refreshSchema(true);
 	}
 
 	/**
@@ -829,6 +803,26 @@ export class SqlSession implements vscode.Disposable {
 	 * The work itself is in `execution.ts`; this is the editor's half of it -- finding what to
 	 * run, making sure the file has said what to run it against, moving the cursor on afterwards,
 	 * and saying what happened when nothing did.
+	 *
+	 * @param advance Whether to move the cursor to the next statement afterwards.
+	 */
+	public runStatement(advance: boolean): Promise<void> {
+		return this._runStatement(editor => this._statementToRun(editor, advance));
+	}
+
+	/**
+	 * Runs every statement up to the cursor's line, or from it to the end; see {@link _statementsByLine}.
+	 *
+	 * @param side Whether to run the statements before the cursor's line or after it.
+	 */
+	public runByLine(side: 'to' | 'from'): Promise<void> {
+		return this._runStatement(editor => this._statementsByLine(editor, side));
+	}
+
+	/**
+	 * The work behind {@link runStatement} and {@link runByLine}, given what to run.
+	 *
+	 * @param pick What to run in the editor, or undefined when there is nothing.
 	 */
 	private async _runStatement(
 		pick: (editor: vscode.TextEditor) => StatementToRun | undefined,
@@ -905,7 +899,7 @@ export class SqlSession implements vscode.Disposable {
 					vscode.l10n.t("Choose a Connection"),
 				).then(chosen => {
 					if (chosen) {
-						void this._selectConnection();
+						void this.selectConnection();
 					}
 				});
 				break;
@@ -1059,7 +1053,7 @@ export class SqlSession implements vscode.Disposable {
 		// moves to another while the pick is coming up. A closed connection that is picked is
 		// opened before the statement runs rather than alongside it: ggsql opens the same database,
 		// and two opens at once can race for a file database's lock.
-		await this._selectConnection(document);
+		await this.selectConnection(document);
 		return this._selection.get(document.uri);
 	}
 
@@ -1068,7 +1062,7 @@ export class SqlSession implements vscode.Disposable {
 	 *
 	 * @param document The file, by default the one in front of the user.
 	 */
-	private async _selectConnection(document = activeSqlDocument()): Promise<void> {
+	public async selectConnection(document = activeSqlDocument()): Promise<void> {
 		if (!document) {
 			// The command is enabled only for SQL editors, but a keybinding can still reach it.
 			return;
