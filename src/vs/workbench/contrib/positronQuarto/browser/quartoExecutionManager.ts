@@ -5,7 +5,7 @@
 
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IRange, Range } from '../../../../editor/common/core/range.js';
@@ -54,7 +54,8 @@ import { IRuntimeSessionService, ILanguageRuntimeSession } from '../../../servic
 import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalCapability, ICommandDetectionCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { PromptInputState, IPromptInputModel } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
-import { parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
+import { parseCellExecutionOptions, extractExecutableCode, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
+import { isKnitrDocument, isParametersCell, QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../common/quartoParametersCell.js';
 import { isExecutableLanguage, isShellLanguage } from '../common/quartoLanguages.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { getWindow } from '../../../../base/browser/dom.js';
@@ -128,6 +129,29 @@ interface SerializedQueueState {
 }
 
 /**
+ * A document's parameters cell, as it is run.
+ */
+interface QuartoParameters {
+	readonly cell: QuartoCodeCell;
+	/** The cell's code, without its option lines. */
+	readonly code: string;
+}
+
+/**
+ * The parameters code that was last run for a document, and where.
+ */
+interface LoadedParameters {
+	readonly code: string;
+	/**
+	 * The session the code ran in. Undefined while the parameters cell is
+	 * queued to run ahead of other cells and has not started yet.
+	 */
+	readonly session: ILanguageRuntimeSession | undefined;
+	/** Listeners that forget the parameters when the session restarts or ends. */
+	readonly listeners: IDisposable;
+}
+
+/**
  * Thrown when the session backing an inline execution ends or exits mid-run.
  * A dead kernel never sends the idle message that completes the execution, so
  * the cell is failed and the remaining run is aborted rather than continued on
@@ -196,6 +220,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	 */
 	private readonly _fragmentProgress = new Map<string, ICellFragmentProgress>();
 
+	/**
+	 * For each document, the parameters code that was last run and the session
+	 * it ran in. The parameters cell runs again, ahead of the next cell that is
+	 * run, once its code changes or that session restarts or ends.
+	 */
+	private readonly _loadedParameters = new ResourceMap<LoadedParameters>();
+
 	private readonly _onDidChangeExecutionState = this._register(new Emitter<ExecutionStateChangeEvent>());
 	readonly onDidChangeExecutionState: Event<ExecutionStateChangeEvent> = this._onDidChangeExecutionState.event;
 
@@ -246,6 +277,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				tracker.disposables.dispose();
 			}
 			this._executionTrackers.clear();
+
+			for (const loaded of this._loadedParameters.values()) {
+				loaded.listeners.dispose();
+			}
+			this._loadedParameters.clear();
 		}));
 	}
 
@@ -275,8 +311,8 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 		let filteredCells = cells;
+		const textModel = await this._getTextModel(documentUri);
 		if (isMultiCellExecution) {
-			const textModel = await this._getTextModel(documentUri);
 			if (textModel) {
 				const primaryLanguage = this._documentModelService.getModel(textModel).primaryLanguage;
 				filteredCells = cells.filter(cell => {
@@ -309,6 +345,14 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		if (filteredCells.length === 0) {
 			this._logService.debug(`[QuartoExecutionManager] All cells filtered out by eval: false`);
 			return;
+		}
+
+		// Run the document's parameters cell first when these cells need it.
+		// Added after the filtering above so that running a single cell is
+		// still treated as a single-cell run.
+		const parameters = textModel && this._parametersToLoad(documentUri, textModel, filteredCells);
+		if (parameters) {
+			filteredCells = [parameters.cell, ...filteredCells];
 		}
 
 		// Signal a fresh execution gesture so consumers (e.g. auto-scroll) re-arm.
@@ -372,6 +416,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				}
 			}
 		}).finally(() => {
+			if (parameters) {
+				this._forgetUnstartedParameters(documentUri);
+			}
 			// Clean up queue reference when chain completes
 			if (this._executionQueue.get(documentUri) === executionPromise) {
 				this._executionQueue.delete(documentUri);
@@ -548,7 +595,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		// When multiple cells are passed, skip cells with eval: false
 		// When a single cell is passed, execute it anyway (explicit user action)
 		const isMultiCellExecution = executions.length > 1;
-		const filteredExecutions = isMultiCellExecution
+		const filteredExecutions: InlineExecution[] = isMultiCellExecution
 			? executions.filter(e => {
 				if (!e.options.eval) {
 					this._logService.debug(
@@ -562,6 +609,26 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		if (filteredExecutions.length === 0) {
 			this._logService.debug(`[QuartoExecutionManager] All cells filtered out by eval: false`);
 			return;
+		}
+
+		// Run the document's parameters cell first when this code needs it.
+		// Added after the filtering above so that running a single range is
+		// still treated as a single-cell run.
+		const parameters = this._parametersToLoad(documentUri, textModel, filteredExecutions.map(e => e.cell));
+		if (parameters) {
+			const { cell } = parameters;
+			const codeRange = new Range(cell.codeStartLine, 1, cell.codeEndLine, textModel.getLineMaxColumn(cell.codeEndLine));
+			const { options, optionLineCount, metadata } = parseCellExecutionOptions(textModel.getValueInRange(codeRange));
+			filteredExecutions.unshift({
+				cell,
+				codeRange,
+				effectiveCodeRange: new Range(
+					codeRange.startLineNumber + optionLineCount, 1,
+					codeRange.endLineNumber, codeRange.endColumn
+				),
+				options,
+				executionMetadata: { ...layoutMetadata, ...metadata },
+			});
 		}
 
 		// Signal a fresh execution gesture so consumers (e.g. auto-scroll) re-arm.
@@ -666,6 +733,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				}
 			}
 		}).finally(() => {
+			if (parameters) {
+				this._forgetUnstartedParameters(documentUri);
+			}
 			// Clean up queue reference when chain completes
 			if (this._executionQueue.get(documentUri) === executionPromise) {
 				this._executionQueue.delete(documentUri);
@@ -674,6 +744,108 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 		this._executionQueue.set(documentUri, executionPromise);
 		return executionPromise;
+	}
+
+	/**
+	 * The parameters cell of a document, when it is one that is run ahead of
+	 * other cells: the first cell tagged `parameters`, in a Jupyter document,
+	 * written in the document's primary language (so that it runs in the
+	 * document's kernel), with code to run and without `eval: false`.
+	 */
+	private _findParameters(textModel: ITextModel): QuartoParameters | undefined {
+		if (this._configurationService.getValue<boolean>(QUARTO_AUTO_LOAD_PARAMETERS_KEY) === false) {
+			return undefined;
+		}
+
+		const documentModel = this._documentModelService.getModel(textModel);
+		const cells = documentModel.cells;
+		const cell = cells.find(c => isParametersCell(documentModel.getCellCode(c)));
+		if (!cell || cell.language.toLowerCase() !== documentModel.primaryLanguage?.toLowerCase()) {
+			return undefined;
+		}
+
+		const cellCode = documentModel.getCellCode(cell);
+		const code = extractExecutableCode(cellCode);
+		if (code.trim().length === 0 || !parseCellExecutionOptions(cellCode).options.eval) {
+			return undefined;
+		}
+
+		if (isKnitrDocument(textModel.getValue(), cells.map(c => c.language))) {
+			return undefined;
+		}
+
+		return { cell, code };
+	}
+
+	/**
+	 * The parameters cell to run ahead of `cells`, if any: when the cells are
+	 * in its language, it is not one of them, and it has not already run as it
+	 * is now in the document's current session.
+	 *
+	 * The parameters are recorded as loaded right away, so that code queued
+	 * meanwhile doesn't load them too. See `_forgetUnstartedParameters`.
+	 */
+	private _parametersToLoad(documentUri: URI, textModel: ITextModel, cells: readonly QuartoCodeCell[]): QuartoParameters | undefined {
+		const parameters = this._findParameters(textModel);
+		if (!parameters) {
+			return undefined;
+		}
+
+		const language = parameters.cell.language.toLowerCase();
+		if (cells.some(cell => cell.id === parameters.cell.id) ||
+			!cells.some(cell => cell.language.toLowerCase() === language) ||
+			this._loadedParameters.get(documentUri)?.code === parameters.code) {
+			return undefined;
+		}
+
+		this._logService.debug(`[QuartoExecutionManager] Running parameters cell ${parameters.cell.id} first`);
+		this._setLoadedParameters(documentUri, parameters.code, undefined);
+		return parameters;
+	}
+
+	/**
+	 * Record that the parameters cell is about to run in `session`, if that is
+	 * what `codeRange` of `cell` is. Running only some of its code doesn't count.
+	 */
+	private _noteParametersRun(documentUri: URI, textModel: ITextModel, cell: QuartoCodeCell, codeRange: Range, session: ILanguageRuntimeSession): void {
+		const parameters = this._findParameters(textModel);
+		if (parameters?.cell.id === cell.id &&
+			getNormalizedValueInRange(textModel, codeRange).trim() === parameters.code.trim()) {
+			this._setLoadedParameters(documentUri, parameters.code, session);
+		}
+	}
+
+	private _setLoadedParameters(documentUri: URI, code: string, session: ILanguageRuntimeSession | undefined): void {
+		this._loadedParameters.get(documentUri)?.listeners.dispose();
+
+		// A restarted or ended session no longer holds the parameters.
+		const listeners = new DisposableStore();
+		if (session) {
+			const forget = () => {
+				if (this._loadedParameters.get(documentUri)?.session === session) {
+					this._loadedParameters.delete(documentUri);
+					listeners.dispose();
+				}
+			};
+			listeners.add(session.onDidEndSession(forget));
+			listeners.add(session.onDidChangeRuntimeState(state => {
+				if (state === RuntimeState.Restarting || state === RuntimeState.Exited) {
+					forget();
+				}
+			}));
+		}
+
+		this._loadedParameters.set(documentUri, { code, session, listeners });
+	}
+
+	/**
+	 * Forget parameters that were queued to run but never started, e.g. because
+	 * the run was cancelled or no kernel could be started.
+	 */
+	private _forgetUnstartedParameters(documentUri: URI): void {
+		if (this._loadedParameters.get(documentUri)?.session === undefined) {
+			this._loadedParameters.delete(documentUri);
+		}
 	}
 
 	/**
@@ -736,6 +908,12 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		// Check cancellation
 		if (token?.isCancellationRequested) {
 			return false; // No error, just cancelled
+		}
+
+		// Recorded before the code runs, and whether or not it then fails, so
+		// that a failing parameters cell doesn't run again ahead of every cell.
+		if (textModel) {
+			this._noteParametersRun(documentUri, textModel, cell, codeRange, session);
 		}
 
 		return this._withExecutionTracking(
