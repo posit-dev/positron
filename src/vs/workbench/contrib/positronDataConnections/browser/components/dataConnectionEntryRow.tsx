@@ -507,6 +507,13 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		hoverManager.hideHover();
 	};
 
+	// The driver's own logo tells a Snowflake row from a Databricks row at a glance, which the
+	// label alone often cannot: a detected connection's label is its description, not its driver.
+	// A saved profile carries the icon it was created with; a detected one, or a profile saved
+	// before its driver had an icon, asks the driver. Both are base64-encoded SVG.
+	const driverIconSvg = profile.driverMetadata.iconSvg
+		|| positronDataConnectionsService.driverManager.getDriver(profile.driverMetadata.id)?.metadata.iconSvg;
+
 	// Render.
 	return (
 		// The row is a presentational element inside a tree that owns focus and keyboard
@@ -514,7 +521,16 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// keyboard-reachable actions button also opens. Matches VS Code's tree behavior.
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 		<div ref={rowRef} className='data-connection-entry-row' onContextMenu={onContextMenu}>
-			<div className='codicon codicon-positron-db-database data-connection-entry-icon' />
+			{driverIconSvg ? (
+				<img
+					alt={profile.driverMetadata.name}
+					className='data-connection-entry-icon driver-icon'
+					src={`data:image/svg+xml;base64,${driverIconSvg}`}
+					title={profile.driverMetadata.name}
+				/>
+			) : (
+				<div className='codicon codicon-positron-db-database data-connection-entry-icon' title={profile.driverMetadata.name} />
+			)}
 			<div className='data-connection-entry-text'>
 				{profile.connectionName}
 				{' · '}

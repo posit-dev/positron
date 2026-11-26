@@ -190,6 +190,21 @@ describe('DataConnectionEntryRow', () => {
 		expect(screen.getByText('My Connection', { exact: false })).toBeInTheDocument();
 	});
 
+	it('shows the driver\'s logo, named for the driver, when it has one', () => {
+		const withIcon = { ...profile, driverMetadata: { ...profile.driverMetadata, iconSvg: 'PHN2Zy8+' } };
+
+		rtl.render(<DataConnectionEntryRow entry={{ profile: withIcon }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
+
+		expect(screen.getByRole('img', { name: 'Test Driver' })).toHaveAttribute('src', 'data:image/svg+xml;base64,PHN2Zy8+');
+	});
+
+	it('falls back to the database icon when neither profile nor driver has a logo', () => {
+		rtl.render(<DataConnectionEntryRow entry={{ profile }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
+
+		expect(screen.queryByRole('img', { name: 'Test Driver' })).not.toBeInTheDocument();
+		expect(screen.getByTitle('Test Driver')).toBeInTheDocument();
+	});
+
 	it('badges a discovered profile as Detected', () => {
 		rtl.render(<DataConnectionEntryRow entry={{ profile: discoveredProfile }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
 
