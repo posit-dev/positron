@@ -238,12 +238,3 @@
 .monaco-pane-view .pane .plots-container .monaco-progress-container {
 	top: 0px;
 }
-
-/* image panning */
-.grabbing {
-	cursor: grabbing;
-}
-
-.grab {
-	cursor: grab;
-}

@@ -50,11 +50,6 @@
 	outline: none;
 }
 
-/* The markers of the chosen points are in the scrollable content, so they pan with the image. */
-.dynamic-plot-instance .scrollable {
-	position: relative;
-}
-
 .plot-locator-points {
 	position: absolute;
 	top: 0;
