@@ -74,6 +74,8 @@
 	border-top: 1px solid var(--vscode-statusBar-border);
 	height: 110px;
 	min-width: 0;
+	/* The row fills the height left after the horizontal scrollbar, so the thumbnails shrink to fit it. */
+	align-items: stretch;
 }
 
 .history-bottom .plot-history {
@@ -82,6 +84,8 @@
 	margin-right: 10px;
 	margin-left: 10px;
 	flex-shrink: 0;
+	box-sizing: border-box;
+	padding: 5px 0;
 }
 
 .history-bottom .plot-thumbnail {
@@ -101,7 +105,6 @@
 	transition: opacity 0.2s ease-in-out;
 }
 
-.history-bottom .plot-thumbnail,
 .history-right .plot-thumbnail {
 	margin-top: 5px;
 	margin-bottom: 5px;
