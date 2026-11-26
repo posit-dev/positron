@@ -2729,10 +2729,12 @@ declare module 'positron' {
 		Pin = 'pin',
 		// A version (bundle) of a pin on a Posit Connect server (positron-data-driver-pins).
 		Version = 'version',
-		// A Snowflake semantic view: a schema-level business model (logical tables, relationships,
-		// facts, dimensions, metrics) over existing tables (positron-data-driver-snowflake). It holds
-		// definitions rather than rows, so it and its members are browsable but not previewable in
-		// the Data Explorer.
+		// A semantic view: a schema-level business model (dimensions, metrics, and the relationships
+		// between tables) over existing tables. A Snowflake semantic view
+		// (positron-data-driver-snowflake), or a Unity Catalog metric view
+		// (positron-data-driver-databricks), whose measures are Metric nodes and whose joins are
+		// Relationship nodes. It holds definitions rather than rows; a driver that previews one runs
+		// an aggregate query over it.
 		GroupSemanticViews = 'group-semantic-views',
 		SemanticView = 'semantic-view',
 		// The members of a semantic view, and the groups that hold them. A logical table is the
