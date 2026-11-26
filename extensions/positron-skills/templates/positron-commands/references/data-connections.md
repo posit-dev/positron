@@ -1,8 +1,8 @@
 # Positron data connection commands
 
 Reading the data connections the user has configured, fetching the code that
-opens one, walking the schema -- the tables and columns -- of a connection, and
-tracing an object's lineage. A connection is connected automatically when it is
+opens one, walking the schema -- the tables and columns -- of a connection,
+reading one object's details, and tracing an object's lineage. A connection is connected automatically when it is
 not live yet. See
 [SKILL.md]({{skill_dir}}/SKILL.md) for how to call these commands.
 
@@ -209,12 +209,26 @@ many of *that* object's children were dropped. Root-level objects have no parent
 line, so a cap that cuts them adds a bare `+<n> more` as the final line
 instead. If what you need was cut,
 raise the one cap that explains it -- a deep tree wants `maxDepth`, a wide
-table list wants `maxNodesPerLevel` -- or narrow the walk with `profileId`.
+table list wants `maxNodesPerLevel` -- or narrow the walk with `objectName`.
 Raising all three at once turns a cheap call into an expensive one.
 
-Note that a line gives an object's name, kind, and data type, but not a
-column's own description. If the user asks what a column *means*, say the schema
-summary doesn't carry that.
+**Narrowing with `objectName`.** A large connection -- a Databricks workspace
+with many catalogs, say -- spends the caps on objects you don't need before it
+reaches the one you do. Pass `objectName` with the path of a catalog, database
+or schema (copied from an earlier line, e.g. `main.sales`) to summarize only
+what is below it; the caps then apply from there down, and every line still
+carries its full path. Read a large connection one level at a time: first with
+`maxDepth: 2` to find the schema, then with `objectName` set to it.
+
+**Objects the database would not list.** A line ending in
+`!unreadable "<reason>"` is an object whose contents the database refused to
+list -- a foreign catalog whose source is unreachable, or one the user lacks
+access to. The rest of the result is complete; skip that object unless the
+user asked about it, and if they did, report the reason.
+
+Note that a line gives an object's name, kind, and data type, but not its
+comment, definition or properties. For those, call
+`positronDataConnections.getDetails` with the line's path.
 
 **What each `reason` means when `connected: false`:**
 
@@ -236,8 +250,57 @@ summary doesn't carry that.
   every saved profile when none is live) and you named none. Retry with one of
   the `candidateProfileIds`, asking the user which they meant if it isn't clear
   from context.
+- **`invalid-arguments`** -- `objectName` isn't a path in the form a line
+  starts with. Fix the call.
+- **`object-not-found`** -- nothing has that path. `resolvedPath` is the part
+  that did resolve, and `candidateNames` the names that exist where the next
+  one was looked for, closest first. Retry with the one the user meant -- ask
+  if it isn't clear -- rather than guessing another name.
 
 {{command:positronDataConnections.getSchema}}
+
+## Reading one object's details
+
+### `positronDataConnections.getDetails`
+
+Returns what the Data Connections details view shows for a single object, as
+Markdown lines: its comment, owner and properties, a view's SQL definition, a
+table's columns with their comments, and -- for a semantic layer object -- each
+dimension's and measure's expression, synonyms and format, plus how to query
+it. Use it when the user asks what a table or column *means*, and **always
+before querying a semantic layer object.**
+
+**Semantic layer objects need it.** A `[semantic-view]` line in `getSchema` is a
+Snowflake semantic view or a Databricks Unity Catalog metric view. Its
+`[dimension]`, `[time-dimension]` and `[metric]` children are not ordinary
+columns: `SELECT *` from a metric view fails, and a measure has to be wrapped in
+`MEASURE()` and grouped (`GROUP BY ALL`). Call `getDetails` on the view, read its
+query section, and start from the example query it gives rather than writing the
+SQL from the member names alone. A member's own details (call `getDetails` on
+its path, e.g. `main.sales.orders_metrics."Total Revenue"`) give its expression
+and a query that breaks the view down by it. Prefer a measure's `display_name`
+and `synonyms` when matching the user's words to a measure.
+
+**Naming the object.** Pass `objectName` exactly as a `getSchema` line starts
+with it, keeping case and JSON-quoted parts. Container rows such as "Tables" or
+"Measures" are not part of the path. `profileId` works as for `getSchema`.
+
+**What each `reason` means when `available: false`:** the connection reasons
+(`disabled`, `not-found`, `no-driver`, `connect-failed`, `no-connections`,
+`ambiguous`) mean what they mean for `getSchema`. In addition:
+
+- **`invalid-arguments`** -- `objectName` is missing or isn't a path (a whole
+  `getSchema` line pasted in, say), or `maxLines` isn't a number. Fix the call.
+- **`object-not-found`** -- nothing has that path. `resolvedPath` is the part
+  that did resolve, and `candidateNames` the names that exist where the next
+  one was looked for, closest first. Retry with one of them rather than
+  guessing.
+- **`no-details`** -- the object exists, but its driver offers no details for
+  it. Fall back to its `getSchema` line.
+- **`query-failed`** -- the connection failed while reading the details. Retry
+  once; then send the user to the Data Connections pane.
+
+{{command:positronDataConnections.getDetails}}
 
 ## Tracing lineage
 
@@ -369,7 +432,10 @@ on.
    generated that snippet from the profile, so it already carries the right
    call, arguments, and defaults; a hand-written equivalent silently drops
    whatever the driver knew that you don't. Keep the `variableName` it reports.
-5. Write the query against the real names from step 2 and run it with
+5. If the table you are querying is a `[semantic-view]`, call
+   `positronDataConnections.getDetails` on it first and follow the query syntax
+   and example it gives.
+6. Write the query against the real names from step 2 and run it with
    `executeCode`, referring to the connection by the `variableName` from step 4.
    If you skipped step 4 -- the user connected from the pane -- you have no
    `variableName`: nothing in the `getConnections` payload carries one. Call
