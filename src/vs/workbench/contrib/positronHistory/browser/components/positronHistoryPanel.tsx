@@ -36,6 +36,7 @@ import * as DOM from '../../../../../base/browser/dom.js';
 import { IQuartoDocumentModelService } from '../../../positronQuarto/browser/quartoDocumentModelService.js';
 import { isQuartoDocument } from '../../../positronQuarto/common/positronQuartoConfig.js';
 import { buildQuartoCellInsertion } from '../quartoInsertion.js';
+import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 import './positronHistoryPanel.css';
 
 // Localized strings
@@ -1491,7 +1492,9 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 				<div
 					ref={containerRef}
 					className='history-list-container'
+					data-testid='history-list-container'
 					tabIndex={0}
+					onWheel={keepWheelFromWorkbench}
 				>
 					{/* Floating sticky header */}
 					{stickyHeaderLabel && listItems.length > 0 && (
