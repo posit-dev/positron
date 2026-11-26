@@ -35,27 +35,27 @@
 	outline: 1px solid var(--vscode-focusBorder) !important;
 }
 
-::-webkit-scrollbar {
+.variables-core ::-webkit-scrollbar {
 	background: transparent;
 	width: 8px;
 	height: 0;
 	cursor: default !important;
 }
 
-::-webkit-scrollbar-track {
+.variables-core ::-webkit-scrollbar-track {
 	opacity: 0;
 }
 
-::-webkit-scrollbar-thumb {
+.variables-core ::-webkit-scrollbar-thumb {
 	min-height: 20px;
 	background-color: var(--vscode-scrollbarSlider-background) !important;
 }
 
-::-webkit-scrollbar-thumb:hover {
+.variables-core ::-webkit-scrollbar-thumb:hover {
 	cursor: pointer !important;
 	background-color: var(--vscode-scrollbarSlider-hoverBackground) !important;
 }
 
-::-webkit-scrollbar-corner {
+.variables-core ::-webkit-scrollbar-corner {
 	display: none;
 }
