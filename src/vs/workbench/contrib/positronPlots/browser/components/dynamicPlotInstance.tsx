@@ -394,7 +394,7 @@ export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 			onMouseDown={locating ? () => wrapperRef.current?.focus() : undefined}
 		>
 			{showBanner && <PlotLocatorBanner onFinish={() => services.positronPlotsService.resolveLocator(undefined)} />}
-			<div ref={progressRef}></div>
+			<div ref={progressRef} className='plot-progress'></div>
 			{uri && renderedImage()}
 			{!uri && placeholderImage()}
 		</div>

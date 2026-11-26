@@ -241,3 +241,12 @@
 .monaco-pane-view .pane .plots-container .monaco-progress-container {
 	top: 0px;
 }
+
+/* The progress bar overlays the top of the plot, so the plot keeps the full height it is sized to. */
+.plot-instance .plot-progress {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 1;
+}
