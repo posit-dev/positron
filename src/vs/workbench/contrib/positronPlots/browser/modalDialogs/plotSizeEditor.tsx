@@ -251,6 +251,20 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		}
 	};
 
+	// A typed size that was too large commits once a new maxSize (a lower resolution) allows it.
+	const maxSizeRef = useRef(maxSize);
+	useEffect(() => {
+		if (maxSizeRef.current === maxSize) {
+			return;
+		}
+		maxSizeRef.current = maxSize;
+		const size = typedSize(widthText, heightText, maxSize);
+		if (size && !dragRef.current && !keyResizeRef.current) {
+			commit(size, 'typed');
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs only when maxSize changes
+	}, [maxSize]);
+
 	// Moving between the width and height boxes is not leaving the pair.
 	const pairBlurHandler = (e: React.FocusEvent) => {
 		if (!pairRef.current?.contains(e.relatedTarget as Node | null)) {

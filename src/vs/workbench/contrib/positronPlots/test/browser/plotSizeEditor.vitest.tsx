@@ -174,6 +174,17 @@ describe('PlotSizeEditor', () => {
 		expect(onValidityChange).toHaveBeenLastCalledWith(false);
 	});
 
+	it('commits a typed size that a larger maxSize makes valid', async () => {
+		const { user, onCommit, rerender } = renderEditor({ maxSize: 5000 });
+		await retype(user, widthBox(), '6000');
+		advance(300);
+		expect(onCommit).not.toHaveBeenCalled();
+
+		rerender({ maxSize: 10000 });
+
+		expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 6000, height: 200 }, 'typed');
+	});
+
 	it('rejects empty and non-numeric input', async () => {
 		const { user, onCommit, onValidityChange } = renderEditor();
 
