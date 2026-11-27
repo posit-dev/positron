@@ -19,7 +19,7 @@ import { ICodeLocation } from '../../../../services/positronConsole/common/codeL
 import { IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createModelServices } from '../../../../../editor/test/common/testTextModel.js';
-import { RuntimeOnlineState, RuntimeOutputKind, LanguageRuntimeSessionLocation, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionMode, ILanguageRuntimeMetadata, RuntimeErrorBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { RuntimeCodeExecutionMode, RuntimeOnlineState, RuntimeOutputKind, LanguageRuntimeSessionLocation, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionMode, ILanguageRuntimeMetadata, RuntimeErrorBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { QuartoExecutionManager, shouldSkipFirstCommandFinished } from '../../browser/quartoExecutionManager.js';
 import { PromptInputState, IPromptInputModel } from '../../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
@@ -41,6 +41,7 @@ import { Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { QUARTO_INLINE_OUTPUT_SPLIT_STATEMENTS_KEY } from '../../common/positronQuartoConfig.js';
 import { QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../../common/quartoParametersCell.js';
+import { TestNotificationService } from '../../../../../platform/notification/test/common/testNotificationService.js';
 
 const TestLanguageRuntimeMetadata: ILanguageRuntimeMetadata = {
 	base64EncodedIconSvg: '',
@@ -143,6 +144,7 @@ describe('QuartoExecutionManager', () => {
 				confirmBeforeRun: () => Promise.resolve(true),
 			}),
 			createTestRuntimeStartupService(['python', 'r']),
+			new TestNotificationService(),
 		);
 		ctx.disposables.add(executionManager);
 	});
@@ -1829,6 +1831,7 @@ describe('QuartoExecutionManager', () => {
 					confirmBeforeRun: () => Promise.resolve(true),
 				}),
 				createTestRuntimeStartupService(['python', 'r']),
+				new TestNotificationService(),
 			);
 			ctx.disposables.add(executionManagerWithMock);
 
@@ -1933,6 +1936,7 @@ describe('QuartoExecutionManager', () => {
 					confirmBeforeRun: () => Promise.resolve(true),
 				}),
 				createTestRuntimeStartupService(['python', 'r']),
+				new TestNotificationService(),
 			);
 			ctx.disposables.add(localExecutionManager);
 
@@ -2109,6 +2113,11 @@ describe('QuartoExecutionManager', () => {
 		 * lines of a fenced code block), and return its cells.
 		 */
 		function useDocument(frontMatter: string[], ...blocks: string[][]): QuartoCodeCell[] {
+			return useDocumentIn('python', frontMatter, ...blocks);
+		}
+
+		/** As `useDocument`, for a document with the given primary language. */
+		function useDocumentIn(primaryLanguage: string, frontMatter: string[], ...blocks: string[][]): QuartoCodeCell[] {
 			const lines = frontMatter.length > 0 ? ['---', ...frontMatter, '---', ''] : [];
 			const cells = blocks.map((block, index): QuartoCodeCell => {
 				const startLine = lines.length + 1;
@@ -2126,24 +2135,37 @@ describe('QuartoExecutionManager', () => {
 					contentHash: `parameters-test-${index}`,
 				};
 			});
-			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel(cells, lines, 'python'));
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel(cells, lines, primaryLanguage));
 			mockEditorService.textModel = ctx.disposables.add(modelService.createModel(lines.join('\n'), null));
 			return cells;
 		}
 
-		/** Runs `run`, finishing each kernel execution, and returns the code that was sent. */
-		async function codeSent(run: () => Promise<void>, executions: number): Promise<string[]> {
+		/**
+		 * Runs `run`, finishing each kernel execution, and returns the arguments
+		 * of each. `beforeIdle` is called ahead of finishing an execution.
+		 */
+		async function executionsSent(
+			run: () => Promise<void>,
+			executions: number,
+			beforeIdle?: (executionId: string, index: number) => void
+		): Promise<Parameters<TestLanguageRuntimeSession['execute']>[]> {
 			const executeSpy = vi.spyOn(mockSession, 'execute');
 			const promise = run();
 			for (let i = 0; i < executions; i++) {
 				const executionId = await mockKernelManager.waitForExecution();
+				beforeIdle?.(executionId, i);
 				mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
 				mockSession.setRuntimeState(RuntimeState.Ready);
 			}
 			await promise;
-			const sent = executeSpy.mock.calls.map(([code]) => code);
+			const sent = [...executeSpy.mock.calls];
 			executeSpy.mockRestore();
 			return sent;
+		}
+
+		/** Runs `run`, finishing each kernel execution, and returns the code that was sent. */
+		async function codeSent(run: () => Promise<void>, executions: number): Promise<string[]> {
+			return (await executionsSent(run, executions)).map(([code]) => code);
 		}
 
 		it('runs the parameters before another cell, once', async () => {
@@ -2259,6 +2281,126 @@ describe('QuartoExecutionManager', () => {
 
 			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
 				.toEqual(['print(alpha)']);
+		});
+
+		describe('in the front matter of a knitr document', () => {
+			const kFrontMatter = ['title: Report', 'params:', '  alpha: 0.1', '  day: !expr Sys.Date()', 'engine: knitr'];
+			const kParamsCode = 'if (requireNamespace("knitr", quietly = TRUE)) ' +
+				'params <- lapply(knitr::knit_params(c("---", "params:", "  alpha: 0.1", "  day: !expr Sys.Date()", "---")), function(param) param$value) ' +
+				'else message("Install the knitr package to load this document\'s params.")';
+			const kUseR = ['```{r}', 'print(params$alpha)', '```'];
+			const kOtherR = ['```{r}', 'y <- 2', '```'];
+
+			it('loads the params before a cell, once', async () => {
+				const [use, other] = useDocumentIn('r', kFrontMatter, kUseR, kOtherR);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
+					.toEqual([kParamsCode, 'print(params$alpha)']);
+				expect(await codeSent(() => executionManager.executeCell(documentUri, other), 1))
+					.toEqual(['y <- 2']);
+			});
+
+			it('loads them before code that is run inline, once', async () => {
+				const [use] = useDocumentIn('r', kFrontMatter, kUseR);
+				const useRange = new Range(use.codeStartLine, 1, use.codeEndLine, 20);
+
+				expect(await codeSent(() => executionManager.executeInlineCells(documentUri, [useRange]), 2))
+					.toEqual([kParamsCode, 'print(params$alpha)']);
+				expect(await codeSent(() => executionManager.executeInlineCells(documentUri, [useRange]), 1))
+					.toEqual(['print(params$alpha)']);
+			});
+
+			it('loads them out of sight, in no cell', async () => {
+				const [use] = useDocumentIn('r', kFrontMatter, kUseR);
+				const states: CellExecutionState[] = [];
+				ctx.disposables.add(executionManager.onDidChangeExecutionState(e => states.push(e.execution.state)));
+
+				const sent = await executionsSent(() => executionManager.executeCell(documentUri, use), 2);
+
+				expect(sent.map(([, , mode]) => mode))
+					.toEqual([RuntimeCodeExecutionMode.Transient, RuntimeCodeExecutionMode.Interactive]);
+				expect(states.filter(state => state === CellExecutionState.Running)).toHaveLength(1);
+			});
+
+			it('loads them once for cells that are queued together', async () => {
+				const [use, other] = useDocumentIn('r', kFrontMatter, kUseR, kOtherR);
+
+				const sent = await codeSent(async () => {
+					await Promise.all([
+						executionManager.executeCell(documentUri, use),
+						executionManager.executeCell(documentUri, other),
+					]);
+				}, 3);
+
+				expect(sent).toEqual([kParamsCode, 'print(params$alpha)', 'y <- 2']);
+			});
+
+			it('loads them again once the front matter is edited', async () => {
+				let [use] = useDocumentIn('r', kFrontMatter, kUseR);
+				await codeSent(() => executionManager.executeCell(documentUri, use), 2);
+
+				[use] = useDocumentIn('r', ['params:', '  alpha: 0.5', 'engine: knitr'], kUseR);
+
+				const sent = await codeSent(() => executionManager.executeCell(documentUri, use), 2);
+				expect(sent[0]).toContain('"  alpha: 0.5"');
+			});
+
+			it('does not load them again when other front matter is edited', async () => {
+				let [use] = useDocumentIn('r', kFrontMatter, kUseR);
+				await codeSent(() => executionManager.executeCell(documentUri, use), 2);
+
+				[use] = useDocumentIn('r', ['title: Another', ...kFrontMatter.slice(1)], kUseR);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
+					.toEqual(['print(params$alpha)']);
+			});
+
+			it('loads them again once the kernel has restarted', async () => {
+				const [use] = useDocumentIn('r', kFrontMatter, kUseR);
+				await codeSent(() => executionManager.executeCell(documentUri, use), 2);
+
+				mockSession.setRuntimeState(RuntimeState.Restarting);
+				mockSession.setRuntimeState(RuntimeState.Ready);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
+					.toEqual([kParamsCode, 'print(params$alpha)']);
+			});
+
+			it('does not load them again after they fail to load, and still runs the cell', async () => {
+				const [use] = useDocumentIn('r', kFrontMatter, kUseR);
+
+				const sent = await executionsSent(() => executionManager.executeCell(documentUri, use), 2, (executionId, index) => {
+					if (index === 0) {
+						mockSession.receiveErrorMessage({ parent_id: executionId, name: 'Error', message: 'object not found', traceback: [] });
+					}
+				});
+
+				expect(sent.map(([code]) => code)).toEqual([kParamsCode, 'print(params$alpha)']);
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
+					.toEqual(['print(params$alpha)']);
+			});
+
+			it('leaves a document without params alone', async () => {
+				const [use] = useDocumentIn('r', ['title: Report', 'engine: knitr'], kUseR);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
+					.toEqual(['print(params$alpha)']);
+			});
+
+			it('leaves a Jupyter document alone', async () => {
+				const [use] = useDocumentIn('r', ['params:', '  alpha: 0.1', 'jupyter: ir'], kUseR);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
+					.toEqual(['print(params$alpha)']);
+			});
+
+			it('does nothing when the setting is off', async () => {
+				await configurationService.setUserConfiguration(QUARTO_AUTO_LOAD_PARAMETERS_KEY, false);
+				const [use] = useDocumentIn('r', kFrontMatter, kUseR);
+
+				expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
+					.toEqual(['print(params$alpha)']);
+			});
 		});
 	});
 

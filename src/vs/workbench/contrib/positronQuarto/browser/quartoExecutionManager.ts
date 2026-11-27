@@ -13,6 +13,8 @@ import { CancellationToken, CancellationTokenSource } from '../../../../base/com
 import { ResourceMap } from '../../../../base/common/map.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { localize } from '../../../../nls.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IEphemeralStateService } from '../../../../platform/ephemeralState/common/ephemeralState.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -55,7 +57,7 @@ import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalCapability, ICommandDetectionCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { PromptInputState, IPromptInputModel } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { parseCellExecutionOptions, extractExecutableCode, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
-import { isKnitrDocument, isParametersCell, QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../common/quartoParametersCell.js';
+import { isKnitrDocument, isParametersCell, knitrParametersCode, QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../common/quartoParametersCell.js';
 import { isExecutableLanguage, isShellLanguage } from '../common/quartoLanguages.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { getWindow } from '../../../../base/browser/dom.js';
@@ -129,11 +131,19 @@ interface SerializedQueueState {
 }
 
 /**
- * A document's parameters cell, as it is run.
+ * A document's parameters, as they are loaded: by running the parameters cell
+ * of a Jupyter document, or code that defines the `params` that a knitr
+ * document declares in its front matter.
  */
 interface QuartoParameters {
-	readonly cell: QuartoCodeCell;
-	/** The cell's code, without its option lines. */
+	/** The parameters cell. Undefined for the `params` of a knitr document. */
+	readonly cell: QuartoCodeCell | undefined;
+	/** The language of the code, lower-cased. */
+	readonly language: string;
+	/**
+	 * The code that loads the parameters: the cell's code without its option
+	 * lines, or R code that defines `params` (see `knitrParametersCode`).
+	 */
 	readonly code: string;
 }
 
@@ -143,8 +153,8 @@ interface QuartoParameters {
 interface LoadedParameters {
 	readonly code: string;
 	/**
-	 * The session the code ran in. Undefined while the parameters cell is
-	 * queued to run ahead of other cells and has not started yet.
+	 * The session the code ran in. Undefined while the parameters are
+	 * queued to load ahead of other cells and that has not started yet.
 	 */
 	readonly session: ILanguageRuntimeSession | undefined;
 	/** Listeners that forget the parameters when the session restarts or ends. */
@@ -222,8 +232,8 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 	/**
 	 * For each document, the parameters code that was last run and the session
-	 * it ran in. The parameters cell runs again, ahead of the next cell that is
-	 * run, once its code changes or that session restarts or ends.
+	 * it ran in. The parameters load again, ahead of the next cell that is
+	 * run, once their code changes or that session restarts or ends.
 	 */
 	private readonly _loadedParameters = new ResourceMap<LoadedParameters>();
 
@@ -262,6 +272,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IMissingPackagesPreflightService private readonly _missingPackagesPreflightService: IMissingPackagesPreflightService,
 		@IRuntimeStartupService private readonly _runtimeStartupService: IRuntimeStartupService,
+		@INotificationService private readonly _notificationService: INotificationService,
 	) {
 		super();
 
@@ -347,11 +358,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 
-		// Run the document's parameters cell first when these cells need it.
-		// Added after the filtering above so that running a single cell is
-		// still treated as a single-cell run.
+		// Load the document's parameters first when these cells need them. A
+		// parameters cell is added after the filtering above so that running
+		// a single cell is still treated as a single-cell run.
 		const parameters = textModel && this._parametersToLoad(documentUri, textModel, filteredCells);
-		if (parameters) {
+		if (parameters?.cell) {
 			filteredCells = [parameters.cell, ...filteredCells];
 		}
 
@@ -371,6 +382,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		const lastPromise = this._executionQueue.get(documentUri) ?? Promise.resolve();
 
 		const executionPromise = lastPromise.then(async () => {
+			if (parameters && !parameters.cell) {
+				await this._loadFrontMatterParameters(documentUri, parameters.code, token);
+			}
+
 			for (let i = 0; i < filteredCells.length; i++) {
 				const cell = filteredCells[i];
 
@@ -611,11 +626,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 
-		// Run the document's parameters cell first when this code needs it.
-		// Added after the filtering above so that running a single range is
-		// still treated as a single-cell run.
+		// Load the document's parameters first when this code needs them. A
+		// parameters cell is added after the filtering above so that running
+		// a single range is still treated as a single-cell run.
 		const parameters = this._parametersToLoad(documentUri, textModel, filteredExecutions.map(e => e.cell));
-		if (parameters) {
+		if (parameters?.cell) {
 			const { cell } = parameters;
 			const codeRange = new Range(cell.codeStartLine, 1, cell.codeEndLine, textModel.getLineMaxColumn(cell.codeEndLine));
 			const { options, optionLineCount, metadata } = parseCellExecutionOptions(textModel.getValueInRange(codeRange));
@@ -663,6 +678,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		const lastPromise = this._executionQueue.get(documentUri) ?? Promise.resolve();
 
 		const executionPromise = lastPromise.then(async () => {
+			if (parameters && !parameters.cell) {
+				await this._loadFrontMatterParameters(documentUri, parameters.code, token);
+			}
+
 			for (const execution of filteredExecutions) {
 				// Check cancellation before each range
 				if (token?.isCancellationRequested) {
@@ -747,10 +766,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	}
 
 	/**
-	 * The parameters cell of a document, when it is one that is run ahead of
-	 * other cells: the first cell tagged `parameters`, in a Jupyter document,
-	 * written in the document's primary language (so that it runs in the
-	 * document's kernel), with code to run and without `eval: false`.
+	 * The parameters of a document, when they are loaded ahead of its cells.
+	 *
+	 * In a knitr document whose cells run in R, these are the `params` that
+	 * the front matter declares. In a Jupyter document, they are the first
+	 * cell tagged `parameters`, when it is written in the document's primary
+	 * language (so that it runs in the document's kernel), with code to run
+	 * and without `eval: false`.
 	 */
 	private _findParameters(textModel: ITextModel): QuartoParameters | undefined {
 		if (this._configurationService.getValue<boolean>(QUARTO_AUTO_LOAD_PARAMETERS_KEY) === false) {
@@ -759,8 +781,19 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 		const documentModel = this._documentModelService.getModel(textModel);
 		const cells = documentModel.cells;
+		const primaryLanguage = documentModel.primaryLanguage?.toLowerCase();
+		const documentText = textModel.getValue();
+
+		if (isKnitrDocument(documentText, cells.map(c => c.language))) {
+			// Only R cells read `params`, and only those of a document whose
+			// primary language is R run in the document's kernel.
+			const code = primaryLanguage === 'r' ? knitrParametersCode(documentText) : undefined;
+			return code === undefined ? undefined : { cell: undefined, language: 'r', code };
+		}
+
 		const cell = cells.find(c => isParametersCell(documentModel.getCellCode(c)));
-		if (!cell || cell.language.toLowerCase() !== documentModel.primaryLanguage?.toLowerCase()) {
+		const language = cell?.language.toLowerCase();
+		if (!cell || language === undefined || language !== primaryLanguage) {
 			return undefined;
 		}
 
@@ -770,17 +803,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return undefined;
 		}
 
-		if (isKnitrDocument(textModel.getValue(), cells.map(c => c.language))) {
-			return undefined;
-		}
-
-		return { cell, code };
+		return { cell, language, code };
 	}
 
 	/**
-	 * The parameters cell to run ahead of `cells`, if any: when the cells are
-	 * in its language, it is not one of them, and it has not already run as it
-	 * is now in the document's current session.
+	 * The parameters to load ahead of `cells`, if any: when the cells are in
+	 * their language, the parameters cell is not one of them, and they have not
+	 * already been loaded as they are now in the document's current session.
 	 *
 	 * The parameters are recorded as loaded right away, so that code queued
 	 * meanwhile doesn't load them too. See `_forgetUnstartedParameters`.
@@ -791,16 +820,100 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return undefined;
 		}
 
-		const language = parameters.cell.language.toLowerCase();
-		if (cells.some(cell => cell.id === parameters.cell.id) ||
-			!cells.some(cell => cell.language.toLowerCase() === language) ||
+		const parametersCellId = parameters.cell?.id;
+		if (cells.some(cell => cell.id === parametersCellId) ||
+			!cells.some(cell => cell.language.toLowerCase() === parameters.language) ||
 			this._loadedParameters.get(documentUri)?.code === parameters.code) {
 			return undefined;
 		}
 
-		this._logService.debug(`[QuartoExecutionManager] Running parameters cell ${parameters.cell.id} first`);
+		this._logService.debug(parameters.cell
+			? `[QuartoExecutionManager] Running parameters cell ${parameters.cell.id} first`
+			: `[QuartoExecutionManager] Loading the params in the front matter first`);
 		this._setLoadedParameters(documentUri, parameters.code, undefined);
 		return parameters;
+	}
+
+	/**
+	 * Define the `params` that a knitr document declares in its front matter,
+	 * in the document's kernel, by running `code` (see `knitrParametersCode`).
+	 *
+	 * The code is not in the document, so it has no cell to show output in:
+	 * it runs out of sight, and an error, or anything else it has to say (such
+	 * as that knitr is not installed), is shown as a notification. Cells run
+	 * all the same after a failure, which is not reported by throwing.
+	 */
+	private async _loadFrontMatterParameters(documentUri: URI, code: string, token?: CancellationToken): Promise<void> {
+		const disposables = new DisposableStore();
+		try {
+			const session = await this._kernelManager.ensureKernelForDocument(documentUri, token);
+			if (!session || token?.isCancellationRequested) {
+				// Left for `_forgetUnstartedParameters` to forget
+				return;
+			}
+
+			// Recorded before the code runs, and whether or not it then fails,
+			// so that failing code doesn't run again ahead of every cell.
+			this._setLoadedParameters(documentUri, code, session);
+
+			const executionId = `${QUARTO_EXEC_PREFIX}-params-${generateUuid()}`;
+			const done = new DeferredPromise<void>();
+			let error: string | undefined;
+			let stderr = '';
+
+			disposables.add(session.onDidReceiveRuntimeMessageError(message => {
+				if (message.parent_id === executionId) {
+					error = message.message || message.name;
+				}
+			}));
+			disposables.add(session.onDidReceiveRuntimeMessageStream(message => {
+				if (message.parent_id === executionId && message.name === 'stderr') {
+					stderr += message.text;
+				}
+			}));
+			disposables.add(session.onDidReceiveRuntimeMessageState(message => {
+				if (message.parent_id === executionId && message.state === RuntimeOnlineState.Idle) {
+					done.complete();
+				}
+			}));
+
+			// A session that is gone never says that it is idle.
+			disposables.add(session.onDidEndSession(() => done.complete()));
+			disposables.add(session.onDidChangeRuntimeState(state => {
+				if (state === RuntimeState.Exited) {
+					done.complete();
+				}
+			}));
+			if (token) {
+				disposables.add(token.onCancellationRequested(() => done.complete()));
+			}
+
+			// Transient rather than silent: a kernel sends back no output, and
+			// so no error, for code that it runs silently.
+			await session.execute(
+				code,
+				executionId,
+				RuntimeCodeExecutionMode.Transient,
+				RuntimeErrorBehavior.Continue
+			);
+			await done.p;
+
+			if (error !== undefined) {
+				this._logService.warn(`[QuartoExecutionManager] Failed to load params for ${documentUri.toString()}: ${error}`);
+				this._notificationService.warn(localize(
+					'positron.quarto.params.loadFailed',
+					"Failed to load the params in this document's front matter: {0}",
+					error
+				));
+			} else if (stderr.trim().length > 0) {
+				this._logService.info(`[QuartoExecutionManager] Loading params for ${documentUri.toString()}: ${stderr.trim()}`);
+				this._notificationService.info(stderr.trim());
+			}
+		} catch (err) {
+			this._logService.error(`[QuartoExecutionManager] Failed to load params for ${documentUri.toString()}:`, err);
+		} finally {
+			disposables.dispose();
+		}
 	}
 
 	/**
@@ -809,7 +922,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	 */
 	private _noteParametersRun(documentUri: URI, textModel: ITextModel, cell: QuartoCodeCell, codeRange: Range, session: ILanguageRuntimeSession): void {
 		const parameters = this._findParameters(textModel);
-		if (parameters?.cell.id === cell.id &&
+		if (parameters?.cell?.id === cell.id &&
 			getNormalizedValueInRange(textModel, codeRange).trim() === parameters.code.trim()) {
 			this._setLoadedParameters(documentUri, parameters.code, session);
 		}
