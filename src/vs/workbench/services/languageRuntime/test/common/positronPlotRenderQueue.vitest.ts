@@ -124,6 +124,18 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		await drain();
 	});
 
+	it('cancelling a queued no-size one-time render never renders it', async () => {
+		runtimeState = RuntimeState.Busy;
+		const render = queue.queueOneTimeRender({ size: undefined, pixel_ratio: 1, format: PlotRenderFormat.Svg }, comm);
+
+		render.cancel();
+		await expect(render.promise).rejects.toSatisfy(isCancellationError);
+
+		setState(RuntimeState.Idle);
+		await drain();
+		expect(commRender).not.toHaveBeenCalled();
+	});
+
 	it('cancels a queued one-time render when its comm closes', async () => {
 		runtimeState = RuntimeState.Busy;
 		const render = queue.queueOneTimeRender(request(200), comm);

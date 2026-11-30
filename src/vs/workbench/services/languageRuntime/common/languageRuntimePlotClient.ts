@@ -413,13 +413,13 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	/**
 	 * Renders the plot once at an exact size. Does not touch the plot's render state or fire events.
 	 *
-	 * @param size The size in pixels (fractions are floored)
+	 * @param size The size in pixels (fractions are floored). If undefined, the plot is drawn at its intrinsic size.
 	 * @param pixelRatio The device pixel ratio
 	 * @param format The image format
 	 */
-	public renderOnce(size: IPlotSize, pixelRatio: number, format = PlotRenderFormat.Png): IOneTimeRender {
+	public renderOnce(size: IPlotSize | undefined, pixelRatio: number, format = PlotRenderFormat.Png): IOneTimeRender {
 		return this._commProxy.renderOnce({
-			size: { width: Math.floor(size.width), height: Math.floor(size.height) },
+			size: size && { width: Math.floor(size.width), height: Math.floor(size.height) },
 			pixel_ratio: pixelRatio,
 			format,
 		});
