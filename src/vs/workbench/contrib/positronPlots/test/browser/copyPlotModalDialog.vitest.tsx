@@ -16,7 +16,7 @@ import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IntrinsicSize, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
-import { ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
+import { PlotRenderFormat, ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
 import { FakeRender, rendered } from './fakeRender.js';
@@ -127,7 +127,7 @@ describe('Copy Plot dialog', () => {
 			const { renderOnce, onResolutionChange, user } = await open();
 			expect(resolutionButton()).toHaveTextContent('2x');
 			await user.click(copyButton());
-			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2);
+			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png);
 			expect(onResolutionChange).not.toHaveBeenCalled();
 			expect(resolutionButton()).toBeDisabled();
 		});
@@ -194,7 +194,7 @@ describe('Copy Plot dialog', () => {
 		await user.click(copyButton());
 
 		expect(renderOnce).toHaveBeenCalledOnce();
-		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1, PlotRenderFormat.Png);
 		await act(async () => renders[0].result.complete(rendered({ width: 500, height: 400 }, 'typed')));
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('typed'));
 	});
@@ -203,7 +203,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 
 		await user.click(copyButton());
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png);
 		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('drawn'));

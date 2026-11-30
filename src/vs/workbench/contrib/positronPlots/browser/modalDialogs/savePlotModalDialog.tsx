@@ -33,6 +33,7 @@ import { IRenderedPlot } from '../../../../services/languageRuntime/common/posit
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { intrinsicSizeInPixels, linkedHeight, linkedWidth, ratioOf } from './aspectRatioLock.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
+import { BASE_DPI } from './plotSizeLimits.js';
 import * as DOM from '../../../../../base/browser/dom.js';
 
 export interface SavePlotOptions {
@@ -51,7 +52,6 @@ export interface SavePlotOptions {
 
 const SAVE_PLOT_MODAL_DIALOG_WIDTH = 500;
 const SAVE_PLOT_MODAL_DIALOG_HEIGHT = 600;
-export const BASE_DPI = 100; // matplotlib default DPI, used to show an intrinsic size in inches as pixels
 
 /**
  * Show the save plot modal dialog for dynamic plots.
