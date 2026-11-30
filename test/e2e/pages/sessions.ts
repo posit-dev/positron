@@ -535,7 +535,7 @@ export class Sessions {
 			// Don't try to start a new runtime if one is currently starting up
 			await this.expectAllSessionsToBeReady();
 
-			let rescannedThisStart = false;
+			let environmentDeadline: number | undefined;
 
 			// Retry the quick pick interaction to handle race conditions where the
 			// picker may not open or populate correctly on the first attempt.
@@ -585,8 +585,10 @@ export class Sessions {
 					// After a reload the picker can show a cached list that lacks the
 					// environments (#16455). Do not settle for a base install before a rescan.
 					const versionKey = version ?? '';
-					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator && !rescannedThisStart
-						&& (this.pythonVersionsWithEnvironment.has(versionKey) || !this.rescannedForPythonEnvironment);
+					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator
+						&& (environmentDeadline === undefined
+							? this.pythonVersionsWithEnvironment.has(versionKey) || !this.rescannedForPythonEnvironment
+							: Date.now() < environmentDeadline);
 					await this.quickinput.selectQuickInputElementContaining(rowText, {
 						timeout: 2000,
 						ignoreCase: !!sourced?.source,
@@ -598,8 +600,13 @@ export class Sessions {
 					}
 				} catch (e) {
 					if (e instanceof OnlyDeprioritizedRowsError) {
-						rescannedThisStart = true;
 						this.rescannedForPythonEnvironment = true;
+						if (environmentDeadline !== undefined) {
+							// The rescan takes several seconds to list the environments.
+							await this.quickinput.closeQuickInput().catch(() => { });
+							throw e;
+						}
+						environmentDeadline = Date.now() + 15_000;
 					}
 					// The interpreter can be missing from the quick pick on the first attempt:
 					// on remote hosts registration can lag the discovery-complete signal, and
