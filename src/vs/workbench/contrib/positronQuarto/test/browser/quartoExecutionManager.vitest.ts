@@ -482,6 +482,34 @@ describe('QuartoExecutionManager', () => {
 			]);
 		});
 
+		it('reads the cells as they are after an edit that is not yet parsed', async () => {
+			const edited = [...lines.slice(0, 7), 'SELECT 4', '```'];   // a line added to the second cell
+			const documentUri = URI.file('/test-connect-unparsed.qmd');
+			const model = new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], edited);
+			model.pendingCells = [cell('a', 0, 1, 5), cell('b', 1, 6, 9)];
+			mockDocumentModelService.setMockModel(model);
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return edited.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+
+			// line 8 is past the second cell's code as last parsed
+			expect(await executionManager.consoleCode(documentUri, 8, 'SELECT 4', undefined))
+				.toBe('-- @connect: duckdb://a.db\nSELECT 4');
+		});
+
+		it('returns CRLF code that needs nothing added as it came', async () => {
+			const documentUri = URI.file('/test-console-crlf.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], lines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return lines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const code = '-- @connect: duckdb://a.db\r\nSELECT 1;';
+
+			expect(await executionManager.consoleCode(documentUri, 2, code, undefined)).toBe(code);
+		});
+
 		it('passes over an earlier cell with eval: false, which a render never runs', async () => {
 			const evalLines = [
 				'```{sql}', '-- @connect: duckdb://a.db', 'SELECT 1;', '```',                       // 1-4
@@ -2500,6 +2528,16 @@ class MockQuartoDocumentModel {
 			this._cells.set(cell.id, cell);
 		}
 		this._documentLines = documentLines;
+	}
+
+	/** Cells a pending re-parse will find, which `synchronize` puts in place. */
+	pendingCells: QuartoCodeCell[] | undefined;
+
+	synchronize(): void {
+		if (this.pendingCells) {
+			this._cells = new Map(this.pendingCells.map(cell => [cell.id, cell]));
+			this.pendingCells = undefined;
+		}
 	}
 
 	getCellById(id: string): QuartoCodeCell | undefined {

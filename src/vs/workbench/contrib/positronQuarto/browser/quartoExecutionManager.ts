@@ -703,7 +703,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		// option lines, which a cell run strips but the console does not; ggsql
 		// would stop reading the cell's directives at them, and `#|` isn't SQL.
 		const stripped = extractExecutableCode(code, located.quartoModel.cells[located.index].language);
-		return this._connectPreambleAt(located, stripped, sessionId) + stripped;
+		const preamble = this._connectPreambleAt(located, stripped, sessionId);
+		// Stripping also turns CRLF into LF. Code that needed nothing else is
+		// returned as it came, so the caller can tell it was left alone.
+		if (!preamble && stripped === code.replace(/\r\n?/g, '\n')) {
+			return code;
+		}
+		return preamble + stripped;
 	}
 
 	/**
@@ -717,6 +723,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return undefined;
 		}
 		const quartoModel = this._documentModelService.getModel(textModel);
+		// Code run straight after an edit would otherwise be matched against the
+		// cells from before it, whose line ranges may no longer hold.
+		quartoModel.synchronize();
 		const runsInGgsql = (cell: QuartoCodeCell) => runtimeLanguageOf(cell.language, quartoModel) === GGSQL_LANGUAGE;
 		const cells = quartoModel.cells;
 		let index: number;
