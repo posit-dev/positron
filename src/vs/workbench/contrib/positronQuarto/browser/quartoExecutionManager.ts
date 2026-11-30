@@ -1051,7 +1051,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				// Set up message handlers BEFORE executing to avoid race conditions.
 				// If a session already exists, set up handlers on it directly.
 				// If not, listen for the new session to start so we capture it immediately.
-				// An exited session is none: the console service starts a live one.
+				// An exited session counts as none here, but the console service then
+				// picks that exited console anyway, so no session starts, no handlers
+				// are attached, and the cell stays running until it is cancelled
+				// (#17507).
 				const existingSession = liveConsoleSession(language, this._runtimeSessionService);
 				if (existingSession) {
 					this._setupMessageHandlers(tracker, existingSession, documentUri, () => {
