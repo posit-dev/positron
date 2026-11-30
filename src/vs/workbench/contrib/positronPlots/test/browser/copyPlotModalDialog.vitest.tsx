@@ -183,6 +183,25 @@ describe('Copy Plot dialog', () => {
 			await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('copy-1x'));
 		});
 
+		it('a new resolution redraws a size that failed at the old one', async () => {
+			const { renderOnce, user } = await open();
+			await user.clear(widthInput());
+			await user.type(widthInput(), '800{Enter}');
+			await act(async () => renders[0].result.error(new Error('too big')));
+			await vi.waitFor(() => expect(copyButton()).toBeDisabled());
+
+			await pickResolution(user, '1x');
+			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
+			await act(async () => renders[1].result.complete(rendered({ width: 800, height: 500 }, 'preview-1x')));
+			await vi.waitFor(() => expect(copyButton()).toBeEnabled());
+		});
+
+		it('locks the resolution while a copy draws', async () => {
+			const { user } = await open();
+			await user.click(copyButton()!);
+			expect(resolutionButton()).toBeDisabled();
+		});
+
 		it('opens at 640 x 480 for a last render above the cap', async () => {
 			await open({ lastRenderSize: { width: 6000, height: 4000 } });
 			expect(widthInput()).toHaveValue(640);

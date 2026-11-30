@@ -150,6 +150,19 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 		}
 	}, [plotClient, initialSize, requestPreview]);
 
+	// A new resolution redraws the preview, which also clears a failure at the old one.
+	const resolutionRef = useRef(resolution);
+	useEffect(() => {
+		if (resolutionRef.current === resolution) {
+			return;
+		}
+		resolutionRef.current = resolution;
+		const size = sizeRef.current;
+		if (!copyingRef.current && size.width <= maxSize && size.height <= maxSize) {
+			requestPreview(size);
+		}
+	}, [resolution, maxSize, requestPreview]);
+
 	useEffect(() => {
 		mountedRef.current = true;
 		return () => {
@@ -307,6 +320,7 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 									title: localize('positron.copyPlotModalDialog.resolutionMultiplier', "{0}x", r),
 									value: r,
 								}))}
+								disabled={copying}
 								selectedIdentifier={resolution}
 								title={localize('positron.copyPlotModalDialog.resolution', "Resolution")}
 								onSelectionChanged={item => {

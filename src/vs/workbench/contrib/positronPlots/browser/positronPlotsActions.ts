@@ -628,7 +628,7 @@ export class PlotsActiveEditorCopyAtCustomSizeAction extends Action2 {
 	 */
 	async run(accessor: ServicesAccessor) {
 		const commandService = accessor.get(ICommandService);
-		commandService.executeCommand(PlotsCopyAtCustomSizeAction.ID, PlotActionTarget.ACTIVE_EDITOR);
+		return commandService.executeCommand(PlotsCopyAtCustomSizeAction.ID, PlotActionTarget.ACTIVE_EDITOR);
 	}
 }
 
