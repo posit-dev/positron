@@ -1331,10 +1331,12 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 		// Keep the kernel's files where only the current user can read them:
 		// mkdtemp creates the directory with mode 0700 on POSIX, and on Windows
-		// the per-user temp folder's ACLs apply. Restarts reuse the directory.
+		// the per-user temp folder's ACLs apply. Restarts reuse the directory,
+		// recreating it if something (e.g. a tmp reaper) has removed it.
 		const kerneldir = this._kernelLogFile ?
 			path.dirname(this._kernelLogFile) :
 			await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kernel-'));
+		await fs.promises.mkdir(kerneldir, { recursive: true, mode: 0o700 });
 
 		// Ensure we have a log file
 		if (!this._kernelLogFile) {

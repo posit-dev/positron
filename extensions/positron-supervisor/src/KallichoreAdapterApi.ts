@@ -1988,7 +1988,9 @@ export class KCApi implements PositronSupervisorApi {
 		await Promise.all(outFiles.map(async outFile => {
 			const target = keepLogs ? outFile : path.dirname(outFile);
 			try {
-				await fs.promises.rm(target, { recursive: true, force: true });
+				// Retry while the exiting server may still hold its logs open
+				// (EBUSY/EPERM on Windows)
+				await fs.promises.rm(target, { recursive: true, force: true, maxRetries: 3 });
 			} catch (err) {
 				this.log(`Error cleaning up ${target}: ${err}`);
 			}
