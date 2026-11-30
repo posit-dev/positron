@@ -49,6 +49,8 @@ export interface PlotSizeDialog {
 	busy: boolean;
 	/** The size boxes are valid, or `intrinsic` is on. */
 	valid: boolean;
+	/** The action can't run: the size is not valid, the plot closed, or the action is running. */
+	disabled: boolean;
 	dialogWidth: number;
 	dialogHeight: number;
 	contentRef: React.RefObject<HTMLDivElement | null>;
@@ -172,35 +174,28 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	}, [plotClient, initialSize, intrinsic, requestPreview]);
 
 	// A new preview resolution redraws the preview, which also clears a failure at the old one.
-	const previewResolutionRef = useRef(previewResolution);
+	// Turning intrinsic on draws with no size; turning it off draws the committed size again.
+	const lastPreviewRef = useRef({ previewResolution, intrinsic });
 	useEffect(() => {
-		if (previewResolutionRef.current === previewResolution) {
+		const last = lastPreviewRef.current;
+		if (last.previewResolution === previewResolution && last.intrinsic === intrinsic) {
 			return;
 		}
-		previewResolutionRef.current = previewResolution;
+		lastPreviewRef.current = { previewResolution, intrinsic };
+		intrinsicRef.current = intrinsic;
 		if (busyRef.current) {
 			return;
 		}
-		if (intrinsicRef.current) {
+		if (intrinsic) {
 			requestPreview(undefined);
 			return;
 		}
+		// The limit may have dropped while the size was not in use; the editor shows that error.
 		const size = sizeRef.current;
 		if (size.width <= maxSize && size.height <= maxSize) {
 			requestPreview(size);
 		}
-	}, [previewResolution, maxSize, requestPreview]);
-
-	// Turning intrinsic on draws with no size; turning it off draws the committed size again.
-	useEffect(() => {
-		if (intrinsicRef.current === intrinsic) {
-			return;
-		}
-		intrinsicRef.current = intrinsic;
-		if (!busyRef.current) {
-			requestPreview(intrinsic ? undefined : sizeRef.current);
-		}
-	}, [intrinsic, requestPreview]);
+	}, [previewResolution, intrinsic, maxSize, requestPreview]);
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -334,6 +329,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		status,
 		busy,
 		valid,
+		disabled,
 		dialogWidth: Math.max(MIN_DIALOG_WIDTH, frameSize.width + CHROME_WIDTH),
 		dialogHeight: contentHeight !== undefined ? contentHeight + DIALOG_FRAME_HEIGHT : frameSize.height + CHROME_HEIGHT,
 		contentRef,

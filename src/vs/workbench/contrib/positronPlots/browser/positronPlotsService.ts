@@ -1638,14 +1638,16 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		} else if (plotClient instanceof PlotClientInstance) {
 			// if it's a dynamic plot, present options dialog
 			const { directory, format, resolution } = await this.getSuggestedSaveLocation();
-			showSavePlotModalDialog(
-				this._selectedSizingPolicy,
+			showSavePlotModalDialog({
+				sizingPolicy: this._selectedSizingPolicy,
 				plotClient,
-				this.savePlotAs,
-				directory,
-				format,
-				resolution
-			);
+				keepRatio: true,
+				onKeepRatioChange: () => { },
+				onSave: this.savePlotAs,
+				suggestedPath: directory,
+				suggestedFormat: format,
+				suggestedResolution: resolution,
+			});
 		}
 		// webview plots can't be saved
 	}

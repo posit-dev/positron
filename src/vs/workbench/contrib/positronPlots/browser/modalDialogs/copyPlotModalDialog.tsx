@@ -63,7 +63,6 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 		errorMessage: message => localize('positron.copyPlotModalDialog.copyError', "Error copying plot: {0}", message),
 		onAccept: () => void copyHandler(),
 	});
-	const copyDisabled = !dialog.valid || dialog.status === 'unavailable' || dialog.busy;
 
 	const cancelHandler = () => renderer.dispose();
 
@@ -107,7 +106,7 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 			</ContentArea>
 			<OKCancelActionBar
 				okButtonTitle={localize('positron.copyPlotModalDialog.copy', "Copy")}
-				okDisabled={copyDisabled}
+				okDisabled={dialog.disabled}
 				onAccept={() => void copyHandler()}
 				onCancel={cancelHandler}
 			/>
