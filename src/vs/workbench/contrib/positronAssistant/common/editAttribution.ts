@@ -40,9 +40,9 @@ interface ILine {
  * shares the outcome of the file as a whole.
  *
  * A deleted line is put back only when its text is back in its place. Added
- * lines replaced by text that puts back no deleted line were edited outside
- * the review, for example by a formatter or a shell command, and still count
- * as present.
+ * lines replaced by more text than puts back deleted lines and replaces
+ * lines no change added were edited outside the review, for example by a
+ * formatter or a shell command, and still count as present.
  */
 export function changeStates(changes: readonly IChange[], baseline: string, current: string): IPositronTrackedEditState[] {
 	let file: ILine[] = lines(changes[0]?.before).map((text, origin) => ({ text, owner: undefined, origin }));
@@ -139,10 +139,11 @@ function rebase(file: readonly ILine[], target: readonly string[], owner: number
 }
 
 /**
- * Whether each line of `file` is in `target`. A deleted line is present when
- * `target` put it back: its text is among the lines `target` has in its place.
- * A line `target` lacks is present when the lines in its place put back no
- * deleted line, since they were then edited outside the review.
+ * Whether each line of `file` is in `target`. A line a change deleted is
+ * present when `target` put it back: its text is among the lines `target` has
+ * in its place. An added line `target` lacks is present when the lines in its
+ * place are more than put back deleted lines and replace lines no change
+ * added, since some were then edited outside the review.
  */
 function present(file: readonly ILine[], target: readonly string[]): boolean[] {
 	const matched = matchLines(file, target);
@@ -153,13 +154,15 @@ function present(file: readonly ILine[], target: readonly string[]): boolean[] {
 	const closeGap = (end: number) => {
 		const unmatched = target.slice(start, end);
 		for (const i of gap) {
-			const at = file[i].deleted ? unmatched.indexOf(file[i].text) : -1;
+			const at = file[i].deleted?.by !== undefined ? unmatched.indexOf(file[i].text) : -1;
 			if (at >= 0) {
 				unmatched.splice(at, 1);
 				result[i] = true;
 			}
 		}
-		if (unmatched.length > 0) {
+		// The remaining lines replace the gap's lines that no change added before any it did.
+		const replaced = gap.filter(i => !file[i].deleted && file[i].owner === undefined).length;
+		if (unmatched.length > replaced) {
 			for (const i of gap) {
 				if (!file[i].deleted) {
 					result[i] = true;

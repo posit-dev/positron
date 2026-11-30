@@ -91,6 +91,14 @@ describe('changeStates', () => {
 		expect(changeStates(changes, 'a\nY\nc\n', 'a\nY\nc\n')).toEqual(['kept']);
 	});
 
+	it('is undone for a rejected change next to a line edited outside the review', () => {
+		const inserted = [{ before: 'a\nb\nc', after: 'a\nb\nX\nc' }];
+		const replaced = [{ before: 'a\nb\nc\nd', after: 'a\nX\nc\nd' }];
+
+		expect(changeStates(inserted, 'a\nB\nc', 'a\nB\nc')).toEqual(['undone']);
+		expect(changeStates(replaced, 'a\nb\nC\nd', 'a\nb\nC\nd')).toEqual(['undone']);
+	});
+
 	it('is pending for a later change to a line kept in review', () => {
 		const changes = [
 			{ before: file(), after: file({ c: 'X' }) },
