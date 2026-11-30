@@ -48,7 +48,6 @@ describe('Copy Plot dialog', () => {
 		// PositronModalReactRenderer reads the services singleton to find its container.
 		PositronReactServices.services = ctx.reactServices;
 		renders = [];
-		notifyError.mockClear();
 	});
 
 	afterEach(() => {
@@ -263,8 +262,8 @@ describe('Copy Plot dialog', () => {
 		expect(copyButton()).not.toBeInTheDocument();
 	});
 
-	it('a failed draw shows an error and keeps the dialog open', async () => {
-		const { onCopy, user } = await open();
+	it('a failed draw shows an error, keeps the dialog open and redraws the preview', async () => {
+		const { renderOnce, onCopy, user } = await open();
 
 		await user.click(copyButton()!);
 		await act(async () => renders[0].result.error(new Error('kernel went away')));
@@ -273,6 +272,28 @@ describe('Copy Plot dialog', () => {
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error copying plot: The plot could not be drawn at 700 x 500.'));
 		expect(onCopy).not.toHaveBeenCalled();
 		expect(copyButton()).toBeEnabled();
+		expect(renderOnce).toHaveBeenCalledTimes(2);
+		expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1);
+	});
+
+	it('a failed clipboard write shows its error and keeps the dialog open', async () => {
+		const { onCopy, user } = await open();
+		onCopy.mockRejectedValueOnce(new Error('clipboard denied'));
+
+		await user.click(copyButton()!);
+		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
+
+		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error copying plot: clipboard denied'));
+		expect(copyButton()).toBeEnabled();
+	});
+
+	it('Cancel during a copy cancels the draw', async () => {
+		const { onCopy, user } = await open();
+		await user.click(copyButton()!);
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+		expect(renders[0].cancel).toHaveBeenCalled();
+		expect(onCopy).not.toHaveBeenCalled();
 	});
 
 	it('a failed copy of an in-flight preview does not draw that size again', async () => {
@@ -373,7 +394,8 @@ describe('Copy Plot dialog', () => {
 
 	it('Enter outside the size boxes copies', async () => {
 		const { onCopy, user } = await open();
-		copyButton()!.focus();
+		// Not a button, so the dialog's own Enter handler copies rather than a button's.
+		await user.click(screen.getByRole('img', { name: 'Plot preview' }));
 		await user.keyboard('{Enter}');
 		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 

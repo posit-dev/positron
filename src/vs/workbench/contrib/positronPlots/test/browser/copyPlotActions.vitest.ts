@@ -28,8 +28,10 @@ describe('buildCopyPlotActions', () => {
 		const custom = vi.fn();
 		const actions = buildCopyPlotActions(copy, custom);
 		await actions[0].run();
+		expect(copy).toHaveBeenCalledOnce();
+		expect(custom).not.toHaveBeenCalled();
 		await actions[1].run();
-		expect(copy).toHaveBeenCalledTimes(1);
-		expect(custom).toHaveBeenCalledTimes(1);
+		expect(custom).toHaveBeenCalledOnce();
+		expect(copy).toHaveBeenCalledOnce();
 	});
 });

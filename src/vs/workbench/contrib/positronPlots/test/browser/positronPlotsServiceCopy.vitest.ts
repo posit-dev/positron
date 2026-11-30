@@ -79,14 +79,14 @@ describe('PositronPlotsService - copy at custom size', () => {
 		addEditorPlot('static', Object.create(StaticPlotClient.prototype));
 		plotsService.copyEditorPlotAtCustomSize('static');
 
-		expect(notifyInfo).toHaveBeenCalledOnce();
+		expect(notifyInfo).toHaveBeenCalledExactlyOnceWith('This plot cannot be copied at a custom size.');
 		expect(showCopyPlotModalDialog).not.toHaveBeenCalled();
 	});
 
 	it('shows an error without a plot', () => {
 		plotsService.copyViewPlotAtCustomSize();
 
-		expect(notifyError).toHaveBeenCalledOnce();
+		expect(notifyError).toHaveBeenCalledExactlyOnceWith('No plot selected.');
 		expect(showCopyPlotModalDialog).not.toHaveBeenCalled();
 	});
 });

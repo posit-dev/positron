@@ -60,6 +60,26 @@ describe('usePlotPreview', () => {
 		expect(result.current.pending?.size).toEqual({ width: 300, height: 100 });
 	});
 
+	it('ignores a replaced draw that fails', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		act(() => result.current.request({ width: 300, height: 100 }));
+		await act(async () => { void renders[0].result.error(new Error('boom')); });
+		expect(result.current.failed).toBe(false);
+		expect(result.current.status).toBe('waiting');
+		expect(result.current.pending?.size).toEqual({ width: 300, height: 100 });
+	});
+
+	it('replaces a pending draw of the same size at a new pixel ratio', () => {
+		const { result, rerender } = renderHook(({ ratio }) => usePlotPreview(client, ratio), { initialProps: { ratio: 1 } });
+		act(() => result.current.request({ width: 200, height: 100 }));
+		rerender({ ratio: 2 });
+		act(() => result.current.request({ width: 200, height: 100 }));
+		expect(renders[0].cancel).toHaveBeenCalledOnce();
+		expect(renders).toHaveLength(2);
+		expect(result.current.pending?.pixelRatio).toBe(2);
+	});
+
 	it('ignores a stale result', async () => {
 		const { result } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));

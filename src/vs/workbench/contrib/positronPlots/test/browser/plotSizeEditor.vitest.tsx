@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { readFileSync } from 'fs';
+import { createRef } from 'react';
 import { act, configure, fireEvent, getConfig, screen } from '@testing-library/react';
 import { userEvent, UserEvent } from '@testing-library/user-event';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
-import { BUSY_SHOW_DELAY_MS, PlotPreviewStatus, PlotSizeEditor, PlotSizeEditorProps } from '../../browser/modalDialogs/plotSizeEditor.js';
+import { BUSY_SHOW_DELAY_MS, PlotPreviewStatus, PlotSizeEditor, PlotSizeEditorHandle, PlotSizeEditorProps } from '../../browser/modalDialogs/plotSizeEditor.js';
 
 const { ariaStatus } = vi.hoisted(() => ({ ariaStatus: vi.fn<(msg: string) => void>() }));
 vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => ({
@@ -433,12 +434,66 @@ describe('PlotSizeEditor', () => {
 		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 	});
 
-	it('the checkbox change calls onKeepRatioChange', async () => {
+	it('unchecking keep-ratio reports it and lets the sides change on their own', async () => {
 		const { user, onKeepRatioChange } = renderEditor({ keepRatio: true });
 
 		await user.click(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' }));
+		await retype(user, widthBox(), '800');
 
 		expect(onKeepRatioChange).toHaveBeenCalledWith(false);
+		expect(heightBox()).toHaveValue(200);
+	});
+
+	it('checking keep-ratio locks the current ratio', async () => {
+		const { user, onKeepRatioChange } = renderEditor();
+
+		await retype(user, widthBox(), '800');
+		await retype(user, heightBox(), '100');
+		await user.click(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' }));
+		await retype(user, widthBox(), '400');
+
+		expect(onKeepRatioChange).toHaveBeenCalledWith(true);
+		expect(heightBox()).toHaveValue(50);
+	});
+
+	describe('commitPending', () => {
+		function renderWithHandle() {
+			const ref = createRef<PlotSizeEditorHandle>();
+			const rendered = renderEditor({ ref });
+			const commitPending = () => act(() => ref.current!.commitPending());
+			return { ...rendered, commitPending };
+		}
+
+		it('commits a typed size before its delay', async () => {
+			const { user, onCommit, commitPending } = renderWithHandle();
+
+			await retype(user, widthBox(), '640');
+			commitPending();
+
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 640, height: 200 }, 'typed');
+		});
+
+		it('commits a pending handle arrow-key resize', async () => {
+			const { user, onCommit, commitPending } = renderWithHandle();
+
+			handle().focus();
+			await user.keyboard('{ArrowRight}');
+			commitPending();
+
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 410, height: 200 }, 'drag');
+		});
+
+		it('does nothing during a pointer drag', async () => {
+			const { user, onCommit, commitPending } = renderWithHandle();
+
+			await user.pointer([
+				{ keys: '[MouseLeft>]', target: handle(), coords: { clientX: 500, clientY: 300 } },
+				{ target: handle(), coords: { clientX: 550, clientY: 320 } },
+			]);
+			commitPending();
+
+			expect(onCommit).not.toHaveBeenCalled();
+		});
 	});
 
 	it('does not let Enter in the size boxes bubble out of the editor', async () => {
