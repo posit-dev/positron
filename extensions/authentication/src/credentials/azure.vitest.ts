@@ -112,6 +112,7 @@ describe('parseDelegatedTokenResponse', () => {
 			errorObject: codeOf(200, { error: { message: 'Something', description: 'broke' } }),
 			resultFalse: codeOf(200, { result: false, detail: 'denied' }),
 			forbidden: codeOf(403, 'Forbidden'),
+			forbiddenConsent: codeOf(403, 'AADSTS65001: The user or administrator has not consented'),
 			serverError: codeOf(500, 'oops'),
 			missingToken: codeOf(200, { token: {} }),
 		}).toEqual({
@@ -120,7 +121,8 @@ describe('parseDelegatedTokenResponse', () => {
 			noRefreshToken: 'entra-not-configured',
 			errorObject: 'unknown',
 			resultFalse: 'unknown',
-			forbidden: 'consent-required',
+			forbidden: 'unknown',
+			forbiddenConsent: 'consent-required',
 			serverError: 'unknown',
 			missingToken: 'unknown',
 		});

@@ -145,9 +145,11 @@ async function readFileIfPresent(filePath: string): Promise<string | undefined> 
 const fetchTransport: AzureTokenTransport = (url, init) => fetch(url, init);
 
 /** Classifies a description Workbench or Entra ID returned for a failed exchange. */
-function classifyFailure(description: string, status?: number): AzureTokenErrorCode {
-	// AADSTS65001: the user or administrator has not consented to the application's permission.
-	if (/AADSTS65001|consent/i.test(description) || status === 403) {
+function classifyFailure(description: string): AzureTokenErrorCode {
+	// AADSTS65001: the user or administrator has not consented to the application's permission. A bare
+	// HTTP 403 is not taken as consent: Workbench may refuse for other reasons, and the consent message
+	// would send the administrator after the wrong fix.
+	if (/AADSTS65001|consent/i.test(description)) {
 		return 'consent-required';
 	}
 	// AADSTS700082 / AADSTS70043: the refresh token expired. AADSTS50173 / AADSTS50078: revoked or
@@ -193,7 +195,7 @@ export function parseDelegatedTokenResponse(status: number, body: string, now: n
 	}
 
 	const fail = (description: string): never => {
-		throw new AzureTokenError(classifyFailure(description, status >= 400 ? status : undefined), `Workbench refused the delegated Azure token request (HTTP ${status}): ${description}`);
+		throw new AzureTokenError(classifyFailure(description), `Workbench refused the delegated Azure token request (HTTP ${status}): ${description}`);
 	};
 
 	if (json?.oauth2_error !== undefined) {
