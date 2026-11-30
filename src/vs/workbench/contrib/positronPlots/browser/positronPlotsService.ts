@@ -734,8 +734,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	}
 
 	/**
-	 * Gets the settings a runtime should pre-render its new plots at, so that the
-	 * pre-render matches the render a new plot's view asks for.
+	 * Gets the settings a runtime should pre-render its new plots at. The size comes from
+	 * the selected plot's sizing policy, so it can differ from what a new plot's view asks for.
 	 *
 	 * @param languageId The language of the runtime.
 	 */
@@ -1131,7 +1131,6 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 					id: clientId,
 					session_id: session.sessionId,
 					code,
-					pre_render: data?.pre_render,
 					suggested_file_name: createSuggestedFileNameForPlot(this._storageService),
 					language: session.runtimeMetadata.languageId,
 					zoom_level: ZoomLevel.Fit,
@@ -1139,7 +1138,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 				// Register the plot client
 				const commProxy = this.createCommProxy(event.client, metadata);
-				const plotClient = this.createRuntimePlotClient(commProxy, metadata);
+				const plotClient = this.createRuntimePlotClient(
+					commProxy, metadata, PlotClientLocation.View, data?.pre_render);
 				// Fetch metadata from the backend to populate kind, name, execution_id, and code
 				this.fetchAndUpdateMetadata(commProxy, metadata, plotClient);
 				this.registerPlotClient(plotClient, true);
@@ -1362,14 +1362,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 	/**
 	 * Save the metadata to storage so that we can restore it when
-	 * the plot is reconnected.
+	 * the plot is reconnected. The pre-render is left out; it's only good until the plot changes.
 	 *
 	 * @param metadata the plot metadata
 	 */
 	private storePlotMetadata(metadata: IPositronPlotMetadata) {
 		this._storageService.store(
 			this.generateStorageKey(metadata.session_id, metadata.id, metadata.location),
-			JSON.stringify(metadata),
+			JSON.stringify({ ...metadata, pre_render: undefined }),
 			StorageScope.WORKSPACE,
 			StorageTarget.MACHINE
 		);
@@ -2171,7 +2171,21 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		return commProxy;
 	}
 
-	private createRuntimePlotClient(comm: PositronPlotCommProxy, metadata: IPositronPlotMetadata, location: PlotClientLocation = PlotClientLocation.View) {
+	/**
+	 * Creates a plot client for a plot comm.
+	 *
+	 * @param comm The plot's comm.
+	 * @param metadata The plot's metadata.
+	 * @param location Where the plot is shown.
+	 * @param preRender The runtime's pre-render from comm_open. Only a new plot has one;
+	 *   one saved in metadata (stored, or copied for an editor) can predate later changes.
+	 */
+	private createRuntimePlotClient(
+		comm: PositronPlotCommProxy,
+		metadata: IPositronPlotMetadata,
+		location: PlotClientLocation = PlotClientLocation.View,
+		preRender?: PlotResult,
+	) {
 		// Get the default sizing policy from configuration
 		const defaultSizingPolicy = this.getDefaultSizingPolicyForLanguage(metadata.language);
 
@@ -2182,7 +2196,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			id: sizingPolicy.id,
 			size: sizingPolicy instanceof PlotSizingPolicyCustom ? sizingPolicy.size : undefined
 		};
-		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location });
+		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location, pre_render: preRender });
 
 		// For non-Python plots, the intrinsic size is only known after querying
 		// the backend. R plots rendered through Quarto report an intrinsic size

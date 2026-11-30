@@ -246,6 +246,29 @@ describe('Positron - Plots Service', () => {
 		expect(JSON.parse(stored!).sizing_policy.id).toBe('square');
 	});
 
+	it('editor plot: asks the runtime to draw instead of reusing the pre-render from comm_open', async () => {
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+		const client = new TestRuntimeClientInstance('plot1', RuntimeClientType.Plot);
+		client.rpcHandler = vi.fn(async () => ({ data: { result: {} } }));
+		// The pre-render from comm_open is the figure before anything was drawn on it.
+		session.receiveClientCreatedMessage(client, {
+			data: {
+				pre_render: {
+					mime_type: 'image/png', data: 'RU1QVFk=',
+					settings: { pixel_ratio: 1, format: PlotRenderFormat.Png },
+				},
+			},
+		});
+		await expect(plotsService.openEditor('plot1')).rejects.toThrow('Failed to open editor');
+
+		const editorPlot = plotsService.getEditorInstance('plot1') as PlotClientInstance;
+		const storageService = ctx.instantiationService.get(IStorageService);
+		const stored = storageService.get(`positron.plot.${session.sessionId}.plot1.${PlotClientLocation.View}`, StorageScope.WORKSPACE);
+		plotsService.removeEditorPlot('plot1');
+		expect(editorPlot.lastRender).toBeUndefined();
+		expect(JSON.parse(stored!).pre_render).toBeUndefined();
+	});
+
 	it('sizing policy: a stored custom size keeps its own width and height', () => {
 		plotsService.setCustomPlotSize({ width: 500, height: 200 });
 
