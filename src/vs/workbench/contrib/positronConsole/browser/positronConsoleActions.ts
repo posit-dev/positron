@@ -692,10 +692,14 @@ export function registerPositronConsoleActions() {
 
 			// A statement from a Quarto cell that runs in ggsql runs against the cell's
 			// database, which the statement itself does not name; see consoleCode.
+			// The cell is found from the line the code starts on (codeLocation is
+			// 0-based), not the cursor's: a selection can end on the closing fence,
+			// and the line fallback can skip past blank lines into the next cell.
 			let sessionId: string | undefined;
 			if (isQuartoDoc && opts.languageId) {
+				const codeLine = codeLocation ? codeLocation.range.start.line + 1 : position.lineNumber;
 				({ code, sessionId } = await prepareQuartoConsoleCode(
-					model.uri, position.lineNumber, code, opts.languageId, undefined,
+					model.uri, codeLine, code, opts.languageId, undefined,
 					{ quartoExecutionManager, runtimeSessionService }));
 			}
 
