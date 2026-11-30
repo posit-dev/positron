@@ -38,6 +38,7 @@ import { AbstractUpdateService, createUpdateURL, getUpdateRequestHeaders, Update
 import { getRelaunchArguments } from './updateRelaunchArguments.js';
 import { getWin32UpdateType } from './win32UpdateType.js';
 // --- Start Positron ---
+import { localize } from '../../../nls.js';
 import { hasUpdate } from '../common/positronVersion.js';
 import { IStateService } from '../../state/node/state.js';
 import { ICodeWindow } from '../../window/electron-main/window.js';
@@ -552,10 +553,11 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	override async _stageUpdateFromFeed(feedUrl: string): Promise<void> {
 		this.logService.info('update#_stageUpdateFromFeed - staging the update advertised by', feedUrl);
 
-		// A zip install has no installer to stage: the feed's download would be another zip.
+		// A zip install has no installer to stage: the feed's download would be another zip. Throw
+		// rather than return, so the command reports it instead of silently doing nothing.
 		if (this.getUpdateType() === UpdateType.Archive && !this.devUpdateTesting) {
 			this.logService.warn('update#_stageUpdateFromFeed - ignored, a zip install cannot stage an update');
-			return;
+			throw new Error(localize('positron.update.stageUpdateZipInstall', "A zip install of Positron cannot stage an update. Download the new zip instead."));
 		}
 
 		// Allowed from Ready as well, replacing the pending update: the regular check runs 30

@@ -122,4 +122,12 @@ describe('Win32UpdateService for a zip install', () => {
 
 		service.dispose();
 	});
+
+	it('reports that Stage Pending Update from Feed URL cannot stage on a zip install', async () => {
+		const service = createService(undefined);
+
+		await expect(service._stageUpdateFromFeed('https://cdn.example/positron/dailies/win/x86_64/releases.json')).rejects.toThrow(/zip install/);
+
+		service.dispose();
+	});
 });
