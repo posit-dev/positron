@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
+import { azurePostgresResource } from './azureClouds.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
 import { azureTokenProvider, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
@@ -120,11 +121,22 @@ const CONNECTION_STRING_MECHANISM_ID = 'connectionString';
  */
 const ENTRA_MECHANISM_ID = 'workbench-entra';
 
-/** The Azure resource whose tokens Azure Database for PostgreSQL accepts as passwords. */
-const AZURE_POSTGRES_RESOURCE = 'https://ossrdbms-aad.database.windows.net';
-
 /** The service name shown in Azure credential errors. */
 const AZURE_POSTGRES_SERVICE_NAME = 'Azure Database for PostgreSQL';
+
+/**
+ * Fetches a Workbench-delegated Entra ID token for an Azure resource. The Authentication extension
+ * caches tokens per resource, so calling this on every connect, reconnect, and code preview costs one
+ * token exchange per token lifetime.
+ */
+function entraToken(resource: string): Promise<string> {
+	return azureTokenProvider(resource, AZURE_POSTGRES_SERVICE_NAME)();
+}
+
+/** The error shown when the Entra ID mechanism's host is not an Azure Database for PostgreSQL server. */
+function notAzureHostMessage(): string {
+	return vscode.l10n.t("Microsoft Entra ID credentials are only sent to Azure Database for PostgreSQL servers. Enter the server's Azure host name, such as myserver.postgres.database.azure.com.");
+}
 
 /**
  * The Entra ID user name an access token was issued to, from its `upn` or `preferred_username` claim,
@@ -481,11 +493,14 @@ function passwordConnectionFields(params: positron.DataConnectionParameterValues
 /**
  * Maps the Entra ID mechanism's parameter values to normalized fields. SSL is always required, as
  * Azure Database for PostgreSQL requires it. The user falls back to the one named in `defaultUser`
- * (taken from the token) when the form leaves it blank. Returns undefined when the host is missing.
+ * (taken from the token) when the form leaves it blank. Returns undefined when the host is missing or
+ * is not an Azure Database for PostgreSQL server, so no code is generated that would send the token
+ * elsewhere.
  */
 function entraConnectionFields(params: positron.DataConnectionParameterValues, defaultUser?: string, caBundle?: string): PostgresConnectionFields | undefined {
 	const host = isNonEmptyString(params.host) ? params.host : undefined;
-	if (!host) {
+	const entraResource = host ? azurePostgresResource(host) : undefined;
+	if (!host || !entraResource) {
 		return undefined;
 	}
 	return {
@@ -496,7 +511,7 @@ function entraConnectionFields(params: positron.DataConnectionParameterValues, d
 		// The password is a bearer token, so the server must prove it is the one named.
 		sslmode: 'verify-full',
 		sslrootcert: caBundle,
-		entraResource: AZURE_POSTGRES_RESOURCE,
+		entraResource,
 	};
 }
 
@@ -649,6 +664,20 @@ function requireTcpEndpoint(params: positron.DataConnectionParameterValues): { h
 }
 
 /**
+ * Validates and returns the Entra ID mechanism's endpoint and the Entra ID resource to request a
+ * token for, throwing if the host is not an Azure Database for PostgreSQL server. Checked before any
+ * token is fetched, so the token is never sent to another server.
+ */
+function requireAzureEndpoint(params: positron.DataConnectionParameterValues): { host: string; port: number; resource: string } {
+	const { host, port } = requireTcpEndpoint(params);
+	const resource = azurePostgresResource(host);
+	if (!resource) {
+		throw new Error(notAzureHostMessage());
+	}
+	return { host, port, resource };
+}
+
+/**
  * Creates the PostgreSQL DataConnectionDriver.
  * @param context The extension context, used to locate the icon asset.
  */
@@ -767,10 +796,6 @@ export function createPostgreSQLDriver(
 		mechanisms.push(entraMechanism);
 	}
 
-	// Fetches the delegated token. The Authentication extension caches it, so calling this on every
-	// connect, reconnect, and code preview costs one token exchange per token lifetime.
-	const entraToken = azureTokenProvider(AZURE_POSTGRES_RESOURCE, AZURE_POSTGRES_SERVICE_NAME);
-
 	// Return the driver.
 	return {
 		id: 'positron-data-driver-postgresql',
@@ -858,11 +883,11 @@ export function createPostgreSQLDriver(
 					return connection;
 				}
 				case ENTRA_MECHANISM_ID: {
-					const { host, port } = requireTcpEndpoint(params);
+					const { host, port, resource } = requireAzureEndpoint(params);
 
 					// Fetch a token now so a refusal surfaces before any client is built, and so a blank
 					// user can be filled from the token. Each client fetches its own (cached) token after.
-					const user = isNonEmptyString(params.user) ? params.user : entraUserFromToken(await entraToken());
+					const user = isNonEmptyString(params.user) ? params.user : entraUserFromToken(await entraToken(resource));
 					if (!user) {
 						throw new Error(vscode.l10n.t('Could not read your Microsoft Entra ID user name from the token. Enter the user name.'));
 					}
@@ -872,7 +897,7 @@ export function createPostgreSQLDriver(
 						host,
 						port,
 						user,
-						password: entraToken,
+						password: () => entraToken(resource),
 						database: isNonEmptyString(params.database) ? params.database : undefined,
 						// The password is a bearer token: verify the server before sending it.
 						ssl: true,
@@ -914,15 +939,24 @@ export function createPostgreSQLDriver(
 				case ENTRA_MECHANISM_ID: {
 					// A blank user is filled from the token, as at connect time. If no token can be had,
 					// the code omits the user and the client library's default applies.
+					// No token is fetched for a host that is not an Azure server; no code is generated then.
+					const resource = isNonEmptyString(params.host) ? azurePostgresResource(params.host) : undefined;
 					let defaultUser: string | undefined;
-					if (!isNonEmptyString(params.user) && isNonEmptyString(params.host)) {
-						defaultUser = await entraToken().then(entraUserFromToken, () => undefined);
+					if (!isNonEmptyString(params.user) && resource) {
+						defaultUser = await entraToken(resource).then(entraUserFromToken, () => undefined);
 					}
 					return generateConnectionCodeForFields(languageId, entraConnectionFields(params, defaultUser, await findSystemCaBundle()));
 				}
 				default:
 					return [];
 			}
+		},
+		async validateParameters(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnectionParameterValidation> {
+			// A blank host is left to the dialog's required-field check.
+			if (mechanismId === ENTRA_MECHANISM_ID && isNonEmptyString(params.host) && !azurePostgresResource(params.host)) {
+				return { errors: { host: notAzureHostMessage() } };
+			}
+			return {};
 		},
 		redactParameterValue(mechanismId: string, parameterId: string, value: string): string | undefined {
 			// The connection string is the only parameter shown in plaintext while embedding a
