@@ -8,6 +8,7 @@ import { IPositronConnectionsService } from '../../../../services/positronConnec
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
+import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
 import { TestLanguageRuntimeSession } from '../../../../services/runtimeSession/test/common/testLanguageRuntimeSession.js';
 import { TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { CellExecutionState, DEFAULT_EXECUTION_CONFIG, ExecutionOutputEvent, ICellFragmentProgress, ICellOutput } from '../../common/quartoExecutionTypes.js';
@@ -21,7 +22,7 @@ import { IConsoleCodeAttribution } from '../../../../services/positronConsole/co
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createModelServices } from '../../../../../editor/test/common/testTextModel.js';
 import { RuntimeOnlineState, RuntimeOutputKind, LanguageRuntimeSessionLocation, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionMode, ILanguageRuntimeMetadata, RuntimeErrorBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionWillStartEvent, RuntimeClientType, RuntimeStartMode } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { QuartoExecutionManager, shouldSkipFirstCommandFinished } from '../../browser/quartoExecutionManager.js';
 import { PromptInputState, IPromptInputModel } from '../../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { IQuartoKernelManager } from '../../browser/quartoKernelManager.js';
@@ -38,7 +39,7 @@ import { IPositronConsoleService } from '../../../../services/positronConsole/br
 import { ITerminalService } from '../../../terminal/browser/terminal.js';
 import { IMissingPackagesPreflightService } from '../../../positronMissingPackages/browser/missingPackagesPreflightService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { QUARTO_INLINE_OUTPUT_SPLIT_STATEMENTS_KEY } from '../../common/positronQuartoConfig.js';
 
@@ -118,7 +119,7 @@ describe('QuartoExecutionManager', () => {
 		const mockEphemeralStateService = new MockEphemeralStateService();
 		const mockWorkspaceContextService = new MockWorkspaceContextService();
 		mockConsoleService = new RecordingConsoleService();
-		mockRuntimeSessionService = new MockRuntimeSessionService();
+		mockRuntimeSessionService = ctx.disposables.add(new MockRuntimeSessionService());
 		configurationService = new TestConfigurationService();
 		const mockTerminalService = new MockTerminalService();
 		const modelDisposables = ctx.disposables.add(new DisposableStore());
@@ -508,6 +509,35 @@ describe('QuartoExecutionManager', () => {
 			const code = '-- @connect: duckdb://a.db\r\nSELECT 1;';
 
 			expect(await executionManager.consoleCode(documentUri, 2, code, undefined)).toBe(code);
+		});
+
+		it('sends a cell\'s database once to a session it has seen start, and resets one that names none', async () => {
+			const resetLines = [
+				'```{sql}', 'SELECT 0', '```',                                                // 1-3
+				'```{sql}', '-- @connect: duckdb://a.db', 'CREATE TEMP TABLE t AS SELECT 1;', 'SELECT * FROM t;', '```', // 4-8
+			];
+			const documentUri = URI.file('/test-connect-once.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('z', 0, 1, 3), cell('a', 1, 4, 8)], resetLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return resetLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const ggsql = ctx.disposables.add(new TestLanguageRuntimeSession(createSessionMetadata('ggsql-session'), { ...TestLanguageRuntimeMetadata, languageId: 'ggsql' }));
+			mockRuntimeSessionService.willStartSession.fire({ session: ggsql, startMode: RuntimeStartMode.Starting, activate: false, hasConsole: true });
+			const startupComm = ctx.disposables.add(new TestRuntimeClientInstance('startup', RuntimeClientType.Connection));
+			ggsql.receiveClientCreatedMessage(startupComm, { data: { code: '-- @connect: duckdb://memory' } });
+
+			expect([
+				// two statements run in quick succession, before ggsql reports the first move
+				await executionManager.consoleCode(documentUri, 6, 'CREATE TEMP TABLE t AS SELECT 1;', 'ggsql-session'),
+				await executionManager.consoleCode(documentUri, 7, 'SELECT * FROM t;', 'ggsql-session'),
+				// a cell before any @connect runs against the database the session started on
+				await executionManager.consoleCode(documentUri, 2, 'SELECT 0', 'ggsql-session'),
+			]).toEqual([
+				'-- @connect: duckdb://a.db\nCREATE TEMP TABLE t AS SELECT 1;',
+				'SELECT * FROM t;',
+				'-- @connect: duckdb://memory\nSELECT 0',
+			]);
 		});
 
 		it('passes over an earlier cell with eval: false, which a render never runs', async () => {
@@ -2022,7 +2052,7 @@ describe('QuartoExecutionManager', () => {
 				configurationService,
 				logService,
 				new TestPositronConsoleService(),
-				asRuntimeSessionService(new MockRuntimeSessionService()),
+				asRuntimeSessionService(ctx.disposables.add(new MockRuntimeSessionService())),
 				asTerminalService(new MockTerminalService()),
 				modelService,
 				languageService,
@@ -2127,7 +2157,7 @@ describe('QuartoExecutionManager', () => {
 				configurationService,
 				logService,
 				new TestPositronConsoleService(),
-				asRuntimeSessionService(new MockRuntimeSessionService()),
+				asRuntimeSessionService(ctx.disposables.add(new MockRuntimeSessionService())),
 				asTerminalService(new MockTerminalService()),
 				modelService,
 				languageService,
@@ -2650,8 +2680,9 @@ function asWorkspaceContextService(mock: MockWorkspaceContextService): IWorkspac
 	});
 }
 
-class MockRuntimeSessionService {
+class MockRuntimeSessionService extends Disposable {
 	private readonly _consoleSessions = new Map<string, ILanguageRuntimeSession>();
+	readonly willStartSession = this._register(new Emitter<IRuntimeSessionWillStartEvent>());
 
 	getSession(_sessionId: string): ILanguageRuntimeSession | undefined {
 		return undefined;
@@ -2672,6 +2703,9 @@ function asRuntimeSessionService(mock: MockRuntimeSessionService): IRuntimeSessi
 		// Production subscribes to onDidStartRuntime but never fires it from
 		// the test side; Event.None is the documented no-op event.
 		onDidStartRuntime: Event.None,
+		activeSessions: [],
+		onWillStartSession: mock.willStartSession.event,
+		onDidDeleteRuntimeSession: Event.None,
 	});
 }
 

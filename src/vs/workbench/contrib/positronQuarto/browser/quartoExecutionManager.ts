@@ -57,6 +57,7 @@ import { PromptInputState, IPromptInputModel } from '../../../../platform/termin
 import { extractExecutableCode, parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
 import { connectLine, GGSQL_LANGUAGE, ggsqlCellConnects, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
+import { GgsqlSessionDatabases } from './ggsqlSessionDatabases.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { getWindow } from '../../../../base/browser/dom.js';
 import type { EditorLayoutMetadata } from '../../runtimeNotebookKernel/browser/runtimeNotebookKernel.js';
@@ -231,6 +232,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	private readonly _onWillExecute = this._register(new Emitter<WillExecuteEvent>());
 	readonly onWillExecute: Event<WillExecuteEvent> = this._onWillExecute.event;
 
+	/** The database each ggsql session is on or headed for; see _connectPreambleAt. */
+	private readonly _ggsqlDatabases: GgsqlSessionDatabases;
+
 	constructor(
 		@IQuartoKernelManager private readonly _kernelManager: IQuartoKernelManager,
 		@IQuartoDocumentModelService private readonly _documentModelService: IQuartoDocumentModelService,
@@ -248,9 +252,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IMissingPackagesPreflightService private readonly _missingPackagesPreflightService: IMissingPackagesPreflightService,
 		@IRuntimeStartupService private readonly _runtimeStartupService: IRuntimeStartupService,
-		@IPositronConnectionsService private readonly _connectionsService: IPositronConnectionsService,
+		@IPositronConnectionsService connectionsService: IPositronConnectionsService,
 	) {
 		super();
+
+		this._ggsqlDatabases = this._register(new GgsqlSessionDatabases(_runtimeSessionService, connectionsService));
 
 		// Restore queue state on startup
 		this._restoreQueueState();
@@ -750,9 +756,14 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	 * earlier ggsql-run cell's; ggsql applies the line only at the top of an
 	 * execution, so a statement run from the middle of a cell, or a cell that
 	 * inherits its connection, would otherwise run wherever the session happens
-	 * to be. Not needed when the code starts with its own line, or when the
-	 * session is known to be on that database already: sending it again would
-	 * reconnect and drop the session's temporary state.
+	 * to be. A cell that names no database runs against the one the session
+	 * started on, as it would in a render. Not needed when the code starts with
+	 * its own line, or when the session is already headed for that database:
+	 * sending it again would reconnect and drop the session's temporary state.
+	 *
+	 * Whatever line the code will start with is noted as the session's
+	 * database, so call this only for code that is about to be sent to
+	 * `sessionId`.
 	 *
 	 * @param documentUri The Quarto document.
 	 * @param lineNumber A line of the cell the code comes from (1-based).
@@ -760,26 +771,36 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	 * @param sessionId The session it will run in, if known.
 	 */
 	async connectPreamble(documentUri: URI, lineNumber: number, code: string, sessionId: string | undefined): Promise<string> {
-		if (leadingConnectLine(code)) {
-			return '';
-		}
-		const located = await this._ggsqlCellAt(documentUri, lineNumber);
-		return located ? this._connectPreambleAt(located, code, sessionId) : '';
+		const located = leadingConnectLine(code) ? undefined : await this._ggsqlCellAt(documentUri, lineNumber);
+		return this._connectPreambleAt(located, code, sessionId);
 	}
 
-	/** {@link connectPreamble}, for a cell already located. */
-	private _connectPreambleAt({ textModel, quartoModel, index }: GgsqlCellLocation, code: string, sessionId: string | undefined): string {
-		if (leadingConnectLine(code)) {
+	/** {@link connectPreamble}, for a cell already located, if it runs in ggsql. */
+	private _connectPreambleAt(located: GgsqlCellLocation | undefined, code: string, sessionId: string | undefined): string {
+		const own = leadingConnectLine(code);
+		if (own) {
+			if (sessionId) {
+				this._ggsqlDatabases.noteSent(sessionId, own);
+			}
 			return '';
 		}
-		// The cell's database, as positron-sql reads it for completions.
+		if (!located) {
+			return '';
+		}
+		// The cell's database, as positron-sql reads it for completions. With no
+		// session yet, a cell that names none needs no reset: the session that
+		// starts for it begins on its startup database.
+		const { textModel, quartoModel, index } = located;
 		const uri = ggsqlCellConnects(quartoModel, quartoModel.cells.map(cell => cellSource(textModel, cell)))[index];
-		if (!uri) {
+		const line = uri ? connectLine(uri) : sessionId ? this._ggsqlDatabases.startupLine(sessionId) : undefined;
+		if (!line) {
 			return '';
 		}
-		const line = connectLine(uri);
-		if (sessionId && this._connectionsService.getSessionConnectionCode(sessionId) === line) {
-			return '';
+		if (sessionId) {
+			if (this._ggsqlDatabases.expectedLine(sessionId) === line) {
+				return '';
+			}
+			this._ggsqlDatabases.noteSent(sessionId, line);
 		}
 		return `${line}\n`;
 	}
