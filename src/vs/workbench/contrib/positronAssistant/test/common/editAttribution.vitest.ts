@@ -80,6 +80,8 @@ describe('changeStates', () => {
 		];
 
 		expect(changeStates(changes, braces(12), braces(12))).toEqual(['kept', 'kept']);
+		// A repeated line put back is still undone.
+		expect(changeStates([changes[0]], braces(12), braces(12))).toEqual(['undone']);
 	});
 
 	it('does not count edits made after the last change as undone', () => {
@@ -89,13 +91,13 @@ describe('changeStates', () => {
 		expect(changeStates(changes, 'a\nY\nc\n', 'a\nY\nc\n')).toEqual(['kept']);
 	});
 
-	it('is pending for a line kept in review and then changed again', () => {
+	it('is pending for a later change to a line kept in review', () => {
 		const changes = [
 			{ before: file(), after: file({ c: 'X' }) },
 			{ before: file({ c: 'X' }), after: file({ c: 'Z' }) },
 		];
 
-		expect(changeStates(changes, file({ c: 'X' }), file({ c: 'Z' }))).toEqual(['pending', 'pending']);
+		expect(changeStates(changes, file({ c: 'X' }), file({ c: 'Z' }))).toEqual(['kept', 'pending']);
 	});
 
 	it('keeps every change when the file ends as the last change left it', () => {
