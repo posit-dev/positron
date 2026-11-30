@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { readFileSync } from 'fs';
+import { promises as fsPromises, readFileSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as positron from 'positron';
@@ -483,7 +483,7 @@ function passwordConnectionFields(params: positron.DataConnectionParameterValues
  * Azure Database for PostgreSQL requires it. The user falls back to the one named in `defaultUser`
  * (taken from the token) when the form leaves it blank. Returns undefined when the host is missing.
  */
-function entraConnectionFields(params: positron.DataConnectionParameterValues, defaultUser?: string): PostgresConnectionFields | undefined {
+function entraConnectionFields(params: positron.DataConnectionParameterValues, defaultUser?: string, caBundle?: string): PostgresConnectionFields | undefined {
 	const host = isNonEmptyString(params.host) ? params.host : undefined;
 	if (!host) {
 		return undefined;
@@ -493,9 +493,40 @@ function entraConnectionFields(params: positron.DataConnectionParameterValues, d
 		port: typeof params.port === 'number' ? params.port : 5432,
 		user: isNonEmptyString(params.user) ? params.user : defaultUser,
 		database: isNonEmptyString(params.database) ? params.database : undefined,
-		sslmode: 'require',
+		// The password is a bearer token, so the server must prove it is the one named.
+		sslmode: 'verify-full',
+		sslrootcert: caBundle,
 		entraResource: AZURE_POSTGRES_RESOURCE,
 	};
+}
+
+/**
+ * Where the supported Linux distributions keep the operating system's trusted CAs as one PEM file,
+ * including any an administrator added. Debian and Ubuntu; RHEL and its rebuilds; SLES and openSUSE.
+ */
+const SYSTEM_CA_BUNDLES = [
+	'/etc/ssl/certs/ca-certificates.crt',
+	'/etc/pki/tls/certs/ca-bundle.crt',
+	'/var/lib/ca-certificates/ca-bundle.pem',
+] as const;
+
+/**
+ * The operating system's CA bundle, for libpq's `sslrootcert` in generated code. A file path works
+ * with every libpq; the `system` keyword needs libpq 16, which RHEL 8 and 9 and Ubuntu 22.04 do not
+ * ship, and R links the system libpq. The code runs where it is generated (the Workbench session), so
+ * the path found here is the one the code will see. Undefined when none exists, in which case libpq
+ * looks for `~/.postgresql/root.crt` and refuses to connect without it rather than skip verification.
+ */
+async function findSystemCaBundle(): Promise<string | undefined> {
+	for (const candidate of SYSTEM_CA_BUNDLES) {
+		try {
+			await fsPromises.access(candidate);
+			return candidate;
+		} catch {
+			// Not on this distribution; try the next.
+		}
+	}
+	return undefined;
 }
 
 /**
@@ -843,7 +874,9 @@ export function createPostgreSQLDriver(
 						user,
 						password: entraToken,
 						database: isNonEmptyString(params.database) ? params.database : undefined,
+						// The password is a bearer token: verify the server before sending it.
 						ssl: true,
+						sslVerify: true,
 					}, dataExplorerHandler, logger);
 					await connection.connect();
 					return connection;
@@ -885,7 +918,7 @@ export function createPostgreSQLDriver(
 					if (!isNonEmptyString(params.user) && isNonEmptyString(params.host)) {
 						defaultUser = await entraToken().then(entraUserFromToken, () => undefined);
 					}
-					return generateConnectionCodeForFields(languageId, entraConnectionFields(params, defaultUser));
+					return generateConnectionCodeForFields(languageId, entraConnectionFields(params, defaultUser, await findSystemCaBundle()));
 				}
 				default:
 					return [];
