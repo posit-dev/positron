@@ -82,6 +82,7 @@ describe('shouldSkipFirstCommandFinished', () => {
 const sessionConnectionCodes = new Map<string, string>();
 const connectionsService = stubInterface<IPositronConnectionsService>({
 	getSessionConnectionCode: (sessionId: string) => sessionConnectionCodes.get(sessionId),
+	onDidChangeSessionConnectionCode: Event.None,
 });
 
 describe('QuartoExecutionManager', () => {

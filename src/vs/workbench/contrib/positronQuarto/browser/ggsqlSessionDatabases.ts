@@ -5,6 +5,7 @@
 
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { RuntimeOnlineState, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService, RuntimeClientType, RuntimeStartMode } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { GGSQL_LANGUAGE, leadingConnectLine } from '../common/quartoLanguages.js';
@@ -64,7 +65,10 @@ interface SessionDatabase {
  *    record pointing at a database the session never went to, so both make
  *    the database unknown too. Unknown costs at most one reconnect.
  *  - The first connection comm of a new kernel names its startup database,
- *    which a cell that names no database runs against.
+ *    which a cell that names no database runs against. ggsql opens it before
+ *    Positron listens for new comms, so it usually arrives through Positron's
+ *    listing of the comms already open, which the connections service reports.
+ *    Once a `@connect` line has started to run, a comm is a move instead.
  */
 export class GgsqlSessionDatabases extends Disposable {
 	private readonly _databases = new Map<string, SessionDatabase>();
@@ -73,6 +77,7 @@ export class GgsqlSessionDatabases extends Disposable {
 	constructor(
 		runtimeSessionService: IRuntimeSessionService,
 		private readonly _connectionsService: IPositronConnectionsService,
+		private readonly _logService: ILogService,
 	) {
 		super();
 		// Sessions already running were not seen starting, so their startup
@@ -110,6 +115,7 @@ export class GgsqlSessionDatabases extends Disposable {
 			database.expected = line;
 			database.sent.push(line);
 		}
+		this._trace(sessionId, `noted ${line}`, database);
 	}
 
 	/**
@@ -128,6 +134,7 @@ export class GgsqlSessionDatabases extends Disposable {
 			return;
 		}
 		const sessionId = session.sessionId;
+		this._logService.trace(`[GgsqlSessionDatabases] watching ${sessionId} (${starting ? 'starting' : 'already running'})`);
 		const database: SessionDatabase = {
 			awaitingStartup: starting,
 			startup: undefined,
@@ -162,12 +169,15 @@ export class GgsqlSessionDatabases extends Disposable {
 			if (database.sent.length === 0) {
 				database.expected = code;
 			}
+			this._trace(sessionId, `reported ${code}`, database);
 		}));
 		store.add(session.onDidReceiveRuntimeMessageInput(message => {
 			const line = leadingConnectLine(message.code);
 			if (!line) {
 				return;
 			}
+			// Any comm from here on reports this move, not the startup database.
+			database.awaitingStartup = false;
 			database.running = { parentId: message.parent_id, line, before: database.current, moved: false };
 			database.current = line;
 			const index = database.sent.indexOf(line);
@@ -177,6 +187,21 @@ export class GgsqlSessionDatabases extends Disposable {
 			} else if (database.sent.length === 0) {
 				database.expected = line;
 			}
+			this._trace(sessionId, `started running ${line}`, database);
+		}));
+		store.add(this._connectionsService.onDidChangeSessionConnectionCode(e => {
+			if (e.sessionId !== sessionId || e.code === undefined || !database.awaitingStartup) {
+				return;
+			}
+			// The startup comm, found among those open when Positron connected.
+			// Moves are followed above, from the comms as they open.
+			database.awaitingStartup = false;
+			database.startup = e.code;
+			if (database.current === undefined && database.sent.length === 0) {
+				database.current = e.code;
+				database.expected = e.code;
+			}
+			this._trace(sessionId, `found startup ${e.code}`, database);
 		}));
 		store.add(session.onDidReceiveRuntimeMessageError(message => {
 			const running = database.running;
@@ -186,6 +211,7 @@ export class GgsqlSessionDatabases extends Disposable {
 				// The connect may have failed, leaving the session where it was.
 				database.current = undefined;
 				database.expected = database.sent.at(-1);
+				this._trace(sessionId, 'connect may have failed', database);
 			}
 		}));
 		store.add(session.onDidReceiveRuntimeMessageState(message => {
@@ -203,6 +229,10 @@ export class GgsqlSessionDatabases extends Disposable {
 			}
 		}));
 		store.add(session.onDidEndSession(() => resetForNewKernel(database)));
+	}
+
+	private _trace(sessionId: string, event: string, database: SessionDatabase | undefined): void {
+		this._logService.trace(`[GgsqlSessionDatabases] ${sessionId}: ${event}; startup=${database?.startup}, expected=${database?.expected}, current=${database?.current}, sent=${database?.sent.length}`);
 	}
 }
 

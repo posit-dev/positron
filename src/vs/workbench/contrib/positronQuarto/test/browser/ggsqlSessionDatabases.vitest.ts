@@ -7,12 +7,13 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
-import { IPositronConnectionsService } from '../../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
+import { IPositronConnectionsService, ISessionConnectionCodeChangeEvent } from '../../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { IRuntimeSessionService, IRuntimeSessionWillStartEvent, RuntimeClientType, RuntimeStartMode } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { TestLanguageRuntimeSession } from '../../../../services/runtimeSession/test/common/testLanguageRuntimeSession.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { GgsqlSessionDatabases } from '../../browser/ggsqlSessionDatabases.js';
+import { NullLogService } from '../../../../../platform/log/common/log.js';
 
 const GGSQL_RUNTIME: ILanguageRuntimeMetadata = {
 	base64EncodedIconSvg: '',
@@ -41,6 +42,8 @@ describe('GgsqlSessionDatabases', () => {
 	/** Connection codes Positron recorded for sessions this did not see start. */
 	let reported: Map<string, string>;
 	let willStart: Emitter<IRuntimeSessionWillStartEvent>;
+	/** Positron's report of a session's connection code, as its listing of open comms finds it. */
+	let listed: Emitter<ISessionConnectionCodeChangeEvent>;
 	let databases: GgsqlSessionDatabases;
 	let session: TestLanguageRuntimeSession;
 
@@ -70,6 +73,7 @@ describe('GgsqlSessionDatabases', () => {
 	beforeEach(() => {
 		reported = new Map();
 		willStart = disposables.add(new Emitter<IRuntimeSessionWillStartEvent>());
+		listed = disposables.add(new Emitter<ISessionConnectionCodeChangeEvent>());
 		databases = disposables.add(new GgsqlSessionDatabases(
 			stubInterface<IRuntimeSessionService>({
 				activeSessions: [],
@@ -78,7 +82,9 @@ describe('GgsqlSessionDatabases', () => {
 			}),
 			stubInterface<IPositronConnectionsService>({
 				getSessionConnectionCode: (sessionId: string) => reported.get(sessionId),
+				onDidChangeSessionConnectionCode: listed.event,
 			}),
+			new NullLogService(),
 		));
 		session = startSession();
 		report(MEMORY);
@@ -138,6 +144,26 @@ describe('GgsqlSessionDatabases', () => {
 		databases.forget('g');   // a cell run cancelled before it ran
 
 		expect([afterIdleInterrupt, afterInterrupt, databases.expectedLine('g')]).toEqual([MEMORY, undefined, undefined]);
+	});
+
+	it('takes the startup database from Positron\'s listing of open comms, and a later comm as a move', () => {
+		session = startSession();
+		listed.fire({ sessionId: 'g', code: MEMORY });   // the startup comm, found by listing
+		databases.noteSent('g', A);
+		echo('connect', `${A}\nSELECT 1`);
+		report(A);
+		listed.fire({ sessionId: 'g', code: A });   // the connections service reporting the move
+
+		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([MEMORY, A]);
+	});
+
+	it('does not take a move as the startup database when the startup comm was missed', () => {
+		session = startSession();
+		databases.noteSent('g', A);
+		echo('connect', `${A}\nSELECT 1`);
+		report(A);
+
+		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([undefined, A]);
 	});
 
 	it('takes the startup database of a kernel that replaces one that exited', () => {

@@ -256,7 +256,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	) {
 		super();
 
-		this._ggsqlDatabases = this._register(new GgsqlSessionDatabases(_runtimeSessionService, connectionsService));
+		this._ggsqlDatabases = this._register(new GgsqlSessionDatabases(_runtimeSessionService, connectionsService, _logService));
 
 		// Restore queue state on startup
 		this._restoreQueueState();
@@ -793,6 +793,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		const { textModel, quartoModel, index } = located;
 		const uri = ggsqlCellConnects(quartoModel, quartoModel.cells.map(cell => cellSource(textModel, cell)))[index];
 		const line = uri ? connectLine(uri) : sessionId ? this._ggsqlDatabases.startupLine(sessionId) : undefined;
+		this._logService.trace(`[QuartoExecutionManager] ggsql cell ${index} in session ${sessionId}: database ${uri || '(none)'}, line ${line}, headed for ${sessionId ? this._ggsqlDatabases.expectedLine(sessionId) : '(no session)'}`);
 		if (!line) {
 			return '';
 		}
