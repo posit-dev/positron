@@ -11,12 +11,13 @@ import { Application, createApp } from '../../infra';
 import { provisionTestFiles } from '../../infra/test-runner';
 import { AppFixtureOptions } from './app.fixtures';
 import { AWS_MANAGED_ROLE_NAME } from '../../pages/workbench/dashboard.page';
+import { WORKBENCH_OPENID_USER } from '../../pages/workbench/auth.page';
 import { runDockerCommand, copyUserSettingsToContainer, copyKeyBindingsToContainer, dockerSettingsOverrides, enablePositAIProviderInContainer, restorePositAIProviderInContainer, RunResult } from './docker-utils';
 
 export { RunResult };
 
 const CONTAINER_NAME = 'test';
-const OPENID_USER = 'rstudio-ide-test';
+const OPENID_USER = WORKBENCH_OPENID_USER;
 const AWS_MANAGED_ROLE_ARN = `arn:aws:iam::749683154838:role/${AWS_MANAGED_ROLE_NAME}`;
 
 /**
@@ -44,7 +45,7 @@ export async function WorkbenchApp(
 		await app.connectToExternalServer();
 
 		// Workbench: Login to Posit Workbench. The Azure shard signs in via OIDC against the
-		// rstudio-ide-test service account in Azure AD; everything else uses local user1 creds.
+		// Positron service account in Azure AD; everything else uses local user1 creds.
 		if (signsInWithOpenId) {
 			await app.positWorkbench.auth.signInWithAzure();
 		} else {
@@ -86,14 +87,14 @@ export async function WorkbenchApp(
 		}
 
 		if (signsInWithOpenId) {
-			// The Azure session runs as the JIT user rstudio-ide-test, which reads
+			// The Azure session runs as the JIT user positron.service, which reads
 			// settings from its own home dir (created by PAM on session launch), not
 			// user1's. Provision the same settings there so the workspace opens trusted
 			// (security.workspace.trust.enabled=false) and provider settings like the
 			// Foundry endpoint reach the session.
 			await provisionUserSettings(
-				'/home/rstudio-ide-test/.positron-server/',
-				'rstudio-ide-test',
+				`/home/${OPENID_USER}/.positron-server/`,
+				OPENID_USER,
 				dockerSettingsOverrides({ useLegacyNotebookEditor, enableDataConnections, enableFoundryAssistant, extraSettings })
 			);
 			// createNewProject skipped the Open Folder step: the JIT user has no test-files
@@ -103,13 +104,13 @@ export async function WorkbenchApp(
 			// Explorer's "Open Folder" button does not exist on that path.
 			if (newProjectCreated) {
 				await runDockerCommand(
-					`docker exec ${CONTAINER_NAME} bash -c "mkdir -p /home/rstudio-ide-test/test-files && cp -r /home/user1/test-files/. /home/rstudio-ide-test/test-files/ && chown -R rstudio-ide-test /home/rstudio-ide-test/test-files"`,
-					'Copy test-files into rstudio-ide-test home (Azure JIT user)'
+					`docker exec ${CONTAINER_NAME} bash -c "mkdir -p /home/${OPENID_USER}/test-files && cp -r /home/user1/test-files/. /home/${OPENID_USER}/test-files/ && chown -R ${OPENID_USER} /home/${OPENID_USER}/test-files"`,
+					`Copy test-files into ${OPENID_USER} home (Azure JIT user)`
 				);
 				await app.positWorkbench.dashboard.openWorkspaceFolder('test-files');
 			}
 		}
-		// The Azure shard runs as a freshly-provisioned JIT user (rstudio-ide-test)
+		// The Azure shard runs as a freshly-provisioned JIT user (positron.service)
 		// whose interpreter discovery / runtime startup does not settle the way
 		// user1's warm environment does -- it sits on "Discovering interpreters"
 		// well past the 90s gate. These credential/assistant tests don't use a
@@ -259,14 +260,14 @@ async function resetOpenIdUserSettings(settingsOverrides?: object): Promise<void
  * ownership/permissions so the session user can read them.
  *
  * Used for the standard `user1` account and, on the Azure shard, for the JIT
- * user (`rstudio-ide-test`) whose home dir only exists after PAM creates it on
+ * user (`positron.service`) whose home dir only exists after PAM creates it on
  * session launch. The Azure session reads settings from the JIT user's home, so
  * the workspace-trust disablers and provider settings (e.g. the Foundry
  * endpoint) must be copied there too -- otherwise the session opens in
  * restricted mode with an unconfigured provider.
  *
  * @param serverDir The `.positron-server/` directory, with trailing slash.
- * @param owner The chown target (e.g. `user1:user1g` or `rstudio-ide-test`).
+ * @param owner The chown target (e.g. `user1:user1g` or `positron.service`).
  * @param settingsOverrides Test-driven settings merged last over the fixtures.
  */
 async function provisionUserSettings(serverDir: string, owner: string, settingsOverrides?: object): Promise<void> {
