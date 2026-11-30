@@ -34,9 +34,6 @@ RUN echo "Using architecture: ${ARCH}" && \
     echo "QUARTO_ARCH: ${QUARTO_ARCH}" && \
     echo "R_ARCH_SUFFIX: ${R_ARCH_SUFFIX}"
 
-# Arguments
-ARG TOKEN
-
 # Set environment variables
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
@@ -110,11 +107,13 @@ RUN npm install -g node-gyp npm-run-all yarn
 # Persist Cargo on PATH for this and future layers
 ENV PATH="/root/.cargo/bin:${PATH}"
 
-RUN set -eux; \
+# The token is a build secret. No -x until after the clone: the trace would print the token.
+RUN --mount=type=secret,id=github_token set -eu; \
     mkdir -p positron-license && \
     cd positron-license && \
-    git clone --depth 1 https://x-access-token:${TOKEN}@github.com/posit-dev/positron-license.git . && \
+    git clone --depth 1 "https://x-access-token:$(cat /run/secrets/github_token)@github.com/posit-dev/positron-license.git" . && \
     git remote set-url origin https://github.com/posit-dev/positron-license.git && \
+    set -x && \
     curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable && \
     cd pdol && \
     cargo build
