@@ -40,7 +40,7 @@ describe('runtimeLanguageOf', () => {
 });
 
 describe('leadingConnectLine', () => {
-	it('reads the last leading @connect line, past options and blank lines, as ggsql does', () => {
+	it('reads the last leading @connect line, past blank lines and @uncache, as ggsql does', () => {
 		expect([
 			leadingConnectLine('\n-- @connect: duckdb://a.db\n-- @connect:  duckdb://b.db \nSELECT 1'),
 			leadingConnectLine('SELECT 1;\n-- @connect: duckdb://a.db'),
