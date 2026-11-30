@@ -735,6 +735,47 @@ def test_inspect_by_name(varname: str, shell: PositronShell, variables_comm: Dum
     verify_inspect([varname, encode_access_key(0)], "1")
 
 
+def _add(x, y=1):
+    return x + y
+
+
+def _noargs():
+    pass
+
+
+class _Greeter:
+    def greet(self, name):
+        return f"Hello, {name}"
+
+
+@pytest.mark.parametrize(
+    ("display_name", "value", "expected"),
+    [
+        pytest.param("_add", _add, "(x, y=1)", id="name_matches"),
+        pytest.param("plus", _add, "_add(x, y=1)", id="alias"),
+        pytest.param("square", lambda n: n * n, "(n)", id="lambda"),
+        pytest.param("greet", _Greeter().greet, "(name)", id="method_name_matches"),
+        pytest.param("hello", _Greeter().greet, "_Greeter.greet(name)", id="method_alias"),
+    ],
+)
+def test_function_display_value(display_name: str, value: Any, expected: str) -> None:
+    # The name column already shows a function's name, so the value drops it only when they match.
+    summary = not_none(_summarize_variable(display_name, value))
+    assert summary.display_value == expected
+
+
+def test_inspect_list_of_functions(shell: PositronShell, variables_comm: DummyComm) -> None:
+    # An expanded list's rows are named by index, so the values keep the function names.
+    shell.user_ns["fns"] = [_add, _noargs]
+
+    children = _do_inspect(_encode_path(["fns"]), variables_comm)
+
+    assert [(child.display_name, child.display_value) for child in children] == [
+        ("0", "_add(x, y=1)"),
+        ("1", "_noargs()"),
+    ]
+
+
 def _verify_inspect(
     encoded_path: list[JsonData],
     children: list[Variable],

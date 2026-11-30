@@ -388,11 +388,14 @@ class FunctionInspector(PositronInspector[Callable]):
         return False
 
     def get_display_value(self, *, level: int = 0) -> tuple[str, bool]:
-        sig = inspect.signature(self.value) if callable(self.value) else "()"
-        # At the top level, the Variables pane already shows the name in its own column.
-        # Nested inside a collection, the name is the only way to tell which function it is.
-        name = "" if level == 0 else self.value.__qualname__
-        return _maybe_truncate_string(f"{name}{sig}", level=level)
+        return _maybe_truncate_string(f"{self.value.__qualname__}{self._signature()}", level=level)
+
+    def get_signature_display_value(self) -> tuple[str, bool]:
+        """Get the display value without the function's name, for a row that already shows it."""
+        return _maybe_truncate_string(str(self._signature()))
+
+    def _signature(self) -> inspect.Signature | str:
+        return inspect.signature(self.value) if callable(self.value) else "()"
 
     def get_kind(self) -> str:
         return "function"

@@ -13,7 +13,7 @@ import types
 from typing import TYPE_CHECKING, Any
 
 from .access_keys import decode_access_key, encode_access_key
-from .inspectors import get_inspector
+from .inspectors import FunctionInspector, PositronInspector, get_inspector
 from .positron_comm import CommMessage, JsonRpcErrorCode, PositronComm
 from .utils import (
     JsonData,
@@ -841,7 +841,7 @@ def _summarize_variable(key: Any, value: Any, display_name: str | None = None) -
 
         kind_str = ins.get_kind()
         kind = VariableKind(kind_str)
-        display_value, is_truncated = ins.get_display_value()
+        display_value, is_truncated = _get_display_value(ins, value, display_name)
         display_type = ins.get_display_type()
         type_info = ins.get_type_info()
         access_key = encode_access_key(key)
@@ -882,6 +882,20 @@ def _summarize_variable(key: Any, value: Any, display_name: str | None = None) -
             is_truncated=False,
             updated_time=timestamp(),
         )
+
+
+def _get_display_value(ins: PositronInspector, value: Any, display_name: str) -> tuple[str, bool]:
+    """
+    Get a variable's display value, without a function's name when the row already shows it.
+
+    A lambda's name, `<lambda>`, doesn't identify it either, so it's always dropped.
+    """
+    if isinstance(ins, FunctionInspector) and getattr(value, "__name__", None) in (
+        display_name,
+        "<lambda>",
+    ):
+        return ins.get_signature_display_value()
+    return ins.get_display_value()
 
 
 def _summarize_children(parent: Any, limit: int = MAX_CHILDREN) -> list[Variable]:
