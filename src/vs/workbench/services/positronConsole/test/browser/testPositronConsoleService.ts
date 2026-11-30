@@ -313,7 +313,6 @@ export class TestPositronConsoleInstance implements IPositronConsoleInstance {
 	private readonly _onDidNavigateInputHistoryDownEmitter = new Emitter<void>();
 	private readonly _onDidNavigateInputHistoryUpEmitter = new Emitter<DidNavigateInputHistoryUpEventArgs>();
 	private readonly _onDidEngageHistoryInfixSearchEmitter = new Emitter<void>();
-	private readonly _onDidAcceptHistorySuggestionEmitter = new Emitter<void>();
 	private readonly _onDidClearInputHistoryEmitter = new Emitter<void>();
 	private readonly _onDidSetPendingCodeEmitter = new Emitter<string | undefined>();
 	private readonly _onDidExecuteCodeEmitter = new Emitter<ILanguageRuntimeCodeExecutedEvent>();
@@ -398,10 +397,6 @@ export class TestPositronConsoleInstance implements IPositronConsoleInstance {
 
 	get onDidEngageHistoryInfixSearch(): Event<void> {
 		return this._onDidEngageHistoryInfixSearchEmitter.event;
-	}
-
-	get onDidAcceptHistorySuggestion(): Event<void> {
-		return this._onDidAcceptHistorySuggestionEmitter.event;
 	}
 
 	get onDidClearInputHistory(): Event<void> {
@@ -572,10 +567,6 @@ export class TestPositronConsoleInstance implements IPositronConsoleInstance {
 
 	engageHistoryInfixSearch(): void {
 		this._onDidEngageHistoryInfixSearchEmitter.fire();
-	}
-
-	acceptHistorySuggestion(): void {
-		this._onDidAcceptHistorySuggestionEmitter.fire();
 	}
 
 	clearInputHistory(): void {

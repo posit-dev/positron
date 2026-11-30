@@ -252,11 +252,9 @@ export const promptWhenIncompleteSettingId = 'console.promptWhenIncomplete';
 export const notebookPlotPreviewHeightSettingId = 'console.notebookPlotPreviewHeight';
 
 /**
- * The settings that control whether the Console input suggests completions from
- * input history, and how many characters must be typed before it does.
+ * The setting that controls the source of inline suggestions in the Console input.
  */
-export const historySuggestionsEnabledSettingId = 'console.historySuggestions.enabled';
-export const historySuggestionsMinimumLengthSettingId = 'console.historySuggestions.minimumLength';
+export const inlineSuggestionsSettingId = 'console.inlineSuggestions';
 
 /**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
@@ -391,18 +389,16 @@ configurationRegistry.registerConfiguration({
 			default: true,
 			description: localize('positron.console.promptWhenIncomplete', "When enabled, code submitted in the Console is checked for completeness first; if it is incomplete, the Console prompts for more input instead of running it. When disabled, submitted code runs immediately without a completeness check."),
 		},
-		// Whether to suggest completions from input history
-		[historySuggestionsEnabledSettingId]: {
-			type: 'boolean',
-			default: true,
-			markdownDescription: localize('positron.console.historySuggestions.enabled', "Controls whether the Console suggests completing what you type with code you have run before in the same language. Accept a suggestion with Right Arrow or Shift+Tab."),
-		},
-		// How many characters must be typed before suggesting from input history
-		[historySuggestionsMinimumLengthSettingId]: {
-			type: 'number',
-			minimum: 1,
-			default: 3,
-			markdownDescription: localize('positron.console.historySuggestions.minimumLength', "The number of characters you must type before the Console suggests a completion from input history. Applies when `#console.historySuggestions.enabled#` is on."),
+		// The source of inline suggestions (ghost text) in the Console input
+		[inlineSuggestionsSettingId]: {
+			type: 'string',
+			enum: ['history', 'off'],
+			enumDescriptions: [
+				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
+				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
+			],
+			default: 'history',
+			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
 		}
 	}
 });
@@ -1556,11 +1552,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	private readonly _onDidEngageHistoryInfixSearchEmitter = this._register(new Emitter<void>());
 
 	/**
-	 * The onDidAcceptHistorySuggestion event emitter.
-	 */
-	private readonly _onDidAcceptHistorySuggestionEmitter = this._register(new Emitter<void>());
-
-	/**
 	 * The onDidClearInputHistory event emitter.
 	 */
 	private readonly _onDidClearInputHistoryEmitter = this._register(new Emitter<void>);
@@ -1989,11 +1980,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	readonly onDidEngageHistoryInfixSearch = this._onDidEngageHistoryInfixSearchEmitter.event;
 
 	/**
-	 * onDidAcceptHistorySuggestion event.
-	 */
-	readonly onDidAcceptHistorySuggestion = this._onDidAcceptHistorySuggestionEmitter.event;
-
-	/**
 	 * onDidClearInputHistory event.
 	 */
 	readonly onDidClearInputHistory = this._onDidClearInputHistoryEmitter.event;
@@ -2160,13 +2146,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 */
 	engageHistoryInfixSearch(): void {
 		this._onDidEngageHistoryInfixSearchEmitter.fire();
-	}
-
-	/**
-	 * Accepts the suggestion from input history shown in the input, if any.
-	 */
-	acceptHistorySuggestion(): void {
-		this._onDidAcceptHistorySuggestionEmitter.fire();
 	}
 
 	/**

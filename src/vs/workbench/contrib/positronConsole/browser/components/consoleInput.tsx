@@ -7,7 +7,7 @@
 import './consoleInput.css';
 
 // React.
-import { FocusEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
 
 // Other dependencies.
 import * as DOM from '../../../../../base/browser/dom.js';
@@ -34,8 +34,8 @@ import { SelectionClipboardContributionID } from '../../../codeEditor/browser/se
 import { LanguageRuntimeSessionMode, RuntimeCodeExecutionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { PositronConsoleInputCursorBoundary } from '../../../../common/contextkeys.js';
 import { HistoryBrowserPopup } from './historyBrowserPopup.js';
-import { HistorySuggestion } from './historySuggestion.js';
-import { HistorySuggestionController } from './historySuggestionController.js';
+import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
+import { registerHistoryInlineCompletionsProvider } from '../consoleHistoryInlineCompletions.js';
 import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrategy.js';
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
@@ -77,9 +77,7 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 	const positronConsoleContext = usePositronConsoleContext();
 
 	// Reference hooks.
-	const consoleInputRef = useRef<HTMLDivElement>(null);
 	const codeEditorWidgetContainerRef = useRef<HTMLDivElement>(undefined!);
-	const historySuggestionControllerRef = useRef<HistorySuggestionController | undefined>(undefined);
 
 	// State hooks.
 	const [, setCodeEditorWidget, codeEditorWidgetRef] = useStateRef<CodeEditorWidget>(undefined!);
@@ -95,7 +93,6 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		useStateRef<HistoryNavigator2<IInputHistoryEntry> | undefined>(undefined);
 	const [, setCurrentCodeFragment, currentCodeFragmentRef] =
 		useStateRef<string | undefined>(undefined);
-	const [historySuggestion, setHistorySuggestion] = useState<string | undefined>(undefined);
 	const shouldExecuteOnStartRef = useRef(false);
 
 	// Whether a submission started from this console input is currently in
@@ -350,8 +347,8 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		// Update the selected index to the last (most recent) item.
 		setHistoryBrowserSelectedIndex(matches.length - 1);
 
-		// Take down the history suggestion, if it's up.
-		historySuggestionControllerRef.current?.hide();
+		// Take down the inline suggestion, if it's up.
+		InlineCompletionsController.get(codeEditorWidgetRef.current)?.model.get()?.stop();
 
 		// Take down the autocomplete widget, if it's up. It conflicts with (and
 		// eats keyboard events intended for) the history browser.
@@ -744,6 +741,7 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 					MarkerController.ID,
 					ParameterHintsController.ID,
 					FormatOnType.ID,
+					InlineCompletionsController.ID,
 				])
 			}
 		);
@@ -799,20 +797,13 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 
 		// Suggest completions from the language's input history, except while
 		// the history browser is up or the user is navigating history.
-		const historySuggestionController = disposableStore.add(new HistorySuggestionController(
-			codeEditorWidget,
-			getLanguageInputEntries,
-			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined,
-			services.configurationService,
-			services.contextKeyService
+		disposableStore.add(registerHistoryInlineCompletionsProvider(
+			services.languageFeaturesService,
+			inputModel,
+			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined ?
+				getLanguageInputEntries() :
+				[]
 		));
-		historySuggestionControllerRef.current = historySuggestionController;
-		disposableStore.add(historySuggestionController.onDidChange(setHistorySuggestion));
-		disposableStore.add(props.positronConsoleInstance.onDidAcceptHistorySuggestion(() => {
-			if (historySuggestionController.accept()) {
-				updateCodeEditorWidgetPosition(Position.Last, Position.Last);
-			}
-		}));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for
 		// keybindings that should only fire when the cursor is at the top or bottom of the
@@ -1187,16 +1178,8 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		{ 'hidden': props.hidden }
 	);
 	return (
-		<div ref={consoleInputRef} className={consoleInputClassName} tabIndex={0} onFocus={focusHandler}>
+		<div className={consoleInputClassName} tabIndex={0} onFocus={focusHandler}>
 			<div ref={codeEditorWidgetContainerRef} />
-			{historySuggestion !== undefined && consoleInputRef.current &&
-				<HistorySuggestion
-					container={consoleInputRef.current}
-					editor={codeEditorWidgetRef.current}
-					suggestion={historySuggestion}
-					viewport={consoleInputRef.current.closest<HTMLElement>('.console-instance')}
-				/>
-			}
 			{historyBrowserActive &&
 				<HistoryBrowserPopup
 					bottomPx={historyBrowserBottomPx}

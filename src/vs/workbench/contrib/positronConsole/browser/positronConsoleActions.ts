@@ -19,7 +19,7 @@ import { KeyChord, KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { ILocalizedString } from '../../../../platform/action/common/action.js';
 import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
-import { PositronConsoleFocused, PositronConsoleHistorySuggestionVisible, PositronConsoleInputCursorBoundary } from '../../../common/contextkeys.js';
+import { PositronConsoleFocused, PositronConsoleInputCursorBoundary } from '../../../common/contextkeys.js';
 import { Context as SuggestContext } from '../../../../editor/contrib/suggest/browser/suggest.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -63,7 +63,6 @@ const enum PositronConsoleCommandId {
 	NavigateInputHistoryUp = 'workbench.action.positronConsole.navigateInputHistoryUp',
 	NavigateInputHistoryUpUsingPrefixMatch = 'workbench.action.positronConsole.navigateInputHistoryUpUsingPrefixMatch',
 	EngageHistoryInfixSearch = 'workbench.action.positronConsole.engageHistoryInfixSearch',
-	AcceptHistorySuggestion = 'workbench.action.positronConsole.acceptHistorySuggestion',
 	ShowNotebookConsole = 'workbench.action.positronConsole.showNotebookConsole'
 }
 
@@ -1486,39 +1485,6 @@ export function registerPositronConsoleActions() {
 					sticky: false
 				});
 			}
-		}
-	});
-
-	/**
-	 * Register the action to accept the suggestion from input history shown in
-	 * the console input. To make Tab accept a suggestion when one is shown, bind
-	 * Tab to this command with `positronConsoleHistorySuggestionVisible` in its
-	 * `when` clause; otherwise Tab keeps its default behavior.
-	 */
-	registerAction2(class extends Action2 {
-		constructor() {
-			super({
-				id: PositronConsoleCommandId.AcceptHistorySuggestion,
-				title: {
-					value: localize('workbench.action.positronConsole.acceptHistorySuggestion', "Accept History Suggestion"),
-					original: 'Accept History Suggestion'
-				},
-				category,
-				keybinding: {
-					primary: KeyCode.RightArrow,
-					secondary: [KeyMod.Shift | KeyCode.Tab],
-					when: ContextKeyExpr.and(
-						PositronConsoleFocused,
-						EditorContextKeys.textInputFocus,
-						PositronConsoleHistorySuggestionVisible,
-					),
-					weight: KeybindingWeight.WorkbenchContrib,
-				},
-			});
-		}
-
-		run(accessor: ServicesAccessor) {
-			accessor.get(IPositronConsoleService).activePositronConsoleInstance?.acceptHistorySuggestion();
 		}
 	});
 
