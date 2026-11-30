@@ -12,7 +12,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeSession } from '../../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from '../../common/languageRuntimeService.js';
 import { PlotRenderFormat, PlotResult, PlotSize, PositronPlotComm } from '../../common/positronPlotComm.js';
-import { DeferredRender, OperationType, PositronPlotRenderQueue, RenderRequest } from '../../common/positronPlotRenderQueue.js';
+import { DeferredRender, PositronPlotRenderQueue, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PositronPlotRenderQueue', () => {
 	const disposables = ensureNoLeakedDisposables();
@@ -38,6 +38,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 
 	/** Resolve every comm render issued so far, letting the queue move on to the next one. */
 	async function drain(): Promise<void> {
+		// Each round lets the queue start one more render; 10 is more than any test queues.
 		for (let i = 0; i < 10; i++) {
 			renderResults.forEach(r => r.complete(result));
 			await timeout(0);
@@ -67,7 +68,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		queue = disposables.add(new PositronPlotRenderQueue(session, new NullLogService()));
 	});
 
-	it('cancelQueuedOperation removes only the given operation', async () => {
+	it('cancelling one one-time render or queueing a pane render leaves other one-time renders queued', async () => {
 		runtimeState = RuntimeState.Busy;
 		const first = queue.queueOneTimeRender(request(200), comm);
 		const second = queue.queueOneTimeRender(request(300), comm);
@@ -87,13 +88,6 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		await expect(paneRender.promise).resolves.toBeDefined();
 	});
 
-	it('cancelQueuedOperation returns false once the operation started', () => {
-		const operation = queue.queueOperation({ type: OperationType.Render, ...request(200) }, comm);
-
-		expect(queue.cancelQueuedOperation(operation)).toBe(false);
-		expect(commRender).toHaveBeenCalledTimes(1);
-	});
-
 	it('started resolves only when processing begins', async () => {
 		runtimeState = RuntimeState.Busy;
 		const render = queue.queueOneTimeRender(request(200), comm);
@@ -107,18 +101,6 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		await timeout(0);
 		expect(started).toBe(true);
 		await drain();
-	});
-
-	it('queue() renders do not cancel one-time renders', async () => {
-		runtimeState = RuntimeState.Busy;
-		const oneTime = queue.queueOneTimeRender(request(200), comm);
-		const paneRender = queue.queue(new DeferredRender(request(400)), comm);
-
-		setState(RuntimeState.Idle);
-		await drain();
-
-		expect((await oneTime.promise).uri).toMatch(/^data:image\/png;base64,/);
-		expect((await paneRender.promise).uri).toMatch(/^data:image\/png;base64,/);
 	});
 
 	it('cancel settles the promise even after start', async () => {

@@ -371,18 +371,16 @@ export class PositronPlotRenderQueue extends Disposable {
 	/**
 	 * Remove and cancel a single operation that has not started yet.
 	 *
-	 * @param operation The operation to cancel
-	 * @returns `true` if the operation was removed; `false` if it already started or is not queued
+	 * @param operation The operation to cancel; ignored if it already started or is not queued
 	 */
-	public cancelQueuedOperation(operation: DeferredPlotOperation): boolean {
+	private cancelQueuedOperation(operation: DeferredPlotOperation): void {
 		const index = this._queue.findIndex(queued => queued.operation === operation);
 		if (index < 0) {
-			return false;
+			return;
 		}
 		operation.cancel();
 		this._queue.splice(index, 1);
 		this.trace(`Cancelled queued ${operation.operationRequest.type} operation`);
-		return true;
 	}
 
 	/**

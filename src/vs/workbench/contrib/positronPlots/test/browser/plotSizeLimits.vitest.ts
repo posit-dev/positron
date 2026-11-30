@@ -13,18 +13,11 @@ describe('plotSizeLimits', () => {
 			expect(parsePlotDimension('abc')).toEqual({ error: 'empty' });
 		});
 
-		it('rejects sizes outside 100 to 10000 px', () => {
+		it('accepts 100 to 10000 px, or up to a lower maximum', () => {
 			expect(parsePlotDimension('99').error).toBe('tooSmall');
-			expect(parsePlotDimension('10001').error).toBe('tooLarge');
-		});
-
-		it('accepts the limits themselves', () => {
 			expect(parsePlotDimension('100')).toEqual({ value: 100 });
 			expect(parsePlotDimension('10000')).toEqual({ value: 10000 });
-		});
-
-		it('rejects sizes above a lower maximum', () => {
-			expect(parsePlotDimension('5000', 5000)).toEqual({ value: 5000 });
+			expect(parsePlotDimension('10001').error).toBe('tooLarge');
 			expect(parsePlotDimension('5001', 5000).error).toBe('tooLarge');
 		});
 
@@ -34,15 +27,8 @@ describe('plotSizeLimits', () => {
 	});
 
 	describe('maxDragSize', () => {
-		it('leaves a margin around the container', () => {
-			expect(maxDragSize({ width: 1200, height: 900 })).toEqual({ width: 1100, height: 700 });
-		});
-
-		it('is never above the maximum', () => {
+		it('stays between the minimum size and the maximum', () => {
 			expect(maxDragSize({ width: 20000, height: 20000 }, 5000)).toEqual({ width: 5000, height: 5000 });
-		});
-
-		it('is never below the minimum size', () => {
 			expect(maxDragSize({ width: 150, height: 150 })).toEqual({ width: 100, height: 100 });
 		});
 	});

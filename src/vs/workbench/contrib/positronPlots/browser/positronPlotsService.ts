@@ -99,8 +99,8 @@ const SizingPolicyStorageKey = 'positron.plots.sizingPolicy';
 const CustomPlotSizeStorageKey = 'positron.plots.customPlotSize';
 
 /** Whether the Copy Plot dialog keeps the aspect ratio. */
-const CopyKeepAspectRatioStorageKey = 'positronPlots.copyKeepAspectRatio';
-const CopyResolutionStorageKey = 'positronPlots.copyResolution';
+export const CopyKeepAspectRatioStorageKey = 'positronPlots.copyKeepAspectRatio';
+export const CopyResolutionStorageKey = 'positronPlots.copyResolution';
 
 /** The config key used to store the dark mode setting */
 const OldDarkFilterModeConfigKey = 'positron.plots.darkFilter';

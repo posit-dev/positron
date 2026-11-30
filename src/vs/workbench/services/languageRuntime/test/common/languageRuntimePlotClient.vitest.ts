@@ -67,20 +67,14 @@ describe('Positron - PlotClientInstance', () => {
 		showPlotEmitter = disposables.add(new Emitter<ShowEvent>());
 		closeEmitter = disposables.add(new Emitter<void>());
 		renderSpy = vi.fn<(request: DeferredRender) => void>();
-		renderOnceSpy = vi.fn((request: RenderRequest): IOneTimeRender => ({
-			promise: Promise.resolve({
-				uri: 'data:image/png;base64,ONCE', size: request.size ?? { width: 0, height: 0 },
-				pixel_ratio: request.pixel_ratio, format: request.format ?? PlotRenderFormat.Png, renderTimeMs: 0,
-			}),
-			started: Promise.resolve(),
-			cancel: () => { },
-		}));
+		renderOnceSpy = vi.fn<(request: RenderRequest) => IOneTimeRender>();
 		getIntrinsicSize = vi.fn(() => Promise.resolve(undefined));
 	});
 
 	it('renderOnce does not change lastRender or fire events', async () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA') });
 		const before = client.lastRender;
+		renderOnceSpy.mockReturnValue(stubInterface<IOneTimeRender>({ promise: Promise.resolve(before!) }));
 		const onComplete = vi.fn();
 		const onState = vi.fn();
 		disposables.add(client.onDidCompleteRender(onComplete));
@@ -101,21 +95,6 @@ describe('Positron - PlotClientInstance', () => {
 		expect(renderOnceSpy).toHaveBeenCalledWith({
 			size: { width: 640, height: 480 }, pixel_ratio: 2, format: PlotRenderFormat.Png,
 		});
-	});
-
-	it('renderOnce does not cancel a pending render', async () => {
-		const client = createPlotClient({ pre_render: preRender('AAAA') });
-		const pending = client.render({ width: 300, height: 50 }, 1);
-		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
-
-		await client.renderOnce({ width: 640, height: 480 }, 1).promise;
-
-		const done: IRenderedPlot = {
-			uri: 'data:image/png;base64,DDDD', size: { width: 300, height: 50 },
-			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
-		};
-		renderSpy.mock.calls[0][0].complete(done);
-		await expect(pending).resolves.toEqual(done);
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {

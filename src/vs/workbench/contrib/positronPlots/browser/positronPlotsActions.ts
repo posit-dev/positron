@@ -7,7 +7,8 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import * as nls from '../../../../nls.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ILocalizedString } from '../../../../platform/action/common/action.js';
-import { Action2, IAction2Options, ISubmenuItem, MenuId } from '../../../../platform/actions/common/actions.js';
+import { Action2, IAction2Options, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { combinedDisposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IsDevelopmentContext } from '../../../../platform/contextkey/common/contextkeys.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -574,17 +575,6 @@ export class PlotsActiveEditorCopyAction extends Action2 {
 		});
 	}
 
-	/** The split Copy button in the editor tab, shown only for dynamic plots. */
-	static readonly SUBMENU_ITEM: ISubmenuItem = {
-		title: localize2('positron.plots.copySubMenuTitle', 'Copy the plot'),
-		submenu: PlotsActiveEditorCopyAction.SUBMENU_ID,
-		isSplitButton: true,
-		when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
-		group: 'navigation',
-		order: 2,
-		icon: Codicon.copy
-	};
-
 	/**
 	 * Runs the action and copies the plot from the active editor to the clipboard.
 	 *
@@ -630,6 +620,26 @@ export class PlotsActiveEditorCopyAtCustomSizeAction extends Action2 {
 		const commandService = accessor.get(ICommandService);
 		return commandService.executeCommand(PlotsCopyAtCustomSizeAction.ID, PlotActionTarget.ACTIVE_EDITOR);
 	}
+}
+
+/**
+ * Registers the editor tab Copy actions and the split Copy button shown for dynamic plots. The
+ * main click of the split button copies at once; the arrow opens the menu.
+ */
+export function registerEditorCopyActions(): IDisposable {
+	return combinedDisposable(
+		registerAction2(PlotsActiveEditorCopyAction),
+		registerAction2(PlotsActiveEditorCopyAtCustomSizeAction),
+		MenuRegistry.appendMenuItem(MenuId.EditorActionsLeft, {
+			title: localize2('positron.plots.copySubMenuTitle', 'Copy the plot'),
+			submenu: PlotsActiveEditorCopyAction.SUBMENU_ID,
+			isSplitButton: true,
+			when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+			group: 'navigation',
+			order: 2,
+			icon: Codicon.copy
+		}),
+	);
 }
 
 /**

@@ -484,7 +484,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 					{showBusy && <ProgressBar />}
 				</div>
 				{/* The notes show under the frame; this region announces them. */}
-				<div className='plot-size-status plot-size-offscreen' role='status'>{statusNote}</div>
+				<div className='plot-size-status plot-size-offscreen' data-testid='plot-size-status' role='status'>{statusNote}</div>
 			</div>
 			<div
 				className='plot-size-area'

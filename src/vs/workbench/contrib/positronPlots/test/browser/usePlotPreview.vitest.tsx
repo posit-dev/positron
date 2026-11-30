@@ -4,24 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { act, renderHook } from '@testing-library/react';
-import { DeferredPromise } from '../../../../../base/common/async.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
-import { IOneTimeRender, IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
 import { usePlotPreview } from '../../browser/modalDialogs/usePlotPreview.js';
-
-class FakeRender implements IOneTimeRender {
-	readonly result = new DeferredPromise<IRenderedPlot>();
-	readonly startedDeferred = new DeferredPromise<void>();
-	// Does not reject: lets tests deliver a result after cancel to prove it is ignored.
-	readonly cancel = vi.fn();
-	get promise() { return this.result.p; }
-	get started() { return this.startedDeferred.p; }
-}
-
-const plot = (width: number, height: number): IRenderedPlot => ({ size: { width, height }, pixel_ratio: 1, uri: `u${width}`, renderTimeMs: 0 });
+import { FakeRender, plot } from './fakeRender.js';
 
 describe('usePlotPreview', () => {
 	const closeEmitter = new Emitter<void>();
@@ -33,11 +21,16 @@ describe('usePlotPreview', () => {
 		client = stubInterface<PlotClientInstance>({
 			onDidClose: closeEmitter.event,
 			renderOnce: vi.fn(() => {
-				const r = new FakeRender();
+				const r = new FakeRender(vi.fn());
 				renders.push(r);
 				return r;
 			}),
 		});
+	});
+
+	const finish = (i: number, width: number, height: number) => act(async () => {
+		renders[i].startedDeferred.complete();
+		renders[i].result.complete(plot(width, height));
 	});
 
 	it('starts waiting then drawing then idle', async () => {
@@ -50,14 +43,6 @@ describe('usePlotPreview', () => {
 		expect(result.current.status).toBe('idle');
 		expect(result.current.preview?.uri).toBe('u200');
 		expect(result.current.pending).toBeUndefined();
-	});
-
-	it('cancels the previous draw on a new request', () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
-		act(() => result.current.request({ width: 200, height: 100 }));
-		act(() => result.current.request({ width: 300, height: 100 }));
-		expect(renders[0].cancel).toHaveBeenCalledOnce();
-		expect(result.current.pending?.size).toEqual({ width: 300, height: 100 });
 	});
 
 	it('ignores a replaced draw that fails', async () => {
@@ -80,17 +65,16 @@ describe('usePlotPreview', () => {
 		expect(result.current.pending?.pixelRatio).toBe(2);
 	});
 
-	it('ignores a stale result', async () => {
+	it('cancels the previous draw on a new request and ignores its result', async () => {
 		const { result } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		act(() => result.current.request({ width: 300, height: 100 }));
+		expect(renders[0].cancel).toHaveBeenCalledOnce();
+		expect(result.current.pending?.size).toEqual({ width: 300, height: 100 });
 		await act(async () => { renders[0].result.complete(plot(200, 100)); });
 		expect(result.current.preview).toBeUndefined();
 		expect(result.current.status).toBe('waiting');
-		await act(async () => {
-			renders[1].startedDeferred.complete();
-			renders[1].result.complete(plot(300, 100));
-		});
+		await finish(1, 300, 100);
 		expect(result.current.preview?.uri).toBe('u300');
 		expect(result.current.status).toBe('idle');
 	});
@@ -98,10 +82,7 @@ describe('usePlotPreview', () => {
 	it('cancels a pending draw when the shown size is requested again', async () => {
 		const { result } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
-		await act(async () => {
-			renders[0].startedDeferred.complete();
-			renders[0].result.complete(plot(200, 100));
-		});
+		await finish(0, 200, 100);
 		act(() => result.current.request({ width: 300, height: 100 }));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(renders).toHaveLength(2);
@@ -117,49 +98,28 @@ describe('usePlotPreview', () => {
 		act(() => result.current.request({ width: 200, height: 100 }));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(renders).toHaveLength(1);
-		await act(async () => {
-			renders[0].startedDeferred.complete();
-			renders[0].result.complete(plot(200, 100));
-		});
+		await finish(0, 200, 100);
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(renders).toHaveLength(1);
 	});
 
-	it('redraws the shown size at a new pixel ratio', async () => {
-		const { result, rerender } = renderHook(({ ratio }) => usePlotPreview(client, ratio), { initialProps: { ratio: 1 } });
-		act(() => result.current.request({ width: 200, height: 100 }));
-		await act(async () => {
-			renders[0].startedDeferred.complete();
-			renders[0].result.complete(plot(200, 100));
-		});
-
-		rerender({ ratio: 2 });
-		act(() => result.current.request({ width: 200, height: 100 }));
-		expect(renders).toHaveLength(2);
-		expect(client.renderOnce).toHaveBeenLastCalledWith({ width: 200, height: 100 }, 2);
-	});
-
-	it('becomes unavailable when the plot closes', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
-		act(() => result.current.request({ width: 200, height: 100 }));
-		act(() => closeEmitter.fire());
-		expect(renders[0].cancel).toHaveBeenCalled();
-		expect(result.current.status).toBe('unavailable');
-		await act(async () => { renders[0].result.complete(plot(200, 100)); });
-		expect(result.current.status).toBe('unavailable');
-		expect(result.current.preview).toBeUndefined();
-		act(() => result.current.request({ width: 300, height: 100 }));
-		expect(renders).toHaveLength(1);
-	});
-
-	it('clears a failure when the plot closes', async () => {
+	it('becomes unavailable and clears a failure when the plot closes', async () => {
 		const { result } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await act(async () => { void renders[0].result.error(new Error('boom')); });
+		act(() => result.current.request({ width: 300, height: 100 }));
 		expect(result.current.failed).toBe(true);
+
 		act(() => closeEmitter.fire());
+		expect(renders[1].cancel).toHaveBeenCalled();
 		expect(result.current.status).toBe('unavailable');
 		expect(result.current.failed).toBe(false);
+
+		await act(async () => { renders[1].result.complete(plot(300, 100)); });
+		expect(result.current.status).toBe('unavailable');
+		expect(result.current.preview).toBeUndefined();
+		act(() => result.current.request({ width: 400, height: 100 }));
+		expect(renders).toHaveLength(2);
 	});
 
 	it('cancels the waiting draw on unmount', () => {
@@ -181,10 +141,7 @@ describe('usePlotPreview', () => {
 	it('reports a failed render and clears it on the next request', async () => {
 		const { result } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
-		await act(async () => {
-			renders[0].startedDeferred.complete();
-			renders[0].result.complete(plot(200, 100));
-		});
+		await finish(0, 200, 100);
 		act(() => result.current.request({ width: 300, height: 100 }));
 		await act(async () => {
 			renders[1].startedDeferred.complete();

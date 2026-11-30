@@ -14,25 +14,14 @@ describe('PositronModalDialog centering', () => {
 	const disposables = ensureNoLeakedDisposables();
 
 	let renderer: PositronModalReactRenderer;
-	let originalClientWidth: PropertyDescriptor | undefined;
-	let originalClientHeight: PropertyDescriptor | undefined;
 
 	afterEach(() => {
 		cleanup();
-		for (const [name, descriptor] of [['clientWidth', originalClientWidth], ['clientHeight', originalClientHeight]] as const) {
-			if (descriptor) {
-				Object.defineProperty(HTMLElement.prototype, name, descriptor);
-			} else {
-				delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
-			}
-		}
 	});
 
 	beforeEach(() => {
-		originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-		originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-		Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
-		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 800 });
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
 		const onResize = disposables.add(new Emitter<UIEvent>());
 		renderer = stubInterface<PositronModalReactRenderer>({
 			onResize: onResize.event,
@@ -54,15 +43,11 @@ describe('PositronModalDialog centering', () => {
 		expect(boxLeft()).toBe('200px');
 	});
 
-	it('centers on mount and keeps its position on a width change with keepPosition', () => {
+	it('with keepPosition, keeps its position until it would leave the screen', () => {
 		const { rerender } = render(dialog(400, true));
 		expect(boxLeft()).toBe('300px');
 		rerender(dialog(600, true));
 		expect(boxLeft()).toBe('300px');
-	});
-
-	it('moves just enough to stay on screen when it grows past the edge with keepPosition', () => {
-		const { rerender } = render(dialog(400, true));
 		rerender(dialog(800, true));
 		// 1000 container - 800 width - 40 gutter.
 		expect(boxLeft()).toBe('160px');

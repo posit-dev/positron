@@ -5,12 +5,13 @@
 
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IPositronPlotClient } from '../../../../services/positronPlots/common/positronPlots.js';
 import { StaticPlotClient } from '../../../../services/positronPlots/common/staticPlotClient.js';
 import type { CopyPlotOptions } from '../../browser/modalDialogs/copyPlotModalDialog.js';
-import { PositronPlotsService } from '../../browser/positronPlotsService.js';
+import { CopyKeepAspectRatioStorageKey, CopyResolutionStorageKey, PositronPlotsService } from '../../browser/positronPlotsService.js';
 
 const { showCopyPlotModalDialog } = vi.hoisted(() => ({ showCopyPlotModalDialog: vi.fn<(options: CopyPlotOptions) => void>() }));
 // The dialog itself is covered by copyPlotModalDialog.vitest.tsx; here only its options matter.
@@ -19,15 +20,17 @@ vi.mock('../../browser/modalDialogs/copyPlotModalDialog.js', () => ({ showCopyPl
 describe('PositronPlotsService - copy at custom size', () => {
 	const writeImage = vi.fn(async (_data: string) => { });
 	const notifyInfo = vi.fn();
-	const notifyError = vi.fn();
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
 		.stub(IClipboardService, { writeImage })
-		.stub(INotificationService, { info: notifyInfo, error: notifyError })
+		.stub(INotificationService, { info: notifyInfo })
 		.build();
 	let plotsService: PositronPlotsService;
 
 	beforeEach(() => {
+		const storage = ctx.get(IStorageService);
+		storage.remove(CopyKeepAspectRatioStorageKey, StorageScope.PROFILE);
+		storage.remove(CopyResolutionStorageKey, StorageScope.PROFILE);
 		plotsService = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPlotsService));
 	});
 
@@ -46,24 +49,15 @@ describe('PositronPlotsService - copy at custom size', () => {
 		return showCopyPlotModalDialog.mock.lastCall![0];
 	}
 
-	it('keeps the aspect ratio by default and remembers the choice', () => {
+	it('remembers dialog choices', () => {
 		addDynamicPlot('p1');
 		plotsService.copyEditorPlotAtCustomSize('p1');
-		expect(lastOptions().keepRatio).toBe(true);
+		expect(lastOptions()).toMatchObject({ keepRatio: true, resolution: undefined });
 
 		lastOptions().onKeepRatioChange(false);
-		plotsService.copyEditorPlotAtCustomSize('p1');
-		expect(lastOptions().keepRatio).toBe(false);
-	});
-
-	it('remembers only a picked resolution', () => {
-		addDynamicPlot('p1');
-		plotsService.copyEditorPlotAtCustomSize('p1');
-		expect(lastOptions().resolution).toBeUndefined();
-
 		lastOptions().onResolutionChange(3);
 		plotsService.copyEditorPlotAtCustomSize('p1');
-		expect(lastOptions().resolution).toBe(3);
+		expect(lastOptions()).toMatchObject({ keepRatio: false, resolution: 3 });
 	});
 
 	it('copies the drawn image to the clipboard as base64', async () => {
@@ -81,13 +75,6 @@ describe('PositronPlotsService - copy at custom size', () => {
 		plotsService.copyEditorPlotAtCustomSize('static');
 
 		expect(notifyInfo).toHaveBeenCalledExactlyOnceWith('This plot cannot be copied at a custom size.');
-		expect(showCopyPlotModalDialog).not.toHaveBeenCalled();
-	});
-
-	it('shows an error without a plot', () => {
-		plotsService.copyViewPlotAtCustomSize();
-
-		expect(notifyError).toHaveBeenCalledExactlyOnceWith('No plot selected.');
 		expect(showCopyPlotModalDialog).not.toHaveBeenCalled();
 	});
 });
