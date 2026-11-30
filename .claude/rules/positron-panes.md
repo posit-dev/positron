@@ -43,12 +43,12 @@ Never use `react-window`. Positron plans to remove it as a dependency. Variables
 Let the browser scroll an `overflow: auto` element, and add all three of these:
 
 - **Wheel on web:** `onWheel={keepWheelFromWorkbench}` (`src/vs/workbench/browser/positronWorkbenchWheel.ts`), as in `consoleInstance.tsx`. See [Why the wheel fails on web](#why-the-wheel-fails-on-web).
-- **Scrollbar styling:** `::-webkit-scrollbar` rules scoped to the pane's own class. See `consoleInstance.css`.
+- **Scrollbar styling:** import `src/vs/base/browser/ui/positronComponents/positronScrollbar.css` and add the `positron-scrollbar` class to the scrolling element, as in `panZoomImage.tsx`. It draws thin scrollbars in the theme's colors. To change the 8px size, set `--_positron-scrollbar-size` on the element or an ancestor, as `positronHistoryPanel.css` does.
 - **Scroll position when the pane is hidden:** subscribe to `IReactComponentContainer.onSaveScrollPosition` and `onRestoreScrollPosition`, and use `DOM.saveParentsScrollTop` and `restoreParentsScrollTop`. See `variablesInstance.tsx`. The pane's view class implements `IReactComponentContainer` and passes itself to the React component, as `PositronHistoryViewPane` does in `positronHistoryView.tsx`.
 
 If new content arrives at the bottom, decide whether the view should follow it. The console keeps the view at the bottom unless the user scrolls up, which the code calls scroll lock (`consoleInstance.tsx`). If the content can grow without limit, cap it, as the console does with its scrollback size setting.
 
-No shared component does this yet. Console, Variables, History, Plots, and Runtime Sessions each handle some of these pieces by hand. If you are about to repeat it again, create a shared React component in `src/vs/base/browser/ui/positronComponents/` that renders the `overflow: auto` element and handles all three. Keep the browser doing the scrolling (see [Avoid](#avoid)).
+There is no shared React component for these three, and none is needed. The wheel fix is one prop, the scrollbar look is one class, and saving the scroll position depends on how each view class is set up.
 
 Test wheel and trackpad scrolling in a web build (see the `drive-positron-web` skill), not only on desktop.
 
@@ -76,6 +76,7 @@ If an existing VS Code editor already does the job, such as the diff editor, emb
 - **Scrolling the element yourself with `scrollBy(e.deltaX, e.deltaY)`.** That ignores line-based wheel deltas, smooth scrolling, trackpad momentum, and Shift+wheel.
 - **Calling `preventDefault()` in a React `onWheel` handler.** React registers its wheel listener as passive (a promise to the browser never to cancel the event), so the browser ignores the call. If you really need to cancel a wheel event, use a native listener with `{ passive: false }`, as `dataGridWaffle.tsx` does.
 - **Unscoped `::-webkit-scrollbar` rules.** They change every scrollbar in the app.
+- **Copying `::-webkit-scrollbar` rules into a pane's CSS.** Use the `positron-scrollbar` class. Keep only the rules that differ in the pane, such as Variables hiding its horizontal scrollbar.
 
 ## Known scrolling bugs
 
