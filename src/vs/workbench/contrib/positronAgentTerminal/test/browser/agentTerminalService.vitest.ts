@@ -53,6 +53,8 @@ describe('PositronAgentTerminalService', () => {
 		/** Whether the shell has turned on bracketed paste. */
 		bracketedPaste?: boolean;
 		scrollback?: number;
+		/** Whether shell integration uses its Windows (ConPTY) heuristics. */
+		windowsPty?: boolean;
 	}
 
 	/** A terminal whose buffer and shell integration are a real headless xterm's. */
@@ -101,6 +103,10 @@ describe('PositronAgentTerminalService', () => {
 			isDisposed: false,
 			dispose: vi.fn(),
 		});
+		if (options.windowsPty) {
+			// Creates the capability, which then reports commands as on Windows.
+			await write('\x1b]633;P;IsWindows=True\x07');
+		}
 		if (options.attachTo === undefined) {
 			await write(`${options.bracketedPaste ? '\x1b[?2004h' : ''}${PROMPT}`);
 		}
@@ -228,6 +234,16 @@ describe('PositronAgentTerminalService', () => {
 		expect(terminal.instance.sendText).toHaveBeenCalledWith('\x03', false);
 		expect(command).toMatchObject({ commandLine: 'make', running: false, exitCode: 0 });
 		await terminal.flush();
+		expect(service.readOutput(OWNER, id, command.id, 0, 10).lines).toEqual(['built']);
+	});
+
+	it('tracks one command per run on Windows, where shell integration reports it starting twice', async () => {
+		const { service, terminal, id } = await setup(() => finishes('built\r\n', 2), { windowsPty: true });
+
+		const command = await service.runCommand(OWNER, id, 'make', 1000, CancellationToken.None);
+		expect(command).toMatchObject({ commandLine: 'make', running: false, exitCode: 2 });
+		await terminal.flush();
+		expect(service.getStatus(OWNER, id).commands).toHaveLength(1);
 		expect(service.readOutput(OWNER, id, command.id, 0, 10).lines).toEqual(['built']);
 	});
 
@@ -365,7 +381,7 @@ describe('PositronAgentTerminalService', () => {
 		await second.after.write(`two\r\n${D(0)}${PROMPT}`);
 
 		expect(second.service.getStatus(OWNER, terminal.id).commands[0]).toMatchObject({ id: serve.id, running: false, exitCode: 0 });
-		expect(second.service.readOutput(OWNER, terminal.id, serve.id, 0, 10).lines).toEqual(['$ serve', 'one', 'two']);
+		expect(second.service.readOutput(OWNER, terminal.id, serve.id, 0, 10).lines).toEqual(['serve', 'one', 'two']);
 	});
 
 	it('waits for terminals that outlived a window reload before listing them', async () => {

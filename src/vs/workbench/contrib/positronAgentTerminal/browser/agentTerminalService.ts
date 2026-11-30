@@ -19,6 +19,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ILifecycleService } from '../../../services/lifecycle/common/lifecycle.js';
 import { ICommandDetectionCapability, ITerminalCommand, TerminalCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
+import { ICurrentPartialCommand } from '../../../../platform/terminal/common/capabilities/commandDetection/terminalCommand.js';
 import { PromptInputState } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { ITerminalInstance, ITerminalService } from '../../terminal/browser/terminal.js';
@@ -83,14 +84,14 @@ class AgentCommand {
 	readonly startTime: number;
 	endTime: number | undefined;
 	exitCode: number | undefined;
-	/** Where its output starts in the terminal's buffer. */
+	/** The line its output starts on in the terminal's buffer, and the column on that line. */
 	start: IMarker | undefined;
+	startX: number | undefined;
 	/** Where its output ends, once it finished. */
 	end: IMarker | undefined;
 	private readonly _finished = new DeferredPromise<void>();
 
-	constructor(readonly id: string, readonly commandLine: string, start: IMarker | undefined, saved?: ISavedAgentCommand) {
-		this.start = start;
+	constructor(readonly id: string, readonly commandLine: string, saved?: ISavedAgentCommand) {
 		this.startTime = saved?.startTime ?? Date.now();
 		this.endTime = saved?.endTime;
 		this.exitCode = saved?.exitCode;
@@ -119,6 +120,7 @@ class AgentCommand {
 	/** Takes its output's place in the buffer from the command shell integration restored. */
 	link(restored: ITerminalCommand): void {
 		this.start = restored.executedMarker;
+		this.startX = restored.executedX;
 		this.end = restored.endMarker;
 	}
 
@@ -177,6 +179,8 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 	 * reports it starting.
 	 */
 	private _resumed = false;
+	/** Shell integration's own record of `_current`, which it replaces when a command finishes. */
+	private _currentExecution: ICurrentPartialCommand | undefined;
 
 	constructor(
 		readonly ownerId: string,
@@ -190,7 +194,7 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 		if (adoption) {
 			this._nextCommandId = adoption.saved.nextCommandId;
 			for (const saved of adoption.saved.commands) {
-				const command = new AgentCommand(saved.id, saved.commandLine, undefined, saved);
+				const command = new AgentCommand(saved.id, saved.commandLine, saved);
 				this._commands.push(command);
 				if (command.running) {
 					this._current = command;
@@ -246,7 +250,9 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 				}
 				this._current = undefined;
 			} else {
+				// Its output starts after its prompt.
 				current.start = this._detection?.currentCommand?.commandStartMarker;
+				current.startX = this._detection?.currentCommand?.commandStartX;
 				this._resumed = true;
 			}
 		}
@@ -280,7 +286,7 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 	/** A command's output, read from the terminal's buffer. */
 	readOutput(command: AgentCommand): ICommandOutput {
 		const buffer = this.instance.xterm?.raw.buffer.normal;
-		return buffer ? readCommandOutput(buffer, command.start, command.end) : { lines: [], trimmed: false };
+		return buffer ? readCommandOutput(buffer, command.start, command.startX, command.end) : { lines: [], trimmed: false };
 	}
 
 	commandDto(command: AgentCommand): IAgentTerminalCommand {
@@ -358,10 +364,20 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 		if (this._replaying || this._resumed) {
 			return;
 		}
-		this._current?.finish(undefined, undefined);
 		const executed = detection.currentCommand;
+		if (this._current && executed === this._currentExecution) {
+			// On Windows, shell integration reports a command starting again as it
+			// corrects where the command starts.
+			this._current.start = executed?.commandExecutedMarker;
+			this._current.startX = executed?.commandExecutedX;
+			return;
+		}
+		this._current?.finish(undefined, undefined);
+		this._currentExecution = executed;
 		const pending = this._pending?.sent ? this._pending : undefined;
-		const command = new AgentCommand(String(this._nextCommandId++), pending?.commandLine ?? executed?.command ?? '', executed?.commandExecutedMarker);
+		const command = new AgentCommand(String(this._nextCommandId++), pending?.commandLine ?? executed?.command ?? '');
+		command.start = executed?.commandExecutedMarker;
+		command.startX = executed?.commandExecutedX;
 		this._commands.push(command);
 		const finished = this._commands.filter(c => !c.running);
 		if (this._commands.length > MAX_COMMANDS && finished.length) {
@@ -377,6 +393,12 @@ class AgentTerminal extends Disposable implements IAgentTerminal {
 	private _onFinished(command: ITerminalCommand): void {
 		if (this._replaying) {
 			return;
+		}
+		// Shell integration settles where a command started when it finishes, on
+		// Windows. A command resumed after a reload lost its start, so keeps its own.
+		if (this._current && !this._resumed && command.executedMarker) {
+			this._current.start = command.executedMarker;
+			this._current.startX = command.executedX;
 		}
 		this._resumed = false;
 		this._current?.finish(command.exitCode, command.endMarker);

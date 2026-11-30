@@ -4328,7 +4328,10 @@ declare module 'positron' {
 		/** Whether the command is still running. */
 		readonly running: boolean;
 
-		/** The exit code the shell reported, once the command finished. */
+		/**
+		 * The exit code the shell reported, once the command finished.
+		 * PowerShell reports only success (0) or failure (1).
+		 */
 		readonly exitCode: number | undefined;
 
 		/** When the command started, in milliseconds since the epoch. */

@@ -18,13 +18,14 @@ export interface ICommandOutput {
 }
 
 /**
- * A command's output as the terminal shows it: the buffer lines from `start`
- * up to `end`, or to the cursor while the command runs. Wrapped lines are
- * joined, and trailing blank lines are dropped. If `start` scrolled out of the
- * buffer, the output begins at the buffer's first line. A command with no
- * `start`, such as one that ended without running, has no output.
+ * A command's output as the terminal shows it: the buffer from column
+ * `startX` of line `start` up to line `end`, or to the cursor while the
+ * command runs. Wrapped lines are joined, and trailing blank lines are
+ * dropped. If `start` scrolled out of the buffer, the output begins at the
+ * buffer's first line. A command with no `start`, such as one that ended
+ * without running, has no output.
  */
-export function readCommandOutput(buffer: IBuffer, start: IMarker | undefined, end: IMarker | undefined): ICommandOutput {
+export function readCommandOutput(buffer: IBuffer, start: IMarker | undefined, startX: number | undefined, end: IMarker | undefined): ICommandOutput {
 	if (!start) {
 		return { lines: [], trimmed: false };
 	}
@@ -43,11 +44,16 @@ export function readCommandOutput(buffer: IBuffer, start: IMarker | undefined, e
 		}
 		// A wrapped line continues on the next row, which carries the flag.
 		const wraps = y + 1 < last && buffer.getLine(y + 1)?.isWrapped === true;
-		current += line.translateToString(!wraps);
+		current += line.translateToString(!wraps, y === first && !trimmed ? startX : undefined);
 		if (!wraps) {
 			lines.push(current);
 			current = '';
 		}
+	}
+	// Output that starts partway along a line, after the command line as on
+	// Windows, starts on the next line when nothing follows on that one.
+	if (!trimmed && startX && lines[0] === '') {
+		lines.shift();
 	}
 	while (lines.length && !lines[lines.length - 1].trim()) {
 		lines.pop();
