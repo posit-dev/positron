@@ -376,14 +376,20 @@ describe('PlotSizeEditor', () => {
 		expect(screen.getByRole('img', { name: 'plot()' })).toHaveAttribute('src', 'data:image/png;base64,AA==');
 	});
 
-	it('shows the waiting and unavailable notes', () => {
-		const { rerender } = renderEditor({ status: 'waiting' });
+	it('shows the waiting note', () => {
+		renderEditor({ status: 'waiting' });
 		advance(BUSY_SHOW_DELAY_MS);
 		// Each size box has its own status region for errors, so find the note by its text.
 		expect(screen.getByText('Waiting for the console to finish')).toHaveAttribute('role', 'status');
+	});
+
+	it('shows the unavailable note under the frame, like a failed draw', () => {
+		const { rerender } = renderEditor({ status: 'waiting' });
+		advance(BUSY_SHOW_DELAY_MS);
 
 		rerender({ status: 'unavailable' as PlotPreviewStatus });
-		expect(screen.getByText('This plot is no longer available')).toHaveAttribute('role', 'status');
+		expect(screen.getByText('This plot is no longer available.', { selector: '.plot-size-failed-note' })).toBeInTheDocument();
+		expect(screen.getByText('This plot is no longer available.', { selector: '[role=status]' })).toBeInTheDocument();
 		expect(screen.queryByText('Waiting for the console to finish')).not.toBeInTheDocument();
 	});
 

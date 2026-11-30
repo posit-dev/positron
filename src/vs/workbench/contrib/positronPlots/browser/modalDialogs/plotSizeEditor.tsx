@@ -434,13 +434,15 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const showDrawing = useDelayedFlag(props.status === 'drawing', BUSY_SHOW_DELAY_MS);
 	const failedNote = localize('positron.plotSizeEditor.failed', "The plot could not be drawn at this size.");
 	const showFailed = props.status === 'failed' || !!props.drawFailed;
+	const unavailable = props.status === 'unavailable';
+	// Shown under the frame, since each one stops the copy.
+	const errorNote = showFailed ? failedNote :
+		unavailable ? localize('positron.plotSizeEditor.unavailable', "This plot is no longer available.") : undefined;
 	let statusNote = '';
 	if (showWaiting) {
 		statusNote = localize('positron.plotSizeEditor.waiting', "Waiting for the console to finish");
-	} else if (props.status === 'failed') {
-		statusNote = failedNote;
-	} else if (props.status === 'unavailable') {
-		statusNote = localize('positron.plotSizeEditor.unavailable', "This plot is no longer available");
+	} else if (props.status === 'failed' || unavailable) {
+		statusNote = errorNote!;
 	}
 
 	return (
@@ -480,8 +482,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				<div className='plot-size-progress'>
 					{showDrawing && <ProgressBar />}
 				</div>
-				{/* A failure shows in the frame; the live region still announces it. */}
-				<div className={'plot-size-status' + (props.status === 'failed' ? ' plot-size-offscreen' : '')} role='status'>{statusNote}</div>
+				{/* An error shows under the frame; the live region still announces it. */}
+				<div className={'plot-size-status' + (props.status === 'failed' || unavailable ? ' plot-size-offscreen' : '')} role='status'>{statusNote}</div>
 			</div>
 			<div
 				className='plot-size-area'
@@ -492,7 +494,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 					data-testid='plot-size-frame'
 					style={{ width: frameSize.width, height: frameSize.height }}
 				>
-					{props.previewUri && !showFailed && <img alt={props.previewAlt} className='plot-size-preview' src={props.previewUri} />}
+					{props.previewUri && !showFailed && <img alt={props.previewAlt} className={'plot-size-preview' + (unavailable ? ' plot-size-stale' : '')} src={props.previewUri} />}
 					{showFailed && <div aria-hidden='true' className='plot-size-failed'><span className='codicon codicon-warning' /></div>}
 					<button
 						aria-describedby={handleHintId}
@@ -524,8 +526,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 					<span className='plot-size-offscreen' id={handleHintId}>{resizeHint}</span>
 				</div>
 			</div>
-			{showFailed && <div className='plot-size-failed-note'>{failedNote}</div>}
-			{!showFailed && scaled && valid && props.status !== 'unavailable' && <div className='plot-size-scaled-note'>
+			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
+			{!errorNote && scaled && valid && <div className='plot-size-scaled-note'>
 				{(props.resolution ?? 1) === 1
 					? localize('positron.plotSizeEditor.scaledNote', "Preview scaled down to fit. The plot will be copied at {0} x {1}.", lastCommitted.width, lastCommitted.height)
 					: localize('positron.plotSizeEditor.scaledNoteResolution', "Preview scaled down to fit. The plot will be copied at {0} x {1} ({2}x resolution).", lastCommitted.width, lastCommitted.height, props.resolution)}

@@ -79,6 +79,11 @@
 	color: var(--vscode-errorForeground);
 }
 
+/* The plot closed: the last preview stays, faded, to show which plot it was. */
+.plot-size-editor .plot-size-stale {
+	opacity: 0.4;
+}
+
 /* A plot smaller than the area sits at its top left, next to the size boxes and status. */
 .plot-size-editor .plot-size-area {
 	display: flex;
