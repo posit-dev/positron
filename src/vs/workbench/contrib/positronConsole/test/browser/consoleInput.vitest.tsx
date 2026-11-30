@@ -72,6 +72,7 @@ function createConsoleInstance(sessionId: string, overrides: Partial<IPositronCo
 		onDidNavigateInputHistoryDown: Event.None,
 		onDidNavigateInputHistoryUp: Event.None,
 		onDidEngageHistoryInfixSearch: Event.None,
+		onDidAcceptHistorySuggestion: Event.None,
 		onDidClearInputHistory: Event.None,
 		onDidSetPendingCode: Event.None,
 		onDidExecuteCode: Event.None,
@@ -304,5 +305,85 @@ describe('ConsoleInput parameter hints', () => {
 
 		await vi.waitFor(() => expect(instance.submitCode).toHaveBeenCalledWith('f()', expect.anything()));
 		await vi.waitFor(() => expect(widget).not.toHaveClass('visible'));
+	});
+});
+
+describe('ConsoleInput history suggestions', () => {
+	const onDidAcceptHistorySuggestion = new Emitter<void>();
+	const ctx = createTestContainer()
+		.withReactServices()
+		.stub(IUserInteractionService, new UserInteractionService())
+		.stub(IExecutionHistoryService, {
+			getSessionInputEntries: () => [],
+			getInputEntries: () => [
+				{ when: Date.now(), input: 'summary(cars)' },
+				{ when: Date.now(), input: 'plot(x,\n  y,\n  z)' },
+			],
+		})
+		.build();
+	const rtl = setupRTLRenderer(() => ctx.reactServices);
+
+	beforeEach(() => {
+		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+		configurationService.setUserConfiguration('editor', {});
+		configurationService.setUserConfiguration('console', { historySuggestions: { enabled: true, minimumLength: 3 } });
+	});
+
+	async function renderAndType(text: string) {
+		const instance = createConsoleInstance('this-console', {
+			attachedRuntimeSession: stubInterface<NonNullable<IPositronConsoleInstance['attachedRuntimeSession']>>({
+				dynState: stubInterface<NonNullable<IPositronConsoleInstance['attachedRuntimeSession']>['dynState']>({
+					inputPrompt: '>',
+					continuationPrompt: '+',
+				}),
+				onDidReceiveRuntimeMessagePromptConfig: Event.None,
+			}),
+			onDidAcceptHistorySuggestion: onDidAcceptHistorySuggestion.event,
+			submitCode: vi.fn(() => new Promise<CodeSubmissionResult>(() => { })),
+		});
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ConsoleInput
+					hidden={false}
+					positronConsoleInstance={instance}
+					width={400}
+					onCodeExecuted={() => { }}
+					onSelectAll={() => { }}
+				/>
+			</PositronConsoleContextProvider>
+		);
+		const user = userEvent.setup();
+		const textbox = screen.getByRole('textbox');
+		await user.click(textbox);
+		await user.keyboard(text);
+		return { instance, textbox };
+	}
+
+	it('suggests the rest of a previous input and completes it when accepted', async () => {
+		const { instance, textbox } = await renderAndType('sum');
+
+		await vi.waitFor(() => expect(screen.getByTestId('console-history-suggestion')).toHaveTextContent('mary(cars)'));
+
+		act(() => onDidAcceptHistorySuggestion.fire());
+		expect(screen.queryByTestId('console-history-suggestion')).not.toBeInTheDocument();
+
+		// eslint-disable-next-line testing-library/prefer-user-event -- the console reads keyCode, which user-event leaves at 0
+		fireEvent.keyDown(textbox, { key: 'Enter', code: 'Enter', keyCode: 13 });
+		await vi.waitFor(() => expect(instance.submitCode).toHaveBeenCalledWith('summary(cars)', expect.anything()));
+	});
+
+	it('summarizes lines that do not fit', async () => {
+		await renderAndType('plo');
+
+		await vi.waitFor(() => expect(screen.getByTestId('console-history-suggestion')).toHaveTextContent('t(x,+2 lines'));
+	});
+
+	it('does not suggest when disabled', async () => {
+		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+		configurationService.setUserConfiguration('console', { historySuggestions: { enabled: false } });
+		await renderAndType('sum');
+
+		await new Promise(resolve => setTimeout(resolve, 500));
+		expect(screen.queryByTestId('console-history-suggestion')).not.toBeInTheDocument();
 	});
 });

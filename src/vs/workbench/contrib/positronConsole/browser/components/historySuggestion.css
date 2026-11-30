@@ -1,0 +1,31 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.console-history-suggestion {
+	position: absolute;
+	pointer-events: none;
+	color: var(--vscode-editorGhostText-foreground);
+	font-style: italic;
+}
+
+.console-history-suggestion .line {
+	display: flex;
+	white-space: pre;
+}
+
+.console-history-suggestion .text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	background-color: var(--vscode-editorGhostText-background);
+	border: 1px solid var(--vscode-editorGhostText-border);
+}
+
+.console-history-suggestion .line-count {
+	flex: none;
+	margin-left: auto;
+	padding-left: 1ch;
+	font-style: normal;
+}

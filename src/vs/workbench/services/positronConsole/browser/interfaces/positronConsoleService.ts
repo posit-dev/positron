@@ -416,6 +416,11 @@ export interface IPositronConsoleInstance {
 	readonly onDidEngageHistoryInfixSearch: Event<void>;
 
 	/**
+	 * The onDidAcceptHistorySuggestion event.
+	 */
+	readonly onDidAcceptHistorySuggestion: Event<void>;
+
+	/**
 	 * The onDidClearInputHistory event.
 	 */
 	readonly onDidClearInputHistory: Event<void>;
@@ -576,6 +581,11 @@ export interface IPositronConsoleInstance {
 	 * Engages a reverse history search using infix matching.
 	 */
 	engageHistoryInfixSearch(): void;
+
+	/**
+	 * Accepts the suggestion from input history shown in the input, if any.
+	 */
+	acceptHistorySuggestion(): void;
 
 	/**
 	 * Clears the input history.
