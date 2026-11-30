@@ -120,6 +120,7 @@ runs:
         retry_wait_seconds: 5
         shell: bash
         # Install strategy:
+        # 0. Core cache hit: install only the missed extensions (install-npm-parallel.sh) and stop
         # 1. Pre-install build/ so postinstall can access gulp-merge-json
         # 2. Run root npm ci, which triggers postinstall (installs all extensions)
         # 3. Postinstall skips build/ since it's already installed (avoids duplicate work)

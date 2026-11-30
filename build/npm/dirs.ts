@@ -205,7 +205,9 @@ if (POSITRON_EXTENSIONS_FILTER) {
 }
 
 // Set POSITRON_SKIP_CORE_INSTALL=1 when the npm-core cache was an exact hit, so only the
-// extensions are installed. Everything outside extensions/ is in that cache already.
+// extensions are installed. The core dirs' node_modules are in that cache, except
+// build/rspack and build/vite, which nothing on the extensions install needs.
+// build/npm/gyp is installed by preinstall, which still runs in this mode.
 export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
 if (skipCoreInstall) {
 	console.log('Skipping core dependencies (restored from cache)');

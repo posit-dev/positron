@@ -19,12 +19,13 @@ elif [[ -n "${RUNNER_OS:-}" ]] && [[ "$RUNNER_OS" == "Windows" ]]; then
 	IS_WINDOWS=true
 fi
 
-# Core cache was an exact hit: skip the core installs and run postinstall directly,
-# which installs only the extension dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts).
-# test/e2e is installed by its own CI step.
+# Core cache was an exact hit: skip the core installs and run the root install scripts directly.
+# preinstall sets up node-gyp and the Electron headers; postinstall installs only the extension
+# dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts). test/e2e has its own CI step.
 if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
 	echo "Core dependencies restored from cache; installing extensions only..."
-	if ! VSCODE_FORCE_INSTALL=1 npm_command=ci node build/npm/postinstall.ts; then
+	export VSCODE_FORCE_INSTALL=1 npm_command=ci
+	if ! node build/npm/preinstall.ts || ! node build/npm/postinstall.ts; then
 		echo "ERROR: extensions install failed"
 		exit 1
 	fi

@@ -658,15 +658,9 @@ async function fetchSqlAnalyzer(): Promise<void> {
  * modules; see extensions/positron-data-driver-sqlite/.npmrc), so export them the same way.
  */
 function exportRootNpmrcConfig(): void {
-	const lines = fs.readFileSync(path.join(root, '.npmrc'), 'utf8').split('\n');
-	for (const line of lines) {
-		const trimmedLine = line.trim();
-		const eqIndex = trimmedLine.indexOf('=');
-		if (!trimmedLine || trimmedLine.startsWith('#') || eqIndex <= 0) {
-			continue;
-		}
-		const envKey = `npm_config_${trimmedLine.substring(0, eqIndex).trim().replace(/-/g, '_')}`;
-		process.env[envKey] ??= trimmedLine.substring(eqIndex + 1).trim().replace(/^"(.*)"$/, '$1');
+	const rootNpmrcPath = path.join(root, '.npmrc');
+	for (const key of rootNpmrcConfigKeys) {
+		process.env[`npm_config_${key.replace(/-/g, '_')}`] ??= readNpmrcValue(rootNpmrcPath, key);
 	}
 }
 
@@ -883,6 +877,8 @@ async function main() {
 
 	// --- Start Positron ---
 	// The state covers only the dirs installed, so don't record a partial install as complete.
+	// fs.writeFileSync(stateFile, JSON.stringify(_state));
+	// fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));
 	if (!skipCoreInstall) {
 		fs.writeFileSync(stateFile, JSON.stringify(_state));
 		fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));

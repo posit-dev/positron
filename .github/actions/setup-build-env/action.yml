@@ -91,7 +91,9 @@ runs:
         command: |
           set -e
           echo "::group::📦 Install node dependencies"
-          if [ -n "$POSITRON_EXTENSIONS_FILTER" ]; then
+          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
+            echo "📦 Core restored from cache; installing extensions only (filter: ${POSITRON_EXTENSIONS_FILTER:-all})"
+          elif [ -n "$POSITRON_EXTENSIONS_FILTER" ]; then
             echo "📦 Installing with filter: $POSITRON_EXTENSIONS_FILTER"
           else
             echo "📦 Installing all dependencies"
