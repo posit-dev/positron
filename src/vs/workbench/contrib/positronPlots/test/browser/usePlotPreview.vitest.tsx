@@ -132,6 +132,16 @@ describe('usePlotPreview', () => {
 		expect(renders).toHaveLength(1);
 	});
 
+	it('clears a failure when the plot closes', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		await act(async () => { void renders[0].result.error(new Error('boom')); });
+		expect(result.current.failed).toBe(true);
+		act(() => closeEmitter.fire());
+		expect(result.current.status).toBe('unavailable');
+		expect(result.current.failed).toBe(false);
+	});
+
 	it('cancels the waiting draw on unmount', () => {
 		const { result, unmount } = renderHook(() => usePlotPreview(client, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));

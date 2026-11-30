@@ -57,6 +57,7 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 			cancelPending();
 			setPending(undefined);
 			setStatus('unavailable');
+			setFailed(false);
 		});
 		return () => {
 			disposable.dispose();
