@@ -9,7 +9,7 @@ import { Mock } from 'vitest';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
@@ -26,6 +26,7 @@ import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/posit
 import { PlotSizingPolicyAuto } from '../../../../services/positronPlots/common/sizingPolicyAuto.js';
 import { PlotSizingPolicyCustom } from '../../../../services/positronPlots/common/sizingPolicyCustom.js';
 import { PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
+import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
 import { showSavePlotModalDialog } from '../../browser/modalDialogs/savePlotModalDialog.js';
 import { SaveResolutionsConfigKey } from '../../browser/modalDialogs/saveResolution.js';
 import { FakeRender, rendered } from './fakeRender.js';
@@ -229,6 +230,32 @@ describe('Save Plot dialog size', () => {
 		expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: false })).toBeInTheDocument();
 		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1);
 		await close(user);
+	});
+
+	it('leaves Copy\'s frame room minus its extra rows, so a tall plot keeps the buttons on screen', async () => {
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
+		const tall = { width: 500, height: 2000 };
+
+		await open({ lastRenderSize: tall });
+		const saveFrame = screen.getByTestId('plot-size-frame');
+		expect(saveFrame).toHaveStyle({ height: '390px' });
+		PositronModalReactRenderer.disposeAll();
+
+		showCopyPlotModalDialog({
+			plotClient: stubInterface<PlotClientInstance>({
+				metadata: { id: 'plot-2', created: 0, session_id: 'session-1', code: 'plot()', language: 'r', zoom_level: ZoomLevel.Fit },
+				intrinsicSize: undefined,
+				lastRender: rendered(tall, 'last'),
+				renderOnce: () => new FakeRender(vi.fn()),
+				onDidClose: Event.None,
+			}),
+			keepRatio: true,
+			onKeepRatioChange: vi.fn(),
+			onResolutionChange: vi.fn(),
+			onCopy: vi.fn(),
+		});
+		expect(await screen.findByTestId('plot-size-frame')).toHaveStyle({ height: '540px' });
 	});
 
 	describe('aspect ratio lock', () => {

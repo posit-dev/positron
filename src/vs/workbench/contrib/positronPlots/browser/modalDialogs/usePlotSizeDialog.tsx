@@ -31,6 +31,8 @@ export interface PlotSizeDialogOptions {
 	previewResolution?: number;
 	/** When true, previews and the final draw send no size. */
 	intrinsic?: boolean;
+	/** The height of the dialog's rows outside the size editor, kept free of the frame's drag room. */
+	extraHeight?: number;
 	/** Names the action in the log, e.g. "Copy Plot". */
 	logLabel: string;
 	/** Wraps the error message for the toast, e.g. "Error copying plot: {0}". */
@@ -97,7 +99,7 @@ const sameRequest = (requested: IPlotSize | undefined | null, wanted: IPlotSize 
  * Holds the sizing, preview and drawing logic shared by the plot size dialogs (Copy Plot, Save Plot).
  */
 export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialog {
-	const { plotClient, renderer, resolution, intrinsic = false } = options;
+	const { plotClient, renderer, resolution, intrinsic = false, extraHeight = 0 } = options;
 	const previewResolution = options.previewResolution ?? resolution;
 
 	// Cap the size where the drawn image stays within MAX_PLOT_SIZE.
@@ -111,7 +113,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	});
 	const [room] = useState(() => ({
 		width: renderer.container.clientWidth - EXTRA_ROOM.width,
-		height: renderer.container.clientHeight - EXTRA_ROOM.height,
+		height: renderer.container.clientHeight - EXTRA_ROOM.height - extraHeight,
 	}));
 	const maxDrag = useMemo(() => maxDragSize(room, maxSize), [room, maxSize]);
 	const [frameSize, setFrameSize] = useState(() => fitWithin(initialSize, maxDrag));

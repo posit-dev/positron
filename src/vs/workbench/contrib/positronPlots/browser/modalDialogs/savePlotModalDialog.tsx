@@ -81,6 +81,12 @@ interface DirectoryState {
 	errorMessage?: string;
 }
 
+/**
+ * The rows Save adds around the size editor: Directory and Name/Format (about 47 and 49px from
+ * their label, input and dropdown CSS), the intrinsic checkbox (about 18px) and three 10px gaps.
+ */
+const EXTRA_ROWS_HEIGHT = 150;
+
 const FORMATS = [PlotRenderFormat.Png, PlotRenderFormat.Jpeg, PlotRenderFormat.Svg, PlotRenderFormat.Pdf, PlotRenderFormat.Tiff];
 
 const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) => {
@@ -138,6 +144,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		resolution: drawResolution,
 		previewResolution: useIntrinsic ? 1 : drawResolution,
 		intrinsic: useIntrinsic,
+		extraHeight: EXTRA_ROWS_HEIGHT,
 		logLabel: 'Save Plot',
 		errorMessage: message => localize('positron.savePlotModalDialog.errorSavingPlot', "Error saving plot: {0}", message),
 		onAccept: () => void saveHandler(),
