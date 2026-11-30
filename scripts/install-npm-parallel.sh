@@ -19,6 +19,22 @@ elif [[ -n "${RUNNER_OS:-}" ]] && [[ "$RUNNER_OS" == "Windows" ]]; then
 	IS_WINDOWS=true
 fi
 
+# Core cache was an exact hit: skip the core installs and run postinstall directly,
+# which installs only the extension dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts).
+# test/e2e is installed by its own CI step.
+if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
+	echo "Core dependencies restored from cache; installing extensions only..."
+	if ! VSCODE_FORCE_INSTALL=1 npm_command=ci node build/npm/postinstall.ts; then
+		echo "ERROR: extensions install failed"
+		exit 1
+	fi
+	echo ""
+	# allow-any-unicode-next-line
+	echo "✅ npm install completed successfully"
+	echo ""
+	exit 0
+fi
+
 # On Windows, install core directories sequentially to avoid node-gyp race conditions
 # Windows file locking is strict and causes race conditions when:
 # 1. remote/ has @vscode/windows-process-tree with native dependencies

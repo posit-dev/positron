@@ -203,4 +203,12 @@ if (POSITRON_EXTENSIONS_FILTER) {
 		dirs = dirs.filter(d => d === '' || d === 'build' || d.startsWith('build/'));
 	}
 }
+
+// Set POSITRON_SKIP_CORE_INSTALL=1 when the npm-core cache was an exact hit, so only the
+// extensions are installed. Everything outside extensions/ is in that cache already.
+export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
+if (skipCoreInstall) {
+	console.log('Skipping core dependencies (restored from cache)');
+	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || d.startsWith('.vscode/extensions/'));
+}
 // --- End Positron ---

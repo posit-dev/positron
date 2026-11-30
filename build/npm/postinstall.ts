@@ -8,7 +8,10 @@ import path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
 import { createRequire } from 'module';
-import { dirs } from './dirs.ts';
+// --- Start Positron ---
+// import { dirs } from './dirs.ts';
+import { dirs, skipCoreInstall } from './dirs.ts';
+// --- End Positron ---
 import { root, stateFile, stateContentsFile, computeState, computeContents, isUpToDate } from './installStateHash.ts';
 import { ensureElectronTypes } from './electronTypes.ts';
 // --- Start Positron ---
@@ -648,10 +651,32 @@ async function fetchSqlAnalyzer(): Promise<void> {
 	}
 }
 
+/**
+ * When postinstall runs on its own (POSITRON_SKIP_CORE_INSTALL) rather than from `npm ci`
+ * at the root, npm has not exported the root .npmrc as npm_config_* env vars. Some
+ * extension installs rely on inheriting them (the electron runtime/target for native
+ * modules; see extensions/positron-data-driver-sqlite/.npmrc), so export them the same way.
+ */
+function exportRootNpmrcConfig(): void {
+	const lines = fs.readFileSync(path.join(root, '.npmrc'), 'utf8').split('\n');
+	for (const line of lines) {
+		const trimmedLine = line.trim();
+		const eqIndex = trimmedLine.indexOf('=');
+		if (!trimmedLine || trimmedLine.startsWith('#') || eqIndex <= 0) {
+			continue;
+		}
+		const envKey = `npm_config_${trimmedLine.substring(0, eqIndex).trim().replace(/-/g, '_')}`;
+		process.env[envKey] ??= trimmedLine.substring(eqIndex + 1).trim().replace(/^"(.*)"$/, '$1');
+	}
+}
+
 // --- End Positron ---
 
 async function main() {
 	// --- Start Positron ---
+	if (skipCoreInstall) {
+		exportRootNpmrcConfig();
+	}
 	// Sync the submodules before anything else — extensions install runs
 	// install-kernel, which reads the ark submodule's working tree, and the
 	// authentication extension's postinstall, which builds ai-config from the
@@ -828,8 +853,9 @@ async function main() {
 	// by the esm package bundling below via ai-credentials/types).
 	// Kept here rather than in the authentication postinstall, which npm skips
 	// whenever that extension is restored from cache. Deps just changed, so force a
-	// rebuild rather than trusting a possibly-stale dist/.
-	await buildAiLib({ force: true });
+	// rebuild rather than trusting a possibly-stale dist/. When the core install was
+	// skipped, dist/ came from the same exact-hit cache as the deps, so it is current.
+	await buildAiLib({ force: !skipCoreInstall });
 	await fetchSqlAnalyzer();
 	// --- End Positron ---
 
@@ -839,21 +865,29 @@ async function main() {
 	// --- Start Positron ---
 	// Build ESM package dependencies once during postinstall for reuse across all build pipelines.
 	// Dynamic import to avoid loading esbuild before the build directory's npm install completes.
-	try {
-		console.log('Building ESM package dependencies...');
-		const { buildESMPackageDependencies } = await import('./build-esm-package-dependencies.ts');
-		buildESMPackageDependencies('.build/esm-package-dependencies');
-		console.log('ESM package dependencies built successfully.');
-	} catch (err) {
-		console.error('Error building ESM package dependencies:', err);
-		throw err;
+	// Skipped with the core install: the output is restored from the npm-core cache.
+	if (!skipCoreInstall) {
+		try {
+			console.log('Building ESM package dependencies...');
+			const { buildESMPackageDependencies } = await import('./build-esm-package-dependencies.ts');
+			buildESMPackageDependencies('.build/esm-package-dependencies');
+			console.log('ESM package dependencies built successfully.');
+		} catch (err) {
+			console.error('Error building ESM package dependencies:', err);
+			throw err;
+		}
 	}
 	// --- End Positron ---
 
 	finishCloudSandbox();
 
-	fs.writeFileSync(stateFile, JSON.stringify(_state));
-	fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));
+	// --- Start Positron ---
+	// The state covers only the dirs installed, so don't record a partial install as complete.
+	if (!skipCoreInstall) {
+		fs.writeFileSync(stateFile, JSON.stringify(_state));
+		fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));
+	}
+	// --- End Positron ---
 
 	// Symlink .claude/ files to their canonical locations to test Claude agent harness
 	const claudeDir = path.join(root, '.claude');

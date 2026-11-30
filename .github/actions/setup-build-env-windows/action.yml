@@ -112,6 +112,8 @@ runs:
         #   volatile=miss, stable=hit  -> filter=volatile (install volatile only)
         #   both hit OR both miss      -> filter='' (install all or skip via parent condition)
         POSITRON_EXTENSIONS_FILTER: ${{ (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' && 'stable') || (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true' && 'volatile') || '' }}
+        # Core cache hit exactly: install only the extensions that missed.
+        POSITRON_SKIP_CORE_INSTALL: ${{ steps.restore-caches.outputs.cache-npm-core-hit == 'true' && '1' || '' }}
       with:
         timeout_minutes: 90
         max_attempts: 3
@@ -124,6 +126,11 @@ runs:
         # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
         command: |
           set -e  # Exit immediately if any command fails
+
+          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
+            bash scripts/install-npm-parallel.sh
+            exit 0
+          fi
 
           # Pre-install build directory (required by postinstall for gulp-merge-json)
           npm --prefix build ci --no-audit --no-fund --fetch-timeout 120000
