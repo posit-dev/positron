@@ -163,4 +163,41 @@ describe('usePlotPreview', () => {
 		expect(result.current.status).toBe('idle');
 		expect(result.current.failed).toBe(false);
 	});
+
+	it('draws at the intrinsic size for a request with no size', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 2));
+		act(() => result.current.request(undefined));
+		expect(client.renderOnce).toHaveBeenCalledWith(undefined, 2);
+		expect(result.current.status).toBe('waiting');
+		await act(async () => { renders[0].startedDeferred.complete(); });
+		expect(result.current.status).toBe('drawing');
+		await act(async () => { renders[0].result.complete(plot(640, 480)); });
+		expect(result.current.status).toBe('idle');
+		expect(result.current.shownSize).toBeUndefined();
+	});
+
+	it('does not redraw a repeated no-size request', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		expect(result.current.shownSize).toBeNull();
+		act(() => result.current.request(undefined));
+		await finish(0, 640, 480);
+		act(() => result.current.request(undefined));
+		expect(renders).toHaveLength(1);
+		expect(result.current.status).toBe('idle');
+	});
+
+	it('replaces a pending no-size draw with a sized one', () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request(undefined));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		expect(renders[0].cancel).toHaveBeenCalledOnce();
+		expect(renders).toHaveLength(2);
+	});
+
+	it('reports the requested size of the shown preview', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		await finish(0, 200, 100);
+		expect(result.current.shownSize).toEqual({ width: 200, height: 100 });
+	});
 });
