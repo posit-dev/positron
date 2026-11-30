@@ -471,7 +471,7 @@ export interface ExtHostDataExplorerShape {
 
 export interface MainThreadEnvironmentShape extends IDisposable {
 	$getEnvironmentContributions(filter?: EnvironmentContributionFilter): Promise<Record<string, EnvironmentVariableAction[]>>;
-	$resolveEnvironmentContributions(baseEnv: IProcessEnvironment, workspaceFolder: UriComponents | undefined, excludeExtensions: readonly string[]): Promise<IProcessEnvironment>;
+	$resolveTerminalEnvironment(baseEnv: IProcessEnvironment, workspaceFolder: UriComponents | undefined, excludeExtensions: readonly string[]): Promise<IProcessEnvironment>;
 }
 
 export interface ExtHostEnvironmentShape { }

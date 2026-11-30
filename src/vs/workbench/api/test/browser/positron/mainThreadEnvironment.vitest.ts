@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { URI } from '../../../../../base/common/uri.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { EnvironmentVariableMutatorType, IEnvironmentVariableMutator } from '../../../../../platform/terminal/common/environmentVariable.js';
 import { IWorkspace, IWorkspaceContextService, IWorkspaceFolder } from '../../../../../platform/workspace/common/workspace.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
@@ -56,17 +57,18 @@ const collections = new Map<string, IEnvironmentVariableCollectionWithPersistenc
 	}],
 ]);
 
-function resolve(workspaceFolder?: URI, excludeExtensions: string[] = []) {
+function resolve(workspaceFolder?: URI, excludeExtensions: string[] = [], settings: Record<string, unknown> = {}) {
 	const mainThread = new MainThreadEnvironment(
 		undefined!,
 		stubInterface<IEnvironmentVariableService>({ collections }),
 		stubInterface<IWorkspaceContextService>({ getWorkspace: () => stubInterface<IWorkspace>({ folders: [folder] }) }),
 		new TestConfigurationResolverService(),
+		new TestConfigurationService({ 'terminal.integrated.detectLocale': 'off', ...settings }),
 	);
-	return mainThread.$resolveEnvironmentContributions({ PATH: '/usr/bin', HOME: '/home/me', BAR: 'bar' }, workspaceFolder, excludeExtensions);
+	return mainThread.$resolveTerminalEnvironment({ PATH: '/usr/bin', HOME: '/home/me', BAR: 'bar' }, workspaceFolder, excludeExtensions);
 }
 
-describe('MainThreadEnvironment.$resolveEnvironmentContributions', () => {
+describe('MainThreadEnvironment.$resolveTerminalEnvironment', () => {
 	it('applies contributions as terminals do, including shell integration ones, for the workspace folder', async () => {
 		expect(await resolve(folder.uri)).toEqual({
 			PATH: '/a/bin:/b/bin:/usr/bin',
@@ -87,5 +89,17 @@ describe('MainThreadEnvironment.$resolveEnvironmentContributions', () => {
 
 	it('leaves out excluded extensions', async () => {
 		expect(await resolve(folder.uri, ['EXT.A'])).toEqual({ PATH: '/b/bin:/usr/bin', HOME: '/home/me', FOO: 'b', BAR: 'bar:x' });
+	});
+
+	it('applies the terminal env setting and locale before contributions', async () => {
+		const envSetting = { SETTING: '${env:HOME}/s', HOME: null, FOO: 's' };
+		const env = await resolve(folder.uri, [], {
+			'terminal.integrated.env.linux': envSetting,
+			'terminal.integrated.env.osx': envSetting,
+			'terminal.integrated.env.windows': envSetting,
+			'terminal.integrated.detectLocale': 'on',
+		});
+		expect(env).toMatchObject({ SETTING: '/home/me/s', FOO: 'a', LANG: expect.stringMatching(/\.UTF-8$/) });
+		expect(env).not.toHaveProperty('HOME');
 	});
 });

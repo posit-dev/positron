@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { EnvironmentContributionFilter, EnvironmentVariableAction, ResolveEnvironmentContributionsOptions } from 'positron';
+import { EnvironmentContributionFilter, EnvironmentVariableAction, ResolveTerminalEnvironmentOptions } from 'positron';
 import * as extHostProtocol from './extHost.positron.protocol.js';
 
 export class ExtHostEnvironment implements extHostProtocol.ExtHostEnvironmentShape {
@@ -21,8 +21,8 @@ export class ExtHostEnvironment implements extHostProtocol.ExtHostEnvironmentSha
 		return contributions;
 	}
 
-	public async resolveEnvironmentContributions(options: ResolveEnvironmentContributionsOptions): Promise<{ [key: string]: string }> {
-		const env = await this._proxy.$resolveEnvironmentContributions(options.baseEnv, options.workspaceFolder, options.excludeExtensions ?? []);
+	public async resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Promise<{ [key: string]: string }> {
+		const env = await this._proxy.$resolveTerminalEnvironment(options.baseEnv, options.workspaceFolder, options.excludeExtensions ?? []);
 		return env as { [key: string]: string };
 	}
 }

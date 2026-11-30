@@ -4230,10 +4230,10 @@ declare module 'positron' {
 	}
 
 	/**
-	 * Options for {@link environment.resolveEnvironmentContributions}.
+	 * Options for {@link environment.resolveTerminalEnvironment}.
 	 */
-	export interface ResolveEnvironmentContributionsOptions {
-		/** The environment to apply the contributions to. */
+	export interface ResolveTerminalEnvironmentOptions {
+		/** The environment to start from. */
 		baseEnv: { [key: string]: string | undefined };
 
 		/**
@@ -4249,20 +4249,21 @@ declare module 'positron' {
 
 	namespace environment {
 		/**
-		 * Apply the environment variable changes extensions contribute to
-		 * terminals to an environment, as terminals apply them: in the same
-		 * order and precedence, for the workspace folder, with references such
-		 * as `${env:HOME}` resolved against `baseEnv`. A reference that can't be
-		 * resolved is left as it is.
+		 * Add to an environment what terminals add to theirs, in the same order:
+		 * the `terminal.integrated.env.*` setting, `LANG` as
+		 * `terminal.integrated.detectLocale` decides, and the environment
+		 * variable changes extensions contribute, with the same precedence and
+		 * for the workspace folder. References such as `${env:HOME}` resolve
+		 * against `baseEnv`; one that can't be resolved is left as it is.
 		 *
 		 * The environment is for processes without shell integration, so
 		 * contributions terminals apply through shell integration are applied
-		 * directly. What terminals get from settings, such as
-		 * `terminal.integrated.env.*`, isn't added.
+		 * directly. Variables that identify the terminal, such as
+		 * `TERM_PROGRAM`, aren't added.
 		 *
-		 * @returns `baseEnv` with the contributions applied.
+		 * @returns `baseEnv` with these additions.
 		 */
-		export function resolveEnvironmentContributions(options: ResolveEnvironmentContributionsOptions): Thenable<{ [key: string]: string }>;
+		export function resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }>;
 
 		/**
 		 * Get the environment variable contributions for the current session.

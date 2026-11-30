@@ -468,8 +468,8 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 				return extHostEnvironment.getEnvironmentContributions(filter);
 			},
 
-			resolveEnvironmentContributions(options: positron.ResolveEnvironmentContributionsOptions): Thenable<{ [key: string]: string }> {
-				return extHostEnvironment.resolveEnvironmentContributions(options);
+			resolveTerminalEnvironment(options: positron.ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }> {
+				return extHostEnvironment.resolveTerminalEnvironment(options);
 			}
 		};
 
