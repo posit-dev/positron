@@ -245,6 +245,13 @@ x <- 1
 			]).toEqual(['ggsql', undefined]);
 		});
 
+		it('leaves {sql} cells in a knitr document out of the primary language', () => {
+			const content = ['---', 'engine: knitr', '---', '', '```{sql}', 'SELECT 1', '```', ''].join('\n');
+			const model = createModel(content, undefined, createTestRuntimeStartupService(['ggsql']));
+
+			expect(model.primaryLanguage).toBe(undefined);
+		});
+
 		it('picks the language of a provided but undiscovered runtime', () => {
 			// Providers come from extension metadata, so the language is known
 			// before the extension activates and discovers any interpreter.

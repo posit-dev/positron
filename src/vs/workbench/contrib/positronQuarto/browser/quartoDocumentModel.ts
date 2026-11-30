@@ -12,7 +12,7 @@ import { StringSHA1 } from '../../../../base/common/hash.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IQuartoDocumentModel, QuartoCodeCell, QuartoCellChangeEvent, QuartoNodeType } from '../common/quartoTypes.js';
 import { kernelToLanguageId, parseQuarto } from '../common/quartoParser.js';
-import { GGSQL_LANGUAGE, hasRuntimeProvider } from '../common/quartoLanguages.js';
+import { GGSQL_LANGUAGE, hasRuntimeProvider, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 
 /**
@@ -348,7 +348,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 			?? this._cells.find(
 				cell => hasRuntimeProvider(cell.language, this._runtimeStartupService))?.language
 			// A document of `{sql}` cells alone runs them in ggsql; see `runtimeLanguageOf`.
-			?? (this._cells.some(cell => cell.language.toLowerCase() === 'sql')
+			?? (this._cells.some(cell => runtimeLanguageOf(cell.language, this) === GGSQL_LANGUAGE)
 				&& hasRuntimeProvider(GGSQL_LANGUAGE, this._runtimeStartupService) ? GGSQL_LANGUAGE : undefined);
 	}
 }
