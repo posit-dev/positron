@@ -526,4 +526,42 @@ describe('PlotSizeEditor', () => {
 			style.remove();
 		}
 	});
+
+	const FIXED = { width: '6.3 in', height: '4.7 in', note: "Using the figure's own size" };
+
+	it('shows the fixed values in disabled boxes with the note', () => {
+		const { onCommit } = renderEditor({ keepRatio: true, fixedSize: FIXED });
+
+		for (const [name, text] of [["Width", "6.3 in"], ["Height", "4.7 in"]]) {
+			const box = screen.getByRole('textbox', { name });
+			expect(box).toBeDisabled();
+			expect(box).toHaveValue(text);
+			expect(box).toHaveAccessibleDescription(FIXED.note);
+		}
+		expect(screen.queryByRole('button', { name: 'Resize plot' })).not.toBeInTheDocument();
+		const keepRatio = screen.getByRole('checkbox', { name: 'Maintain aspect ratio' });
+		expect(keepRatio).toBeDisabled();
+		expect(keepRatio).toBeChecked();
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	it('restores the committed size when the fixed values are cleared', () => {
+		const { rerender, onValidityChange } = renderEditor({ fixedSize: FIXED });
+		rerender({ fixedSize: undefined });
+
+		expect(widthBox()).toBeEnabled();
+		expect(widthBox()).toHaveValue(400);
+		expect(heightBox()).toHaveValue(200);
+		expect(handle()).toBeInTheDocument();
+		expect(onValidityChange).not.toHaveBeenCalledWith(false);
+	});
+
+	it('drops a pending typed commit when the size becomes fixed', async () => {
+		const { user, rerender, onCommit } = renderEditor();
+		await retype(user, widthBox(), '500');
+		rerender({ fixedSize: FIXED });
+		advance(TYPED_SIZE_DELAY_MS);
+
+		expect(onCommit).not.toHaveBeenCalled();
+	});
 });

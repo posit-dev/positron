@@ -41,6 +41,10 @@ export interface LabeledTextInputProps {
 	 */
 	maxLength?: number;
 	disabled?: boolean;
+	/**
+	 * Id of an element that describes the input; an error message takes its place while one shows.
+	 */
+	describedBy?: string;
 }
 
 /**
@@ -75,7 +79,7 @@ export const LabeledTextInput = forwardRef<HTMLInputElement, LabeledTextInputPro
 				<span className='label-text'>{props.label}</span>
 				<input
 					ref={ref}
-					aria-describedby={errorMsg ? errorMsgId : undefined}
+					aria-describedby={errorMsg ? errorMsgId : props.describedBy}
 					aria-invalid={invalid}
 					autoFocus={props.autoFocus}
 					className={positronClassNames('text-input', { 'error': invalid })}

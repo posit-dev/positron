@@ -139,6 +139,7 @@
 	color: var(--vscode-positronModalDialog-foreground);
 }
 
+.plot-size-editor .plot-size-fixed-note,
 .plot-size-editor .plot-size-waiting-note,
 .plot-size-editor .plot-size-scaled-note {
 	color: var(--vscode-descriptionForeground);

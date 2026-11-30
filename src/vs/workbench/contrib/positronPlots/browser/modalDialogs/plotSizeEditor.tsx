@@ -75,6 +75,8 @@ export interface PlotSizeEditorProps {
 	onValidityChange: (valid: boolean) => void;
 	/** Called with the preview area's size on mount and when the handle changes it, including during a drag. */
 	onAreaSizeChange?: (size: IPlotSize) => void;
+	/** Shows these values in disabled size boxes and hides the handle, e.g. for an intrinsic size. */
+	fixedSize?: { width: string; height: string; note: string };
 	ref?: React.Ref<PlotSizeEditorHandle>;
 }
 
@@ -157,6 +159,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const dragRef = useRef<{ x: number; y: number; start: IPlotSize; scale: number; moved: boolean; last?: IPlotSize } | undefined>(undefined);
 	const pairRef = useRef<HTMLDivElement>(null);
 	const handleHintId = useId();
+	const fixedNoteId = useId();
+	const fixedSize = props.fixedSize;
+	const fixed = fixedSize !== undefined;
 	const resizeHint = localize('positron.plotSizeEditor.resizeHint', "Drag or use the arrow keys to resize");
 	// An arrow-key resize of the handle that has not committed yet.
 	const keyResizeRef = useRef<IPlotSize | undefined>(undefined);
@@ -212,6 +217,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	};
 
 	const commitTypedNow = () => {
+		if (fixed) {
+			return;
+		}
 		const size = typedSize(widthText, heightText, maxSize);
 		if (size) {
 			commit(size, 'typed');
@@ -259,7 +267,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		}
 		maxSizeRef.current = maxSize;
 		const size = typedSize(widthText, heightText, maxSize);
-		if (size && !dragRef.current && !keyResizeRef.current) {
+		if (size && !fixed && !dragRef.current && !keyResizeRef.current) {
 			commit(size, 'typed');
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs only when maxSize changes
@@ -280,8 +288,20 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const failedHere = props.status === 'failed' && !!currentSize && sameSize(currentSize, lastCommitted);
 	const { onValidityChange } = props;
 	useEffect(() => {
-		onValidityChange(valid && !failedHere);
-	}, [valid, failedHere, onValidityChange]);
+		if (!fixed) {
+			onValidityChange(valid && !failedHere);
+		}
+	}, [valid, failedHere, fixed, onValidityChange]);
+
+	// Fixing the size drops anything unsaved, so the boxes show the committed size once it is cleared.
+	useEffect(() => {
+		if (fixed) {
+			clearTimer();
+			dragRef.current = undefined;
+			setLiveSize(undefined);
+			setBoxes(lastCommittedRef.current);
+		}
+	}, [fixed]);
 
 	const keepRatioChangedHandler = (checked: boolean) => {
 		setLockedRatio(checked ? currentRatio : undefined);
@@ -453,32 +473,37 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
 				<div ref={pairRef} className='plot-size-pair' onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
 					<LabeledTextInput
-						errorMsg={errorMessage(width.error, maxSize)}
+						describedBy={fixed ? fixedNoteId : undefined}
+						disabled={fixed}
+						errorMsg={fixed ? undefined : errorMessage(width.error, maxSize)}
 						label={localize('positron.plotSizeEditor.width', "Width")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
-						type='number'
-						value={widthText}
+						type={fixed ? 'text' : 'number'}
+						value={fixedSize ? fixedSize.width : widthText}
 						onChange={e => updateWidth(e.target.value)}
 					/>
 					<LabeledTextInput
-						errorMsg={errorMessage(height.error, maxSize)}
+						describedBy={fixed ? fixedNoteId : undefined}
+						disabled={fixed}
+						errorMsg={fixed ? undefined : errorMessage(height.error, maxSize)}
 						label={localize('positron.plotSizeEditor.height', "Height")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
-						type='number'
-						value={heightText}
+						type={fixed ? 'text' : 'number'}
+						value={fixedSize ? fixedSize.height : heightText}
 						onChange={e => updateHeight(e.target.value)}
 					/>
 				</div>
 				{props.children}
 			</div>
 			<Checkbox
-				disabled={lockedRatio === undefined && currentRatio === undefined}
+				disabled={fixed || (lockedRatio === undefined && currentRatio === undefined)}
 				initialChecked={lockedRatio !== undefined}
 				label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
 				onChanged={keepRatioChangedHandler}
 			/>
+			{fixedSize && <div className='plot-size-fixed-note' id={fixedNoteId}>{fixedSize.note}</div>}
 			<div className='plot-size-activity'>
 				<div className='plot-size-progress'>
 					{showBusy && <ProgressBar />}
@@ -497,7 +522,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				>
 					{props.previewUri && !showFailed && <img alt={props.previewAlt} className={'plot-size-preview' + (unavailable ? ' plot-size-stale' : '')} src={props.previewUri} />}
 					{showFailed && <div aria-hidden='true' className='plot-size-failed'><span className='codicon codicon-warning' /></div>}
-					<button
+					{!fixed && <button
 						aria-describedby={handleHintId}
 						aria-label={localize('positron.plotSizeEditor.resizePlot', "Resize plot")}
 						className='plot-size-handle'
@@ -523,13 +548,13 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						<svg aria-hidden='true' fill='none' height='12' stroke='currentColor' strokeLinecap='round' strokeWidth='1.2' viewBox='0 0 12 12' width='12'>
 							<path d='M11 3 3 11M11 7 7 11' />
 						</svg>
-					</button>
-					<span className='plot-size-offscreen' id={handleHintId}>{resizeHint}</span>
+					</button>}
+					{!fixed && <span className='plot-size-offscreen' id={handleHintId}>{resizeHint}</span>}
 				</div>
 			</div>
 			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
 			{!errorNote && waitingNote && <div className='plot-size-waiting-note'>{waitingNote}</div>}
-			{!errorNote && !waitingNote && scaled && valid && <div className='plot-size-scaled-note'>
+			{!errorNote && !waitingNote && !fixed && scaled && valid && <div className='plot-size-scaled-note'>
 				{(props.resolution ?? 1) === 1
 					? localize('positron.plotSizeEditor.scaledNote', "Preview scaled down to fit. The plot will be copied at {0} x {1}.", lastCommitted.width, lastCommitted.height)
 					: localize('positron.plotSizeEditor.scaledNoteResolution', "Preview scaled down to fit. The plot will be copied at {0} x {1} ({2}x resolution).", lastCommitted.width, lastCommitted.height, props.resolution)}
