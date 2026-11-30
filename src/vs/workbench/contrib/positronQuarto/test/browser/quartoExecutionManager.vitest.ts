@@ -2511,6 +2511,7 @@ class MockDocumentModelService {
 		return {
 			primaryLanguage: 'python',
 			cells: [] as QuartoCodeCell[],
+			synchronize(): void { },
 			getCellById(id: string): QuartoCodeCell | undefined {
 				return {
 					id,
