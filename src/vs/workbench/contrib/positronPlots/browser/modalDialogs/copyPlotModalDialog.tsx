@@ -315,12 +315,12 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 					>
 						<label className='plot-size-extra'>{localize('positron.copyPlotModalDialog.resolution', "Resolution")}
 							<DropDownListBox
+								disabled={copying}
 								entries={resolutions.map(r => new DropDownListBoxItem<number, number>({
 									identifier: r,
 									title: localize('positron.copyPlotModalDialog.resolutionMultiplier', "{0}x", r),
 									value: r,
 								}))}
-								disabled={copying}
 								selectedIdentifier={resolution}
 								title={localize('positron.copyPlotModalDialog.resolution', "Resolution")}
 								onSelectionChanged={item => {
