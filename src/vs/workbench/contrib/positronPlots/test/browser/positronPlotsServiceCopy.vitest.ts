@@ -33,7 +33,8 @@ describe('PositronPlotsService - copy at custom size', () => {
 
 	/** Puts a plot in the editor plot map, which is what copyEditorPlotAtCustomSize reads. */
 	function addEditorPlot(id: string, plot: IPositronPlotClient) {
-		(plotsService as unknown as { _editorPlots: Map<string, IPositronPlotClient> })._editorPlots.set(id, plot);
+		// eslint-disable-next-line local/code-no-bracket-notation-for-identifiers -- Bracket access keeps the private field type-checked, so a rename fails check-ts.
+		plotsService['_editorPlots'].set(id, plot);
 	}
 
 	function addDynamicPlot(id: string) {
