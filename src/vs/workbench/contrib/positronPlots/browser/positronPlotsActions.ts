@@ -7,13 +7,14 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import * as nls from '../../../../nls.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ILocalizedString } from '../../../../platform/action/common/action.js';
-import { Action2, IAction2Options, MenuId } from '../../../../platform/actions/common/actions.js';
+import { Action2, IAction2Options, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { combinedDisposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IsDevelopmentContext } from '../../../../platform/contextkey/common/contextkeys.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, IQuickPick, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { PLOT_IS_ACTIVE_EDITOR } from '../../positronPlotsEditor/browser/positronPlotsEditor.contribution.js';
+import { DYNAMIC_PLOT_IS_ACTIVE_EDITOR, PLOT_IS_ACTIVE_EDITOR, STATIC_PLOT_IS_ACTIVE_EDITOR } from '../../positronPlotsEditor/browser/positronPlotsEditor.contribution.js';
 import { PositronPlotsEditorInput } from '../../positronPlotsEditor/browser/positronPlotsEditorInput.js';
 import { PositronPlotsGalleryEditorInput } from '../../positronPlotsGalleryEditor/browser/positronPlotsGalleryEditorInput.js';
 import { AUX_WINDOW_GROUP, IEditorService } from '../../../services/editor/common/editorService.js';
@@ -311,6 +312,52 @@ export class PlotsCopyAction extends AbstractPlotsAction {
 	}
 }
 
+/**
+ * Opens the Copy Plot dialog to copy a plot at a size the user picks.
+ */
+export class PlotsCopyAtCustomSizeAction extends AbstractPlotsAction {
+	static ID = 'workbench.action.positronPlots.copyAtCustomSize';
+
+	constructor() {
+		super({
+			id: PlotsCopyAtCustomSizeAction.ID,
+			title: localize2('positron.plots.copyPlotAtCustomSize', 'Copy Plot at Custom Size...'),
+			category,
+			f1: true,
+		});
+	}
+
+	// Static and HTML plots cannot be redrawn at a new size.
+	protected override plotActionFilter(plotClient: IPositronPlotClient): boolean {
+		return plotClient instanceof PlotClientInstance;
+	}
+
+	override executeQuickPick(selectedItem: IQuickPickItem, plotsService: IPositronPlotsService,
+		editorService: IEditorService, notificationService: INotificationService) {
+		if (selectedItem?.id) {
+			if (selectedItem.id === PlotActionTarget.VIEW) {
+				plotsService.copyViewPlotAtCustomSize();
+			} else {
+				plotsService.copyEditorPlotAtCustomSize(selectedItem.id);
+			}
+		}
+	}
+
+	override executeTargetAction(target: PlotActionTarget, plotsService: IPositronPlotsService,
+		editorService: IEditorService, notificationService: INotificationService) {
+		if (target === PlotActionTarget.VIEW) {
+			plotsService.copyViewPlotAtCustomSize();
+		} else if (target === PlotActionTarget.ACTIVE_EDITOR) {
+			const plotId = this.getActiveEditorPlotId(editorService);
+			if (plotId) {
+				plotsService.copyEditorPlotAtCustomSize(plotId);
+			} else {
+				notificationService.info(localize('positronPlots.noPlotSelected', 'No plot selected.'));
+			}
+		}
+	}
+}
+
 export class PlotsNextAction extends Action2 {
 	static ID = 'workbench.action.positronPlots.next';
 
@@ -500,6 +547,7 @@ export class PlotsGalleryInNewWindowAction extends Action2 {
  */
 export class PlotsActiveEditorCopyAction extends Action2 {
 	static ID = 'workbench.action.positronPlots.copyActiveEditor';
+	static readonly SUBMENU_ID = MenuId.for('positronPlots.editorCopySubmenu');
 
 	constructor() {
 		super({
@@ -511,8 +559,15 @@ export class PlotsActiveEditorCopyAction extends Action2 {
 			precondition: PLOT_IS_ACTIVE_EDITOR,
 			menu: [
 				{
+					id: PlotsActiveEditorCopyAction.SUBMENU_ID,
+					when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+					group: 'navigation',
+					order: 1,
+				},
+				// Static plots cannot be redrawn, so they keep a plain Copy button.
+				{
 					id: MenuId.EditorActionsLeft,
-					when: PLOT_IS_ACTIVE_EDITOR,
+					when: STATIC_PLOT_IS_ACTIVE_EDITOR,
 					group: 'navigation',
 					order: 2,
 				}
@@ -529,6 +584,62 @@ export class PlotsActiveEditorCopyAction extends Action2 {
 		const commandService = accessor.get(ICommandService);
 		commandService.executeCommand(PlotsCopyAction.ID, PlotActionTarget.ACTIVE_EDITOR);
 	}
+}
+
+/**
+ * Action to open the Copy Plot dialog for the plot in the active editor.
+ * It is not invokable from the command palette.
+ */
+export class PlotsActiveEditorCopyAtCustomSizeAction extends Action2 {
+	static ID = 'workbench.action.positronPlots.copyAtCustomSizeActiveEditor';
+
+	constructor() {
+		super({
+			id: PlotsActiveEditorCopyAtCustomSizeAction.ID,
+			title: localize2('positron.plots.editorCopyPlotAtCustomSize', 'Copy Plot at Custom Size...'),
+			category,
+			f1: false, // do not show in the command palette
+			precondition: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+			menu: [
+				{
+					id: PlotsActiveEditorCopyAction.SUBMENU_ID,
+					when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+					group: 'navigation',
+					order: 2,
+				}
+			],
+		});
+	}
+
+	/**
+	 * Runs the action and opens the Copy Plot dialog for the plot in the active editor.
+	 *
+	 * @param accessor The service accessor.
+	 */
+	async run(accessor: ServicesAccessor) {
+		const commandService = accessor.get(ICommandService);
+		return commandService.executeCommand(PlotsCopyAtCustomSizeAction.ID, PlotActionTarget.ACTIVE_EDITOR);
+	}
+}
+
+/**
+ * Registers the editor tab Copy actions and the split Copy button shown for dynamic plots. The
+ * main click of the split button copies at once; the arrow opens the menu.
+ */
+export function registerEditorCopyActions(): IDisposable {
+	return combinedDisposable(
+		registerAction2(PlotsActiveEditorCopyAction),
+		registerAction2(PlotsActiveEditorCopyAtCustomSizeAction),
+		MenuRegistry.appendMenuItem(MenuId.EditorActionsLeft, {
+			title: localize2('positron.plots.copySubMenuTitle', 'Copy the plot'),
+			submenu: PlotsActiveEditorCopyAction.SUBMENU_ID,
+			isSplitButton: true,
+			when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+			group: 'navigation',
+			order: 2,
+			icon: Codicon.copy
+		}),
+	);
 }
 
 /**
@@ -571,7 +682,7 @@ export class PlotsActiveEditorSaveAction extends Action2 {
 /** Action to change the plot's sizing policy */
 export class PlotsSizingPolicyAction extends AbstractPlotsAction {
 	static ID = 'workbench.action.positronPlots.sizingPolicy';
-	sizingPicker?: IQuickPick<IQuickPickItem, any>;
+	sizingPicker?: IQuickPick<IQuickPickItem>;
 
 	constructor() {
 		super({
