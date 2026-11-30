@@ -5,6 +5,7 @@
 
 // CSS.
 import './panZoomImage.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
@@ -91,8 +92,8 @@ export const PanZoomImage = (props: PanZoomImageProps) => {
 	);
 
 	const scrollerClassName = pannable ?
-		(grabbing ? 'plot-pan-zoom grabbing' : 'plot-pan-zoom grab') :
-		'plot-pan-zoom';
+		(grabbing ? 'plot-pan-zoom positron-scrollbar grabbing' : 'plot-pan-zoom positron-scrollbar grab') :
+		'plot-pan-zoom positron-scrollbar';
 
 	return (
 		<div

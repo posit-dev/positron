@@ -5,6 +5,7 @@
 
 // CSS.
 import './variablesInstance.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
@@ -581,7 +582,7 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 				<VariablesEmpty initializing={initializing} /> :
 				<List
 					ref={listRef}
-					className='list'
+					className='list positron-scrollbar'
 					height={props.height}
 					innerRef={innerRef}
 					itemCount={variableEntries.length}

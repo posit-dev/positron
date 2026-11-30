@@ -18,7 +18,7 @@
 
 .history-list-container {
 	/* The width of the list's scrollbar. The sticky header stops this far from the right edge. */
-	--_history-scrollbar-size: 8px;
+	--_positron-scrollbar-size: 8px;
 	flex: 1;
 	overflow: hidden;
 	position: relative;
@@ -26,34 +26,11 @@
 	outline: none; /* Remove default focus outline, selection styling handles focus indication */
 }
 
-.history-list-container ::-webkit-scrollbar {
-	width: var(--_history-scrollbar-size);
-	height: var(--_history-scrollbar-size);
-}
-
-.history-list-container ::-webkit-scrollbar-track,
-.history-list-container ::-webkit-scrollbar-corner {
-	background: transparent;
-}
-
-.history-list-container ::-webkit-scrollbar-thumb {
-	min-height: 20px;
-	background-color: var(--vscode-scrollbarSlider-background);
-}
-
-.history-list-container ::-webkit-scrollbar-thumb:hover {
-	background-color: var(--vscode-scrollbarSlider-hoverBackground);
-}
-
-.history-list-container ::-webkit-scrollbar-thumb:active {
-	background-color: var(--vscode-scrollbarSlider-activeBackground);
-}
-
 .history-sticky-header {
 	position: absolute;
 	top: 0;
 	left: 0;
-	right: var(--_history-scrollbar-size);
+	right: var(--_positron-scrollbar-size);
 	z-index: 100;
 	display: flex;
 	border: none;

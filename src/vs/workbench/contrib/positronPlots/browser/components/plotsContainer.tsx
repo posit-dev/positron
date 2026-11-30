@@ -5,6 +5,7 @@
 
 // CSS.
 import './plotsContainer.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -486,7 +487,7 @@ export const PlotsContainer = (props: PlotContainerProps) => {
 	const renderHistory = () => {
 		return <div
 			ref={plotHistoryRef}
-			className='plot-history-scroller'
+			className='plot-history-scroller positron-scrollbar'
 			data-testid='plot-history-scroller'
 			onWheel={keepWheelFromWorkbench}
 		>

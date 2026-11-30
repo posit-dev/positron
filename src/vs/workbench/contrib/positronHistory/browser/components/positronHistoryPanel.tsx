@@ -38,6 +38,7 @@ import { isQuartoDocument } from '../../../positronQuarto/common/positronQuartoC
 import { buildQuartoCellInsertion } from '../quartoInsertion.js';
 import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 import './positronHistoryPanel.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // Localized strings
 const positronHistoryToConsole = localize('positronHistoryToConsole', "To Console");
@@ -1523,6 +1524,7 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 					) : (lastValidWidthRef.current > 0 && lastValidHeightRef.current > 40) ? (
 						<List
 							ref={listRef}
+							className='positron-scrollbar'
 							height={listHeight}
 							initialScrollOffset={initialScrollOffset}
 							innerElementType={StickyInnerElement}
