@@ -213,7 +213,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration)
 					maximum: MAX_SAVE_RESOLUTION,
 				},
 				default: DEFAULT_SAVE_RESOLUTIONS,
-				description: localize('positron.plots.saveResolutions', "Resolution multipliers offered when saving a plot as PNG, JPEG, or TIFF. The saved image is the plot's width and height times the chosen resolution, in pixels."),
+				description: localize('positron.plots.saveResolutions', "Resolution multipliers offered when saving a plot as PNG, JPEG, or TIFF, or copying it at a custom size. The image is the plot's width and height times the chosen resolution, in pixels."),
 			}
 		}
 	});

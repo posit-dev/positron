@@ -1702,7 +1702,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	async copyViewPlotToClipboard(): Promise<void> {
 		const plotClient = this._plots.find(plot => plot.id === this.selectedPlotId);
 		if (plotClient) {
-			this.copyPlotToClipboard(plotClient);
+			await this.copyPlotToClipboard(plotClient);
 		} else {
 			throw new Error('Plot not found');
 		}
@@ -1711,7 +1711,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	async copyEditorPlotToClipboard(plotId: string): Promise<void> {
 		const plotClient = this._editorPlots.get(plotId);
 		if (plotClient) {
-			this.copyPlotToClipboard(plotClient);
+			await this.copyPlotToClipboard(plotClient);
 		} else {
 			throw new Error('Plot not found');
 		}
