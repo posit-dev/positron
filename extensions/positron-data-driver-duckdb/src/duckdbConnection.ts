@@ -18,6 +18,9 @@ let nextConnectionId = 1;
  * Matches the native error DuckDB raises when another process already holds the file's lock. On
  * Windows that is a sharing violation rather than a lock error; the OS text is localized, so match
  * DuckDB's own "File is already open in <process>" suffix instead.
+ *
+ * positron-sql's `execution.ts` has a copy, `DUCKDB_LOCK_CONFLICT`, which explains the conflict
+ * when a ggsql `@connect` line hits it. Change both together.
  */
 const LOCK_CONFLICT_PATTERN = /could not set lock|conflicting lock|file is already open in/i;
 

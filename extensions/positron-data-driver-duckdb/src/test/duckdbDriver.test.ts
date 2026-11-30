@@ -300,13 +300,13 @@ suite('DuckDB Driver Tests', () => {
 
 	// The driver, created over the no-op Data Explorer host. Validation never previews, so the host
 	// only has to satisfy the parameter's type.
-	/** @param ggsqlVersion The ggsql version the driver sees as installed. */
+	/** @param ggsqlVersion The version of the preferred ggsql kernel, as the driver sees it. */
 	function createDriver(ggsqlVersion?: string): positron.DataConnectionDriver {
 		const extension = vscode.extensions.getExtension('positron.positron-data-driver-duckdb');
 		assert.ok(extension, 'the DuckDB driver extension should be present');
 		// The driver reads only the extension path, to load its icon.
 		const context = { extensionPath: extension.extensionPath } as vscode.ExtensionContext;
-		return createDuckDBDriver(context, dataExplorerHost as unknown as DuckDBDataExplorerRpcHandler, undefined, () => ggsqlVersion);
+		return createDuckDBDriver(context, dataExplorerHost as unknown as DuckDBDataExplorerRpcHandler, undefined, async () => ggsqlVersion);
 	}
 
 	test('validateParameters saves an existing database as a normalized absolute path', async () => {

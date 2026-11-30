@@ -11,7 +11,6 @@ import { QUOTE_TRIGGERS, SqlCompletionItemProvider } from './completion';
 import { collectDiagnostics } from './diagnostics';
 import { defaultSchemaOf, dialectOfDriver } from './dialects';
 import { DuckDBLockConflict, errorMessage, ExecutionOutcome, GGSQL_EXTENSION_ID, positronExecutionApi, StatementRunner } from './execution';
-import { ggsqlHonorsAccessMode } from './ggsqlAccessMode';
 import { hoverFor } from './hover';
 import { collectLinks } from './links';
 import { SqlLog } from './log';
@@ -793,42 +792,28 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	/**
-	 * Explains a DuckDB file that ggsql could not open because another session holds its lock --
-	 * most often the Data Connections pane. DuckDB's own error names a process id, not what to do.
+	 * Explains a DuckDB file that ggsql could not open because another session holds its lock.
+	 * DuckDB's own error names a process id, not what to do.
 	 *
 	 * DuckDB lets several sessions open a file only when every one of them opens it read-only, so
 	 * the way out depends on how ggsql tried to open it: read-only means the other session is the
-	 * one writing; read-write means either the connection is read-write or the installed ggsql is
-	 * too old to open it any other way (see {@link ggsqlHonorsAccessMode}).
+	 * one writing; read-write means the other session has the file open at all. A read-write open
+	 * is either a read-write connection or a ggsql kernel too old to open it read-only, and the
+	 * connection's read-only flag is not available here to tell them apart, so one message covers
+	 * both. Closing the file in the other session works for either, and names no particular holder,
+	 * since a Python or R session or another ggsql console can hold it as well as the pane.
 	 */
 	private _reportLockConflict(lock: DuckDBLockConflict, connection: ConnectionRef): void {
-		const why = vscode.l10n.t("DuckDB lets sessions share a database file only when all of them open it read-only.");
 		if (lock === 'read-only') {
 			void vscode.window.showWarningMessage(vscode.l10n.t(
-				"ggsql could not open {0} because another session, such as another ggsql console, has the file open read-write, so the statement was not run. {1} Close the file in that session, or open it read-only there.",
+				"Another session, such as another ggsql console, has '{0}' open read-write, so the statement was not run. Close the file there, or open it read-only.",
 				connection.name,
-				why,
 			));
 			return;
 		}
-
-		// No button to update ggsql: until a release newer than 0.5.2 is out there is nothing to
-		// update to, and disconnecting is what works today. Said whether or not the connection is
-		// read-only, since this ggsql opens it read-write either way.
-		const ggsqlVersion = vscode.extensions.getExtension(GGSQL_EXTENSION_ID)?.packageJSON?.version;
-		if (!ggsqlHonorsAccessMode(typeof ggsqlVersion === 'string' ? ggsqlVersion : undefined)) {
-			void vscode.window.showWarningMessage(vscode.l10n.t(
-				"ggsql could not open {0} because another session, such as the Data Connections pane, has the file open, so the statement was not run. {1} This version of ggsql always opens DuckDB files read-write, so disconnect {0} to run statements. A ggsql newer than 0.5.2 can share a Read Only connection.",
-				connection.name,
-				why,
-			));
-			return;
-		}
-
 		void vscode.window.showWarningMessage(vscode.l10n.t(
-			"ggsql could not open {0} because another session, such as the Data Connections pane, has the file open, so the statement was not run. {1} {0} is read-write: edit it to be Read Only, or disconnect it.",
+			"'{0}' is open in another session, such as the Data Connections pane, so the statement was not run. ggsql opened the file read-write. Close the file in the other session to run statements.",
 			connection.name,
-			why,
 		));
 	}
 
@@ -843,7 +828,7 @@ export class SqlSession implements vscode.Disposable {
 		switch (outcome.kind) {
 			case 'no-connection':
 				void vscode.window.showWarningMessage(
-					vscode.l10n.t("{0} is no longer one of your data connections.", connection.name),
+					vscode.l10n.t("'{0}' is no longer one of your data connections.", connection.name),
 					vscode.l10n.t("Choose a Connection"),
 				).then(chosen => {
 					if (chosen) {
@@ -854,14 +839,14 @@ export class SqlSession implements vscode.Disposable {
 
 			case 'unsupported':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"Statements run in ggsql, which cannot connect to {0} yet.",
+					"Statements run in ggsql, which cannot connect to '{0}' yet.",
 					connection.name,
 				));
 				break;
 
 			case 'unavailable':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"The statement was not run against {0}: {1}",
+					"The statement was not run against '{0}': {1}",
 					connection.name,
 					outcome.reason,
 				));
@@ -913,14 +898,14 @@ export class SqlSession implements vscode.Disposable {
 				// here could. This says only that the statement was not run, so that error is not
 				// mistaken for the statement's.
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"ggsql could not connect to {0}, so the statement was not run. The Console shows why.",
+					"ggsql could not connect to '{0}', so the statement was not run. The Console shows why.",
 					connection.name,
 				));
 				break;
 
 			case 'exited':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"The ggsql session exited before it connected to {0}, so the statement was not run.",
+					"The ggsql session exited before it connected to '{0}', so the statement was not run.",
 					connection.name,
 				));
 				break;

@@ -201,15 +201,19 @@ export type ExecutionOutcome =
 	| { readonly kind: 'exited' };
 
 /**
- * How ggsql opened a DuckDB file it could not lock: read-only (another session has the file open
- * read-write) or read-write (another session has it open at all).
+ * How ggsql opened a DuckDB file it could not lock, read from the `@connect` line that failed:
+ * read-only (another session has the file open read-write) or read-write (another session has it
+ * open at all).
  */
 export type DuckDBLockConflict = 'read-only' | 'read-write';
 
 /**
  * Matches the error DuckDB raises when another process holds the file's lock. On Windows that is a
- * sharing violation rather than a lock error. The same pattern as the DuckDB driver's, which
- * explains the conflict from the Data Connections pane's side.
+ * sharing violation rather than a lock error; the OS text is localized, so match DuckDB's own
+ * "File is already open in <process>" suffix instead.
+ *
+ * A copy of `LOCK_CONFLICT_PATTERN` in the DuckDB driver's `duckdbConnection.ts`, which explains
+ * the conflict from the Data Connections pane's side. Change both together.
  */
 const DUCKDB_LOCK_CONFLICT = /could not set lock|conflicting lock|file is already open in/i;
 
@@ -219,7 +223,8 @@ const DUCKDB_LOCK_CONFLICT = /could not set lock|conflicting lock|file is alread
  *
  * DuckDB lets several processes open a file only when every one of them opens it read-only. The
  * line says which way ggsql tried: the DuckDB driver adds `access_mode=read_only` for a read-only
- * connection, when the installed ggsql honors it.
+ * connection, when the preferred ggsql kernel honors it. Without it, ggsql opened the file
+ * read-write, whether because the connection is read-write or because the kernel is too old.
  *
  * @param error ggsql's error from the line, if it raised one.
  * @param connectCode The `@connect` line that failed.
