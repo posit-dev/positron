@@ -320,7 +320,7 @@ export class PlotsCopyAtCustomSizeAction extends AbstractPlotsAction {
 	constructor() {
 		super({
 			id: PlotsCopyAtCustomSizeAction.ID,
-			title: localize2('positron.plots.copyPlotAtCustomSize', 'Copy Plot at Custom Size'),
+			title: localize2('positron.plots.copyPlotAtCustomSize', 'Copy Plot at Custom Size...'),
 			category,
 			f1: true,
 		});
