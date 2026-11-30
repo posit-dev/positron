@@ -17,6 +17,8 @@ vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => (
 	status: ariaStatus,
 }));
 
+const WAITING = 'Waiting for the console to finish...';
+
 describe('PlotSizeEditor', () => {
 	const rtl = setupRTLRenderer();
 
@@ -376,11 +378,18 @@ describe('PlotSizeEditor', () => {
 		expect(screen.getByRole('img', { name: 'plot()' })).toHaveAttribute('src', 'data:image/png;base64,AA==');
 	});
 
-	it('shows the waiting note', () => {
-		renderEditor({ status: 'waiting' });
+	it('shows the waiting note under the frame, in place of the scaled note', async () => {
+		const { user, rerender } = renderEditor();
+		await retype(user, widthBox(), '2200');
+		await user.keyboard('{Enter}');
+		expect(screen.getByText(/Preview scaled down to fit/)).toBeInTheDocument();
+
+		rerender({ status: 'waiting' as PlotPreviewStatus });
 		advance(BUSY_SHOW_DELAY_MS);
-		// Each size box has its own status region for errors, so find the note by its text.
-		expect(screen.getByText('Waiting for the console to finish')).toHaveAttribute('role', 'status');
+		expect(screen.getByText(WAITING, { selector: '.plot-size-waiting-note' })).toBeInTheDocument();
+		// Each size box has its own status region for errors, so find the note by its selector.
+		expect(screen.getByText(WAITING, { selector: '[role=status]' })).toBeInTheDocument();
+		expect(screen.queryByText(/Preview scaled down to fit/)).not.toBeInTheDocument();
 	});
 
 	it('shows the unavailable note under the frame, like a failed draw', () => {
@@ -390,7 +399,7 @@ describe('PlotSizeEditor', () => {
 		rerender({ status: 'unavailable' as PlotPreviewStatus });
 		expect(screen.getByText('This plot is no longer available.', { selector: '.plot-size-failed-note' })).toBeInTheDocument();
 		expect(screen.getByText('This plot is no longer available.', { selector: '[role=status]' })).toBeInTheDocument();
-		expect(screen.queryByText('Waiting for the console to finish')).not.toBeInTheDocument();
+		expect(screen.queryByText(WAITING)).not.toBeInTheDocument();
 	});
 
 	it('shows a note and hides the old preview when the draw fails', () => {
@@ -419,13 +428,20 @@ describe('PlotSizeEditor', () => {
 		expect(screen.queryByRole('img')).not.toBeInTheDocument();
 	});
 
-	it('shows the progress bar while drawing', () => {
+	it.each(['waiting', 'drawing'] as const)('shows the progress bar while %s', status => {
 		const { rerender } = renderEditor();
 		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 
-		rerender({ status: 'drawing' });
+		rerender({ status });
 		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 		advance(BUSY_SHOW_DELAY_MS);
+		expect(screen.getByRole('progressbar')).toBeInTheDocument();
+	});
+
+	it('keeps the progress bar when the wait turns into the draw', () => {
+		const { rerender } = renderEditor({ status: 'waiting' });
+		advance(BUSY_SHOW_DELAY_MS);
+		rerender({ status: 'drawing' as PlotPreviewStatus });
 		expect(screen.getByRole('progressbar')).toBeInTheDocument();
 	});
 
@@ -434,7 +450,7 @@ describe('PlotSizeEditor', () => {
 		advance(BUSY_SHOW_DELAY_MS - 1);
 		rerender({ status: 'drawing' as PlotPreviewStatus });
 		advance(BUSY_SHOW_DELAY_MS - 1);
-		expect(screen.queryByText('Waiting for the console to finish')).not.toBeInTheDocument();
+		expect(screen.queryByText(WAITING)).not.toBeInTheDocument();
 		rerender({ status: 'idle' as PlotPreviewStatus });
 		advance(BUSY_SHOW_DELAY_MS);
 		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();

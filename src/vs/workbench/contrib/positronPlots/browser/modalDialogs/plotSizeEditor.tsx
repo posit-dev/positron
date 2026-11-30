@@ -431,16 +431,17 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	};
 
 	const showWaiting = useDelayedFlag(props.status === 'waiting', BUSY_SHOW_DELAY_MS);
-	const showDrawing = useDelayedFlag(props.status === 'drawing', BUSY_SHOW_DELAY_MS);
+	// One flag for both, so the bar does not restart when the wait turns into the draw.
+	const showBusy = useDelayedFlag(props.status === 'waiting' || props.status === 'drawing', BUSY_SHOW_DELAY_MS);
 	const failedNote = localize('positron.plotSizeEditor.failed', "The plot could not be drawn at this size.");
 	const showFailed = props.status === 'failed' || !!props.drawFailed;
 	const unavailable = props.status === 'unavailable';
-	// Shown under the frame, since each one stops the copy.
 	const errorNote = showFailed ? failedNote :
 		unavailable ? localize('positron.plotSizeEditor.unavailable', "This plot is no longer available.") : undefined;
+	const waitingNote = showWaiting ? localize('positron.plotSizeEditor.waiting', "Waiting for the console to finish...") : undefined;
 	let statusNote = '';
-	if (showWaiting) {
-		statusNote = localize('positron.plotSizeEditor.waiting', "Waiting for the console to finish");
+	if (waitingNote) {
+		statusNote = waitingNote;
 	} else if (props.status === 'failed' || unavailable) {
 		statusNote = errorNote!;
 	}
@@ -480,10 +481,10 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			/>
 			<div className='plot-size-activity'>
 				<div className='plot-size-progress'>
-					{showDrawing && <ProgressBar />}
+					{showBusy && <ProgressBar />}
 				</div>
-				{/* An error shows under the frame; the live region still announces it. */}
-				<div className={'plot-size-status' + (props.status === 'failed' || unavailable ? ' plot-size-offscreen' : '')} role='status'>{statusNote}</div>
+				{/* The notes show under the frame; this region announces them. */}
+				<div className='plot-size-status plot-size-offscreen' role='status'>{statusNote}</div>
 			</div>
 			<div
 				className='plot-size-area'
@@ -527,7 +528,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				</div>
 			</div>
 			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
-			{!errorNote && scaled && valid && <div className='plot-size-scaled-note'>
+			{!errorNote && waitingNote && <div className='plot-size-waiting-note'>{waitingNote}</div>}
+			{!errorNote && !waitingNote && scaled && valid && <div className='plot-size-scaled-note'>
 				{(props.resolution ?? 1) === 1
 					? localize('positron.plotSizeEditor.scaledNote', "Preview scaled down to fit. The plot will be copied at {0} x {1}.", lastCommitted.width, lastCommitted.height)
 					: localize('positron.plotSizeEditor.scaledNoteResolution', "Preview scaled down to fit. The plot will be copied at {0} x {1} ({2}x resolution).", lastCommitted.width, lastCommitted.height, props.resolution)}

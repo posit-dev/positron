@@ -47,11 +47,6 @@
 	flex-direction: column;
 }
 
-/* The live region stays rendered when empty; it only takes space when it has a note. */
-.plot-size-editor .plot-size-status:not(:empty) {
-	margin-top: 4px;
-}
-
 /* Hidden from view but still announced. */
 .plot-size-editor .plot-size-offscreen {
 	position: absolute;
@@ -144,6 +139,7 @@
 	color: var(--vscode-positronModalDialog-foreground);
 }
 
+.plot-size-editor .plot-size-waiting-note,
 .plot-size-editor .plot-size-scaled-note {
 	color: var(--vscode-descriptionForeground);
 }
