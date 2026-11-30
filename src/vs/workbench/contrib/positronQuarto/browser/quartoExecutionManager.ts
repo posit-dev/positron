@@ -908,6 +908,8 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				const { fragments, lineRanges } = await this._getCodeFragments(cellLanguage, code, cts.token);
 				// The cell's database ahead of its first fragment, if the code does not say it itself.
 				const preamble = await this.connectPreamble(documentUri, codeRange.startLineNumber, code, session.sessionId);
+				// A noted line may never reach the kernel if the run is cancelled.
+				disposables.add(cts.token.onCancellationRequested(() => this._ggsqlDatabases.forget(session.sessionId)));
 				const codeFragments = preamble && fragments.length > 0
 					? [preamble + fragments[0], ...fragments.slice(1)]
 					: fragments;
@@ -1105,6 +1107,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				// the output handlers above are listening to.
 				const sessionId = existingSession?.sessionId;
 				const preamble = await this.connectPreamble(documentUri, codeRange.startLineNumber, code, sessionId);
+				if (sessionId) {
+					// A noted line may never reach the kernel if the run is cancelled.
+					disposables.add(cts.token.onCancellationRequested(() => this._ggsqlDatabases.forget(sessionId)));
+				}
 				await this._consoleService.executeCode(
 					language,
 					sessionId,

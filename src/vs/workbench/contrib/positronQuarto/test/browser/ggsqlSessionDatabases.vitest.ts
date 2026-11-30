@@ -116,6 +116,30 @@ describe('GgsqlSessionDatabases', () => {
 		expect([afterFailedConnect, databases.expectedLine('g')]).toEqual([undefined, B]);
 	});
 
+	it('keeps a database the session reconnected to and never left, when the run then fails', () => {
+		echo('typed', `${A}\nSELECT 1`);
+		report(A);
+		databases.noteSent('g', A);   // e.g. a cell's own line, while already on A
+		echo('same', `${A}\nSELEC 1`);   // ggsql reports no move: the URI didn't change
+		session.receiveErrorMessage({ parent_id: 'same' });
+
+		expect(databases.expectedLine('g')).toBe(A);
+	});
+
+	it('forgets lines that an interrupt or a cancel dropped before they ran, and only those', () => {
+		session.setRuntimeState(RuntimeState.Interrupting);   // nothing outstanding
+		const afterIdleInterrupt = databases.expectedLine('g');
+
+		databases.noteSent('g', A);   // queued behind a long query
+		session.setRuntimeState(RuntimeState.Interrupting);
+		const afterInterrupt = databases.expectedLine('g');
+
+		databases.noteSent('g', B);
+		databases.forget('g');   // a cell run cancelled before it ran
+
+		expect([afterIdleInterrupt, afterInterrupt, databases.expectedLine('g')]).toEqual([MEMORY, undefined, undefined]);
+	});
+
 	it('takes the startup database of a kernel that replaces one that exited', () => {
 		databases.noteSent('g', A);
 		session.setRuntimeState(RuntimeState.Exited);

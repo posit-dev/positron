@@ -23,11 +23,22 @@ interface SessionDatabase {
 	 */
 	expected: string | undefined;
 
+	/**
+	 * The `@connect` line of the database the kernel itself is on, as far as
+	 * its echoes and reports show, ignoring lines still to run; undefined if
+	 * unknown.
+	 */
+	current: string | undefined;
+
 	/** Lines sent through {@link GgsqlSessionDatabases.noteSent} that the kernel has not yet started to run, oldest first. */
 	readonly sent: string[];
 
-	/** The execution with a leading `@connect` line that the kernel is running, if any. */
-	running: { readonly parentId: string; readonly line: string; moved: boolean } | undefined;
+	/**
+	 * The execution with a leading `@connect` line that the kernel is running,
+	 * if any: its line, the database the kernel was on before it, and whether
+	 * ggsql has reported a move since it started.
+	 */
+	running: { readonly parentId: string; readonly line: string; readonly before: string | undefined; moved: boolean } | undefined;
 }
 
 /**
@@ -48,6 +59,10 @@ interface SessionDatabase {
  *    from here are still to run after it.
  *  - An execution that fails before ggsql reports a move may not have moved,
  *    so the database is unknown again.
+ *  - A line noted but then dropped before it ran (an interrupt clears the
+ *    console's pending code; a cell run can be cancelled) would leave the
+ *    record pointing at a database the session never went to, so both make
+ *    the database unknown too. Unknown costs at most one reconnect.
  *  - The first connection comm of a new kernel names its startup database,
  *    which a cell that names no database runs against.
  */
@@ -97,6 +112,17 @@ export class GgsqlSessionDatabases extends Disposable {
 		}
 	}
 
+	/**
+	 * Forgets where a session is headed, after code that may have carried a
+	 * noted line was cancelled before it ran. The next line is then sent.
+	 */
+	forget(sessionId: string): void {
+		const database = this._databases.get(sessionId);
+		if (database) {
+			forgetExpected(database);
+		}
+	}
+
 	private _watch(session: ILanguageRuntimeSession, starting: boolean): void {
 		if (session.runtimeMetadata.languageId !== GGSQL_LANGUAGE) {
 			return;
@@ -106,12 +132,14 @@ export class GgsqlSessionDatabases extends Disposable {
 			awaitingStartup: starting,
 			startup: undefined,
 			expected: starting ? undefined : this._connectionsService.getSessionConnectionCode(sessionId),
+			current: starting ? undefined : this._connectionsService.getSessionConnectionCode(sessionId),
 			sent: [],
 			running: undefined,
 		};
 		this._databases.set(sessionId, database);
 
 		const store = new DisposableStore();
+		this._listeners.set(sessionId, store);
 		store.add(session.onDidCreateClientInstance(({ message, client }) => {
 			if (client.getClientType() !== RuntimeClientType.Connection) {
 				return;
@@ -124,6 +152,7 @@ export class GgsqlSessionDatabases extends Disposable {
 				database.awaitingStartup = false;
 				database.startup = code;
 			}
+			database.current = code;
 			if (database.running) {
 				database.running.moved = true;
 			}
@@ -139,7 +168,8 @@ export class GgsqlSessionDatabases extends Disposable {
 			if (!line) {
 				return;
 			}
-			database.running = { parentId: message.parent_id, line, moved: false };
+			database.running = { parentId: message.parent_id, line, before: database.current, moved: false };
+			database.current = line;
 			const index = database.sent.indexOf(line);
 			if (index >= 0) {
 				// Sent from here; any noted before it never ran.
@@ -149,8 +179,12 @@ export class GgsqlSessionDatabases extends Disposable {
 			}
 		}));
 		store.add(session.onDidReceiveRuntimeMessageError(message => {
-			if (database.running?.parentId === message.parent_id && !database.running.moved) {
+			const running = database.running;
+			// A connect to where the session already was leaves it there either
+			// way; ggsql reports no move for it.
+			if (running?.parentId === message.parent_id && !running.moved && running.line !== running.before) {
 				// The connect may have failed, leaving the session where it was.
+				database.current = undefined;
 				database.expected = database.sent.at(-1);
 			}
 		}));
@@ -163,10 +197,23 @@ export class GgsqlSessionDatabases extends Disposable {
 		store.add(session.onDidChangeRuntimeState(state => {
 			if (state === RuntimeState.Exited) {
 				resetForNewKernel(database);
+			} else if (state === RuntimeState.Interrupting) {
+				// The console drops its pending code on an interrupt, noted lines included.
+				forgetExpected(database);
 			}
 		}));
 		store.add(session.onDidEndSession(() => resetForNewKernel(database)));
-		this._listeners.set(sessionId, store);
+	}
+}
+
+/**
+ * Makes the database unknown if lines noted from here have yet to run, since
+ * they may now never run. With none outstanding, the record still holds.
+ */
+function forgetExpected(database: SessionDatabase): void {
+	if (database.sent.length > 0) {
+		database.expected = undefined;
+		database.sent.length = 0;
 	}
 }
 
@@ -174,6 +221,7 @@ function resetForNewKernel(database: SessionDatabase): void {
 	database.awaitingStartup = true;
 	database.startup = undefined;
 	database.expected = undefined;
+	database.current = undefined;
 	database.sent.length = 0;
 	database.running = undefined;
 }

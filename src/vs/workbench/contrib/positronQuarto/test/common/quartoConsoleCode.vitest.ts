@@ -18,13 +18,13 @@ describe('prepareQuartoConsoleCode', () => {
 	 * session the caller asked for, and whether preparing changes the code. Returns
 	 * the result along with the session the code was prepared for.
 	 */
-	async function run(consoleSession: 'live' | 'exited' | 'none', changesCode: boolean, askedSessionId?: string) {
+	async function run(consoleSession: 'live' | 'exited' | 'none', changesCode: boolean, askedSessionId?: string, code = 'SELECT 1') {
 		const session = consoleSession === 'none' ? undefined : stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'console-1',
 			getRuntimeState: () => consoleSession === 'live' ? RuntimeState.Idle : RuntimeState.Exited,
 		});
 		let preparedFor: string | undefined = 'not called';
-		const result = await prepareQuartoConsoleCode(documentUri, 3, 'SELECT 1', 'ggsql', askedSessionId, {
+		const result = await prepareQuartoConsoleCode(documentUri, 3, code, 'ggsql', askedSessionId, {
 			quartoExecutionManager: stubInterface<IQuartoExecutionManager>({
 				consoleCode: async (_uri, _line, code, sessionId) => {
 					preparedFor = sessionId;
@@ -35,10 +35,10 @@ describe('prepareQuartoConsoleCode', () => {
 				getConsoleSessionForLanguage: () => session,
 			}),
 		});
-		return { preparedFor, pinned: result.sessionId, prepended: result.code !== 'SELECT 1' };
+		return { preparedFor, pinned: result.sessionId, prepended: result.code !== code };
 	}
 
-	it('pins only code it changed, to the live session it was prepared for, and never to an exited one', async () => {
+	it('pins code it changed or that names its own database to the live session it was prepared for, and never to an exited one', async () => {
 		expect([
 			// given a preamble: pinned to the live session the preamble was decided for
 			await run('live', true),
@@ -52,6 +52,8 @@ describe('prepareQuartoConsoleCode', () => {
 			// a session the caller asked for is kept, and prepared for, whatever the console session's state
 			await run('none', true, 'asked'),
 			await run('none', false, 'asked'),
+			// code that names its own database moves the session it was prepared for, so runs there
+			await run('live', false, undefined, '-- @connect: duckdb://a.db\nSELECT 1'),
 		]).toEqual([
 			{ preparedFor: 'console-1', pinned: 'console-1', prepended: true },
 			{ preparedFor: 'console-1', pinned: undefined, prepended: false },
@@ -60,6 +62,7 @@ describe('prepareQuartoConsoleCode', () => {
 			{ preparedFor: undefined, pinned: undefined, prepended: true },
 			{ preparedFor: 'asked', pinned: 'asked', prepended: true },
 			{ preparedFor: 'asked', pinned: 'asked', prepended: false },
+			{ preparedFor: 'console-1', pinned: 'console-1', prepended: false },
 		]);
 	});
 });

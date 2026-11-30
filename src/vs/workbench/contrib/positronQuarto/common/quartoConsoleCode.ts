@@ -6,7 +6,7 @@
 import { URI } from '../../../../base/common/uri.js';
 import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IQuartoExecutionManager } from './quartoExecutionTypes.js';
-import { liveConsoleSession } from './quartoLanguages.js';
+import { leadingConnectLine, liveConsoleSession } from './quartoLanguages.js';
 
 /** Code from a Quarto document ready for the console, and the session to run it in. */
 export interface IQuartoConsoleCode {
@@ -22,7 +22,7 @@ export interface IQuartoConsoleCode {
  * The code is prepared for a session: the one asked for, or else the language's
  * live console session. Code that preparing changed, such as a statement given
  * its cell's `@connect` line, is pinned to that session, since the preamble was
- * decided for it. Any other code keeps the session it was asked to run in, if
+ * decided for it, and so is code that starts with its own `@connect` line. Any other code keeps the session it was asked to run in, if
  * any, and is otherwise left for the console service to route. Unless the
  * caller names it, an exited session is never the one prepared for, so code
  * is never pinned to it.
@@ -47,7 +47,9 @@ export async function prepareQuartoConsoleCode(
 ): Promise<IQuartoConsoleCode> {
 	const targetSessionId = sessionId ?? liveConsoleSession(languageId, services.runtimeSessionService)?.sessionId;
 	const prepared = await services.quartoExecutionManager.consoleCode(documentUri, lineNumber, code, targetSessionId);
-	return prepared === code
+	// Code that names its own database is noted as moving the session it was
+	// prepared for, so it must run there too.
+	return prepared === code && !leadingConnectLine(code)
 		? { code, sessionId }
 		: { code: prepared, sessionId: targetSessionId };
 }
