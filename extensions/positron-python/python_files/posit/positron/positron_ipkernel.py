@@ -285,7 +285,7 @@ class PositronShell(ZMQInteractiveShell):
         parent = cast("PositronIPyKernel", kwargs["parent"])
         self.session_mode = parent.session_mode
         self._editor_path_added = None
-        self._tk_eventloop_enabled = False
+        self._tk_hint_shown = False
         super().__init__(*args, **kwargs)
 
     def init_events(self) -> None:
@@ -477,26 +477,26 @@ class PositronShell(ZMQInteractiveShell):
         except Exception:
             logger.exception("Error polling variables")
 
-        self._enable_tk_eventloop()
+        self._show_tk_hint()
 
-    def _enable_tk_eventloop(self) -> None:
+    def _show_tk_hint(self) -> None:
         """
-        Run `%gui tk` once tkinter is imported, so tk windows process events between cells.
+        Suggest `%gui tk` once tkinter is imported, so tk windows process events between cells.
 
-        Done once per session so the user can turn it off with `%gui`, and never over
-        another gui event loop. See https://github.com/posit-dev/positron/issues/11457.
+        Shown once per session, and not when a gui event loop is already active.
+        See https://github.com/posit-dev/positron/issues/11457.
         """
         if (
-            self._tk_eventloop_enabled
+            self._tk_hint_shown
             or self.active_eventloop is not None
             or "tkinter" not in sys.modules
-            # Tk on Linux needs an X display; without one the tk event loop fails to start.
+            # Tk on Linux needs an X display; without one `%gui tk` fails.
             or (sys.platform.startswith("linux") and not os.environ.get("DISPLAY"))
         ):
             return
 
-        self._tk_eventloop_enabled = True
-        self.enable_gui("tk")
+        self._tk_hint_shown = True
+        print("Tip: run %gui tk so tkinter windows respond between cells.")
 
     def _get_editor_path(self) -> str | None:
         """
