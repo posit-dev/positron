@@ -474,7 +474,7 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 		};
 
 		const agentTerminals: typeof positron.agentTerminals = {
-			create(options: positron.AgentTerminalOptions): Thenable<positron.AgentTerminal> {
+			start(options: positron.AgentTerminalOptions): Thenable<positron.AgentTerminal> {
 				return extHostAgentTerminals.create(extension.identifier.value, options);
 			},
 			getAll(): Thenable<positron.AgentTerminal[]> {

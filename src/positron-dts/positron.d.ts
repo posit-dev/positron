@@ -4467,7 +4467,7 @@ declare module 'positron' {
 		 * @throws If the shell exits while starting, or shell integration is
 		 *   turned off or doesn't start.
 		 */
-		export function create(options: AgentTerminalOptions): Thenable<AgentTerminal>;
+		export function start(options: AgentTerminalOptions): Thenable<AgentTerminal>;
 
 		/**
 		 * Get the agent terminals this extension created and hasn't disposed,
