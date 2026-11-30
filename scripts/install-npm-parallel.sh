@@ -4,6 +4,10 @@ set -euo pipefail  # Exit on error, undefined vars, and pipe failures
 # install-npm-parallel.sh
 # Installs npm dependencies in parallel for root, build, remote, and test/e2e directories.
 # This script is used by CI workflows to speed up dependency installation.
+#
+# With POSITRON_SKIP_CORE_INSTALL=1 (the npm-core cache was an exact hit) it installs only the
+# extension dirs and skips root, build, remote, and test/e2e. Callers that need test/e2e must
+# install it themselves (setup-build-env and the positron-builds workflows already do).
 
 # Ensure npm cache dir exists. The composite action should set NPM_CONFIG_CACHE.
 NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE:-.npm-cache}
@@ -25,6 +29,9 @@ fi
 if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
 	echo "Core dependencies restored from cache; installing extensions only..."
 	export VSCODE_FORCE_INSTALL=1 npm_command=ci
+	# npm ci passes its flags to postinstall's child installs as npm_config_* env vars; set them
+	# here too, with an absolute cache path so every extension dir shares the restored cache.
+	export npm_config_cache="$(cd "$NPM_CONFIG_CACHE" && pwd)" npm_config_prefer_offline=true npm_config_fetch_timeout=120000
 	if ! node build/npm/preinstall.ts || ! node build/npm/postinstall.ts; then
 		echo "ERROR: extensions install failed"
 		exit 1

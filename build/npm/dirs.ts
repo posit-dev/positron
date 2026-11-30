@@ -210,7 +210,8 @@ if (POSITRON_EXTENSIONS_FILTER) {
 // build/npm/gyp is installed by preinstall, which still runs in this mode.
 export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
 if (skipCoreInstall) {
-	console.log('Skipping core dependencies (restored from cache)');
-	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || d.startsWith('.vscode/extensions/'));
+	// .vscode/extensions are in the stable cache, so the volatile filter doesn't need them either.
+	const keepVscodeExtensions = POSITRON_EXTENSIONS_FILTER !== 'volatile';
+	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || (keepVscodeExtensions && d.startsWith('.vscode/extensions/')));
 }
 // --- End Positron ---
