@@ -498,7 +498,7 @@ jobs:
           # the pull request's own versions are not reverted.
           SPEC=(-- .)
           if [ "$TARGET" = "pr" ]; then
-            RESTORED=(.claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md .husky)
+            RESTORED=(.claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .npmrc bunfig.toml .husky)
             g reset -q -- "${RESTORED[@]}" 2>/dev/null || true
             for p in "${RESTORED[@]}"; do SPEC+=(":(exclude)$p"); done
           fi
@@ -949,7 +949,7 @@ jobs:
             FORBIDDEN+='|(^|/)Dockerfile[^/]*$|^(\.npmrc|\.nvmrc|\.python-version)$'
           fi
           if [ "$TARGET" = "pr" ]; then
-            FORBIDDEN+='|^(\.claude|\.husky)(/|$)|^(\.mcp\.json|\.claude\.json|\.gitmodules|\.ripgreprc|CLAUDE\.md|CLAUDE\.local\.md)$'
+            FORBIDDEN+='|^(\.claude|\.husky)(/|$)|^(\.mcp\.json|\.claude\.json|\.gitmodules|\.ripgreprc|CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|\.npmrc|bunfig\.toml)$'
           fi
 
           # On a pull request, someone may push while Claude runs, and Claude may merge it. Those
