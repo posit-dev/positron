@@ -8,6 +8,8 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import sys
+import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import Mock
@@ -713,3 +715,36 @@ class TestEditorDunderFile:
             shell.run_cell("pass").raise_error()
 
         assert shell.user_ns["__file__"] == "user_value"
+
+
+@pytest.mark.parametrize(
+    ("tkinter_imported", "active_eventloop", "already_shown", "expected"),
+    [
+        (True, None, False, True),
+        (False, None, False, False),
+        (True, "qt", False, False),
+        (True, None, True, False),
+    ],
+)
+def test_show_tk_hint(
+    shell: PositronShell,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    tkinter_imported: bool,
+    active_eventloop: str | None,
+    already_shown: bool,
+    expected: bool,
+) -> None:
+    """The `%gui tk` hint is shown once tkinter is imported, unless a gui loop is active."""
+    if tkinter_imported:
+        monkeypatch.setitem(sys.modules, "tkinter", types.ModuleType("tkinter"))
+    else:
+        monkeypatch.delitem(sys.modules, "tkinter", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(shell, "active_eventloop", active_eventloop)
+    monkeypatch.setattr(shell, "_tk_hint_shown", already_shown)
+
+    shell.run_cell("pass").raise_error()
+
+    assert ("%gui tk" in capsys.readouterr().out) == expected
