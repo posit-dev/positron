@@ -18,8 +18,8 @@
    (`areas.json`) as well is opt-in (the `explore` input of a manual run), for a new helper; a
    finding from it may fix a helper but not add a flag or command. With no area, a finding without
    a lead is thrown away: a bug no real run hit is not worth a PR
-6. `fix-loop.ts`: one fixer session per finding (at most 5). A fix that changes a helper must add a
-   smoke case; a read-only reviewer (`reviewer.md`, Sonnet) checks the diff and may send it back
+6. `fix-loop.ts`: one fixer session per finding (at most 5). A finder fix that changes a helper must
+   add a smoke case (a smoke finding's failing case is already its test); a read-only reviewer (`reviewer.md`, Sonnet) checks the diff and may send it back
    to the fixer once. A fix to lines that earlier commits keep patching (`git log -L`, 3 or more
    in 30 days) is a hot spot: the reviewer asks for a fold instead of one more branch, and the
    report names it for a person to refactor. Each fix is then committed, then `check.ts`
