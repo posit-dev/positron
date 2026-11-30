@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { OperatingSystem } from '../../../../../base/common/platform.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { EnvironmentVariableMutatorType, IEnvironmentVariableMutator } from '../../../../../platform/terminal/common/environmentVariable.js';
@@ -57,7 +58,7 @@ const collections = new Map<string, IEnvironmentVariableCollectionWithPersistenc
 	}],
 ]);
 
-function resolve(workspaceFolder?: URI, excludeExtensions: string[] = [], settings: Record<string, unknown> = {}) {
+function resolve(workspaceFolder?: URI, excludeExtensions: string[] = [], settings: Record<string, unknown> = {}, os = OperatingSystem.Linux) {
 	const mainThread = new MainThreadEnvironment(
 		undefined!,
 		stubInterface<IEnvironmentVariableService>({ collections }),
@@ -65,7 +66,7 @@ function resolve(workspaceFolder?: URI, excludeExtensions: string[] = [], settin
 		new TestConfigurationResolverService(),
 		new TestConfigurationService({ 'terminal.integrated.detectLocale': 'off', ...settings }),
 	);
-	return mainThread.$resolveTerminalEnvironment({ PATH: '/usr/bin', HOME: '/home/me', BAR: 'bar' }, workspaceFolder, excludeExtensions);
+	return mainThread.$resolveTerminalEnvironment({ PATH: '/usr/bin', HOME: '/home/me', BAR: 'bar' }, workspaceFolder, excludeExtensions, os);
 }
 
 describe('MainThreadEnvironment.$resolveTerminalEnvironment', () => {
@@ -92,14 +93,26 @@ describe('MainThreadEnvironment.$resolveTerminalEnvironment', () => {
 	});
 
 	it('applies the terminal env setting and locale before contributions', async () => {
-		const envSetting = { SETTING: '${env:HOME}/s', HOME: null, FOO: 's' };
 		const env = await resolve(folder.uri, [], {
-			'terminal.integrated.env.linux': envSetting,
-			'terminal.integrated.env.osx': envSetting,
-			'terminal.integrated.env.windows': envSetting,
+			'terminal.integrated.env.linux': { SETTING: '${env:HOME}/s', HOME: null, FOO: 's' },
 			'terminal.integrated.detectLocale': 'on',
 		});
 		expect(env).toMatchObject({ SETTING: '/home/me/s', FOO: 'a', LANG: expect.stringMatching(/\.UTF-8$/) });
 		expect(env).not.toHaveProperty('HOME');
+	});
+
+	it('uses the env setting and variable name case rules of the extension host OS', async () => {
+		const settings = {
+			'terminal.integrated.env.linux': { LINUX: '1' },
+			'terminal.integrated.env.windows': { home: 'C:\\me' },
+		};
+		expect(await resolve(undefined, ['ext.b'], settings, OperatingSystem.Windows)).toEqual({
+			PATH: '/a/bin:/usr/bin',
+			HOME: 'C:\\me',
+			FOO: 'a',
+			BAR: 'bar',
+			HOME_BIN: '/home/me/bin',
+			PROJECT: '${workspaceFolder}',
+		});
 	});
 });

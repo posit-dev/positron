@@ -8,7 +8,7 @@ import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensi
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IEnvironmentVariableService } from '../../../contrib/terminal/common/environmentVariable.js';
 import { EnvironmentContributionFilter } from '../../common/positron/extHostTypes.positron.js';
-import { IProcessEnvironment, isMacintosh, isWindows, language } from '../../../../base/common/platform.js';
+import { IProcessEnvironment, language, OperatingSystem } from '../../../../base/common/platform.js';
 import { isEqual } from '../../../../base/common/resources.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
 import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
@@ -77,7 +77,7 @@ export class MainThreadEnvironment implements MainThreadEnvironmentShape {
 		return result;
 	}
 
-	async $resolveTerminalEnvironment(baseEnv: IProcessEnvironment, workspaceFolderUri: UriComponents | undefined, excludeExtensions: readonly string[]): Promise<IProcessEnvironment> {
+	async $resolveTerminalEnvironment(baseEnv: IProcessEnvironment, workspaceFolderUri: UriComponents | undefined, excludeExtensions: readonly string[], os: OperatingSystem): Promise<IProcessEnvironment> {
 		const uri = workspaceFolderUri && URI.revive(workspaceFolderUri);
 		// Only a folder open in the workspace scopes contributions; otherwise only global ones apply.
 		const workspaceFolder = uri && this._workspaceContextService.getWorkspace().folders.find(f => isEqual(f.uri, uri));
@@ -91,9 +91,10 @@ export class MainThreadEnvironment implements MainThreadEnvironmentShape {
 			}
 		});
 
-		// What terminals add from settings, in the order they add it.
+		// What terminals add from settings, in the order they add it, for the extension host's OS.
 		const env = { ...baseEnv };
-		const envSetting = isWindows ? TerminalSettingId.EnvWindows : isMacintosh ? TerminalSettingId.EnvMacOs : TerminalSettingId.EnvLinux;
+		const isWindowsEnv = os === OperatingSystem.Windows;
+		const envSetting = isWindowsEnv ? TerminalSettingId.EnvWindows : os === OperatingSystem.Macintosh ? TerminalSettingId.EnvMacOs : TerminalSettingId.EnvLinux;
 		const envFromConfig: ITerminalEnvironment = { ...this._configurationService.getValue<ITerminalEnvironment>(envSetting) };
 		if (resolve) {
 			for (const [name, value] of Object.entries(envFromConfig)) {
@@ -102,7 +103,7 @@ export class MainThreadEnvironment implements MainThreadEnvironmentShape {
 				}
 			}
 		}
-		mergeEnvironments(env, envFromConfig);
+		mergeEnvironments(env, envFromConfig, isWindowsEnv);
 		if (shouldSetLangEnvVariable(env, this._configurationService.getValue<'auto' | 'off' | 'on'>(TerminalSettingId.DetectLocale))) {
 			env['LANG'] = getLangEnvVariable(language);
 		}
@@ -118,7 +119,7 @@ export class MainThreadEnvironment implements MainThreadEnvironmentShape {
 			const map = new Map([...collection.map].map(([key, m]) => [key, { ...m, options: { applyAtProcessCreation: true, applyAtShellIntegration: false } }]));
 			collections.set(extensionId, { map });
 		}
-		await new MergedEnvironmentVariableCollection(collections).applyToProcessEnvironment(env, { workspaceFolder }, resolve);
+		await new MergedEnvironmentVariableCollection(collections).applyToProcessEnvironment(env, { workspaceFolder }, resolve, isWindowsEnv);
 		return env;
 	}
 

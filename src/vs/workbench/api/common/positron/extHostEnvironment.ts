@@ -5,6 +5,7 @@
 
 import { EnvironmentContributionFilter, EnvironmentVariableAction, ResolveTerminalEnvironmentOptions } from 'positron';
 import * as extHostProtocol from './extHost.positron.protocol.js';
+import { OS } from '../../../../base/common/platform.js';
 
 export class ExtHostEnvironment implements extHostProtocol.ExtHostEnvironmentShape {
 
@@ -22,7 +23,7 @@ export class ExtHostEnvironment implements extHostProtocol.ExtHostEnvironmentSha
 	}
 
 	public async resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Promise<{ [key: string]: string }> {
-		const env = await this._proxy.$resolveTerminalEnvironment(options.baseEnv, options.workspaceFolder, options.excludeExtensions ?? []);
+		const env = await this._proxy.$resolveTerminalEnvironment(options.baseEnv, options.workspaceFolder, options.excludeExtensions ?? [], OS);
 		return env as { [key: string]: string };
 	}
 }
