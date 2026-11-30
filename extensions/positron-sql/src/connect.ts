@@ -175,8 +175,18 @@ export function cellsWithNewConnect<T>(event: INotebookChange<T>): T[] {
 export function baseDirectoryOf(document: vscode.TextDocument): string | undefined {
 	const notebook = quartoNotebookOf(document);
 	if (notebook) {
-		// The hidden notebook is at the source document's path with `.ipynb` added.
-		return path.dirname(notebook.uri.with({ scheme: 'file' }).fsPath);
+		return notebookBaseDirectory(notebook.uri);
 	}
 	return document.uri.scheme === 'file' ? path.dirname(document.uri.fsPath) : undefined;
+}
+
+/**
+ * The folder of the document a hidden Quarto notebook is for, if it has one.
+ *
+ * The notebook is at the source document's path with `.ipynb` added. An untitled document's path
+ * is a bare name with no folder: resolving against one would read a relative path from wherever
+ * the extension host happens to be running, and could match some unrelated saved connection.
+ */
+export function notebookBaseDirectory(notebookUri: vscode.Uri): string | undefined {
+	return notebookUri.path.startsWith('/') ? path.dirname(notebookUri.with({ scheme: 'file' }).fsPath) : undefined;
 }

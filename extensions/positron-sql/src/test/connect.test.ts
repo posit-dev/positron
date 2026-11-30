@@ -5,7 +5,8 @@
 
 import * as assert from 'assert';
 import * as path from 'path';
-import { cellsWithNewConnect, connectIn, ggsqlConnectOf, normalizeConnect } from '../connect';
+import * as vscode from 'vscode';
+import { cellsWithNewConnect, connectIn, ggsqlConnectOf, normalizeConnect, notebookBaseDirectory } from '../connect';
 
 suite('connectIn', () => {
 
@@ -44,6 +45,18 @@ suite('cellsWithNewConnect', () => {
 			// a change to some other notebook says nothing about Quarto cells
 			cellsWithNewConnect({ notebook: { notebookType: 'jupyter-notebook' }, cellChanges: [change('a', {})] }),
 		], [['a', 'c'], []]);
+	});
+});
+
+suite('notebookBaseDirectory', () => {
+
+	test('is the source document\'s folder, and none for an untitled document', () => {
+		const saved = vscode.Uri.file(path.join(path.sep, 'work', 'report', 'a.qmd.ipynb')).with({ scheme: 'quarto-cells' });
+		const untitled = vscode.Uri.from({ scheme: 'quarto-cells', path: 'Untitled-1.qmd.ipynb' });
+		assert.deepStrictEqual(
+			[notebookBaseDirectory(saved), notebookBaseDirectory(untitled)],
+			[path.dirname(saved.with({ scheme: 'file' }).fsPath), undefined],
+		);
 	});
 });
 
