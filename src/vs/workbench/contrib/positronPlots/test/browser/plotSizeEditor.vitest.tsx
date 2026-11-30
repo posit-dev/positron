@@ -527,12 +527,12 @@ describe('PlotSizeEditor', () => {
 		}
 	});
 
-	const FIXED = { width: '6.3 in', height: '4.7 in', note: "Using the figure's own size" };
+	const FIXED = { width: '6.3 in', height: '4.7 in', note: 'Using the figure\'s own size' };
 
 	it('shows the fixed values in disabled boxes with the note', () => {
 		const { onCommit } = renderEditor({ keepRatio: true, fixedSize: FIXED });
 
-		for (const [name, text] of [["Width", "6.3 in"], ["Height", "4.7 in"]]) {
+		for (const [name, text] of [['Width', '6.3 in'], ['Height', '4.7 in']]) {
 			const box = screen.getByRole('textbox', { name });
 			expect(box).toBeDisabled();
 			expect(box).toHaveValue(text);
