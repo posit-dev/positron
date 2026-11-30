@@ -68,14 +68,25 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		queue = disposables.add(new PositronPlotRenderQueue(session, new NullLogService()));
 	});
 
-	it('cancelling one one-time render or queueing a pane render leaves other one-time renders queued', async () => {
+	it('cancelling one one-time render leaves the others queued', async () => {
 		runtimeState = RuntimeState.Busy;
 		const first = queue.queueOneTimeRender(request(200), comm);
 		const second = queue.queueOneTimeRender(request(300), comm);
-		const paneRender = queue.queue(new DeferredRender(request(400)), comm);
 
 		first.cancel();
 		await expect(first.promise).rejects.toSatisfy(isCancellationError);
+
+		setState(RuntimeState.Idle);
+		await drain();
+
+		expect(commRender.mock.calls.map(call => call[0])).toEqual([{ width: 300, height: 100 }]);
+		await expect(second.promise).resolves.toBeDefined();
+	});
+
+	it('queueing a pane render leaves one-time renders queued', async () => {
+		runtimeState = RuntimeState.Busy;
+		const oneTime = queue.queueOneTimeRender(request(300), comm);
+		const paneRender = queue.queue(new DeferredRender(request(400)), comm);
 
 		setState(RuntimeState.Idle);
 		await drain();
@@ -84,7 +95,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 			{ width: 300, height: 100 },
 			{ width: 400, height: 100 },
 		]);
-		await expect(second.promise).resolves.toBeDefined();
+		await expect(oneTime.promise).resolves.toBeDefined();
 		await expect(paneRender.promise).resolves.toBeDefined();
 	});
 

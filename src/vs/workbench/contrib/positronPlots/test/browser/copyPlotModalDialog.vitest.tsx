@@ -31,10 +31,11 @@ describe('Copy Plot dialog', () => {
 	// The dialog renders through its own PositronModalReactRenderer; this only sets up the services.
 	setupRTLRenderer(() => ctx.reactServices);
 
-	const closeEmitter = new Emitter<void>();
+	let closeEmitter: Emitter<void>;
 	let renders: FakeRender[];
 
 	beforeEach(() => {
+		closeEmitter = new Emitter<void>();
 		// PositronModalReactRenderer reads the services singleton to find its container.
 		PositronReactServices.services = ctx.reactServices;
 		renders = [];
@@ -42,6 +43,7 @@ describe('Copy Plot dialog', () => {
 
 	afterEach(() => {
 		PositronModalReactRenderer.disposeAll();
+		closeEmitter.dispose();
 	});
 
 	function createClient(lastRenderSize: IPlotSize | undefined, intrinsicSize?: IntrinsicSize) {

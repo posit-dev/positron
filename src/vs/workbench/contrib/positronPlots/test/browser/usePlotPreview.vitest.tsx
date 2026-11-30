@@ -12,11 +12,12 @@ import { usePlotPreview } from '../../browser/modalDialogs/usePlotPreview.js';
 import { FakeRender, plot } from './fakeRender.js';
 
 describe('usePlotPreview', () => {
-	const closeEmitter = new Emitter<void>();
+	let closeEmitter: Emitter<void>;
 	let renders: FakeRender[];
 	let client: PlotClientInstance;
 
 	beforeEach(() => {
+		closeEmitter = new Emitter<void>();
 		renders = [];
 		client = stubInterface<PlotClientInstance>({
 			onDidClose: closeEmitter.event,
@@ -27,6 +28,8 @@ describe('usePlotPreview', () => {
 			}),
 		});
 	});
+
+	afterEach(() => closeEmitter.dispose());
 
 	const finish = (i: number, width: number, height: number) => act(async () => {
 		renders[i].startedDeferred.complete();

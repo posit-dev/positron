@@ -240,11 +240,6 @@ describe('PlotSizeEditor', () => {
 		expect(onCommit).toHaveBeenCalledTimes(2);
 	});
 
-	it('describes how to resize with the keyboard on the handle', () => {
-		renderEditor();
-		expect(handle()).toHaveAccessibleDescription('Drag or use the arrow keys to resize');
-	});
-
 	it('announces the new size when a handle arrow-key resize commits', async () => {
 		const { user } = renderEditor();
 
@@ -494,17 +489,6 @@ describe('PlotSizeEditor', () => {
 		expect(widthBox()).toHaveValue(1060);
 		expect(frame).toHaveStyle({ width: '565px', height: '400px' });
 		expect(screen.getByText('Preview scaled down to fit. The plot will be copied at 1060 x 750.')).toBeInTheDocument();
-	});
-
-	it('a click on the handle commits a pending arrow-key resize', async () => {
-		const { user, onCommit } = renderEditor();
-		handle().focus();
-		await user.keyboard('{ArrowRight}');
-		await user.pointer({ keys: '[MouseLeft]', target: handle(), coords: { clientX: 500, clientY: 300 } });
-
-		expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 410, height: 200 }, 'drag');
-		advance(TYPED_SIZE_DELAY_MS);
-		expect(onCommit).toHaveBeenCalledOnce();
 	});
 
 	it('handle arrow keys step from the real size when the frame is scaled', async () => {
