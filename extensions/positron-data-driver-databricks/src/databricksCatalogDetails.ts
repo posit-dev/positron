@@ -58,9 +58,12 @@ export function showTimestamp(value: unknown): string | undefined {
 	return isNaN(time) ? text : new Date(time).toLocaleString();
 }
 
-/** Builds a properties section, leaving out the pairs with no value; no section when none has one. */
-function propertiesSection(properties: Property[], title?: string): positron.DataConnectionNodeDetailsSection[] {
-	const present = properties.filter((property): property is { name: string; value: string } => property.value !== undefined);
+/**
+ * Builds a properties section, leaving out the pairs with no value or an empty one; no section when
+ * none has one.
+ */
+export function propertiesSection(properties: Property[], title?: string): positron.DataConnectionNodeDetailsSection[] {
+	const present = properties.filter((property): property is { name: string; value: string } => property.value !== undefined && property.value.length > 0);
 	return present.length > 0 ? [{ kind: 'properties', title, properties: present }] : [];
 }
 

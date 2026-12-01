@@ -18,7 +18,7 @@
 
 import * as positron from 'positron';
 import * as vscode from 'vscode';
-import { showTimestamp } from './databricksCatalogDetails.js';
+import { propertiesSection, showTimestamp } from './databricksCatalogDetails.js';
 import { DatabricksClient } from './databricksClient.js';
 import type { IDatabricksPreviewHost } from './databricksNodes.js';
 import { metadataString, quoteIdentifier, quoteLiteral, tableRef } from './databricksSql.js';
@@ -284,12 +284,6 @@ function createJoinNode(context: MetricViewContext, join: MetricViewJoin): posit
 		node.preview = () => context.host.previewObject(context.client, catalog, schemaName, table, 'table');
 	}
 	return node;
-}
-
-/** Builds a properties section, leaving out the properties with no value. */
-function propertiesSection(properties: { name: string; value: string | undefined }[]): positron.DataConnectionNodeDetailsSection[] {
-	const present = properties.filter((property): property is { name: string; value: string } => property.value !== undefined && property.value.length > 0);
-	return present.length > 0 ? [{ kind: 'properties', properties: present }] : [];
 }
 
 /** Turns a YAML key into a label: `currency_code` becomes "currency code". */
