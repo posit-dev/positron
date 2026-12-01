@@ -3,7 +3,31 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CodeAttributionSource, getAgentAttribution } from '../../common/positronConsoleCodeExecution.js';
+import { CodeAttributionSource, getAgentAttribution, IConsoleCodeAttribution, isAgentAttribution } from '../../common/positronConsoleCodeExecution.js';
+
+describe('isAgentAttribution', () => {
+	const cases: [string, IConsoleCodeAttribution, boolean][] = [
+		['an external agent', { source: CodeAttributionSource.Agent }, true],
+		['an extension that names an agent', { source: CodeAttributionSource.Extension, metadata: { agentName: 'Posit Assistant' } }, true],
+		['an extension with an empty agent name', { source: CodeAttributionSource.Extension, metadata: { agentName: '' } }, false],
+		['an extension with a non-string agent name', { source: CodeAttributionSource.Extension, metadata: { agentName: 42 } }, false],
+		['code the user chose to run', { source: CodeAttributionSource.Assistant, metadata: { agentName: 'Posit Assistant', userInitiated: true } }, false],
+		['an external agent the user chose to run', { source: CodeAttributionSource.Agent, metadata: { userInitiated: true } }, false],
+		['interactive code', { source: CodeAttributionSource.Interactive }, false],
+		['assistant code without an agent name', { source: CodeAttributionSource.Assistant }, false],
+		['a script', { source: CodeAttributionSource.Script, metadata: { file: 'a.R' } }, false],
+	];
+
+	it.each(cases)('classifies %s', (_label, attribution, expected) => {
+		expect(isAgentAttribution(attribution)).toBe(expected);
+	});
+
+	it('agrees with getAgentAttribution', () => {
+		for (const [, attribution] of cases) {
+			expect(isAgentAttribution(attribution)).toBe(getAgentAttribution(attribution) !== undefined);
+		}
+	});
+});
 
 describe('getAgentAttribution', () => {
 	const revealCommand = { command: 'posit-assistant.revealMessage', arguments: [{ conversationId: 'c', messageId: 'm' }] };

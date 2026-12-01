@@ -1197,8 +1197,30 @@ declare module 'positron' {
 		 * example, when code is executed from an extension, it names the
 		 * extension, and when code is executed from a script, it names the
 		 * script.
+		 *
+		 * These keys are stable and can appear for any source:
+		 *
+		 * - `agentName` (string): the display name of the AI agent that ran
+		 *   the code, such as "Posit Assistant" or "Claude Code".
+		 * - `agentVersion` (string): the version of the AI agent that ran the
+		 *   code.
+		 * - `userInitiated` (boolean): `true` when a person chose to run code
+		 *   that came from an AI agent, for example with a Run in Console
+		 *   button. Such code is not attributed to the agent.
+		 * - `revealCommand` (`{ command: string; arguments?: any[] }`): a
+		 *   command that reveals where the agent ran the code.
 		 */
 		metadata?: Record<string, any>;
+
+		/**
+		 * Whether an AI agent ran the code, as opposed to a person. Positron
+		 * always sets this on a `CodeExecutionEvent`, so consumers do not need
+		 * to derive it from `source` and `metadata`. It is `true` when an
+		 * agent name is set in `metadata` or `source` is
+		 * `CodeAttributionSource.Agent`, unless `metadata.userInitiated` is
+		 * `true`.
+		 */
+		agent?: boolean;
 	}
 
 	/**
