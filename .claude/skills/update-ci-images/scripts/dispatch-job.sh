@@ -8,8 +8,9 @@ set -euo pipefail
 # capture the id cleanly).
 #
 # The build workflows are in posit-dev/positron-builds and run from its main
-# branch. Each one checks out posit-dev/positron at <positron_ref> (a pushed
-# branch, a tag or a full SHA) to get docker/images.
+# branch. Each one checks out posit-dev/positron at <positron_ref> to get
+# docker/images. <positron_ref> must be a pushed branch of posit-dev/positron:
+# the workflows refuse a tag, a SHA or a PR ref.
 #
 #   - With an <os> arg  -> ci-images-build-os.yml        (run-name: <tag>-<os>)
 #   - Without an <os>   -> ci-images-build-postgres.yml  (run-name: postgres-<tag>)
