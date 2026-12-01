@@ -62,19 +62,22 @@ function createCatalogStubs(
 }
 
 function createDriver(overrides: Partial<IDataConnectionDriver> = {}): IDataConnectionDriver {
+	const metadata = overrides.metadata ?? {
+		id: 'test-driver',
+		name: 'Test Driver',
+		description: '',
+		iconSvg: '',
+		supportedLanguageIds: ['python', 'r'],
+		mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
+	};
 	return stubInterface<IDataConnectionDriver>({
 		id: 'test-driver',
-		metadata: {
-			id: 'test-driver',
-			name: 'Test Driver',
-			description: '',
-			iconSvg: '',
-			supportedLanguageIds: ['python', 'r'],
-			mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
-		},
 		// No code by default; tests that care about the languages payload override this.
 		generateConnectionCode: vi.fn(async () => []),
+		// Every declared language by default, as a driver that does not narrow them answers.
+		getSupportedLanguageIds: vi.fn(async () => [...metadata.supportedLanguageIds]),
 		...overrides,
+		metadata,
 	});
 }
 
@@ -262,6 +265,20 @@ describe('getDataConnections', () => {
 
 	// The summary line's own delimiters are ordinary characters in a connection string, so a value
 	// containing one is quoted rather than silently splitting the line into extra parameters.
+	// A driver can support a language for only some of its connections. A language the summary
+	// lists is one the caller will ask for code in, so it lists what this connection supports.
+	it('lists the languages the connection supports, not all the driver declares', async () => {
+		const getSupportedLanguageIds = vi.fn(async () => ['python']);
+		const dataConnectionsService = createDataConnectionsService({ driver: createDriver({ getSupportedLanguageIds }) });
+
+		const [result] = await run(dataConnectionsService);
+
+		expect({ summary: result.summary, calls: getSupportedLanguageIds.mock.calls }).toEqual({
+			summary: 'name=My Connection | driver=test-driver | mechanism=test-mechanism | languages=python | parameters=host=localhost',
+			calls: [['test-mechanism', { host: 'localhost' }]],
+		});
+	});
+
 	it('quotes a parameter value containing a summary delimiter', async () => {
 		const profile = createProfile({
 			connectionName: 'Prod, EU',
@@ -478,6 +495,22 @@ describe('getDataConnectionCode', () => {
 			available: false,
 			reason: 'no-code',
 			supportedLanguageIds: ['python', 'r'],
+		});
+	});
+
+	// A language the driver declares but this connection cannot generate is not supported either:
+	// naming it in the reply would invite a retry that fails the same way.
+	it('reports no code for a language the connection does not support, naming those it does', async () => {
+		const { generateConnectionCode } = createCodeDriver();
+		const driver = createDriver({ generateConnectionCode, getSupportedLanguageIds: async () => ['python'] });
+		const dataConnectionsService = createDataConnectionsService({ driver });
+
+		expect({
+			result: await run(dataConnectionsService, { profileId: 'conn-1', languageId: 'r' }),
+			generated: generateConnectionCode.mock.calls.length,
+		}).toEqual({
+			result: { available: false, reason: 'no-code', supportedLanguageIds: ['python'] },
+			generated: 0,
 		});
 	});
 

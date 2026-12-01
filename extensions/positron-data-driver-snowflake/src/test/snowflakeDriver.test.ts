@@ -1416,6 +1416,21 @@ suite('Snowflake ggsql Connection Code', () => {
 		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${driver};Server=a.internal.snowflakecomputing.com`);
 	});
 
+	// ggsql adds the token only when Server= is the account as Workbench wrote it plus the Snowflake
+	// domain. An account in another form would give a line that names no real server.
+	test('an account that is not a bare identifier gives no line', () => {
+		const lines = ['https://myorg-acct.snowflakecomputing.com', 'myorg-acct.snowflakecomputing.com', 'myorg/acct', '']
+			.map(locator => snowflakeWorkbenchGgsqlCode({ locator }, {}, driver));
+		assert.deepStrictEqual(lines, [[], [], [], []]);
+	});
+
+	// Snowflake serves an account with an underscore at the hostname with a hyphen too, and only
+	// that hostname passes TLS host checks everywhere. ggsql gives the token to both.
+	test('the Workbench line names an underscore account by its hyphen hostname', () => {
+		const [variant] = snowflakeWorkbenchGgsqlCode({ locator: 'myorg-my_acct' }, {}, driver);
+		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${driver};Server=myorg-my-acct.snowflakecomputing.com`);
+	});
+
 	test('a value that would break the line gives no line', () => {
 		assert.deepStrictEqual(snowflakeWorkbenchGgsqlCode({ locator: 'a' }, { warehouse: 'x;Token=y' }, driver), []);
 	});

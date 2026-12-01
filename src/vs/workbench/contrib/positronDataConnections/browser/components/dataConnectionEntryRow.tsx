@@ -60,6 +60,13 @@ interface DataConnectionEntryRowProps {
  * refresh, edit, runtime-language connect options, and disconnect (when connected) / remove. A
  * detected (discovered) row offers save and hide in place of remove.
  */
+/**
+ * Counts the menu requests of every row, so a request that a newer one replaced while it waited for
+ * its driver shows no menu. Shared by the rows because one menu shows at a time: a menu for a row the
+ * user has left must not open over the menu of the row they went to.
+ */
+let latestMenuRequest = 0;
+
 export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMenuOpening, onRefresh }: DataConnectionEntryRowProps) => {
 	// Services.
 	const { notificationService, positronDataConnectionsService } = usePositronReactServicesContext();
@@ -68,8 +75,6 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	const rowRef = useRef<HTMLDivElement>(null);
 	const actionsButtonRef = useRef<HTMLButtonElement>(null);
 	const actionsHoveredRef = useRef(false);
-	// Counts menu requests, so a request that a newer one replaced while it waited shows no menu.
-	const menuRequestRef = useRef(0);
 
 	// The shared manager outlives this row, and a row that unmounts under the pointer gets no
 	// mouseleave, so retire a hover this row's button owns.
@@ -224,6 +229,9 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// Either entry point may be under the actions button's hover, whether a menu or an error follows.
 		hoverManager.hideHover();
 
+		// This request replaces any request that still waits for its driver, on this row or another.
+		const menuRequest = ++latestMenuRequest;
+
 		// A runtime row offers only Refresh and, while it is live, Disconnect, which closes the
 		// connection in its session. Once disconnected the row is gone, so there is nothing else.
 		if (isRuntime) {
@@ -332,11 +340,10 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// Find out which languages this connection supports. A driver can support a language for only
 		// some of its connections, and a language this connection can't generate code for would be a
 		// dead end. The secret-free parameter values are enough for the driver to tell.
-		const menuRequest = ++menuRequestRef.current;
 		const languageIds = await driver.getSupportedLanguageIds(mechanismId, profile.parameterValues);
-		// While the driver answered, the user can click again, or the row can re-render without this
-		// anchor. Either way, this menu is out of date.
-		if (menuRequest !== menuRequestRef.current || !anchorElement.isConnected) {
+		// While the driver answered, the user can ask for a menu again, on this row or another, or the
+		// row can re-render without this anchor. Either way, this menu is out of date.
+		if (menuRequest !== latestMenuRequest || !anchorElement.isConnected) {
 			return;
 		}
 		const pythonSupported = languageIds.includes('python');

@@ -463,6 +463,41 @@ describe('DataConnectionEntryRow', () => {
 		expect(showCustomContextMenu).toHaveBeenCalledOnce();
 	});
 
+	// The same holds across rows: a menu for a row the user has left must not open over the menu of
+	// the row they went to.
+	it('opens one menu when another row is clicked while the languages load', async () => {
+		const answers: ((languageIds: string[]) => void)[] = [];
+		rowDriver = stubInterface<IDataConnectionDriver>({
+			id: 'test-driver',
+			metadata: { ...driver.metadata, supportedLanguageIds: ['python'] },
+			getSupportedLanguageIds: () => new Promise<string[]>(resolve => answers.push(resolve)),
+		});
+		const otherProfile = { ...profile, id: 'other-profile', connectionName: 'Other Connection' };
+		rtl.render(
+			<>
+				{[profile, otherProfile].map(rowProfile => (
+					<DataConnectionEntryRow
+						key={rowProfile.id}
+						entry={{ profile: rowProfile, instance: undefined }}
+						hoverManager={hoverManager}
+						onDisconnect={onDisconnect}
+						onMenuOpening={onMenuOpening}
+						onRefresh={onRefresh}
+					/>
+				))}
+			</>
+		);
+		const user = userEvent.setup();
+		const otherRow = screen.getByText(otherProfile.connectionName, { exact: false });
+
+		await user.pointer({ keys: '[MouseRight]', target: screen.getByText(profile.connectionName, { exact: false }) });
+		await user.pointer({ keys: '[MouseRight]', target: otherRow });
+		await act(async () => answers.forEach(answer => answer(['python'])));
+
+		expect(vi.mocked(showCustomContextMenu).mock.calls.map(([options]) => otherRow.contains(options.anchorElement) || options.anchorElement.contains(otherRow)))
+			.toEqual([true]);
+	});
+
 	// Disconnect shares the bottom group with Remove but not its styling: giving up a connection
 	// leaves the saved profile intact, so nothing about it is unrecoverable.
 	it('marks Remove destructive but not Disconnect', async () => {

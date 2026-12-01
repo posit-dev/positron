@@ -425,6 +425,27 @@ export function workbenchGgsqlSessionParams(
 	return settings;
 }
 
+/** An account ggsql can put in `Server=`: a bare account identifier, not a URL or a hostname. */
+const BARE_ACCOUNT = /^[A-Za-z0-9_.-]+$/;
+
+/**
+ * The hostname of the Workbench account for a ggsql line, or undefined when the account is not a
+ * bare identifier. ggsql adds the token only when `Server=` is the account as Workbench wrote it
+ * plus the Snowflake domain, so an account in another form (a URL, or a full hostname) has no line
+ * that both gets the token and names a real server. Underscores become hyphens: Snowflake serves
+ * the account at both hostnames, ggsql accepts both, and a hostname with an underscore can fail
+ * TLS host checks.
+ *
+ * @param account The account as Workbench wrote it.
+ */
+function ggsqlAccountServer(account: string): string | undefined {
+	const bare = account.trim();
+	if (!BARE_ACCOUNT.test(bare) || bare.toLowerCase().includes('.snowflakecomputing.')) {
+		return undefined;
+	}
+	return `${bare.replace(/_/g, '-')}.snowflakecomputing.com`;
+}
+
 /**
  * The ggsql connection code for the Workbench-managed credential. The line goes through ggsql's ODBC
  * reader and carries no token: ggsql adds the Workbench token at connect time when `Server=` names
@@ -441,7 +462,10 @@ export function snowflakeWorkbenchGgsqlCode(
 	driver: string
 ): positron.ConnectionCodeVariant[] {
 	const common = commonFields(params);
-	const server = credential.host?.trim() || `${credential.locator.trim()}.snowflakecomputing.com`;
+	const server = credential.host?.trim() || ggsqlAccountServer(credential.locator);
+	if (!server) {
+		return [];
+	}
 	const code = ggsqlOdbcConnectLine([
 		['Driver', driver],
 		['Server', server],
