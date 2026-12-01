@@ -389,6 +389,8 @@ const cases: Case[] = [
 	{ name: 'qmd stop a finished cell', run: ['qmd.sh', '--file', 'report.qmd', 'stop', '1'], fail: true, check: o => includes(o.json!.error, 'the toolbar shows Run this cell') },
 	// With inline output, Ctrl+Enter runs the line in the document's kernel, not a console.
 	{ name: 'editor run a line in a .qmd runs it inline', before: putCursorOnReportCode, run: ['editor.sh', 'run'], check: o => includes(o.json!.shown, 'quarto cell') },
+	// run returns on the first toolbar change; the next case needs the cell idle again.
+	{ name: 'qmd wait 1 after the inline run', run: ['qmd.sh', '--file', 'report.qmd', 'wait', '1', '30'], check: o => includes(o.json!.toolbar?.buttons, 'Run this cell') },
 	// The last run's output stays under the cell until the new run prints: run reports only this run's.
 	{ name: 'qmd run 1 again', run: ['qmd.sh', '--file', 'report.qmd', 'run', '1'], check: o => o.json!.toolbar?.executionId === o.json!.before?.toolbar?.executionId && 'the execution id did not change' },
 	// More cell actions: a menu opening is a change; menu lists and closes it, or chooses.
