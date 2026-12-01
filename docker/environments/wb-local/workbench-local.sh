@@ -367,6 +367,9 @@ WB_BUILDS_DIR="${SCRIPT_DIR}/.builds"
 # Marker in the container naming the custom build installed, for status. The
 # installer removes it: a (re)install puts an official Positron back.
 WB_BUILD_MARKER=/var/lib/wb-local-positron-build
+# Commit of that build, which the e2e fixture checks the session against. Same
+# file the CI action writes (.github/actions/setup-workbench-docker).
+WB_SWAPPED_COMMIT_MARKER=/var/lib/positron-swapped-build-commit
 
 wb_find_tarball() {
 	[ -d "$1" ] || return 0
@@ -481,6 +484,7 @@ wb_apply_positron_build() {
 		-e WB_LICENSE_NEEDLE="$(wb_default_license_needle)" \
 		-e WB_BUILD_LABEL="$WB_BUILD_LABEL" \
 		-e WB_BUILD_MARKER="$WB_BUILD_MARKER" \
+		-e WB_SWAPPED_COMMIT_MARKER="$WB_SWAPPED_COMMIT_MARKER" \
 		test bash -c '
 		set -euo pipefail
 		P=/usr/lib/rstudio-server/bin/positron-server
@@ -509,6 +513,7 @@ wb_apply_positron_build() {
 		rm -rf "$target"
 		mv "$stage" "$target"
 		printf "%s\n" "$WB_BUILD_LABEL" > "$WB_BUILD_MARKER"
+		sed -n "s/.*\"commit\": *\"\([0-9a-f]*\)\".*/\1/p" "$target/product.json" | head -n 1 > "$WB_SWAPPED_COMMIT_MARKER"
 	'
 	docker exec test bash -c 'sudo supervisorctl restart rstudio-server' >/dev/null 2>&1 || true
 	wb_ensure_workbench
@@ -622,7 +627,7 @@ cmd_install() {
 	# Record the exact Workbench package URL so status can show the build.
 	docker exec -e WB_URL="${WB_URL}" test bash -c 'printf "%s\n" "$WB_URL" > /var/lib/wb-local-source' || true
 	# The installer just put an official Positron down, over any custom build.
-	MSYS_NO_PATHCONV=1 docker exec test rm -f "$WB_BUILD_MARKER" || true
+	MSYS_NO_PATHCONV=1 docker exec test rm -f "$WB_BUILD_MARKER" "$WB_SWAPPED_COMMIT_MARKER" || true
 	# install-workbench.sh writes /var/lib/wb-local-credentials itself, only on a
 	# successful configure-datasources.sh run. Without --credentials there's
 	# nothing to configure, so clear any stale marker from a prior install here.

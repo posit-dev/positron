@@ -18,6 +18,9 @@ export { RunResult };
 
 const CONTAINER_NAME = 'test';
 const OPENID_USER = WORKBENCH_OPENID_USER;
+// Written by the build swap in setup-workbench-docker and `npm run pwb -- --positron-build`.
+const SWAPPED_BUILD_COMMIT_FILE = '/var/lib/positron-swapped-build-commit';
+const WORKBENCH_EXTENSION_ID = 'rstudio.rstudio-workbench';
 const AWS_MANAGED_ROLE_ARN = `arn:aws:iam::749683154838:role/${AWS_MANAGED_ROLE_NAME}`;
 
 /**
@@ -74,6 +77,7 @@ export async function WorkbenchApp(
 
 		// Wait for Positron to be ready
 		await app.code.driver.currentPage.waitForSelector('.monaco-workbench', { timeout: 60000 });
+		await expectSessionRunsSwappedBuild();
 
 		if (managedCredentials === 'aws') {
 			// The Redshift driver fails if it connects before Workbench writes the token.
@@ -234,6 +238,81 @@ async function setupWorkbenchEnvironment(managedCredentials?: 'snowflake' | 'dat
 	await runDockerCommand(`docker exec ${CONTAINER_NAME} chmod -R 755 ${WORKBENCH_WORKSPACE_PATH}`, 'Set permissions of workspace directory');
 
 	return { workspacePath: WORKBENCH_WORKSPACE_PATH, userDataDir: WORKBENCH_USER_DATA_DIR };
+}
+
+interface PositronProductJson {
+	commit?: string;
+	positronVersion?: string;
+	positronBuildNumber?: string;
+	builtInExtensions?: { name: string; version: string }[];
+}
+
+/**
+ * Logs which Positron build the running sessions use. When a build was swapped in, fails
+ * unless every session runs that build with its own packaged Workbench extension.
+ *
+ * Workbench picks a build (`positron-server/new` or `bundled`) when each session starts,
+ * so this can only be checked once a session is up.
+ */
+async function expectSessionRunsSwappedBuild(): Promise<void> {
+	const expectedCommit = (await runDockerCommand(
+		`docker exec ${CONTAINER_NAME} bash -c "cat ${SWAPPED_BUILD_COMMIT_FILE} 2>/dev/null || true"`,
+		'Read the commit of the swapped-in Positron build'
+	)).stdout.trim();
+
+	// The launch script resolves its own path, so the server runs as `<build>/out/server-main.js`.
+	const processes = (await runDockerCommand(
+		`docker exec ${CONTAINER_NAME} ps -ww -eo args`,
+		'List the container processes'
+	)).stdout;
+	const buildDirs = new Set<string>();
+	for (const match of processes.matchAll(/(?<dir>\/\S+)\/out\/server-main\.js/g)) {
+		buildDirs.add(match.groups!.dir);
+	}
+	if (buildDirs.size === 0) {
+		throw new Error(`No Positron server process found in the Workbench container. Processes:\n${processes}`);
+	}
+
+	const problems: string[] = [];
+	for (const dir of buildDirs) {
+		const product: PositronProductJson = JSON.parse((await runDockerCommand(
+			`docker exec ${CONTAINER_NAME} cat ${dir}/product.json`,
+			'Read product.json of the running Positron build'
+		)).stdout);
+		const packaged = (await runDockerCommand(
+			`docker exec ${CONTAINER_NAME} bash -c "cat ${dir}/extensions/${WORKBENCH_EXTENSION_ID}/package.json 2>/dev/null || true"`,
+			'Read the packaged Workbench extension'
+		)).stdout.trim();
+		const packagedVersion: string | undefined = packaged ? JSON.parse(packaged).version : undefined;
+		const listedVersion = product.builtInExtensions?.find(e => e.name === WORKBENCH_EXTENSION_ID)?.version;
+
+		console.log(`Workbench session runs Positron ${product.positronVersion}-${product.positronBuildNumber} (commit ${product.commit}) from ${dir}, ${WORKBENCH_EXTENSION_ID} ${packagedVersion ?? 'not packaged'}`);
+
+		if (!expectedCommit) {
+			continue;
+		}
+		if (product.commit !== expectedCommit) {
+			problems.push(`a session runs commit ${product.commit} from ${dir}, not the swapped-in build (commit ${expectedCommit})`);
+		}
+		if (listedVersion && packagedVersion !== listedVersion) {
+			problems.push(`${dir} packages ${WORKBENCH_EXTENSION_ID} ${packagedVersion ?? '(missing)'}, but its product.json lists ${listedVersion}`);
+		}
+	}
+
+	if (expectedCommit) {
+		// A user-installed copy replaces the built-in one, so the session would not run the packaged version.
+		const userCopies = (await runDockerCommand(
+			`docker exec ${CONTAINER_NAME} bash -c "ls -d /home/*/.positron-server/extensions/${WORKBENCH_EXTENSION_ID}-* 2>/dev/null || true"`,
+			'Look for user-installed copies of the Workbench extension'
+		)).stdout.trim();
+		if (userCopies) {
+			problems.push(`user-installed copies of ${WORKBENCH_EXTENSION_ID} replace the packaged one:\n${userCopies}`);
+		}
+	}
+
+	if (problems.length > 0) {
+		throw new Error(`Workbench is not running the swapped-in Positron build:\n- ${problems.join('\n- ')}`);
+	}
 }
 
 // Positron migrates provider settings to providers.json once, so a relaunch must not start on the previous suite's.

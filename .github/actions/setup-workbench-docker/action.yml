@@ -140,6 +140,19 @@ runs:
           chown -R rstudio-server:rstudio-server /usr/lib/rstudio-server/bin/positron-server/new
         "
 
+        # Record the commit of the build just installed. Workbench picks a build
+        # when each session starts, so the e2e fixture checks the session against
+        # this (see expectSessionRunsSwappedBuild in app-workbench.fixtures.ts).
+        docker exec test /bin/bash -c '
+          commit=$(sed -n "s/.*\"commit\": *\"\([0-9a-f]*\)\".*/\1/p" /usr/lib/rstudio-server/bin/positron-server/new/product.json | head -n 1)
+          if [ -z "$commit" ]; then
+            echo "::error::No commit in product.json of the installed build" >&2
+            exit 1
+          fi
+          printf "%s\n" "$commit" > /var/lib/positron-swapped-build-commit
+          echo "Installed Positron build: commit $commit"
+        '
+
         # Restart rserver so it picks up our build, then confirm Workbench is
         # still serving. The installer runs Workbench under supervisord (see
         # install-workbench.sh), and its config is at /etc/supervisord.conf,
