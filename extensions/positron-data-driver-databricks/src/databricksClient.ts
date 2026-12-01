@@ -259,12 +259,24 @@ export class DatabricksClient {
 	 * @param _createClient Factory for the underlying SDK client. Defaults to a real DBSQLClient;
 	 * overridden in tests to supply a fake.
 	 * @param _sleep Backoff delay between connect attempts. Overridden in tests to avoid real waits.
+	 * @param _watchOperation Shown every connect and statement as it starts, so the caller can tell
+	 * the user when one is waiting for the warehouse to start (see databricksWarehouseStartup.ts).
 	 */
 	constructor(
 		private readonly _config: DatabricksConnectionOptions,
 		private readonly _createClient: DatabricksSdkClientFactory = defaultClientFactory,
-		private readonly _sleep: (ms: number) => Promise<void> = defaultSleep
+		private readonly _sleep: (ms: number) => Promise<void> = defaultSleep,
+		private readonly _watchOperation?: (work: Promise<unknown>) => void
 	) { }
+
+	/**
+	 * Hands an operation to the watcher, if there is one, and returns it unchanged.
+	 * @param work The operation.
+	 */
+	private _watched<T>(work: Promise<T>): Promise<T> {
+		this._watchOperation?.(work);
+		return work;
+	}
 
 	/**
 	 * Builds a client and session, retrying a transient failure with backoff. A terminal error (bad
@@ -295,7 +307,7 @@ export class DatabricksClient {
 
 	/** Establishes the connection. Must be called before query(). */
 	async connect(): Promise<void> {
-		await this._open();
+		await this._watched(this._open());
 	}
 
 	/**
@@ -329,7 +341,12 @@ export class DatabricksClient {
 	 * Runs an operation, reconnecting once and retrying if the session was found dead. A non-connection
 	 * error (bad SQL, missing table) is thrown without a retry.
 	 */
-	private async _run(open: OperationOpener): Promise<DatabricksQueryResult> {
+	private _run(open: OperationOpener): Promise<DatabricksQueryResult> {
+		return this._watched(this._runWithRetry(open));
+	}
+
+	/** The body of `_run`, before the watcher sees it. */
+	private async _runWithRetry(open: OperationOpener): Promise<DatabricksQueryResult> {
 		// A reconnect nulls `_session` while it rebuilds; wait for any in-flight reconnect rather than
 		// mistaking that transient gap for a closed client.
 		const inflight = this._reconnecting;

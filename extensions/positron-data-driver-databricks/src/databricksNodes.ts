@@ -15,6 +15,10 @@
 // exception: they come from the metadata API, because the SHOW form of that query cannot reach across
 // catalogs (see `relationNames`).
 //
+// Every object node also has details (see databricksCatalogDetails.ts) and a path for Copy Path: a
+// backtick-quoted name for catalogs, schemas, tables, and views, and a /Volumes path for volumes and
+// what they hold. Metric views have a group of their own (see databricksMetricViews.ts).
+//
 // Databricks primary keys are informational only (declared but never enforced, and not reported by
 // DESCRIBE), so no primary-key detection is attempted and field nodes are never marked as primary
 // keys.
@@ -22,6 +26,8 @@
 import * as positron from 'positron';
 import { DatabricksClient } from './databricksClient.js';
 import { formatFileSize } from './fileSize.js';
+import { createMetricViewsGroupNode, listMetricViews, memoizeAsync } from './databricksMetricViews.js';
+import { catalogDetails, fileDetails, relationDetails, schemaDetails, volumeDetails } from './databricksCatalogDetails.js';
 import {
 	describeTableSql,
 	metadataString,
@@ -42,6 +48,12 @@ export interface IDatabricksPreviewHost {
 	previewObject(client: DatabricksClient, catalog: string, schemaName: string, tableName: string, kind: 'table' | 'view'): Promise<string>;
 	/** Opens a single column of the given table or view in the Data Explorer, returning its dataset id. */
 	previewColumn(client: DatabricksClient, catalog: string, schemaName: string, tableName: string, kind: 'table' | 'view', columnName: string): Promise<string>;
+	/**
+	 * Opens the result of a query in the Data Explorer, returning its dataset id. `key` identifies
+	 * what the query reads (e.g. a metric view and the fields chosen), so reopening it focuses the
+	 * explorer already open on it.
+	 */
+	previewQuery(client: DatabricksClient, key: string[], query: string, displayName: string): Promise<string>;
 }
 
 /**
@@ -86,8 +98,12 @@ export function createCatalogNode(client: DatabricksClient, host: IDatabricksPre
 	return {
 		name: catalog,
 		kind: positron.DataConnectionNodeKind.Catalog,
+		path: quoteIdentifier(catalog),
 		async getChildren() {
 			return [createSchemasGroupNode(client, host, catalog)];
+		},
+		getDetails() {
+			return catalogDetails(client, catalog);
 		},
 	};
 }
@@ -108,17 +124,27 @@ export function createSchemasGroupNode(client: DatabricksClient, host: IDatabric
 }
 
 /**
- * Creates a schema node that expands to Tables and Views groups. Exported so unit tests can
- * construct a schema node directly against a mocked client.
+ * Creates a schema node that expands to Tables, Views, Metric Views (not in `hive_metastore`), and
+ * Volumes groups. Exported so unit tests can construct a schema node directly against a mocked client.
  */
 export function createSchemaNode(client: DatabricksClient, host: IDatabricksPreviewHost, catalog: string, schemaName: string): positron.DataConnectionNode {
 	return {
 		name: schemaName,
 		kind: positron.DataConnectionNodeKind.Schema,
+		path: `${quoteIdentifier(catalog)}.${quoteIdentifier(schemaName)}`,
+		getDetails() {
+			return schemaDetails(client, catalog, schemaName);
+		},
 		async getChildren() {
+			// The schema's metric views are listed once, for both the Metric Views group and the Views
+			// group, which leaves them out: the metadata API reports them as plain views (see
+			// listMetricViews). Expanding the schema again lists them afresh.
+			const metricViews = memoizeAsync(() => listMetricViews(client, catalog, schemaName));
 			return [
 				createTablesGroupNode(client, host, catalog, schemaName),
-				createViewsGroupNode(client, host, catalog, schemaName),
+				createViewsGroupNode(client, host, catalog, schemaName, metricViews),
+				// Metric views are a Unity Catalog feature, so the legacy Hive metastore never has any.
+				...(catalog === 'hive_metastore' ? [] : [createMetricViewsGroupNode(client, host, catalog, schemaName, metricViews)]),
 				createVolumesGroupNode(client, catalog, schemaName),
 			];
 		},
@@ -168,14 +194,31 @@ function createTablesGroupNode(client: DatabricksClient, host: IDatabricksPrevie
 	};
 }
 
-/** Creates the "Views" group inside a schema. */
-function createViewsGroupNode(client: DatabricksClient, host: IDatabricksPreviewHost, catalog: string, schemaName: string): positron.DataConnectionNode {
+/**
+ * Creates the "Views" group inside a schema. Metric views are left out: they have a group of their
+ * own, and can't be previewed row by row the way a view can.
+ * @param listMetricViews The schema's metric views.
+ */
+function createViewsGroupNode(
+	client: DatabricksClient,
+	host: IDatabricksPreviewHost,
+	catalog: string,
+	schemaName: string,
+	listMetricViews: () => Promise<ReadonlyMap<string, unknown>>
+): positron.DataConnectionNode {
 	return {
 		name: 'Views',
 		kind: positron.DataConnectionNodeKind.GroupViews,
 		async getChildren() {
-			const names = await relationNames(client, catalog, schemaName, 'view');
-			return names.map(name => createRelationNode(client, host, catalog, schemaName, name, 'view'));
+			const [names, metricViews] = await Promise.all([
+				relationNames(client, catalog, schemaName, 'view'),
+				// If the metric views can't be listed, the Metric Views group reports why; Views still
+				// lists every view, metric views among them, rather than failing with it.
+				listMetricViews().catch(() => new Map<string, unknown>()),
+			]);
+			return names
+				.filter(name => !metricViews.has(name))
+				.map(name => createRelationNode(client, host, catalog, schemaName, name, 'view'));
 		},
 	};
 }
@@ -229,8 +272,13 @@ function createVolumeNode(client: DatabricksClient, catalog: string, schemaName:
 	return {
 		name: volumeName,
 		kind: positron.DataConnectionNodeKind.Volume,
+		// The /Volumes path is how SQL, Python, R, and the Files API all address a volume's contents.
+		path: root,
 		async getChildren() {
 			return listPath(client, root);
+		},
+		getDetails() {
+			return volumeDetails(client, catalog, schemaName, volumeName, root);
 		},
 	};
 }
@@ -240,6 +288,8 @@ interface VolumeEntry {
 	name: string;
 	isDirectory: boolean;
 	size?: number;
+	/** The entry's LIST row, for a file's details. */
+	row: Record<string, unknown>;
 }
 
 /**
@@ -264,7 +314,7 @@ async function listPath(client: DatabricksClient, path: string): Promise<positro
 		}
 		const rawSize = row.size;
 		const size = rawSize === null || rawSize === undefined ? undefined : Number(rawSize);
-		entries.push({ name, isDirectory, size });
+		entries.push({ name, isDirectory, size, row });
 	}
 	// Directories first, then files, each in name order -- the ordering a file browser uses.
 	entries.sort((a, b) => a.isDirectory === b.isDirectory ? byName(a.name, b.name) : (a.isDirectory ? -1 : 1));
@@ -272,13 +322,18 @@ async function listPath(client: DatabricksClient, path: string): Promise<positro
 		? {
 			name: entry.name,
 			kind: positron.DataConnectionNodeKind.Directory,
+			path: `${path}/${entry.name}`,
 			getChildren: () => listPath(client, `${path}/${entry.name}`),
 		}
 		: {
 			name: entry.name,
 			kind: positron.DataConnectionNodeKind.File,
+			path: `${path}/${entry.name}`,
 			// The tree renders dataType as a trailing label, which is where a file's size belongs.
 			dataType: entry.size === undefined ? undefined : formatFileSize(entry.size),
+			async getDetails() {
+				return fileDetails(`${path}/${entry.name}`, entry.row);
+			},
 		});
 }
 
@@ -294,6 +349,10 @@ function createRelationNode(
 	return {
 		name: relationName,
 		kind: kind === 'table' ? positron.DataConnectionNodeKind.Table : positron.DataConnectionNodeKind.View,
+		path: tableRef(catalog, schemaName, relationName),
+		getDetails() {
+			return relationDetails(client, catalog, schemaName, relationName, kind);
+		},
 		async getChildren() {
 			return [createColumnsGroupNode(client, host, catalog, schemaName, relationName, kind)];
 		},

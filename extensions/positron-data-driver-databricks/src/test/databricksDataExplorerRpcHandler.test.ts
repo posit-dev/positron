@@ -272,6 +272,39 @@ suite('Databricks Data Explorer RPC Handler', () => {
 		}
 	});
 
+	test('a query view reads its schema with DESCRIBE QUERY and its rows from the query as a derived table', async () => {
+		const { handler, registered } = createHandler();
+		const query = 'SELECT `Region`, MEASURE(`Revenue`) AS `Revenue` FROM `main`.`sales`.`mv` GROUP BY ALL';
+		const queries: string[] = [];
+		const client: IDatabricksQueryClient = {
+			runQuery: async sql => {
+				queries.push(sql);
+				if (sql === `DESCRIBE QUERY ${query}`) {
+					return [{ col_name: 'Region', data_type: 'string' }, { col_name: 'Revenue', data_type: 'decimal(38,2)' }];
+				}
+				if (/count\(\*\) AS [`"]?n[`"]? FROM/.test(sql)) {
+					return [{ n: 4 }];
+				}
+				return [];
+			},
+		};
+		try {
+			await handler.openQueryView('ds1', client, query, 'mv');
+			const schema = await registered()?.handleRpc({ ...GET_SCHEMA, params: { column_indices: [0, 1] } });
+			const columns = (schema?.result as { columns: Array<{ column_name: string; type_name: string }> }).columns;
+
+			assert.deepStrictEqual(columns.map(c => [c.column_name, c.type_name]), [['Region', 'string'], ['Revenue', 'decimal(38,2)']]);
+			const state = (await registered()?.handleRpc(GET_STATE))?.result as BackendState;
+			assert.strictEqual(state.table_unfiltered_shape.num_rows, 4);
+			// The view never runs the query bare: every read wraps it as an aliased derived table.
+			const reads = queries.filter(sql => !sql.startsWith('DESCRIBE QUERY'));
+			assert.ok(reads.length > 0);
+			assert.deepStrictEqual(reads.filter(sql => !sql.includes(`FROM (${query}) AS \`q\``)), []);
+		} finally {
+			handler.dispose();
+		}
+	});
+
 	suite('refresh', () => {
 		test('shows the rows added to the table since the view was built', async () => {
 			const { handler, registered } = createHandler();
