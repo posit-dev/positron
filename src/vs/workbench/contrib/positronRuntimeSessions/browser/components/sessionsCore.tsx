@@ -5,6 +5,7 @@
 
 // CSS.
 import './sessionsCore.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // Other dependencies.
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
@@ -51,7 +52,7 @@ export const SessionsCore = (props: SessionsCoreProps) => {
 	return (
 		<div className='sessions-core'>
 			<ActionBars />
-			<div className='sessions-container' data-testid='sessions-container' style={{ width: props.width, height: adjustedHeight }} onWheel={keepWheelFromWorkbench}>
+			<div className='sessions-container positron-scrollbar' data-testid='sessions-container' style={{ width: props.width, height: adjustedHeight }} onWheel={keepWheelFromWorkbench}>
 				<table className='sessions-list'>
 					<thead>
 						<tr>
