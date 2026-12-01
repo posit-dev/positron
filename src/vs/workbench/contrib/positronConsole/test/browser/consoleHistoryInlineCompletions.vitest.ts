@@ -33,7 +33,7 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 	function setup(text: string, suggestNextCommand = true) {
 		const languageFeatures = new LanguageFeaturesService();
 		const model = store.add(createTextModel(text, 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
-		store.add(registerHistoryInlineCompletionsProvider(languageFeatures, model, () => entries, () => suggestNextCommand));
+		store.add(registerHistoryInlineCompletionsProvider(languageFeatures, model, () => entries, () => ({ suggestNextCommand, maxLines: 3 })));
 		return { languageFeatures, model };
 	}
 

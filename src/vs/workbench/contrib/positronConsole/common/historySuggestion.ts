@@ -31,6 +31,13 @@ const NEXT_INPUT_MINIMUM_COUNT = 3;
 const NEXT_INPUT_MINIMUM_SHARE = 0.6;
 
 /**
+ * Counts the lines in an input.
+ */
+function lineCount(input: string) {
+	return input.split('\n').length;
+}
+
+/**
  * Computes how much a history entry adds to a score: 1 now, halving every half-life.
  */
 function recency(entry: IInputHistoryEntry, now: number) {
@@ -66,7 +73,7 @@ function scoreNextInputs(entries: readonly IInputHistoryEntry[], now: number) {
 }
 
 /**
- * Finds the history entry that best completes the given prefix, ranked by
+ * Finds the history entries that complete the given prefix, ranked by
  * frecency: each time an input was entered adds to its score, and older
  * entries add exponentially less than recent ones. Times an input followed
  * the most recent input count extra. Runs that raised an error are ignored.
@@ -74,29 +81,25 @@ function scoreNextInputs(entries: readonly IInputHistoryEntry[], now: number) {
  * @param entries The input history entries, oldest first.
  * @param prefix The text typed so far.
  * @param now The current time, in milliseconds since the Epoch.
- * @returns The input that completes the prefix, or undefined if no entry matches.
+ * @param maxLines The most lines an input can have to be suggested.
+ * @returns The inputs that complete the prefix, best first; of inputs that
+ * score the same, the one first entered most recently comes first.
  */
-export function findHistorySuggestion(entries: readonly IInputHistoryEntry[], prefix: string, now: number): string | undefined {
+export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], prefix: string, now: number, maxLines: number): string[] {
 	const succeeded = entries.filter(entry => !entry.failed);
 	const scores = new Map<string, number>();
 	for (const entry of succeeded) {
 		const input = entry.input.trimEnd();
-		if (input.length > prefix.length && input.startsWith(prefix)) {
+		if (input.length > prefix.length && input.startsWith(prefix) && lineCount(input) <= maxLines) {
 			scores.set(input, (scores.get(input) ?? 0) + recency(entry, now));
 		}
 	}
 
 	const next = scoreNextInputs(succeeded, now).scores;
-	let best: string | undefined;
-	let bestScore = 0;
-	for (const [input, frecency] of scores) {
-		const score = frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0);
-		if (score >= bestScore) {
-			best = input;
-			bestScore = score;
-		}
-	}
-	return best;
+	return [...scores]
+		.map(([input, frecency], order) => ({ input, order, score: frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0) }))
+		.sort((a, b) => b.score - a.score || b.order - a.order)
+		.map(candidate => candidate.input);
 }
 
 /**
@@ -105,17 +108,19 @@ export function findHistorySuggestion(entries: readonly IInputHistoryEntry[], pr
  *
  * @param entries The input history entries, oldest first.
  * @param now The current time, in milliseconds since the Epoch.
+ * @param maxLines The most lines an input can have to be suggested.
  * @returns The input that followed most of the most recent input's earlier
- * runs, if it did so often enough; otherwise, undefined.
+ * runs, if it did so often enough and has at most `maxLines` lines;
+ * otherwise, undefined.
  */
-export function findNextInput(entries: readonly IInputHistoryEntry[], now: number): string | undefined {
+export function findNextInput(entries: readonly IInputHistoryEntry[], now: number, maxLines: number): string | undefined {
 	if (entries.at(-1)?.failed) {
 		return undefined;
 	}
 	const { scores, total } = scoreNextInputs(entries.filter(entry => !entry.failed), now);
 	for (const [input, score] of scores) {
 		if (score.count >= NEXT_INPUT_MINIMUM_COUNT && score.weight / total >= NEXT_INPUT_MINIMUM_SHARE) {
-			return input;
+			return lineCount(input) <= maxLines ? input : undefined;
 		}
 	}
 	return undefined;

@@ -40,7 +40,7 @@ import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrateg
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
 import { CodeSubmissionResult, IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
+import { inlineSuggestionsMaxLinesSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 import { ContentHoverController } from '../../../../../editor/contrib/hover/browser/contentHoverController.js';
 import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
@@ -804,7 +804,10 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined ?
 				getLanguageInputEntries() :
 				[],
-			() => services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true
+			() => ({
+				suggestNextCommand: services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true,
+				maxLines: services.configurationService.getValue<number>(inlineSuggestionsMaxLinesSettingId),
+			})
 		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for

@@ -263,6 +263,12 @@ export const inlineSuggestionsSettingId = 'console.inlineSuggestions';
 export const suggestNextCommandSettingId = 'console.suggestNextCommand';
 
 /**
+ * The setting for the most lines a command can have to be suggested inline in
+ * the Console input.
+ */
+export const inlineSuggestionsMaxLinesSettingId = 'console.inlineSuggestionsMaxLines';
+
+/**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
  * `console.scrollbackSize`. The default was raised (thanks to render memoization ) so most
  * previously-picked values are obsolete; we reset once per profile and then let the user set
@@ -411,6 +417,13 @@ configurationRegistry.registerConfiguration({
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be `history`."),
+		},
+		// The most lines a suggested command can have
+		[inlineSuggestionsMaxLinesSettingId]: {
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a command run before can have to be suggested inline in the Console. Taller commands are not suggested, so that a suggestion does not push the Console's contents out of view."),
 		}
 	}
 });
