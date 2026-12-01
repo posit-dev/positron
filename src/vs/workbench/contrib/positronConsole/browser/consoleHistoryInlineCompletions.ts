@@ -30,6 +30,9 @@ export interface IHistorySuggestionOptions {
 
 	/** The time to wait after typing stops before suggesting, in milliseconds */
 	readonly delayMs: number;
+
+	/** The time the Console's session started, in milliseconds since the Epoch; inputs run since then are suggested first */
+	readonly sessionStart: number;
 }
 
 /**
@@ -67,7 +70,7 @@ export function registerHistoryInlineCompletionsProvider(
 				const options = getOptions();
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
-					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines);
+					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart);
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
 						suggestions = await findFileStatements(prefix, options.maxLines, token);
 					}

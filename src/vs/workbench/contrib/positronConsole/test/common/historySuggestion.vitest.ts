@@ -47,6 +47,15 @@ describe('findHistorySuggestions', () => {
 		expect(findHistorySuggestions(entries, 'print(', NOW, 3)[0]).toBe('print(a)');
 	});
 
+	test('prefers entries run in the session over more frequent older ones', () => {
+		const entries = [
+			entry('View(a)', 1),
+			entry('View(a)', 1),
+			entry('View(b)', 0),
+		];
+		expect(findHistorySuggestions(entries, 'View(', NOW, 3, NOW - DAY / 2)).toEqual(['View(b)', 'View(a)']);
+	});
+
 	test('prefers recent entries over many stale ones', () => {
 		const entries = [
 			entry('print(a)', 365),

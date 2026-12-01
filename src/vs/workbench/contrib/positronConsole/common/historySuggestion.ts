@@ -73,7 +73,8 @@ function scoreNextInputs(entries: readonly IInputHistoryEntry[], now: number) {
 }
 
 /**
- * Finds the history entries that complete the given prefix, ranked by
+ * Finds the history entries that complete the given prefix. Inputs run since
+ * the session started come first; within each group, inputs are ranked by
  * frecency: each time an input was entered adds to its score, and older
  * entries add exponentially less than recent ones. Times an input followed
  * the most recent input count extra. Runs that raised an error are ignored.
@@ -82,23 +83,29 @@ function scoreNextInputs(entries: readonly IInputHistoryEntry[], now: number) {
  * @param prefix The text typed so far.
  * @param now The current time, in milliseconds since the Epoch.
  * @param maxLines The most lines an input can have to be suggested.
+ * @param sessionStart The time the session started, in milliseconds since the
+ * Epoch; by default, all entries count as run in the session.
  * @returns The inputs that complete the prefix, best first; of inputs that
  * score the same, the one first entered most recently comes first.
  */
-export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], prefix: string, now: number, maxLines: number): string[] {
+export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], prefix: string, now: number, maxLines: number, sessionStart = 0): string[] {
 	const succeeded = entries.filter(entry => !entry.failed);
-	const scores = new Map<string, number>();
+	const scores = new Map<string, { frecency: number; inSession: boolean }>();
 	for (const entry of succeeded) {
 		const input = entry.input.trimEnd();
 		if (input.length > prefix.length && input.startsWith(prefix) && lineCount(input) <= maxLines) {
-			scores.set(input, (scores.get(input) ?? 0) + recency(entry, now));
+			const score = scores.get(input) ?? { frecency: 0, inSession: false };
+			scores.set(input, {
+				frecency: score.frecency + recency(entry, now),
+				inSession: score.inSession || entry.when >= sessionStart,
+			});
 		}
 	}
 
 	const next = scoreNextInputs(succeeded, now).scores;
 	return [...scores]
-		.map(([input, frecency], order) => ({ input, order, score: frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0) }))
-		.sort((a, b) => b.score - a.score || b.order - a.order)
+		.map(([input, { frecency, inSession }], order) => ({ input, order, inSession, score: frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0) }))
+		.sort((a, b) => Number(b.inSession) - Number(a.inSession) || b.score - a.score || b.order - a.order)
 		.map(candidate => candidate.input);
 }
 

@@ -814,6 +814,7 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				includeFiles: services.configurationService.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 				minPrefixLength: services.configurationService.getValue<number>(inlineSuggestionsMinCharactersSettingId),
 				delayMs: services.configurationService.getValue<number>(inlineSuggestionsDelaySettingId),
+				sessionStart: props.positronConsoleInstance.sessionMetadata.createdTimestamp,
 			}),
 			async (prefix, maxLines, token) => {
 				if (!isSuggesting()) {
