@@ -445,8 +445,8 @@ function metricViewDetails(context: MetricViewContext, view: MetricView, listing
 
 /**
  * Builds the sections that show how to query a metric view: a query by its first dimension (by its
- * first time dimension, if it has one, since that's the breakdown most people want first), and a
- * reminder of the two rules every query follows.
+ * first time dimension, if it has one, since that's the breakdown most people want first), a query
+ * by every dimension, and a short guide to how a metric view is queried.
  */
 function querySections(context: MetricViewContext, view: MetricView): positron.DataConnectionNodeDetailsSection[] {
 	const firstDimension = view.dimensions.find(f => isTimeType(f.dataType)) ?? view.dimensions[0];
@@ -494,6 +494,7 @@ function fieldDetails(context: MetricViewContext, view: MetricView, field: Metri
 	const dimensions = field.isMeasure
 		? [(view.dimensions.find(f => isTimeType(f.dataType)) ?? view.dimensions[0])?.name].filter((name): name is string => name !== undefined)
 		: [field.name];
+	// A dimension's example shows a few measures, enough to show the pattern while staying short.
 	const measures = field.isMeasure ? [field.name] : view.measures.slice(0, 3).map(f => f.name);
 	sections.push({
 		kind: 'code',

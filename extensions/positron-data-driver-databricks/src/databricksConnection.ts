@@ -49,7 +49,7 @@ async function showWarehouseStarting(status: WarehouseStatus, until: Promise<voi
 /**
  * Builds the watcher that tells the user when a statement is waiting for the connection's warehouse
  * to start. Undefined when there is no warehouse to check (an all-purpose cluster's HTTP path) or no
- * bearer token to check it with (M2M, whose token the SDK obtains itself).
+ * bearer token to check it with: M2M, and U2M on Azure Government, whose tokens the SDK obtains itself.
  * @param config The connection options.
  * @param logger Logs a failed check.
  */

@@ -340,7 +340,7 @@ export async function buildDatabricksQuerySchema(
 
 /**
  * Wraps a query as a derived table, for the FROM clause of the table view's own queries. The alias
- * is required: Databricks rejects an unaliased subquery in FROM.
+ * gives the derived table a fixed name rather than one Databricks generates.
  */
 export function queryRef(query: string): string {
 	return `(${query}) AS \`q\``;

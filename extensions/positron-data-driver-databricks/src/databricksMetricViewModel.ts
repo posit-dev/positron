@@ -30,7 +30,7 @@ import { quoteIdentifier } from './databricksSql.js';
 
 /** A dimension or measure of a metric view. */
 export interface MetricViewField {
-	/** The name, as queried (backtick-quoted when it has spaces). */
+	/** The name, unquoted; `metricViewQuery` quotes it. */
 	readonly name: string;
 	/** Whether this is a measure (queried through MEASURE()) rather than a dimension. */
 	readonly isMeasure: boolean;
@@ -209,7 +209,7 @@ function flattenJoins(joins: unknown, parent: string, depth: number, out: Metric
 	return out;
 }
 
-/** Reads one window spec, accepting the list form (`window: [...]`) and the single-object form. */
+/** Reads a field's window specs, accepting the list form (`window: [...]`) and the single-object form. */
 function windows(value: unknown): MetricViewWindow[] {
 	const list = Array.isArray(value) ? objects(value) : obj(value) ? [obj(value)!] : [];
 	return list
