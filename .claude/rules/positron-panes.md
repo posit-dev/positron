@@ -82,7 +82,8 @@ If an existing VS Code editor already does the job, such as the diff editor, emb
 
 These are bugs to fix, not patterns to copy. If your change touches one, fix it or work around it on purpose, and say which in the PR.
 
-- **Some scroll areas do not scroll with the wheel on web.** The console's session tab list, the Help search suggestions dropdown, and the History pane's sticky date header do not call `keepWheelFromWorkbench`, so a wheel or trackpad scroll over them does nothing.
+- **Some scroll areas do not scroll with the wheel on web.** The console's session tab list and the Help search suggestions dropdown do not call `keepWheelFromWorkbench`, so a wheel or trackpad scroll over them does nothing.
+- **The History sticky date header blocks the wheel.** The header lies over the top of the History list but is not inside the element that scrolls. A wheel or trackpad scroll over the header moves nothing, on desktop and on web.
 - **The data grid handles navigation keys in `onKeyDown`.** `PositronList`, `PositronTree`, and the Data Explorer inherit keys users cannot rebind (see [keybindings.md](keybindings.md)). Use these components anyway. Fix it once in the data grid, not in each pane.
 
 ## Background
