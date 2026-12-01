@@ -12,8 +12,8 @@ set -euo pipefail
 # docker/images. <positron_ref> must be a pushed branch of posit-dev/positron:
 # the workflows refuse a tag, a SHA or a PR ref.
 #
-#   - With an <os> arg  -> ci-images-build-os.yml        (run-name: <tag>-<os>)
-#   - Without an <os>   -> ci-images-build-postgres.yml  (run-name: postgres-<tag>)
+#   - With an <os> arg  -> ci-images-build-os.yml        (run-name: <tag>-<os> (<positron_ref>))
+#   - Without an <os>   -> ci-images-build-postgres.yml  (run-name: postgres-<tag> (<positron_ref>))
 #
 # Each workflow builds BOTH architectures (amd64 + arm64) as a matrix and then
 # merges them into a multi-arch manifest list, so there is one run (and one
@@ -31,10 +31,10 @@ BUILDS_REPO="posit-dev/positron-builds"
 
 if [[ -n "$OS" ]]; then
   WF="ci-images-build-os.yml"
-  TITLE="${TAG}-${OS}"
+  TITLE="${TAG}-${OS} (${POSITRON_REF})"
 else
   WF="ci-images-build-postgres.yml"
-  TITLE="postgres-${TAG}"
+  TITLE="postgres-${TAG} (${POSITRON_REF})"
 fi
 
 prev="$(gh run list -R "$BUILDS_REPO" --workflow "$WF" --branch main --limit 100 \

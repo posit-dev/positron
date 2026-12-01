@@ -281,8 +281,8 @@ report: the job, the failing step, what you tried, and the
 `gh run view <id> -R posit-dev/positron-builds --log-failed` excerpt. Let other in-flight/queued jobs continue; only the stuck job blocks final success.
 Don't loop forever.
 
-A build checks out the positron branch when it starts, so a fix pushed to the branch only
-affects builds dispatched *after* the push. Jobs already
+A run resolves the positron branch to one commit when it starts, and both architectures
+build that commit. A fix pushed to the branch only affects builds dispatched *after* the push. Jobs already
 in flight keep the old code — that's fine; let them finish and judge them on their own merits.
 
 ### Known failure patterns (fixes already proven on this repo)
