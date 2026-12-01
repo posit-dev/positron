@@ -955,6 +955,19 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			}
 		}));
 
+		// Asks for an inline suggestion of the next command when the focused
+		// input is empty and ready. Suggestions are otherwise requested only as
+		// the user types.
+		const suggestNextCommand = () => {
+			if (props.positronConsoleInstance.state === PositronConsoleState.Ready &&
+				codeEditorWidget.hasTextFocus() &&
+				codeEditorWidget.getOption(EditorOption.inlineSuggest).enabled &&
+				codeEditorWidget.getModel()?.getValueLength() === 0) {
+				InlineCompletionsController.get(codeEditorWidget)?.model.get()?.trigger();
+			}
+		};
+		disposableStore.add(codeEditorWidget.onDidFocusEditorText(suggestNextCommand));
+
 		// Add the onDidChangeState event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidChangeState(state => {
 			// Update just the line number options.
@@ -963,13 +976,7 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				shouldExecuteOnStartRef.current = false;
 				executeCodeEditorWidgetCodeIfPossible();
 			}
-			// Ask for an inline suggestion of the next command. Suggestions are
-			// otherwise requested only as the user types.
-			if (state === PositronConsoleState.Ready &&
-				codeEditorWidget.getOption(EditorOption.inlineSuggest).enabled &&
-				codeEditorWidget.getModel()?.getValueLength() === 0) {
-				InlineCompletionsController.get(codeEditorWidget)?.model.get()?.trigger();
-			}
+			suggestNextCommand();
 		}));
 
 		// Add the onDidPasteText event handler.

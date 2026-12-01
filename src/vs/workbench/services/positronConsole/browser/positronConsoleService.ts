@@ -406,7 +406,7 @@ configurationRegistry.registerConfiguration({
 			type: 'string',
 			enum: ['historyAndFiles', 'history', 'off'],
 			enumDescriptions: [
-				localize('positron.console.inlineSuggestions.historyAndFiles', "Suggest code you have run before in the same language, then statements in the same language from open files."),
+				localize('positron.console.inlineSuggestions.historyAndFiles', "Suggest code you have run before in the same language or, when none matches, statements in the same language from open files."),
 				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
 				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
 			],

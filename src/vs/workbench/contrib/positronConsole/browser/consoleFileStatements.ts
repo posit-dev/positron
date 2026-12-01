@@ -80,12 +80,14 @@ export async function findFileStatements(
 
 	// Sorting is stable, so lines in other files stay in file and line order.
 	candidates.sort((a, b) => a.distance - b.distance);
+	const found = await Promise.all(candidates.slice(0, MAXIMUM_CANDIDATES).map(({ model, lineNumber }) =>
+		findStatementAt(languageFeaturesService, model, lineNumber, token)
+	));
+	if (token.isCancellationRequested) {
+		return [];
+	}
 	const statements = new Set<string>();
-	for (const { model, lineNumber } of candidates.slice(0, MAXIMUM_CANDIDATES)) {
-		const statement = await findStatementAt(languageFeaturesService, model, lineNumber, token);
-		if (token.isCancellationRequested) {
-			return [];
-		}
+	for (const statement of found) {
 		if (statement && statement.length > prefix.length && statement.startsWith(prefix) && statement.split('\n').length <= maxLines) {
 			statements.add(statement);
 		}
@@ -96,7 +98,8 @@ export async function findFileStatements(
 /**
  * Finds the statement that starts on a line, without its comments.
  *
- * @returns The statement, or undefined if none starts on the line.
+ * @returns The statement, or undefined if none starts on the line or the
+ * provider fails.
  */
 async function findStatementAt(
 	languageFeaturesService: ILanguageFeaturesService,
@@ -118,7 +121,12 @@ async function findStatementAt(
 	if (!provider) {
 		return undefined;
 	}
-	const result = await provider.provideStatementRange(model, new Position(lineNumber, 1), token);
+	let result;
+	try {
+		result = await provider.provideStatementRange(model, new Position(lineNumber, 1), token);
+	} catch {
+		return undefined;
+	}
 	if (token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== versionId) {
 		return undefined;
 	}
@@ -143,8 +151,10 @@ function removeComments(model: ITextModel, range: IRange): string {
 		const end = lineNumber === range.endLineNumber ? range.endColumn - 1 : content.length;
 		let line = '';
 		for (let i = 0; i < tokens.getCount(); i++) {
-			if (tokens.getStandardTokenType(i) !== StandardTokenType.Comment) {
-				line += content.substring(Math.max(start, tokens.getStartOffset(i)), Math.min(end, tokens.getEndOffset(i)));
+			const tokenStart = Math.max(start, tokens.getStartOffset(i));
+			const tokenEnd = Math.min(end, tokens.getEndOffset(i));
+			if (tokenStart < tokenEnd && tokens.getStandardTokenType(i) !== StandardTokenType.Comment) {
+				line += content.substring(tokenStart, tokenEnd);
 			}
 		}
 		line = line.trimEnd();

@@ -28,13 +28,14 @@ export interface IHistorySuggestionOptions {
 	/** The most lines a command can have to be suggested */
 	readonly maxLines: number;
 
-	/** Whether to also suggest statements from open files */
+	/** Whether to suggest statements from open files when history has no match */
 	readonly includeFiles: boolean;
 }
 
 /**
  * Registers an inline completions provider that suggests completing the
- * Console input with code run before, and then with statements from open files.
+ * Console input with code run before or, when none matches, with statements
+ * from open files.
  *
  * @param languageFeaturesService The language features service.
  * @param model The Console input's text model; the provider applies to it alone.
@@ -64,9 +65,8 @@ export function registerHistoryInlineCompletionsProvider(
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= MINIMUM_PREFIX_LENGTH) {
 					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines);
-					if (options.includeFiles && !prefix.includes('\n')) {
-						const statements = await findFileStatements(prefix, options.maxLines, token);
-						suggestions.push(...statements.filter(statement => !suggestions.includes(statement)));
+					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
+						suggestions = await findFileStatements(prefix, options.maxLines, token);
 					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the

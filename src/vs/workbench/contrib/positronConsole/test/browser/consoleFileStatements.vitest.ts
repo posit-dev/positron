@@ -24,13 +24,19 @@ describe('findFileStatements', () => {
 		const instantiationService = createModelServices(store.add(new DisposableStore()));
 		const languageId = instantiationService.get(ILanguageService).languageIdCodec.encodeLanguageId('r');
 
-		// Everything from a '#' to the end of the line is a comment.
+		// Everything from a '#' to the end of the line is a comment. Before it,
+		// each space starts a token.
 		store.add(TokenizationRegistry.register('r', {
 			getInitialState: () => NullState,
 			tokenize: undefined!,
 			tokenizeEncoded: (line, _hasEOL, state) => {
 				const comment = line.indexOf('#');
-				const tokens = comment === -1 ? [[0, StandardTokenType.Other]] : [[0, StandardTokenType.Other], [comment, StandardTokenType.Comment]];
+				const code = comment === -1 ? line : line.substring(0, comment);
+				const tokens = [0, ...[...code.matchAll(/ /g)].map(match => match.index).filter(index => index > 0)]
+					.map(start => [start, StandardTokenType.Other]);
+				if (comment !== -1) {
+					tokens.push([comment, StandardTokenType.Comment]);
+				}
 				return new EncodedTokenizationResult(
 					new Uint32Array(tokens.flatMap(([start, type]) => [start, (languageId << MetadataConsts.LANGUAGEID_OFFSET) | (type << MetadataConsts.TOKEN_TYPE_OFFSET)])),
 					[],
@@ -39,7 +45,7 @@ describe('findFileStatements', () => {
 			},
 		}));
 
-		// A statement runs until the next blank line.
+		// A statement runs until the next blank line, or a ';'.
 		const languageFeatures = new LanguageFeaturesService();
 		let requests = 0;
 		store.add(languageFeatures.statementRangeProvider.register({ language: 'r' }, {
@@ -49,7 +55,9 @@ describe('findFileStatements', () => {
 				while (end < model.getLineCount() && model.getLineContent(end + 1).trim() !== '') {
 					end++;
 				}
-				return { kind: StatementRangeKind.Success, range: new Range(position.lineNumber, 1, end, model.getLineMaxColumn(end)) };
+				const semicolon = model.getLineContent(end).indexOf(';');
+				const endColumn = semicolon === -1 ? model.getLineMaxColumn(end) : semicolon + 1;
+				return { kind: StatementRangeKind.Success, range: new Range(position.lineNumber, 1, end, endColumn) };
 			},
 		}));
 
@@ -86,6 +94,12 @@ describe('findFileStatements', () => {
 
 		const statements = await find(languageFeatures, [script, active, consoleInput, python], { model: active, lineNumber: 3 });
 		expect(statements).toEqual(['plot(x)', 'plot(w)', 'plot(a,\n  b)']);
+	});
+
+	it('suggests only the statement when another follows on its line', async () => {
+		const { languageFeatures, createModel } = setup();
+		const script = createModel('plot(x); plot(y) # draw', URI.file('/a.R'));
+		expect(await find(languageFeatures, [script])).toEqual(['plot(x)']);
 	});
 
 	it('asks for a statement again only after the file changes', async () => {

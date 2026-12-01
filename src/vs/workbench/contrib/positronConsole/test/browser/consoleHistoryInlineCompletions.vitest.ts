@@ -56,9 +56,10 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 		]);
 	});
 
-	it('suggests statements from open files after history, without repeating history', async () => {
-		const result = await provide('summ', new Position(1, 5));
-		expect(result?.items.map(item => item.insertText)).toEqual(['summary(mtcars)', 'summary(iris)']);
+	it('suggests statements from open files only when history has no match', async () => {
+		const fromHistory = await provide('summ', new Position(1, 5));
+		const fromFiles = await provide('summary(i', new Position(1, 10));
+		expect([fromHistory, fromFiles].map(result => result?.items.map(item => item.insertText))).toEqual([['summary(mtcars)'], ['summary(iris)']]);
 	});
 
 	it('does not search history before the minimum length is typed', async () => {
