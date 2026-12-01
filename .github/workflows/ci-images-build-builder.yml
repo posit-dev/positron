@@ -8,6 +8,10 @@ on:
         required: true
         default: 'test'
 
+env:
+  # A build record can hold build inputs. Do not upload it as an artifact.
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 jobs:
   build:
     runs-on: 'ubuntu-24-arm64-8-core'

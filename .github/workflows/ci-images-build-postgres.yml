@@ -14,6 +14,10 @@ on:
         required: true
         default: 'latest'
 
+env:
+  # A build record can hold build inputs. Do not upload it as an artifact.
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 jobs:
   build:
     # Build each architecture on its own native runner and push a single-arch

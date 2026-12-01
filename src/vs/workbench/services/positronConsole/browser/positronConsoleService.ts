@@ -346,7 +346,7 @@ configurationRegistry.registerConfiguration({
 		'console.showNotebookConsoles': {
 			type: 'boolean',
 			default: false,
-			markdownDescription: localize('console.showNotebookConsoles', "Controls whether consoles are automatically shown for open notebooks."),
+			markdownDescription: localize('console.showNotebookConsoles', "Controls whether consoles are automatically shown for open notebooks. This includes Quarto and R Markdown documents when `#quarto.inlineOutput.enabled#` is on."),
 			tags: ['experimental'],
 		},
 		// The height (in pixels) of plot previews shown in notebook consoles.

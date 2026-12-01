@@ -38,8 +38,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ubuntu24_04
+      secrets:
+        - github_token
       args:
-        TOKEN: ${GITHUB_TOKEN}
         ARCH: arm64
         CPU_ARCH: aarch64
         NODE_ARCH: arm64
@@ -71,3 +72,7 @@ services:
 
 volumes:
   postgres-data:
+
+secrets:
+  github_token:
+    environment: GITHUB_TOKEN
