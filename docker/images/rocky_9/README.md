@@ -1,7 +1,8 @@
 # Rocky Linux 9 CI Images
 
 Docker configuration for CI/testing environments based on Rocky Linux 9. Built
-and published by `.github/workflows/ci-images-build-os.yml` (`os: rocky_9`) as
+and published by `.github/workflows/ci-images-build-os.yml` in
+`posit-dev/positron-builds` (`os: rocky_9`) as
 `ghcr.io/posit-dev/positron-rocky9:<tag>`.
 
 ## Why this exists alongside `rocky_8/`
