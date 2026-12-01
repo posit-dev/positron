@@ -140,6 +140,16 @@ runs:
           chown -R rstudio-server:rstudio-server /usr/lib/rstudio-server/bin/positron-server/new
         "
 
+        # Workbench runs the newest Positron it finds, and a PR build (build
+        # number 0) loses to the one Workbench ships in positron-server/bundled.
+        # Move that one out of positron-server so the PR build is the only choice.
+        docker exec test /bin/bash -c '
+          if [ -d /usr/lib/rstudio-server/bin/positron-server/bundled ]; then
+            rm -rf /usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
+            mv /usr/lib/rstudio-server/bin/positron-server/bundled /usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
+          fi
+        '
+
         # Record the commit of the build just installed. Workbench picks a build
         # when each session starts, so the e2e fixture checks the session against
         # this (see expectSessionRunsSwappedBuild in app-workbench.fixtures.ts).
