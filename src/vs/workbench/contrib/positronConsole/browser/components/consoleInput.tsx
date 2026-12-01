@@ -38,6 +38,9 @@ import { InlineCompletionsController } from '../../../../../editor/contrib/inlin
 import { registerHistoryInlineCompletionsProvider } from '../consoleHistoryInlineCompletions.js';
 import { findFileStatements, IActiveCursor } from '../consoleFileStatements.js';
 import { isCodeEditor } from '../../../../../editor/browser/editorBrowser.js';
+import { ResourceSet } from '../../../../../base/common/map.js';
+import { isDefined } from '../../../../../base/common/types.js';
+import { CellUri } from '../../../notebook/common/notebookCommon.js';
 import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrategy.js';
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
@@ -820,8 +823,10 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				const activeCursor: IActiveCursor | undefined = model && position ?
 					{ model, lineNumber: position.lineNumber } :
 					undefined;
+				// Search the files open in editor tabs, and the cells of open notebooks.
+				const openResources = new ResourceSet(services.editorService.editors.map(e => e.resource).filter(isDefined));
 				return findFileStatements(
-					services.modelService.getModels(),
+					services.modelService.getModels().filter(m => openResources.has(CellUri.parse(m.uri)?.notebook ?? m.uri)),
 					services.languageFeaturesService,
 					props.positronConsoleInstance.runtimeMetadata.languageId,
 					prefix,

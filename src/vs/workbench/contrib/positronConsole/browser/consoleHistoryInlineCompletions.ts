@@ -13,8 +13,8 @@ import { IInputHistoryEntry } from '../../../services/positronHistory/common/exe
 import { findHistorySuggestions, findNextInput } from '../common/historySuggestion.js';
 
 /**
- * The number of characters, not counting whitespace, that must be typed before
- * a suggestion is made.
+ * The number of characters, not counting leading or trailing whitespace, that
+ * must be typed before a suggestion is made.
  */
 const MINIMUM_PREFIX_LENGTH = 3;
 
@@ -25,7 +25,7 @@ export interface IHistorySuggestionOptions {
 	/** Whether to suggest, before anything is typed, the command that usually follows the one just run */
 	readonly suggestNextCommand: boolean;
 
-	/** The most lines a command can have to be suggested */
+	/** The most lines a suggestion can have */
 	readonly maxLines: number;
 
 	/** Whether to suggest statements from open files when history has no match */

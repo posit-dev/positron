@@ -61,9 +61,15 @@ describe('findFileStatements', () => {
 			},
 		}));
 
-		const createModel = (text: string, uri: URI, language = 'r') =>
+		const createUntokenizedModel = (text: string, uri: URI, language = 'r') =>
 			store.add(instantiateTextModel(instantiationService, text, language, undefined, uri));
-		return { languageFeatures, createModel, requests: () => requests };
+		const createModel = (text: string, uri: URI, language = 'r') => tokenize(createUntokenizedModel(text, uri, language));
+		return { languageFeatures, createModel, createUntokenizedModel, requests: () => requests };
+	}
+
+	function tokenize(model: ITextModel) {
+		model.tokenization.forceTokenization(model.getLineCount());
+		return model;
 	}
 
 	function find(languageFeatures: LanguageFeaturesService, models: ITextModel[], activeCursor?: { model: ITextModel; lineNumber: number }) {
@@ -108,7 +114,15 @@ describe('findFileStatements', () => {
 		await find(languageFeatures, [script]);
 		await find(languageFeatures, [script]);
 		script.setValue('plot(y)');
+		tokenize(script);
 		const statements = await find(languageFeatures, [script]);
 		expect({ statements, requests: requests() }).toEqual({ statements: ['plot(y)'], requests: 2 });
+	});
+
+	it('skips files that are not tokenized yet', async () => {
+		const { languageFeatures, createUntokenizedModel, requests } = setup();
+		const script = createUntokenizedModel('plot(x)', URI.file('/a.R'));
+		const statements = await find(languageFeatures, [script]);
+		expect({ statements, requests: requests() }).toEqual({ statements: [], requests: 0 });
 	});
 });

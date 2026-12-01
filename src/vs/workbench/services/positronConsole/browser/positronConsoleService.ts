@@ -424,7 +424,7 @@ configurationRegistry.registerConfiguration({
 			type: 'integer',
 			default: 3,
 			minimum: 1,
-			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a command run before can have to be suggested inline in the Console. Taller commands are not suggested, so that a suggestion does not push the Console's contents out of view."),
+			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a suggestion can have to be shown inline in the Console. Taller suggestions are not shown, so that a suggestion does not push the Console's contents out of view."),
 		}
 	}
 });

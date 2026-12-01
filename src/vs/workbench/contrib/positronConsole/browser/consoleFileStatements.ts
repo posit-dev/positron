@@ -14,8 +14,7 @@ import { ITextModel } from '../../../../editor/common/model.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 
 /**
- * The schemes of models that hold the user's code: files, and the cells of
- * notebooks and of Quarto and R Markdown documents.
+ * The schemes of models that hold the user's code: files and notebook cells.
  */
 const FILE_SCHEMES = new Set<string>([Schemas.file, Schemas.untitled, Schemas.vscodeRemote, Schemas.vscodeNotebookCell]);
 
@@ -39,9 +38,9 @@ export interface IActiveCursor {
 }
 
 /**
- * Finds statements in open files that complete the given prefix. Only
- * unindented statements are considered, since indented ones are usually inside
- * a function or block and don't make sense on their own. Comments are removed.
+ * Finds statements in open files that start with the given prefix at the start
+ * of a line. Comments are removed. Lines not yet tokenized are skipped, since
+ * removing comments needs tokens and tokenizing on demand can block the UI.
  *
  * @param models The open models; those holding the user's code are searched.
  * @param languageFeaturesService The language features service, whose
@@ -71,6 +70,9 @@ export async function findFileStatements(
 		}
 		for (const match of model.findMatches(searchString, false, true, true, null, false)) {
 			const lineNumber = match.range.startLineNumber;
+			if (!model.tokenization.hasAccurateTokensForLine(lineNumber)) {
+				continue;
+			}
 			const distance = model === activeCursor?.model ?
 				Math.abs(lineNumber - activeCursor.lineNumber) :
 				Number.MAX_SAFE_INTEGER;
@@ -130,6 +132,9 @@ async function findStatementAt(
 	if (token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== versionId) {
 		return undefined;
 	}
+	if (result?.kind === StatementRangeKind.Success && !model.tokenization.hasAccurateTokensForLine(result.range.endLineNumber)) {
+		return undefined;
+	}
 	const statement = result?.kind === StatementRangeKind.Success && result.range.startLineNumber === lineNumber ?
 		removeComments(model, result.range) :
 		undefined;
@@ -139,10 +144,9 @@ async function findStatementAt(
 
 /**
  * Gets the code in a range, without comments, trailing whitespace, or lines
- * left empty.
+ * left empty. The range must be tokenized.
  */
 function removeComments(model: ITextModel, range: IRange): string {
-	model.tokenization.forceTokenization(range.endLineNumber);
 	const lines: string[] = [];
 	for (let lineNumber = range.startLineNumber; lineNumber <= range.endLineNumber; lineNumber++) {
 		const tokens = model.tokenization.getLineTokens(lineNumber);
