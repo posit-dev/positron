@@ -77,7 +77,7 @@ export async function WorkbenchApp(
 
 		// Wait for Positron to be ready
 		await app.code.driver.currentPage.waitForSelector('.monaco-workbench', { timeout: 60000 });
-		await expectSessionRunsSwappedBuild();
+		await expectSessionRunsSwappedBuild(signsInWithOpenId ? OPENID_USER : 'user1');
 
 		if (managedCredentials === 'aws') {
 			// The Redshift driver fails if it connects before Workbench writes the token.
@@ -254,7 +254,7 @@ interface PositronProductJson {
  * Workbench picks a build (`positron-server/new` or `bundled`) when each session starts,
  * so this can only be checked once a session is up.
  */
-async function expectSessionRunsSwappedBuild(): Promise<void> {
+async function expectSessionRunsSwappedBuild(sessionUser: string): Promise<void> {
 	const expectedCommit = (await runDockerCommand(
 		`docker exec ${CONTAINER_NAME} bash -c "cat ${SWAPPED_BUILD_COMMIT_FILE} 2>/dev/null || true"`,
 		'Read the commit of the swapped-in Positron build'
@@ -274,6 +274,7 @@ async function expectSessionRunsSwappedBuild(): Promise<void> {
 	}
 
 	const problems: string[] = [];
+	const packagedVersions: string[] = [];
 	for (const dir of buildDirs) {
 		const product: PositronProductJson = JSON.parse((await runDockerCommand(
 			`docker exec ${CONTAINER_NAME} cat ${dir}/product.json`,
@@ -294,25 +295,46 @@ async function expectSessionRunsSwappedBuild(): Promise<void> {
 		if (product.commit !== expectedCommit) {
 			problems.push(`a session runs commit ${product.commit} from ${dir}, not the swapped-in build (commit ${expectedCommit})`);
 		}
-		if (listedVersion && packagedVersion !== listedVersion) {
-			problems.push(`${dir} packages ${WORKBENCH_EXTENSION_ID} ${packagedVersion ?? '(missing)'}, but its product.json lists ${listedVersion}`);
+		if (!listedVersion || !packagedVersion) {
+			problems.push(`${dir} does not include ${WORKBENCH_EXTENSION_ID} (product.json lists ${listedVersion ?? 'none'}, packaged ${packagedVersion ?? 'none'})`);
+		} else if (packagedVersion !== listedVersion) {
+			problems.push(`${dir} packages ${WORKBENCH_EXTENSION_ID} ${packagedVersion}, but its product.json lists ${listedVersion}`);
+		} else {
+			packagedVersions.push(packagedVersion);
 		}
 	}
 
 	if (expectedCommit) {
-		// A user-installed copy replaces the built-in one, so the session would not run the packaged version.
-		const userCopies = (await runDockerCommand(
-			`docker exec ${CONTAINER_NAME} bash -c "ls -d /home/*/.positron-server/extensions/${WORKBENCH_EXTENSION_ID}-* 2>/dev/null || true"`,
-			'Look for user-installed copies of the Workbench extension'
+		// A user-installed copy replaces the built-in one only when it is newer (see dedupExtensions).
+		// The profile's extensions.json lists what is installed; leftover folders are not.
+		const installedJson = (await runDockerCommand(
+			`docker exec ${CONTAINER_NAME} bash -c "cat /home/${sessionUser}/.positron-server/extensions/extensions.json 2>/dev/null || true"`,
+			'Read the user-installed extensions'
 		)).stdout.trim();
-		if (userCopies) {
-			problems.push(`user-installed copies of ${WORKBENCH_EXTENSION_ID} replace the packaged one:\n${userCopies}`);
+		const installed: { identifier: { id: string }; version: string }[] = installedJson ? JSON.parse(installedJson) : [];
+		for (const extension of installed) {
+			if (extension.identifier.id.toLowerCase() === WORKBENCH_EXTENSION_ID && packagedVersions.some(version => isNewerVersion(extension.version, version))) {
+				problems.push(`a user-installed ${WORKBENCH_EXTENSION_ID} ${extension.version} replaces the packaged one`);
+			}
 		}
 	}
 
 	if (problems.length > 0) {
 		throw new Error(`Workbench is not running the swapped-in Positron build:\n- ${problems.join('\n- ')}`);
 	}
+}
+
+/**
+ * True if major.minor.patch version `a` is newer than `b`.
+ */
+function isNewerVersion(a: string, b: string): boolean {
+	const [aParts, bParts] = [a, b].map(v => v.split('-')[0].split('.').map(Number));
+	for (let i = 0; i < 3; i++) {
+		if ((aParts[i] ?? 0) !== (bParts[i] ?? 0)) {
+			return (aParts[i] ?? 0) > (bParts[i] ?? 0);
+		}
+	}
+	return false;
 }
 
 // Positron migrates provider settings to providers.json once, so a relaunch must not start on the previous suite's.
