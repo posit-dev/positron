@@ -13,7 +13,7 @@ import * as vscode from 'vscode';
 import { dataExplorerQueryClient, SnowflakeConnection, SnowflakeConnectionConfig } from '../snowflakeConnection.js';
 import { defaultConnectionFactory, isStatementError, SnowflakeConnectionFactory, SnowflakeClient, SnowflakeConnectionOptions, SnowflakeQueryOptions } from '../snowflakeClient.js';
 import { createDatabaseNode, createSchemaNode, parseSemanticViewDescription, stageFilePath } from '../snowflakeNodes.js';
-import { connectionOptionsFromToml, connectionsFileOptions, isWorkbenchGgsqlTarget, parseSnowflakeAccount, snowflakeWorkbenchGgsqlCode, workbenchGgsqlSessionParams } from '../snowflakeDriver.js';
+import { connectionOptionsFromToml, connectionsFileOptions, isWorkbenchGgsqlTarget, parseSnowflakeAccount, snowflakeConnectionLanguageIds, snowflakeWorkbenchGgsqlCode, workbenchGgsqlSessionParams } from '../snowflakeDriver.js';
 import { isWorkbenchManaged } from '../workbenchCredentials.js';
 
 // Default config for tests -- not used to connect, just to construct.
@@ -1449,6 +1449,30 @@ suite('Snowflake ggsql Connection Code', () => {
 			pat: false,
 			keypair: false,
 			externalBrowser: false,
+		});
+	});
+
+	test('Connect With offers only the languages each connection can generate code for', () => {
+		const languages = (mechanismId: string, connectionName: string | undefined, managed: boolean) =>
+			snowflakeConnectionLanguageIds(mechanismId, { connectionName }, managed);
+		assert.deepStrictEqual({
+			workbenchMechanism: languages('workbench-oauth', undefined, true),
+			workbenchMechanismOffWorkbench: languages('workbench-oauth', undefined, false),
+			workbenchEntry: languages('connections-file', 'workbench', true),
+			otherEntry: languages('connections-file', 'dev', true),
+			workbenchEntryOffWorkbench: languages('connections-file', 'workbench', false),
+			pat: languages('pat', undefined, true),
+			keypairOffWorkbench: languages('keypair', undefined, false),
+		}, {
+			workbenchMechanism: ['python', 'r', 'ggsql'],
+			// Matches generateConnectionCode. Off Workbench the driver does not declare ggsql, so
+			// Positron leaves it out anyway.
+			workbenchMechanismOffWorkbench: ['python', 'r', 'ggsql'],
+			workbenchEntry: ['python', 'ggsql'],
+			otherEntry: ['python'],
+			workbenchEntryOffWorkbench: ['python'],
+			pat: ['python', 'r'],
+			keypairOffWorkbench: ['python', 'r'],
 		});
 	});
 

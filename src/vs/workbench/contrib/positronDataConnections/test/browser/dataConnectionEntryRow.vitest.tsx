@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { IDisposable } from '../../../../../base/common/lifecycle.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
@@ -103,9 +103,17 @@ const driver = stubInterface<IDataConnectionDriver>({
 		mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
 		supportedLanguageIds: [],
 	},
+	getSupportedLanguageIds: async () => [],
 });
 
 describe('DataConnectionEntryRow', () => {
+	// The driver the row finds. Most tests use the language-free driver above; a test that needs the
+	// Connect With group swaps in its own, and each test starts from the default again.
+	let rowDriver: IDataConnectionDriver = driver;
+	beforeEach(() => {
+		rowDriver = driver;
+	});
+
 	// Saving a discovered profile hands back the id of the ordinary profile it became, which the row
 	// then looks up. Declared here so the tests can assert against the calls.
 	const saveDiscoveredProfile = vi.fn((_id: string) => savedDiscoveredProfile.id);
@@ -117,7 +125,7 @@ describe('DataConnectionEntryRow', () => {
 	const ctx = createTestContainer()
 		.withReactServices()
 		.stub(IPositronDataConnectionsService, {
-			driverManager: stubInterface<IDataConnectionsDriverManager>({ getDriver: () => driver }),
+			driverManager: stubInterface<IDataConnectionsDriverManager>({ getDriver: () => rowDriver }),
 			getProfile,
 			saveDiscoveredProfile,
 			hideDiscoveredProfile,
@@ -407,6 +415,52 @@ describe('DataConnectionEntryRow', () => {
 		// The tree owns what disconnecting means -- closing the connection's Data Explorers and
 		// collapsing the row -- so the row's job is done once it has handed the request over.
 		expect(onDisconnectRow).toHaveBeenCalledOnce();
+	});
+
+	// A driver can support a language for some of its connections only. The menu offers just the
+	// languages this connection can generate code for, so no item leads to a dead end.
+	it('offers Connect With only for the languages this connection supports', async () => {
+		const getSupportedLanguageIds = vi.fn(async () => ['python']);
+		rowDriver = stubInterface<IDataConnectionDriver>({
+			id: 'test-driver',
+			metadata: { ...driver.metadata, supportedLanguageIds: ['python', 'r', 'ggsql'] },
+			getSupportedLanguageIds,
+		});
+
+		const { labels } = await rightClickRow({ connected: false, rowProfile: { ...profile, parameterValues: { account: 'a' } } });
+
+		expect({ labels, calls: getSupportedLanguageIds.mock.calls }).toEqual({
+			labels: ['Refresh', '---', 'Edit Connection', '---', 'Python', '---', 'Remove'],
+			calls: [['test-mechanism', { account: 'a' }]],
+		});
+	});
+
+	// The menu waits for the driver's answer. A second click while it waits replaces the first, so
+	// the user gets one menu, not one per click.
+	it('opens one menu when the row is clicked again while the languages load', async () => {
+		const answers: ((languageIds: string[]) => void)[] = [];
+		rowDriver = stubInterface<IDataConnectionDriver>({
+			id: 'test-driver',
+			metadata: { ...driver.metadata, supportedLanguageIds: ['python'] },
+			getSupportedLanguageIds: () => new Promise<string[]>(resolve => answers.push(resolve)),
+		});
+		rtl.render(
+			<DataConnectionEntryRow
+				entry={{ profile, instance: undefined }}
+				hoverManager={hoverManager}
+				onDisconnect={onDisconnect}
+				onMenuOpening={onMenuOpening}
+				onRefresh={onRefresh}
+			/>
+		);
+		const user = userEvent.setup();
+		const target = screen.getByText(profile.connectionName, { exact: false });
+
+		await user.pointer({ keys: '[MouseRight]', target });
+		await user.pointer({ keys: '[MouseRight]', target });
+		await act(async () => answers.forEach(answer => answer(['python'])));
+
+		expect(showCustomContextMenu).toHaveBeenCalledOnce();
 	});
 
 	// Disconnect shares the bottom group with Remove but not its styling: giving up a connection

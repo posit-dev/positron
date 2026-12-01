@@ -2589,6 +2589,22 @@ declare module 'positron' {
 		generateConnectionCode?(mechanismId: string, languageId: string, parameters: DataConnectionParameterValues): Thenable<ConnectionCodeVariant[]>;
 
 		/**
+		 * The languages one connection can generate code for, when that is fewer than the driver's
+		 * `supportedLanguageIds` (for example, a language that works with only one of the driver's
+		 * mechanisms). Positron offers Connect With only for these languages. Languages that are not
+		 * in `supportedLanguageIds` are ignored. When not implemented, every one of the driver's
+		 * `supportedLanguageIds` is offered.
+		 *
+		 * Positron calls this each time the user opens a connection's menu, so it must be fast. It
+		 * gets the saved parameter values without the secret ones.
+		 *
+		 * @param mechanismId The id of the mechanism the connection uses. One of this driver's
+		 *   `mechanisms`.
+		 * @param parameters The connection's parameter values, without the secret ones.
+		 */
+		getSupportedLanguageIds?(mechanismId: string, parameters: DataConnectionParameterValues): Thenable<string[]>;
+
+		/**
 		 * Produces a display-safe, redacted form of a stored secret parameter value, shown in the
 		 * configuration dialog when editing an existing connection (for example, masking the password
 		 * embedded in a connection string). Only called for secret parameters that render in plaintext

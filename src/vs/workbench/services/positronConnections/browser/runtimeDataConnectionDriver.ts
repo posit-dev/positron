@@ -157,6 +157,10 @@ export class RuntimeDataConnectionDriver extends Disposable implements IDataConn
 		return [];
 	}
 
+	async getSupportedLanguageIds(_mechanismId: string, _params: DataConnectionParameterValues): Promise<string[]> {
+		return [];
+	}
+
 	async redactParameterValue(_mechanismId: string, _parameterId: string, _value: string): Promise<string | undefined> {
 		return undefined;
 	}

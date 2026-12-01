@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { raceTimeout } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -16,6 +17,12 @@ import { closeDataConnectionHandle, DataConnectionParameterValues, IDataConnecti
 import { IDataConnectionDriverMetadataDTO, IDataConnectionDriverSummaryDTO, IDataConnectionMechanismDTO, IDataConnectionNodeDetailsDTO, IDataConnectionNodeDTO, IDataConnectionParameterDTO, IDataConnectionSummaryDTO } from '../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
 import { isRuntimeDataConnectionDriverId } from '../../../services/positronConnections/common/runtimeDataConnections.js';
 import { ExtHostDataConnectionsShape, ExtHostPositronContext, MainPositronContext, MainThreadDataConnectionsShape } from '../../common/positron/extHost.positron.protocol.js';
+
+/**
+ * How long a connection menu waits for a driver to name the languages one connection supports before
+ * it offers every language the driver declares.
+ */
+const SUPPORTED_LANGUAGES_TIMEOUT_MS = 500;
 
 /**
  * Narrows a wire-format IDataConnectionParameterDTO to the service-level
@@ -96,6 +103,7 @@ function dtoToServiceMetadata(dto: IDataConnectionDriverMetadataDTO): IDataConne
 		mechanisms: dto.mechanisms.map(dtoToServiceMechanism),
 		supportedLanguageIds: dto.supportedLanguageIds,
 		validatesParameters: dto.validatesParameters,
+		narrowsLanguageIds: dto.narrowsLanguageIds,
 	};
 }
 
@@ -431,6 +439,26 @@ class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 	async generateConnectionCode(mechanismId: string, languageId: string, params: DataConnectionParameterValues): Promise<IDataConnectionCodeVariant[]> {
 		const variants = await this._proxy.$generateConnectionCode(this.id, mechanismId, languageId, params);
 		return variants.map(variant => ({ id: variant.id, label: variant.label, code: variant.code }));
+	}
+
+	/**
+	 * Asks the ext host to run driver.getSupportedLanguageIds() via RPC. Resolves to every supported
+	 * language, without the round trip, when the driver does not narrow them, and also when the
+	 * driver fails or takes longer than {@link SUPPORTED_LANGUAGES_TIMEOUT_MS}: a connection menu
+	 * waits for this, and offering a language that then reports no code is better than no menu.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	async getSupportedLanguageIds(mechanismId: string, params: DataConnectionParameterValues): Promise<string[]> {
+		if (this.metadata.narrowsLanguageIds !== true) {
+			return [...this.metadata.supportedLanguageIds];
+		}
+		try {
+			const languageIds = await raceTimeout(this._proxy.$getSupportedLanguageIds(this.id, mechanismId, params), SUPPORTED_LANGUAGES_TIMEOUT_MS);
+			return languageIds ?? [...this.metadata.supportedLanguageIds];
+		} catch {
+			return [...this.metadata.supportedLanguageIds];
+		}
 	}
 
 	/**

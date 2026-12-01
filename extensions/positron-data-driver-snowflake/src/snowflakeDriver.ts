@@ -368,6 +368,26 @@ export function isWorkbenchGgsqlTarget(
 }
 
 /**
+ * The languages one connection can generate code for, for Connect With. A connections.toml entry has
+ * Python code only, and ggsql works only with the Workbench credential.
+ *
+ * @param mechanismId The connection's mechanism.
+ * @param params The mechanism's parameter values.
+ * @param workbenchManaged Whether Workbench supplies the Snowflake credential in this session.
+ */
+export function snowflakeConnectionLanguageIds(
+	mechanismId: string,
+	params: positron.DataConnectionParameterValues,
+	workbenchManaged: boolean
+): string[] {
+	const languageIds = mechanismId === CONNECTIONS_FILE_MECHANISM_ID ? ['python'] : ['python', 'r'];
+	if (isWorkbenchGgsqlTarget(mechanismId, params, workbenchManaged)) {
+		languageIds.push('ggsql');
+	}
+	return languageIds;
+}
+
+/**
  * The session settings for a Workbench ggsql line. A connections.toml entry carries only its name in
  * the parameters, so its warehouse, database, schema, and role come from the entry itself.
  *
@@ -923,6 +943,9 @@ export function createSnowflakeDriver(
 			const connection = new SnowflakeConnection(options, dataExplorerHandler, logger);
 			await connection.connect();
 			return connection;
+		},
+		async getSupportedLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<string[]> {
+			return snowflakeConnectionLanguageIds(mechanismId, params, isWorkbenchManaged(SNOWFLAKE_MANAGED_ENV_VAR));
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
 			if (languageId === 'ggsql') {

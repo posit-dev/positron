@@ -217,6 +217,9 @@ export interface IDataConnectionDriverMetadata {
 
 	// Whether the driver implements validateParameters.
 	validatesParameters?: boolean;
+
+	// Whether the driver implements getSupportedLanguageIds.
+	narrowsLanguageIds?: boolean;
 }
 
 /**
@@ -268,6 +271,15 @@ export interface IDataConnectionDriver {
 	 * @param params The current connection parameter values.
 	 */
 	generateConnectionCode(mechanismId: string, languageId: string, params: DataConnectionParameterValues): Promise<IDataConnectionCodeVariant[]>;
+
+	/**
+	 * The languages one connection can generate code for: the driver's supported languages, or
+	 * fewer when the driver narrows them for this connection. Never rejects; when the driver fails
+	 * to answer, resolves to every supported language.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	getSupportedLanguageIds(mechanismId: string, params: DataConnectionParameterValues): Promise<string[]>;
 
 	/**
 	 * Produces a display-safe, redacted form of a stored parameter value (e.g. masking the password

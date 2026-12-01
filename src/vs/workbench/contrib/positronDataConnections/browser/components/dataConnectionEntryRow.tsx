@@ -68,6 +68,8 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	const rowRef = useRef<HTMLDivElement>(null);
 	const actionsButtonRef = useRef<HTMLButtonElement>(null);
 	const actionsHoveredRef = useRef(false);
+	// Counts menu requests, so a request that a newer one replaced while it waited shows no menu.
+	const menuRequestRef = useRef(0);
 
 	// The shared manager outlives this row, and a row that unmounts under the pointer gets no
 	// mouseleave, so retire a hover this row's button owns.
@@ -218,7 +220,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	 * than at the row's edge; opening from the button has no pointer position to honor and lines
 	 * up with the button instead.
 	 */
-	const showActionsMenu = (anchorElement: HTMLElement, anchorPoint?: AnchorPoint) => {
+	const showActionsMenu = async (anchorElement: HTMLElement, anchorPoint?: AnchorPoint) => {
 		// Either entry point may be under the actions button's hover, whether a menu or an error follows.
 		hoverManager.hideHover();
 
@@ -327,11 +329,20 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 			});
 		};
 
-		// Find out what languages the are supported.
-		const pythonSupported = driver.metadata.supportedLanguageIds.includes('python');
-		const rSupported = driver.metadata.supportedLanguageIds.includes('r');
-		const sqlSupported = driver.metadata.supportedLanguageIds.includes('sql');
-		const ggsqlSupported = driver.metadata.supportedLanguageIds.includes('ggsql');
+		// Find out which languages this connection supports. A driver can support a language for only
+		// some of its connections, and a language this connection can't generate code for would be a
+		// dead end. The secret-free parameter values are enough for the driver to tell.
+		const menuRequest = ++menuRequestRef.current;
+		const languageIds = await driver.getSupportedLanguageIds(mechanismId, profile.parameterValues);
+		// While the driver answered, the user can click again, or the row can re-render without this
+		// anchor. Either way, this menu is out of date.
+		if (menuRequest !== menuRequestRef.current || !anchorElement.isConnected) {
+			return;
+		}
+		const pythonSupported = languageIds.includes('python');
+		const rSupported = languageIds.includes('r');
+		const sqlSupported = languageIds.includes('sql');
+		const ggsqlSupported = languageIds.includes('ggsql');
 
 		// Build the menu entries. Refresh leads, separated from the profile actions below it --
 		// Edit Connection is always present, so the separator always has something under it.
@@ -459,7 +470,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	const onActionsClick = () => {
 		// Guard: if the ref isn't set, we have no anchor for the menu, so do nothing.
 		if (actionsButtonRef.current) {
-			showActionsMenu(actionsButtonRef.current);
+			void showActionsMenu(actionsButtonRef.current);
 		}
 	};
 
@@ -473,7 +484,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		}
 		e.preventDefault();
 		e.stopPropagation();
-		showActionsMenu(rowRef.current, { clientX: e.clientX, clientY: e.clientY });
+		void showActionsMenu(rowRef.current, { clientX: e.clientX, clientY: e.clientY });
 	};
 
 	// The connected indicator's label, used as both its tooltip and its accessible name.
