@@ -59,6 +59,12 @@ export interface McpCliInstall {
 	/** The CLI's base name, looked up on the user's `PATH`. */
 	readonly executable: string;
 
+	/**
+	 * Where the harness's extension ships its own copy of the CLI, as path
+	 * segments under the extension's folder, for users without it on `PATH`.
+	 */
+	readonly bundled?: readonly string[];
+
 	/** Arguments that write Positron's entry. */
 	readonly add: (launch: McpLaunch) => readonly string[];
 
@@ -108,6 +114,7 @@ export const MCP_AGENTS: readonly McpAgent[] = [
 		install: {
 			kind: 'cli',
 			executable: 'claude',
+			bundled: ['resources', 'native-binary', os.platform() === 'win32' ? 'claude.exe' : 'claude'],
 			add: launch => [
 				'mcp', 'add',
 				'--scope', 'local',
