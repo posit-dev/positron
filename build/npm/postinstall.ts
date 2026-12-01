@@ -652,10 +652,8 @@ async function fetchSqlAnalyzer(): Promise<void> {
 }
 
 /**
- * When postinstall runs on its own (POSITRON_SKIP_CORE_INSTALL) rather than from `npm ci`
- * at the root, npm has not exported the root .npmrc as npm_config_* env vars. Some
- * extension installs rely on inheriting them (the electron runtime/target for native
- * modules; see extensions/positron-data-driver-sqlite/.npmrc), so export them the same way.
+ * Run outside a root `npm ci`, npm hasn't exported the root .npmrc as npm_config_* vars, and
+ * native extension installs inherit the Electron target from them (e.g. positron-data-driver-sqlite).
  */
 function exportRootNpmrcConfig(): void {
 	const rootNpmrcPath = path.join(root, '.npmrc');

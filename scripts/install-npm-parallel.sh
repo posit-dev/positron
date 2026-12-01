@@ -5,9 +5,8 @@ set -euo pipefail  # Exit on error, undefined vars, and pipe failures
 # Installs npm dependencies in parallel for root, build, remote, and test/e2e directories.
 # This script is used by CI workflows to speed up dependency installation.
 #
-# With POSITRON_SKIP_CORE_INSTALL=1 (the npm-core cache was an exact hit) it installs only the
-# extension dirs and skips root, build, remote, and test/e2e. Callers that need test/e2e must
-# install it themselves (setup-build-env and the positron-builds workflows already do).
+# With POSITRON_SKIP_CORE_INSTALL=1 (exact npm-core cache hit) it installs only the extension
+# dirs. Callers that need test/e2e install it themselves.
 
 # Ensure npm cache dir exists. The composite action should set NPM_CONFIG_CACHE.
 NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE:-.npm-cache}
@@ -23,9 +22,8 @@ elif [[ -n "${RUNNER_OS:-}" ]] && [[ "$RUNNER_OS" == "Windows" ]]; then
 	IS_WINDOWS=true
 fi
 
-# Core cache was an exact hit: skip the core installs and run the root install scripts directly.
-# preinstall sets up node-gyp and the Electron headers; postinstall installs only the extension
-# dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts). test/e2e has its own CI step.
+# Core cache was an exact hit: run the root install scripts directly, which install only the
+# extension dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts).
 if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
 	echo "Core dependencies restored from cache; installing extensions only..."
 	export VSCODE_FORCE_INSTALL=1 npm_command=ci
