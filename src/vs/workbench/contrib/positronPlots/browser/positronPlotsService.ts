@@ -48,7 +48,10 @@ import { IPositronWebviewPreloadService } from '../../../services/positronWebvie
 import { PlotSizingPolicyIntrinsic } from '../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
+import { getRemoteName } from '../../../../platform/remote/common/remoteHosts.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { WebviewPlotClient } from './webviewPlotClient.js';
 import { ACTIVE_GROUP, AUX_WINDOW_GROUP, IEditorService, SIDE_GROUP } from '../../../services/editor/common/editorService.js';
@@ -90,6 +93,9 @@ const WebviewPlotInactiveTimeout = 120_000;
 
 /** Interval in milliseconds at which inactive webview plots are checked. */
 const WebviewPlotInactiveInterval = 1_000;
+
+/** The desktop-only command that shows a file in the OS file manager. */
+const RevealInOSCommandId = 'revealFileInOS';
 
 /** The key used to store the cached plot thumbnail descriptors */
 const CachedPlotThumbnailDescriptorsKey = 'positron.plots.cachedPlotThumbnailDescriptors';
@@ -273,6 +279,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	/** Creates the Positron plots service instance */
 	constructor(
 		@IClipboardService private _clipboardService: IClipboardService,
+		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IEditorService private readonly _editorService: IEditorService,
@@ -1676,8 +1683,24 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			// The file is saved; failing to remember its folder is not a save failure.
 			this._logService.warn(`Could not remember the plot save location: ${error}`);
 		}
-		this._notificationService.info(localize('positronPlotsService.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path)));
+		const message = localize('positronPlotsService.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path));
+		if (this.canRevealInOS(options.path)) {
+			const label = isWindows ? localize('positronPlotsService.revealInWindows', 'Reveal in File Explorer')
+				: isMacintosh ? localize('positronPlotsService.revealInMac', 'Reveal in Finder')
+					: localize('positronPlotsService.openContainer', 'Open Containing Folder');
+			this._notificationService.prompt(Severity.Info, message, [{ label, run: () => this._commandService.executeCommand(RevealInOSCommandId, options.path) }]);
+		} else {
+			this._notificationService.info(message);
+		}
 	};
+
+	/** Whether the OS file manager can show `uri`: desktop only, for a local or WSL file. */
+	private canRevealInOS(uri: URI) {
+		if (!CommandsRegistry.getCommand(RevealInOSCommandId)) {
+			return false;
+		}
+		return uri.scheme === Schemas.file || (uri.scheme === Schemas.vscodeRemote && getRemoteName(uri.authority) === 'wsl');
+	}
 
 	async showSavePlotDialog(uri: string, suggestedFileName?: string) {
 		const parsed = parseImageDataUrl(uri);

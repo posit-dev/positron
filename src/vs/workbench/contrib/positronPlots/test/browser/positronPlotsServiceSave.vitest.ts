@@ -11,7 +11,8 @@ import { IFileService } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { INotificationService, IPromptChoice } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
@@ -40,11 +41,14 @@ describe('PositronPlotsService - save plot folder', () => {
 	const showSaveDialog = vi.fn<(options: ISaveDialogOptions) => Promise<URI | undefined>>();
 	const info = vi.fn();
 	const error = vi.fn();
+	const prompt = vi.fn();
+	const executeCommand = vi.fn();
 
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
 		.stub(IFileDialogService, { defaultFilePath: async () => home, showSaveDialog })
-		.stub(INotificationService, { info, error })
+		.stub(INotificationService, { info, error, prompt })
+		.stub(ICommandService, { executeCommand })
 		.build();
 	let plotsService: PositronPlotsService;
 
@@ -85,16 +89,30 @@ describe('PositronPlotsService - save plot folder', () => {
 		expect(error).not.toHaveBeenCalled();
 	});
 
+	it('offers to reveal the saved plot where the OS file manager can show it', async () => {
+		// The reveal command is registered only on desktop.
+		ctx.disposables.add(CommandsRegistry.registerCommand('revealFileInOS', () => { }));
+		const path = joinPath(figures, 'plot.png');
+		await save(path);
+		expect(info).not.toHaveBeenCalled();
+		expect(prompt).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/^Plot saved to .*plot\.png\.$/), [expect.anything()]);
+		const [reveal] = prompt.mock.lastCall![2] as IPromptChoice[];
+		reveal.run();
+		expect(executeCommand).toHaveBeenCalledWith('revealFileInOS', path);
+	});
+
 	it('reports a failed write instead of saying it saved', async () => {
 		await save(URI.file('/ws/missing/plot.png'));
 		expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Error saving plot/));
 		expect(info).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it('reports a plot image that cannot be read', async () => {
 		await save(joinPath(figures, 'plot.png'), 'data:image/png;base64,!!!');
 		expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Error saving plot/));
 		expect(info).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it('rejects a failed write from the dialog, which reports it and stays open', async () => {
@@ -103,6 +121,7 @@ describe('PositronPlotsService - save plot folder', () => {
 		await expect(options.onSave({ uri: pngDataUrl, path, format: PlotRenderFormat.Png, resolution: 1, resolutionPicked: false })).rejects.toThrow();
 		expect(error).not.toHaveBeenCalled();
 		expect(info).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it.each([
