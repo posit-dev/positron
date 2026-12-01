@@ -132,6 +132,8 @@ runs:
         command: |
           set -e  # Exit immediately if any command fails
 
+          # If the restored cache fails its check, the script runs its own full install
+          # (build, remote, root, then test/e2e), not the steps below. That is intended.
           if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
             bash scripts/install-npm-parallel.sh
             exit 0

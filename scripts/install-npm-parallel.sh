@@ -38,7 +38,13 @@ if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
 	export VSCODE_FORCE_INSTALL=1 npm_command=ci
 	# npm ci passes its flags to postinstall's child installs as npm_config_* env vars; set them
 	# here too, with an absolute cache path so every extension dir shares the restored cache.
-	export npm_config_cache="$(cd "$NPM_CONFIG_CACHE" && pwd)" npm_config_prefer_offline=true npm_config_fetch_timeout=120000
+	# Set both cases: npm reads either, and the later one in the env wins.
+	if [ "$IS_WINDOWS" = true ]; then
+		abs_cache="$(cd "$NPM_CONFIG_CACHE" && pwd -W)"
+	else
+		abs_cache="$(cd "$NPM_CONFIG_CACHE" && pwd)"
+	fi
+	export NPM_CONFIG_CACHE="$abs_cache" npm_config_cache="$abs_cache" npm_config_prefer_offline=true npm_config_fetch_timeout=120000
 	if ! node build/npm/preinstall.ts || ! node build/npm/postinstall.ts; then
 		echo "ERROR: extensions install failed"
 		exit 1
