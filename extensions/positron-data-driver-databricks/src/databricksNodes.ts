@@ -124,8 +124,8 @@ export function createSchemasGroupNode(client: DatabricksClient, host: IDatabric
 }
 
 /**
- * Creates a schema node that expands to Tables, Views, Metric Views, and Volumes groups. Exported so
- * unit tests can construct a schema node directly against a mocked client.
+ * Creates a schema node that expands to Tables, Views, Metric Views (not in `hive_metastore`), and
+ * Volumes groups. Exported so unit tests can construct a schema node directly against a mocked client.
  */
 export function createSchemaNode(client: DatabricksClient, host: IDatabricksPreviewHost, catalog: string, schemaName: string): positron.DataConnectionNode {
 	return {
@@ -143,7 +143,8 @@ export function createSchemaNode(client: DatabricksClient, host: IDatabricksPrev
 			return [
 				createTablesGroupNode(client, host, catalog, schemaName),
 				createViewsGroupNode(client, host, catalog, schemaName, metricViews),
-				createMetricViewsGroupNode(client, host, catalog, schemaName, metricViews),
+				// Metric views are a Unity Catalog feature, so the legacy Hive metastore never has any.
+				...(catalog === 'hive_metastore' ? [] : [createMetricViewsGroupNode(client, host, catalog, schemaName, metricViews)]),
 				createVolumesGroupNode(client, catalog, schemaName),
 			];
 		},

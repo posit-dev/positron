@@ -340,14 +340,31 @@ suite('Databricks Driver Tests', () => {
 		assert.match(queries.find(q => /information_schema\.tables/.test(q))!, /FROM `main`\.information_schema\.tables WHERE table_catalog = 'main' AND table_schema = 'sales' AND table_type = 'METRIC_VIEW'/);
 	});
 
-	test('a catalog with no information_schema has no metric views and keeps its views', async () => {
+	test('hive_metastore has no Metric Views group, keeps its views, and sends no information_schema query', async () => {
+		const queries: string[] = [];
 		const mock = createMockClient((sql) => {
-			if (/information_schema/.test(sql)) {
-				throw new Error('[TABLE_OR_VIEW_NOT_FOUND] The table or view `hive_metastore`.`information_schema`.`tables` cannot be found');
-			}
+			queries.push(sql);
 			return { rows: [] };
 		}, [relationRow('sales', 'orders_summary', 'VIEW')]);
 		const schemaNode = createSchemaNode(mock, noopHost, 'hive_metastore', 'sales');
+
+		assert.deepStrictEqual((await schemaNode.getChildren!()).map(g => g.kind), [
+			positron.DataConnectionNodeKind.GroupTables,
+			positron.DataConnectionNodeKind.GroupViews,
+			positron.DataConnectionNodeKind.GroupVolumes,
+		]);
+		assert.deepStrictEqual((await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupViews)).map(v => v.name), ['orders_summary']);
+		assert.deepStrictEqual(queries.filter(q => /information_schema/.test(q)), []);
+	});
+
+	test('a catalog with no information_schema has no metric views and keeps its views', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema/.test(sql)) {
+				throw new Error('[TABLE_OR_VIEW_NOT_FOUND] The table or view `legacy`.`information_schema`.`tables` cannot be found');
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'orders_summary', 'VIEW')]);
+		const schemaNode = createSchemaNode(mock, noopHost, 'legacy', 'sales');
 
 		assert.deepStrictEqual((await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupViews)).map(v => v.name), ['orders_summary']);
 		assert.deepStrictEqual(await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews), []);

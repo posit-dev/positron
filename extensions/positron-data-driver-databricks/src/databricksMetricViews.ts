@@ -50,10 +50,14 @@ function isMissingRelationError(err: unknown): boolean {
  *
  * The metadata API that lists a schema's tables and views reports a metric view as a plain VIEW, so
  * information_schema, which reports it as METRIC_VIEW, is the only listing that tells them apart.
- * Metric views are a Unity Catalog feature, so a catalog without an information_schema
- * (`hive_metastore`) has none, and the failed lookup is an empty listing rather than an error.
+ * Metric views are a Unity Catalog feature, so a catalog without an information_schema has none, and
+ * the failed lookup is an empty listing rather than an error.
  */
 export async function listMetricViews(client: DatabricksClient, catalog: string, schemaName: string): Promise<MetricViewListing> {
+	// The legacy Hive metastore has no information_schema; don't spend a query finding out.
+	if (catalog === 'hive_metastore') {
+		return new Map();
+	}
 	const sql = `SELECT table_name, table_owner, comment, created, last_altered FROM ${quoteIdentifier(catalog)}.information_schema.tables ` +
 		// Filter on the catalog too: the `system` catalog's information_schema covers every catalog.
 		`WHERE table_catalog = '${quoteLiteral(catalog)}' AND table_schema = '${quoteLiteral(schemaName)}' AND table_type = 'METRIC_VIEW'`;
