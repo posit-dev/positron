@@ -499,4 +499,25 @@ registerAction2(class extends Action2 {
 		openerService.open(URI.parse('https://posit.co/resources/cheatsheets/'));
 	}
 });
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'positron.help.positAcademy',
+			title: localize2('positron.help.positAcademy', 'Learn Positron with Posit Academy'),
+			category: Categories.Help,
+			f1: true,
+			menu: {
+				id: MenuId.MenubarHelpMenu,
+				group: '2_positron',
+				order: 4
+			}
+		});
+	}
+
+	run(accessor: ServicesAccessor): void {
+		const openerService = accessor.get(IOpenerService);
+		openerService.open(URI.parse('https://academy.posit.co/page/all-courses#topic_positron,ways-to-learn_learning-path'));
+	}
+});
 // --- End Positron ---
