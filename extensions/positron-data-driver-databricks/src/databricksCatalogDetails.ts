@@ -142,14 +142,20 @@ function tagList(rows: Array<Record<string, unknown>> | undefined): string | und
 		.join(', ');
 }
 
-/** Reads Unity Catalog tags from an information_schema tags view; undefined where there are none to read. */
-async function tags(client: DatabricksClient, catalog: string, view: string, where: string): Promise<Array<Record<string, unknown>> | undefined> {
+/**
+ * Reads Unity Catalog tags from an information_schema tags view; undefined where there are none to read.
+ * @param where Further conditions, beyond the catalog, that pick out the object's tags.
+ */
+async function tags(client: DatabricksClient, catalog: string, view: string, where?: string): Promise<Array<Record<string, unknown>> | undefined> {
 	// The legacy Hive metastore has no information_schema and no tags; don't spend a query finding out.
 	if (catalog === 'hive_metastore') {
 		return undefined;
 	}
+	// Filter on the catalog too: the `system` catalog's information_schema covers every catalog in the
+	// metastore.
+	const conditions = [`catalog_name = '${quoteLiteral(catalog)}'`, ...(where ? [where] : [])].join(' AND ');
 	return optional(async () =>
-		(await client.query(`SELECT * FROM ${quoteIdentifier(catalog)}.information_schema.${view} WHERE ${where}`)).rows);
+		(await client.query(`SELECT * FROM ${quoteIdentifier(catalog)}.information_schema.${view} WHERE ${conditions}`)).rows);
 }
 
 /** Builds the details of a catalog, from `DESCRIBE CATALOG EXTENDED` and its tags. */
@@ -161,7 +167,7 @@ export async function catalogDetails(client: DatabricksClient, catalog: string):
 				.filter(([name]) => name !== 'Catalog Name')
 				.map(([name, value]) => ({ name, value: /\bAt$/.test(name) ? showTimestamp(value) : show(value) })));
 		}),
-		tags(client, catalog, 'catalog_tags', `catalog_name = '${quoteLiteral(catalog)}'`),
+		tags(client, catalog, 'catalog_tags'),
 	]);
 	return {
 		description: vscode.l10n.t('Catalog'),

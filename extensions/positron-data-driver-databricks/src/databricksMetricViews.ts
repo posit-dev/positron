@@ -55,7 +55,8 @@ function isMissingRelationError(err: unknown): boolean {
  */
 export async function listMetricViews(client: DatabricksClient, catalog: string, schemaName: string): Promise<MetricViewListing> {
 	const sql = `SELECT table_name, table_owner, comment, created, last_altered FROM ${quoteIdentifier(catalog)}.information_schema.tables ` +
-		`WHERE table_schema = '${quoteLiteral(schemaName)}' AND table_type = 'METRIC_VIEW'`;
+		// Filter on the catalog too: the `system` catalog's information_schema covers every catalog.
+		`WHERE table_catalog = '${quoteLiteral(catalog)}' AND table_schema = '${quoteLiteral(schemaName)}' AND table_type = 'METRIC_VIEW'`;
 	let rows: Array<Record<string, unknown>>;
 	try {
 		rows = (await client.query(sql)).rows;

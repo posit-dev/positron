@@ -337,7 +337,7 @@ suite('Databricks Driver Tests', () => {
 		]);
 		// One information_schema lookup serves both groups.
 		assert.strictEqual(queries.filter(q => /information_schema\.tables/.test(q)).length, 1);
-		assert.match(queries.find(q => /information_schema\.tables/.test(q))!, /FROM `main`\.information_schema\.tables WHERE table_schema = 'sales' AND table_type = 'METRIC_VIEW'/);
+		assert.match(queries.find(q => /information_schema\.tables/.test(q))!, /FROM `main`\.information_schema\.tables WHERE table_catalog = 'main' AND table_schema = 'sales' AND table_type = 'METRIC_VIEW'/);
 	});
 
 	test('a catalog with no information_schema has no metric views and keeps its views', async () => {
@@ -544,10 +544,10 @@ suite('Databricks Driver Tests', () => {
 			}
 			// The tag views name the schema column `schema_name` (only information_schema.tables calls
 			// it `table_schema`), so match the whole statement: a wrong column name gets no tags.
-			if (sql === 'SELECT * FROM `main`.information_schema.table_tags WHERE schema_name = \'sales\' AND table_name = \'orders\'') {
+			if (sql === 'SELECT * FROM `main`.information_schema.table_tags WHERE catalog_name = \'main\' AND schema_name = \'sales\' AND table_name = \'orders\'') {
 				return { rows: [{ tag_name: 'tier', tag_value: 'gold' }] };
 			}
-			if (sql === 'SELECT * FROM `main`.information_schema.column_tags WHERE schema_name = \'sales\' AND table_name = \'orders\'') {
+			if (sql === 'SELECT * FROM `main`.information_schema.column_tags WHERE catalog_name = \'main\' AND schema_name = \'sales\' AND table_name = \'orders\'') {
 				return { rows: [{ column_name: 'id', tag_name: 'pii', tag_value: '' }] };
 			}
 			return { rows: [] };
