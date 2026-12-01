@@ -77,7 +77,7 @@ export class DashboardPage {
 		await this.sessionNameInput.fill(folderToOpen);
 		await this.launchButton.click();
 
-		// Azure JIT-provisioned users (rstudio-ide-test) don't have test-files in their
+		// Azure JIT-provisioned users (positron.service) don't have test-files in their
 		// home directory at launch time. The fixture handles copying the workspace into the JIT
 		// user's home and calling openWorkspaceFolder() once Positron is up.
 		if (managedCredentials === 'azure' || managedCredentials === 'aws') {
@@ -153,7 +153,7 @@ export class DashboardPage {
 
 			// Quit is asynchronous, and the dashboard settles into one of two states once the
 			// session is gone. For user1 the project row survives and offers "Create new session".
-			// For the Azure JIT user (rstudio-ide-test) a project with no session is not listed at
+			// For the Azure JIT user (positron.service) a project with no session is not listed at
 			// all, so the table empties into the "No projects" state and that button never appears.
 			// Wait for whichever appears and act on it, rather than asserting on the row alone.
 			const startNewSessionButton = this.projectNewSessionButton(projectName);
