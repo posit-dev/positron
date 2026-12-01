@@ -18,14 +18,20 @@ export function queue(findings: Finding[], smokeOrder: string[], cap = 5): { att
 	return { attempt: open.slice(0, cap), notAttempted: open.slice(cap) };
 }
 
-/** Cases that passed before a fix and do not pass after it. */
-export function regressions(before: SmokeResults, after: SmokeResults): CaseResult[] {
+/** Cases that passed before a fix and do not pass after it. A case in `unsteady` failed in a pre-fix run, so it does not count. */
+export function regressions(before: SmokeResults, after: SmokeResults, unsteady: ReadonlySet<string> = new Set()): CaseResult[] {
 	const now = new Map(after.cases.map(c => [c.name, c]));
-	return before.cases.filter(c => c.status === 'PASS').flatMap(c => {
+	return before.cases.filter(c => c.status === 'PASS' && !unsteady.has(c.name)).flatMap(c => {
 		const a = now.get(c.name);
 		if (!a) { return [{ ...c, status: 'FAIL' as const, problem: 'not reached' }]; }
 		return a.status === 'PASS' ? [] : [a];
 	});
+}
+
+/** The cases that passed in the nightly smoke but failed in a rerun of the unchanged tree. */
+export function flakedBefore(first: SmokeResults, reruns: SmokeResults[]): Set<string> {
+	const passed = new Set(first.cases.filter(c => c.status === 'PASS').map(c => c.name));
+	return new Set(reruns.flatMap(r => r.cases.filter(c => c.status !== 'PASS' && passed.has(c.name)).map(c => c.name)));
 }
 
 /** Only the cases in these sections; a post-fix run of some sections is compared on those alone. */

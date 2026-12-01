@@ -23,7 +23,7 @@ import { readFixtureState, stopFixture } from '../test/fixture-app.ts';
 import { flagValue, readResults, SMOKE_ROOT, SMOKE_SESSION, unknownArg, type SmokeResults } from '../test/smoke-lib.ts';
 import { addFields, readFindings, readState, writeFinding, writeState, type Finding, type HotSpot } from './finding.ts';
 import { addedKeys, affectedHelpers, postSections, readGraph, selectorUsers } from './affected.ts';
-import { addedCases, applyCovers, caseGate, changedRanges, earlierVerdicts, fixedBefore, HOT_SPOT_COMMITS, HOT_SPOT_DAYS, hotSpots, inSections, knownProduct, newCaseProblems, newCheckFailures, otherOpen, parseChecks, placeSections, queue, readOutcome, regressions, readReview, replaceCases, type FixerOutcome, type IssueStates, type Review } from './fix-lib.ts';
+import { addedCases, applyCovers, caseGate, changedRanges, earlierVerdicts, flakedBefore, fixedBefore, HOT_SPOT_COMMITS, HOT_SPOT_DAYS, hotSpots, inSections, knownProduct, newCaseProblems, newCheckFailures, otherOpen, parseChecks, placeSections, queue, readOutcome, regressions, readReview, replaceCases, type FixerOutcome, type IssueStates, type Review } from './fix-lib.ts';
 import { checksChanged } from './links.ts';
 import { cascade, mergeResults } from './rerun-lib.ts';
 import { outside, pathsFromStatus, SKILL_PREFIX } from './scope.ts';
@@ -74,6 +74,8 @@ function main(): number {
 	const stateFile = join(dir, 'fixer-app.json');
 	const base = git('rev-parse', 'HEAD').trim();
 	let baseline: SmokeResults = readResults(join(dir, 'smoke-1.json'));
+	// A case smoke-1 passed but a rerun of the same tree failed is a flake, not a fix's regression.
+	const unsteady = flakedBefore(baseline, readdirSync(dir).filter(n => /^smoke-rerun.*\.json$/.test(n)).map(n => readResults(join(dir, n))));
 	const order = baseline.cases.map(c => c.name);
 	let findings = readFindings(fdir);
 	// recent/<run id>/ holds earlier nights' findings, fetched by the workflow.
@@ -311,7 +313,7 @@ function main(): number {
 		}
 		writeFileSync(join(dir, 'checks', `post-${n}.txt`), `${check.stdout ?? ''}${check.stderr ?? ''}\n${checkOk ? outputs.join('\n') : '(smoke not run: check.ts failed)'}`);
 		const after = ran ? mergeResults(results) : null;
-		const reg = after ? regressions(sections ? inSections(baseline, sections.map(s => s.id)) : baseline, after) : [];
+		const reg = after ? regressions(sections ? inSections(baseline, sections.map(s => s.id)) : baseline, after, unsteady) : [];
 		const verdict = !checkOk ? `check.ts failed${turnedRed.length ? `: ${turnedRed.join(', ')}` : ''}`
 			: !after || after.launch === 'FAIL' ? 'smoke did not run'
 				: reg.length ? `turned red: ${reg.map(c => `${c.name} (${c.problem.slice(0, 160)})`).join('; ')}`
