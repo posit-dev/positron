@@ -1,5 +1,5 @@
 # npm projects that Positron owns, audited weekly by
-# .github/workflows/dependency-audit-weekly.yml (scripts/dependency-audit.sh).
+# dependency-audit-weekly.yml in posit-dev/positron-builds (scripts/dependency-audit.sh).
 #
 # One directory per line, relative to the repo root. Each directory must
 # contain a package-lock.json. Upstream VS Code projects are intentionally not

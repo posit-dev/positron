@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Audit the runtime npm dependencies of the projects that Positron owns and
 # print a Markdown report on stdout. The project list lives in
-# .github/dependency-audit-manifests.txt; the weekly workflow
-# (dependency-audit-weekly.yml) runs this with --fix --snyk and opens a PR with
+# .github/dependency-audit-manifests.txt; the weekly workflow in
+# posit-dev/positron-builds runs this with --fix --snyk and opens a PR with
 # the lockfile changes.
 #
 # Usage: scripts/dependency-audit.sh [--fix] [--snyk] [--manifests FILE]
