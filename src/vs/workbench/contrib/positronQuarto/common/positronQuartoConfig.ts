@@ -142,7 +142,7 @@ configurationRegistry.registerConfiguration({
 			default: false,
 			markdownDescription: localize(
 				'positron.quarto.inlineOutput.enabled',
-				'Enable inline output display for Quarto documents. When enabled, code execution results appear directly in the editor below the executed cell.'
+				'Run Quarto documents like Jupyter notebooks, with output shown below each cell. Each document gets its own R or Python session, separate from the console. To also show a console for each document, enable `#console.showNotebookConsoles#`. [Learn more](https://positron.posit.co/quarto-inline-output.html).'
 			),
 			scope: ConfigurationScope.WINDOW,
 		},

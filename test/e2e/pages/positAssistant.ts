@@ -7,13 +7,15 @@ import { expect, FrameLocator, Locator } from '@playwright/test';
 import { Code } from '../infra/code';
 import { Toasts } from './dialog-toasts';
 import { HotKeys } from './hotKeys';
+import { QuickAccess } from './quickaccess';
 
 // Webview frame selectors (Posit Assistant renders inside a VS Code webview)
 const OUTER_FRAME = '.webview';
 const INNER_FRAME = '#active-frame';
 
-// Activity bar button and sidebar view
-const ACTIVITY_BAR_BUTTON = 'a.action-label[aria-label="Posit Assistant"]';
+// Not the activity bar icon: a full bar moves it into "Additional Views".
+const VIEW_FOCUS_COMMAND = 'posit-assistant.sidebarView.focus';
+const VIEW_CONTAINER = '[id="workbench.view.extension.posit-assistant"]';
 
 // Header buttons.
 // The new-chat button is scoped to the top bar because the conversation tab
@@ -33,7 +35,10 @@ const TRUST_DIALOG = '[role="dialog"]:has(h2:has-text("Do you trust this workspa
 const TRUST_BUTTON = 'button.bg-primary:has-text("Trust this workspace")';
 
 // Welcome/landing page elements
-const WELCOME_TITLE = '.text-4xl:has-text("Posit Assistant")';
+// Assistant renders the title as an h1 since posit-dev/assistant#3232; the
+// bundled release still renders a .text-4xl div. Drop that alternative once
+// the bundled Assistant includes #3232.
+const WELCOME_TITLE = 'h1:has-text("Posit Assistant"), .text-4xl:has-text("Posit Assistant")';
 // How long the greeting must stay on screen before startNewConversation trusts
 // that a persisted conversation is not about to be restored over it.
 const NEW_CONVERSATION_SETTLE_MS = 1000;
@@ -147,7 +152,7 @@ function mcpToolId(server: string, tool: string): string {
  */
 export class PositAssistant {
 
-	constructor(private code: Code) { }
+	constructor(private code: Code, private quickaccess: QuickAccess) { }
 
 	/**
 	 * Gets the frame locator for the Posit Assistant webview content.
@@ -159,25 +164,22 @@ export class PositAssistant {
 
 	/**
 	 * Ensures the Posit Assistant sidebar view is open.
-	 * Clicks the activity bar icon if it is not already selected.
+	 * Runs the view's focus command if its view container is not already showing.
 	 */
 	async open(): Promise<void> {
-		const button = this.code.driver.currentPage.locator(ACTIVITY_BAR_BUTTON);
-		const isSelected = await button.locator('..').getAttribute('aria-selected');
-		if (isSelected !== 'true') {
-			await button.click();
+		if (!(await this.code.driver.currentPage.locator(VIEW_CONTAINER).isVisible())) {
+			await this.quickaccess.runCommand(VIEW_FOCUS_COMMAND);
 		}
 		await this.expectViewOpen();
 	}
 
 	/**
-	 * Assert the Posit Assistant view is the active view in the sidebar by checking
-	 * that its activity bar button is selected. This avoids waiting on the webview
-	 * to load, so it is a reliable signal that the view container itself is open.
+	 * Assert the Posit Assistant view container is showing. This avoids waiting on
+	 * the webview to load, so it is a reliable signal that the view container
+	 * itself is open.
 	 */
 	async expectViewOpen(): Promise<void> {
-		const button = this.code.driver.currentPage.locator(ACTIVITY_BAR_BUTTON);
-		await expect(button.locator('..')).toHaveAttribute('aria-selected', 'true');
+		await expect(this.code.driver.currentPage.locator(VIEW_CONTAINER)).toBeVisible();
 	}
 
 	/**

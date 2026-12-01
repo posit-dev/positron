@@ -18,10 +18,15 @@ const CLEAR_PLOTS_BUTTON = '.positron-plots-container .positron-dynamic-action-b
 const PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button';
 const SAVE_PLOT_FROM_PLOTS_PANE_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Save Plot"]';
 const COPY_PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Copy Plot to Clipboard"]';
+const COPY_PLOT_DROPDOWN_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-drop-down-button[aria-label="Select how to copy plot"]';
 const ZOOM_PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Fit"]';
 const OPEN_IN_EDITOR_DROPDOWN_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-drop-down-button[aria-label="Select where to open plot"]';
 const OPEN_IN_EDITOR_PRIMARY_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-action-button[aria-label="Select where to open plot"]';
 const OVERFLOW_MENU_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="overflow"]';
+// The Plots pane shows the locator prompt in its plot info header.
+const LOCATOR_PROMPT = '.plots-container .plot-info-header .plot-locator-prompt';
+const LOCATOR_FINISH_BUTTON = '.plots-container .plot-info-header .plot-locator-finish';
+const LOCATOR_POINT = '.plots-container .plot-instance .plot-locator-point';
 const PLOTS_SECTION = '.part.auxiliarybar [aria-label="Plots Section"]';
 const SESSION_NAME_BUTTON = '.plot-session-name';
 const ORIGIN_FILE_BUTTON = '.plot-origin-file';
@@ -47,6 +52,7 @@ export class Plots {
 	originFileButton: Locator;
 	savePlotModal: Locator;
 	overwriteModal: Locator;
+	copyPlotModal: Locator;
 
 	constructor(private code: Code, private contextMenu: ContextMenu) {
 		this.plotButton = this.code.driver.currentPage.locator(PLOT_BUTTON);
@@ -63,6 +69,7 @@ export class Plots {
 		this.originFileButton = this.code.driver.currentPage.locator(ORIGIN_FILE_BUTTON);
 		this.savePlotModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'Save Plot' });
 		this.overwriteModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'The file already exists' });
+		this.copyPlotModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'Copy Plot' });
 	}
 
 	async clickSessionNameButton() {
@@ -158,6 +165,60 @@ export class Plots {
 		}
 	}
 
+	async expectLocatorActive(active: boolean) {
+		await test.step(`Expect plot locator prompt to be ${active ? 'visible' : 'hidden'}`, async () => {
+			const banner = this.code.driver.currentPage.locator(LOCATOR_PROMPT);
+			if (active) {
+				await expect(banner).toBeVisible();
+			} else {
+				await expect(banner).toBeHidden();
+			}
+		});
+	}
+
+	/**
+	 * Waits until the plot in locator mode has the focus. After a click, the plot gets the focus
+	 * back only when the next locator request starts, so this also waits for that request.
+	 */
+	async expectLocatorFocused() {
+		await test.step('Expect the plot in locator mode to have focus', async () => {
+			await expect(this.code.driver.currentPage.locator('.plot-instance.locator-active')).toBeFocused();
+		});
+	}
+
+	async clickPlotAt(xFraction: number, yFraction: number) {
+		await test.step(`Click current plot at (${xFraction}, ${yFraction})`, async () => {
+			const plot = this.code.driver.currentPage.locator(CURRENT_PLOT);
+			await expect(plot).toBeVisible();
+			// The plot takes clicks, and shows a crosshair, only once the image the kernel sent
+			// for the request has loaded
+			await expect(plot).toHaveCSS('cursor', 'crosshair');
+			const box = await plot.boundingBox();
+			if (!box) {
+				fail('Current plot has no bounding box');
+			}
+			await this.code.driver.currentPage.mouse.click(
+				box.x + box.width * xFraction,
+				box.y + box.height * yFraction
+			);
+		});
+	}
+
+	/**
+	 * Waits until the plot shows this number of markers for the points chosen with locator().
+	 */
+	async expectLocatorMarkers(count: number) {
+		await test.step(`Expect ${count} plot locator markers`, async () => {
+			await expect(this.code.driver.currentPage.locator(LOCATOR_POINT)).toHaveCount(count);
+		});
+	}
+
+	async finishLocator() {
+		await test.step('Click Finish in the plot locator prompt', async () => {
+			await this.code.driver.currentPage.locator(LOCATOR_FINISH_BUTTON).click();
+		});
+	}
+
 	async waitForNoPlots({ timeout = 15000 }: { timeout?: number } = {}) {
 		await expect(this.code.driver.currentPage.locator(CURRENT_PLOT)).not.toBeVisible({ timeout });
 	}
@@ -188,6 +249,31 @@ export class Plots {
 
 		// wait for clipboard to be populated
 		await this.code.wait(500);
+	}
+
+	/** Copies the current plot at a custom size using the Copy Plot at Custom Size dialog. */
+	async copyCurrentPlotAtCustomSize({ width, height }: { width: number; height: number }) {
+		await test.step(`Copy current plot at ${width} x ${height}`, async () => {
+			await this.contextMenu.triggerAndClick({
+				menuTrigger: this.code.driver.currentPage.locator(COPY_PLOT_DROPDOWN_BUTTON),
+				menuItemLabel: 'Copy Plot at Custom Size...'
+			});
+			await expect(this.copyPlotModal).toBeVisible();
+			// The aspect ratio lock is on by default and would change the other box.
+			await this.copyPlotModal.getByRole('checkbox', { name: 'Maintain aspect ratio' }).uncheck();
+			await this.copyPlotModal.getByLabel('Width').fill(String(width));
+			await this.copyPlotModal.getByLabel('Height').fill(String(height));
+			await this.copyPlotModal.getByRole('button', { name: 'Copy', exact: true }).click();
+			await expect(this.copyPlotModal).not.toBeVisible();
+		});
+	}
+
+	async getCurrentPlotSrc(): Promise<string | null> {
+		return this.currentPlot.getAttribute('src');
+	}
+
+	async getDevicePixelRatio(): Promise<number> {
+		return this.code.driver.currentPage.evaluate(() => window.devicePixelRatio);
 	}
 
 	async savePlotFromPlotsPane({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {

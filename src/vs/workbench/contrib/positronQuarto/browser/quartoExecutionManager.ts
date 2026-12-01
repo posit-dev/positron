@@ -55,7 +55,8 @@ import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalCapability, ICommandDetectionCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { PromptInputState, IPromptInputModel } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { extractExecutableCode, parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
-import { connectLine, GGSQL_LANGUAGE, ggsqlCellConnects, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
+import { cellRuntimeLanguage, connectLine, getHostedCellLanguage, GGSQL_LANGUAGE, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
+import { ggsqlCellConnects } from '../common/quartoGgsqlConnects.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { GgsqlSessionDatabases } from './ggsqlSessionDatabases.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
@@ -523,14 +524,23 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			// Clamp the range to the cell's code boundaries to exclude
 			// fence lines (```{python} / ```) that may be included by
 			// callers such as the Quarto extension's runAllCells command.
-			const clampedRange = new Range(
-				Math.max(range.startLineNumber, containingCell.codeStartLine),
-				range.startLineNumber < containingCell.codeStartLine ? 1 : range.startColumn,
-				Math.min(range.endLineNumber, containingCell.codeEndLine),
-				range.endLineNumber > containingCell.codeEndLine
-					? textModel.getLineMaxColumn(containingCell.codeEndLine)
-					: range.endColumn
-			);
+			// A cell in a hosted language (e.g. Rcpp) can't run by line or
+			// statement, so a line or selection in it runs the whole cell.
+			const clampedRange = getHostedCellLanguage(containingCell.language)
+				? new Range(
+					containingCell.codeStartLine,
+					1,
+					containingCell.codeEndLine,
+					textModel.getLineMaxColumn(containingCell.codeEndLine)
+				)
+				: new Range(
+					Math.max(range.startLineNumber, containingCell.codeStartLine),
+					range.startLineNumber < containingCell.codeStartLine ? 1 : range.startColumn,
+					Math.min(range.endLineNumber, containingCell.codeEndLine),
+					range.endLineNumber > containingCell.codeEndLine
+						? textModel.getLineMaxColumn(containingCell.codeEndLine)
+						: range.endColumn
+				);
 
 			// Get the code content and parse execution options
 			const code = textModel.getValueInRange(clampedRange);
@@ -825,6 +835,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		token?: CancellationToken,
 		executionMetadata?: Record<string, unknown>
 	): Promise<boolean> {
+		// A cell in a hosted language (e.g. Rcpp) runs as code in its host
+		// language (R), in that language's session; see `runtimeLanguageOf`
+		const hostedLanguage = getHostedCellLanguage(cell.language);
 		const cellLanguage = cell.language.toLowerCase();
 
 		// Check if this is a shell language - execute via terminal
@@ -906,7 +919,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				});
 				cancellationPromise.catch(() => undefined);
 
-				const { fragments, lineRanges } = await this._getCodeFragments(cellLanguage, code, cts.token);
+				// A hosted language cell runs as a whole, as host language code
+				const { fragments, lineRanges }: QuartoCodeFragments = hostedLanguage
+					? { fragments: [hostedLanguage.toHostCode(code)] }
+					: await this._getCodeFragments(cellLanguage, code, cts.token);
 				// The cell's database ahead of its first fragment, if the code does not say it itself.
 				const preamble = await this.connectPreamble(documentUri, codeRange.startLineNumber, code, session.sessionId);
 				// A noted line may never reach the kernel if the run is cancelled.
@@ -970,15 +986,20 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 					// document. When the code was split into statements, narrow
 					// the whole range to the fragment's lines; otherwise use the
 					// whole range. The location is forwarded to the kernel so that
-					// outputs (e.g. plots) can link back to the source.
+					// outputs (e.g. plots) can link back to the source. A hosted
+					// language cell's host code isn't the text at that location,
+					// so it gets none (Ark rejects a location that doesn't match
+					// the code it runs).
 					const lineRange = lineRanges?.[index];
-					const codeLocation = lineRange
-						? fragmentCodeLocation(wholeCodeLocation, fragment, lineRange.start, lineRange.end)
-						: wholeCodeLocation;
+					const codeLocation = hostedLanguage
+						? undefined
+						: lineRange
+							? fragmentCodeLocation(wholeCodeLocation, fragment, lineRange.start, lineRange.end)
+							: wholeCodeLocation;
 					const attribution: IConsoleCodeAttribution = {
 						source: CodeAttributionSource.Notebook,
 						metadata: {
-							codeLocation,
+							...(codeLocation && { codeLocation }),
 							cell: {
 								uri: cell.id,
 								notebook: {
@@ -1004,7 +1025,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 						sessionId: session.sessionId,
 						attribution,
 						code: fragment,
-						languageId: cell.language,
+						languageId: cellRuntimeLanguage(cell.language),
 						runtimeName: session.runtimeMetadata.runtimeName,
 						errorBehavior,
 						mode: RuntimeCodeExecutionMode.Interactive,
@@ -1058,6 +1079,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			`[QuartoExecutionManager] Executing ${cell.language} code via ${language} console (non-primary language)`
 		);
 
+		// A cell in a hosted language (e.g. Rcpp) runs as code in its host
+		// language (R), which `language` already is
+		const hostedLanguage = getHostedCellLanguage(cell.language);
+
 		return this._withExecutionTracking(
 			documentUri, cell, codeRange, 'console',
 			async (tracker) => {
@@ -1070,7 +1095,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				if (!codeAndLocation?.code) {
 					throw new Error('Could not get code in range');
 				}
-				const { code, codeLocation } = codeAndLocation;
+				// A hosted language cell runs as host language code, which isn't
+				// the text at the cell's location, so it gets no location (Ark
+				// rejects a location that doesn't match the code it runs)
+				const code = hostedLanguage
+					? hostedLanguage.toHostCode(codeAndLocation.code)
+					: codeAndLocation.code;
+				const codeLocation = hostedLanguage ? undefined : codeAndLocation.codeLocation;
 
 				// Set up message handlers BEFORE executing to avoid race conditions.
 				// If a session already exists, set up handlers on it directly.
@@ -1119,7 +1150,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 					{
 						source: CodeAttributionSource.Notebook,
 						metadata: {
-							codeLocation,
+							...(codeLocation && { codeLocation }),
 							cell: {
 								uri: cell.id,
 								notebook: {

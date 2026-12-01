@@ -33,7 +33,7 @@ import {
 	QUARTO_EMBEDDED_DIAGNOSTICS_OWNER,
 	quartoNotebookUri,
 } from '../common/quartoVirtualNotebookTypes.js';
-import { ggsqlCellConnects } from '../common/quartoLanguages.js';
+import { ggsqlCellConnects } from '../common/quartoGgsqlConnects.js';
 import { diffCellRuns, ICellRun, ICellSplice } from '../common/quartoCellDiff.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
 

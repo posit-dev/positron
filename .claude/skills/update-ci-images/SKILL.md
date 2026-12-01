@@ -1,14 +1,20 @@
 ---
 name: update-ci-images
 disable-model-invocation: true
-description: Long-running orchestration to rebuild every Positron CI image (ubuntu24_04, rocky_8, rocky_9, debian, openSUSE15_6, SLES15_6, and postgres — each as a multi-arch amd64+arm64 manifest) at one new tag. The tag names the Node, primary Python and primary R versions baked into the images (`<node>-py<python>-r<r>`). Bumps whichever of the three changed, repoints every consumer at the new tag, dispatches the build workflows on the PR branch with bounded concurrency, monitors the runs, auto-fixes failures and retries, and leaves the PR open for human review once all 7 builds are green.
+description: Long-running orchestration to rebuild every Positron CI image (ubuntu24_04, rocky_8, rocky_9, debian, openSUSE15_6, SLES15_6, and postgres — each as a multi-arch amd64+arm64 manifest) at one new tag. The tag names the Node, primary Python and primary R versions baked into the images (`<node>-py<python>-r<r>`). Bumps whichever of the three changed, repoints every consumer at the new tag, dispatches the build workflows in posit-dev/positron-builds against the PR branch with bounded concurrency, monitors the runs, auto-fixes failures and retries, and leaves the PR open for human review once all 7 builds are green.
 ---
 
 # Update all CI images
 
-Rebuild every CI image at a single new tag, driving the existing
-`workflow_dispatch` build workflows from a PR branch and babysitting the runs
-until they all pass.
+Rebuild every CI image at a single new tag, driving the `workflow_dispatch`
+build workflows in `posit-dev/positron-builds` against a positron PR branch and
+babysitting the runs until they all pass.
+
+The build workflows are in positron-builds because they use internal inputs.
+`docker/images` stays in this repository. Each workflow runs from the `main`
+branch of positron-builds and checks out positron at its `positron_ref` input,
+so a Dockerfile change on a pushed positron branch can be built before the
+branch merges. A fork branch cannot be built.
 
 ## The tag
 
@@ -45,7 +51,7 @@ not touched by this skill.
 
 ## The job matrix — 7 builds total
 
-| Workflow | Variants |
+| Workflow (in positron-builds) | Variants |
 |---|---|
 | `ci-images-build-os.yml` | `os` in {ubuntu24_04, rocky_8, rocky_9, debian, openSUSE15_6, SLES15_6} = **6** |
 | `ci-images-build-postgres.yml` | postgres = **1** |
@@ -53,11 +59,10 @@ not touched by this skill.
 Each workflow run builds **both** architectures (amd64 + arm64) as a matrix on native
 runners and then merges them into a single multi-arch **manifest list**, e.g.
 `ghcr.io/<owner>/positron-ubuntu24:<tag>`, `positron-postgres:<tag>`. There is one run
-(one dispatch) per image, not per architecture. The per-arch tags
-(`positron-ubuntu24-amd64:<tag>`, `positron-ubuntu24-arm64:<tag>`, …) are **still pushed**
-as build outputs and left in place for the transition — the manifest list is assembled
-from them by the workflow's `merge` job. Postgres has no Node, Python or R and
-gets **no** version change.
+(one dispatch) per image, not per architecture. Each `build` leg pushes a per-arch tag
+to the same package (`positron-ubuntu24:<tag>-amd64`, `positron-ubuntu24:<tag>-arm64`, …),
+and the workflow's `merge` job assembles the manifest list from them. Postgres has no
+Node, Python or R and gets **no** version change.
 
 `<dir>` of this skill below means `.claude/skills/update-ci-images`.
 
@@ -72,6 +77,7 @@ gh auth status                       # authenticated, has workflow + repo scope
 git -C "$REPO" status --porcelain     # MUST be empty (clean tree)
 git -C "$REPO" rev-parse --abbrev-ref HEAD   # report the base branch (any is fine)
 gh repo view --json nameWithOwner -q .nameWithOwner   # expect posit-dev/positron
+gh workflow view ci-images-build-os.yml -R posit-dev/positron-builds >/dev/null   # you can read the build workflows
 ```
 
 Verify each version that changes exists before you burn build minutes:
@@ -139,10 +145,11 @@ gh pr create --base main --head <branch> \
   --body  "<see template below>"
 ```
 
-`bump-selector-pins.sh` rewrites only the pins that describe the images: the
-container-based workflows, `docker/environments/arm-local/setup-test-env.sh`,
-`.devcontainer/ci-arm/devcontainer.json`, and the `*_REMOTE_*` pins of the
-remote-ssh workflow. It ends with a grep of what still names the old versions;
+`bump-selector-pins.sh` rewrites only the pins that describe the images. In
+this repository those are `docker/environments/arm-local/setup-test-env.sh` and
+`.devcontainer/ci-arm/devcontainer.json`. The test lanes run in
+`posit-dev/positron-builds`, so the lane pins and the image tag that the lanes
+pull are there; see "The positron-builds PR" below. It ends with a grep of what still names the old versions;
 those should all be runner-side pins (connect, macOS, Windows,
 release-screenshots, the host side of remote-ssh), which this skill does not
 change. Also check the two image READMEs that list versions
@@ -153,8 +160,9 @@ PR body template — fill the checklist; you will tick boxes as builds go green:
 ```
 Rebuilds every image at tag `<tag>` (Node `<node>`, Python `<python>`, R `<r>`).
 
-Driven by the `update-ci-images` skill. Builds are dispatched on this branch
-via workflow_dispatch with max <N> jobs in flight.
+Driven by the `update-ci-images` skill. Builds are dispatched in
+posit-dev/positron-builds with `positron_ref` set to this branch, with max <N>
+jobs in flight.
 
 ### Builds (each is a multi-arch amd64+arm64 manifest)
 - [ ] ubuntu24_04
@@ -187,8 +195,8 @@ per-job counters (see Phase 4 for why):
 Use a TodoWrite list mirroring the 7 jobs so progress is visible.
 
 The 7 jobs (name them like the checklist rows). For each you'll call
-`dispatch-job.sh <branch> <tag> [os]` — pass `os` for the 6 OS jobs, omit it
-for the postgres job. Each job dispatches one run that builds both arches and
+`dispatch-job.sh <branch> <tag> [os]` — `<branch>` is the positron PR branch, which
+must be pushed. Pass `os` for the 6 OS jobs, omit it for the postgres job. Each job dispatches one run that builds both arches and
 merges them into a manifest list.
 
 ## Phase 3 — Dispatch + monitor loop (the long-running part)
@@ -231,7 +239,7 @@ Maintain `in_flight` (run id → job) and `queued`. Loop until `queued` is empty
 For a failed run id:
 
 ```bash
-gh run view <id> --log-failed     # the failing step + error
+gh run view <id> -R posit-dev/positron-builds --log-failed     # the failing step + error
 ```
 
 Each run has two `build` matrix legs (amd64, arm64) plus a `merge` job. `--log-failed`
@@ -269,11 +277,12 @@ the relevant counter to the failure signature so one issue's budget isn't eaten 
 3 for the same failure signature** (a real fix isn't working), OR `transient_retries`
 reaches 5 (persistent flakiness), OR the failure is **ambiguous / its fix changes image
 contents in a way the owner should decide** (e.g. pinning package versions). When pausing,
-report: the job, the failing step, what you tried, and the `gh run view <id> --log-failed`
-excerpt. Let other in-flight/queued jobs continue; only the stuck job blocks final success.
+report: the job, the failing step, what you tried, and the
+`gh run view <id> -R posit-dev/positron-builds --log-failed` excerpt. Let other in-flight/queued jobs continue; only the stuck job blocks final success.
 Don't loop forever.
 
-A fix pushed to the branch only affects builds dispatched *after* the push. Jobs already
+A run resolves the positron branch to one commit when it starts, and both architectures
+build that commit. A fix pushed to the branch only affects builds dispatched *after* the push. Jobs already
 in flight keep the old code — that's fine; let them finish and judge them on their own merits.
 
 ### Known failure patterns (fixes already proven on this repo)
@@ -317,16 +326,29 @@ When all 7 are `done` (success):
 - Tick all PR checklist boxes (`gh api -X PATCH`, per the Phase 1 note); add a summary
   comment (`gh pr comment <n>` works fine) listing each manifest:tag pushed, e.g.
   `ghcr.io/posit-dev/positron-ubuntu24:<tag>` … `positron-postgres:<tag>` (the per-arch
-  `-amd64`/`-arm64` tags are also pushed as build outputs).
+  tags `<tag>-amd64` and `<tag>-arm64` are also in each package).
 - **Leave the PR open for human review — do NOT merge.**
 - Report to the user: the PR URL, the tag, the three versions, and confirmation that all
   7 multi-arch images built and pushed. Note anything that needed a fix (link those commits).
-- Remind the user that `posit-dev/positron-builds` pins the same tag and selectors in its
-  own workflows, `dockerfiles/`, `dev/workbench/docker-compose.yml` and the defaults of
-  `.github/actions/run-e2e-playwright-tests/action.yml`, and needs a follow-up PR. That
-  includes `test-memory-metrics.yml` (`MEMORY_CONTAINER_IMAGE` and the `*_VER_SEL` env)
-  and `extensions-check-nightly.yml` (the container image and the `*_VER_SEL` env),
-  which no script here bumps since they moved out of this repo.
+- Open the positron-builds PR (next section). The lanes do not use the new images until it merges.
+
+### The positron-builds PR
+
+The test lanes run in `posit-dev/positron-builds`. Its lane workflows pull the images by tag
+and pin the interpreters inside them. Until those pins move, every lane still uses the old
+images. After all images are pushed, in a checkout of positron-builds on a new branch off
+its `main`:
+
+```bash
+bash <dir>/scripts/bump-selector-pins.sh <old-python> <python> <old-r> <r> --builds <positron-builds checkout>
+bash <dir>/scripts/retag-consumers.sh <old-tag> <tag> --builds <positron-builds checkout>
+```
+
+Each script prints the files that it changed and then what still names the old value.
+Runner-side pins (Windows, macOS, WSL, Connect, the host side of Remote SSH) are expected
+in that second list; a container lane is not. Commit, push the branch over SSH (a push that
+changes workflow files needs the `workflow` scope) and open a PR that links the positron PR.
+Leave it open for review.
 
 If you stopped early on a stuck job, report exactly what's green, what's blocked, and the
 diagnosis, and leave the branch/PR in place for the user to take over.

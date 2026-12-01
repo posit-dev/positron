@@ -14,6 +14,7 @@ import * as fs from 'fs';
 // Local imports
 import { Application, createLogger, TestTags, Sessions, HotKeys, TestTeardown, ApplicationOptions, MultiLogger, SettingsFile, USER_SETTINGS_FILENAME, getFreeMemory, getCondensedProcessList, getLoadAverageAndCpuUsage, Assistant } from '../infra';
 import { PackageManager } from '../pages/utils/packageManager';
+import { WORKBENCH_OPENID_USER } from '../pages/workbench/auth.page';
 import {
 	FileOperationsFixture, SettingsFixture, Settings, MetricsFixture,
 	AttachScreenshotsToReportFixture, AttachLogsToReportFixture, AttachCrashDumpsToReportFixture,
@@ -490,7 +491,7 @@ test.afterAll(async function ({ logger, suiteId, }, testInfo) {
 			const { exec } = require('child_process');
 			const { promisify } = require('util');
 			const execP = promisify(exec);
-			await execP('docker exec test sh -c "rm -rf /home/user1/.local/state/positron/logs/* /home/rstudio-ide-test/.local/state/positron/logs/*"', {
+			await execP(`docker exec test sh -c "rm -rf /home/user1/.local/state/positron/logs/* /home/${WORKBENCH_OPENID_USER}/.local/state/positron/logs/*"`, {
 				maxBuffer: 1024 * 1024 * 10,
 			});
 			console.log('Cleaned up logs in Docker container');
@@ -681,7 +682,7 @@ export interface TestFixtures {
 
 export interface WorkerFixtures {
 	suiteId: string;
-	managedCredentials: 'snowflake' | 'databricks' | 'azure' | undefined;
+	managedCredentials: 'snowflake' | 'databricks' | 'azure' | 'aws' | undefined;
 	useLegacyNotebookEditor: boolean;
 	enableDataConnections: boolean;
 	enableFoundryAssistant: boolean;

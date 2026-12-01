@@ -42,6 +42,7 @@ export const css = {
 		panel: '.part.panel',
 		editor: '.part.editor',
 		statusbar: '.part.statusbar',
+		activitybar: '.part.activitybar', // its tabs (Extensions, Search) show the side bar's containers
 	},
 	workbench: {
 		root: '.monaco-workbench', // the element to give focus to when taking it out of a webview; no role
@@ -57,6 +58,8 @@ export const css = {
 		// Per-session instances stacked under the active one: laid out, not aria-hidden,
 		// marked only by an inline z-index (lib.unstack hides them from the tree).
 		stacked: '[style*="z-index: -1"]',
+		// Where the Viewer's integrated browser draws its page, which is a page of its own rather than a frame.
+		integratedBrowser: '.positron-preview-browser',
 	},
 
 	// ---- Overlays: what opens on top. Positron's own dialogs and menus have no
@@ -278,6 +281,7 @@ export const names = {
 		newWindow: 'New Window', // no category: "File: New Window" is not a title
 		showNotifications: 'Notifications: Show Notifications', // the center: it keeps the toasts that hid themselves
 		selectSession: 'Interpreter: Select Session', // its picker lists every session: console, notebook and Quarto
+		openView: 'View: Open View', // a quick pick of every view and container by name, closed ones too
 		similarCommands: 'similar commands', // the heading over the palette's guesses when no command matches; Enter there runs one
 	},
 	views: {
@@ -296,18 +300,16 @@ export const names = {
 		suggest: 'Suggest', // the completion list (a listbox of options)
 		closePeek: 'Close', // the peek view's close button
 		cursorStatusPattern: 'Ln (\\d+), Col (\\d+)(?: \\((\\d+) selected\\))?', // the status bar button
+		tabPreview: 'preview', // a preview tab's name ends in ", preview"; it shows no path
+		tabSuffixPattern: 'preview|pinned|Editor Group \\d+', // what a tab's name adds after the file's, each after ", " (upstream computeEditorAriaLabel)
 		moveModalToMain: 'Open Modal Editor in Main Window', // the modal editor's header button
 	},
 	viewer: {
 		url: 'The current URL',
-		// A URL (an app, a site) gets the URL toolbar; HTML content (htmltools, a
-		// widget) gets a smaller one whose reload and clear say "content".
-		reload: 'Reload the current URL',
-		reloadContent: 'Reload the content',
-		back: 'Navigate back to the previous URL',
-		forward: 'Navigate back to the next URL',
-		clear: 'Clear the current URL',
-		clearContent: 'Clear the content',
+		reload: 'Reload the content',
+		back: 'Go back',
+		forward: 'Go forward',
+		clear: 'Clear the content',
 		interrupt: 'Interrupt execution', // shown only while an app runs
 		openMenu: 'Select where to open',
 		openInEditor: 'Open in Editor Tab',
@@ -317,6 +319,7 @@ export const names = {
 		previous: 'Show Previous Plot',
 		next: 'Show Next Plot',
 		clearAll: 'Clear All Plots',
+		remove: 'Remove plot', // the button beside a thumbnail, shown on hover
 		save: 'Save Plot',
 		overflow: 'overflow',
 		zoomPattern: '^(Fit|\\d+%)$', // the zoom menu's button is named after the zoom

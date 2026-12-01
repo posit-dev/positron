@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { expect, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 import type { Protocol } from 'playwright-core/types/protocol';
 import { Logger } from '../infra/logger.js';
 import { generateTOTP } from './totp.js';
@@ -135,16 +135,24 @@ export async function installPasskey(page: Page, passkeyCredential: string): Pro
  * itself (passkey is the default factor), the factor picker, or another factor's challenge with a
  * "Verify with something else" link back to the picker. Once the challenge is showing, the virtual
  * authenticator answers it with no further input.
+ *
+ * @param pastChallenge Shows only after Okta accepted the passkey. The authenticator can answer a
+ * default-factor challenge before this function sees it, so this also counts as done.
  */
-export async function selectPasskeyFactor(page: Page, logger: Logger, label: string): Promise<void> {
+export async function selectPasskeyFactor(page: Page, logger: Logger, label: string, pastChallenge?: Locator): Promise<void> {
 	// The picker lists each factor under a heading of its own name, so the challenge is matched on
 	// its full title; the picker's control is the "Select" link, named after the factor by aria-label.
 	const challenge = page.getByRole('heading', { name: 'Verify with Security Key or Biometric Authenticator' });
 	const passkeyFactor = page.getByRole('link', { name: /Select Security Key or Biometric Authenticator/ });
 	const somethingElse = page.getByRole('link', { name: /Verify with something else/ });
 
-	await expect(challenge.or(passkeyFactor).or(somethingElse).first()).toBeVisible({ timeout: 15000 });
+	const oktaStep = challenge.or(passkeyFactor).or(somethingElse);
+	await expect((pastChallenge ? oktaStep.or(pastChallenge) : oktaStep).first()).toBeVisible({ timeout: 15000 });
 
+	if (pastChallenge && await pastChallenge.isVisible()) {
+		logger.log(`[${label}] Passkey challenge already answered`);
+		return;
+	}
 	if (await passkeyFactor.isVisible()) {
 		await passkeyFactor.click();
 		logger.log(`[${label}] Selected the passkey factor from the picker`);

@@ -4,6 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { parse as parseYaml, YamlMapNode, YamlNode } from '../../../../base/common/yaml.js';
+import { escapeRegExpCharacters } from '../../../../base/common/strings.js';
+import { getHostedCellLanguage } from './quartoLanguages.js';
 
 /**
  * Execution options parsed from cell YAML comments.
@@ -57,9 +59,20 @@ const SQL_OPTION_LINE_REGEX = /^\s*(?:--|#)\|\s?(.*)$/;
 /** Cell languages whose comment is `--`, and so whose option lines are `--|`. */
 const SQL_CELL_LANGUAGES = new Set(['sql', 'ggsql']);
 
-/** The pattern an option line of a cell in this language matches. */
+/**
+ * The regex that matches a cell's option lines. SQL cells use `--|` (see
+ * `SQL_OPTION_LINE_REGEX`). Cells in a hosted language write them with that
+ * language's comment characters, as knitr reads them (`//| eval: false` in an
+ * `{Rcpp}` cell). Other cells use `#|`.
+ */
 function optionLineRegex(language: string | undefined): RegExp {
-	return language && SQL_CELL_LANGUAGES.has(language.toLowerCase()) ? SQL_OPTION_LINE_REGEX : OPTION_LINE_REGEX;
+	if (language && SQL_CELL_LANGUAGES.has(language.toLowerCase())) {
+		return SQL_OPTION_LINE_REGEX;
+	}
+	const optionComment = language ? getHostedCellLanguage(language)?.optionComment : undefined;
+	return optionComment
+		? new RegExp(`^\\s*${escapeRegExpCharacters(optionComment)}\\|\\s?(.*)$`)
+		: OPTION_LINE_REGEX;
 }
 
 /**
@@ -126,22 +139,23 @@ const EXECUTION_OPTION_KEYS = new Set(['eval', 'error']);
  * ```
  *
  * Lines beginning with optional whitespace followed by `#|` are option lines.
- * These are parsed as YAML (after stripping the `#|` prefix).
+ * These are parsed as YAML (after stripping the `#|` prefix). SQL cells use
+ * `--|`, and cells in a hosted language such as Rcpp use that language's
+ * comment characters (`//|`).
  *
  * @param code The full cell code (including any option lines)
- * @param language The cell's language, which decides the option-line prefix:
- *   `--|` for SQL, `#|` otherwise.
+ * @param language The cell's fence language, which picks the option comment
  * @returns Parsed options and the number of option lines at the start
  */
 export function parseCellExecutionOptions(code: string, language?: string): ParsedCellOptions {
-	const optionLine = optionLineRegex(language);
 	const lines = code.replace(/\r\n?/g, '\n').split('\n');
 	const optionLines: string[] = [];
 	let optionLineCount = 0;
+	const optionLineRegExp = optionLineRegex(language);
 
 	// Collect all leading option lines
 	for (const line of lines) {
-		const match = line.match(optionLine);
+		const match = line.match(optionLineRegExp);
 		if (match) {
 			optionLines.push(match[1]);
 			optionLineCount++;
