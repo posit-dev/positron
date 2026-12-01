@@ -515,7 +515,7 @@ async function installViaCli(
 	const executable = installExecutable(agent);
 	if (!executable) {
 		throw new Error(vscode.l10n.t(
-			"Could not find {0} on the path. Install it, then run this command again.",
+			"Could not find the {0} CLI. Install it, then run this command again.",
 			install.executable));
 	}
 
