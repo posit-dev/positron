@@ -50,11 +50,25 @@ export const DEFAULT_CELL_EXECUTION_OPTIONS: QuartoCellExecutionOptions = {
 const OPTION_LINE_REGEX = /^\s*#\|\s?(.*)$/;
 
 /**
- * The regex that matches a cell's option lines. Cells in a hosted language
- * write them with that language's comment characters, as knitr reads them
- * (`//| eval: false` in an `{Rcpp}` cell); other cells use `#|`.
+ * Option lines in a SQL cell, where `#` is not a comment: `--|`, as Quarto writes
+ * them, or `#|`, which is what Quarto's renderer looks for in a `{ggsql}` cell
+ * until it learns ggsql's comment character.
+ */
+const SQL_OPTION_LINE_REGEX = /^\s*(?:--|#)\|\s?(.*)$/;
+
+/** Cell languages whose comment is `--`, and so whose option lines are `--|`. */
+const SQL_CELL_LANGUAGES = new Set(['sql', 'ggsql']);
+
+/**
+ * The regex that matches a cell's option lines. SQL cells use `--|` (see
+ * `SQL_OPTION_LINE_REGEX`). Cells in a hosted language write them with that
+ * language's comment characters, as knitr reads them (`//| eval: false` in an
+ * `{Rcpp}` cell). Other cells use `#|`.
  */
 function optionLineRegex(language: string | undefined): RegExp {
+	if (language && SQL_CELL_LANGUAGES.has(language.toLowerCase())) {
+		return SQL_OPTION_LINE_REGEX;
+	}
 	const optionComment = language ? getHostedCellLanguage(language)?.optionComment : undefined;
 	return optionComment
 		? new RegExp(`^\\s*${escapeRegExpCharacters(optionComment)}\\|\\s?(.*)$`)
@@ -125,8 +139,9 @@ const EXECUTION_OPTION_KEYS = new Set(['eval', 'error']);
  * ```
  *
  * Lines beginning with optional whitespace followed by `#|` are option lines.
- * These are parsed as YAML (after stripping the `#|` prefix). Cells in a hosted
- * language such as Rcpp use that language's comment characters instead (`//|`).
+ * These are parsed as YAML (after stripping the `#|` prefix). SQL cells use
+ * `--|`, and cells in a hosted language such as Rcpp use that language's
+ * comment characters (`//|`).
  *
  * @param code The full cell code (including any option lines)
  * @param language The cell's fence language, which picks the option comment
@@ -196,8 +211,8 @@ export function parseCellExecutionOptions(code: string, language?: string): Pars
  * @param code The full cell code (including any option lines)
  * @returns The code with option lines removed
  */
-export function extractExecutableCode(code: string): string {
-	const { optionLineCount } = parseCellExecutionOptions(code);
+export function extractExecutableCode(code: string, language?: string): string {
+	const { optionLineCount } = parseCellExecutionOptions(code, language);
 	const lines = code.replace(/\r\n?/g, '\n').split('\n');
 	return lines.slice(optionLineCount).join('\n');
 }
@@ -209,7 +224,7 @@ export function extractExecutableCode(code: string): string {
  * @param code The full cell code (including any option lines)
  * @returns The number of option lines
  */
-export function getOptionLineCount(code: string): number {
-	const { optionLineCount } = parseCellExecutionOptions(code);
+export function getOptionLineCount(code: string, language?: string): number {
+	const { optionLineCount } = parseCellExecutionOptions(code, language);
 	return optionLineCount;
 }
