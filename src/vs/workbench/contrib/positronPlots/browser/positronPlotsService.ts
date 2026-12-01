@@ -100,6 +100,7 @@ const SizingPolicyStorageKey = 'positron.plots.sizingPolicy';
 const CustomPlotSizeStorageKey = 'positron.plots.customPlotSize';
 
 /** Whether the Copy Plot dialog keeps the aspect ratio. */
+export const SaveKeepAspectRatioStorageKey = 'positronPlots.saveKeepAspectRatio';
 export const CopyKeepAspectRatioStorageKey = 'positronPlots.copyKeepAspectRatio';
 export const CopyResolutionStorageKey = 'positronPlots.copyResolution';
 
@@ -1641,8 +1642,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			showSavePlotModalDialog({
 				sizingPolicy: this._selectedSizingPolicy,
 				plotClient,
-				keepRatio: true,
-				onKeepRatioChange: () => { },
+				keepRatio: this._storageService.getBoolean(SaveKeepAspectRatioStorageKey, StorageScope.PROFILE, true),
+				onKeepRatioChange: keepRatio => this._storageService.store(SaveKeepAspectRatioStorageKey, keepRatio, StorageScope.PROFILE, StorageTarget.USER),
 				onSave: this.savePlotAs,
 				suggestedPath: directory,
 				suggestedFormat: format,
