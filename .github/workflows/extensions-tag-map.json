@@ -12,5 +12,6 @@
   "posit.assistant":                            { "tags": ["@:assistant", "@:workbench"] },
   "posit.publisher":                            { "tags": ["@:workbench"] },
   "posit.shiny":                                { "tags": ["@:apps"] },
-  "quarto.quarto":                              { "tags": ["@:quarto"] }
+  "quarto.quarto":                              { "tags": ["@:quarto"] },
+  "rstudio.rstudio-workbench":                  { "tags": ["@:workbench"] }
 }
