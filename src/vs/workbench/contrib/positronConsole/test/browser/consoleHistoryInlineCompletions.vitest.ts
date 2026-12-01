@@ -25,17 +25,20 @@ const context: InlineCompletionContext = {
 describe('registerHistoryInlineCompletionsProvider', () => {
 	const store = ensureNoLeakedDisposables();
 
-	function setup(text: string) {
+	// summary(mtcars) has followed every earlier run of the last input.
+	const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)' };
+	const summary = { when: Date.now(), input: 'summary(mtcars)' };
+	const entries = [fit, summary, fit, summary, fit, summary, fit];
+
+	function setup(text: string, suggestNextCommand = true) {
 		const languageFeatures = new LanguageFeaturesService();
 		const model = store.add(createTextModel(text, 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
-		store.add(registerHistoryInlineCompletionsProvider(languageFeatures, model, () => [
-			{ when: Date.now(), input: 'summary(mtcars)' },
-		]));
+		store.add(registerHistoryInlineCompletionsProvider(languageFeatures, model, () => entries, () => suggestNextCommand));
 		return { languageFeatures, model };
 	}
 
-	async function provide(text: string, position: Position) {
-		const { languageFeatures, model } = setup(text);
+	async function provide(text: string, position: Position, suggestNextCommand?: boolean) {
+		const { languageFeatures, model } = setup(text, suggestNextCommand);
 		const [provider] = languageFeatures.inlineCompletionsProvider.all(model);
 		return provider.provideInlineCompletions(model, position, context, CancellationToken.None);
 	}
@@ -47,8 +50,22 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 		]);
 	});
 
-	it('does not suggest before the minimum length is typed', async () => {
-		expect(await provide('su', new Position(1, 3))).toBeUndefined();
+	it('does not search history before the minimum length is typed', async () => {
+		expect(await provide('m ', new Position(1, 3))).toBeUndefined();
+	});
+
+	it('suggests the next command when the input is empty', async () => {
+		const result = await provide('', new Position(1, 1));
+		expect(result?.items.map(item => item.insertText)).toEqual(['summary(mtcars)']);
+	});
+
+	it('keeps suggesting the next command as its start is typed', async () => {
+		const result = await provide('su', new Position(1, 3));
+		expect(result?.items.map(item => item.insertText)).toEqual(['summary(mtcars)']);
+	});
+
+	it('does not suggest the next command when that is turned off', async () => {
+		expect(await provide('', new Position(1, 1), false)).toBeUndefined();
 	});
 
 	it('applies only to its own model', () => {

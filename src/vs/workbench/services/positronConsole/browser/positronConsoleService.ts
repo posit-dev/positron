@@ -257,6 +257,12 @@ export const notebookPlotPreviewHeightSettingId = 'console.notebookPlotPreviewHe
 export const inlineSuggestionsSettingId = 'console.inlineSuggestions';
 
 /**
+ * The setting that controls whether the Console input suggests the command that
+ * usually follows the one just run.
+ */
+export const suggestNextCommandSettingId = 'console.suggestNextCommand';
+
+/**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
  * `console.scrollbackSize`. The default was raised (thanks to render memoization ) so most
  * previously-picked values are obsolete; we reset once per profile and then let the user set
@@ -399,6 +405,12 @@ configurationRegistry.registerConfiguration({
 			],
 			default: 'history',
 			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
+		},
+		// Whether to suggest the next command before anything is typed
+		[suggestNextCommandSettingId]: {
+			type: 'boolean',
+			default: true,
+			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be `history`."),
 		}
 	}
 });

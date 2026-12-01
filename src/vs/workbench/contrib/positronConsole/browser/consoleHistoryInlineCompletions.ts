@@ -9,7 +9,7 @@ import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from '../../../../editor/contrib/inlineCompletions/browser/model/positronInlineCompletions.js';
 import { IInputHistoryEntry } from '../../../services/positronHistory/common/executionHistoryService.js';
-import { findHistorySuggestion } from '../common/historySuggestion.js';
+import { findHistorySuggestion, findNextInput } from '../common/historySuggestion.js';
 
 /**
  * The number of characters, not counting whitespace, that must be typed before
@@ -24,12 +24,15 @@ const MINIMUM_PREFIX_LENGTH = 3;
  * @param languageFeaturesService The language features service.
  * @param model The Console input's text model; the provider applies to it alone.
  * @param getEntries Returns the history entries to suggest from, oldest first.
+ * @param suggestNextCommand Returns whether to suggest, when the input is
+ * empty, the command that usually follows the one just run.
  * @returns A disposable that unregisters the provider.
  */
 export function registerHistoryInlineCompletionsProvider(
 	languageFeaturesService: ILanguageFeaturesService,
 	model: ITextModel,
-	getEntries: () => readonly IInputHistoryEntry[]
+	getEntries: () => readonly IInputHistoryEntry[],
+	suggestNextCommand: () => boolean
 ): IDisposable {
 	return languageFeaturesService.inlineCompletionsProvider.register(
 		{ scheme: model.uri.scheme, pattern: model.uri.fsPath, hasAccessToAllModels: true },
@@ -40,16 +43,21 @@ export function registerHistoryInlineCompletionsProvider(
 					new Range(1, 1, position.lineNumber, position.column),
 					EndOfLinePreference.LF
 				);
-				if (prefix.trim().length < MINIMUM_PREFIX_LENGTH) {
-					return undefined;
+				let suggestion: string | undefined;
+				if (prefix.trim().length >= MINIMUM_PREFIX_LENGTH) {
+					suggestion = findHistorySuggestion(getEntries(), prefix, Date.now());
+				} else if (suggestNextCommand()) {
+					// Until enough is typed to search history, suggest only the
+					// next command, and keep suggesting it as its start is typed.
+					const next = findNextInput(getEntries(), Date.now());
+					suggestion = next?.startsWith(prefix) ? next : undefined;
 				}
-				const rest = findHistorySuggestion(getEntries(), prefix, Date.now());
-				if (rest === undefined) {
+				if (suggestion === undefined) {
 					return undefined;
 				}
 				// Replace the whole input, so text after the cursor (such as an
 				// auto-closed bracket) is matched rather than duplicated.
-				return { items: [{ insertText: prefix + rest, range: textModel.getFullModelRange() }] };
+				return { items: [{ insertText: suggestion, range: textModel.getFullModelRange() }] };
 			},
 			disposeInlineCompletions: () => { },
 		}

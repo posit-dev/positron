@@ -3,18 +3,28 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { findHistorySuggestion } from '../../common/historySuggestion.js';
+import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
+import { findHistorySuggestion, findNextInput } from '../../common/historySuggestion.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1000 * DAY;
+
+const MINUTE = 60 * 1000;
 
 function entry(input: string, daysAgo: number) {
 	return { input, when: NOW - daysAgo * DAY };
 }
 
+/**
+ * Builds entries for runs of the given inputs, a minute apart, ending now.
+ */
+function runs(...inputs: string[]): IInputHistoryEntry[] {
+	return inputs.map((input, i) => ({ input, when: NOW - (inputs.length - 1 - i) * MINUTE }));
+}
+
 describe('findHistorySuggestion', () => {
-	test('returns the remainder of a prefix match', () => {
-		expect(findHistorySuggestion([entry('library(dplyr)', 1)], 'lib', NOW)).toBe('rary(dplyr)');
+	test('returns the entry that extends the prefix', () => {
+		expect(findHistorySuggestion([entry('library(dplyr)', 1)], 'lib', NOW)).toBe('library(dplyr)');
 	});
 
 	test('ignores entries that do not extend the prefix', () => {
@@ -29,7 +39,7 @@ describe('findHistorySuggestion', () => {
 			entry('print(a)', 2),
 			entry('print(b)', 1),
 		];
-		expect(findHistorySuggestion(entries, 'print(', NOW)).toBe('a)');
+		expect(findHistorySuggestion(entries, 'print(', NOW)).toBe('print(a)');
 	});
 
 	test('prefers recent entries over many stale ones', () => {
@@ -39,11 +49,66 @@ describe('findHistorySuggestion', () => {
 			entry('print(a)', 365),
 			entry('print(b)', 0),
 		];
-		expect(findHistorySuggestion(entries, 'print(', NOW)).toBe('b)');
+		expect(findHistorySuggestion(entries, 'print(', NOW)).toBe('print(b)');
 	});
 
 	test('breaks ties in favor of the most recently first-seen entry', () => {
 		const entries = [entry('x <- 1', 0), entry('x <- 2', 0)];
-		expect(findHistorySuggestion(entries, 'x <- ', NOW)).toBe('2');
+		expect(findHistorySuggestion(entries, 'x <- ', NOW)).toBe('x <- 2');
+	});
+
+	test('does not suggest an entry whose run raised an error', () => {
+		const entries = [{ ...entry('summry(m)', 0), failed: true }, entry('summary(m)', 1)];
+		expect(findHistorySuggestion(entries, 'sum', NOW)).toBe('summary(m)');
+	});
+
+	test('prefers an entry that has followed the most recent input', () => {
+		const entries = runs('plot(y)', 'plot(y)', 'plot(y)', 'fit()', 'plot(x)', 'fit()');
+		expect(findHistorySuggestion(entries, 'plot(', NOW)).toBe('plot(x)');
+	});
+});
+
+describe('findNextInput', () => {
+	test('suggests the input that usually follows the most recent one', () => {
+		const entries = runs('load()', 'test()', 'load()', 'test()', 'load()', 'check()', 'load()', 'test()', 'load()');
+		expect(findNextInput(entries, NOW)).toBe('test()');
+	});
+
+	test('does not suggest an input that has followed fewer than three times', () => {
+		expect(findNextInput(runs('load()', 'test()', 'load()', 'test()', 'load()'), NOW)).toBeUndefined();
+	});
+
+	test('does not suggest when no input follows most of the time', () => {
+		const entries = runs('load()', 'test()', 'load()', 'test()', 'load()', 'test()', 'load()', 'a()', 'load()', 'b()', 'load()', 'c()', 'load()');
+		expect(findNextInput(entries, NOW)).toBeUndefined();
+	});
+
+	test('does not suggest the most recent input itself', () => {
+		expect(findNextInput(runs('load()', 'load()', 'load()', 'load()', 'load()'), NOW)).toBeUndefined();
+	});
+
+	test('counts rerunning the most recent input as running it once', () => {
+		const entries = runs('load()', 'load()', 'load()', 'test()', 'load()', 'load()', 'test()', 'load()', 'test()', 'load()');
+		expect(findNextInput(entries, NOW)).toBe('test()');
+	});
+
+	test('suggests nothing after a run that raised an error', () => {
+		const entries = runs('load()', 'test()', 'load()', 'test()', 'load()', 'test()', 'load()');
+		entries[entries.length - 1] = { ...entries[entries.length - 1], failed: true };
+		expect(findNextInput(entries, NOW)).toBeUndefined();
+	});
+
+	test('skips runs that raised an error between an input and the one that followed it', () => {
+		const entries = runs('load()', 'tset()', 'test()', 'load()', 'tset()', 'test()', 'load()', 'test()', 'load()')
+			.map(e => e.input === 'tset()' ? { ...e, failed: true } : e);
+		expect(findNextInput(entries, NOW)).toBe('test()');
+	});
+
+	test('does not count an input that came long after', () => {
+		const entries = [
+			...[0, 1, 2].flatMap(day => [entry('load()', day + 0.5), entry('test()', day + 0.1)]),
+			...runs('load()'),
+		];
+		expect(findNextInput(entries, NOW)).toBeUndefined();
 	});
 });

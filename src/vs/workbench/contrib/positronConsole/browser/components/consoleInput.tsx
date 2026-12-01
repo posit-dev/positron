@@ -22,7 +22,7 @@ import { DisposableStore, IDisposable } from '../../../../../base/common/lifecyc
 import { FormatOnType } from '../../../../../editor/contrib/format/browser/formatActions.js';
 import { EditorExtensionsRegistry } from '../../../../../editor/browser/editorExtensions.js';
 import { MarkerController } from '../../../../../editor/contrib/gotoError/browser/gotoError.js';
-import { IEditorOptions } from '../../../../../editor/common/config/editorOptions.js';
+import { EditorOption, IEditorOptions } from '../../../../../editor/common/config/editorOptions.js';
 import { CodeEditorWidget } from '../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { SuggestController } from '../../../../../editor/contrib/suggest/browser/suggestController.js';
 import { SnippetController2 } from '../../../../../editor/contrib/snippet/browser/snippetController2.js';
@@ -40,6 +40,7 @@ import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrateg
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
 import { CodeSubmissionResult, IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 import { ContentHoverController } from '../../../../../editor/contrib/hover/browser/contentHoverController.js';
 import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
@@ -802,7 +803,8 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			inputModel,
 			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined ?
 				getLanguageInputEntries() :
-				[]
+				[],
+			() => services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true
 		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for
@@ -935,6 +937,13 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			if (state === PositronConsoleState.Ready && shouldExecuteOnStartRef.current) {
 				shouldExecuteOnStartRef.current = false;
 				executeCodeEditorWidgetCodeIfPossible();
+			}
+			// Ask for an inline suggestion of the next command. Suggestions are
+			// otherwise requested only as the user types.
+			if (state === PositronConsoleState.Ready &&
+				codeEditorWidget.getOption(EditorOption.inlineSuggest).enabled &&
+				codeEditorWidget.getModel()?.getValueLength() === 0) {
+				InlineCompletionsController.get(codeEditorWidget)?.model.get()?.trigger();
 			}
 		}));
 

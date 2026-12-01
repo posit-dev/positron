@@ -133,6 +133,9 @@ export interface IInputHistoryEntry {
 
 	/** The code that was submitted, as a multi-line string */
 	input: string;
+
+	/** Whether running the code raised an error */
+	failed?: boolean;
 }
 
 /**
