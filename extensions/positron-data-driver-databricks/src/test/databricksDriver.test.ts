@@ -542,7 +542,12 @@ suite('Databricks Driver Tests', () => {
 			if (/^DESCRIBE DETAIL/.test(sql)) {
 				return { rows: [{ sizeInBytes: 2048, numFiles: 3 }] };
 			}
-			if (/column_tags/.test(sql)) {
+			// The tag views name the schema column `schema_name` (only information_schema.tables calls
+			// it `table_schema`), so match the whole statement: a wrong column name gets no tags.
+			if (sql === 'SELECT * FROM `main`.information_schema.table_tags WHERE schema_name = \'sales\' AND table_name = \'orders\'') {
+				return { rows: [{ tag_name: 'tier', tag_value: 'gold' }] };
+			}
+			if (sql === 'SELECT * FROM `main`.information_schema.column_tags WHERE schema_name = \'sales\' AND table_name = \'orders\'') {
 				return { rows: [{ column_name: 'id', tag_name: 'pii', tag_value: '' }] };
 			}
 			return { rows: [] };
@@ -553,12 +558,13 @@ suite('Databricks Driver Tests', () => {
 		assert.strictEqual(details.description, 'Managed table');
 		assert.deepStrictEqual(details.tabs!.map(t => t.title), ['Overview', 'Columns', 'Properties']);
 		const overview = (details.tabs![0].sections[0] as positron.DataConnectionNodeDetailsPropertiesSection).properties;
-		assert.deepStrictEqual(overview.filter(p => ['Type', 'Owner', 'Size', 'Files', 'Clustered By', 'Comment'].includes(p.name)), [
+		assert.deepStrictEqual(overview.filter(p => ['Type', 'Owner', 'Size', 'Files', 'Clustered By', 'Tags', 'Comment'].includes(p.name)), [
 			{ name: 'Type', value: 'MANAGED' },
 			{ name: 'Owner', value: 'ana' },
 			{ name: 'Size', value: formatFileSize(2048) },
 			{ name: 'Files', value: '3' },
 			{ name: 'Clustered By', value: 'region' },
+			{ name: 'Tags', value: 'tier: gold' },
 			{ name: 'Comment', value: 'All orders' },
 		]);
 		assert.deepStrictEqual((details.tabs![1].sections[0] as positron.DataConnectionNodeDetailsItemsSection).items, [

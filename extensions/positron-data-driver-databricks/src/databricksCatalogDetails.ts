@@ -248,7 +248,8 @@ export async function relationDetails(
 	const type = show(doc.type);
 	const provider = show(doc.provider);
 	const isDelta = provider?.toLowerCase() === 'delta' && kind === 'table';
-	const tableWhere = `table_schema = '${quoteLiteral(schemaName)}' AND table_name = '${quoteLiteral(name)}'`;
+	// The tag views name the schema column `schema_name`, unlike information_schema.tables.
+	const tableWhere = `schema_name = '${quoteLiteral(schemaName)}' AND table_name = '${quoteLiteral(name)}'`;
 	const [detail, tableTags, columnTags] = await Promise.all([
 		isDelta ? optional(async () => (await client.query(`DESCRIBE DETAIL ${ref}`)).rows[0]) : Promise.resolve(undefined),
 		tags(client, catalog, 'table_tags', tableWhere),
