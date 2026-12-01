@@ -6,7 +6,7 @@
 import { expect, chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { Code } from '../infra/code';
 import { completeDatabricksOktaSignIn } from '../utils/databricksOAuth.js';
-import { OktaCredentials } from '../utils/oktaSignIn.js';
+import { OktaPasskeyCredentials } from '../utils/oktaSignIn.js';
 import { armExternalUrlCapture, waitForExternalUrl } from '../utils/externalUrl.js';
 import { fillSecretValue } from '../utils/secretInput.js';
 
@@ -81,9 +81,9 @@ export interface LoginModelProviderOptions {
 	authMethod?: 'oauth' | 'apiKey';
 	/**
 	 * Which Okta account signs in for providers that federate to Okta (currently
-	 * Databricks OAuth). Defaults to the shared IDE service account (TOTP).
+	 * Databricks OAuth). Defaults to the Positron service account.
 	 */
-	credentials?: OktaCredentials;
+	credentials?: OktaPasskeyCredentials;
 }
 
 export function getProviderAuthType(provider: ModelProvider): ProviderAuthType {

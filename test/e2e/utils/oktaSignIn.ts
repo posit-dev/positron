@@ -6,8 +6,6 @@
 import { expect, Locator, Page } from '@playwright/test';
 import type { Protocol } from 'playwright-core/types/protocol';
 import { Logger } from '../infra/logger.js';
-import { generateTOTP } from './totp.js';
-import { isOktaLockedOut, otpRetryDelayMs } from './otpRetry.js';
 import { fillSecretValue } from './secretInput.js';
 
 // The Okta sign-in for a service account, driven on a page the caller has already pointed at a
@@ -19,27 +17,10 @@ import { fillSecretValue } from './secretInput.js';
 // to its loopback server, while Snowflake posts a SAML assertion back and redirects to the SDK's.
 // That tail is supplied by the caller as `afterOtp`.
 //
-// Two accounts, two second factors:
-//
-//   - The shared IDE service account (IDE_SERVICE_ACCOUNT_*) enrols a TOTP authenticator. Codes
-//     roll every 30s and Okta rejects reused ones, so parallel CI jobs signing in as this account
-//     collide; the retry loop below papers over that.
-//   - The Positron service account (POSITRON_SERVICE_ACCOUNT_*) enrols a WebAuthn passkey. The
-//     credential is installed into a virtual authenticator over CDP, so any number of jobs can
-//     sign in at once with nothing to collide on. Chromium only, since it relies on CDP.
-//
-// `afterOtp` runs inside the TOTP retry loop on purpose. A rejected code and a stalled post-OTP
-// redirect are indistinguishable from the outside, so a failure there re-enters the loop with a
-// fresh code rather than failing the run.
-
-const MAX_OTP_ATTEMPTS = 3;
-
-export interface OktaTotpCredentials {
-	email: string;
-	password: string;
-	/** Base32 TOTP seed. */
-	otpSecret: string;
-}
+// The account is the Positron service account (POSITRON_SERVICE_ACCOUNT_*), which enrols a
+// WebAuthn passkey. The credential is installed into a virtual authenticator over CDP, so any
+// number of jobs can sign in at once with nothing to collide on. Chromium only, since it relies
+// on CDP.
 
 export interface OktaPasskeyCredentials {
 	email: string;
@@ -51,21 +32,18 @@ export interface OktaPasskeyCredentials {
 	passkeyCredential: string;
 }
 
-export type OktaCredentials = OktaTotpCredentials | OktaPasskeyCredentials;
-
 export interface OktaSignInOptions {
 	/**
 	 * Runs once Okta has accepted the second factor, and must reject (or throw) until the flow has
-	 * demonstrably completed -- typically by waiting for the provider's callback URL. On the TOTP
-	 * path it is called inside the retry loop, so it may run more than once.
+	 * demonstrably completed -- typically by waiting for the provider's callback URL.
 	 */
 	afterOtp: (page: Page) => Promise<void>;
 	/** Where to report progress; callers pass `code.logger`. */
 	logger: Logger;
 	/** Prefix for log lines, so interleaved shards stay readable (e.g. 'Workbench'). */
 	label: string;
-	/** Which account to sign in as. Defaults to the shared IDE service account (TOTP). */
-	credentials?: OktaCredentials;
+	/** Which account to sign in as. Defaults to the Positron service account. */
+	credentials?: OktaPasskeyCredentials;
 }
 
 function readRequiredEnv(purpose: string, names: string[]): string[] {
@@ -77,22 +55,9 @@ function readRequiredEnv(purpose: string, names: string[]): string[] {
 }
 
 /**
- * Reads the shared IDE service account credentials, failing with the missing variable names rather
- * than letting an undefined value reach a form field (where it surfaces much later as an opaque
- * Okta error).
- */
-export function readServiceAccountCredentials(): OktaTotpCredentials {
-	const [email, password, otpSecret] = readRequiredEnv('IDE service account', [
-		'IDE_SERVICE_ACCOUNT_EMAIL',
-		'IDE_SERVICE_ACCOUNT_PASSWORD',
-		'IDE_SERVICE_ACCOUNT_OTP_SECRET',
-	]);
-	return { email, password, otpSecret };
-}
-
-/**
  * Reads the Positron service account credentials (passkey second factor), failing with the missing
- * variable names.
+ * variable names rather than letting an undefined value reach a form field (where it surfaces much
+ * later as an opaque Okta error).
  */
 export function readPositronServiceAccountCredentials(): OktaPasskeyCredentials {
 	const [email, password, passkeyCredential] = readRequiredEnv('Positron service account', [
@@ -101,10 +66,6 @@ export function readPositronServiceAccountCredentials(): OktaPasskeyCredentials 
 		'POSITRON_SERVICE_ACCOUNT_PASSKEY_CREDENTIAL',
 	]);
 	return { email, password, passkeyCredential };
-}
-
-function isPasskeyCredentials(credentials: OktaCredentials): credentials is OktaPasskeyCredentials {
-	return 'passkeyCredential' in credentials;
 }
 
 /**
@@ -180,7 +141,7 @@ export async function selectPasskeyFactor(page: Page, logger: Logger, label: str
  */
 export async function completeOktaSignIn(page: Page, options: OktaSignInOptions): Promise<boolean> {
 	const { afterOtp, logger, label } = options;
-	const credentials = options.credentials ?? readServiceAccountCredentials();
+	const credentials = options.credentials ?? readPositronServiceAccountCredentials();
 	const { email, password } = credentials;
 
 	// Some providers show their own login page first, offering an SSO hop; others (or an authorize
@@ -195,9 +156,7 @@ export async function completeOktaSignIn(page: Page, options: OktaSignInOptions)
 	}
 	await page.waitForURL(/okta\.com/, { timeout: 15000 });
 
-	if (isPasskeyCredentials(credentials)) {
-		await installPasskey(page, credentials.passkeyCredential);
-	}
+	await installPasskey(page, credentials.passkeyCredential);
 
 	// Enter Okta credentials
 	const usernameField = page.locator('#input28');
@@ -215,58 +174,16 @@ export async function completeOktaSignIn(page: Page, options: OktaSignInOptions)
 	await verifyButton.click();
 	await page.waitForLoadState('networkidle', { timeout: 10000 });
 
-	if (isPasskeyCredentials(credentials)) {
-		await selectPasskeyFactor(page, logger, label);
-		try {
-			await afterOtp(page);
-			return true;
-		} catch {
-			if (page.isClosed()) {
-				logger.log(`[${label}] Sign-in page closed before completion; treating as completed and deferring to the caller's state check`);
-			} else {
-				logger.log(`[${label}] Passkey sign-in did not reach completion; falling through to the caller's state check`);
-			}
-			return false;
+	await selectPasskeyFactor(page, logger, label);
+	try {
+		await afterOtp(page);
+		return true;
+	} catch {
+		if (page.isClosed()) {
+			logger.log(`[${label}] Sign-in page closed before completion; treating as completed and deferring to the caller's state check`);
+		} else {
+			logger.log(`[${label}] Passkey sign-in did not reach completion; falling through to the caller's state check`);
 		}
+		return false;
 	}
-
-	// Complete 2FA authentication. TOTPs roll every 30s and Okta rejects reused codes, so a parallel
-	// shard consuming the same code seconds earlier can knock us out, or rapid duplicate submissions
-	// can lock the account ("too many attempts"). Retry up to 3 times, backing off with jitter
-	// between attempts so we de-align from the competing shard and land in a different TOTP window
-	// (and back off longer on lockout). See otpRetry.ts.
-	const otpField = page.locator('input[type="text"], input[type="tel"], input[autocomplete="one-time-code"]').first();
-	const verifyOtpButton = page.locator('button:has-text("Verify"), input[value="Verify"]');
-
-	for (let attempt = 1; attempt <= MAX_OTP_ATTEMPTS; attempt++) {
-		await expect(otpField).toBeVisible({ timeout: 15000 });
-		await otpField.fill('');
-		await otpField.fill(generateTOTP(credentials.otpSecret));
-		logger.log(`[${label}] Submitted TOTP code (attempt ${attempt}/${MAX_OTP_ATTEMPTS})`);
-		await expect(verifyOtpButton).toBeVisible({ timeout: 10000 });
-		await verifyOtpButton.click();
-
-		try {
-			await afterOtp(page);
-			return true;
-		} catch {
-			// The sign-in tab sometimes closes itself on success (or on certain Okta errors). A closed
-			// tab here is more likely "flow completed" than "OTP rejected" -- bail out of the retry
-			// loop and let the caller's state check decide success.
-			if (page.isClosed()) {
-				logger.log(`[${label}] Sign-in page closed before completion; treating as completed and deferring to the caller's state check`);
-				return false;
-			}
-			if (attempt === MAX_OTP_ATTEMPTS) {
-				logger.log(`[${label}] OTP not accepted after ${MAX_OTP_ATTEMPTS} attempts; falling through to the caller's state check`);
-				return false;
-			}
-			const lockedOut = await isOktaLockedOut(page);
-			const delay = otpRetryDelayMs(lockedOut);
-			logger.log(`[${label}] OTP not accepted (attempt ${attempt}/${MAX_OTP_ATTEMPTS}, lockedOut=${lockedOut}); backing off ${delay}ms before retry`);
-			await page.waitForTimeout(delay);
-		}
-	}
-
-	return false;
 }
