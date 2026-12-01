@@ -33,7 +33,13 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 	function setup(text: string, suggestNextCommand = true) {
 		const languageFeatures = new LanguageFeaturesService();
 		const model = store.add(createTextModel(text, 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
-		store.add(registerHistoryInlineCompletionsProvider(languageFeatures, model, () => entries, () => ({ suggestNextCommand, maxLines: 3 })));
+		store.add(registerHistoryInlineCompletionsProvider(
+			languageFeatures,
+			model,
+			() => entries,
+			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true }),
+			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
+		));
 		return { languageFeatures, model };
 	}
 
@@ -48,6 +54,11 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 		expect(result?.items).toEqual([
 			{ insertText: 'summary(mtcars)', range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 11 } },
 		]);
+	});
+
+	it('suggests statements from open files after history, without repeating history', async () => {
+		const result = await provide('summ', new Position(1, 5));
+		expect(result?.items.map(item => item.insertText)).toEqual(['summary(mtcars)', 'summary(iris)']);
 	});
 
 	it('does not search history before the minimum length is typed', async () => {

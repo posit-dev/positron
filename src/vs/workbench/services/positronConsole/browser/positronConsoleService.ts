@@ -404,19 +404,20 @@ configurationRegistry.registerConfiguration({
 		// The source of inline suggestions (ghost text) in the Console input
 		[inlineSuggestionsSettingId]: {
 			type: 'string',
-			enum: ['history', 'off'],
+			enum: ['historyAndFiles', 'history', 'off'],
 			enumDescriptions: [
+				localize('positron.console.inlineSuggestions.historyAndFiles', "Suggest code you have run before in the same language, then statements in the same language from open files."),
 				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
 				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
 			],
-			default: 'history',
+			default: 'historyAndFiles',
 			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
 		},
 		// Whether to suggest the next command before anything is typed
 		[suggestNextCommandSettingId]: {
 			type: 'boolean',
 			default: true,
-			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be `history`."),
+			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be on."),
 		},
 		// The most lines a suggested command can have
 		[inlineSuggestionsMaxLinesSettingId]: {

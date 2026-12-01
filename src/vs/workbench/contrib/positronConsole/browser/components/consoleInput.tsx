@@ -36,11 +36,13 @@ import { PositronConsoleInputCursorBoundary } from '../../../../common/contextke
 import { HistoryBrowserPopup } from './historyBrowserPopup.js';
 import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
 import { registerHistoryInlineCompletionsProvider } from '../consoleHistoryInlineCompletions.js';
+import { findFileStatements, IActiveCursor } from '../consoleFileStatements.js';
+import { isCodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrategy.js';
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
 import { CodeSubmissionResult, IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { inlineSuggestionsMaxLinesSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
+import { inlineSuggestionsMaxLinesSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 import { ContentHoverController } from '../../../../../editor/contrib/hover/browser/contentHoverController.js';
 import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
@@ -796,18 +798,38 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		// Set the key down event handler.
 		disposableStore.add(codeEditorWidget.onKeyDown(keyDownHandler));
 
-		// Suggest completions from the language's input history, except while
-		// the history browser is up or the user is navigating history.
+		// Suggest completions from the language's input history and open files,
+		// except while the history browser is up or the user is navigating history.
+		const isSuggesting = () => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined;
 		disposableStore.add(registerHistoryInlineCompletionsProvider(
 			services.languageFeaturesService,
 			inputModel,
-			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined ?
-				getLanguageInputEntries() :
-				[],
+			() => isSuggesting() ? getLanguageInputEntries() : [],
 			() => ({
 				suggestNextCommand: services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true,
 				maxLines: services.configurationService.getValue<number>(inlineSuggestionsMaxLinesSettingId),
-			})
+				includeFiles: services.configurationService.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
+			}),
+			async (prefix, maxLines, token) => {
+				if (!isSuggesting()) {
+					return [];
+				}
+				const editor = services.editorService.activeTextEditorControl;
+				const model = isCodeEditor(editor) ? editor.getModel() : null;
+				const position = isCodeEditor(editor) ? editor.getPosition() : null;
+				const activeCursor: IActiveCursor | undefined = model && position ?
+					{ model, lineNumber: position.lineNumber } :
+					undefined;
+				return findFileStatements(
+					services.modelService.getModels(),
+					services.languageFeaturesService,
+					props.positronConsoleInstance.runtimeMetadata.languageId,
+					prefix,
+					maxLines,
+					activeCursor,
+					token
+				);
+			}
 		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for

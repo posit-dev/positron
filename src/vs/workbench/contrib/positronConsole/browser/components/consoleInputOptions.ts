@@ -42,7 +42,7 @@ export function createConsoleInputEditorOptions(configurationService: IConfigura
 			// The Console setting, not the editor one, turns inline suggestions on.
 			inlineSuggest: {
 				...editorOptions.inlineSuggest,
-				enabled: configurationService.getValue<string>(inlineSuggestionsSettingId) === 'history',
+				enabled: configurationService.getValue<string>(inlineSuggestionsSettingId) !== 'off',
 			},
 			minimap: {
 				enabled: false

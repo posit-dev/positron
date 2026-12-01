@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model.js';
@@ -26,29 +27,35 @@ export interface IHistorySuggestionOptions {
 
 	/** The most lines a command can have to be suggested */
 	readonly maxLines: number;
+
+	/** Whether to also suggest statements from open files */
+	readonly includeFiles: boolean;
 }
 
 /**
  * Registers an inline completions provider that suggests completing the
- * Console input with code run before.
+ * Console input with code run before, and then with statements from open files.
  *
  * @param languageFeaturesService The language features service.
  * @param model The Console input's text model; the provider applies to it alone.
  * @param getEntries Returns the history entries to suggest from, oldest first.
  * @param getOptions Returns the options for suggesting.
+ * @param findFileStatements Finds statements in open files that complete a
+ * one-line prefix and have at most the given number of lines.
  * @returns A disposable that unregisters the provider.
  */
 export function registerHistoryInlineCompletionsProvider(
 	languageFeaturesService: ILanguageFeaturesService,
 	model: ITextModel,
 	getEntries: () => readonly IInputHistoryEntry[],
-	getOptions: () => IHistorySuggestionOptions
+	getOptions: () => IHistorySuggestionOptions,
+	findFileStatements: (prefix: string, maxLines: number, token: CancellationToken) => Promise<string[]>
 ): IDisposable {
 	return languageFeaturesService.inlineCompletionsProvider.register(
 		{ scheme: model.uri.scheme, pattern: model.uri.fsPath, hasAccessToAllModels: true },
 		{
 			groupId: CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID,
-			provideInlineCompletions: (textModel, position) => {
+			provideInlineCompletions: async (textModel, position, _context, token) => {
 				const prefix = textModel.getValueInRange(
 					new Range(1, 1, position.lineNumber, position.column),
 					EndOfLinePreference.LF
@@ -57,6 +64,10 @@ export function registerHistoryInlineCompletionsProvider(
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= MINIMUM_PREFIX_LENGTH) {
 					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines);
+					if (options.includeFiles && !prefix.includes('\n')) {
+						const statements = await findFileStatements(prefix, options.maxLines, token);
+						suggestions.push(...statements.filter(statement => !suggestions.includes(statement)));
+					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the
 					// next command, and keep suggesting it as its start is typed.
