@@ -304,18 +304,20 @@ async function expectSessionRunsSwappedBuild(sessionUser: string): Promise<void>
 		}
 	}
 
-	if (expectedCommit) {
-		// A user-installed copy replaces the built-in one only when it is newer (see dedupExtensions).
-		// The profile's extensions.json lists what is installed; leftover folders are not.
-		const installedJson = (await runDockerCommand(
-			`docker exec ${CONTAINER_NAME} bash -c "cat /home/${sessionUser}/.positron-server/extensions/extensions.json 2>/dev/null || true"`,
-			'Read the user-installed extensions'
-		)).stdout.trim();
-		const installed: { identifier: { id: string }; version: string }[] = installedJson ? JSON.parse(installedJson) : [];
-		for (const extension of installed) {
-			if (extension.identifier.id.toLowerCase() === WORKBENCH_EXTENSION_ID && packagedVersions.some(version => isNewerVersion(extension.version, version))) {
-				problems.push(`a user-installed ${WORKBENCH_EXTENSION_ID} ${extension.version} replaces the packaged one`);
-			}
+	if (!expectedCommit) {
+		return;
+	}
+
+	// A user-installed copy replaces the built-in one only when it is newer (see dedupExtensions).
+	// The profile's extensions.json lists what is installed; leftover folders are not.
+	const installedJson = (await runDockerCommand(
+		`docker exec ${CONTAINER_NAME} bash -c "cat /home/${sessionUser}/.positron-server/extensions/extensions.json 2>/dev/null || true"`,
+		'Read the user-installed extensions'
+	)).stdout.trim();
+	const installed: { identifier: { id: string }; version: string }[] = installedJson ? JSON.parse(installedJson) : [];
+	for (const extension of installed) {
+		if (extension.identifier.id.toLowerCase() === WORKBENCH_EXTENSION_ID && packagedVersions.some(version => isNewerVersion(extension.version, version))) {
+			problems.push(`a user-installed ${WORKBENCH_EXTENSION_ID} ${extension.version} replaces the packaged one`);
 		}
 	}
 

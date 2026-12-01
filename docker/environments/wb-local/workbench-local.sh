@@ -474,11 +474,10 @@ wb_default_license_needle() {
 # does (.github/actions/setup-workbench-docker): into positron-server/new when
 # the Workbench package ships a bundled Positron beside it (which is then moved
 # aside), otherwise over positron-server itself -- the same slot
-# install-workbench.sh picks. Extracted
-# next to the target, then renamed into place, so a bad tarball never leaves a
-# half-replaced install. Only rserver is restarted: the launcher does not need
-# the new build, and restarting it would end every running session. Sessions
-# running on the bundled build are ended, since it's moved aside.
+# install-workbench.sh picks. Extracted next to the target, then renamed into
+# place, so a bad tarball never leaves a half-replaced install. Only rserver is
+# restarted: the launcher does not need the new build, and restarting it would
+# end every running session.
 wb_apply_positron_build() {
 	echo "Installing Positron build: ${WB_BUILD_LABEL}"
 	docker cp "$WB_BUILD_TARBALL" test:/tmp/wb-local-positron-build.tar.gz >/dev/null
@@ -491,6 +490,7 @@ wb_apply_positron_build() {
 		set -euo pipefail
 		P=/usr/lib/rstudio-server/bin/positron-server
 		stage=/usr/lib/rstudio-server/bin/.wb-local-positron-stage
+		# Same path as the CI action and install-workbench.sh.
 		moved=/usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
 		if [ -d "$P/bundled" ] || [ -d "$moved" ]; then target="$P/new"; else target="$P"; fi
 		rm -rf "$stage"
@@ -500,6 +500,12 @@ wb_apply_positron_build() {
 		if [ ! -f "$stage/product.json" ] || [ ! -f "$stage/out/vs/code/browser/workbench/rsLoginCheck.js" ]; then
 			rm -rf "$stage"
 			echo "That tarball is not a Positron Workbench build (vscode-reh-web-pwb-linux-*)." >&2
+			exit 1
+		fi
+		commit=$(sed -n "s/.*\"commit\": *\"\([0-9a-f]*\)\".*/\1/p" "$stage/product.json" | head -n 1)
+		if [ -z "$commit" ]; then
+			rm -rf "$stage"
+			echo "That build has no commit in its product.json." >&2
 			exit 1
 		fi
 		# Bundled into server-main.js in a packaged build; the directory covers
@@ -526,7 +532,7 @@ wb_apply_positron_build() {
 			mv "$P/bundled" "$moved"
 		fi
 		printf "%s\n" "$WB_BUILD_LABEL" > "$WB_BUILD_MARKER"
-		sed -n "s/.*\"commit\": *\"\([0-9a-f]*\)\".*/\1/p" "$target/product.json" | head -n 1 > "$WB_SWAPPED_COMMIT_MARKER"
+		printf "%s\n" "$commit" > "$WB_SWAPPED_COMMIT_MARKER"
 	'
 	docker exec test bash -c 'sudo supervisorctl restart rstudio-server' >/dev/null 2>&1 || true
 	wb_ensure_workbench

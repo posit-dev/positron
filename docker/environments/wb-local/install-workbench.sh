@@ -559,7 +559,8 @@ fi
 echo "Installing Workbench..."
 stop_workbench
 # A custom build swap moves the bundled Positron aside. Put it back first, so the
-# package manager finds its own files where it installed them.
+# package manager finds its own files where it installed them. Same path as the
+# CI action and workbench-local.sh.
 SWAPPED_OUT=/usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
 if [ -d "$SWAPPED_OUT" ] && [ ! -d /usr/lib/rstudio-server/bin/positron-server/bundled ]; then
     sudo mv "$SWAPPED_OUT" /usr/lib/rstudio-server/bin/positron-server/bundled
