@@ -8,7 +8,15 @@ import { RuntimeOnlineState, RuntimeState } from '../../../services/languageRunt
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService, RuntimeClientType, RuntimeStartMode } from '../../../services/runtimeSession/common/runtimeSessionService.js';
-import { GGSQL_LANGUAGE, leadingConnectLine } from '../common/quartoLanguages.js';
+import { connectLine, GGSQL_LANGUAGE, leadingConnectLine } from '../common/quartoLanguages.js';
+
+/**
+ * The database a ggsql kernel starts on when it is not told one: the default
+ * of `--reader` in ggsql-jupyter (`src/main.rs`). The ggsql extension never
+ * passes `--reader` when it creates a Positron session (`createSession` in
+ * ggsql-vscode's `src/manager.ts`), so every ggsql console starts here.
+ */
+const DEFAULT_STARTUP_LINE = connectLine('duckdb://memory');
 
 /** What is known of one ggsql session's database. */
 interface SessionDatabase {
@@ -69,6 +77,8 @@ interface SessionDatabase {
  *    Positron listens for new comms, so it usually arrives through Positron's
  *    listing of the comms already open, which the connections service reports.
  *    Once a `@connect` line has started to run, a comm is a move instead.
+ *    That listing runs once per session, so a kernel that replaces one that
+ *    exited never reports its startup database; ggsql's default stands in.
  */
 export class GgsqlSessionDatabases extends Disposable {
 	private readonly _databases = new Map<string, SessionDatabase>();
@@ -103,9 +113,15 @@ export class GgsqlSessionDatabases extends Disposable {
 		return database ? database.expected : this._connectionsService.getSessionConnectionCode(sessionId);
 	}
 
-	/** The `@connect` line of the database a session's kernel started on, if known. */
-	startupLine(sessionId: string): string | undefined {
-		return this._databases.get(sessionId)?.startup;
+	/**
+	 * The `@connect` line of the database a session's kernel started on: the
+	 * one its startup comm named, or else ggsql's default. The startup comm is
+	 * missed for a kernel that replaced one that exited (Positron lists the
+	 * comms already open only once per session) and for a session that was
+	 * already running when this started watching.
+	 */
+	startupLine(sessionId: string): string {
+		return this._databases.get(sessionId)?.startup ?? DEFAULT_STARTUP_LINE;
 	}
 
 	/** Notes that code starting with a `@connect` line is about to be sent to a session. */

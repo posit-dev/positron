@@ -541,6 +541,31 @@ describe('QuartoExecutionManager', () => {
 			]);
 		});
 
+		it('resets a restarted session to ggsql\'s default database for a cell that names none', async () => {
+			const restartLines = [
+				'```{sql}', 'SELECT current_database() AS db;', '```',                // 1-3
+				'```{sql}', '-- @connect: sqlite://out/bikeshare.sqlite', 'SELECT 1;', '```', // 4-7
+			];
+			const documentUri = URI.file('/test-connect-restart.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('z', 0, 1, 3), cell('s', 1, 4, 7)], restartLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return restartLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const ggsql = ctx.disposables.add(new TestLanguageRuntimeSession(createSessionMetadata('ggsql-restart'), { ...TestLanguageRuntimeMetadata, languageId: 'ggsql' }));
+			mockRuntimeSessionService.willStartSession.fire({ session: ggsql, startMode: RuntimeStartMode.Starting, activate: false, hasConsole: true });
+			ggsql.setRuntimeState(RuntimeState.Exited);
+			// The new kernel's startup comm opens before Positron listens for
+			// comms, and is never listed for a restart, so nothing reports it.
+			const sqlite = await executionManager.consoleCode(documentUri, 5, '-- @connect: sqlite://out/bikeshare.sqlite\nSELECT 1;', 'ggsql-restart');
+			ggsql.receiveInputMessage({ parent_id: 'sqlite', code: sqlite });
+			const moveComm = ctx.disposables.add(new TestRuntimeClientInstance('move', RuntimeClientType.Connection));
+			ggsql.receiveClientCreatedMessage(moveComm, { data: { code: '-- @connect: sqlite://out/bikeshare.sqlite' } });
+
+			expect(await executionManager.consoleCode(documentUri, 2, 'SELECT current_database() AS db;', 'ggsql-restart'))
+				.toBe('-- @connect: duckdb://memory\nSELECT current_database() AS db;');
+		});
+
 		it('passes over an earlier cell with eval: false, which a render never runs', async () => {
 			const evalLines = [
 				'```{sql}', '-- @connect: duckdb://a.db', 'SELECT 1;', '```',                       // 1-4

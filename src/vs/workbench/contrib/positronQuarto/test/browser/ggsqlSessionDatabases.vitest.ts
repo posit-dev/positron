@@ -148,33 +148,41 @@ describe('GgsqlSessionDatabases', () => {
 
 	it('takes the startup database from Positron\'s listing of open comms, and a later comm as a move', () => {
 		session = startSession();
-		listed.fire({ sessionId: 'g', code: MEMORY });   // the startup comm, found by listing
+		listed.fire({ sessionId: 'g', code: B });   // the startup comm, found by listing
 		databases.noteSent('g', A);
 		echo('connect', `${A}\nSELECT 1`);
 		report(A);
 		listed.fire({ sessionId: 'g', code: A });   // the connections service reporting the move
 
-		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([MEMORY, A]);
+		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([B, A]);
 	});
 
-	it('does not take a move as the startup database when the startup comm was missed', () => {
+	it('falls back to ggsql\'s default startup database, not a move, when the startup comm was missed', () => {
 		session = startSession();
 		databases.noteSent('g', A);
 		echo('connect', `${A}\nSELECT 1`);
 		report(A);
 
-		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([undefined, A]);
+		expect([databases.startupLine('g'), databases.expectedLine('g')]).toEqual([MEMORY, A]);
 	});
 
-	it('takes the startup database of a kernel that replaces one that exited', () => {
+	it('falls back to ggsql\'s default startup database for a kernel that replaces one that exited', () => {
+		listed.fire({ sessionId: 'g', code: B });   // the first kernel's startup comm
 		databases.noteSent('g', A);
+		echo('connect', `${A}\nSELECT 1`);
+		report(A);
 		session.setRuntimeState(RuntimeState.Exited);
 		const afterExit = [databases.startupLine('g'), databases.expectedLine('g')];
-		report('-- @connect: duckdb://memory?restarted');
+
+		// The new kernel's startup comm opens before Positron listens and is
+		// never listed again, so the first report is of the cell's move.
+		databases.noteSent('g', A);
+		echo('reconnect', `${A}\nSELECT 1`);
+		report(A);
 
 		expect([afterExit, [databases.startupLine('g'), databases.expectedLine('g')]]).toEqual([
-			[undefined, undefined],
-			['-- @connect: duckdb://memory?restarted', '-- @connect: duckdb://memory?restarted'],
+			[MEMORY, undefined],
+			[MEMORY, A],
 		]);
 	});
 
@@ -184,6 +192,6 @@ describe('GgsqlSessionDatabases', () => {
 		const before = [databases.startupLine('g'), databases.expectedLine('g')];
 		report(B);
 
-		expect([before, [databases.startupLine('g'), databases.expectedLine('g')]]).toEqual([[undefined, A], [undefined, B]]);
+		expect([before, [databases.startupLine('g'), databases.expectedLine('g')]]).toEqual([[MEMORY, A], [MEMORY, B]]);
 	});
 });

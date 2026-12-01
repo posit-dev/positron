@@ -22,10 +22,11 @@ export interface IQuartoConsoleCode {
  * The code is prepared for a session: the one asked for, or else the language's
  * live console session. Code that preparing changed, such as a statement given
  * its cell's `@connect` line, is pinned to that session, since the preamble was
- * decided for it, and so is code that starts with its own `@connect` line. Any other code keeps the session it was asked to run in, if
- * any, and is otherwise left for the console service to route. Unless the
- * caller names it, an exited session is never the one prepared for, so code
- * is never pinned to it.
+ * decided for it, and so is code that starts with its own `@connect` line.
+ * Any other code keeps the session it was asked to run in, if any, and is
+ * otherwise left for the console service to route. Unless the caller names
+ * it, an exited session is never the one prepared for, so code is never
+ * pinned to it.
  *
  * @param documentUri The Quarto document.
  * @param lineNumber A line of the cell the code comes from (1-based), or
