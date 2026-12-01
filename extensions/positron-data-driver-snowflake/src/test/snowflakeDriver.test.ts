@@ -1453,9 +1453,14 @@ suite('Snowflake ggsql Connection Code', () => {
 	});
 
 	test('Connect With offers only the languages each connection can generate code for', () => {
-		const languages = (mechanismId: string, connectionName: string | undefined, managed: boolean) =>
-			snowflakeConnectionLanguageIds(mechanismId, { connectionName }, managed);
+		const fileConnections = { workbench: { account: 'a', warehouse: 'WH' } };
+		const languages = (mechanismId: string, connectionName: string | undefined, managed: boolean, params: positron.DataConnectionParameterValues = {}, files: typeof fileConnections = fileConnections) =>
+			snowflakeConnectionLanguageIds(mechanismId, { ...params, ...(connectionName ? { connectionName } : {}) }, managed, files);
 		assert.deepStrictEqual({
+			// A setting that would break the line gets no line, so no menu item: for the mechanism's
+			// own parameters, and for an entry's settings in connections.toml.
+			workbenchMechanismBadRole: languages('workbench-oauth', undefined, true, { role: 'x;Token=y' }),
+			workbenchEntryBadWarehouse: languages('connections-file', 'workbench', true, {}, { workbench: { account: 'a', warehouse: 'a;b' } }),
 			workbenchMechanism: languages('workbench-oauth', undefined, true),
 			workbenchMechanismOffWorkbench: languages('workbench-oauth', undefined, false),
 			workbenchEntry: languages('connections-file', 'workbench', true),
@@ -1464,6 +1469,8 @@ suite('Snowflake ggsql Connection Code', () => {
 			pat: languages('pat', undefined, true),
 			keypairOffWorkbench: languages('keypair', undefined, false),
 		}, {
+			workbenchMechanismBadRole: ['python', 'r'],
+			workbenchEntryBadWarehouse: ['python'],
 			workbenchMechanism: ['python', 'r', 'ggsql'],
 			// Matches generateConnectionCode. Off Workbench the driver does not declare ggsql, so
 			// Positron leaves it out anyway.

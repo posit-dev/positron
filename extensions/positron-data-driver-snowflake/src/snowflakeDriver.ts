@@ -368,20 +368,31 @@ export function isWorkbenchGgsqlTarget(
 }
 
 /**
+ * A stand-in for the Workbench account when checking whether a connection's settings make a ggsql
+ * line. The real account comes from the Workbench credential, which is read only when code is
+ * generated.
+ */
+const GGSQL_CHECK_CREDENTIAL = { locator: 'account' };
+
+/**
  * The languages one connection can generate code for, for Connect With. A connections.toml entry has
- * Python code only, and ggsql works only with the Workbench credential.
+ * Python code only, and ggsql works only with the Workbench credential and settings that make a line
+ * (the same check {@link snowflakeWorkbenchGgsqlCode} makes).
  *
  * @param mechanismId The connection's mechanism.
  * @param params The mechanism's parameter values.
  * @param workbenchManaged Whether Workbench supplies the Snowflake credential in this session.
+ * @param fileConnections The named connections now in connections.toml.
  */
 export function snowflakeConnectionLanguageIds(
 	mechanismId: string,
 	params: positron.DataConnectionParameterValues,
-	workbenchManaged: boolean
+	workbenchManaged: boolean,
+	fileConnections: Record<string, SnowflakeConnectionsFileEntry>
 ): string[] {
 	const languageIds = mechanismId === CONNECTIONS_FILE_MECHANISM_ID ? ['python'] : ['python', 'r'];
-	if (isWorkbenchGgsqlTarget(mechanismId, params, workbenchManaged)) {
+	if (isWorkbenchGgsqlTarget(mechanismId, params, workbenchManaged)
+		&& snowflakeWorkbenchGgsqlCode(GGSQL_CHECK_CREDENTIAL, workbenchGgsqlSessionParams(mechanismId, params, fileConnections), 'Snowflake').length > 0) {
 		languageIds.push('ggsql');
 	}
 	return languageIds;
@@ -945,7 +956,7 @@ export function createSnowflakeDriver(
 			return connection;
 		},
 		async getSupportedLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<string[]> {
-			return snowflakeConnectionLanguageIds(mechanismId, params, isWorkbenchManaged(SNOWFLAKE_MANAGED_ENV_VAR));
+			return snowflakeConnectionLanguageIds(mechanismId, params, isWorkbenchManaged(SNOWFLAKE_MANAGED_ENV_VAR), fileConnections);
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
 			if (languageId === 'ggsql') {
