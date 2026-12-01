@@ -255,6 +255,7 @@ describe('Save Plot dialog size', () => {
 			onResolutionChange: vi.fn(),
 			onCopy: vi.fn(),
 		});
+		// Save's frame is 150 px shorter than Copy's: the height of its Directory, Name and Format rows.
 		expect(await screen.findByTestId('plot-size-frame')).toHaveStyle({ height: '540px' });
 	});
 
@@ -438,8 +439,9 @@ describe('Save Plot dialog drawing', () => {
 		await close(user);
 	});
 
-	it('holds the size while a save waits, so the file has the size shown', async () => {
+	it('holds the size while a save waits, and frees it when the save fails', async () => {
 		const { renderOnce, user } = await open({ keepRatio: false });
+		const handle = () => screen.getByRole('button', { name: 'Resize plot' });
 
 		await user.click(saveButton());
 		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
@@ -447,8 +449,13 @@ describe('Save Plot dialog drawing', () => {
 
 		expect(widthInput()).toHaveAttribute('readonly');
 		expect(widthInput()).toHaveValue(700);
-		expect(screen.getByRole('button', { name: 'Resize plot' })).toBeDisabled();
+		expect(handle()).toBeDisabled();
 		expect(renderOnce).toHaveBeenCalledTimes(1);
+
+		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
+		await vi.waitFor(() => expect(widthInput()).not.toHaveAttribute('readonly'));
+		expect(handle()).toBeEnabled();
+		expect(screen.getByRole('checkbox', { name: LOCK_NAME })).toBeEnabled();
 		await close(user);
 	});
 
@@ -474,7 +481,6 @@ describe('Save Plot dialog drawing', () => {
 
 		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledTimes(1));
 		expect(showPrompt).toHaveBeenCalledTimes(1);
-		showPrompt.mockRestore();
 		await close(user);
 	});
 

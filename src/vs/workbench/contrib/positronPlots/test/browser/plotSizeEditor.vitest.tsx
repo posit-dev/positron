@@ -533,7 +533,7 @@ describe('PlotSizeEditor', () => {
 		const { user, onCommit } = renderEditor({ keepRatio: true, locked: true });
 
 		await user.type(widthBox(), '9');
-		await advance(1000);
+		advance(TYPED_SIZE_DELAY_MS);
 
 		expect(widthBox()).toHaveAttribute('readonly');
 		expect(heightBox()).toHaveAttribute('readonly');
