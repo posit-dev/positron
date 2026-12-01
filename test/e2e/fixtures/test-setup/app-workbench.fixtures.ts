@@ -260,6 +260,23 @@ async function expectSessionRunsSwappedBuild(sessionUser: string): Promise<void>
 		'Read the commit of the swapped-in Positron build'
 	)).stdout.trim();
 
+	if (expectedCommit) {
+		await checkRunningBuilds(sessionUser, expectedCommit);
+		return;
+	}
+
+	// Nothing was swapped in (e.g. the nightly), so only log and never fail the suite.
+	try {
+		await checkRunningBuilds(sessionUser, undefined);
+	} catch (error) {
+		console.warn(`Could not tell which Positron build the Workbench session runs: ${error}`);
+	}
+}
+
+/**
+ * Logs the build each running session uses and, given `expectedCommit`, throws unless they all match it.
+ */
+async function checkRunningBuilds(sessionUser: string, expectedCommit: string | undefined): Promise<void> {
 	// The launch script resolves its own path, so the server runs as `<build>/out/server-main.js`.
 	const processes = (await runDockerCommand(
 		`docker exec ${CONTAINER_NAME} ps -ww -eo args`,
