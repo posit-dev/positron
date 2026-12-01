@@ -434,6 +434,27 @@ suite('Databricks Driver Tests', () => {
 		assert.deepStrictEqual((await metricView.getChildren!()).map(g => g.name), ['Dimensions', 'Measures']);
 	});
 
+	test('a metric view with no readable fields offers no query rather than SELECT *', async () => {
+		const previewed: string[] = [];
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.tables/.test(sql)) {
+				return { rows: [{ table_name: 'broken' }] };
+			}
+			if (/^DESCRIBE TABLE EXTENDED `main`\.`sales`\.`broken` AS JSON$/.test(sql)) {
+				// No columns, and a definition that does not parse: no dimension or measure can be read.
+				return { rows: [{ json_metadata: JSON.stringify({ type: 'METRIC_VIEW', view_text: 'dimensions: [', columns: [] }) }] };
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'broken', 'VIEW')]);
+		const host = { ...noopHost, previewQuery: async (_client: unknown, _key: string[], query: string) => { previewed.push(query); return 'ds'; } };
+		const [broken] = await groupChildren(createSchemaNode(mock, host, 'main', 'sales'), positron.DataConnectionNodeKind.GroupSemanticViews);
+
+		await assert.rejects(async () => broken.preview!(), /No dimensions or measures could be read from metric view broken/);
+		assert.deepStrictEqual(previewed, []);
+		const queryTab = (await broken.getDetails!()).tabs!.find(t => t.title === 'Query')!;
+		assert.deepStrictEqual(queryTab.sections.map(s => s.title), ['How to Query']);
+	});
+
 	test('metric view details show its source, members, a query, and its YAML', async () => {
 		const schemaNode = createSchemaNode(metricViewClient(), noopHost, 'main', 'sales');
 		const [metricView] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews);

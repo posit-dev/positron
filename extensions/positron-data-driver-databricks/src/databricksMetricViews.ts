@@ -179,6 +179,10 @@ function createMetricViewNode(
 		},
 		async preview() {
 			const view = await describe();
+			// With nothing to select, the only query left is SELECT *, which a metric view rejects.
+			if (!hasFields(view)) {
+				throw new Error(vscode.l10n.t('No dimensions or measures could be read from metric view {0}, so there is nothing to query.', name));
+			}
 			return host.previewQuery(
 				client,
 				[catalog, schemaName, name],
@@ -438,15 +442,21 @@ function metricViewDetails(context: MetricViewContext, view: MetricView, listing
 	};
 }
 
+/** Whether any dimension or measure of the metric view could be read, so it has something to select. */
+function hasFields(view: MetricView): boolean {
+	return view.dimensions.length > 0 || view.measures.length > 0;
+}
+
 /**
  * Builds the sections that show how to query a metric view: a query by its first dimension (by its
  * first time dimension, if it has one, since that's the breakdown most people want first), a query
- * by every dimension, and a short guide to how a metric view is queried.
+ * by every dimension, and a short guide to how a metric view is queried. The example queries are left
+ * out when no dimensions or measures could be read, since there is nothing to select.
  */
 function querySections(context: MetricViewContext, view: MetricView): positron.DataConnectionNodeDetailsSection[] {
 	const firstDimension = view.dimensions.find(f => isTimeType(f.dataType)) ?? view.dimensions[0];
 	const measures = view.measures.map(f => f.name);
-	return [
+	const examples: positron.DataConnectionNodeDetailsSection[] = hasFields(view) ? [
 		{
 			kind: 'code',
 			title: vscode.l10n.t('Example'),
@@ -459,6 +469,9 @@ function querySections(context: MetricViewContext, view: MetricView): positron.D
 			languageId: 'sql',
 			code: metricViewQuery(context.ref, view.dimensions.map(f => f.name), measures, true),
 		},
+	] : [];
+	return [
+		...examples,
 		{
 			kind: 'items',
 			title: vscode.l10n.t('How to Query'),
