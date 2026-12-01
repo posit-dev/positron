@@ -451,33 +451,8 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	const deleteSession = async () => {
 		// Prevent the button from being clicked multiple times
 		setDeleteDisabled(true);
-		let wasRegistered = false;
-		try {
-			if (services.runtimeSessionService.getSession(positronConsoleInstance.sessionId)) {
-				wasRegistered = true;
-				await services.runtimeSessionService.deleteSession(positronConsoleInstance.sessionId);
-			} else {
-				// If the session is not found, it may have been deleted already
-				// or is a provisional session. In this case, we can delete the
-				// session from the Positron Console service.
-				services.positronConsoleService.deletePositronConsoleSession(positronConsoleInstance.sessionId);
-			}
-		} catch (error) {
-			const message = error.message || JSON.stringify(error);
-
-			// `deleteSession()` removes the session before rethrowing if force-quit
-			// cannot stop its runtime.
-			if (wasRegistered && !services.runtimeSessionService.getSession(positronConsoleInstance.sessionId)) {
-				services.notificationService.warn(
-					localize('positronDeleteSessionRuntimeStillRunning', "Session deleted, but its runtime may still be running: {0}", message)
-				);
-				return;
-			}
-
-			// Show an error notification if the session could not be deleted.
-			services.notificationService.error(
-				localize('positronDeleteSessionError', "Failed to delete session: {0}", message)
-			);
+		const deleted = await services.positronConsoleService.deleteConsole(positronConsoleInstance.sessionId);
+		if (!deleted) {
 			// Re-enable the button if the session could not be deleted.
 			// If it is deleted, the component is destroyed and the
 			// button is no longer clickable anyway.

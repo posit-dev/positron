@@ -3,19 +3,18 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { IAction } from '../../../../../base/common/actions.js';
-import { Event } from '../../../../../base/common/event.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
-import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
-import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -250,24 +249,8 @@ describe('ConsoleTab', () => {
 	});
 
 	describe('delete session', () => {
-		async function clickDelete(sessionId: string, stillRegisteredAfterFailure: boolean) {
+		function renderTab(sessionId: string) {
 			const instance = addActiveConsoleInstance(sessionId, 'My Python Session');
-			const session = stubInterface<ILanguageRuntimeSession>({
-				sessionId,
-				getRuntimeState: () => RuntimeState.Ready,
-				onDidUpdateResourceUsage: Event.None,
-			});
-			let registered = true;
-			const runtimeSessionService = ctx.reactServices.runtimeSessionService;
-			vi.spyOn(runtimeSessionService, 'getSession')
-				.mockImplementation(() => registered ? session : undefined);
-			vi.spyOn(runtimeSessionService, 'deleteSession').mockImplementation(async () => {
-				registered = stillRegisteredAfterFailure;
-				throw new Error('runtime did not exit');
-			});
-			const warn = vi.spyOn(ctx.reactServices.notificationService, 'warn');
-			const error = vi.spyOn(ctx.reactServices.notificationService, 'error');
-
 			rtl.render(
 				<PositronConsoleContextProvider>
 					<ConsoleTab
@@ -280,26 +263,24 @@ describe('ConsoleTab', () => {
 					/>
 				</PositronConsoleContextProvider>
 			);
-			await userEvent.setup().click(screen.getByTestId('trash-session'));
-
-			return {
-				warn: warn.mock.calls.map(([message]) => message),
-				error: error.mock.calls.map(([message]) => message),
-			};
+			return screen.getByTestId('trash-session');
 		}
 
-		it('warns that the runtime may still be running when deletion removed the session but rethrew', async () => {
-			expect(await clickDelete('test-session-delete-1', false)).toEqual({
-				warn: ['Session deleted, but its runtime may still be running: runtime did not exit'],
-				error: [],
-			});
+		it('deletes the console through the console service', async () => {
+			const deleteConsole = vi.spyOn(ctx.reactServices.positronConsoleService, 'deleteConsole').mockResolvedValue(true);
+
+			await userEvent.setup().click(renderTab('test-session-delete-1'));
+
+			expect(deleteConsole).toHaveBeenCalledWith('test-session-delete-1');
 		});
 
-		it('reports a failed deletion when the session is still registered', async () => {
-			expect(await clickDelete('test-session-delete-2', true)).toEqual({
-				warn: [],
-				error: ['Failed to delete session: runtime did not exit'],
-			});
+		it('turns the delete button back on when the user cancels deleting a busy session', async () => {
+			vi.spyOn(ctx.reactServices.positronConsoleService, 'deleteConsole').mockResolvedValue(false);
+			const deleteButton = renderTab('test-session-delete-2');
+
+			await userEvent.setup().click(deleteButton);
+
+			await waitFor(() => expect(deleteButton).toBeEnabled());
 		});
 	});
 

@@ -1158,9 +1158,49 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	}
 
 	/**
-	 * Deletes the Positron console instance corresponding to the given session ID.
+	 * Deletes the session for a console, and with it the console.
 	 *
-	 * @param sessionId The session ID to delete.
+	 * @param sessionId The session ID of the console to delete.
+	 * @returns Whether the console was deleted.
+	 */
+	async deleteConsole(sessionId: string): Promise<boolean> {
+		let wasRegistered = false;
+		try {
+			if (this._runtimeSessionService.getSession(sessionId)) {
+				wasRegistered = true;
+				// False when the user cancels deleting a busy session.
+				return await this._runtimeSessionService.deleteSession(sessionId);
+			}
+
+			// A provisional console whose session never connected, or one whose session is
+			// already gone.
+			this.deletePositronConsoleSession(sessionId);
+			return true;
+		} catch (error) {
+			const message = error.message || JSON.stringify(error);
+
+			// `deleteSession()` removes the session before rethrowing if force-quit cannot stop its
+			// runtime.
+			if (wasRegistered && !this._runtimeSessionService.getSession(sessionId)) {
+				this._notificationService.warn(
+					localize('positronDeleteSessionRuntimeStillRunning', "Session deleted, but its runtime may still be running: {0}", message)
+				);
+				return true;
+			}
+
+			this._notificationService.error(
+				localize('positronDeleteSessionError', "Failed to delete session: {0}", message)
+			);
+			return false;
+		}
+	}
+
+	/**
+	 * Removes the console for the given session ID. It does not delete the session, so it is only
+	 * called after the session is gone or for a console that never had one. To delete a console,
+	 * use deleteConsole.
+	 *
+	 * @param sessionId The session ID of the console to remove.
 	 */
 	deletePositronConsoleSession(sessionId: string): void {
 		const consoleInstance = this._positronConsoleInstancesBySessionId.get(sessionId);

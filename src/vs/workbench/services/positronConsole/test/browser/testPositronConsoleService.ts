@@ -137,6 +137,16 @@ export class TestPositronConsoleService implements IPositronConsoleService {
 	}
 
 	/**
+	 * Remove the console with the given session ID.
+	 * @param sessionId The session ID of the console to delete.
+	 * @returns Always true.
+	 */
+	async deleteConsole(sessionId: string): Promise<boolean> {
+		this.deletePositronConsoleSession(sessionId);
+		return true;
+	}
+
+	/**
 	 * Remove the console instance with the given session ID.
 	 * @param sessionId The session ID of the console to delete.
 	 */

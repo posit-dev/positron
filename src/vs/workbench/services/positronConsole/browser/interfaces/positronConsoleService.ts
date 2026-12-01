@@ -113,17 +113,6 @@ export interface IPositronConsoleService {
 	setActivePositronConsoleSession(sessionId: string): void;
 
 	/**
-	 * Remove the console instance with the given session ID.
-	 *
-	 * As with setActivePositronConsoleSession, this is only used to remove
-	 * provisional instances that aren't tied to a session. Typically, session
-	 * deletion should be handled by the runtime session service.
-	 *
-	 * @param sessionId
-	 */
-	deletePositronConsoleSession(sessionId: string): void;
-
-	/**
 	 * Make the console for the given session the active console. Use this when the user picks a
 	 * console, for example by clicking its tab or picking it in the Switch Console dropdown.
 	 *
@@ -137,6 +126,17 @@ export interface IPositronConsoleService {
 	 * @param sessionId The session ID of the console to activate.
 	 */
 	activateConsoleForSession(sessionId: string): void;
+
+	/**
+	 * Delete the session for a console, and with it the console. A provisional console whose
+	 * session never connected is removed directly. Failures are reported to the user with a
+	 * notification.
+	 *
+	 * @param sessionId The session ID of the console to delete.
+	 * @returns Whether the console was deleted. False when the deletion failed, or when the user
+	 * cancelled deleting a busy session.
+	 */
+	deleteConsole(sessionId: string): Promise<boolean>;
 
 	/**
 	 * The onDidChangeConsoleWidth event.
