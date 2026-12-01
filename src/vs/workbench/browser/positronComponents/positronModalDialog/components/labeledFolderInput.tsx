@@ -36,7 +36,7 @@ export interface LabeledFolderInputProps {
 	 * By default the user can type into the input field.
 	 */
 	readOnlyInput?: boolean;
-	disabled?: boolean;
+	browseDisabled?: boolean;
 	inputRef?: React.RefObject<HTMLInputElement>;
 	onBrowse: VoidFunction;
 	onChange: ChangeEventHandler<HTMLInputElement>;
@@ -67,8 +67,8 @@ export const LabeledFolderInput = ({ skipValidation = false, ...props }: Labeled
 			<label>
 				{props.label}
 				<div className='folder-input'>
-					<input className='text-input' disabled={props.disabled} maxLength={255} placeholder={props.placeholder} readOnly={props.readOnlyInput} type='text' value={props.value} onChange={props.onChange} />
-					<Button className='browse-button' disabled={props.disabled} onPressed={props.onBrowse}>
+					<input className='text-input' maxLength={255} placeholder={props.placeholder} readOnly={props.readOnlyInput} type='text' value={props.value} onChange={props.onChange} />
+					<Button className='browse-button' disabled={props.browseDisabled} onPressed={props.onBrowse}>
 						{localize('positronFolderInputBrowse', 'Browse...')}
 					</Button>
 				</div>

@@ -424,16 +424,43 @@ describe('Save Plot dialog drawing', () => {
 
 		await user.click(saveButton());
 		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
-		expect(directoryInput()).toBeDisabled();
+		// The text boxes turn read-only rather than disabled, so a focused one keeps focus.
+		expect(directoryInput()).toHaveAttribute('readonly');
 		expect(browseButton()).toBeDisabled();
-		expect(nameInput()).toBeDisabled();
+		expect(nameInput()).toHaveAttribute('readonly');
 		expect(formatButton()).toBeDisabled();
 
 		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
-		await vi.waitFor(() => expect(nameInput()).toBeEnabled());
-		expect(directoryInput()).toBeEnabled();
+		await vi.waitFor(() => expect(nameInput()).not.toHaveAttribute('readonly'));
+		expect(directoryInput()).not.toHaveAttribute('readonly');
 		expect(browseButton()).toBeEnabled();
 		expect(formatButton()).toBeEnabled();
+		await close(user);
+	});
+
+	it('turns Save off while the name is empty', async () => {
+		const { user } = await open();
+
+		await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+
+		expect(saveButton()).toBeDisabled();
+		await close(user);
+	});
+
+	it('asks to overwrite only once when Save is pressed twice', async () => {
+		// Holds the file check open so the second press lands before the first one draws.
+		let fileExists!: (value: boolean) => void;
+		exists.mockReturnValue(new Promise(resolve => fileExists = resolve));
+		const showPrompt = vi.spyOn(ctx.get(IPositronModalDialogsService), 'showModalDialogPrompt');
+		const { renderOnce, user } = await open();
+
+		await user.click(saveButton());
+		await user.click(saveButton());
+		await act(async () => fileExists(true));
+
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledTimes(1));
+		expect(showPrompt).toHaveBeenCalledTimes(1);
+		showPrompt.mockRestore();
 		await close(user);
 	});
 

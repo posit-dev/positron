@@ -110,14 +110,25 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 	// Whether the user picked a resolution, rather than keeping the default.
 	const [resolutionPicked, setResolutionPicked] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null!);
+	// Set while a save is under way, so a second press cannot prompt or save twice.
+	const savingRef = useRef(false);
 
 	// Vector formats draw at 1: a larger pixel ratio would enlarge the page, not sharpen it.
 	const drawResolution = isRasterFormat(format) ? resolution : 1;
 
 	const saveHandler = async () => {
-		if (dialog.disabled || !directory.valid || !name.valid) {
+		if (savingRef.current || dialog.disabled || !directory.valid || !name.valid) {
 			return;
 		}
+		savingRef.current = true;
+		try {
+			await save();
+		} finally {
+			savingRef.current = false;
+		}
+	};
+
+	const save = async () => {
 		const filePath = URI.joinPath(directory.value, `${name.value}.${format}`);
 		if (await services.fileService.exists(filePath)) {
 			const confirmed = await new Promise<boolean>(resolve => {
@@ -213,11 +224,11 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			<ContentArea>
 				<div ref={dialog.contentRef} className='save-plot-content'>
 					<LabeledFolderInput
-						disabled={dialog.busy}
+						browseDisabled={dialog.busy}
 						error={!directory.valid}
 						inputRef={inputRef}
 						label={localize('positron.savePlotModalDialog.directory', "Directory")}
-						readOnlyInput={false}
+						readOnlyInput={dialog.busy}
 						value={pathUriToLabel(directory.value, services.labelService)}
 						onBrowse={browseHandler}
 						onChange={async e => updatePath(
@@ -226,9 +237,9 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 					/>
 					<div className='save-plot-file'>
 						<LabeledTextInput
-							disabled={dialog.busy}
 							error={!name.valid}
 							label={localize('positron.savePlotModalDialog.name', "Name")}
+							readOnly={dialog.busy}
 							value={name.value}
 							onChange={e => setName({ value: e.target.value, valid: !!e.target.value })}
 						/>
@@ -292,7 +303,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			</ContentArea>
 			<OKCancelActionBar
 				okButtonTitle={localize('positron.savePlotModalDialog.save', "Save")}
-				okDisabled={dialog.disabled}
+				okDisabled={dialog.disabled || !directory.valid || !name.valid}
 				onAccept={() => void saveHandler()}
 				onCancel={cancelHandler}
 			/>
