@@ -263,8 +263,6 @@ describe('getDataConnections', () => {
 			'name=My Connection | driver=test-driver | mechanism=test-mechanism | languages= | parameters=host=localhost');
 	});
 
-	// The summary line's own delimiters are ordinary characters in a connection string, so a value
-	// containing one is quoted rather than silently splitting the line into extra parameters.
 	// A driver can support a language for only some of its connections. A language the summary
 	// lists is one the caller will ask for code in, so it lists what this connection supports.
 	it('lists the languages the connection supports, not all the driver declares', async () => {
@@ -279,6 +277,8 @@ describe('getDataConnections', () => {
 		});
 	});
 
+	// The summary line's own delimiters are ordinary characters in a connection string, so a value
+	// containing one is quoted rather than silently splitting the line into extra parameters.
 	it('quotes a parameter value containing a summary delimiter', async () => {
 		const profile = createProfile({
 			connectionName: 'Prod, EU',

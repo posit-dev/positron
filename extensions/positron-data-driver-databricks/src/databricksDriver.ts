@@ -122,13 +122,14 @@ const BARE_HOSTNAME = /^[A-Za-z0-9.-]+$/;
 const BARE_HTTP_PATH = /^\/[A-Za-z0-9/_.-]+$/;
 
 /**
- * The HTTP path for a ggsql line, or undefined when there is none or ggsql cannot take it (a path with
- * a query, such as a pasted warehouse URL with `?o=`).
+ * The HTTP path for a ggsql line, or undefined when there is none or ggsql cannot take it. A query
+ * is dropped: the Databricks UI shows warehouse URLs with `?o=<workspace id>`, which the ODBC driver
+ * does not need (the host names the workspace), and ggsql cuts the line at the first `?`.
  *
  * @param params The mechanism's parameter values.
  */
 function ggsqlHttpPath(params: positron.DataConnectionParameterValues): string | undefined {
-	const httpPath = isNonEmptyString(params.httpPath) ? parseDatabricksHttpPath(params.httpPath) : '';
+	const httpPath = isNonEmptyString(params.httpPath) ? parseDatabricksHttpPath(params.httpPath).split('?')[0] : '';
 	return BARE_HTTP_PATH.test(httpPath) ? httpPath : undefined;
 }
 

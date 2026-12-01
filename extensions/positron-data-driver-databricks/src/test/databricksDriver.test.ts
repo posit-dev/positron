@@ -1028,8 +1028,11 @@ suite('Databricks ggsql Connection Code', () => {
 			[{ id: 'ggsql', label: 'ggsql', code: `-- @connect: odbc://Driver=${odbcDriver};Host=example.cloud.databricks.com;Port=443;HTTPPath=/sql/1.0/warehouses/abc123;SSL=1;ThriftTransport=2;Catalog=main` }]);
 	});
 
-	test('a pasted HTTP path with a query gives no line', () => {
-		assert.deepStrictEqual(databricksWorkbenchGgsqlCode('example.cloud.databricks.com', { httpPath: '/sql/1.0/warehouses/abc?o=123' }, odbcDriver), []);
+	// The Databricks UI shows warehouse URLs with `?o=<workspace id>`. The ODBC driver does not need
+	// it (the host names the workspace), and ggsql would cut the line at the `?`.
+	test('a pasted warehouse URL with a workspace query gives a line without the query', () => {
+		const [variant] = databricksWorkbenchGgsqlCode('example.cloud.databricks.com', { httpPath: 'https://example.cloud.databricks.com/sql/warehouses/abc?o=123' }, odbcDriver);
+		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${odbcDriver};Host=example.cloud.databricks.com;Port=443;HTTPPath=/sql/1.0/warehouses/abc;SSL=1;ThriftTransport=2`);
 	});
 
 	test('a host that is not a bare hostname gives no line', () => {
@@ -1067,7 +1070,7 @@ suite('Databricks ggsql Connection Code', () => {
 		const warehouse = { httpPath: '/sql/1.0/warehouses/abc' };
 		assert.deepStrictEqual({
 			workbench: databricksConnectionLanguageIds('workbench-oauth', warehouse),
-			// ggsql cannot take a path with a query, and gets no line for one; so no menu item.
+			// A pasted warehouse URL with `?o=` still gets a line, without the query.
 			workbenchPathWithQuery: databricksConnectionLanguageIds('workbench-oauth', { httpPath: 'https://h/sql/warehouses/abc?o=123' }),
 			workbenchNoPath: databricksConnectionLanguageIds('workbench-oauth', {}),
 			// A catalog that would break the line gets no line either.
@@ -1077,7 +1080,7 @@ suite('Databricks ggsql Connection Code', () => {
 			m2m: databricksConnectionLanguageIds('oauth-m2m', warehouse),
 		}, {
 			workbench: ['python', 'r', 'ggsql'],
-			workbenchPathWithQuery: ['python', 'r'],
+			workbenchPathWithQuery: ['python', 'r', 'ggsql'],
 			workbenchNoPath: ['python', 'r'],
 			workbenchBadCatalog: ['python', 'r'],
 			pat: ['python', 'r'],

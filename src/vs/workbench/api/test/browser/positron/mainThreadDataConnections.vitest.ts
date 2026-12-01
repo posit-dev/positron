@@ -235,6 +235,23 @@ describe('MainThreadDataConnections', () => {
 		}
 	});
 
+	it('uses the connection\'s last answer when the driver is slow, not every supported language', async () => {
+		vi.useFakeTimers();
+		try {
+			mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+			const [narrowing] = registeredDrivers;
+			const first = await narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+
+			$getSupportedLanguageIds.mockReturnValueOnce(new Promise<string[]>(() => { }));
+			const languageIds = narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect({ first, slow: await languageIds }).toEqual({ first: ['python'], slow: ['python'] });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('round-trips driver mechanisms back to the wire shape in driver summaries', async () => {
 		mainThread.$registerDataConnectionDriver('duckdb', metadataDto);
 

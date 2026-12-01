@@ -53,6 +53,13 @@ interface DataConnectionEntryRowProps {
 }
 
 /**
+ * Counts the menu requests of every row, so a request that a newer one replaced while it waited for
+ * its driver shows no menu. Shared by the rows because one menu shows at a time: a menu for a row the
+ * user has left must not open over the menu of the row they went to.
+ */
+let latestMenuRequest = 0;
+
+/**
  * DataConnectionEntryRow component. Renders a root-level entry: the saved profile plus, when
  * connected, a live-status indicator. Twistie click (handled by PositronTree) opens the connection;
  * collapsing closes it only when nothing else is using it (see DataConnectionsTreeInstance). The
@@ -60,13 +67,6 @@ interface DataConnectionEntryRowProps {
  * refresh, edit, runtime-language connect options, and disconnect (when connected) / remove. A
  * detected (discovered) row offers save and hide in place of remove.
  */
-/**
- * Counts the menu requests of every row, so a request that a newer one replaced while it waited for
- * its driver shows no menu. Shared by the rows because one menu shows at a time: a menu for a row the
- * user has left must not open over the menu of the row they went to.
- */
-let latestMenuRequest = 0;
-
 export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMenuOpening, onRefresh }: DataConnectionEntryRowProps) => {
 	// Services.
 	const { notificationService, positronDataConnectionsService } = usePositronReactServicesContext();
@@ -346,6 +346,8 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		if (menuRequest !== latestMenuRequest || !anchorElement.isConnected) {
 			return;
 		}
+		// The connection can also open or close during the wait, so read it as it is now.
+		const instance = positronDataConnectionsService.getInstanceForProfile(profile.id);
 		const pythonSupported = languageIds.includes('python');
 		const rSupported = languageIds.includes('r');
 		const sqlSupported = languageIds.includes('sql');
@@ -412,7 +414,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// Finally, add a separator and the options that change what the pane holds: disconnect (only
 		// while there is a live connection to close), then save or remove.
 		entries.push(new CustomContextMenuSeparator());
-		if (entry.instance) {
+		if (instance) {
 			entries.push(new CustomContextMenuItem({
 				icon: 'positron-disconnect-connection',
 				label: localize('positron.dataConnections.disconnect', "Disconnect"),

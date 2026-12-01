@@ -409,6 +409,12 @@ class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 	 * @param metadata Serializable driver info forwarded from the ext host.
 	 * @param _proxy RPC proxy for calling back into the extension host.
 	 */
+	/**
+	 * The driver's last answer to getSupportedLanguageIds for each connection (keyed by mechanism and
+	 * parameter values), used when the driver is slow or fails.
+	 */
+	private readonly _lastSupportedLanguageIds = new Map<string, string[]>();
+
 	constructor(
 		readonly id: string,
 		readonly metadata: IDataConnectionDriverMetadata,
@@ -443,9 +449,11 @@ class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 
 	/**
 	 * Asks the ext host to run driver.getSupportedLanguageIds() via RPC. Resolves to every supported
-	 * language, without the round trip, when the driver does not narrow them, and also when the
-	 * driver fails or takes longer than {@link SUPPORTED_LANGUAGES_TIMEOUT_MS}: a connection menu
-	 * waits for this, and offering a language that then reports no code is better than no menu.
+	 * language, without the round trip, when the driver does not narrow them. When the driver fails
+	 * or takes longer than {@link SUPPORTED_LANGUAGES_TIMEOUT_MS}, resolves to the driver's last
+	 * answer for the same connection, or to every supported language when there is none: a
+	 * connection menu waits for this, and offering a language that then reports no code is better
+	 * than no menu. An answer that arrives after the timeout is still kept for next time.
 	 * @param mechanismId The id of the mechanism the connection uses.
 	 * @param params The connection's parameter values, without the secret ones.
 	 */
@@ -453,11 +461,16 @@ class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 		if (this.metadata.narrowsLanguageIds !== true) {
 			return [...this.metadata.supportedLanguageIds];
 		}
+		const key = JSON.stringify([mechanismId, params]);
+		const fallback = () => [...(this._lastSupportedLanguageIds.get(key) ?? this.metadata.supportedLanguageIds)];
 		try {
-			const languageIds = await raceTimeout(this._proxy.$getSupportedLanguageIds(this.id, mechanismId, params), SUPPORTED_LANGUAGES_TIMEOUT_MS);
-			return languageIds ?? [...this.metadata.supportedLanguageIds];
+			const request = this._proxy.$getSupportedLanguageIds(this.id, mechanismId, params).then(languageIds => {
+				this._lastSupportedLanguageIds.set(key, languageIds);
+				return languageIds;
+			});
+			return (await raceTimeout(request, SUPPORTED_LANGUAGES_TIMEOUT_MS)) ?? fallback();
 		} catch {
-			return [...this.metadata.supportedLanguageIds];
+			return fallback();
 		}
 	}
 

@@ -121,12 +121,17 @@ describe('DataConnectionEntryRow', () => {
 	const countOpenDataExplorers = vi.fn((_profileId: string) => 0);
 	const notifyError = vi.fn();
 	const getProfile = vi.fn((id: string) => id === savedDiscoveredProfile.id ? savedDiscoveredProfile : undefined);
+	// The live connection the service reports for a profile. rightClickRow sets it to the instance
+	// it renders the row with; a test can change it while the menu waits.
+	let liveInstance: IDataConnectionInstance | undefined;
+	const getInstanceForProfile = vi.fn((_profileId: string) => liveInstance);
 
 	const ctx = createTestContainer()
 		.withReactServices()
 		.stub(IPositronDataConnectionsService, {
 			driverManager: stubInterface<IDataConnectionsDriverManager>({ getDriver: () => rowDriver }),
 			getProfile,
+			getInstanceForProfile,
 			saveDiscoveredProfile,
 			hideDiscoveredProfile,
 			countOpenDataExplorers,
@@ -150,6 +155,7 @@ describe('DataConnectionEntryRow', () => {
 		const instance = connected
 			? stubInterface<IDataConnectionInstance>({ id: 'instance-1', profileId: rowProfile.id })
 			: undefined;
+		liveInstance = instance;
 		const onDisconnectRow = vi.fn();
 
 		rtl.render(
@@ -461,6 +467,37 @@ describe('DataConnectionEntryRow', () => {
 		await act(async () => answers.forEach(answer => answer(['python'])));
 
 		expect(showCustomContextMenu).toHaveBeenCalledOnce();
+	});
+
+	// The connection can close while the menu waits for the driver. The menu then reflects the
+	// connection as it is when it opens, not as it was when the user clicked.
+	it('offers no Disconnect for a connection that closed while the languages loaded', async () => {
+		const answers: ((languageIds: string[]) => void)[] = [];
+		rowDriver = stubInterface<IDataConnectionDriver>({
+			id: 'test-driver',
+			metadata: { ...driver.metadata },
+			getSupportedLanguageIds: () => new Promise<string[]>(resolve => answers.push(resolve)),
+		});
+		liveInstance = stubInterface<IDataConnectionInstance>({ id: 'instance-1', profileId: profile.id });
+		rtl.render(
+			<DataConnectionEntryRow
+				entry={{ profile, instance: liveInstance }}
+				hoverManager={hoverManager}
+				onDisconnect={onDisconnect}
+				onMenuOpening={onMenuOpening}
+				onRefresh={onRefresh}
+			/>
+		);
+		const user = userEvent.setup();
+
+		await user.pointer({ keys: '[MouseRight]', target: screen.getByText(profile.connectionName, { exact: false }) });
+		liveInstance = undefined;
+		await act(async () => answers.forEach(answer => answer([])));
+
+		const entries = showCustomContextMenu.mock.calls.at(-1)?.[0].entries;
+		const labels = entries.map((entry: unknown) =>
+			entry instanceof CustomContextMenuSeparator ? '---' : (entry as CustomContextMenuItem).options.label);
+		expect(labels).toEqual(['Refresh', '---', 'Edit Connection', '---', 'Remove']);
 	});
 
 	// The same holds across rows: a menu for a row the user has left must not open over the menu of
