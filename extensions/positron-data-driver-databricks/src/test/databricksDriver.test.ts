@@ -19,7 +19,7 @@ import { DBSQLClient } from '@databricks/sql';
 import { createCatalogNode, createSchemaNode } from '../databricksNodes.js';
 import { formatFileSize } from '../fileSize.js';
 import { databricksDisplayType, parseDescribeRows } from '../databricksSql.js';
-import { databricksConnectionLanguageIds, databricksWorkbenchGgsqlCode, generateConnectionCode, parseDatabricksHost, parseDatabricksHttpPath, validateRequired } from '../databricksDriver.js';
+import { databricksConnectionLanguageIds, databricksWorkbenchGgsqlCode, ggsqlAddsDatabricksToken, generateConnectionCode, parseDatabricksHost, parseDatabricksHttpPath, validateRequired } from '../databricksDriver.js';
 
 // Default config for tests -- not used to connect, just to construct.
 const TEST_CONFIG: DatabricksConnectionConfig = {
@@ -1038,6 +1038,29 @@ suite('Databricks ggsql Connection Code', () => {
 
 	test('a missing HTTP path gives no line', () => {
 		assert.deepStrictEqual(databricksWorkbenchGgsqlCode('example.cloud.databricks.com', {}, odbcDriver), []);
+	});
+
+	test('ggsql is offered only for a ggsql that adds the Workbench token for Databricks', () => {
+		assert.deepStrictEqual({
+			// No ggsql at all: offering it leads to Positron's ggsql Not Installed dialog.
+			notInstalled: ggsqlAddsDatabricksToken(undefined),
+			released: ggsqlAddsDatabricksToken('0.5.2'),
+			older: ggsqlAddsDatabricksToken('0.4.9'),
+			next: ggsqlAddsDatabricksToken('0.5.3'),
+			minor: ggsqlAddsDatabricksToken('0.6.0'),
+			major: ggsqlAddsDatabricksToken('1.0.0'),
+			withSuffix: ggsqlAddsDatabricksToken('0.6.0-dev'),
+			unreadable: ggsqlAddsDatabricksToken('unknown'),
+		}, {
+			notInstalled: true,
+			released: false,
+			older: false,
+			next: true,
+			minor: true,
+			major: true,
+			withSuffix: true,
+			unreadable: false,
+		});
 	});
 
 	test('Connect With offers only the languages each connection can generate code for', () => {

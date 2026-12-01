@@ -167,6 +167,48 @@ export function databricksWorkbenchGgsqlCode(
 }
 
 /**
+ * The first ggsql version that adds the Workbench token to a Databricks ODBC line (posit-dev/ggsql#625).
+ * ggsql 0.5.2, the latest release when this was written, adds it only for Snowflake.
+ * TODO: set this to the ggsql release that ships posit-dev/ggsql#625, if it is not 0.5.3.
+ */
+const GGSQL_DATABRICKS_TOKEN_VERSION: readonly [number, number, number] = [0, 5, 3];
+
+/**
+ * Whether a ggsql of the given version adds the Workbench token to a Databricks line. A ggsql that
+ * does not would get a line that cannot sign in. With no ggsql installed (no version), the answer is
+ * yes: offering ggsql then leads to Positron's dialog that tells the user to install it. A version
+ * that cannot be read is treated as too old.
+ *
+ * @param version The `languageVersion` of the preferred ggsql runtime, or undefined when there is none.
+ */
+export function ggsqlAddsDatabricksToken(version: string | undefined): boolean {
+	if (version === undefined) {
+		return true;
+	}
+	const match = /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)/.exec(version.trim());
+	if (!match?.groups) {
+		return false;
+	}
+	const parts = [match.groups.major, match.groups.minor, match.groups.patch].map(Number);
+	for (let i = 0; i < parts.length; i++) {
+		if (parts[i] !== GGSQL_DATABRICKS_TOKEN_VERSION[i]) {
+			return parts[i] > GGSQL_DATABRICKS_TOKEN_VERSION[i];
+		}
+	}
+	return true;
+}
+
+/** Whether the ggsql that Connect With would run adds the Workbench token to a Databricks line. */
+async function preferredGgsqlAddsDatabricksToken(): Promise<boolean> {
+	try {
+		const runtime = await positron.runtime.getPreferredRuntime('ggsql');
+		return ggsqlAddsDatabricksToken(runtime?.languageVersion);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * A stand-in for the workspace host when checking whether a connection's settings make a ggsql line.
  * The real host comes from the Workbench credential, which is read only when code is generated.
  */
@@ -661,7 +703,11 @@ export function createDatabricksDriver(
 			return connection;
 		},
 		async getSupportedLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<string[]> {
-			return databricksConnectionLanguageIds(mechanismId, params);
+			const languageIds = databricksConnectionLanguageIds(mechanismId, params);
+			if (languageIds.includes('ggsql') && !(await preferredGgsqlAddsDatabricksToken())) {
+				return languageIds.filter(languageId => languageId !== 'ggsql');
+			}
+			return languageIds;
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
 			// Every mechanism other than the Workbench credential has no ggsql line.
@@ -678,6 +724,10 @@ export function createDatabricksDriver(
 					return [];
 				}
 				if (languageId === 'ggsql') {
+					// An older ggsql would get a line it cannot sign in with.
+					if (!(await preferredGgsqlAddsDatabricksToken())) {
+						return [];
+					}
 					return databricksWorkbenchGgsqlCode(host, params, await resolveOdbcDriver(DATABRICKS_ODBC_DRIVER_PATHS, 'Databricks'));
 				}
 				return generateConnectionCode(mechanismId, languageId, { ...params, host });
