@@ -8,7 +8,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { MetadataConsts, StandardTokenType } from '../../../../../editor/common/encodedTokenAttributes.js';
-import { EncodedTokenizationResult, StatementRangeKind, TokenizationRegistry } from '../../../../../editor/common/languages.js';
+import { EncodedTokenizationResult, IState, StatementRangeKind, TokenizationRegistry } from '../../../../../editor/common/languages.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { NullState } from '../../../../../editor/common/languages/nullTokenize.js';
 import { ITextModel } from '../../../../../editor/common/model.js';
@@ -22,33 +22,45 @@ describe('findFileStatements', () => {
 
 	function setup() {
 		const instantiationService = createModelServices(store.add(new DisposableStore()));
-		const languageId = instantiationService.get(ILanguageService).languageIdCodec.encodeLanguageId('r');
+		const languageIdCodec = instantiationService.get(ILanguageService).languageIdCodec;
 
-		// Everything from a '#' to the end of the line is a comment. Before it,
-		// each space starts a token.
-		store.add(TokenizationRegistry.register('r', {
-			getInitialState: () => NullState,
-			tokenize: undefined!,
-			tokenizeEncoded: (line, _hasEOL, state) => {
-				const comment = line.indexOf('#');
-				const code = comment === -1 ? line : line.substring(0, comment);
-				const tokens = [0, ...[...code.matchAll(/ /g)].map(match => match.index).filter(index => index > 0)]
-					.map(start => [start, StandardTokenType.Other]);
-				if (comment !== -1) {
-					tokens.push([comment, StandardTokenType.Comment]);
-				}
-				return new EncodedTokenizationResult(
-					new Uint32Array(tokens.flatMap(([start, type]) => [start, (languageId << MetadataConsts.LANGUAGEID_OFFSET) | (type << MetadataConsts.TOKEN_TYPE_OFFSET)])),
-					[],
-					state
-				);
-			},
-		}));
+		// '#' starts a comment to the end of the line, and '"' starts or ends a
+		// string, which can span lines. In code, each space starts a token.
+		const inString: IState = { clone: () => inString, equals: other => other === inString };
+		for (const language of ['r', 'python']) {
+			const languageId = languageIdCodec.encodeLanguageId(language);
+			store.add(TokenizationRegistry.register(language, {
+				getInitialState: () => NullState,
+				tokenize: undefined!,
+				tokenizeEncoded: (line, _hasEOL, state) => {
+					let type = state === inString ? StandardTokenType.String : StandardTokenType.Other;
+					const tokens = [[0, type]];
+					for (let i = 0; i < line.length && type !== StandardTokenType.Comment; i++) {
+						if (line[i] === '"') {
+							type = type === StandardTokenType.String ? StandardTokenType.Other : StandardTokenType.String;
+							tokens.push([type === StandardTokenType.String ? i : i + 1, type]);
+						} else if (type === StandardTokenType.Other && line[i] === '#') {
+							type = StandardTokenType.Comment;
+							tokens.push([i, type]);
+						} else if (type === StandardTokenType.Other && line[i] === ' ' && i > 0) {
+							tokens.push([i, type]);
+						}
+					}
+					// Keep the last token at each offset, and none at the end of the line.
+					const starts = tokens.filter(([start], i) => (start === 0 || start < line.length) && tokens[i + 1]?.[0] !== start);
+					return new EncodedTokenizationResult(
+						new Uint32Array(starts.flatMap(([start, type]) => [start, (languageId << MetadataConsts.LANGUAGEID_OFFSET) | (type << MetadataConsts.TOKEN_TYPE_OFFSET)])),
+						[],
+						type === StandardTokenType.String ? inString : NullState
+					);
+				},
+			}));
+		}
 
 		// A statement runs until the next blank line, or a ';'.
 		const languageFeatures = new LanguageFeaturesService();
 		let requests = 0;
-		store.add(languageFeatures.statementRangeProvider.register({ language: 'r' }, {
+		store.add(languageFeatures.statementRangeProvider.register(['r', 'python'], {
 			provideStatementRange: (model, position) => {
 				requests++;
 				let end = position.lineNumber;
@@ -72,8 +84,8 @@ describe('findFileStatements', () => {
 		return model;
 	}
 
-	function find(languageFeatures: LanguageFeaturesService, models: ITextModel[], activeCursor?: { model: ITextModel; lineNumber: number }) {
-		return findFileStatements(models, languageFeatures, 'r', 'plot(', 3, activeCursor, CancellationToken.None);
+	function find(languageFeatures: LanguageFeaturesService, models: ITextModel[], activeCursor?: { model: ITextModel; lineNumber: number }, languageId = 'r') {
+		return findFileStatements(models, languageFeatures, languageId, 'plot(', 3, activeCursor, CancellationToken.None);
 	}
 
 	it('suggests unindented statements without comments, nearest the cursor first', async () => {
@@ -124,5 +136,29 @@ describe('findFileStatements', () => {
 		const script = createUntokenizedModel('plot(x)', URI.file('/a.R'));
 		const statements = await find(languageFeatures, [script]);
 		expect({ statements, requests: requests() }).toEqual({ statements: [], requests: 0 });
+	});
+
+	it('takes whole Python lines without asking the provider', async () => {
+		const { languageFeatures, createModel, requests } = setup();
+		const script = createModel([
+			'plot(a) # draw',
+			'',
+			'plot(b,',
+			'  c)',
+			'',
+			'plot(d)',
+			'  e',
+			'',
+			'plot(f) \\',
+			'g',
+			'',
+			'plot(h); s = "',
+			't"',
+		].join('\n'), URI.file('/a.py'), 'python');
+		const statements = await find(languageFeatures, [script], undefined, 'python');
+		expect({ statements, requests: requests() }).toEqual({
+			statements: ['plot(a)', 'plot(b,\n  c)', 'plot(d)\n  e', 'plot(f) \\\ng', 'plot(h); s = "\nt"'],
+			requests: 4,
+		});
 	});
 });

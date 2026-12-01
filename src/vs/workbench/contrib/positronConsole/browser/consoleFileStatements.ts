@@ -119,6 +119,12 @@ async function findStatementAt(
 		return cached.statements.get(lineNumber);
 	}
 
+	// Python's statement range provider starts a process for each request, so
+	// a line that is a whole statement on its own is taken without asking it.
+	if (model.getLanguageId() === 'python' && isWholePythonLine(model, lineNumber)) {
+		return removeComments(model, { startLineNumber: lineNumber, startColumn: 1, endLineNumber: lineNumber, endColumn: model.getLineMaxColumn(lineNumber) });
+	}
+
 	const [provider] = languageFeaturesService.statementRangeProvider.ordered(model);
 	if (!provider) {
 		return undefined;
@@ -140,6 +146,51 @@ async function findStatementAt(
 		undefined;
 	cached.statements.set(lineNumber, statement);
 	return statement;
+}
+
+/**
+ * Whether a tokenized line of Python is a whole statement: it doesn't start
+ * inside a string, its brackets balance, it doesn't end with a backslash, and
+ * the next line that isn't blank is neither indented nor inside a string.
+ */
+function isWholePythonLine(model: ITextModel, lineNumber: number): boolean {
+	const tokens = model.tokenization.getLineTokens(lineNumber);
+	if (tokens.getStandardTokenType(0) === StandardTokenType.String) {
+		return false;
+	}
+	let depth = 0;
+	let code = '';
+	for (let i = 0; i < tokens.getCount(); i++) {
+		const type = tokens.getStandardTokenType(i);
+		if (type === StandardTokenType.Comment) {
+			continue;
+		}
+		const text = tokens.getLineContent().substring(tokens.getStartOffset(i), tokens.getEndOffset(i));
+		code += text;
+		if (type !== StandardTokenType.Other) {
+			continue;
+		}
+		for (const character of text) {
+			if ('([{'.includes(character)) {
+				depth++;
+			} else if (')]}'.includes(character) && --depth < 0) {
+				return false;
+			}
+		}
+	}
+	if (depth !== 0 || code.trimEnd().endsWith('\\')) {
+		return false;
+	}
+	for (let next = lineNumber + 1; next <= model.getLineCount(); next++) {
+		const column = model.getLineFirstNonWhitespaceColumn(next);
+		if (column === 0) {
+			continue;
+		}
+		return column === 1 &&
+			model.tokenization.hasAccurateTokensForLine(next) &&
+			model.tokenization.getLineTokens(next).getStandardTokenType(0) !== StandardTokenType.String;
+	}
+	return true;
 }
 
 /**
