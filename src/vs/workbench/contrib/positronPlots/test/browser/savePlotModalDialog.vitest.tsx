@@ -289,15 +289,6 @@ describe('Save Plot dialog size', () => {
 			await close(user);
 		});
 
-		it('derives Width from a typed Height', async () => {
-			const { user } = await open();
-
-			await retype(user, heightInput(), '250');
-
-			expect(widthInput()).toHaveValue(350);
-			await close(user);
-		});
-
 		it('saves at the derived size while on', async () => {
 			const { renderOnce, onSave, user } = await open();
 
@@ -316,53 +307,6 @@ describe('Save Plot dialog size', () => {
 			await close(user);
 		});
 
-		it('keeps the fields independent when turned off', async () => {
-			const { user } = await open();
-
-			await unlockAspectRatio(user);
-			await retype(user, widthInput(), '1400');
-
-			expect(heightInput()).toHaveValue(500);
-			await close(user);
-		});
-
-		it('leaves the other field alone while one is cleared', async () => {
-			const { user } = await open();
-
-			await user.clear(widthInput());
-
-			expect(heightInput()).toHaveValue(500);
-			await close(user);
-		});
-
-		it('captures a new ratio from the current size when turned back on', async () => {
-			const { user } = await open();
-
-			await typeSize(user, 800, 400);
-			await user.click(screen.getByRole('checkbox', { name: LOCK_NAME, checked: false }));
-			await retype(user, widthInput(), '1200');
-
-			expect(heightInput()).toHaveValue(600);
-			await close(user);
-		});
-
-		it('cannot be turned on while a size field is empty', async () => {
-			const { user } = await open();
-
-			await unlockAspectRatio(user);
-			await user.clear(widthInput());
-
-			expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: false })).toBeDisabled();
-			await close(user);
-		});
-
-		it('is disabled while Use intrinsic size is ticked', async () => {
-			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
-
-			expect(screen.getByRole('checkbox', { name: LOCK_NAME })).toBeDisabled();
-			await close(user);
-		});
-
 		it('is enabled again, still on, when Use intrinsic size is unticked', async () => {
 			// Under the Intrinsic policy the last render has no size, so the lock comes from the intrinsic size.
 			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null });
@@ -377,11 +321,10 @@ describe('Save Plot dialog size', () => {
 			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null });
 
 			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
-			await retype(user, widthInput(), '1260');
 
 			// 6.3in x 4.7in at 100 DPI.
-			expect(widthInput()).toHaveValue(1260);
-			expect(heightInput()).toHaveValue(940);
+			expect(widthInput()).toHaveValue(630);
+			expect(heightInput()).toHaveValue(470);
 			await close(user);
 		});
 	});

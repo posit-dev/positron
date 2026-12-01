@@ -159,6 +159,30 @@ describe('PlotSizeEditor', () => {
 		expect(onCommit).toHaveBeenLastCalledWith({ width: 800, height: 400 }, 'typed');
 	});
 
+	it('keeps the ratio when typing a height', async () => {
+		const { user } = renderEditor({ keepRatio: true });
+
+		await retype(user, heightBox(), '100');
+
+		expect(widthBox()).toHaveValue(200);
+	});
+
+	it('leaves the other box alone while one is cleared', async () => {
+		const { user } = renderEditor({ keepRatio: true });
+
+		await user.clear(widthBox());
+
+		expect(heightBox()).toHaveValue(200);
+	});
+
+	it('cannot turn keep-ratio on while a box is empty', async () => {
+		const { user } = renderEditor();
+
+		await user.clear(widthBox());
+
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
+	});
+
 	it('shows an error and keeps the number when the linked box goes out of range', async () => {
 		const { user, onCommit, onValidityChange } = renderEditor({ keepRatio: true });
 
