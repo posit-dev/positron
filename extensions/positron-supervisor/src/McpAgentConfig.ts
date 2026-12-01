@@ -636,8 +636,9 @@ function installExecutable(agent: McpAgent): string | undefined {
 	if (onPath || !bundled || !extension) {
 		return onPath;
 	}
-	const candidate = path.join(extension.extensionPath, ...bundled);
-	return fs.existsSync(candidate) ? candidate : undefined;
+	return bundled
+		.map(relative => path.join(extension.extensionPath, relative))
+		.find(candidate => fs.existsSync(candidate));
 }
 
 /**
