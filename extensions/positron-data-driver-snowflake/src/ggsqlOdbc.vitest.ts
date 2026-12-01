@@ -5,9 +5,25 @@
 
 /// <reference types="vitest/globals" />
 
-import { ggsqlOdbcConnectLine, resolveOdbcDriver, SNOWFLAKE_ODBC_DRIVER_PATHS } from './ggsqlOdbc';
+import { DATABRICKS_ODBC_DRIVER_PATHS, ggsqlOdbcConnectLine, resolveOdbcDriver, SNOWFLAKE_ODBC_DRIVER_PATHS } from './ggsqlOdbc';
 
 describe('resolveOdbcDriver', () => {
+	// Databricks' own driver replaced the Simba Spark one. Its library file name changed between
+	// versions, so a machine with either one installed must still get a path.
+	it('finds the current Databricks ODBC Driver as well as the Simba Spark one', async () => {
+		const found = async (installed: string) =>
+			resolveOdbcDriver(DATABRICKS_ODBC_DRIVER_PATHS, 'Databricks', async p => p === installed);
+		expect([
+			await found('/opt/databricks/databricksodbc/lib/64/libdatabricksodbc64.so'),
+			await found('/opt/databricks/databricksodbc/lib/64/libdatabricksodbc_sb64.so'),
+			await found('/opt/simba/spark/lib/64/libsparkodbc_sb64.so'),
+		]).toEqual([
+			'/opt/databricks/databricksodbc/lib/64/libdatabricksodbc64.so',
+			'/opt/databricks/databricksodbc/lib/64/libdatabricksodbc_sb64.so',
+			'/opt/simba/spark/lib/64/libsparkodbc_sb64.so',
+		]);
+	});
+
 	it('prefers the first library path that exists', async () => {
 		const exists = async (p: string) => p === SNOWFLAKE_ODBC_DRIVER_PATHS[1];
 		expect(await resolveOdbcDriver(SNOWFLAKE_ODBC_DRIVER_PATHS, 'Snowflake', exists)).toBe(SNOWFLAKE_ODBC_DRIVER_PATHS[1]);

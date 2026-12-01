@@ -19,6 +19,18 @@ export const SNOWFLAKE_ODBC_DRIVER_PATHS: readonly string[] = [
 ];
 
 /**
+ * Where a Databricks ODBC driver library is installed on Linux: the Posit Pro Drivers first, then the
+ * Databricks ODBC Driver (its library file name changed between versions), then the older Simba Spark
+ * driver.
+ */
+export const DATABRICKS_ODBC_DRIVER_PATHS: readonly string[] = [
+	'/opt/rstudio-drivers/spark/bin/lib/libsparkodbc_sb64.so',
+	'/opt/databricks/databricksodbc/lib/64/libdatabricksodbc64.so',
+	'/opt/databricks/databricksodbc/lib/64/libdatabricksodbc_sb64.so',
+	'/opt/simba/spark/lib/64/libsparkodbc_sb64.so',
+];
+
+/**
  * Characters that would break a ggsql connect line: ODBC's separators and braces, ggsql's own
  * query separator (it splits the URI at the first `?`), and line breaks (ggsql reads only the first
  * line).
