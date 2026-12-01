@@ -77,7 +77,7 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 		const same = (other: { size: IPlotSize | undefined; pixelRatio: number } | undefined) =>
 			!!other && other.pixelRatio === pixelRatio &&
 			(size === undefined ? other.size === undefined :
-				other.size?.width === size.width && other.size.height === size.height);
+				other.size?.width === size.width && other.size?.height === size.height);
 		if (same(pendingRef.current)) {
 			return;
 		}
