@@ -94,7 +94,7 @@ export async function WorkbenchApp(
 			// Foundry endpoint reach the session.
 			await provisionUserSettings(
 				`/home/${OPENID_USER}/.positron-server/`,
-				OPENID_USER,
+				`${OPENID_USER}:`,
 				dockerSettingsOverrides({ useLegacyNotebookEditor, enableDataConnections, enableFoundryAssistant, extraSettings })
 			);
 			// createNewProject skipped the Open Folder step: the JIT user has no test-files
@@ -104,7 +104,7 @@ export async function WorkbenchApp(
 			// Explorer's "Open Folder" button does not exist on that path.
 			if (newProjectCreated) {
 				await runDockerCommand(
-					`docker exec ${CONTAINER_NAME} bash -c "mkdir -p /home/${OPENID_USER}/test-files && cp -r /home/user1/test-files/. /home/${OPENID_USER}/test-files/ && chown -R ${OPENID_USER} /home/${OPENID_USER}/test-files"`,
+					`docker exec ${CONTAINER_NAME} bash -c "mkdir -p /home/${OPENID_USER}/test-files && cp -r /home/user1/test-files/. /home/${OPENID_USER}/test-files/ && chown -R ${OPENID_USER}: /home/${OPENID_USER}/test-files"`,
 					`Copy test-files into ${OPENID_USER} home (Azure JIT user)`
 				);
 				await app.positWorkbench.dashboard.openWorkspaceFolder('test-files');
@@ -251,7 +251,7 @@ async function resetOpenIdUserSettings(settingsOverrides?: object): Promise<void
 		`docker exec ${CONTAINER_NAME} rm -f ${home}/.posit/ai/providers.json`,
 		'Remove the provider file of the previous suite'
 	);
-	await provisionUserSettings(`${home}/.positron-server/`, OPENID_USER, settingsOverrides);
+	await provisionUserSettings(`${home}/.positron-server/`, `${OPENID_USER}:`, settingsOverrides);
 }
 
 /**
@@ -267,7 +267,7 @@ async function resetOpenIdUserSettings(settingsOverrides?: object): Promise<void
  * restricted mode with an unconfigured provider.
  *
  * @param serverDir The `.positron-server/` directory, with trailing slash.
- * @param owner The chown target (e.g. `user1:user1g` or `positron.service`).
+ * @param owner The chown target (e.g. `user1:user1g` or `positron.service:`).
  * @param settingsOverrides Test-driven settings merged last over the fixtures.
  */
 async function provisionUserSettings(serverDir: string, owner: string, settingsOverrides?: object): Promise<void> {

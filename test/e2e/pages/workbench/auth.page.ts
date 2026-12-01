@@ -60,10 +60,10 @@ export class AuthPage {
 		await page.getByRole('button', { name: /^Verify$/ }).click();
 
 		// 4. Passkey challenge. Nothing is shared between parallel shards, so there is no retry.
-		await selectPasskeyFactor(page, this.code.logger, 'Workbench Azure');
+		const staySignedInYes = page.getByRole('button', { name: /^Yes$/ });
+		await selectPasskeyFactor(page, this.code.logger, 'Workbench Azure', staySignedInYes);
 
 		// 5. "Stay signed in?" -> Yes. Lands back on the PWB homepage.
-		const staySignedInYes = page.getByRole('button', { name: /^Yes$/ });
 		await expect(staySignedInYes).toBeVisible({ timeout: 45000 });
 		await staySignedInYes.click();
 	}
