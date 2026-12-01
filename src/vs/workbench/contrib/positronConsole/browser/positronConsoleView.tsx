@@ -14,7 +14,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IViewDescriptorService } from '../../../common/views.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { PositronConsoleFocused, PositronConsoleInstancesExistContext } from '../../../common/contextkeys.js';
+import { PositronConsoleActiveHasSessionContext, PositronConsoleActiveSessionModeContext, PositronConsoleFocused, PositronConsoleInstanceCountContext } from '../../../common/contextkeys.js';
 import { IViewPaneOptions } from '../../../browser/parts/views/viewPane.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -39,6 +39,8 @@ import { MenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { localize } from '../../../../nls.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { buildRuntimesDropdown } from '../common/sessionDropdownUtils.js';
+import { PositronConsoleTabsCommandId } from '../common/positronConsoleTabsCommands.js';
+import { SwitchConsoleActionViewItem } from './switchConsoleActionViewItem.js';
 
 /**
  * PositronConsoleViewPane class.
@@ -104,10 +106,26 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 	private readonly _sessionDropdown: MutableDisposable<DropdownWithPrimaryActionViewItem> = this._register(new MutableDisposable());
 
 	/**
-	 * Context key used to track if there are any Positron console instances.
-	 * This is used to determine if we show the "+" session dropdown button.
+	 * Context key that holds the number of Positron console instances. The "+" session dropdown
+	 * button shows when there is at least one, and the Switch Console dropdown when there are two
+	 * or more.
 	 */
-	private _positronConsoleInstancesExistContextKey: IContextKey<boolean>;
+	private _positronConsoleInstanceCountContextKey: IContextKey<number>;
+
+	/**
+	 * Gets or sets the context key that holds the session mode of the active console.
+	 */
+	private _positronConsoleActiveSessionModeContextKey: IContextKey<string>;
+
+	/**
+	 * Gets or sets the context key that is true when the active console has a runtime session.
+	 */
+	private _positronConsoleActiveHasSessionContextKey: IContextKey<boolean>;
+
+	/**
+	 * The listener for a session attaching to the active console.
+	 */
+	private readonly _activeConsoleAttachListener = this._register(new MutableDisposable());
 
 	//#endregion Private Properties
 
@@ -224,7 +242,9 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 
 		// Bind the context keys
 		this._positronConsoleFocusedContextKey = PositronConsoleFocused.bindTo(contextKeyService);
-		this._positronConsoleInstancesExistContextKey = PositronConsoleInstancesExistContext.bindTo(contextKeyService);
+		this._positronConsoleInstanceCountContextKey = PositronConsoleInstanceCountContext.bindTo(contextKeyService);
+		this._positronConsoleActiveSessionModeContextKey = PositronConsoleActiveSessionModeContext.bindTo(contextKeyService);
+		this._positronConsoleActiveHasSessionContextKey = PositronConsoleActiveHasSessionContext.bindTo(contextKeyService);
 
 		// Register the onDidChangeBodyVisibility event handler.
 		this._register(this.onDidChangeBodyVisibility(visible => {
@@ -246,12 +266,17 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 
 		// Update the context key used to manage the session dropdown when the console instances change.
 		this._register(this.positronConsoleService.onDidStartPositronConsoleInstance(() => {
-			this.updateConsoleInstancesExistContext();
+			this.updateConsoleInstanceCountContext();
 		}));
 
 		// Update the context key used to manage the session dropdown when the console instances change.
 		this._register(this.positronConsoleService.onDidDeletePositronConsoleInstance(() => {
-			this.updateConsoleInstancesExistContext();
+			this.updateConsoleInstanceCountContext();
+		}));
+
+		// Update the context keys that describe the active console when it changes.
+		this._register(this.positronConsoleService.onDidChangeActivePositronConsoleInstance(() => {
+			this.updateActiveConsoleContext();
 		}));
 	}
 
@@ -291,7 +316,8 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 		this._register(focusTracker.onDidBlur(() => this.focusChanged(false)));
 
 		// Initialize context key state
-		this.updateConsoleInstancesExistContext();
+		this.updateConsoleInstanceCountContext();
+		this.updateActiveConsoleContext();
 	}
 
 	/**
@@ -330,6 +356,11 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 	}
 
 	override createActionViewItem(action: IAction, options?: IDropdownMenuActionViewItemOptions): IActionViewItem | undefined {
+		// The Switch Console dropdown, shown while the console tab list is hidden.
+		if (action.id === PositronConsoleTabsCommandId.SwitchConsole) {
+			return this.instantiationService.createInstance(SwitchConsoleActionViewItem, action);
+		}
+
 		// Do not create the session dropdown if there are no Positron console instances.
 		if (action.id === LANGUAGE_RUNTIME_DUPLICATE_ACTIVE_CONSOLE_SESSION_ID && this.positronConsoleService.positronConsoleInstances.length > 0) {
 			if (action instanceof MenuItemAction) {
@@ -420,9 +451,26 @@ export class PositronConsoleViewPane extends PositronViewPane implements IReactC
 		this._sessionDropdown.value?.update(dropdownAction, dropdownMenuActions, 'codicon-chevron-down');
 	}
 
-	private updateConsoleInstancesExistContext(): void {
-		const hasInstances = this.positronConsoleService.positronConsoleInstances.length > 0;
-		this._positronConsoleInstancesExistContextKey.set(hasInstances);
+	private updateConsoleInstanceCountContext(): void {
+		this._positronConsoleInstanceCountContextKey.set(this.positronConsoleService.positronConsoleInstances.length);
+	}
+
+	/**
+	 * Updates the context keys that describe the active console. A console can become active
+	 * before its session connects, so the keys are updated again when a session attaches to it.
+	 */
+	private updateActiveConsoleContext(): void {
+		const activeInstance = this.positronConsoleService.activePositronConsoleInstance;
+		if (!activeInstance) {
+			this._activeConsoleAttachListener.clear();
+			this._positronConsoleActiveSessionModeContextKey.reset();
+			this._positronConsoleActiveHasSessionContextKey.reset();
+			return;
+		}
+
+		this._activeConsoleAttachListener.value = activeInstance.onDidAttachSession(() => this.updateActiveConsoleContext());
+		this._positronConsoleActiveSessionModeContextKey.set(activeInstance.sessionMetadata.sessionMode);
+		this._positronConsoleActiveHasSessionContextKey.set(!!this.runtimeSessionService.getSession(activeInstance.sessionId));
 	}
 
 	//#endregion Public Overrides

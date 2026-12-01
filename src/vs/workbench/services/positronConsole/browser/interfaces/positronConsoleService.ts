@@ -103,11 +103,10 @@ export interface IPositronConsoleService {
 	readonly onDidChangeActivePositronConsoleInstance: Event<IPositronConsoleInstance | undefined>;
 
 	/**
-	 * Set the active console instance to the one with the given session ID.
+	 * Make the console for the given session the active console. The foreground session does not
+	 * change. Use this to show a console without changing the current session.
 	 *
-	 * Typically the active console instance should follow the global
-	 * foreground session; this method should only be used when the active
-	 * console instance needs to be set to a specific session.
+	 * When the user picks a console, use activateConsoleForSession instead.
 	 *
 	 * @param sessionId The session ID of the console to activate.
 	 */
@@ -123,6 +122,21 @@ export interface IPositronConsoleService {
 	 * @param sessionId
 	 */
 	deletePositronConsoleSession(sessionId: string): void;
+
+	/**
+	 * Make the console for the given session the active console. Use this when the user picks a
+	 * console, for example by clicking its tab or picking it in the Switch Console dropdown.
+	 *
+	 * If the runtime session service knows the session, it becomes the foreground session. The
+	 * rest of Positron follows the foreground session. If the console never connected to a
+	 * session, it becomes the active console directly.
+	 *
+	 * To show a console without changing the foreground session, use
+	 * setActivePositronConsoleSession instead.
+	 *
+	 * @param sessionId The session ID of the console to activate.
+	 */
+	activateConsoleForSession(sessionId: string): void;
 
 	/**
 	 * The onDidChangeConsoleWidth event.

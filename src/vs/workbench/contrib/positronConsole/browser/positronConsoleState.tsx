@@ -79,6 +79,7 @@ export const usePositronConsoleState = (): PositronConsoleState => {
 
 	// Return the Positron console state.
 	return {
+		// The Switch Console menu item in positronConsoleTabsActions.ts repeats this rule.
 		consoleTabListVisible: consoleTabsEnabled && positronConsoleInstances.length > 1,
 		positronConsoleInstances,
 		activePositronConsoleInstance: activePositronConsoleInstance,

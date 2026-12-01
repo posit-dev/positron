@@ -1142,6 +1142,22 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	}
 
 	/**
+	 * Makes the console for the given session the active console.
+	 *
+	 * @param sessionId The session ID of the console to switch to.
+	 */
+	activateConsoleForSession(sessionId: string): void {
+		const session = this._runtimeSessionService.getSession(sessionId);
+		if (session) {
+			// The active console follows the foreground session.
+			this._runtimeSessionService.foregroundSession = session;
+		} else {
+			// A provisional console whose session never connected has no session to bring forward.
+			this.setActivePositronConsoleSession(sessionId);
+		}
+	}
+
+	/**
 	 * Deletes the Positron console instance corresponding to the given session ID.
 	 *
 	 * @param sessionId The session ID to delete.

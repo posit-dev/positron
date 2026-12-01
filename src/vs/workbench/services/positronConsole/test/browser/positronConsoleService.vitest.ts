@@ -80,6 +80,29 @@ describe('PositronConsoleService', () => {
 		await executing.catch(() => { });
 	});
 
+	describe('activateConsoleForSession', () => {
+		it('makes a connected session the foreground session', async () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const first = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+			await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+
+			consoleService.activateConsoleForSession(first.sessionId);
+
+			expect(ctx.get(IRuntimeSessionService).foregroundSession?.sessionId).toBe(first.sessionId);
+		});
+
+		it('makes the console active directly when its session never connected', () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const setActive = vi.spyOn(consoleService, 'setActivePositronConsoleSession');
+
+			consoleService.activateConsoleForSession('provisional');
+
+			expect(setActive).toHaveBeenCalledWith('provisional');
+		});
+	});
+
 	describe('completeness-verified code', () => {
 		// A boundary provider that never answers, like Ark's LSP while the requesting session is blocked.
 		async function startWithHungBoundaryProvider() {

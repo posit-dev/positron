@@ -7,6 +7,8 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { IAction } from '../../../../../base/common/actions.js';
 import { Event } from '../../../../../base/common/event.js';
+import { basename } from '../../../../../base/common/resources.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
@@ -40,11 +42,11 @@ describe('ConsoleTab', () => {
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
-	function addActiveConsoleInstance(sessionId: string, sessionName: string): TestPositronConsoleInstance {
+	function addActiveConsoleInstance(sessionId: string, sessionName: string, notebookUri?: URI): TestPositronConsoleInstance {
 		const sessionMetadata: IRuntimeSessionMetadata = {
 			sessionId,
-			sessionMode: LanguageRuntimeSessionMode.Console,
-			notebookUri: undefined,
+			sessionMode: notebookUri ? LanguageRuntimeSessionMode.Notebook : LanguageRuntimeSessionMode.Console,
+			notebookUri,
 			createdTimestamp: 0,
 			startReason: 'test',
 			owner: 'user',
@@ -423,6 +425,59 @@ describe('ConsoleTab', () => {
 			renderInactiveTab('unread-session-4', 'My Python Session', 1);
 
 			expect(screen.getByRole('button', { name: 'Delete Session' })).toBeInTheDocument();
+		});
+	});
+
+	describe('context menu', () => {
+		function renderTab(sessionId: string, sessionName: string, notebookUri?: URI) {
+			const instance = addActiveConsoleInstance(sessionId, sessionName, notebookUri);
+			rtl.render(
+				<PositronConsoleContextProvider>
+					<ConsoleTab
+						hideSessionName={false}
+						hoverManager={hoverManager}
+						positronConsoleInstance={instance}
+						width={200}
+						onChangeSession={() => { }}
+						onSessionNameHiddenChange={() => { }}
+					/>
+				</PositronConsoleContextProvider>
+			);
+			const tabName = notebookUri ? basename(notebookUri) : sessionName;
+			return { user: userEvent.setup(), tab: screen.getByRole('tab', { name: tabName }) };
+		}
+
+		it('opens from the keyboard with Shift+F10 and the Menu key', async () => {
+			const { user, tab } = renderTab('menu-session-1', 'My Python Session');
+			tab.focus();
+
+			await user.keyboard('{Shift>}{F10}{/Shift}');
+			await user.keyboard('{ContextMenu}');
+
+			expect(showContextMenu).toHaveBeenCalledTimes(2);
+		});
+
+		it('has a Hide Tabs item that runs the Hide Tabs command', async () => {
+			const executeCommand = vi.spyOn(ctx.reactServices.commandService, 'executeCommand').mockResolvedValue(undefined);
+			const { user, tab } = renderTab('menu-session-2', 'My Python Session');
+
+			await user.pointer({ keys: '[MouseRight]', target: tab });
+			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
+			const hideTabs = actions.find(action => action.label === 'Hide Tabs');
+			await act(async () => {
+				await hideTabs!.run();
+			});
+
+			expect(executeCommand).toHaveBeenCalledWith('workbench.action.positronConsole.hideTabs', { focusConsole: true });
+		});
+
+		it('leaves Rename out of a notebook console\'s menu', async () => {
+			const { user, tab } = renderTab('menu-session-3', 'Python 3.13.0', URI.file('/work/analysis.ipynb'));
+
+			await user.pointer({ keys: '[MouseRight]', target: tab });
+			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
+
+			expect(actions.map(action => action.label)).toEqual(['Delete', 'Show Resource Monitor', '', 'Hide Tabs']);
 		});
 	});
 });
