@@ -328,7 +328,8 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 				// Store the pre-rendering as the last render
 				this._lastRender = preRenderPlot;
 				this._lastRenderStale = false;
-				this._lastRenderIsPreRender = false;
+				// If no view has asked for settings yet, the pre-render isn't a view's request.
+				this._lastRenderIsPreRender = !viewRequest;
 
 				// Fire the complete render event to actually update the plot instance
 				this._completeRenderEmitter.fire(preRenderPlot);
@@ -465,18 +466,6 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	}
 
 	/**
-	 * Requests that the plot be rendered at a specific size.
-	 *
-	 * @param size The plot size, in pixels. If undefined, the plot will be rendered at its intrinsic size.
-	 * @param height The plot height, in pixels
-	 * @param width The plot width, in pixels
-	 * @param pixel_ratio The device pixel ratio (e.g. 1 for standard displays, 2 for retina displays)
-	 * @param format The format of the plot ('png', 'svg')
-	 * @param preview If true, the plot will be rendered but not stored and no events are emitted.
-	 * @returns A promise that resolves to a rendered image, or rejects with an error.
-	 */
-
-	/**
 	 * Gets the settings a view last asked for: the current render request, else the last
 	 * render. A preview (e.g. for Save Plot) is skipped, since no view displays it.
 	 *
@@ -490,10 +479,7 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	/**
 	 * Check if the render settings match
 	 */
-	private settingsEqual(
-		left: { size?: PlotSize; pixel_ratio: number; format?: PlotRenderFormat },
-		right: { size?: PlotSize; pixel_ratio: number; format?: PlotRenderFormat },
-	): boolean {
+	private settingsEqual(left: RenderSettings, right: RenderSettings): boolean {
 		if (left.size?.height !== right.size?.height) {
 			return false;
 		}
@@ -524,6 +510,15 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		return this._configurationService.getValue<boolean>(OldFreezeSlowPlotsConfigKey) ?? true;
 	}
 
+	/**
+	 * Requests that the plot be rendered at a specific size.
+	 *
+	 * @param size The plot size, in pixels. If undefined, the plot will be rendered at its intrinsic size.
+	 * @param pixel_ratio The device pixel ratio (e.g. 1 for standard displays, 2 for retina displays)
+	 * @param format The format of the plot ('png', 'svg')
+	 * @param preview If true, the plot will be rendered but not stored and no events are emitted.
+	 * @returns A promise that resolves to a rendered image, or rejects with an error.
+	 */
 	public render(size: IPlotSize | undefined, pixel_ratio: number, format = PlotRenderFormat.Png, preview = false): Promise<IRenderedPlot> {
 		// Deal with whole pixels only
 		const sizeInt = size && {

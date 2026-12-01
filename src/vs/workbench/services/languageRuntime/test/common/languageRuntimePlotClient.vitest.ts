@@ -201,6 +201,20 @@ describe('Positron - PlotClientInstance', () => {
 		expect(queued.renderRequest.size).toEqual({ width: 200, height: 200 });
 	});
 
+	it('does not take an earlier update\'s pre-render as a view\'s request', async () => {
+		// No view has rendered the plot, e.g. it isn't selected.
+		createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		renderUpdateEmitter.fire({ pre_render: preRender('BBBB', { width: 100, height: 100 }) });
+		await timeout(0);
+
+		// The render settings change, then the plot updates again.
+		renderUpdateEmitter.fire({ pre_render: preRender('CCCC', { width: 200, height: 200 }) });
+		await timeout(0);
+
+		expect(renderSpy).toHaveBeenCalledTimes(1);
+		expect(renderSpy.mock.calls[0][0].renderRequest.size).toEqual({ width: 200, height: 200 });
+	});
+
 	it('reports a failed update that replaced a render still in flight', async () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA') });
 		const failures: string[] = [];
