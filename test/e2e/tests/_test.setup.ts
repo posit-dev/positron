@@ -236,10 +236,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 			await scrubDirectory(logsPath, secretValues(process.env));
 			renamedLogsPath = await renameTempLogsDir(logger, logsPath, workerInfo);
 		}
-		// Workbench projects sign in through Okta inside start(). That auth shares one TOTP
-		// account across parallel shards, so a rejected/locked-out code triggers a jittered
-		// backoff (see otpRetry.ts) of up to ~60s before re-submitting. 90s left no room for a
-		// backoff to complete alongside OAuth navigation, so allow headroom for one retry.
+		// Workbench projects sign in through Okta inside start(), so allow for that navigation.
 	}, { scope: 'worker', auto: true, timeout: 180000 }],
 
 	assistant: [

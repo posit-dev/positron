@@ -52,7 +52,7 @@ describe('findSecretTypingCalls', () => {
 	});
 
 	it('uses the scan\'s notion of a secret name', () => {
-		expect(isScannedSecretName('IDE_SERVICE_ACCOUNT_PASSWORD')).toBe(true);
+		expect(isScannedSecretName('POSITRON_SERVICE_ACCOUNT_PASSWORD')).toBe(true);
 		expect(isScannedSecretName('SNOWFLAKE_ACCOUNT')).toBe(false);
 	});
 });
