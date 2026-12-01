@@ -1660,25 +1660,23 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		return this._saveMemory.get(await this._fileDialogService.defaultFilePath());
 	}
 
+	/** Writes the plot, throwing on failure so the caller can report it and keep its dialog open. */
 	private savePlotAs = async (options: SavePlotOptions) => {
 		const htmlFileSystemProvider = this._fileService.getProvider(options.path.scheme) as HTMLFileSystemProvider;
 		// Decode both base64 and URL-encoded image data.
 		const decoded = decodeImageDataUrl(options.uri);
-
 		if (!decoded) {
-			this._notificationService.error(localize('positronPlotsService.savePlotError.unreadable', 'Error saving plot: the plot image could not be read.'));
-			return;
+			throw new Error(localize('positronPlotsService.savePlotError.unreadable', 'The plot image could not be read.'));
 		}
-
+		await htmlFileSystemProvider.writeFile(options.path, decoded.data.buffer, { create: true, overwrite: true, unlock: true, atomic: false });
 		try {
-			await htmlFileSystemProvider.writeFile(options.path, decoded.data.buffer, { create: true, overwrite: true, unlock: true, atomic: false });
+			// Only remember a resolution the user picked; a default comes from the current screen.
+			await this._saveMemory.remember(dirname(options.path), options.format, options.resolutionPicked ? options.resolution : undefined);
 		} catch (error) {
-			this._notificationService.error(localize('positronPlotsService.savePlotError.unknown', 'Error saving plot: {0}', error.message));
-			return;
+			// The file is saved; failing to remember its folder is not a save failure.
+			this._logService.warn(`Could not remember the plot save location: ${error}`);
 		}
-		// Only remember a resolution the user picked; a default comes from the current screen.
-		await this._saveMemory.remember(dirname(options.path), options.format, options.resolutionPicked ? options.resolution : undefined);
-		this._notificationService.info(localize('positronPlots.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path)));
+		this._notificationService.info(localize('positronPlotsService.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path)));
 	};
 
 	async showSavePlotDialog(uri: string, suggestedFileName?: string) {
@@ -1704,7 +1702,11 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 				],
 		});
 		if (result) {
-			await this.savePlotAs({ path: result, uri });
+			try {
+				await this.savePlotAs({ path: result, uri });
+			} catch (error) {
+				this._notificationService.error(localize('positronPlotsService.savePlotError.unknown', 'Error saving plot: {0}', error.message));
+			}
 		}
 	}
 

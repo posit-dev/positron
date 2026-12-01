@@ -556,22 +556,27 @@ describe('PlotSizeEditor', () => {
 		const { user, onCommit } = renderEditor({ keepRatio: true, locked: true });
 
 		await user.type(widthBox(), '9');
+		handle().focus();
+		await user.keyboard('{ArrowRight}');
 		advance(TYPED_SIZE_DELAY_MS);
 
 		expect(widthBox()).toHaveAttribute('readonly');
 		expect(heightBox()).toHaveAttribute('readonly');
 		expect(widthBox()).toHaveValue(400);
-		expect(handle()).toBeDisabled();
+		// The handle stays focusable, so a keyboard user does not lose focus when it locks.
+		expect(handle()).toHaveAttribute('aria-disabled', 'true');
+		expect(handle()).toBeEnabled();
+		expect(handle()).toHaveFocus();
 		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
-	it('shows a fixed size grayed out in its unit, with keep-ratio checked but off, and no handle', () => {
+	it('shows a fixed size read-only in its unit, with keep-ratio checked but off, and no handle', () => {
 		const { onCommit } = renderEditor({ keepRatio: false, fixed: FIXED });
 
-		expect(screen.getByRole('textbox', { name: 'Width' })).toBeDisabled();
+		expect(screen.getByRole('textbox', { name: 'Width' })).toHaveAttribute('readonly');
 		expect(screen.getByRole('textbox', { name: 'Width' })).toHaveValue('6 in');
-		expect(screen.getByRole('textbox', { name: 'Height' })).toBeDisabled();
+		expect(screen.getByRole('textbox', { name: 'Height' })).toHaveAttribute('readonly');
 		expect(screen.getByRole('textbox', { name: 'Height' })).toHaveValue('4 in');
 		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
 		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeChecked();

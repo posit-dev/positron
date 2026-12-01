@@ -139,7 +139,7 @@
 	color: var(--vscode-positronModalDialog-foreground);
 }
 
-.plot-size-editor .plot-size-handle:disabled {
+.plot-size-editor .plot-size-handle[aria-disabled='true'] {
 	cursor: default;
 	opacity: 0.4;
 }

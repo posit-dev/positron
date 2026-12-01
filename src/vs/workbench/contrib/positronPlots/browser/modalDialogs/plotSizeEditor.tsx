@@ -115,6 +115,9 @@ const errorMessage = (error: PlotSizeError | undefined, max: number): string | u
 };
 
 /** Gets the typed size, if both boxes hold a valid size. */
+/** A fixed size value with its unit, such as "7 in". */
+const fixedValue = (value: number, unit: string) => localize('positron.plotSizeEditor.fixedValue', "{0} {1}", value, unit);
+
 const typedSize = (widthText: string, heightText: string, max: number): IPlotSize | undefined => {
 	const width = parsePlotDimension(widthText, max);
 	const height = parsePlotDimension(heightText, max);
@@ -344,7 +347,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	// Dragging.
 
 	const pointerDownHandler = (e: React.PointerEvent<HTMLButtonElement>) => {
-		if (e.button !== 0) {
+		if (e.button !== 0 || props.locked) {
 			return;
 		}
 		e.currentTarget.setPointerCapture(e.pointerId);
@@ -438,6 +441,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	}));
 
 	const handleKeyDownHandler = (e: React.KeyboardEvent) => {
+		if (props.locked) {
+			return;
+		}
 		if (e.key === 'Enter' || e.key === ' ') {
 			flushKeyResize();
 			return;
@@ -490,25 +496,23 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
 				<div ref={pairRef} className='plot-size-pair' onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
 					<LabeledTextInput
-						disabled={fixed}
 						errorMsg={fixed ? undefined : errorMessage(width.error, maxSize)}
 						label={localize('positron.plotSizeEditor.width', "Width")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
-						readOnly={props.locked}
+						readOnly={fixed || props.locked}
 						type={fixed ? 'text' : 'number'}
-						value={props.fixed ? `${props.fixed.width} ${props.fixed.unit}` : widthText}
+						value={props.fixed ? fixedValue(props.fixed.width, props.fixed.unit) : widthText}
 						onChange={e => updateWidth(e.target.value)}
 					/>
 					<LabeledTextInput
-						disabled={fixed}
 						errorMsg={fixed ? undefined : errorMessage(height.error, maxSize)}
 						label={localize('positron.plotSizeEditor.height', "Height")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
-						readOnly={props.locked}
+						readOnly={fixed || props.locked}
 						type={fixed ? 'text' : 'number'}
-						value={props.fixed ? `${props.fixed.height} ${props.fixed.unit}` : heightText}
+						value={props.fixed ? fixedValue(props.fixed.height, props.fixed.unit) : heightText}
 						onChange={e => updateHeight(e.target.value)}
 					/>
 				</div>
@@ -542,9 +546,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 					{showFailed && <div aria-hidden='true' className='plot-size-failed'><span className='codicon codicon-warning' /></div>}
 					{!fixed && <button
 						aria-describedby={handleHintId}
+						aria-disabled={props.locked || undefined}
 						aria-label={localize('positron.plotSizeEditor.resizePlot', "Resize plot")}
 						className='plot-size-handle'
-						disabled={props.locked}
 						type='button'
 						onBlur={() => {
 							props.hoverManager?.hideHover();

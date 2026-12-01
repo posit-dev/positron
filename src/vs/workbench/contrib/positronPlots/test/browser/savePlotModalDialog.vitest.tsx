@@ -284,12 +284,21 @@ describe('Save Plot dialog drawing', () => {
 	it('holds the size while a save waits, and frees it when the save fails', async () => {
 		const { user } = await open();
 
-		await user.click(saveButton());
+		// From the keyboard, as a press that drops focus hurts keyboard users most.
+		saveButton().focus();
+		await user.keyboard('{Enter}');
 		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
 		expect(widthInput()).toHaveAttribute('readonly');
+		// Save stays focusable while busy: a natively disabled button drops focus in a browser,
+		// which jsdom does not model, so check the native attribute is absent.
+		expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+		expect(saveButton()).toBeEnabled();
+		expect(saveButton()).toHaveFocus();
 
 		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
 		await vi.waitFor(() => expect(widthInput()).not.toHaveAttribute('readonly'));
+		expect(saveButton()).not.toHaveAttribute('aria-disabled');
+		expect(saveButton()).toHaveFocus();
 		await close(user);
 	});
 
@@ -362,9 +371,9 @@ describe('Save Plot dialog drawing', () => {
 		expect(screen.getByRole('checkbox', { name: INTRINSIC_NAME, checked: true })).toBeInTheDocument();
 		const width = screen.getByRole('textbox', { name: 'Width' });
 		const height = screen.getByRole('textbox', { name: 'Height' });
-		expect(width).toBeDisabled();
+		expect(width).toHaveAttribute('readonly');
 		expect(width).toHaveValue('6.3 in');
-		expect(height).toBeDisabled();
+		expect(height).toHaveAttribute('readonly');
 		expect(height).toHaveValue('4.7 in');
 
 		await save(user, onSave);
@@ -447,6 +456,17 @@ describe('Save Plot dialog drawing', () => {
 
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error saving plot: The plot could not be drawn at 700 x 500.'));
 		expect(onSave).not.toHaveBeenCalled();
+		await close(user);
+	});
+
+	it('stays open and reports a file that could not be written', async () => {
+		const { onSave, user } = await open();
+		onSave.mockRejectedValueOnce(new Error('disk full'));
+
+		await save(user, onSave);
+
+		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error saving plot: disk full'));
+		expect(saveButton()).toBeEnabled();
 		await close(user);
 	});
 });

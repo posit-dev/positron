@@ -105,8 +105,9 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 				</div>
 			</ContentArea>
 			<OKCancelActionBar
+				okAriaDisabled={dialog.busy}
 				okButtonTitle={localize('positron.copyPlotModalDialog.copy', "Copy")}
-				okDisabled={dialog.disabled}
+				okDisabled={dialog.blocked}
 				onAccept={() => void copyHandler()}
 				onCancel={cancelHandler}
 			/>

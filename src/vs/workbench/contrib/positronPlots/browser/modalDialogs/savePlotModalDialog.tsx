@@ -84,8 +84,9 @@ interface DirectoryState {
 }
 
 /**
- * The rows Save adds around the size editor: Directory and Name/Format (about 47 and 49px from
- * their label, input and dropdown CSS), the intrinsic checkbox (about 18px) and three 10px gaps.
+ * Room for the rows Save adds around the size editor, at the 12px macOS font: Directory (47px),
+ * Name/Format (49px), the intrinsic checkbox (18px), three 10px gaps, and 6px spare. The error
+ * rows are not counted; the dialog measures its real height once shown.
  */
 const EXTRA_ROWS_HEIGHT = 150;
 
@@ -244,16 +245,10 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 							/>
 						</label>
 					</div>
-					{(!directory.valid || !name.valid) && <div className='save-plot-error'>
-						{!directory.valid && <div>{localize(
-							'positron.savePlotModalDialog.invalidPathError',
-							"Invalid path: {0}", directory.errorMessage
-						)}</div>}
-						{!name.valid && <div>{localize(
-							'positron.savePlotModalDialog.invalidNameError',
-							"Plot name cannot be empty."
-						)}</div>}
-					</div>}
+					{!name.valid && <div className='save-plot-error'>{localize(
+						'positron.savePlotModalDialog.invalidNameError',
+						"Plot name cannot be empty."
+					)}</div>}
 					{intrinsicSize && <Checkbox
 						disabled={dialog.busy}
 						initialChecked={useIntrinsic}
@@ -294,8 +289,9 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 				</div>
 			</ContentArea>
 			<OKCancelActionBar
+				okAriaDisabled={dialog.busy}
 				okButtonTitle={localize('positron.savePlotModalDialog.save', "Save")}
-				okDisabled={dialog.disabled || !directory.valid || !name.valid}
+				okDisabled={dialog.blocked || !directory.valid || !name.valid}
 				onAccept={() => void saveHandler()}
 				onCancel={cancelHandler}
 			/>

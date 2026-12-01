@@ -51,7 +51,9 @@ export interface PlotSizeDialog {
 	busy: boolean;
 	/** The size boxes are valid, or `intrinsic` is on and its draw did not fail. */
 	valid: boolean;
-	/** The action can't run: the size is not valid, the plot closed, or the action is running. */
+	/** The action can't run: the size is not valid or the plot closed. Excludes `busy`. */
+	blocked: boolean;
+	/** The action can't run: `blocked`, or the action is running. */
 	disabled: boolean;
 	dialogWidth: number;
 	dialogHeight: number;
@@ -152,7 +154,9 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	const status: PlotPreviewStatus = preview.status === 'unavailable' ? 'unavailable' : (runStatus ?? preview.status);
 	// Like a typed size that failed, an intrinsic size that failed would fail again on Save.
 	const valid = intrinsic ? status !== 'failed' : boxesValid;
-	const disabled = !valid || status === 'unavailable' || busy;
+	// Busy is kept apart so the action button can stay focusable while a run is in flight.
+	const blocked = !valid || status === 'unavailable';
+	const disabled = blocked || busy;
 
 	useEffect(() => {
 		const disposable = plotClient.onDidClose(() => closedRef.current = true);
@@ -333,9 +337,10 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		status,
 		busy,
 		valid,
+		blocked,
 		disabled,
 		dialogWidth: Math.max(MIN_DIALOG_WIDTH, frameSize.width + CHROME_WIDTH),
-		dialogHeight: contentHeight !== undefined ? contentHeight + DIALOG_FRAME_HEIGHT : frameSize.height + CHROME_HEIGHT,
+		dialogHeight: contentHeight !== undefined ? contentHeight + DIALOG_FRAME_HEIGHT : frameSize.height + CHROME_HEIGHT + extraHeight,
 		contentRef,
 		editorRef,
 		hoverManager,

@@ -97,6 +97,14 @@ describe('PositronPlotsService - save plot folder', () => {
 		expect(info).not.toHaveBeenCalled();
 	});
 
+	it('rejects a failed write from the dialog, which reports it and stays open', async () => {
+		const options = await openSaveDialog(plotsService);
+		const path = URI.file('/ws/missing/plot.png');
+		await expect(options.onSave({ uri: pngDataUrl, path, format: PlotRenderFormat.Png, resolution: 1, resolutionPicked: false })).rejects.toThrow();
+		expect(error).not.toHaveBeenCalled();
+		expect(info).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{ picked: true, remembered: 2 },
 		{ picked: false, remembered: undefined },
