@@ -163,6 +163,7 @@ function block(f: Finding, n: Night, h: string): string {
 		...(f.change && f.outcome === 'fixed' ? [`- **Fix:** ${inert(f.change)}`] : []),
 		...(f.untestable && kept(f) ? [`- **No smoke case:** ${inert(f.untestable)}`] : []),
 		...(f.review?.length || f.revised ? [`- **Review:** ${reviewLine(f)}`] : []),
+		...(f.flakyAfterFix?.length && kept(f) ? [`- **Failed after the fix too:** ${f.flakyAfterFix.map(x => inert(x)).join(', ')}, the same way a rerun without the fix did, so not counted against it; worth a look.`] : []),
 		...(f.hotSpots?.length && kept(f) ? [`- **Hot spot:** ${f.hotSpots.map(h => `\`${h.file}\` lines ${h.lines} (${h.commits} earlier commits in ${HOT_SPOT_DAYS} days)`).join(', ')}; worth a refactor by a person.`] : []),
 		`- **Checked:** ${inert(checked(f, n))}.`,
 		...(runs.length ? [`- **Seen before:** fixed on ${s(runs.length, 'earlier night')} too (${runs.map(r => `run ${r}`).join(', ')}) and came back, so those fixes never landed.`] : []),

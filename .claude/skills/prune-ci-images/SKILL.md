@@ -71,8 +71,8 @@ Default pattern:
 ```
 
 This deliberately covers the OS images and postgres images (both the multi-arch
-index packages like `positron-rocky8` and the per-arch ones like
-`positron-rocky8-amd64`), and deliberately **excludes** other `positron-*`
+index packages like `positron-rocky8` and the old per-arch ones like
+`positron-rocky8-amd64`, which the builds no longer push to), and deliberately **excludes** other `positron-*`
 packages that are not OS images: `positron-builds-rocky8`, `positron-ci`,
 `positron-sagemaker`, `positron-debian13` variants are covered, but
 build/tooling images are not. Widen with `--pattern` only on request.
@@ -216,15 +216,19 @@ the audit already refused to touch tags the repo references.
   older release branch, a reverted commit, or an external repo are invisible to
   it. For anything load-bearing, pass `--protect-tag` or keep the row.
 - The scan matches **literal** `ghcr.io/<owner>/<pkg>:<tag>` text. Image
-  references assembled at runtime are not detected, and this repo has several,
-  e.g. `ci-images-build-os.yml` builds
-  `ghcr.io/${OWNER}/positron-${OS_TAG}-${ARCHITECTURE}:${{ inputs.tag }}`.
+  references assembled at runtime are not detected. For example,
+  `ci-images-build-os.yml` in `posit-dev/positron-builds` builds
+  `ghcr.io/${OWNER}/positron-${OS_TAG}:${{ inputs.tag }}-${ARCHITECTURE}`.
   Those happen to be push targets rather than pins, so they do not put an old
   version at risk -- but a consumer built the same way would be missed. If a tag
   is referenced only through a variable, pass `--protect-tag`.
 - GHCR reports no pull statistics through this API, so "last pulled" cannot
   inform the cutoff. Age is the only signal available.
-- Untagged versions in *per-arch* packages (`positron-rocky8-amd64`) are not
+- Untagged versions in the old *per-arch* packages (`positron-rocky8-amd64`) are not
   cross-repo children of the index packages; OCI indexes reference digests in
   their own repository. Deleting old per-arch versions does not break the
   corresponding `positron-rocky8:<tag>` index.
+- The builds now push the per-arch images to the index package with the tags
+  `<tag>-amd64` and `<tag>-arm64`. No file references those tags, so the scan
+  does not see them as in-use. Their digests are children of the `<tag>` index,
+  which protects the versions while the index is retained.

@@ -19,12 +19,13 @@ import { IPositronPlotsService, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_
 import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution } from '../../../common/contributions.js';
 import { Extensions as ViewContainerExtensions, IViewsRegistry } from '../../../common/views.js';
 import { MenuRegistry, registerAction2, MenuId, ISubmenuItem } from '../../../../platform/actions/common/actions.js';
-import { PlotsActiveEditorCopyAction, PlotsActiveEditorSaveAction, PlotsClearAction, PlotsEditorZoomAction, PlotsCopyAction, PlotsEditorAction, PlotsGalleryInNewWindowAction, PlotsNextAction, PlotsPopoutAction, PlotsPreviousAction, PlotsRefreshAction, PlotsSaveAction, PlotsSizingPolicyAction, ZoomFiftyAction, ZoomOneHundredAction, ZoomSeventyFiveAction, ZoomToFitAction, ZoomTwoHundredAction } from './positronPlotsActions.js';
+import { registerEditorCopyActions, PlotsCopyAtCustomSizeAction, PlotsActiveEditorSaveAction, PlotsClearAction, PlotsEditorZoomAction, PlotsCopyAction, PlotsEditorAction, PlotsGalleryInNewWindowAction, PlotsNextAction, PlotsPopoutAction, PlotsPreviousAction, PlotsRefreshAction, PlotsSaveAction, PlotsSizingPolicyAction, ZoomFiftyAction, ZoomOneHundredAction, ZoomSeventyFiveAction, ZoomToFitAction, ZoomTwoHundredAction } from './positronPlotsActions.js';
 import { POSITRON_SESSION_CONTAINER } from '../../positronSession/browser/positronSessionContainer.js';
 import { Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { OldFreezeSlowPlotsConfigKey, FreezeSlowPlotsConfigKey } from '../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { PLOT_IS_ACTIVE_EDITOR } from '../../positronPlotsEditor/browser/positronPlotsEditor.contribution.js';
+import { DEFAULT_SAVE_RESOLUTIONS, MAX_SAVE_RESOLUTION, SaveResolutionsConfigKey } from './modalDialogs/saveResolution.js';
 
 // Register the Positron plots service.
 registerSingleton(IPositronPlotsService, PositronPlotsService, InstantiationType.Delayed);
@@ -77,13 +78,14 @@ class PositronPlotsContribution extends Disposable implements IWorkbenchContribu
 		registerAction2(PlotsRefreshAction);
 		registerAction2(PlotsSaveAction);
 		registerAction2(PlotsCopyAction);
+		registerAction2(PlotsCopyAtCustomSizeAction);
 		registerAction2(PlotsNextAction);
 		registerAction2(PlotsPreviousAction);
 		registerAction2(PlotsClearAction);
 		registerAction2(PlotsPopoutAction);
 		registerAction2(PlotsEditorAction);
 		registerAction2(PlotsGalleryInNewWindowAction);
-		registerAction2(PlotsActiveEditorCopyAction);
+		this._register(registerEditorCopyActions());
 		registerAction2(PlotsActiveEditorSaveAction);
 		registerAction2(PlotsSizingPolicyAction);
 		this.registerEditorZoomSubMenu();
@@ -202,6 +204,16 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration)
 					localize('plots.historyPolicyNever', 'Never show the plot history filmstrip')
 				],
 				description: localize('plots.historyPolicySetting', "When the plot history filmstrip is visible."),
+			},
+			[SaveResolutionsConfigKey]: {
+				type: 'array',
+				items: {
+					type: 'number',
+					exclusiveMinimum: 0,
+					maximum: MAX_SAVE_RESOLUTION,
+				},
+				default: DEFAULT_SAVE_RESOLUTIONS,
+				description: localize('positron.plots.saveResolutions', "Resolution multipliers offered when saving a plot as PNG, JPEG, or TIFF, or copying it at a custom size. The image is the plot's width and height times the chosen resolution, in pixels."),
 			}
 		}
 	});
