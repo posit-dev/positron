@@ -92,15 +92,17 @@ async function optional<T>(load: () => Promise<T>): Promise<T | undefined> {
  * Parses the `Properties` value DESCRIBE SCHEMA EXTENDED reports, `((key,value), (key,value))`, into
  * pairs. Returns an empty list for a value in any other shape.
  */
-export function parseDescribeProperties(value: string | undefined): [string, string][] {
+function parseDescribeProperties(value: string | undefined): [string, string][] {
 	if (!value) {
 		return [];
 	}
 	const pairs: [string, string][] = [];
-	const pattern = /\(([^(),]+),([^()]*)\)/g;
+	// DESCRIBE does not escape the pairs, so a key that holds a comma or a parenthesis, or a value
+	// that holds a parenthesis, is not read correctly.
+	const pattern = /\((?<key>[^(),]+),(?<value>[^()]*)\)/g;
 	let match: RegExpExecArray | null;
 	while ((match = pattern.exec(value)) !== null) {
-		pairs.push([match[1].trim(), match[2].trim()]);
+		pairs.push([match.groups!.key.trim(), match.groups!.value.trim()]);
 	}
 	return pairs;
 }

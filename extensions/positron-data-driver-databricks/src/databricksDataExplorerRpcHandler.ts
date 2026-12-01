@@ -326,7 +326,7 @@ export async function buildDatabricksSchema(
  * Reads a query's result schema via `DESCRIBE QUERY`, which reports the same rows DESCRIBE TABLE does,
  * without running the query.
  */
-export async function buildDatabricksQuerySchema(
+async function buildDatabricksQuerySchema(
 	client: IDatabricksQueryClient,
 	query: string,
 ): Promise<DatabricksSchemaEntry[]> {
@@ -342,7 +342,7 @@ export async function buildDatabricksQuerySchema(
  * Wraps a query as a derived table, for the FROM clause of the table view's own queries. The alias
  * gives the derived table a fixed name rather than one Databricks generates.
  */
-export function queryRef(query: string): string {
+function queryRef(query: string): string {
 	return `(${query}) AS \`q\``;
 }
 

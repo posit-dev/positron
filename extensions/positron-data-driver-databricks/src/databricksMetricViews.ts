@@ -252,11 +252,12 @@ function threePartName(source: string | undefined): [string, string, string] | u
 		return undefined;
 	}
 	const parts: string[] = [];
-	const pattern = /\s*(?:`((?:[^`]|``)*)`|([A-Za-z0-9_]+))\s*(\.|$)/y;
+	const pattern = /\s*(?:`(?<quoted>(?:[^`]|``)*)`|(?<bare>[A-Za-z0-9_]+))\s*(?<separator>\.|$)/y;
 	let match: RegExpExecArray | null;
 	while (pattern.lastIndex < source.length && (match = pattern.exec(source)) !== null) {
-		parts.push(match[1] !== undefined ? match[1].replace(/``/g, '`') : match[2]);
-		if (match[3] === '') {
+		const { quoted, bare, separator } = match.groups!;
+		parts.push(quoted !== undefined ? quoted.replace(/``/g, '`') : bare);
+		if (separator === '') {
 			break;
 		}
 	}
@@ -295,7 +296,7 @@ function words(key: string): string {
  * Describes a format hint in words, e.g. "currency, USD, exact 2 decimal places". The keys and
  * values are the YAML's own, so this follows the spec as it grows without tracking it.
  */
-export function formatSummary(format: Readonly<Record<string, unknown>> | undefined): string | undefined {
+function formatSummary(format: Readonly<Record<string, unknown>> | undefined): string | undefined {
 	if (!format) {
 		return undefined;
 	}

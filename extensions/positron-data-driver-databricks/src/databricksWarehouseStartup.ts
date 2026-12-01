@@ -47,7 +47,7 @@ export function warehouseIdFromHttpPath(httpPath: string): string | undefined {
  * statement sent while it stops is held until the warehouse has stopped and started again.
  * @param state The warehouse state.
  */
-export function isWarehouseStarting(state: string): boolean {
+function isWarehouseStarting(state: string): boolean {
 	return state === 'STARTING' || state === 'STOPPED' || state === 'STOPPING';
 }
 
