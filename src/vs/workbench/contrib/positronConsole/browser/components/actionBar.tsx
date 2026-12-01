@@ -464,15 +464,15 @@ export const ActionBar = (props: ActionBarProps) => {
 		});
 	}
 
-	// Resource monitor. Only relevant when there is a single console (when the
-	// session list, which has its own monitor, is hidden), we have resource
-	// data, and the session has not exited. When the setting is enabled the
+	// Resource monitor. Only relevant when the console tab list, which has its
+	// own monitor on each tab, is hidden, we have resource data, and the
+	// session has not exited. When the setting is enabled the
 	// monitor is shown; it grows into the available space and shrinks its
 	// content as the action bar narrows. When the setting is disabled the
 	// monitor is omitted, but the empty space it would occupy still offers a
 	// right-click menu to bring it back (see onEmptySpaceContextMenu below).
 	const resourceMonitorRelevant =
-		positronConsoleContext.consoleSessionListCollapsed &&
+		!positronConsoleContext.consoleTabListVisible &&
 		resourceUsageHistory.length > 0 &&
 		consoleState !== PositronConsoleState.Exited;
 	const showResourceMonitorAction = resourceMonitorRelevant && showResourceMonitor;

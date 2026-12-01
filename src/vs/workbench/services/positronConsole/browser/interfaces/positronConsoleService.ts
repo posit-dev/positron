@@ -24,6 +24,11 @@ export const IPositronConsoleService = createDecorator<IPositronConsoleService>(
 export const POSITRON_CONSOLE_VIEW_ID = 'workbench.panel.positronConsole';
 
 /**
+ * The setting that controls whether the console tab list is shown.
+ */
+export const CONSOLE_TABS_ENABLED_SETTING_ID = 'console.tabs.enabled';
+
+/**
  * PositronConsoleState enumeration.
  */
 export const enum PositronConsoleState {
