@@ -513,7 +513,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
 				onChanged={keepRatioChangedHandler}
 			/>
-			{fixedSize && <div className='plot-size-fixed-note' id={fixedNoteId}>{fixedSize.note}</div>}
+			{/* Read with the disabled size boxes; on screen, the checkbox that fixed them says it. */}
+			{fixedSize && <div className='plot-size-offscreen' id={fixedNoteId}>{fixedSize.note}</div>}
 			<div className='plot-size-activity'>
 				<div className='plot-size-progress'>
 					{showBusy && <ProgressBar />}
