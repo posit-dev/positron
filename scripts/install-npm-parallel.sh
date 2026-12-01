@@ -22,7 +22,16 @@ elif [[ -n "${RUNNER_OS:-}" ]] && [[ "$RUNNER_OS" == "Windows" ]]; then
 	IS_WINDOWS=true
 fi
 
-# Core cache was an exact hit: run the root install scripts directly, which install only the
+# Core cache was an exact hit: check it, and if anything looks off, do the full install instead.
+if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
+	core_paths="$(bash -c 'source .github/cache-scripts/cache-paths.sh && printf "%s\n" "$NPM_CORE_PATHS"' || true)"
+	if ! NPM_CORE_PATHS="$core_paths" node build/npm/verify-core-cache.ts; then
+		echo "::warning::Restored core cache failed its check; running the full install instead."
+		unset POSITRON_SKIP_CORE_INSTALL
+	fi
+fi
+
+# Core cache passed its check: run the root install scripts directly, which install only the
 # extension dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts).
 if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
 	echo "Core dependencies restored from cache; installing extensions only..."
