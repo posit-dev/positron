@@ -77,6 +77,8 @@ export interface PlotSizeEditorProps {
 	onAreaSizeChange?: (size: IPlotSize) => void;
 	/** Shows these values in disabled size boxes and hides the handle, e.g. for an intrinsic size. */
 	fixedSize?: { width: string; height: string; note: string };
+	/** Holds the size while a save or copy waits: the boxes turn read-only, the handle and keep-ratio off. */
+	locked?: boolean;
 	/** The note shown when the preview is scaled down to fit; defaults to Copy's wording. */
 	scaledNote?: (size: IPlotSize, resolution: number) => string;
 	ref?: React.Ref<PlotSizeEditorHandle>;
@@ -485,6 +487,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						label={localize('positron.plotSizeEditor.width', "Width")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
+						readOnly={props.locked}
 						type={fixed ? 'text' : 'number'}
 						value={fixedSize ? fixedSize.width : widthText}
 						onChange={e => updateWidth(e.target.value)}
@@ -496,6 +499,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						label={localize('positron.plotSizeEditor.height', "Height")}
 						max={maxSize}
 						min={MIN_PLOT_SIZE}
+						readOnly={props.locked}
 						type={fixed ? 'text' : 'number'}
 						value={fixedSize ? fixedSize.height : heightText}
 						onChange={e => updateHeight(e.target.value)}
@@ -504,7 +508,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				{props.children}
 			</div>
 			<Checkbox
-				disabled={fixed || (lockedRatio === undefined && currentRatio === undefined)}
+				disabled={fixed || props.locked || (lockedRatio === undefined && currentRatio === undefined)}
 				initialChecked={lockedRatio !== undefined}
 				label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
 				onChanged={keepRatioChangedHandler}
@@ -532,6 +536,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						aria-describedby={handleHintId}
 						aria-label={localize('positron.plotSizeEditor.resizePlot', "Resize plot")}
 						className='plot-size-handle'
+						disabled={props.locked}
 						type='button'
 						onBlur={() => {
 							props.hoverManager?.hideHover();

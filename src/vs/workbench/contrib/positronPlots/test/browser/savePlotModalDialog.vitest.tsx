@@ -438,6 +438,20 @@ describe('Save Plot dialog drawing', () => {
 		await close(user);
 	});
 
+	it('holds the size while a save waits, so the file has the size shown', async () => {
+		const { renderOnce, user } = await open({ keepRatio: false });
+
+		await user.click(saveButton());
+		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
+		await user.type(widthInput(), '9');
+
+		expect(widthInput()).toHaveAttribute('readonly');
+		expect(widthInput()).toHaveValue(700);
+		expect(screen.getByRole('button', { name: 'Resize plot' })).toBeDisabled();
+		expect(renderOnce).toHaveBeenCalledTimes(1);
+		await close(user);
+	});
+
 	it('turns Save off while the name is empty', async () => {
 		const { user } = await open();
 

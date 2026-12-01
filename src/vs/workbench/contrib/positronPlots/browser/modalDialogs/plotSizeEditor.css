@@ -139,6 +139,11 @@
 	color: var(--vscode-positronModalDialog-foreground);
 }
 
+.plot-size-editor .plot-size-handle:disabled {
+	cursor: default;
+	opacity: 0.4;
+}
+
 .plot-size-editor .plot-size-fixed-note,
 .plot-size-editor .plot-size-waiting-note,
 .plot-size-editor .plot-size-scaled-note {

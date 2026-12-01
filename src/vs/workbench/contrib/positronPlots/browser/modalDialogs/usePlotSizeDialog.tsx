@@ -346,6 +346,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 			drawFailed: preview.failed,
 			previewUri: preview.preview?.uri ?? plotClient.lastRender?.uri,
 			hoverManager,
+			locked: busy,
 			onCommit: commitHandler,
 			onValidityChange: validityChangeHandler,
 			onAreaSizeChange: areaSizeChangeHandler,

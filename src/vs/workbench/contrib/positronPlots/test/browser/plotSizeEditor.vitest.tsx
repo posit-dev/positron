@@ -529,6 +529,20 @@ describe('PlotSizeEditor', () => {
 
 	const FIXED = { width: '6.3 in', height: '4.7 in', note: 'Using the figure\'s own size' };
 
+	it('holds the size while locked: read-only boxes, no drag or keep-ratio change', async () => {
+		const { user, onCommit } = renderEditor({ keepRatio: true, locked: true });
+
+		await user.type(widthBox(), '9');
+		await advance(1000);
+
+		expect(widthBox()).toHaveAttribute('readonly');
+		expect(heightBox()).toHaveAttribute('readonly');
+		expect(widthBox()).toHaveValue(400);
+		expect(handle()).toBeDisabled();
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
 	it('shows the fixed values in disabled boxes with the note', () => {
 		const { onCommit } = renderEditor({ keepRatio: true, fixedSize: FIXED });
 
