@@ -11,6 +11,7 @@ import { IFileService } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
@@ -26,10 +27,13 @@ describe('PositronPlotsService - save plot folder', () => {
 	const figures = URI.file('/ws/figures');
 	const pngDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
 	const showSaveDialog = vi.fn<(options: ISaveDialogOptions) => Promise<URI | undefined>>();
+	const info = vi.fn();
+	const error = vi.fn();
 
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
 		.stub(IFileDialogService, { defaultFilePath: async () => home, showSaveDialog })
+		.stub(INotificationService, { info, error })
 		.build();
 	let plotsService: PositronPlotsService;
 
@@ -43,13 +47,13 @@ describe('PositronPlotsService - save plot folder', () => {
 	});
 
 	/** Saves a static plot to `target` (undefined cancels) and returns the folder the dialog suggested. */
-	async function save(target: URI | undefined): Promise<string> {
+	async function save(target: URI | undefined, dataUrl = pngDataUrl): Promise<string> {
 		let suggested = '';
 		showSaveDialog.mockImplementationOnce(async options => {
 			suggested = dirname(options.defaultUri!).toString();
 			return target;
 		});
-		await plotsService.showSavePlotDialog(pngDataUrl);
+		await plotsService.showSavePlotDialog(dataUrl);
 		return suggested;
 	}
 
@@ -62,6 +66,24 @@ describe('PositronPlotsService - save plot folder', () => {
 		await save(joinPath(figures, 'plot.png'));
 		await save(URI.file('/ws/missing/plot.png'));
 		expect(await save(undefined)).toBe(figures.toString());
+	});
+
+	it('says where the plot was saved', async () => {
+		await save(joinPath(figures, 'plot.png'));
+		expect(info).toHaveBeenCalledWith(expect.stringMatching(/^Plot saved to .*plot\.png\.$/));
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('reports a failed write instead of saying it saved', async () => {
+		await save(URI.file('/ws/missing/plot.png'));
+		expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Error saving plot/));
+		expect(info).not.toHaveBeenCalled();
+	});
+
+	it('reports a plot image that cannot be read', async () => {
+		await save(joinPath(figures, 'plot.png'), 'data:image/png;base64,!!!');
+		expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Error saving plot/));
+		expect(info).not.toHaveBeenCalled();
 	});
 });
 

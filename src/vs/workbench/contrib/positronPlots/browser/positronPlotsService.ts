@@ -46,6 +46,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IPositronWebviewPreloadService } from '../../../services/positronWebviewPreloads/browser/positronWebviewPreloadService.js';
 import { PlotSizingPolicyIntrinsic } from '../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
+import { ILabelService } from '../../../../platform/label/common/label.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -279,6 +280,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		@IExtensionService private readonly _extensionService: IExtensionService,
 		@IFileDialogService private readonly _fileDialogService: IFileDialogService,
 		@IFileService private readonly _fileService: IFileService,
+		@ILabelService private readonly _labelService: ILabelService,
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IOpenerService private _openerService: IOpenerService,
@@ -1664,6 +1666,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		const decoded = decodeImageDataUrl(options.uri);
 
 		if (!decoded) {
+			this._notificationService.error(localize('positronPlotsService.savePlotError.unreadable', 'Error saving plot: the plot image could not be read.'));
 			return;
 		}
 
@@ -1675,6 +1678,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		}
 		// Only remember a resolution the user picked; a default comes from the current screen.
 		await this._saveMemory.remember(dirname(options.path), options.format, options.resolutionPicked ? options.resolution : undefined);
+		this._notificationService.info(localize('positronPlots.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path)));
 	};
 
 	async showSavePlotDialog(uri: string, suggestedFileName?: string) {
