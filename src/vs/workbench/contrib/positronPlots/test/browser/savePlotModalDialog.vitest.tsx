@@ -258,6 +258,24 @@ describe('Save Plot dialog size', () => {
 		expect(await screen.findByTestId('plot-size-frame')).toHaveStyle({ height: '540px' });
 	});
 
+	it('says the plot will be saved at the typed size when the preview is scaled down', async () => {
+		const { user } = await open({ keepRatio: false });
+
+		await retype(user, widthInput(), '2200{Enter}');
+
+		expect(screen.getByText('Preview scaled down to fit. The plot will be saved at 2200 x 500.')).toBeInTheDocument();
+		await close(user);
+	});
+
+	it('names the resolution in the scaled-down note for a raster format', async () => {
+		const { user } = await open({ keepRatio: false, format: PlotRenderFormat.Png, suggestedResolution: 2 });
+
+		await retype(user, widthInput(), '2200{Enter}');
+
+		expect(screen.getByText('Preview scaled down to fit. The plot will be saved at 2200 x 500 (2x resolution).')).toBeInTheDocument();
+		await close(user);
+	});
+
 	describe('aspect ratio lock', () => {
 		// The fake plot is 700 x 500, an aspect ratio of 1.4.
 		it('is on by default and derives Height from a typed Width', async () => {
@@ -394,6 +412,29 @@ describe('Save Plot dialog drawing', () => {
 			resolution: undefined,
 		})));
 		expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+	});
+
+	it('locks the directory, name and format while a save waits, and unlocks them when it fails', async () => {
+		const { user } = await open();
+		const directoryInput = () => screen.getByRole('textbox', { name: /Directory/ });
+		// The Directory label wraps the Browse button too, so the button's name starts with it.
+		const browseButton = () => screen.getByRole('button', { name: /^Directory/ });
+		const nameInput = () => screen.getByRole('textbox', { name: 'Name' });
+		const formatButton = () => screen.getByRole('button', { name: 'Format' });
+
+		await user.click(saveButton());
+		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
+		expect(directoryInput()).toBeDisabled();
+		expect(browseButton()).toBeDisabled();
+		expect(nameInput()).toBeDisabled();
+		expect(formatButton()).toBeDisabled();
+
+		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
+		await vi.waitFor(() => expect(nameInput()).toBeEnabled());
+		expect(directoryInput()).toBeEnabled();
+		expect(browseButton()).toBeEnabled();
+		expect(formatButton()).toBeEnabled();
+		await close(user);
 	});
 
 	it('cancel stops a waiting save', async () => {

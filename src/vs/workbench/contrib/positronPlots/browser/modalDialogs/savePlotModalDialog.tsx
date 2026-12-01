@@ -23,7 +23,7 @@ import { PositronModalDialog } from '../../../../browser/positronComponents/posi
 import { DropDownListBox } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBox.js';
 import { DropDownListBoxItem } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBoxItem.js';
 import { Checkbox } from '../../../../browser/positronComponents/positronModalDialog/components/checkbox.js';
-import { IPositronPlotSizingPolicy } from '../../../../services/positronPlots/common/sizingPolicy.js';
+import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
@@ -88,6 +88,10 @@ interface DirectoryState {
 const EXTRA_ROWS_HEIGHT = 150;
 
 const FORMATS = [PlotRenderFormat.Png, PlotRenderFormat.Jpeg, PlotRenderFormat.Svg, PlotRenderFormat.Pdf, PlotRenderFormat.Tiff];
+
+const savedScaledNote = (size: IPlotSize, resolution: number) => resolution === 1
+	? localize('positron.savePlotModalDialog.scaledNote', "Preview scaled down to fit. The plot will be saved at {0} x {1}.", size.width, size.height)
+	: localize('positron.savePlotModalDialog.scaledNoteResolution', "Preview scaled down to fit. The plot will be saved at {0} x {1} ({2}x resolution).", size.width, size.height, resolution);
 
 const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) => {
 	const { plotClient } = options;
@@ -209,6 +213,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			<ContentArea>
 				<div ref={dialog.contentRef} className='save-plot-content'>
 					<LabeledFolderInput
+						disabled={dialog.busy}
 						error={!directory.valid}
 						inputRef={inputRef}
 						label={localize('positron.savePlotModalDialog.directory', "Directory")}
@@ -221,6 +226,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 					/>
 					<div className='save-plot-file'>
 						<LabeledTextInput
+							disabled={dialog.busy}
 							error={!name.valid}
 							label={localize('positron.savePlotModalDialog.name', "Name")}
 							value={name.value}
@@ -228,6 +234,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						/>
 						<label>{localize('positron.savePlotModalDialog.format', "Format")}
 							<DropDownListBox
+								disabled={dialog.busy}
 								entries={FORMATS.map(f => new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({
 									identifier: f,
 									title: f.toUpperCase(),
@@ -249,12 +256,19 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 							"Plot name cannot be empty."
 						)}</div>}
 					</div>}
+					{intrinsicSize && <Checkbox
+						disabled={dialog.busy}
+						initialChecked={useIntrinsic}
+						label={localize('positron.savePlotModalDialog.useIntrinsicSize', "Use intrinsic size")}
+						onChanged={checked => setUseIntrinsic(checked)}
+					/>}
 					<PlotSizeEditor
 						{...dialog.editorProps}
 						fixedSize={fixedSize}
 						keepRatio={options.keepRatio}
 						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}
 						resolution={drawResolution}
+						scaledNote={savedScaledNote}
 						onKeepRatioChange={options.onKeepRatioChange}
 					>
 						{isRasterFormat(format) && <label className='plot-size-extra'>{localize('positron.savePlotModalDialog.resolution', "Resolution")}
@@ -274,12 +288,6 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 							/>
 						</label>}
 					</PlotSizeEditor>
-					{intrinsicSize && <Checkbox
-						disabled={dialog.busy}
-						initialChecked={useIntrinsic}
-						label={localize('positron.savePlotModalDialog.useIntrinsicSize', "Use intrinsic size")}
-						onChanged={checked => setUseIntrinsic(checked)}
-					/>}
 				</div>
 			</ContentArea>
 			<OKCancelActionBar

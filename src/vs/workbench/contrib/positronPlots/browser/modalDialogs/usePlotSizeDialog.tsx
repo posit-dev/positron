@@ -59,8 +59,8 @@ export interface PlotSizeDialog {
 	editorRef: React.RefObject<PlotSizeEditorHandle | null>;
 	/** Undefined until the dialog's own hover manager is created after mount. */
 	hoverManager: IHoverManager | undefined;
-	/** Props to spread on PlotSizeEditor: initialSize, maxDragSize, maxSize, status, drawFailed, previewUri, hoverManager, onCommit, onValidityChange, onAreaSizeChange, ref. */
-	editorProps: Omit<PlotSizeEditorProps, 'keepRatio' | 'onKeepRatioChange' | 'previewAlt' | 'resolution' | 'children' | 'fixedSize'>;
+	/** Props to spread on PlotSizeEditor. */
+	editorProps: Omit<PlotSizeEditorProps, 'keepRatio' | 'onKeepRatioChange' | 'previewAlt' | 'resolution' | 'children' | 'fixedSize' | 'scaledNote'>;
 	/**
 	 * Commits typed text, draws at the committed size (or no size) in `format`, passes the
 	 * image to `onDrawn`, then closes the dialog. Errors go to a toast through `errorMessage`.

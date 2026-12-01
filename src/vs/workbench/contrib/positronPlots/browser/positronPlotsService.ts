@@ -99,8 +99,9 @@ const SizingPolicyStorageKey = 'positron.plots.sizingPolicy';
 /** The key used to store the custom plot size */
 const CustomPlotSizeStorageKey = 'positron.plots.customPlotSize';
 
-/** Whether the Copy Plot dialog keeps the aspect ratio. */
+/** Whether the Save Plot dialog keeps the aspect ratio. */
 export const SaveKeepAspectRatioStorageKey = 'positronPlots.saveKeepAspectRatio';
+/** Whether the Copy Plot dialog keeps the aspect ratio. */
 export const CopyKeepAspectRatioStorageKey = 'positronPlots.copyKeepAspectRatio';
 export const CopyResolutionStorageKey = 'positronPlots.copyResolution';
 

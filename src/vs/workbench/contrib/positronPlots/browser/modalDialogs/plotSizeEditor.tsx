@@ -77,6 +77,8 @@ export interface PlotSizeEditorProps {
 	onAreaSizeChange?: (size: IPlotSize) => void;
 	/** Shows these values in disabled size boxes and hides the handle, e.g. for an intrinsic size. */
 	fixedSize?: { width: string; height: string; note: string };
+	/** The note shown when the preview is scaled down to fit; defaults to Copy's wording. */
+	scaledNote?: (size: IPlotSize, resolution: number) => string;
 	ref?: React.Ref<PlotSizeEditorHandle>;
 }
 
@@ -128,6 +130,10 @@ const typedAreaFor = (area: IPlotSize, max: IPlotSize): IPlotSize => ({
 	width: Math.min(max.width, Math.max(MIN_TYPED_AREA.width, area.width)),
 	height: Math.min(max.height, Math.max(MIN_TYPED_AREA.height, area.height)),
 });
+
+const copyScaledNote = (size: IPlotSize, resolution: number) => resolution === 1
+	? localize('positron.plotSizeEditor.scaledNote', "Preview scaled down to fit. The plot will be copied at {0} x {1}.", size.width, size.height)
+	: localize('positron.plotSizeEditor.scaledNoteResolution', "Preview scaled down to fit. The plot will be copied at {0} x {1} ({2}x resolution).", size.width, size.height, resolution);
 
 /**
  * Width and height boxes, a "Maintain aspect ratio" checkbox, and a preview frame with a drag
@@ -555,9 +561,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
 			{!errorNote && waitingNote && <div className='plot-size-waiting-note'>{waitingNote}</div>}
 			{!errorNote && !waitingNote && !fixed && scaled && valid && <div className='plot-size-scaled-note'>
-				{(props.resolution ?? 1) === 1
-					? localize('positron.plotSizeEditor.scaledNote', "Preview scaled down to fit. The plot will be copied at {0} x {1}.", lastCommitted.width, lastCommitted.height)
-					: localize('positron.plotSizeEditor.scaledNoteResolution', "Preview scaled down to fit. The plot will be copied at {0} x {1} ({2}x resolution).", lastCommitted.width, lastCommitted.height, props.resolution)}
+				{(props.scaledNote ?? copyScaledNote)(lastCommitted, props.resolution ?? 1)}
 			</div>}
 		</div>
 	);
