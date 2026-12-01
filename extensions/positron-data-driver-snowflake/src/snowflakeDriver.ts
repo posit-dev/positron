@@ -28,7 +28,8 @@ import { SnowflakeConnection } from './snowflakeConnection.js';
 import { SnowflakeConnectionOptions } from './snowflakeClient.js';
 import { displayPath, SnowflakeConnectionsFileEntry, readConnectionsFile } from './snowflakeConnectionsFile.js';
 import { SnowflakeDataExplorerRpcHandler } from './snowflakeDataExplorerRpcHandler.js';
-import { isWorkbenchManaged, resolveManagedCredential } from './workbenchCredentials.js';
+import { ggsqlOdbcConnectLine, resolveOdbcDriver, SNOWFLAKE_ODBC_DRIVER_PATHS } from './ggsqlOdbc.js';
+import { getManagedCredential, isWorkbenchManaged, ManagedCredential, resolveManagedCredential } from './workbenchCredentials.js';
 
 /** The id of the mechanism that uses the credentials Posit Workbench provisions for the session. */
 const WORKBENCH_MECHANISM_ID = 'workbench-oauth';
@@ -335,6 +336,90 @@ function generateConnectionsFileCode(languageId: string, connectionName: string)
  */
 function workbenchConnectionName(): string {
 	return process.env.SNOWFLAKE_DEFAULT_CONNECTION_NAME?.trim() || 'workbench';
+}
+
+/**
+ * The connections.toml entry ggsql reads the Workbench token from. ggsql always reads this entry, so
+ * the connector's `SNOWFLAKE_DEFAULT_CONNECTION_NAME` does not change it.
+ */
+const GGSQL_WORKBENCH_ENTRY = 'workbench';
+
+/** The session settings a ggsql line carries. */
+const GGSQL_SESSION_SETTINGS = ['warehouse', 'database', 'schema', 'role'] as const;
+
+/**
+ * Whether a mechanism's connection uses the Workbench-managed credential, and so gets a ggsql line:
+ * the Workbench mechanism, and the `workbench` entry of connections.toml (which carries the same
+ * credential) while Workbench manages this session's credentials.
+ *
+ * @param mechanismId The connection's mechanism.
+ * @param params The mechanism's parameter values.
+ * @param workbenchManaged Whether Workbench supplies the Snowflake credential in this session.
+ */
+export function isWorkbenchGgsqlTarget(
+	mechanismId: string,
+	params: positron.DataConnectionParameterValues,
+	workbenchManaged: boolean
+): boolean {
+	if (mechanismId === WORKBENCH_MECHANISM_ID) {
+		return true;
+	}
+	return mechanismId === CONNECTIONS_FILE_MECHANISM_ID && workbenchManaged && params.connectionName === GGSQL_WORKBENCH_ENTRY;
+}
+
+/**
+ * The session settings for a Workbench ggsql line. A connections.toml entry carries only its name in
+ * the parameters, so its warehouse, database, schema, and role come from the entry itself.
+ *
+ * @param mechanismId The connection's mechanism.
+ * @param params The mechanism's parameter values.
+ * @param fileConnections The named connections now in connections.toml.
+ */
+export function workbenchGgsqlSessionParams(
+	mechanismId: string,
+	params: positron.DataConnectionParameterValues,
+	fileConnections: Record<string, SnowflakeConnectionsFileEntry>
+): positron.DataConnectionParameterValues {
+	if (mechanismId !== CONNECTIONS_FILE_MECHANISM_ID) {
+		return params;
+	}
+	const entry = typeof params.connectionName === 'string' ? fileConnections[params.connectionName] : undefined;
+	const settings: positron.DataConnectionParameterValues = {};
+	for (const key of GGSQL_SESSION_SETTINGS) {
+		const value = entry?.[key];
+		if (typeof value === 'string') {
+			settings[key] = value;
+		}
+	}
+	return settings;
+}
+
+/**
+ * The ggsql connection code for the Workbench-managed credential. The line goes through ggsql's ODBC
+ * reader and carries no token: ggsql adds the Workbench token at connect time when `Server=` names
+ * the Workbench account. So the line stays the same when Workbench rotates the token, and the token
+ * never shows in the console.
+ *
+ * @param credential The account (as Workbench wrote it) and the host Workbench names, if any.
+ * @param params The mechanism's parameter values, for the optional session settings.
+ * @param driver The ODBC `Driver=` value (see {@link resolveOdbcDriver}).
+ */
+export function snowflakeWorkbenchGgsqlCode(
+	credential: Pick<ManagedCredential, 'locator' | 'host'>,
+	params: positron.DataConnectionParameterValues,
+	driver: string
+): positron.ConnectionCodeVariant[] {
+	const common = commonFields(params);
+	const server = credential.host?.trim() || `${credential.locator.trim()}.snowflakecomputing.com`;
+	const code = ggsqlOdbcConnectLine([
+		['Driver', driver],
+		['Server', server],
+		['Warehouse', common.warehouse],
+		['Database', common.database],
+		['Schema', common.schema],
+		['Role', common.role],
+	]);
+	return code ? [{ id: 'ggsql', label: 'ggsql', code }] : [];
 }
 
 /**
@@ -645,6 +730,9 @@ export function createSnowflakeDriver(
 ): SnowflakeDriver {
 	// Load the SVG icon once at registration time.
 	const iconPath = path.join(context.extensionPath, 'media', 'logo', 'snowflake.svg');
+	// The driver is built synchronously during activation and needs its icon before it registers.
+	// This is one small file bundled with the extension, read once.
+	// eslint-disable-next-line local/code-no-sync-fs
 	const iconSvg = readFileSync(iconPath, 'utf-8');
 
 	// Workbench Managed Credentials: the token Posit Workbench provisions for this session. Nothing to
@@ -814,7 +902,9 @@ export function createSnowflakeDriver(
 		name: 'Snowflake',
 		description: vscode.l10n.t('Connect to a Snowflake account'),
 		iconSvg,
-		supportedLanguageIds: ['python', 'r'],
+		// ggsql reaches Snowflake only through the Workbench credential, so it is offered only when
+		// Workbench supplies one. That is fixed for the session.
+		supportedLanguageIds: isWorkbenchManaged(SNOWFLAKE_MANAGED_ENV_VAR) ? ['python', 'r', 'ggsql'] : ['python', 'r'],
 		mechanisms: buildMechanisms(fileConnections),
 		onDidChange: onDidChange.event,
 		setFileConnections(connections: Record<string, SnowflakeConnectionsFileEntry>) {
@@ -835,6 +925,20 @@ export function createSnowflakeDriver(
 			return connection;
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
+			if (languageId === 'ggsql') {
+				// Every mechanism other than the Workbench credential has no ggsql line.
+				if (!isWorkbenchGgsqlTarget(mechanismId, params, isWorkbenchManaged(SNOWFLAKE_MANAGED_ENV_VAR))) {
+					return [];
+				}
+				let credential: ManagedCredential;
+				try {
+					credential = await getManagedCredential(SNOWFLAKE_AUTH_PROVIDER_ID, 'Snowflake');
+				} catch {
+					return [];
+				}
+				const sessionParams = workbenchGgsqlSessionParams(mechanismId, params, fileConnections);
+				return snowflakeWorkbenchGgsqlCode(credential, sessionParams, await resolveOdbcDriver(SNOWFLAKE_ODBC_DRIVER_PATHS, 'Snowflake'));
+			}
 			if (mechanismId === WORKBENCH_MECHANISM_ID) {
 				return generateWorkbenchCode(languageId, params);
 			}
