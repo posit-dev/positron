@@ -107,14 +107,20 @@ describe('Copy Plot dialog', () => {
 		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1);
 	});
 
-	it.each([
-		['a last render below the minimum', { lastRenderSize: { width: 50, height: 400 } }],
-		['an intrinsic size above the maximum', { lastRenderSize: undefined, intrinsicSize: { width: 200, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } }],
-		['a last render above the cap at 2x', { lastRenderSize: { width: 6000, height: 4000 }, resolution: 2 }],
-	])('opens at 640 x 480 for %s', async (_name, options) => {
-		await open(options);
+	it('opens at 640 x 480 for a last render below the minimum', async () => {
+		await open({ lastRenderSize: { width: 50, height: 400 } });
 		expect(widthInput()).toHaveValue(640);
 		expect(heightInput()).toHaveValue(480);
+		expect(copyButton()).toBeEnabled();
+	});
+
+	it.each([
+		['an intrinsic size above the maximum', { lastRenderSize: undefined, intrinsicSize: { width: 200, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } }, 10000, 200],
+		['a last render above the cap at 2x', { lastRenderSize: { width: 6000, height: 4000 }, resolution: 2 }, 5000, 3333],
+	])('opens scaled down to fit, keeping the shape, for %s', async (_name, options, width, height) => {
+		await open(options);
+		expect(widthInput()).toHaveValue(width);
+		expect(heightInput()).toHaveValue(height);
 		expect(copyButton()).toBeEnabled();
 	});
 

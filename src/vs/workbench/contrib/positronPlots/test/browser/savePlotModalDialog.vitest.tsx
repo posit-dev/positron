@@ -213,6 +213,14 @@ describe('Save Plot dialog size', () => {
 		expect(renderOnce).toHaveBeenCalledWith(undefined, 1, PlotRenderFormat.Svg);
 	});
 
+	it('offers no Use intrinsic size when the plot has no intrinsic size', async () => {
+		const { user } = await open({ policy: new PlotSizingPolicyIntrinsic() });
+
+		expect(screen.queryByRole('checkbox', { name: INTRINSIC_NAME })).not.toBeInTheDocument();
+		expect(widthInput()).toBeEnabled();
+		await close(user);
+	});
+
 	it('redraws the preview when the size changes', async () => {
 		const { renderOnce, user } = await open();
 
@@ -307,10 +315,11 @@ describe('Save Plot dialog size', () => {
 			await close(user);
 		});
 
-		it('is enabled again, still on, when Use intrinsic size is unticked', async () => {
+		it('turns on again, still checked, when Use intrinsic size is unticked', async () => {
 			// Under the Intrinsic policy the last render has no size, so the lock comes from the intrinsic size.
 			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null });
 
+			expect(screen.getByRole('checkbox', { name: LOCK_NAME })).toBeDisabled();
 			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
 
 			expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: true })).toBeEnabled();
@@ -325,6 +334,20 @@ describe('Save Plot dialog size', () => {
 			// 6.3in x 4.7in at 100 DPI.
 			expect(widthInput()).toHaveValue(630);
 			expect(heightInput()).toHaveValue(470);
+			await close(user);
+		});
+
+		it('keeps the shape of an intrinsic size over the limit, scaled down to fit', async () => {
+			const { user } = await open({
+				policy: new PlotSizingPolicyIntrinsic(), lastRenderSize: null, format: PlotRenderFormat.Png, suggestedResolution: 2,
+				intrinsicSize: { width: 60, height: 30, unit: PlotUnit.Inches, source: 'Matplotlib' },
+			});
+
+			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
+
+			// 6000 x 3000 px is over the 5000 px limit at 2x.
+			expect(widthInput()).toHaveValue(5000);
+			expect(heightInput()).toHaveValue(2500);
 			await close(user);
 		});
 	});
@@ -445,19 +468,28 @@ describe('Save Plot dialog drawing', () => {
 		});
 
 		expect(renderOnce).toHaveBeenCalledWith(undefined, 1);
+		expect(screen.getByRole('checkbox', { name: INTRINSIC_NAME, checked: true })).toBeInTheDocument();
 		const width = screen.getByRole('textbox', { name: 'Width' });
 		const height = screen.getByRole('textbox', { name: 'Height' });
 		expect(width).toBeDisabled();
-		expect(width).toHaveValue('6.3in');
+		expect(width).toHaveValue('6.3 in');
 		expect(height).toBeDisabled();
-		expect(height).toHaveValue('4.7in');
-		expect(width).toHaveAccessibleDescription('Using the figure\'s own size');
+		expect(height).toHaveValue('4.7 in');
 
 		await save(user, onSave);
 		expect(renderOnce).toHaveBeenCalledWith(undefined, 2, PlotRenderFormat.Png);
 	});
 
-	it('toggling intrinsic size cancels a sized preview that is still drawing', async () => {
+	it('turns Save off when the plot fails to draw at its intrinsic size', async () => {
+		const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
+
+		await act(async () => state.renders[0].result.error(new Error('bad size')));
+
+		await vi.waitFor(() => expect(saveButton()).toBeDisabled());
+		await close(user);
+	});
+
+	it('ticking Use intrinsic size cancels a sized preview that is still drawing', async () => {
 		const { renderOnce, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
 		expect(renderOnce).toHaveBeenLastCalledWith(undefined, 1);
 
@@ -473,7 +505,7 @@ describe('Save Plot dialog drawing', () => {
 		await close(user);
 	});
 
-	it('does not preview a size over the limit when intrinsic size is turned off', async () => {
+	it('does not preview a size over the limit when Use intrinsic size is unticked', async () => {
 		(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(SaveResolutionsConfigKey, [1, 4]);
 		const { renderOnce, user } = await open({
 			policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: { width: 3000, height: 2000 }, format: PlotRenderFormat.Png,

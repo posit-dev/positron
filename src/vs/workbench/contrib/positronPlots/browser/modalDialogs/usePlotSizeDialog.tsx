@@ -49,7 +49,7 @@ export interface PlotSizeDialog {
 	status: PlotPreviewStatus;
 	/** True while the action runs. */
 	busy: boolean;
-	/** The size boxes are valid, or `intrinsic` is on. */
+	/** The size boxes are valid, or `intrinsic` is on and its draw did not fail. */
 	valid: boolean;
 	/** The action can't run: the size is not valid, the plot closed, or the action is running. */
 	disabled: boolean;
@@ -60,7 +60,7 @@ export interface PlotSizeDialog {
 	/** Undefined until the dialog's own hover manager is created after mount. */
 	hoverManager: IHoverManager | undefined;
 	/** Props to spread on PlotSizeEditor. */
-	editorProps: Omit<PlotSizeEditorProps, 'keepRatio' | 'onKeepRatioChange' | 'previewAlt' | 'resolution' | 'children' | 'fixedSize' | 'scaledNote'>;
+	editorProps: Omit<PlotSizeEditorProps, 'keepRatio' | 'onKeepRatioChange' | 'previewAlt' | 'resolution' | 'children' | 'fixed' | 'scaledNote'>;
 	/**
 	 * Commits typed text, draws at the committed size (or no size) in `format`, passes the
 	 * image to `onDrawn`, then closes the dialog. Errors go to a toast through `errorMessage`.
@@ -108,8 +108,9 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	const [initialSize] = useState<IPlotSize>(() => {
 		const size = plotClient.lastRender?.size
 			?? (plotClient.intrinsicSize ? intrinsicSizeInPixels(plotClient.intrinsicSize, BASE_DPI) : undefined);
-		// A size outside the limits would open the dialog with an error, so start from the fallback.
-		return size && withinLimits(size.width) && withinLimits(size.height) ? size : FALLBACK_SIZE;
+		// A size over the limit opens scaled down to fit, keeping its shape; one still outside the limits falls back.
+		const fitted = size && fitWithin(size, { width: maxSize, height: maxSize });
+		return fitted && withinLimits(fitted.width) && withinLimits(fitted.height) ? fitted : FALLBACK_SIZE;
 	});
 	const [room] = useState(() => ({
 		width: renderer.container.clientWidth - EXTRA_ROOM.width,
@@ -149,7 +150,8 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 
 	const preview = usePlotPreview(plotClient, previewResolution);
 	const status: PlotPreviewStatus = preview.status === 'unavailable' ? 'unavailable' : (runStatus ?? preview.status);
-	const valid = intrinsic || boxesValid;
+	// Like a typed size that failed, an intrinsic size that failed would fail again on Save.
+	const valid = intrinsic ? status !== 'failed' : boxesValid;
 	const disabled = !valid || status === 'unavailable' || busy;
 
 	useEffect(() => {

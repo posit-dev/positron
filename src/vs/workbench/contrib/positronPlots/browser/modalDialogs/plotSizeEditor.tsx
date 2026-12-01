@@ -75,13 +75,22 @@ export interface PlotSizeEditorProps {
 	onValidityChange: (valid: boolean) => void;
 	/** Called with the preview area's size on mount and when the handle changes it, including during a drag. */
 	onAreaSizeChange?: (size: IPlotSize) => void;
-	/** Shows these values in disabled size boxes and hides the handle, e.g. for an intrinsic size. */
-	fixedSize?: { width: string; height: string; note: string };
+	/** A size the user can't change, e.g. a figure's own size: the boxes show it grayed out, and the handle hides. */
+	fixed?: PlotSizeEditorFixedSize;
 	/** Holds the size while a save or copy waits: the boxes turn read-only, the handle and keep-ratio off. */
 	locked?: boolean;
 	/** The note shown when the preview is scaled down to fit; defaults to Copy's wording. */
 	scaledNote?: (size: IPlotSize, resolution: number) => string;
 	ref?: React.Ref<PlotSizeEditorHandle>;
+}
+
+export interface PlotSizeEditorFixedSize {
+	width: number;
+	height: number;
+	/** The unit's short name, such as "in". */
+	unit: string;
+	/** The size in pixels, for the preview frame. */
+	pixels: IPlotSize;
 }
 
 const KEY_STEP = 10;
@@ -167,9 +176,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const dragRef = useRef<{ x: number; y: number; start: IPlotSize; scale: number; moved: boolean; last?: IPlotSize } | undefined>(undefined);
 	const pairRef = useRef<HTMLDivElement>(null);
 	const handleHintId = useId();
-	const fixedNoteId = useId();
-	const fixedSize = props.fixedSize;
-	const fixed = fixedSize !== undefined;
+	const fixed = !!props.fixed;
 	const resizeHint = localize('positron.plotSizeEditor.resizeHint', "Drag or use the arrow keys to resize");
 	// An arrow-key resize of the handle that has not committed yet.
 	const keyResizeRef = useRef<IPlotSize | undefined>(undefined);
@@ -318,9 +325,11 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 
 	// The frame.
 
-	// During a drag or key resize the area follows the live size; otherwise the committed size is scaled to fit it.
-	const shownSize = liveSize ?? lastCommitted;
-	const shownArea = liveSize ? fitWithin(scaleBy(liveSize, liveScale), props.maxDragSize) : areaSize;
+	// A fixed size fills the most room. During a drag or key resize the area follows the live size;
+	// otherwise the committed size is scaled to fit it.
+	const shownSize = props.fixed?.pixels ?? liveSize ?? lastCommitted;
+	const shownArea = props.fixed ? fitWithin(props.fixed.pixels, props.maxDragSize)
+		: liveSize ? fitWithin(scaleBy(liveSize, liveScale), props.maxDragSize) : areaSize;
 	const frameSize = fitWithin(shownSize, shownArea);
 	const scaled = !liveSize && !sameSize(frameSize, lastCommitted);
 
@@ -481,7 +490,6 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
 				<div ref={pairRef} className='plot-size-pair' onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
 					<LabeledTextInput
-						describedBy={fixed ? fixedNoteId : undefined}
 						disabled={fixed}
 						errorMsg={fixed ? undefined : errorMessage(width.error, maxSize)}
 						label={localize('positron.plotSizeEditor.width', "Width")}
@@ -489,11 +497,10 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						min={MIN_PLOT_SIZE}
 						readOnly={props.locked}
 						type={fixed ? 'text' : 'number'}
-						value={fixedSize ? fixedSize.width : widthText}
+						value={props.fixed ? `${props.fixed.width} ${props.fixed.unit}` : widthText}
 						onChange={e => updateWidth(e.target.value)}
 					/>
 					<LabeledTextInput
-						describedBy={fixed ? fixedNoteId : undefined}
 						disabled={fixed}
 						errorMsg={fixed ? undefined : errorMessage(height.error, maxSize)}
 						label={localize('positron.plotSizeEditor.height', "Height")}
@@ -501,20 +508,20 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 						min={MIN_PLOT_SIZE}
 						readOnly={props.locked}
 						type={fixed ? 'text' : 'number'}
-						value={fixedSize ? fixedSize.height : heightText}
+						value={props.fixed ? `${props.fixed.height} ${props.fixed.unit}` : heightText}
 						onChange={e => updateHeight(e.target.value)}
 					/>
 				</div>
 				{props.children}
 			</div>
+			{/* A fixed size keeps its own ratio, so it shows checked; the key remounts it with the real state after. */}
 			<Checkbox
+				key={fixed ? 'fixed' : 'free'}
 				disabled={fixed || props.locked || (lockedRatio === undefined && currentRatio === undefined)}
-				initialChecked={lockedRatio !== undefined}
+				initialChecked={fixed || lockedRatio !== undefined}
 				label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
 				onChanged={keepRatioChangedHandler}
 			/>
-			{/* Read with the disabled size boxes; on screen, the checkbox that fixed them says it. */}
-			{fixedSize && <div className='plot-size-offscreen' id={fixedNoteId}>{fixedSize.note}</div>}
 			<div className='plot-size-activity'>
 				<div className='plot-size-progress'>
 					{showBusy && <ProgressBar />}

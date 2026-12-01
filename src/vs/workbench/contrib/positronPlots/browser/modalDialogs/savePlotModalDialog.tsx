@@ -30,6 +30,8 @@ import { PlotRenderFormat } from '../../../../services/positronPlots/common/posi
 import { PlotSizeEditor } from './plotSizeEditor.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { usePlotSizeDialog } from './usePlotSizeDialog.js';
+import { intrinsicSizeInPixels } from './aspectRatioLock.js';
+import { BASE_DPI } from './plotSizeLimits.js';
 
 export interface SavePlotOptions {
 	uri: string;
@@ -53,7 +55,7 @@ export interface SavePlotDialogOptions {
 	keepRatio: boolean;
 	onKeepRatioChange: (keepRatio: boolean) => void;
 	/** Writes the drawn image to the chosen path. */
-	onSave: (options: SavePlotOptions) => void;
+	onSave: (options: SavePlotOptions) => Promise<void>;
 	/** The pre-filled directory. */
 	suggestedPath?: URI;
 	/** The pre-selected format. */
@@ -195,22 +197,6 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 
 	const cancelHandler = () => renderer.dispose();
 
-	const fixedSize = useIntrinsic && intrinsicSize ? {
-		width: localize(
-			'positron.savePlotModalDialog.width.intrinsicSize',
-			"{0}{1}",
-			intrinsicSize.width,
-			formatPlotUnit(intrinsicSize.unit),
-		),
-		height: localize(
-			'positron.savePlotModalDialog.height.intrinsicSize',
-			"{0}{1}",
-			intrinsicSize.height,
-			formatPlotUnit(intrinsicSize.unit),
-		),
-		note: localize('positron.savePlotModalDialog.intrinsicNote', "Using the figure's own size"),
-	} : undefined;
-
 	return (
 		<PositronModalDialog
 			enterHandledByCaller
@@ -275,7 +261,12 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 					/>}
 					<PlotSizeEditor
 						{...dialog.editorProps}
-						fixedSize={fixedSize}
+						fixed={useIntrinsic && intrinsicSize ? {
+							width: intrinsicSize.width,
+							height: intrinsicSize.height,
+							unit: formatPlotUnit(intrinsicSize.unit),
+							pixels: intrinsicSizeInPixels(intrinsicSize, BASE_DPI),
+						} : undefined}
 						keepRatio={options.keepRatio}
 						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}
 						resolution={drawResolution}

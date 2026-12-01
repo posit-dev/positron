@@ -20,6 +20,7 @@ vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => (
 
 const WAITING = 'Waiting for the console to finish...';
 const PREVIEW = 'data:image/png;base64,AA==';
+const FIXED = { width: 6, height: 4, unit: 'in', pixels: { width: 576, height: 384 } };
 
 // Frame sizes below come from fitting a typed size into the larger of the last
 // drag area and 600 x 400, e.g. 2200 x 200 into 600 wide is 600 x 55.
@@ -551,8 +552,6 @@ describe('PlotSizeEditor', () => {
 		}
 	});
 
-	const FIXED = { width: '6.3 in', height: '4.7 in', note: 'Using the figure\'s own size' };
-
 	it('holds the size while locked: read-only boxes, no drag or keep-ratio change', async () => {
 		const { user, onCommit } = renderEditor({ keepRatio: true, locked: true });
 
@@ -567,25 +566,24 @@ describe('PlotSizeEditor', () => {
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
-	it('shows the fixed values in disabled boxes with the note', () => {
-		const { onCommit } = renderEditor({ keepRatio: true, fixedSize: FIXED });
+	it('shows a fixed size grayed out in its unit, with keep-ratio checked but off, and no handle', () => {
+		const { onCommit } = renderEditor({ keepRatio: false, fixed: FIXED });
 
-		for (const [name, text] of [['Width', '6.3 in'], ['Height', '4.7 in']]) {
-			const box = screen.getByRole('textbox', { name });
-			expect(box).toBeDisabled();
-			expect(box).toHaveValue(text);
-			expect(box).toHaveAccessibleDescription(FIXED.note);
-		}
+		expect(screen.getByRole('textbox', { name: 'Width' })).toBeDisabled();
+		expect(screen.getByRole('textbox', { name: 'Width' })).toHaveValue('6 in');
+		expect(screen.getByRole('textbox', { name: 'Height' })).toBeDisabled();
+		expect(screen.getByRole('textbox', { name: 'Height' })).toHaveValue('4 in');
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeChecked();
 		expect(screen.queryByRole('button', { name: 'Resize plot' })).not.toBeInTheDocument();
-		const keepRatio = screen.getByRole('checkbox', { name: 'Maintain aspect ratio' });
-		expect(keepRatio).toBeDisabled();
-		expect(keepRatio).toBeChecked();
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
-	it('restores the committed size when the fixed values are cleared', () => {
-		const { rerender, onValidityChange } = renderEditor({ fixedSize: FIXED });
-		rerender({ fixedSize: undefined });
+	it('restores the committed size when the size is no longer fixed', () => {
+		const { rerender, onValidityChange } = renderEditor({ keepRatio: false, fixed: FIXED });
+		rerender({ fixed: undefined });
+
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).not.toBeChecked();
 
 		expect(widthBox()).toBeEnabled();
 		expect(widthBox()).toHaveValue(400);
@@ -594,10 +592,18 @@ describe('PlotSizeEditor', () => {
 		expect(onValidityChange).not.toHaveBeenCalledWith(false);
 	});
 
+	it('draws the frame at the fixed size, not the last committed one', async () => {
+		const { user, rerender } = renderEditor();
+		await commitTyped(user, widthBox(), '100');
+		rerender({ fixed: FIXED });
+
+		expect(screen.getByTestId('plot-size-frame')).toHaveStyle({ width: '576px', height: '384px' });
+	});
+
 	it('drops a pending typed commit when the size becomes fixed', async () => {
 		const { user, rerender, onCommit } = renderEditor();
 		await retype(user, widthBox(), '500');
-		rerender({ fixedSize: FIXED });
+		rerender({ fixed: FIXED });
 		advance(TYPED_SIZE_DELAY_MS);
 
 		expect(onCommit).not.toHaveBeenCalled();
