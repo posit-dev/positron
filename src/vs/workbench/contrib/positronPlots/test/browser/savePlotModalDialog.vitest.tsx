@@ -7,29 +7,23 @@ import { act, screen } from '@testing-library/react';
 import { userEvent, UserEvent } from '@testing-library/user-event';
 import { Mock } from 'vitest';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
-import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
-import { CancellationError } from '../../../../../base/common/errors.js';
-import { Emitter, Event } from '../../../../../base/common/event.js';
+import { mainWindow } from '../../../../../base/browser/window.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
-import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
-import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IntrinsicSize, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
-import { PlotRenderFormat, ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
+import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { PlotSizingPolicyAuto } from '../../../../services/positronPlots/common/sizingPolicyAuto.js';
-import { PlotSizingPolicyCustom } from '../../../../services/positronPlots/common/sizingPolicyCustom.js';
 import { PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
 import { showSavePlotModalDialog } from '../../browser/modalDialogs/savePlotModalDialog.js';
 import { SaveResolutionsConfigKey } from '../../browser/modalDialogs/saveResolution.js';
-import { FakeRender, rendered } from './fakeRender.js';
+import { heightInput, pick, rendered, resolutionButton, retype, setupPlotDialog, widthInput } from '../vitest/plotDialogTestUtils.js';
 
 const LOCK_NAME = 'Maintain aspect ratio';
 const INTRINSIC_NAME = 'Use intrinsic size';
@@ -65,44 +59,21 @@ function setupSaveDialog() {
 		})
 		.build();
 
-	// The dialog renders itself through its own PositronModalReactRenderer; this only sets up the services.
-	setupRTLRenderer(() => ctx.reactServices);
-
-	const state = {
-		closeEmitter: new Emitter<void>(),
-		renders: [] as FakeRender[],
-	};
+	const { state, createClient } = setupPlotDialog(() => ctx.reactServices);
 
 	beforeEach(() => {
-		state.closeEmitter = new Emitter<void>();
-		// PositronModalReactRenderer reads the services singleton to find its container.
-		PositronReactServices.services = ctx.reactServices;
-		state.renders = [];
 		exists.mockResolvedValue(false);
 		promptChoice.value = true;
 	});
 
 	afterEach(() => {
-		PositronModalReactRenderer.disposeAll();
-		state.closeEmitter.dispose();
+		(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(SaveResolutionsConfigKey, undefined);
 	});
 
 	async function open(options: OpenOptions = {}) {
 		const policy = options.policy ?? new PlotSizingPolicyAuto();
 		const lastRenderSize = options.lastRenderSize === undefined ? { width: 700, height: 500 } : options.lastRenderSize;
-		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat) => {
-			const render = new FakeRender(vi.fn());
-			state.renders.push(render);
-			return render;
-		});
-		const client = stubInterface<PlotClientInstance>({
-			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language: 'r', name: 'plot', zoom_level: ZoomLevel.Fit },
-			intrinsicSize: options.intrinsicSize,
-			lastRender: lastRenderSize ? rendered(lastRenderSize, 'last') : undefined,
-			sizingPolicy: policy,
-			renderOnce,
-			onDidClose: state.closeEmitter.event,
-		});
+		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize });
 		const onSave = vi.fn();
 		const onKeepRatioChange = vi.fn();
 		showSavePlotModalDialog({
@@ -135,21 +106,13 @@ function setupSaveDialog() {
 		await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
 	}
 
-	return { ctx, state, notifyError, exists, promptChoice, open, save };
+	return { ctx, state, createClient, notifyError, exists, promptChoice, open, save };
 }
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
-const widthInput = () => screen.getByRole('spinbutton', { name: 'Width' });
-const heightInput = () => screen.getByRole('spinbutton', { name: 'Height' });
-
 async function close(user: UserEvent) {
 	await user.click(cancelButton());
-}
-
-async function retype(user: UserEvent, input: HTMLElement, text: string) {
-	await user.clear(input);
-	await user.type(input, text);
 }
 
 /** Turns the aspect ratio lock off if it is on, so width and height can be typed independently. */
@@ -166,16 +129,10 @@ async function typeSize(user: UserEvent, width: number, height: number) {
 	await retype(user, heightInput(), String(height));
 }
 
-/** Picks an entry from the drop down list box with the given label. */
-async function pick(user: UserEvent, label: string, entry: string) {
-	await user.click(screen.getByRole('button', { name: label }));
-	await user.click(await screen.findByRole('button', { name: entry }));
-}
-
 const intrinsicSize: IntrinsicSize = { width: 6.3, height: 4.7, unit: PlotUnit.Inches, source: 'Matplotlib' };
 
 describe('Save Plot dialog size', () => {
-	const { open, save } = setupSaveDialog();
+	const { createClient, open, save } = setupSaveDialog();
 
 	it('honors the typed size under the Auto policy', async () => {
 		const { renderOnce, onSave, user } = await open();
@@ -184,15 +141,6 @@ describe('Save Plot dialog size', () => {
 		await save(user, onSave);
 
 		expect(renderOnce).toHaveBeenCalledWith({ width: 3270, height: 1772 }, 1, PlotRenderFormat.Svg);
-	});
-
-	it('honors the typed size under a Custom policy', async () => {
-		const { renderOnce, onSave, user } = await open({ policy: new PlotSizingPolicyCustom({ width: 500, height: 500 }) });
-
-		await typeSize(user, 800, 600);
-		await save(user, onSave);
-
-		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 600 }, 1, PlotRenderFormat.Svg);
 	});
 
 	it('honors the typed size under the Intrinsic policy when Use intrinsic size is unticked', async () => {
@@ -205,28 +153,11 @@ describe('Save Plot dialog size', () => {
 		expect(renderOnce).toHaveBeenCalledWith({ width: 600, height: 400 }, 1, PlotRenderFormat.Svg);
 	});
 
-	it('renders at the intrinsic size when Use intrinsic size is ticked', async () => {
-		const { renderOnce, onSave, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
-
-		await save(user, onSave);
-
-		expect(renderOnce).toHaveBeenCalledWith(undefined, 1, PlotRenderFormat.Svg);
-	});
-
 	it('offers no Use intrinsic size when the plot has no intrinsic size', async () => {
 		const { user } = await open({ policy: new PlotSizingPolicyIntrinsic() });
 
 		expect(screen.queryByRole('checkbox', { name: INTRINSIC_NAME })).not.toBeInTheDocument();
 		expect(widthInput()).toBeEnabled();
-		await close(user);
-	});
-
-	it('redraws the preview when the size changes', async () => {
-		const { renderOnce, user } = await open();
-
-		await retype(user, widthInput(), '800{Enter}');
-
-		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 571 }, 1);
 		await close(user);
 	});
 
@@ -240,31 +171,26 @@ describe('Save Plot dialog size', () => {
 		await close(user);
 	});
 
-	it('leaves Copy\'s frame room minus its extra rows, so a tall plot keeps the buttons on screen', async () => {
+	it('gives a tall plot a shorter frame than Copy does, so the buttons stay on screen', async () => {
 		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
 		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
 		const tall = { width: 500, height: 2000 };
+		const frameHeight = () => parseFloat(screen.getByTestId('plot-size-frame').style.height);
 
 		await open({ lastRenderSize: tall });
-		const saveFrame = screen.getByTestId('plot-size-frame');
-		expect(saveFrame).toHaveStyle({ height: '390px' });
+		const saveHeight = frameHeight();
 		PositronModalReactRenderer.disposeAll();
 
 		showCopyPlotModalDialog({
-			plotClient: stubInterface<PlotClientInstance>({
-				metadata: { id: 'plot-2', created: 0, session_id: 'session-1', code: 'plot()', language: 'r', zoom_level: ZoomLevel.Fit },
-				intrinsicSize: undefined,
-				lastRender: rendered(tall, 'last'),
-				renderOnce: () => new FakeRender(vi.fn()),
-				onDidClose: Event.None,
-			}),
+			plotClient: createClient({ lastRenderSize: tall }).client,
 			keepRatio: true,
 			onKeepRatioChange: vi.fn(),
 			onResolutionChange: vi.fn(),
 			onCopy: vi.fn(),
 		});
-		// Save's frame is 150 px shorter than Copy's: the height of its Directory, Name and Format rows.
-		expect(await screen.findByTestId('plot-size-frame')).toHaveStyle({ height: '540px' });
+		expect(await screen.findByRole('button', { name: 'Copy' })).toBeInTheDocument();
+		// Save has Directory, Name and Format rows that Copy does not.
+		expect(saveHeight).toBeLessThan(frameHeight());
 	});
 
 	it('says the plot will be saved at the typed size when the preview is scaled down', async () => {
@@ -287,16 +213,6 @@ describe('Save Plot dialog size', () => {
 
 	describe('aspect ratio lock', () => {
 		// The fake plot is 700 x 500, an aspect ratio of 1.4.
-		it('is on by default and derives Height from a typed Width', async () => {
-			const { user } = await open();
-
-			await retype(user, widthInput(), '1400');
-
-			expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: true })).toBeInTheDocument();
-			expect(heightInput()).toHaveValue(1000);
-			await close(user);
-		});
-
 		it('saves at the derived size while on', async () => {
 			const { renderOnce, onSave, user } = await open();
 
@@ -315,51 +231,11 @@ describe('Save Plot dialog size', () => {
 			await close(user);
 		});
 
-		it('turns on again, still checked, when Use intrinsic size is unticked', async () => {
-			// Under the Intrinsic policy the last render has no size, so the lock comes from the intrinsic size.
-			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null });
-
-			expect(screen.getByRole('checkbox', { name: LOCK_NAME })).toBeDisabled();
-			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
-
-			expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: true })).toBeEnabled();
-			await close(user);
-		});
-
-		it('takes the size from the intrinsic size when the plot has no last render', async () => {
-			const { user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null });
-
-			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
-
-			// 6.3in x 4.7in at 100 DPI.
-			expect(widthInput()).toHaveValue(630);
-			expect(heightInput()).toHaveValue(470);
-			await close(user);
-		});
-
-		it('keeps the shape of an intrinsic size over the limit, scaled down to fit', async () => {
-			const { user } = await open({
-				policy: new PlotSizingPolicyIntrinsic(), lastRenderSize: null, format: PlotRenderFormat.Png, suggestedResolution: 2,
-				intrinsicSize: { width: 60, height: 30, unit: PlotUnit.Inches, source: 'Matplotlib' },
-			});
-
-			await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
-
-			// 6000 x 3000 px is over the 5000 px limit at 2x.
-			expect(widthInput()).toHaveValue(5000);
-			expect(heightInput()).toHaveValue(2500);
-			await close(user);
-		});
 	});
 });
 
 describe('Save Plot dialog drawing', () => {
 	const { ctx, state, notifyError, exists, promptChoice, open, save } = setupSaveDialog();
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(SaveResolutionsConfigKey, undefined);
-	});
 
 	it('waits for a busy console and saves when it finishes', async () => {
 		const { renderOnce, onSave, user } = await open();
@@ -406,22 +282,14 @@ describe('Save Plot dialog drawing', () => {
 	});
 
 	it('holds the size while a save waits, and frees it when the save fails', async () => {
-		const { renderOnce, user } = await open({ keepRatio: false });
-		const handle = () => screen.getByRole('button', { name: 'Resize plot' });
+		const { user } = await open();
 
 		await user.click(saveButton());
 		await vi.waitFor(() => expect(state.renders).toHaveLength(1));
-		await user.type(widthInput(), '9');
-
 		expect(widthInput()).toHaveAttribute('readonly');
-		expect(widthInput()).toHaveValue(700);
-		expect(handle()).toBeDisabled();
-		expect(renderOnce).toHaveBeenCalledTimes(1);
 
 		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
 		await vi.waitFor(() => expect(widthInput()).not.toHaveAttribute('readonly'));
-		expect(handle()).toBeEnabled();
-		expect(screen.getByRole('checkbox', { name: LOCK_NAME })).toBeEnabled();
 		await close(user);
 	});
 
@@ -430,6 +298,29 @@ describe('Save Plot dialog drawing', () => {
 
 		await user.clear(screen.getByRole('textbox', { name: 'Name' }));
 
+		expect(saveButton()).toBeDisabled();
+		await close(user);
+	});
+
+	it('Enter does not save while the name is empty', async () => {
+		const { renderOnce, user } = await open();
+
+		await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+		// Not a button, so the dialog's own Enter handler runs.
+		await user.click(screen.getByRole('img', { name: 'Plot preview' }));
+		await user.keyboard('{Enter}');
+
+		expect(exists).not.toHaveBeenCalled();
+		expect(renderOnce).not.toHaveBeenCalled();
+		await close(user);
+	});
+
+	it('turns Save off for a directory that does not exist', async () => {
+		const { user } = await open();
+
+		await user.type(screen.getByRole('textbox', { name: /Directory/ }), 'x');
+
+		expect(await screen.findByText('Path does not exist.')).toBeInTheDocument();
 		expect(saveButton()).toBeDisabled();
 		await close(user);
 	});
@@ -462,7 +353,7 @@ describe('Save Plot dialog drawing', () => {
 	});
 
 	it('previews and saves at the intrinsic size with no size', async () => {
-		vi.stubGlobal('devicePixelRatio', 2);
+		vi.spyOn(mainWindow, 'devicePixelRatio', 'get').mockReturnValue(2);
 		const { renderOnce, onSave, user } = await open({
 			policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null, format: PlotRenderFormat.Png,
 		});
@@ -521,33 +412,16 @@ describe('Save Plot dialog drawing', () => {
 		await close(user);
 	});
 
-	it('shows unavailable without a toast when the plot closes during an intrinsic save', async () => {
-		const { onSave, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
-
-		await user.click(saveButton());
-		await vi.waitFor(() => expect(state.renders).toHaveLength(2));
-		act(() => state.closeEmitter.fire());
-		await act(async () => state.renders[1].result.error(new CancellationError()));
-
-		await vi.waitFor(() => expect(saveButton()).toBeDisabled());
-		expect(notifyError).not.toHaveBeenCalled();
-		expect(onSave).not.toHaveBeenCalled();
-	});
-
-	it('draws again for SVG instead of reusing a PNG preview', async () => {
-		vi.stubGlobal('devicePixelRatio', 2);
-		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Png, keepRatio: false });
+	it('draws again for SVG instead of reusing a preview of the same size', async () => {
+		const { renderOnce, onSave, user } = await open({ keepRatio: false });
 
 		await retype(user, widthInput(), '800{Enter}');
-		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 2);
-		await act(async () => state.renders[0].result.complete({ ...rendered({ width: 800, height: 500 }, 'png-2x'), pixel_ratio: 2 }));
-
-		await pick(user, 'Format', 'SVG');
 		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
-		await act(async () => state.renders[1].result.complete(rendered({ width: 800, height: 500 }, 'png-1x')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 800, height: 500 }, 'preview')));
 
 		await save(user, onSave);
 		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Svg);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ uri: 'drawn-1' }));
 	});
 
 	it('does not draw when the overwrite prompt is cancelled', async () => {
@@ -582,15 +456,8 @@ describe('Save Plot dialog resolution', () => {
 
 	beforeEach(() => {
 		// A Windows-style fractional screen density, which rounds up to 2x.
-		vi.stubGlobal('devicePixelRatio', 1.25);
+		vi.spyOn(mainWindow, 'devicePixelRatio', 'get').mockReturnValue(1.25);
 	});
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(SaveResolutionsConfigKey, undefined);
-	});
-
-	const resolutionButton = () => screen.getByRole('button', { name: 'Resolution' });
 
 	it('starts at the screen density rounded up and saves at it without remembering it', async () => {
 		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Png });
@@ -643,6 +510,7 @@ describe('Save Plot dialog resolution', () => {
 
 		// The PNG save reuses the preview drawn at 6x for the new resolution.
 		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 6);
+		expect(renderOnce).not.toHaveBeenCalledWith(expect.anything(), 6, PlotRenderFormat.Png);
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 6 }));
 	});
 

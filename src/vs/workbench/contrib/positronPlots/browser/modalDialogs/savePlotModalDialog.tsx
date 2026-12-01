@@ -212,6 +212,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 					<LabeledFolderInput
 						browseDisabled={dialog.busy}
 						error={!directory.valid}
+						errorMsg={directory.errorMessage}
 						inputRef={inputRef}
 						label={localize('positron.savePlotModalDialog.directory', "Directory")}
 						readOnlyInput={dialog.busy}

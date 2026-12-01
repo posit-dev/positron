@@ -579,12 +579,11 @@ describe('PlotSizeEditor', () => {
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
-	it('restores the committed size when the size is no longer fixed', () => {
-		const { rerender, onValidityChange } = renderEditor({ keepRatio: false, fixed: FIXED });
+	it.each([true, false])('restores the committed size and keep-ratio %s when the size is no longer fixed', keepRatio => {
+		const { rerender, onValidityChange } = renderEditor({ keepRatio, fixed: FIXED });
 		rerender({ fixed: undefined });
 
-		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).not.toBeChecked();
-
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio', checked: keepRatio })).toBeEnabled();
 		expect(widthBox()).toBeEnabled();
 		expect(widthBox()).toHaveValue(400);
 		expect(heightBox()).toHaveValue(200);

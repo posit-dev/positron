@@ -15,12 +15,23 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
+import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import type { SavePlotDialogOptions } from '../../browser/modalDialogs/savePlotModalDialog.js';
 import { CopyKeepAspectRatioStorageKey, PositronPlotsService, SaveKeepAspectRatioStorageKey } from '../../browser/positronPlotsService.js';
 
 const { showSavePlotModalDialog } = vi.hoisted(() => ({ showSavePlotModalDialog: vi.fn<(options: SavePlotDialogOptions) => void>() }));
 // The dialog itself is covered by its own tests; here only its options matter.
 vi.mock('../../browser/modalDialogs/savePlotModalDialog.js', () => ({ showSavePlotModalDialog }));
+
+/** Opens the Save dialog for a dynamic plot and returns the options it received. */
+async function openSaveDialog(plotsService: PositronPlotsService): Promise<SavePlotDialogOptions> {
+	showSavePlotModalDialog.mockClear();
+	// eslint-disable-next-line local/code-no-bracket-notation-for-identifiers -- Bracket access keeps the private field type-checked, so a rename fails check-ts.
+	plotsService['_editorPlots'].set('p1', Object.create(PlotClientInstance.prototype));
+	plotsService.saveEditorPlot('p1');
+	await vi.waitFor(() => expect(showSavePlotModalDialog).toHaveBeenCalled());
+	return showSavePlotModalDialog.mock.lastCall![0];
+}
 
 describe('PositronPlotsService - save plot folder', () => {
 	const home = URI.file('/home');
@@ -85,6 +96,15 @@ describe('PositronPlotsService - save plot folder', () => {
 		expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Error saving plot/));
 		expect(info).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{ picked: true, remembered: 2 },
+		{ picked: false, remembered: undefined },
+	])('remembers the resolution only when picked: $picked', async ({ picked, remembered }) => {
+		const path = joinPath(figures, 'plot.png');
+		await (await openSaveDialog(plotsService)).onSave({ uri: pngDataUrl, path, format: PlotRenderFormat.Png, resolution: 2, resolutionPicked: picked });
+		expect((await openSaveDialog(plotsService)).suggestedResolution).toBe(remembered);
+	});
 });
 
 describe('PositronPlotsService - save keep ratio', () => {
@@ -102,26 +122,16 @@ describe('PositronPlotsService - save keep ratio', () => {
 		plotsService = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPlotsService));
 	});
 
-	/** Opens the Save dialog for a dynamic plot and returns the options it received. */
-	async function openSaveDialog(): Promise<SavePlotDialogOptions> {
-		showSavePlotModalDialog.mockClear();
-		// eslint-disable-next-line local/code-no-bracket-notation-for-identifiers -- Bracket access keeps the private field type-checked, so a rename fails check-ts.
-		plotsService['_editorPlots'].set('p1', Object.create(PlotClientInstance.prototype));
-		plotsService.saveEditorPlot('p1');
-		await vi.waitFor(() => expect(showSavePlotModalDialog).toHaveBeenCalled());
-		return showSavePlotModalDialog.mock.lastCall![0];
-	}
-
 	it('starts with keep-ratio on when nothing is stored', async () => {
-		expect((await openSaveDialog()).keepRatio).toBe(true);
+		expect((await openSaveDialog(plotsService)).keepRatio).toBe(true);
 	});
 
 	it('stores the Save choice under its own key', async () => {
 		const storage = ctx.get(IStorageService);
-		(await openSaveDialog()).onKeepRatioChange(false);
+		(await openSaveDialog(plotsService)).onKeepRatioChange(false);
 
 		expect(storage.getBoolean(SaveKeepAspectRatioStorageKey, StorageScope.PROFILE)).toBe(false);
 		expect(storage.getBoolean(CopyKeepAspectRatioStorageKey, StorageScope.PROFILE)).toBeUndefined();
-		expect((await openSaveDialog()).keepRatio).toBe(false);
+		expect((await openSaveDialog(plotsService)).keepRatio).toBe(false);
 	});
 });
