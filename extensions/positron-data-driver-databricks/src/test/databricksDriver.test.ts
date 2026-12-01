@@ -672,6 +672,30 @@ suite('Databricks Driver Tests', () => {
 			]);
 	});
 
+	test('a volume file shows its size and its modification time as a date', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.volumes/.test(sql)) {
+				return { rows: [{ volume_name: 'raw_files' }] };
+			}
+			if (/^LIST /.test(sql)) {
+				// LIST reports modification_time as a BIGINT of epoch milliseconds, which the client
+				// returns as a bigint.
+				return { rows: [{ name: 'orders.parquet', size: 2048n, modification_time: 1732000000000n }] };
+			}
+			return { rows: [] };
+		});
+		const schemaNode = createSchemaNode(mock, noopHost, 'main', 'sales');
+		const [volume] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupVolumes);
+		const [file] = await volume.getChildren!();
+		const details = await file.getDetails!();
+
+		assert.deepStrictEqual((details.sections[0] as positron.DataConnectionNodeDetailsPropertiesSection).properties, [
+			{ name: 'Path', value: '/Volumes/main/sales/raw_files/orders.parquet' },
+			{ name: 'Size', value: `${formatFileSize(2048)} (${(2048).toLocaleString()} bytes)` },
+			{ name: 'Last Modified', value: new Date(1732000000000).toLocaleString() },
+		]);
+	});
+
 	test('a directory inside a volume expands against its own path', async () => {
 		const listed: string[] = [];
 		const mock = createMockClient((sql) => {

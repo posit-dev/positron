@@ -34,15 +34,16 @@ function show(value: unknown): string | undefined {
 }
 
 /**
- * Formats a timestamp for display in local time. Accepts ISO strings, epoch milliseconds, Dates, and
- * the `2023-11-21 AD at 18:11:17 UTC` form DESCRIBE CATALOG and DESCRIBE SCHEMA print; anything else
- * is shown as it came.
+ * Formats a timestamp for display in local time. Accepts ISO strings, epoch milliseconds (as a number,
+ * bigint, or digit string), Dates, and the `2023-11-21 AD at 18:11:17 UTC` form DESCRIBE CATALOG and
+ * DESCRIBE SCHEMA print; anything else is shown as it came.
  */
 export function showTimestamp(value: unknown): string | undefined {
 	if (value instanceof Date) {
 		return value.toLocaleString();
 	}
-	if (typeof value === 'number' || (typeof value === 'string' && /^\d{12,}$/.test(value))) {
+	// Epoch milliseconds. A BIGINT column (LIST's modification_time) arrives as a bigint.
+	if (typeof value === 'number' || typeof value === 'bigint' || (typeof value === 'string' && /^\d{12,}$/.test(value))) {
 		return new Date(Number(value)).toLocaleString();
 	}
 	const text = show(value);
