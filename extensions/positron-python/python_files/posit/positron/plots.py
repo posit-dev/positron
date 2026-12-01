@@ -139,6 +139,10 @@ class Plot:
 
         self._closed = False
 
+        # The settings of this plot's last render, which reflect its own sizing policy in
+        # the frontend (e.g. Square). Pre-renders for show and update events use these.
+        self._last_render_settings: PlotRenderSettings | None = None
+
         self._comm.on_msg(self._handle_msg, PlotBackendMessageContent)
         self._comm.on_close(self._handle_close)
 
@@ -196,8 +200,8 @@ class Plot:
             self._comm.send_event(PlotFrontendEvent.Update, params)
 
     def _generate_pre_render(self) -> PlotResult | None:
-        """Generate a pre-render using the current render settings."""
-        settings = self._plots_service.get_render_settings()
+        """Generate a pre-render at the plot's last render settings, else the service's."""
+        settings = self._last_render_settings or self._plots_service.get_render_settings()
         if settings is None:
             return None
         try:
@@ -246,6 +250,9 @@ class Plot:
         settings = PlotRenderSettings(
             size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
         )
+        # Only PNG renders are shown in the Plots pane; other formats are for Save Plot.
+        if settings.format == PlotRenderFormat.Png:
+            self._last_render_settings = settings
         result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
         self._comm.send_result(data=result)
 

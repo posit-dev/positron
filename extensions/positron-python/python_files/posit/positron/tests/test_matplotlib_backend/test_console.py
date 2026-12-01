@@ -498,6 +498,31 @@ def test_mpl_pre_render_uses_render_settings(
         assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
 
 
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_show_pre_renders_at_last_png_render_settings(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # The plot's own sizing policy in the frontend (e.g. Square) differs from the settings
+    # for new plots, so showing it again from a loop should keep its own size.
+    plots_service.update_render_settings(
+        PlotRenderSettings(size=None, pixel_ratio=2.0, format=PlotRenderFormat.Png)
+    )
+    plot_comm = _create_mpl_plot(shell, plots_service)
+    square = PlotRenderSettings(
+        size=PlotSize(width=400, height=400), pixel_ratio=2.0, format=PlotRenderFormat.Png
+    )
+    _do_render(plot_comm, square.size)
+    # A Save Plot render in another format shouldn't become the size the plot is shown at.
+    _do_render(plot_comm, PlotSize(width=1200, height=800), format_="svg")
+    plot_comm.messages.clear()
+
+    shell.run_cell("plt.plot([1, 2]); plt.show()").raise_error()
+
+    assert plot_comm.messages
+    for message in plot_comm.messages:
+        assert message["data"]["params"]["pre_render"]["settings"] == square.dict()
+
+
 @pytest.mark.parametrize(
     ("code", "should_update"),
     [
