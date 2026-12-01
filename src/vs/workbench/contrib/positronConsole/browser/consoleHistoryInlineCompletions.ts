@@ -13,12 +13,6 @@ import { IInputHistoryEntry } from '../../../services/positronHistory/common/exe
 import { findHistorySuggestions, findNextInput } from '../common/historySuggestion.js';
 
 /**
- * The number of characters, not counting leading or trailing whitespace, that
- * must be typed before a suggestion is made.
- */
-const MINIMUM_PREFIX_LENGTH = 3;
-
-/**
  * Options for suggesting from Console input history.
  */
 export interface IHistorySuggestionOptions {
@@ -30,6 +24,12 @@ export interface IHistorySuggestionOptions {
 
 	/** Whether to suggest statements from open files when history has no match */
 	readonly includeFiles: boolean;
+
+	/** The number of characters, not counting leading or trailing whitespace, that must be typed to search for suggestions */
+	readonly minPrefixLength: number;
+
+	/** The time to wait after typing stops before suggesting, in milliseconds */
+	readonly delayMs: number;
 }
 
 /**
@@ -56,6 +56,9 @@ export function registerHistoryInlineCompletionsProvider(
 		{ scheme: model.uri.scheme, pattern: model.uri.fsPath, hasAccessToAllModels: true },
 		{
 			groupId: CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID,
+			get debounceDelayMs() {
+				return getOptions().delayMs;
+			},
 			provideInlineCompletions: async (textModel, position, _context, token) => {
 				const prefix = textModel.getValueInRange(
 					new Range(1, 1, position.lineNumber, position.column),
@@ -63,7 +66,7 @@ export function registerHistoryInlineCompletionsProvider(
 				);
 				const options = getOptions();
 				let suggestions: string[] = [];
-				if (prefix.trim().length >= MINIMUM_PREFIX_LENGTH) {
+				if (prefix.trim().length >= options.minPrefixLength) {
 					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines);
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
 						suggestions = await findFileStatements(prefix, options.maxLines, token);

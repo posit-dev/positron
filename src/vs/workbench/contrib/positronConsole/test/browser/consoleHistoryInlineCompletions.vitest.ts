@@ -37,7 +37,7 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 			languageFeatures,
 			model,
 			() => entries,
-			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true }),
+			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50 }),
 			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
 		));
 		return { languageFeatures, model };

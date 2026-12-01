@@ -45,7 +45,7 @@ import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrateg
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
 import { CodeSubmissionResult, IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { inlineSuggestionsMaxLinesSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
+import { inlineSuggestionsDelaySettingId, inlineSuggestionsMaxLinesSettingId, inlineSuggestionsMinCharactersSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 import { ContentHoverController } from '../../../../../editor/contrib/hover/browser/contentHoverController.js';
 import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
@@ -812,6 +812,8 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				suggestNextCommand: services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true,
 				maxLines: services.configurationService.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 				includeFiles: services.configurationService.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
+				minPrefixLength: services.configurationService.getValue<number>(inlineSuggestionsMinCharactersSettingId),
+				delayMs: services.configurationService.getValue<number>(inlineSuggestionsDelaySettingId),
 			}),
 			async (prefix, maxLines, token) => {
 				if (!isSuggesting()) {

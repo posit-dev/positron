@@ -269,6 +269,18 @@ export const suggestNextCommandSettingId = 'console.suggestNextCommand';
 export const inlineSuggestionsMaxLinesSettingId = 'console.inlineSuggestionsMaxLines';
 
 /**
+ * The setting for the number of characters that must be typed before the
+ * Console input suggests code inline.
+ */
+export const inlineSuggestionsMinCharactersSettingId = 'console.inlineSuggestionsMinCharacters';
+
+/**
+ * The setting for the delay, in milliseconds, before the Console input
+ * suggests code inline.
+ */
+export const inlineSuggestionsDelaySettingId = 'console.inlineSuggestionsDelay';
+
+/**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
  * `console.scrollbackSize`. The default was raised (thanks to render memoization ) so most
  * previously-picked values are obsolete; we reset once per profile and then let the user set
@@ -425,6 +437,22 @@ configurationRegistry.registerConfiguration({
 			default: 3,
 			minimum: 1,
 			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a suggestion can have to be shown inline in the Console. Taller suggestions are not shown, so that a suggestion does not push the Console's contents out of view."),
+		},
+		// The number of characters to type before suggesting
+		[inlineSuggestionsMinCharactersSettingId]: {
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			maximum: 10,
+			markdownDescription: localize('positron.console.inlineSuggestionsMinCharacters', "The number of characters, not counting leading or trailing whitespace, to type in the Console before inline suggestions are shown."),
+		},
+		// The delay before suggesting
+		[inlineSuggestionsDelaySettingId]: {
+			type: 'integer',
+			default: 50,
+			minimum: 50,
+			maximum: 5000,
+			markdownDescription: localize('positron.console.inlineSuggestionsDelay', "The time to wait, in milliseconds, after you stop typing in the Console before inline suggestions are shown."),
 		}
 	}
 });
