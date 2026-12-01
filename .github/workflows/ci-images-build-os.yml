@@ -22,6 +22,10 @@ on:
           - 'SLES15_6'
           - 'debian'
 
+env:
+  # A build record can hold build inputs. Do not upload it as an artifact.
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 jobs:
   build:
     # Build each architecture on its own native runner. Both legs push a
@@ -91,6 +95,23 @@ jobs:
           # available to the subsequent tag/push step.
           docker buildx bake -f docker-compose.$ARCHITECTURE.yml test \
             --set test.platform=linux/$ARCHITECTURE --load
+
+      - name: Check that the image history has no secret
+        env:
+          GITHUB_TOKEN: ${{ steps.app_token.outputs.token }}
+          SUSE_CONNECT_REGCODE: ${{ secrets.SUSE_CONNECT_REGCODE }}
+          SUSE_WORKSTATION_REGCODE: ${{ secrets.SUSE_WORKSTATION_REGCODE }}
+        run: |
+          for image in $(docker image ls -q | sort -u); do
+            for value in "$GITHUB_TOKEN" "$SUSE_CONNECT_REGCODE" "$SUSE_WORKSTATION_REGCODE"; do
+              [ -n "$value" ] || continue
+              if docker history --no-trunc "$image" | grep -qF -- "$value"; then
+                echo "::error::The history of image $image contains a build secret."
+                exit 1
+              fi
+            done
+          done
+          echo "No build secret in the history of $(docker image ls -q | sort -u | wc -l) local images."
 
       - name: Tag and push images to GHCR
         working-directory: ./docker/images/${{ github.event.inputs.os }}

@@ -78,8 +78,8 @@ GITHUB_TOKEN=$(gh auth token) docker buildx bake -f docker-compose.arm64.yml tes
   --set test.platform=linux/arm64 --load
 ```
 
-`GITHUB_TOKEN` is required -- it is passed as the `TOKEN` build arg to clone
-`posit-dev/positron-license`.
+`GITHUB_TOKEN` is required. The build reads it as a BuildKit secret (`github_token`) to clone
+`posit-dev/positron-license`. The token is not kept in the image.
 
 ## Environment Variables
 
