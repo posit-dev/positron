@@ -78,6 +78,43 @@ describe('PanZoomImage', () => {
 		expect(position).toEqual({ left: 120, top: 110 });
 	});
 
+	/**
+	 * Gives the scroller 8px scrollbars on the right and bottom, since jsdom does no layout.
+	 */
+	function addScrollbars(scroller: HTMLElement) {
+		Object.defineProperty(scroller, 'clientWidth', { value: WIDTH - 8, configurable: true });
+		Object.defineProperty(scroller, 'clientHeight', { value: HEIGHT - 8, configurable: true });
+	}
+
+	it('pans when the drag starts in the empty area beside the image', async () => {
+		const user = userEvent.setup();
+		const { img, scroller } = renderImage(ZoomLevel.TwoHundred);
+		loadImage(img, WIDTH, HEIGHT);
+		const position = trackScroll(scroller);
+		addScrollbars(scroller);
+
+		await user.pointer([
+			{ keys: '[MouseLeft>]', target: scroller, coords: { clientX: 50, clientY: 50 } },
+			{ target: document.body, coords: { clientX: 30, clientY: 40 } },
+		]);
+		expect(position).toEqual({ left: 120, top: 110 });
+	});
+
+	it('does not pan when the drag starts on a scrollbar', async () => {
+		const user = userEvent.setup();
+		const { img, scroller } = renderImage(ZoomLevel.TwoHundred);
+		loadImage(img, WIDTH, HEIGHT);
+		const position = trackScroll(scroller);
+		addScrollbars(scroller);
+
+		await user.pointer([
+			{ keys: '[MouseLeft>]', target: scroller, coords: { clientX: WIDTH - 4, clientY: 50 } },
+			{ target: document.body, coords: { clientX: WIDTH - 24, clientY: 40 } },
+		]);
+		expect(position).toEqual({ left: 100, top: 100 });
+		expect(scroller).not.toHaveClass('grabbing');
+	});
+
 	it('stops panning when the button was released outside the window', async () => {
 		const user = userEvent.setup();
 		const { img, scroller, imageBox } = renderImage(ZoomLevel.TwoHundred);

@@ -50,7 +50,7 @@ export const PanZoomImage = (props: PanZoomImageProps) => {
 	// In locator mode, clicks choose points, so the image does not pan.
 	const pannable = !props.onLocate;
 
-	// While the mouse button is held after a mouse down on the image, follow the mouse anywhere
+	// While the mouse button is held after a mouse down in the area, follow the mouse anywhere
 	// in the window and scroll by the distance it moved.
 	React.useEffect(() => {
 		const scroller = scrollerRef.current;
@@ -96,26 +96,35 @@ export const PanZoomImage = (props: PanZoomImageProps) => {
 		'plot-pan-zoom positron-scrollbar';
 
 	return (
+		// Dragging is a mouse shortcut for scrolling; keyboard users scroll the scroller itself.
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 		<div
 			ref={scrollerRef}
 			className={scrollerClassName}
 			data-testid='plot-scroller'
 			style={{ width: props.width, height: props.height }}
+			onMouseDown={pannable ? e => {
+				if (e.button !== 0) {
+					return;
+				}
+				// A press on one of the scroller's own scrollbars drags that scrollbar, not the image.
+				const scroller = e.currentTarget;
+				if (e.target === scroller) {
+					const rect = scroller.getBoundingClientRect();
+					if (e.clientX - rect.left >= scroller.clientWidth || e.clientY - rect.top >= scroller.clientHeight) {
+						return;
+					}
+				}
+				lastPanPoint.current = { x: e.clientX, y: e.clientY };
+				setGrabbing(true);
+			} : undefined}
 			onWheel={keepWheelFromWorkbench}
 		>
 			{/* The image box is centered while it is smaller than the area, and scrolls when it is larger. */}
-			{/* Dragging is a mouse shortcut for scrolling; keyboard users scroll the scroller itself. */}
-			{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
 			<div
 				className='plot-image-box'
 				data-testid='plot-image-box'
 				style={{ width: imageBox.width, height: imageBox.height }}
-				onMouseDown={pannable ? e => {
-					if (e.button === 0) {
-						lastPanPoint.current = { x: e.clientX, y: e.clientY };
-						setGrabbing(true);
-					}
-				} : undefined}
 			>
 				<img
 					alt={props.description}
