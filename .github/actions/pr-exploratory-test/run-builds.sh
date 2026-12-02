@@ -10,6 +10,9 @@
 #
 # Usage: run-builds.sh <workflow> <ref> <title> <wait seconds> <dest dir> <artifact> [-f key=value]...
 #
+# A ref of explore-gate/<run> or explore-run/<run> does not exist yet:
+# explore-lane.yml there cuts it and dispatches the workflow from it.
+#
 # The title must end in " (<run_id>-<attempt>)": the dispatch API returns no run
 # id, so the run is found by that suffix, among runs positron-bot started.
 # Needs GH_TOKEN with actions: write on positron-builds. Writes run_id and
@@ -34,13 +37,22 @@ output() {
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi
 }
 
-if ! gh workflow run "$WORKFLOW" -R "$REPO" --ref "$REF" -f "title=$TITLE" "$@"; then
+tries=24
+case "$REF" in
+	explore-gate/* | explore-run/*)
+		# The lane workflow needs a runner before it dispatches, so look for longer.
+		tries=72
+		bash "$HERE/explore-lane.sh" start "$REF" -f "title=$TITLE" "$@" || dispatched=false ;;
+	*)
+		gh workflow run "$WORKFLOW" -R "$REPO" --ref "$REF" -f "title=$TITLE" "$@" || dispatched=false ;;
+esac
+if [ "${dispatched:-true}" = false ]; then
 	echo "::error::Could not dispatch $WORKFLOW in $REPO."
 	exit 1
 fi
 
 id=""
-for _ in $(seq 1 24); do
+for _ in $(seq 1 "$tries"); do
 	id=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?event=workflow_dispatch&branch=$REF" \
 		--jq ".workflow_runs[] | select((.display_title | endswith(\"$SUFFIX\")) and .triggering_actor.login == \"positron-bot[bot]\") | .id" \
 		| head -n 1) || id=""
@@ -48,7 +60,7 @@ for _ in $(seq 1 24); do
 	sleep 5
 done
 if [ -z "$id" ]; then
-	echo "::error::Dispatched $WORKFLOW but could not find its run within two minutes."
+	echo "::error::Dispatched $WORKFLOW but could not find its run within $((tries * 5 / 60)) minutes."
 	exit 1
 fi
 url="https://github.com/$REPO/actions/runs/$id"
