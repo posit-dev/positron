@@ -9,7 +9,6 @@ set -euo pipefail
 # devcontainer, the wb-local lib and its test, the memory publish test). With
 # --builds they are the lane workflows and dev/ in that checkout, which is
 # where the test lanes run. Run it once each way.
-# Historical notes in ROCKY-PLAN.md are left alone on purpose.
 #
 OLD="${1:?usage: retag-consumers.sh <old_tag> <new_tag>}"
 NEW="${2:?missing new tag}"
@@ -28,7 +27,7 @@ cd "$ROOT"
 # matched twice.
 MATCH="ghcr\\.io/posit-dev/positron-[a-z0-9]+:\\Q${OLD}\\E(?![A-Za-z0-9._-])"
 
-mapfile -t FILES < <(grep -rlF ":${OLD}" "${DIRS[@]}" | grep -v 'ROCKY-PLAN.md' | sort)
+mapfile -t FILES < <(grep -rlF ":${OLD}" "${DIRS[@]}" | sort)
 
 changed=0
 for p in "${FILES[@]}"; do

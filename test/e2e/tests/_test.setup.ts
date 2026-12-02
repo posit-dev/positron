@@ -14,6 +14,7 @@ import * as fs from 'fs';
 // Local imports
 import { Application, createLogger, TestTags, Sessions, HotKeys, TestTeardown, ApplicationOptions, MultiLogger, SettingsFile, USER_SETTINGS_FILENAME, getFreeMemory, getCondensedProcessList, getLoadAverageAndCpuUsage, Assistant } from '../infra';
 import { PackageManager } from '../pages/utils/packageManager';
+import { WORKBENCH_OPENID_USER } from '../pages/workbench/auth.page';
 import {
 	FileOperationsFixture, SettingsFixture, Settings, MetricsFixture,
 	AttachScreenshotsToReportFixture, AttachLogsToReportFixture, AttachCrashDumpsToReportFixture,
@@ -235,10 +236,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 			await scrubDirectory(logsPath, secretValues(process.env));
 			renamedLogsPath = await renameTempLogsDir(logger, logsPath, workerInfo);
 		}
-		// Workbench projects sign in through Okta inside start(). That auth shares one TOTP
-		// account across parallel shards, so a rejected/locked-out code triggers a jittered
-		// backoff (see otpRetry.ts) of up to ~60s before re-submitting. 90s left no room for a
-		// backoff to complete alongside OAuth navigation, so allow headroom for one retry.
+		// Workbench projects sign in through Okta inside start(), so allow for that navigation.
 	}, { scope: 'worker', auto: true, timeout: 180000 }],
 
 	assistant: [
@@ -490,7 +488,7 @@ test.afterAll(async function ({ logger, suiteId, }, testInfo) {
 			const { exec } = require('child_process');
 			const { promisify } = require('util');
 			const execP = promisify(exec);
-			await execP('docker exec test sh -c "rm -rf /home/user1/.local/state/positron/logs/* /home/rstudio-ide-test/.local/state/positron/logs/*"', {
+			await execP(`docker exec test sh -c "rm -rf /home/user1/.local/state/positron/logs/* /home/${WORKBENCH_OPENID_USER}/.local/state/positron/logs/*"`, {
 				maxBuffer: 1024 * 1024 * 10,
 			});
 			console.log('Cleaned up logs in Docker container');

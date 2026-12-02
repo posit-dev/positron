@@ -1197,8 +1197,30 @@ declare module 'positron' {
 		 * example, when code is executed from an extension, it names the
 		 * extension, and when code is executed from a script, it names the
 		 * script.
+		 *
+		 * These keys are stable and can appear for any source:
+		 *
+		 * - `agentName` (string): the display name of the AI agent that ran
+		 *   the code, such as "Posit Assistant" or "Claude Code".
+		 * - `agentVersion` (string): the version of the AI agent that ran the
+		 *   code.
+		 * - `userInitiated` (boolean): `true` when a person chose to run code
+		 *   that came from an AI agent, for example with a Run in Console
+		 *   button. Such code is not attributed to the agent.
+		 * - `revealCommand` (`{ command: string; arguments?: any[] }`): a
+		 *   command that reveals where the agent ran the code.
 		 */
 		metadata?: Record<string, any>;
+
+		/**
+		 * Whether an AI agent ran the code, as opposed to a person. Positron
+		 * always sets this on a `CodeExecutionEvent`, so consumers do not need
+		 * to derive it from `source` and `metadata`. It is `true` when an
+		 * agent name is set in `metadata` or `source` is
+		 * `CodeAttributionSource.Agent`, unless `metadata.userInitiated` is
+		 * `true`.
+		 */
+		agent?: boolean;
 	}
 
 	/**
@@ -2729,10 +2751,12 @@ declare module 'positron' {
 		Pin = 'pin',
 		// A version (bundle) of a pin on a Posit Connect server (positron-data-driver-pins).
 		Version = 'version',
-		// A Snowflake semantic view: a schema-level business model (logical tables, relationships,
-		// facts, dimensions, metrics) over existing tables (positron-data-driver-snowflake). It holds
-		// definitions rather than rows, so it and its members are browsable but not previewable in
-		// the Data Explorer.
+		// A semantic view: a schema-level business model (dimensions, metrics, and the relationships
+		// between tables) over existing tables. A Snowflake semantic view
+		// (positron-data-driver-snowflake), or a Unity Catalog metric view
+		// (positron-data-driver-databricks), whose measures are Metric nodes and whose joins are
+		// Relationship nodes. It holds definitions rather than rows; a driver that previews one runs
+		// an aggregate query over it.
 		GroupSemanticViews = 'group-semantic-views',
 		SemanticView = 'semantic-view',
 		// The members of a semantic view, and the groups that hold them. A logical table is the

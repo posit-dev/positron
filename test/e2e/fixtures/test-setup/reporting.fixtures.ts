@@ -10,6 +10,7 @@ import * as playwright from '@playwright/test';
 import { Application } from '../../infra';
 import { isArtifactEnabled } from '../../infra/artifactSwitches.js';
 import { secretValues } from '../../infra/appEnv.js';
+import { WORKBENCH_OPENID_USER } from '../../pages/workbench/auth.page';
 import { scrubDirectory, scrubZip } from '../../infra/secretScrub.js';
 
 export interface AttachScreenshotsToReportOptions {
@@ -200,10 +201,10 @@ async function attachDockerLogsToReport(logsPath: string, testInfo: playwright.T
 	const tempLogsDir = path.join(logsPath, 'docker-logs');
 	const zipPath = path.join(logsPath, 'logs.zip');
 	// Most shards run the session as user1; the Azure shard runs it as the JIT
-	// user rstudio-ide-test, so its Positron logs live under that home instead.
+	// user positron.service, so its Positron logs live under that home instead.
 	const containerLogDirs = [
 		{ source: '/home/user1/.local/state/positron/logs', dest: tempLogsDir },
-		{ source: '/home/rstudio-ide-test/.local/state/positron/logs', dest: path.join(tempLogsDir, 'rstudio-ide-test') },
+		{ source: `/home/${WORKBENCH_OPENID_USER}/.local/state/positron/logs`, dest: path.join(tempLogsDir, WORKBENCH_OPENID_USER) },
 	];
 
 	try {

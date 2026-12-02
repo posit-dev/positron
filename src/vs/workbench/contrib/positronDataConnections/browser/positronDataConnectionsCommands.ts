@@ -14,6 +14,7 @@ import { IDataConnectionInstance } from '../../../services/positronDataConnectio
 import { IDataConnectionNodeStep, IPositronDataConnectionsService } from '../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { DataConnectionNodeKind, DataConnectionParameterValues, IDataConnectionDriver, IDataConnectionLineageRequest, IDataConnectionProfile, resolveDataConnectionMechanism } from '../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { IDataConnectionSchemaSummary, IDataConnectionSchemaSummaryOptions, summarizeDataConnectionSchema } from '../../../services/positronDataConnections/common/dataConnectionSchemaSummary.js';
+import { describeDataConnectionNode } from '../../../services/positronDataConnections/common/dataConnectionDetailsSummary.js';
 import { renderLineageLines } from '../../../services/positronDataConnections/common/dataConnectionLineageSummary.js';
 import { isRuntimeDataConnectionDriverId, RUNTIME_CONNECTION_ID_PARAMETER } from '../../../services/positronConnections/common/runtimeDataConnections.js';
 import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -455,11 +456,15 @@ function runtimeConnectionSessionName(runtimeSessionService: IRuntimeSessionServ
  * Arguments for the getSchema command. Extends the summarizer's own bounds so a caller can cap the
  * walk, and the field docs live in one place (see {@link IDataConnectionSchemaSummaryOptions}).
  */
-export interface IDataConnectionSchemaCommandArgs extends IDataConnectionSchemaSummaryOptions {
+export interface IDataConnectionSchemaCommandArgs extends Omit<IDataConnectionSchemaSummaryOptions, 'rootPath'> {
 	// The profile to summarize, saved or discovered. The profile is connected automatically when
 	// it isn't live yet. Optional: when omitted, the one live connection is summarized -- or, when
 	// nothing is live, the one saved or discovered connection is connected and summarized.
 	profileId?: string;
+
+	// The object to summarize below (a catalog or schema, say), as the dot-joined path a getSchema
+	// line starts with. Optional: when omitted, the whole connection is summarized.
+	objectName?: string;
 }
 
 /**
@@ -476,8 +481,12 @@ export interface IDataConnectionSchemaCommandArgs extends IDataConnectionSchemaS
  *   nothing to summarize or connect.
  * - `ambiguous`: the caller named no profile and there are several candidates -- the live
  *   connections, or every saved and discovered connection when none is live.
+ * - `invalid-arguments`: objectName is not a path in the form getSchema prints.
+ * - `object-not-found`: objectName names no object in the connection.
  */
 export type DataConnectionSchemaUnavailableReason =
+	| 'invalid-arguments'
+	| 'object-not-found'
 	| 'disabled'
 	| 'not-found'
 	| 'no-driver'
@@ -499,6 +508,20 @@ export interface IDataConnectionSchemaUnavailableResult {
 	// connections, or every saved and discovered connection when none is live. Turns a dead end
 	// into a retry: the caller can pick one of these and call again.
 	candidateProfileIds?: string[];
+
+	// Present when `reason` is `object-not-found`: the leading part of objectName that did resolve,
+	// rendered the way getSchema prints a path (empty when not even the first name matched), and the
+	// names that do exist where the next name was looked for, closest to it first.
+	resolvedPath?: string;
+	candidateNames?: string[];
+}
+
+/**
+ * Renders a list of names as getSchema prints a path, quoting any name that holds a delimiter.
+ * @param names The names, root first.
+ */
+function renderPath(names: readonly string[]): string {
+	return names.map(name => quoteCompactToken(name, '.,:()[] ')).join('.');
 }
 
 /**
@@ -666,6 +689,15 @@ export async function getDataConnectionSchema(
 		return { connected: false, reason: 'disabled' };
 	}
 
+	// An objectName that is not a path is rejected before connecting anything.
+	let rootPath: string[] | undefined;
+	if (typeof args.objectName === 'string' && args.objectName.trim().length > 0) {
+		rootPath = parseCompactPath(args.objectName.trim());
+		if (rootPath === undefined) {
+			return { connected: false, reason: 'invalid-arguments' };
+		}
+	}
+
 	const target = await resolveCommandTarget(
 		accessor.get(IPositronDataConnectionsService),
 		args.profileId,
@@ -678,8 +710,21 @@ export async function getDataConnectionSchema(
 			: { connected: false, reason: target.reason, candidateProfileIds: target.candidateProfileIds };
 	}
 
-	// args carries the summary bounds directly, so it doubles as the options object.
-	return summarizeDataConnectionSchema(target.instance.connectionHandle, args);
+	const summary = await summarizeDataConnectionSchema(target.instance.connectionHandle, {
+		maxDepth: args.maxDepth,
+		maxNodesPerLevel: args.maxNodesPerLevel,
+		maxTotalNodes: args.maxTotalNodes,
+		rootPath,
+	});
+	if (summary.rootNotFound) {
+		return {
+			connected: false,
+			reason: 'object-not-found',
+			resolvedPath: renderPath(summary.rootNotFound.resolvedPath),
+			candidateNames: [...summary.rootNotFound.candidateNames],
+		};
+	}
+	return summary;
 }
 
 // The lineage bounds. Depth is capped at Snowflake's own limit for GET_LINEAGE, and defaults lower
@@ -918,6 +963,134 @@ export async function getDataConnectionLineage(
 }
 
 /**
+ * Why getDetails produced no details. The target reasons are getSchema's (see
+ * {@link resolveCommandTarget}); the rest are its own:
+ *
+ * - `invalid-arguments`: objectName is missing or is not a path in the form getSchema prints.
+ * - `object-not-found`: no object has that path; `resolvedPath` says how much of it did resolve.
+ * - `no-details`: the object exists but its driver offers no details for it.
+ * - `query-failed`: the driver failed while reading the object or its details.
+ */
+export type DataConnectionDetailsUnavailableReason =
+	| DataConnectionTargetUnavailableReason
+	| 'disabled'
+	| 'invalid-arguments'
+	| 'object-not-found'
+	| 'no-details'
+	| 'query-failed';
+
+/**
+ * What getDetails returns in place of details. `available: false` is the discriminant.
+ */
+export interface IDataConnectionDetailsUnavailableResult {
+	available: false;
+	reason: DataConnectionDetailsUnavailableReason;
+
+	// The profiles the caller could name, present when `reason` is `ambiguous`.
+	candidateProfileIds?: string[];
+
+	// The leading part of objectName that did resolve, present when `reason` is `object-not-found`,
+	// rendered the way getSchema prints a path (empty when not even the first name matched).
+	resolvedPath?: string;
+
+	// Present with resolvedPath: the names that do exist where the next name was looked for,
+	// closest to it first.
+	candidateNames?: string[];
+}
+
+/**
+ * An object's details, as returned by getDetails.
+ */
+export interface IDataConnectionDetailsCommandResult {
+	profileId: string;
+	objectName: string;
+
+	// The object's node kind, as getSchema prints it.
+	kind: string;
+
+	// Everything the details editor shows for the object, every tab included, as Markdown lines.
+	lines: string[];
+
+	// True when the details ran past maxLines and were cut short.
+	truncated: boolean;
+}
+
+/**
+ * What getDetails resolves to: the details, or the reason there aren't any.
+ */
+export type DataConnectionDetailsCommandResult =
+	IDataConnectionDetailsCommandResult | IDataConnectionDetailsUnavailableResult;
+
+const DETAILS_MAX_LINES = 2000;
+const DETAILS_DEFAULT_MAX_LINES = 400;
+
+/**
+ * Builds the getDetails payload: what the Data Connections details editor shows for one object --
+ * its properties, comments, definition, members and, for a semantic layer object such as a
+ * Snowflake semantic view or a Databricks metric view, how to query it -- as Markdown lines. The
+ * target connection is resolved, and connected if need be, exactly as getSchema's is.
+ * @param accessor The services accessor.
+ * @param args The raw command arguments: profileId, objectName and maxLines.
+ */
+export async function getDataConnectionDetails(
+	accessor: ServicesAccessor,
+	args?: unknown,
+): Promise<DataConnectionDetailsCommandResult> {
+	if (!isDataConnectionsCommandEnabled(accessor.get(IConfigurationService))) {
+		return { available: false, reason: 'disabled' };
+	}
+
+	const dataConnectionsService = accessor.get(IPositronDataConnectionsService);
+	const logService = accessor.get(ILogService);
+
+	const { profileId, objectName, maxLines } = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
+	const path = typeof objectName === 'string' ? parseCompactPath(objectName.trim()) : undefined;
+	const parsedMaxLines = parseBound(maxLines, 1, DETAILS_MAX_LINES, DETAILS_DEFAULT_MAX_LINES);
+	if (path === undefined
+		|| parsedMaxLines === undefined
+		|| (profileId !== undefined && profileId !== null && typeof profileId !== 'string')) {
+		logService.warn('[DataConnections] getDetails: malformed arguments.');
+		return { available: false, reason: 'invalid-arguments' };
+	}
+
+	const target = await resolveCommandTarget(dataConnectionsService, profileId ?? undefined, 'getDetails', logService);
+	if (target.kind === 'unavailable') {
+		return target.candidateProfileIds === undefined
+			? { available: false, reason: target.reason }
+			: { available: false, reason: target.reason, candidateProfileIds: target.candidateProfileIds };
+	}
+
+	const { instance } = target;
+	let summary;
+	try {
+		summary = await describeDataConnectionNode(instance.connectionHandle, path, { maxLines: parsedMaxLines });
+	} catch (err) {
+		logService.error(`[DataConnections] getDetails: reading details from profile ${instance.profileId} failed: ${err}`);
+		return { available: false, reason: 'query-failed' };
+	}
+
+	switch (summary.status) {
+		case 'not-found':
+			return {
+				available: false,
+				reason: 'object-not-found',
+				resolvedPath: renderPath(summary.resolvedPath),
+				candidateNames: [...summary.candidateNames],
+			};
+		case 'no-details':
+			return { available: false, reason: 'no-details' };
+		case 'described':
+			return {
+				profileId: instance.profileId,
+				objectName: (objectName as string).trim(),
+				kind: summary.kind,
+				lines: summary.lines,
+				truncated: summary.truncated,
+			};
+	}
+}
+
+/**
  * Arguments for the reveal command: which connection, and the path of the row within it.
  */
 export interface IDataConnectionRevealCommandArgs {
@@ -980,13 +1153,14 @@ export async function revealDataConnectionNode(accessor: ServicesAccessor, args:
 	await accessor.get(IPositronDataConnectionsService).revealNode(request);
 }
 
-// The ids of the four payload commands. One command per payload, matching every other
+// The ids of the five payload commands. One command per payload, matching every other
 // agentCompatible command in the workbench, so each carries its own argument schema and each shows
 // up on its own in the positron-commands skill's reference file (#15343).
 export const GET_CONNECTIONS_COMMAND_ID = 'positronDataConnections.getConnections';
 export const GET_CONNECTION_CODE_COMMAND_ID = 'positronDataConnections.getConnectionCode';
 export const GET_SCHEMA_COMMAND_ID = 'positronDataConnections.getSchema';
 export const GET_LINEAGE_COMMAND_ID = 'positronDataConnections.getLineage';
+export const GET_DETAILS_COMMAND_ID = 'positronDataConnections.getDetails';
 
 // The id of the reveal command. Followed from a `command:` document link, so the id is part of
 // the contract with the SQL extension (see extensions/positron-sql/src/links.ts).
@@ -997,7 +1171,7 @@ export const REVEAL_NODE_COMMAND_ID = 'positronDataConnections.revealNode';
 // programmatic caller. The Command Palette entries that display these payloads live in
 // positronDataConnectionsInspectActions.ts.
 //
-// All four payload commands are marked readOnly, so Assistant runs them without asking the user each
+// All five payload commands are marked readOnly, so Assistant runs them without asking the user each
 // time: they report the user's connections, connection code, schema and lineage and change nothing.
 // getConnectionCode returns code but doesn't run it. getSchema and getLineage may open a connection
 // that isn't live yet, and run a metadata query on it -- a change to what the pane shows, which
@@ -1057,6 +1231,45 @@ CommandsRegistry.registerCommand({
 			},
 		}],
 		returns: 'The profileId, plus the connection code per language under languages[<languageId>].code and the variable that code binds under .variableName. The code is meant to be run verbatim, and omits every parameter the connection stores as a secret -- so code for a connection with a stored password needs the user to supply it before it will run. When there is no code to give, an object with available: false and a reason of \'disabled\', \'not-found\', \'no-driver\', \'no-code\', or \'runtime-connection\'. \'no-code\' also lists supportedLanguageIds, in case the language asked for was simply the wrong one. \'runtime-connection\' means the connection is already open in an R or Python session: it names that session in sessionName, and you should use the session\'s existing connection object instead of opening a new connection.',
+	},
+});
+
+CommandsRegistry.registerCommand({
+	id: GET_DETAILS_COMMAND_ID,
+	handler: getDataConnectionDetails,
+	metadata: {
+		title: localize('positron.dataConnections.getDetails.title', "Get Data Connection Object Details"),
+		description: localize(
+			'positron.dataConnections.getDetails.description',
+			"Read what the Data Connections details view shows for one object -- a catalog, schema, table, view, column, volume, or a semantic view or metric view and its dimensions and measures: its comments, owner, properties, definition, members and their expressions, and for a semantic or metric view how to query it -- connecting it first when it is not live yet."
+		),
+		// Advertise this command to AI agents (positron.ai.getAgentAllowedCommands).
+		agentCompatible: true,
+		// Read-only, so an agent may run it without asking; see the note above the registrations.
+		readOnly: true,
+		args: [{
+			name: 'args',
+			description: 'Which object to describe.',
+			schema: {
+				type: 'object',
+				required: ['objectName'],
+				properties: {
+					profileId: {
+						type: 'string',
+						description: 'The profile whose connection to read from, as reported by positronDataConnections.getConnections; it is connected automatically when it is not live yet. Optional on the same terms as for positronDataConnections.getSchema.',
+					},
+					objectName: {
+						type: 'string',
+						description: 'The object\'s path exactly as a positronDataConnections.getSchema line starts with it, keeping its case and any JSON-quoted parts -- e.g. `main.sales.orders`, or `main.sales.orders_metrics."Total Revenue"` for a metric view\'s measure.',
+					},
+					maxLines: {
+						type: 'number',
+						description: 'The most lines to return, 1 to 2000. Defaults to 400.',
+					},
+				},
+			},
+		}],
+		returns: 'profileId, objectName, the object\'s kind, and its details as Markdown in `lines`: headings for each tab and section, `- Name: value` lines for properties, `- name [kind] type: description -- `expression`` lines for members, fenced code blocks for definitions and example queries, and Markdown tables. Read a semantic or metric view\'s details before querying it: such views are not queried with SELECT * -- the details give the syntax (e.g. MEASURE() and GROUP BY ALL for a Databricks metric view) and an example query. `truncated` is set when maxLines cut the details short. When there are no details, an object with available: false and a reason: \'disabled\', \'invalid-arguments\', \'object-not-found\' (with resolvedPath, the part of objectName that did resolve, and candidateNames, the names that exist where the next one was looked for, closest first), \'no-details\', \'query-failed\', or a connection reason as for getSchema (\'not-found\', \'no-driver\', \'connect-failed\', \'no-connections\', \'ambiguous\' with candidateProfileIds).',
 	},
 });
 
@@ -1139,10 +1352,14 @@ CommandsRegistry.registerCommand({
 						type: 'number',
 						description: 'How many nodes to return across the whole tree.',
 					},
+					objectName: {
+						type: 'string',
+						description: 'Summarize only below this object -- a catalog, database or schema, say -- given as the path a getSchema line starts with (e.g. `main.sales`), keeping its case and any JSON-quoted parts. The caps then apply below it, so a large connection can be read one schema at a time. Omit it to summarize the whole connection.',
+					},
 				},
 			},
 		}],
-		returns: 'The schema as one line per object in `lines`, each of the form `<path> [<kind>][ <dataType>][ PK][ (<column>:<type>, ...)][ +<n> more]`: a dot-joined path from the root, the object\'s kind, a table\'s columns folded onto its own line, and a count of children a cap left out (root-level objects a cap left out appear as a bare trailing `+<n> more` line). A name containing a delimiter is quoted as a JSON string. `truncated` is set when any cap applied. When there is no summary to give, an object with connected: false and a reason of \'disabled\', \'not-found\', \'no-driver\', \'connect-failed\', \'no-connections\', or \'ambiguous\' -- the last of which also lists candidateProfileIds to choose from.',
+		returns: 'The schema as one line per object in `lines`, each of the form `<path> [<kind>][ <dataType>][ PK][ (<column>:<type>, ...)][ +<n> more][ !unreadable "<reason>"]`: a dot-joined path from the root, the object\'s kind, a table\'s columns folded onto its own line, a count of children a cap left out, and, for an object whose contents the database would not list (an unreachable foreign catalog, say), why -- the rest of the schema is still returned (root-level objects a cap left out appear as a bare trailing `+<n> more` line). A name containing a delimiter is quoted as a JSON string. `truncated` is set when any cap applied. Each line gives names and types only: for an object\'s comments, definition and properties -- and, for a [semantic-view] (a Snowflake semantic view or a Databricks metric view), the expressions behind its dimensions and metrics and how it must be queried -- call positronDataConnections.getDetails with the line\'s path. When there is no summary to give, an object with connected: false and a reason of \'disabled\', \'not-found\', \'no-driver\', \'connect-failed\', \'no-connections\', or \'ambiguous\' -- the last of which also lists candidateProfileIds to choose from -- or \'invalid-arguments\' or \'object-not-found\' for an objectName that is malformed or names nothing. With \'object-not-found\' come resolvedPath, the part of objectName that did resolve, and candidateNames, the names that exist where the next one was looked for, closest first: retry with one of them rather than guessing again.',
 	},
 });
 

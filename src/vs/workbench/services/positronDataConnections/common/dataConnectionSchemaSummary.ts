@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { CancellationError } from '../../../../base/common/errors.js';
+import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { quoteCompactToken } from './dataConnectionCompactFormat.js';
 import { IDataConnectionNodeDTO } from './interfaces/dataConnectionDTOs.js';
 import { DataConnectionNodeKind, IDataConnectionHandle } from './interfaces/dataConnectionDriver.js';
@@ -87,6 +87,12 @@ export interface IDataConnectionSchemaSummaryOptions {
 	// Maximum number of nodes in the entire summary, across all levels combined. Once reached, no
 	// further nodes are added anywhere in the tree.
 	maxTotalNodes?: number;
+
+	// The object to start the walk from, as the exact names on its path (container rows such as
+	// "Tables" left out) -- e.g. a catalog and schema. Its children become the summary's root
+	// level, so the depth and node caps apply below it rather than being spent on the rest of the
+	// connection. Omitted, the walk starts at the connection's root.
+	rootPath?: readonly string[];
 }
 
 /**
@@ -106,6 +112,10 @@ export interface IDataConnectionSchemaNode {
 	// Number of this node's children left out of the summary by a maxDepth, maxNodesPerLevel, or
 	// maxTotalNodes cap. Present only when at least one child was left out.
 	truncatedChildCount?: number;
+
+	// Why this node's children could not be listed, when the driver failed to list them -- a
+	// foreign catalog whose source is unreachable, say. The rest of the walk carries on.
+	unreadable?: string;
 }
 
 /**
@@ -122,6 +132,22 @@ export interface IDataConnectionSchemaSummary {
 
 	// True if any cap (maxDepth, maxNodesPerLevel, maxTotalNodes) truncated the output.
 	truncated: boolean;
+
+	// Set when the walk was asked to start at an object (rootPath) that does not exist; `lines` is
+	// then empty.
+	rootNotFound?: IDataConnectionRootNotFound;
+}
+
+/**
+ * Where a path to an object stopped resolving, so a caller can correct it rather than guess again.
+ */
+export interface IDataConnectionRootNotFound {
+	// The leading names that did resolve.
+	readonly resolvedPath: readonly string[];
+
+	// Names that do exist where the next name was looked for, closest to it first, capped at
+	// MAX_CANDIDATE_NAMES.
+	readonly candidateNames: readonly string[];
 }
 
 // Mutable counters threaded through the recursive walk. summarizeDataConnectionSchema allocates
@@ -212,6 +238,9 @@ function renderSchemaLines(nodes: readonly IDataConnectionSchemaNode[], prefix?:
 		if (node.truncatedChildCount !== undefined) {
 			line += ` +${node.truncatedChildCount} more`;
 		}
+		if (node.unreadable !== undefined) {
+			line += ` !unreadable ${JSON.stringify(node.unreadable)}`;
+		}
 		lines.push(line);
 
 		// Everything that was not folded gets its own line, under this node's path.
@@ -219,6 +248,127 @@ function renderSchemaLines(nodes: readonly IDataConnectionSchemaNode[], prefix?:
 	}
 
 	return lines;
+}
+
+/**
+ * Finds the node a path of names leads to, as {@link findDataConnectionNode} reports it.
+ */
+export type DataConnectionNodeLookup =
+	| { readonly found: true; readonly node: IDataConnectionNodeDTO }
+	| ({ readonly found: false } & IDataConnectionRootNotFound);
+
+// The most candidate names a failed lookup reports; enough to show the near misses in a catalog
+// or schema without listing all of a large one.
+const MAX_CANDIDATE_NAMES = 20;
+
+/**
+ * Orders the names that exist at a level by how close each is to the name that was not found: the
+ * same name in another case first, then names that start with or are the start of it, then names
+ * that contain it or are contained in it, then the rest in listed order. Capped at
+ * MAX_CANDIDATE_NAMES.
+ * @param names The names listed at the level, in driver order.
+ * @param wanted The name that was not found.
+ */
+function rankCandidateNames(names: readonly string[], wanted: string): string[] {
+	const target = wanted.toLowerCase();
+	const rank = (name: string): number => {
+		const candidate = name.toLowerCase();
+		if (candidate === target) {
+			return 0;
+		}
+		if (candidate.startsWith(target) || target.startsWith(candidate)) {
+			return 1;
+		}
+		if (candidate.includes(target) || target.includes(candidate)) {
+			return 2;
+		}
+		return 3;
+	};
+	return [...new Set(names)]
+		.map((name, index) => ({ name, index, rank: rank(name) }))
+		.sort((a, b) => a.rank - b.rank || a.index - b.index)
+		.slice(0, MAX_CANDIDATE_NAMES)
+		.map(({ name }) => name);
+}
+
+/**
+ * Walks down a connection's tree to the node a path of exact names leads to. Container rows (see
+ * CONTAINER_ONLY_KINDS) are looked through rather than named, matching the paths getSchema
+ * prints, and are opened only when no real node at that level has the name -- so finding a table
+ * opens "Tables" but not "Views" or "Volumes" when the table is listed first. Where two nodes at
+ * one level share a name (a dimension and a join of a metric view, say) the first one the driver
+ * listed wins.
+ *
+ * Every node handle the lookup is given is passed to `collect`, so the caller can release them
+ * once it has finished with the node it found.
+ * @param handle The live data connection handle.
+ * @param path The exact names from the root down.
+ * @param collect Receives every DTO list the lookup fetched.
+ * @param token Stops the lookup before its next fetch, which then rejects with a CancellationError.
+ */
+export async function findDataConnectionNode(
+	handle: IDataConnectionHandle,
+	path: readonly string[],
+	collect: (dtos: IDataConnectionNodeDTO[]) => IDataConnectionNodeDTO[],
+	token: CancellationToken = CancellationToken.None,
+): Promise<DataConnectionNodeLookup> {
+	const fetch = async (dto: IDataConnectionNodeDTO | undefined): Promise<IDataConnectionNodeDTO[]> => {
+		if (token.isCancellationRequested) {
+			throw new CancellationError();
+		}
+		if (dto === undefined) {
+			return collect(await handle.getChildren({ retainNodes: true }));
+		}
+		return dto.hasGetChildren ? collect(await handle.nodeGetChildren(dto.nodeHandle)) : [];
+	};
+
+	// Searches one level for `name`: the real nodes listed directly first, then -- breadth first --
+	// the contents of each container row, which cost a fetch apiece.
+	// Returns the names of every real node it looked at when there is no match, which by then is
+	// the whole level: each container was opened.
+	const findAtLevel = async (dtos: IDataConnectionNodeDTO[], name: string): Promise<IDataConnectionNodeDTO | string[]> => {
+		const seen: string[] = [];
+		let pending = dtos;
+		while (pending.length > 0) {
+			const match = pending.find(dto => !CONTAINER_ONLY_KINDS.has(dto.kind) && dto.name === name);
+			if (match) {
+				return match;
+			}
+			seen.push(...pending.filter(dto => !CONTAINER_ONLY_KINDS.has(dto.kind)).map(dto => dto.name));
+			const containers = pending.filter(dto => CONTAINER_ONLY_KINDS.has(dto.kind));
+			pending = [];
+			for (const container of containers) {
+				pending.push(...await fetch(container));
+			}
+		}
+		return seen;
+	};
+
+	let current: IDataConnectionNodeDTO | undefined;
+	for (let index = 0; index < path.length; index++) {
+		const next = await findAtLevel(await fetch(current), path[index]);
+		if (Array.isArray(next)) {
+			return { found: false, resolvedPath: path.slice(0, index), candidateNames: rankCandidateNames(next, path[index]) };
+		}
+		current = next;
+	}
+	return current === undefined
+		? { found: false, resolvedPath: [], candidateNames: [] }
+		: { found: true, node: current };
+}
+
+// The longest reason an unreadable node carries; a driver error can run to a stack of SQL.
+const MAX_UNREADABLE_LENGTH = 200;
+
+/**
+ * The first non-empty line of an error's message, capped at MAX_UNREADABLE_LENGTH: the part that
+ * says what went wrong, without the query text or stack a driver error often carries after it.
+ * @param err The error.
+ */
+function firstLineOf(err: unknown): string {
+	const message = err instanceof Error ? err.message : String(err);
+	const line = message.split(/\r?\n/).map(text => text.trim()).find(text => text.length > 0) ?? 'unknown error';
+	return line.length > MAX_UNREADABLE_LENGTH ? `${line.slice(0, MAX_UNREADABLE_LENGTH - 3)}...` : line;
 }
 
 /**
@@ -234,6 +384,9 @@ export interface IDataConnectionSchemaWalk {
 
 	// True if any cap (maxDepth, maxNodesPerLevel, maxTotalNodes) truncated the output.
 	truncated: boolean;
+
+	// Set when options.rootPath named an object the walk could not find; the tree is then empty.
+	rootNotFound?: IDataConnectionRootNotFound;
 }
 
 /**
@@ -334,8 +487,25 @@ export async function walkDataConnectionSchema(
 			// A file-holding node (see SUMMARY_LEAF_KINDS) is recorded and left unexpanded, so no
 			// listing is fetched and no truncatedChildCount is reported for it.
 			if (dto.hasGetChildren && !SUMMARY_LEAF_KINDS.has(dto.kind)) {
+				// One object the driver cannot list -- a foreign catalog whose source is down, an
+				// object the user may not read -- is reported on its own line, not allowed to fail
+				// the summary of everything else. Only the listing of this node's own children is
+				// guarded; a failure further down is caught by the node it belongs to.
+				let children: IDataConnectionNodeDTO[];
+				try {
+					children = await fetchChildren(dto);
+					if (depth >= maxDepth) {
+						children = await flattenContainers(children);
+					}
+				} catch (err) {
+					if (isCancellationError(err)) {
+						throw err;
+					}
+					node.unreadable = firstLineOf(err);
+					continue;
+				}
 				if (depth < maxDepth) {
-					const result = await summarizeSiblings(await fetchChildren(dto), depth + 1);
+					const result = await summarizeSiblings(children, depth + 1);
 					if (result.nodes.length > 0) {
 						node.children = result.nodes;
 					}
@@ -343,13 +513,10 @@ export async function walkDataConnectionSchema(
 						node.truncatedChildCount = result.omitted;
 						state.truncated = true;
 					}
-				} else {
+				} else if (children.length > 0) {
 					// At the depth limit: report that (real) children exist without descending into them.
-					const children = await flattenContainers(await fetchChildren(dto));
-					if (children.length > 0) {
-						node.truncatedChildCount = children.length;
-						state.truncated = true;
-					}
+					node.truncatedChildCount = children.length;
+					state.truncated = true;
 				}
 			}
 		}
@@ -364,7 +531,22 @@ export async function walkDataConnectionSchema(
 		throw new CancellationError();
 	}
 	try {
-		const { nodes, omitted } = await summarizeSiblings(collect(await handle.getChildren({ retainNodes: true })), 1);
+		let roots: IDataConnectionNodeDTO[];
+		if (options?.rootPath === undefined || options.rootPath.length === 0) {
+			roots = collect(await handle.getChildren({ retainNodes: true }));
+		} else {
+			const lookup = await findDataConnectionNode(handle, options.rootPath, collect, token);
+			if (!lookup.found) {
+				return {
+					nodes: [],
+					omitted: 0,
+					truncated: false,
+					rootNotFound: { resolvedPath: lookup.resolvedPath, candidateNames: lookup.candidateNames },
+				};
+			}
+			roots = await fetchChildren(lookup.node);
+		}
+		const { nodes, omitted } = await summarizeSiblings(roots, 1);
 		return { nodes, omitted, truncated: state.truncated };
 	} finally {
 		handle.releaseNodes(collected);
@@ -382,19 +564,29 @@ export async function summarizeDataConnectionSchema(
 	handle: IDataConnectionHandle,
 	options?: IDataConnectionSchemaSummaryOptions,
 ): Promise<IDataConnectionSchemaSummary> {
-	const { nodes, omitted, truncated } = await walkDataConnectionSchema(handle, options);
+	const { nodes, omitted, truncated, rootNotFound } = await walkDataConnectionSchema(handle, options);
+
+	// Lines under a root object keep their full path from the connection down, so each one still
+	// names its object the way getLineage and getDetails expect.
+	const prefix = options?.rootPath?.length
+		? options.rootPath.map(name => quoteCompactToken(name, SCHEMA_UNSAFE_CHARACTERS)).join('.')
+		: undefined;
 
 	// Root-level siblings have no parent line to carry a truncatedChildCount, so objects a cap
 	// leaves out at the root get their own trailing `+<n> more` line -- otherwise they would be the
 	// one place the summary drops data with nothing but the bare `truncated` flag to show for it.
-	const lines = renderSchemaLines(nodes);
+	const lines = renderSchemaLines(nodes, prefix);
 	if (omitted > 0) {
 		lines.push(`+${omitted} more`);
 	}
 
-	return {
+	const summary: IDataConnectionSchemaSummary = {
 		instanceId: String(handle.handle),
 		lines,
 		truncated,
 	};
+	if (rootNotFound) {
+		summary.rootNotFound = rootNotFound;
+	}
+	return summary;
 }

@@ -14,7 +14,7 @@ import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from './positronDataConnections
 import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IDataConnectionInstance } from '../../../services/positronDataConnections/common/interfaces/dataConnectionInstance.js';
 import { IPositronDataConnectionsService } from '../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
-import { getDataConnectionCode, getDataConnectionLineage, getDataConnectionSchema, getDataConnections } from './positronDataConnectionsCommands.js';
+import { getDataConnectionCode, getDataConnectionDetails, getDataConnectionLineage, getDataConnectionSchema, getDataConnections } from './positronDataConnectionsCommands.js';
 import { showHiddenDataConnections } from './showHiddenDataConnections.js';
 
 // The Command Palette category these actions appear under.
@@ -348,6 +348,67 @@ export class ShowDataConnectionLineageAction extends Action2 {
 	}
 }
 
+/**
+ * Command Palette entry that shows the positronDataConnections.getDetails payload for one object in
+ * a live connection in an untitled editor: what Assistant reads about it. Like Show Schema, only
+ * live connections are offered, and this action never opens a connection of its own.
+ *
+ * Exported so tests can construct it and call run() directly.
+ */
+export class ShowDataConnectionDetailsAction extends Action2 {
+	constructor() {
+		super({
+			id: 'positronDataConnections.showDetails',
+			title: localize2('positron.dataConnections.showDetails', 'Show Object Details as JSON'),
+			category: CATEGORY,
+			f1: true,
+			precondition: PRECONDITION,
+		});
+	}
+
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		// Every service this flow needs is resolved up front: the accessor stops being valid at the
+		// first await. See ShowDataConnectionSchemaAction.
+		const instantiationService = accessor.get(IInstantiationService);
+		const editorService = accessor.get(IEditorService);
+		const quickInputService = accessor.get(IQuickInputService);
+		const notificationService = accessor.get(INotificationService);
+		const dataConnectionsService = accessor.get(IPositronDataConnectionsService);
+
+		const profileId = await pickLiveProfileId(
+			dataConnectionsService,
+			quickInputService,
+			notificationService,
+			localize('positron.dataConnections.showDetails.pickInstance', "Select a data connection to read from"));
+		if (profileId === undefined) {
+			return;
+		}
+
+		const objectName = await quickInputService.input({
+			prompt: localize('positron.dataConnections.showDetails.objectName', "The path of an object, as a schema line starts with it"),
+			placeHolder: localize('positron.dataConnections.showDetails.objectNamePlaceholder', "catalog.schema.table"),
+		});
+		if (!objectName?.trim()) {
+			return;
+		}
+
+		// The prompts were awaited, so the chosen connection may have closed in the meantime; see
+		// ShowDataConnectionLineageAction.
+		if (dataConnectionsService.getInstanceForProfile(profileId) === undefined) {
+			notificationService.info(localize(
+				'positron.dataConnections.showDetails.instanceClosed',
+				"The selected data connection is no longer active. Connect to it from the Data Connections panel first."
+			));
+			return;
+		}
+
+		const details = await instantiationService.invokeFunction(
+			detailsAccessor => getDataConnectionDetails(detailsAccessor, { profileId, objectName }));
+
+		await showPayload(editorService, details);
+	}
+}
+
 export const SHOW_HIDDEN_DATA_CONNECTIONS_COMMAND_ID = 'positronDataConnections.showHiddenConnections';
 
 /**
@@ -377,4 +438,5 @@ registerAction2(ShowDataConnectionsAction);
 registerAction2(ShowDataConnectionCodeAction);
 registerAction2(ShowDataConnectionSchemaAction);
 registerAction2(ShowDataConnectionLineageAction);
+registerAction2(ShowDataConnectionDetailsAction);
 registerAction2(ShowHiddenDataConnectionsAction);
