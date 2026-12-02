@@ -175,9 +175,11 @@ runs:
       run: '[ -d node_modules ] || npm ci --no-audit --no-fund'
 
     - name: Install Claude Code CLI
-      if: inputs.mode != 'comment' && inputs.mode != 'summary'
+      if: inputs.mode != 'comment' && inputs.mode != 'summary' && runner.os == 'Linux'
       # Workaround for an Agent SDK bug that resolves the musl-variant binary
       # before the glibc one on Linux runners (claude-agent-sdk-typescript#296).
+      # Elsewhere the SDK's own platform binary works; on Windows `which claude`
+      # is npm's shell shim, which the SDK cannot launch.
       shell: bash
       run: |
         npm install -g @anthropic-ai/claude-code
