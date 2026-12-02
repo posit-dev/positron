@@ -158,6 +158,8 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
     // Python, so python.allowUvPythonInstall gates the uv prompt as it does elsewhere.
     // A pixi.lock without a .pixi/envs dir always prompts, whatever interpreter is selected
     // or other env files exist, since only pixi can recreate that environment.
+    // A uv.lock without a workspace env prompts even when a non-global interpreter (such as
+    // an affiliated runtime) is selected, since only uv sync recreates the locked environment.
     if (pixiLockExists && !pixiEnvExists) {
         const pixi = await getPixi();
         if (pixi) {
@@ -172,7 +174,7 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
 
     const allowUvPythonInstall = getConfiguration('python').get<boolean>('allowUvPythonInstall') ?? true;
     // A pixi project with an existing pixi env shouldn't get the uv prompt either.
-    if (uvLockExists && !pixiLockExists && allowUvPythonInstall && !venvExists && !condaExists && !nonGlobalPython) {
+    if (uvLockExists && !pixiLockExists && allowUvPythonInstall && !venvExists && !condaExists) {
         await showAutoCreatePrompt(CreateEnv.Trigger.uvSyncMessage, () =>
             autoSyncUvEnv(workspace, pythonRuntimeManager),
         );
