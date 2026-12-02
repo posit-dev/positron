@@ -178,7 +178,7 @@ runs:
       if: inputs.mode != 'comment' && inputs.mode != 'summary'
       # Workaround for an Agent SDK bug that resolves the musl-variant binary
       # before the glibc one on Linux runners (claude-agent-sdk-typescript#296).
-      # Also keeps every OS on the same CLI, so `opus` names the same model.
+      # Also keeps every OS on the same CLI version, so `opus` names the same model.
       shell: bash
       run: |
         if [ "$RUNNER_OS" = "Windows" ]; then

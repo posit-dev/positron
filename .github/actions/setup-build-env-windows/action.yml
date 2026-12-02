@@ -1,5 +1,5 @@
 name: "Setup Build Environment (Windows)"
-description: "Restores build caches, installs the VS 2022 C++ build tools, installs node dependencies, and downloads the Ark and Kallichore binaries on a Windows runner"
+description: "Restores build caches, installs the VS 2022 C++ build tools and node dependencies when a cache misses, and downloads the Ark and Kallichore binaries on a Windows runner"
 
 # Windows counterpart of setup-build-env, shared by every job that builds
 # Positron from source on Windows (test-e2e-windows.yml in
@@ -61,8 +61,8 @@ runs:
 
     # The windows-latest runner image (win25-vs2026) ships Visual Studio 2026,
     # whose internal version (18) is not recognized by the node-gyp versions
-    # pinned across our dependency tree (npm-bundled 11.x, build/npm/gyp,
-    # per-extension copies such as copilot's 10.x). Rather than patch each one,
+    # pinned across our dependency tree (build/npm/gyp, per-extension copies
+    # such as copilot's 10.x; npm's bundled 12.x does). Rather than patch each one,
     # install the VS 2022 C++ build tools (v143 toolset): node-gyp filters out
     # the unrecognized VS 2026 and falls back to VS 2022, and preinstall.ts's
     # toolchain check is satisfied too. The Spectre-mitigated runtime libs are
