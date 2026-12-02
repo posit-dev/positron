@@ -170,9 +170,10 @@ export function databricksWorkbenchGgsqlCode(
 /**
  * The first ggsql version that adds the Workbench token to a Databricks ODBC line (posit-dev/ggsql#625).
  * ggsql 0.5.2, the latest release when this was written, adds it only for Snowflake.
- * TODO: set this to the ggsql release that ships posit-dev/ggsql#625, if it is not 0.5.3.
+ * The ggsql maintainers expect posit-dev/ggsql#625 to ship in 0.6.0.
+ * TODO: confirm this matches the ggsql release that ships posit-dev/ggsql#625.
  */
-const GGSQL_DATABRICKS_TOKEN_VERSION: readonly [number, number, number] = [0, 5, 3];
+const GGSQL_DATABRICKS_TOKEN_VERSION: readonly [number, number, number] = [0, 6, 0];
 
 /**
  * Whether a ggsql of the given version adds the Workbench token to a Databricks line. A ggsql that
