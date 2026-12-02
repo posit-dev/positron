@@ -180,18 +180,29 @@ runs:
       with:
         path: ${{ steps.cache-paths.outputs.npm-core-paths }}
         key: npm-core-v7-node${{ steps.node-version.outputs.version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.package-locks-hash.outputs.hash }}
+        # On a miss, fall back to the newest core cache for this Node major/OS/distro. That
+        # reports cache-hit 'false', so the full install still runs: npm ci wipes every
+        # node_modules and the generated outputs are rebuilt. What carries over is the
+        # content-addressed npm cache (.npm-cache) and node-gyp headers, which make the
+        # reinstall much faster. Exact hits are unchanged. .npm-cache now carries over from
+        # save to save and only grows; bumping v7 (here, in the retry, and in save) resets it.
+        restore-keys: |
+          npm-core-v7-node${{ steps.node-version.outputs.version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-
 
     # A large download can fail mid-way ("The server is busy"), which reads as a miss and
     # forces a full npm install. Retry once; on a real miss this is only a quick key lookup.
     # Each retry reuses the key its first attempt looked up, so the two can't drift apart.
+    # Core retries only when nothing was restored: a fallback match already did its job.
     - name: Retry npm core dependencies cache restore
-      if: ${{ inputs.restore-npm-core == 'true' && steps.cache-npm-core.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.restore-npm-core == 'true' && steps.cache-npm-core.outputs.cache-hit != 'true' && steps.cache-npm-core.outputs.cache-matched-key == '' }}
       id: cache-npm-core-retry
       continue-on-error: true
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.cache-paths.outputs.npm-core-paths }}
         key: ${{ steps.cache-npm-core.outputs.cache-primary-key }}
+        restore-keys: |
+          npm-core-v7-node${{ steps.node-version.outputs.version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-
 
     - name: Restore npm volatile extensions cache
       if: ${{ inputs.restore-npm-extensions == 'true' }}
