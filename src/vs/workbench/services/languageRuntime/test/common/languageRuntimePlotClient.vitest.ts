@@ -15,7 +15,7 @@ import { PlotSizingPolicyAuto } from '../../../positronPlots/common/sizingPolicy
 import { PlotSizingPolicyFill } from '../../../positronPlots/common/sizingPolicyFill.js';
 import { PlotSizingPolicyIntrinsic } from '../../../positronPlots/common/sizingPolicyIntrinsic.js';
 import { PlotRenderFormat, PlotResult, PlotSize, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
-import { DeferredRender, IRenderedPlot } from '../../common/positronPlotRenderQueue.js';
+import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PlotClientInstance', () => {
 	const disposables = ensureNoLeakedDisposables();
@@ -24,6 +24,7 @@ describe('Positron - PlotClientInstance', () => {
 	let showPlotEmitter: Emitter<ShowEvent>;
 	let closeEmitter: Emitter<void>;
 	let renderSpy: ReturnType<typeof vi.fn<(request: DeferredRender) => void>>;
+	let renderOnceSpy: ReturnType<typeof vi.fn<(request: RenderRequest) => IOneTimeRender>>;
 	let getIntrinsicSize: ReturnType<typeof vi.fn<() => Promise<IntrinsicSize | undefined>>>;
 
 	/** Build a pre-render whose data (and therefore URI) and settings are controllable. */
@@ -47,6 +48,7 @@ describe('Positron - PlotClientInstance', () => {
 			onDidSetIntrinsicSize: intrinsicSizeEmitter.event,
 			eventParentId: undefined,
 			render: renderSpy,
+			renderOnce: renderOnceSpy,
 			getIntrinsicSize,
 		});
 		const fullMetadata: IPositronPlotMetadata = {
@@ -65,7 +67,34 @@ describe('Positron - PlotClientInstance', () => {
 		showPlotEmitter = disposables.add(new Emitter<ShowEvent>());
 		closeEmitter = disposables.add(new Emitter<void>());
 		renderSpy = vi.fn<(request: DeferredRender) => void>();
+		renderOnceSpy = vi.fn<(request: RenderRequest) => IOneTimeRender>();
 		getIntrinsicSize = vi.fn(() => Promise.resolve(undefined));
+	});
+
+	it('renderOnce does not change lastRender or fire events', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		const before = client.lastRender;
+		renderOnceSpy.mockReturnValue(stubInterface<IOneTimeRender>({ promise: Promise.resolve(before!) }));
+		const onComplete = vi.fn();
+		const onState = vi.fn();
+		disposables.add(client.onDidCompleteRender(onComplete));
+		disposables.add(client.onDidChangeState(onState));
+
+		await client.renderOnce({ width: 300, height: 200 }, 1).promise;
+
+		expect(client.lastRender).toBe(before);
+		expect(onComplete).not.toHaveBeenCalled();
+		expect(onState).not.toHaveBeenCalled();
+	});
+
+	it('renderOnce floors the size', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+		client.renderOnce({ width: 640.7, height: 480.2 }, 2);
+
+		expect(renderOnceSpy).toHaveBeenCalledWith({
+			size: { width: 640, height: 480 }, pixel_ratio: 2, format: PlotRenderFormat.Png,
+		});
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {
@@ -83,6 +112,79 @@ describe('Positron - PlotClientInstance', () => {
 		expect(completed.map(p => p.uri)).toEqual(['data:image/png;base64,BBBB']);
 	});
 
+	it('serves a render at the intrinsic size from a pre-render at the intrinsic size', async () => {
+		const intrinsic: PlotResult = {
+			data: 'AAAA', mime_type: 'image/png', settings: { pixel_ratio: 1, format: PlotRenderFormat.Png },
+		};
+		const client = createPlotClient({ pre_render: intrinsic });
+
+		const rendered = await client.render(undefined, 1);
+
+		expect(rendered.uri).toBe('data:image/png;base64,AAAA');
+		expect(renderSpy).not.toHaveBeenCalled();
+	});
+
+	it('renders again at the view\'s size after a show event pre-rendered at another size', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		// The view asks for the size the plot was pre-rendered at.
+		await client.render({ width: 100, height: 100 }, 1);
+
+		// The runtime pre-rendered the shown plot at a size this view didn't ask for, e.g.
+		// because the plot has its own sizing policy.
+		showPlotEmitter.fire({ pre_render: preRender('BBBB', { width: 200, height: 200 }) });
+
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+		expect(renderSpy.mock.calls[0][0].renderRequest.size).toEqual({ width: 100, height: 100 });
+	});
+
+	it('does not render again after a show event pre-rendered at the view\'s size', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		await client.render({ width: 100, height: 100 }, 1);
+
+		showPlotEmitter.fire({ pre_render: preRender('BBBB', { width: 100, height: 100 }) });
+		await timeout(0);
+
+		expect(renderSpy).not.toHaveBeenCalled();
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
+	});
+
+	/** Render a Save Plot preview that finishes, as the save dialog does. */
+	async function savePreview(client: PlotClientInstance, call: number): Promise<void> {
+		const preview = client.render({ width: 1200, height: 900 }, 2, PlotRenderFormat.Jpeg, true);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(call));
+		renderSpy.mock.calls[call - 1][0].complete({
+			uri: 'data:image/jpeg;base64,SAVE', size: { width: 1200, height: 900 },
+			pixel_ratio: 2, format: PlotRenderFormat.Jpeg, renderTimeMs: 0,
+		});
+		await preview;
+	}
+
+	it('does not render a show event at the settings of a finished Save Plot preview', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		await client.render({ width: 100, height: 100 }, 1);
+		await savePreview(client, 1);
+
+		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+		await timeout(0);
+
+		expect(renderSpy).toHaveBeenCalledTimes(1);
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
+	});
+
+	it('renders an update at the view\'s settings, not a finished Save Plot preview\'s', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		await client.render({ width: 100, height: 100 }, 1);
+		await savePreview(client, 1);
+
+		renderUpdateEmitter.fire({ pre_render: preRender('BBBB', { width: 200, height: 200 }) });
+
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+		const { size, pixel_ratio, format } = renderSpy.mock.calls[1][0].renderRequest;
+		expect({ size, pixel_ratio, format }).toEqual({
+			size: { width: 100, height: 100 }, pixel_ratio: 1, format: PlotRenderFormat.Png,
+		});
+	});
+
 	it('onDidRenderUpdate queues a full re-render when pre-render settings differ', async () => {
 		// _lastRender is the pre-render at 100x100; no render is in flight.
 		createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
@@ -97,6 +199,20 @@ describe('Positron - PlotClientInstance', () => {
 		expect(renderSpy).toHaveBeenCalledTimes(1);
 		const queued = renderSpy.mock.calls[0][0] as DeferredRender;
 		expect(queued.renderRequest.size).toEqual({ width: 200, height: 200 });
+	});
+
+	it('does not take an earlier update\'s pre-render as a view\'s request', async () => {
+		// No view has rendered the plot, e.g. it isn't selected.
+		createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		renderUpdateEmitter.fire({ pre_render: preRender('BBBB', { width: 100, height: 100 }) });
+		await timeout(0);
+
+		// The render settings change, then the plot updates again.
+		renderUpdateEmitter.fire({ pre_render: preRender('CCCC', { width: 200, height: 200 }) });
+		await timeout(0);
+
+		expect(renderSpy).toHaveBeenCalledTimes(1);
+		expect(renderSpy.mock.calls[0][0].renderRequest.size).toEqual({ width: 200, height: 200 });
 	});
 
 	it('reports a failed update that replaced a render still in flight', async () => {
@@ -159,6 +275,27 @@ describe('Positron - PlotClientInstance', () => {
 		// The first image at the asked size is the view's own render.
 		await client.render({ width: 100, height: 100 }, 1);
 		expect(client.lastRenderIsPreRender).toBe(false);
+	});
+
+	it.each([
+		{ event: 'show', size: { width: 200, height: 200 }, isPreRender: false },
+		{ event: 'show', size: { width: 300, height: 300 }, isPreRender: true },
+		{ event: 'update', size: { width: 200, height: 200 }, isPreRender: false },
+		{ event: 'update', size: { width: 300, height: 300 }, isPreRender: true },
+	])('marks a $event pre-render at $size.width px as a view\'s render only at the view\'s size', async ({ event, size, isPreRender }) => {
+		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		const render = client.render({ width: 200, height: 200 }, 1);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+		renderSpy.mock.calls[0][0].complete({
+			uri: 'data:image/png;base64,BBBB', size: { width: 200, height: 200 },
+			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
+		});
+		await render;
+
+		const emitter = event === 'show' ? showPlotEmitter : renderUpdateEmitter;
+		emitter.fire({ pre_render: preRender('CCCC', size) });
+
+		expect(client.lastRenderIsPreRender).toBe(isPreRender);
 	});
 
 	it('clears the mark when a render at a new size succeeds', async () => {

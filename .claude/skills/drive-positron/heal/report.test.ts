@@ -282,6 +282,11 @@ test('a finding from a lead says what it cost the agent in a real run', () => {
 	assert.match(summaryMarkdown(night({ findings: [led] }), 'u'), /- \*\*In a real run:\*\* the agent gave up: took a shot, then opened settings `#2`/);
 });
 
+test('a kept fix names the cases that failed after it the way a rerun without it did', () => {
+	assert.match(summaryMarkdown(night({ findings: [f('k', { outcome: 'fixed', commit: 'c', flakyAfterFix: ['qmd run 1'] })], state: { gate: 'pass' } }), 'u'),
+		/- \*\*Failed after the fix too:\*\* qmd run 1, the same way a rerun without the fix did, so not counted against it; worth a look\./);
+});
+
 test('a kept fix to lines earlier commits keep patching names the hot spot', () => {
 	const hotSpots = [{ file: 'scripts/page-lib.ts', lines: '223-264', commits: 4 }];
 	assert.match(summaryMarkdown(night({ findings: [f('h', { outcome: 'fixed', commit: 'c', hotSpots })], state: { gate: 'pass' } }), 'u'),

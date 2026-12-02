@@ -13,6 +13,8 @@ import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 import { CustomContextMenuSeparator } from '../../../../browser/positronComponents/customContextMenu/customContextMenuSeparator.js';
+import { RuntimeDataConnectionDriver } from '../../../../services/positronConnections/browser/runtimeDataConnectionDriver.js';
+import { R_ICON_BASE64 } from '../../../../services/positronDataConnections/common/languageIcons.js';
 import { IDataConnectionInstance } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionInstance.js';
 import { IDataConnectionDriver, IDataConnectionProfile } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { IDataConnectionsDriverManager } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionsDriverManager.js';
@@ -188,6 +190,32 @@ describe('DataConnectionEntryRow', () => {
 
 		expect(screen.queryByRole('img', { name: 'Connected' })).not.toBeInTheDocument();
 		expect(screen.getByText('My Connection', { exact: false })).toBeInTheDocument();
+	});
+
+	it('shows the driver\'s logo, named for the driver, when it has one', () => {
+		const withIcon = { ...profile, driverMetadata: { ...profile.driverMetadata, iconSvg: 'PHN2Zy8+' } };
+
+		rtl.render(<DataConnectionEntryRow entry={{ profile: withIcon }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
+
+		expect(screen.getByRole('img', { name: 'Test Driver' })).toHaveAttribute('src', 'data:image/svg+xml;base64,PHN2Zy8+');
+	});
+
+	it('shows a runtime session\'s logo as a base64 image', () => {
+		// The real runtime driver, since its metadata is what a session row's profile is built from.
+		const rDriver = new RuntimeDataConnectionDriver('r', () => { });
+		const withIcon = { ...runtimeProfile, driverMetadata: { ...runtimeProfile.driverMetadata, iconSvg: rDriver.metadata.iconSvg } };
+		rDriver.dispose();
+
+		rtl.render(<DataConnectionEntryRow entry={{ profile: withIcon }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
+
+		expect(screen.getByRole('img', { name: 'R Session' })).toHaveAttribute('src', `data:image/svg+xml;base64,${R_ICON_BASE64}`);
+	});
+
+	it('falls back to the database icon when neither profile nor driver has a logo', () => {
+		rtl.render(<DataConnectionEntryRow entry={{ profile }} hoverManager={hoverManager} onDisconnect={onDisconnect} onMenuOpening={onMenuOpening} onRefresh={onRefresh} />);
+
+		expect(screen.queryByRole('img', { name: 'Test Driver' })).not.toBeInTheDocument();
+		expect(screen.getByTitle('Test Driver')).toBeInTheDocument();
 	});
 
 	it('badges a discovered profile as Detected', () => {

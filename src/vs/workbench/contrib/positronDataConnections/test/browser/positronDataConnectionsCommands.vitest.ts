@@ -12,7 +12,7 @@ import { IDataConnectionInstance } from '../../../../services/positronDataConnec
 import { IDataConnectionDriver, IDataConnectionHandle, IDataConnectionLineageResult, IDataConnectionProfile } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { IDataConnectionsDriverManager } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionsDriverManager.js';
 import { IPositronDataConnectionsService } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
-import { IDataConnectionCodeCommandArgs, IDataConnectionSchemaCommandArgs, getDataConnectionCode, getDataConnectionLineage, getDataConnectionSchema, getDataConnections, revealDataConnectionNode } from '../../browser/positronDataConnectionsCommands.js';
+import { IDataConnectionCodeCommandArgs, IDataConnectionSchemaCommandArgs, getDataConnectionCode, getDataConnectionDetails, getDataConnectionLineage, getDataConnectionSchema, getDataConnections, revealDataConnectionNode } from '../../browser/positronDataConnectionsCommands.js';
 import { ConnectionsClientInstance } from '../../../../services/languageRuntime/common/languageRuntimeConnectionsClient.js';
 import { RuntimeClientState, RuntimeClientType } from '../../../../services/languageRuntime/common/languageRuntimeClientInstance.js';
 import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
@@ -986,6 +986,72 @@ describe('getDataConnectionLineage', () => {
 	});
 });
 
+
+// A live connection with one table, `orders`, whose details are a single property. Only the handle
+// members the details lookup reads are set.
+function createDetailsInstance(profileId: string): IDataConnectionInstance {
+	return stubInterface<IDataConnectionInstance>({
+		profileId,
+		connectionHandle: stubInterface<IDataConnectionHandle>({
+			handle: 1,
+			releaseNodes: () => { },
+			getChildren: async () => [{
+				nodeHandle: 1, name: 'orders', kind: 'table', hasGetChildren: false, hasPreview: false, hasDetails: true,
+			}],
+			nodeGetDetails: async () => ({ sections: [{ kind: 'properties', properties: [{ name: 'Owner', value: 'ana' }] }] }),
+		}),
+	});
+}
+
+describe('getDataConnectionDetails', () => {
+	const ctx = createLightTestContainer().build();
+
+	function run(dataConnectionsService: IPositronDataConnectionsService, args?: unknown, enabled: boolean = true) {
+		ctx.instantiationService.stub(IConfigurationService, new TestConfigurationService({
+			'dataConnections.enabled': enabled,
+		}));
+		ctx.instantiationService.stub(ILogService, new NullLogService());
+		ctx.instantiationService.stub(IPositronDataConnectionsService, dataConnectionsService);
+		return getDataConnectionDetails(ctx.instantiationService, args);
+	}
+
+	it('reports the feature flag being off, without touching the service', async () => {
+		const getInstances = vi.fn(() => []);
+		const dataConnectionsService = stubInterface<IPositronDataConnectionsService>({ getInstances });
+
+		expect(await run(dataConnectionsService, { objectName: 'orders' }, false))
+			.toEqual({ available: false, reason: 'disabled' });
+		expect(getInstances).not.toHaveBeenCalled();
+	});
+
+	it('renders the named object\'s details from the live connection', async () => {
+		const dataConnectionsService = createInstancesService([createDetailsInstance('conn-a')]);
+
+		expect(await run(dataConnectionsService, { objectName: 'orders' })).toEqual({
+			profileId: 'conn-a',
+			objectName: 'orders',
+			kind: 'table',
+			lines: ['- Owner: ana'],
+			truncated: false,
+		});
+	});
+
+	it('rejects a whole schema line in place of a path, before connecting anything', async () => {
+		const getInstances = vi.fn(() => []);
+		const dataConnectionsService = stubInterface<IPositronDataConnectionsService>({ getInstances });
+
+		expect(await run(dataConnectionsService, { objectName: 'orders [table]' }))
+			.toEqual({ available: false, reason: 'invalid-arguments' });
+		expect(getInstances).not.toHaveBeenCalled();
+	});
+
+	it('reports an object that does not exist', async () => {
+		const dataConnectionsService = createInstancesService([createDetailsInstance('conn-a')]);
+
+		expect(await run(dataConnectionsService, { objectName: 'orders.missing' }))
+			.toEqual({ available: false, reason: 'object-not-found', resolvedPath: 'orders', candidateNames: [] });
+	});
+});
 
 describe('revealDataConnectionNode', () => {
 	const ctx = createLightTestContainer().build();

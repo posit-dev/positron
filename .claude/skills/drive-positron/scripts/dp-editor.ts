@@ -139,16 +139,24 @@ const keys: PageFn<{ keys: string[]; until: string; check: boolean }> = async (p
 	if (!e.focused) { return { ...e, ok: false, error: `focus is not in the editor; ${a.keys.join(' ')} was not pressed (editor.sh goto LINE puts it there)` }; }
 	const actedAt = `${e.line}:${e.column}`;
 	const pressed = a.keys.join(' ');
-	// All consoles' text: the code may go to another language's console than the one shown.
-	const consoles = () => page.evaluate(sel => [...document.querySelectorAll<HTMLElement>(sel)].reduce((n, c) => n + c.innerText.length, 0), lib.css.console.instance);
-	const before = await consoles();
+	// Where run code shows: all consoles' text (the code may go to another
+	// language's console than the one shown), and in a .qmd with inline output,
+	// the active editor's cell toolbars, whose run state and run id change when
+	// the line runs in the document's kernel instead.
+	const shown = () => page.evaluate(({ con, ed, q, bar }) => ({
+		console: [...document.querySelectorAll<HTMLElement>(con)].reduce((n, c) => n + c.innerText.length, 0),
+		cell: [...document.querySelectorAll(`${ed} [role=toolbar][aria-label="${bar}"]`)].map(t => `${t.getAttribute(q.stateAttr)} ${t.getAttribute(q.executionIdAttr)}`).join('|'),
+	}), { con: lib.css.console.instance, ed: `${lib.css.editorGroup.active} ${lib.css.monaco.editor}`, q: lib.css.qmd, bar: lib.names.qmd.cellActions });
+	const before = await shown();
+	const showed = async () => { const s = await shown(); return [...(s.console > before.console ? ['console'] : []), ...(s.cell !== before.cell ? ['quarto cell'] : [])]; };
 	for (const k of a.keys) { await page.keyboard.press(k); }
 	await lib.sleep(100);
 	let now = await lib.editor(all);
-	const done = async () => a.until === 'clean' ? now.ok && !now.dirty : a.until === 'console' ? await consoles() > before : true;
+	const done = async () => a.until === 'clean' ? now.ok && !now.dirty : a.until === 'console' ? (await showed()).length > 0 : true;
 	for (let i = 0; i < 20 && !await done(); i++) { await lib.sleep(150); now = await lib.editor(all); }
 	const out = strip(now);
-	if (!await done()) { return { ...out, actedAt, ok: false, error: a.until === 'clean' ? 'the file still has unsaved edits' : 'no console showed the code within 3 s; nothing ran' }; }
+	if (!await done()) { return { ...out, actedAt, ok: false, error: a.until === 'clean' ? 'the file still has unsaved edits' : 'no console or Quarto cell showed the code within 3 s; nothing ran' }; }
+	if (a.until === 'console') { return { ...out, pressed, actedAt, shown: await showed() }; }
 	// A key that moves, edits or selects; Enter and Tab only bare (Cmd+Enter runs the line).
 	const base = (k: string) => k.split('+').pop() ?? '';
 	const acts = (k: string) => /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Backspace|Delete)$/.test(base(k)) || /^(Enter|Tab)$/.test(k) || /^(Shift\+)?.$/.test(k);

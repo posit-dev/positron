@@ -297,7 +297,7 @@ export class BrowserClipboardService extends Disposable implements IClipboardSer
 		}
 
 		const blob = new Blob([new Uint8Array(intArray)], { type: mimeString });
-		navigator.clipboard.write([
+		await navigator.clipboard.write([
 			new ClipboardItem({
 				[blob.type]: blob
 			}

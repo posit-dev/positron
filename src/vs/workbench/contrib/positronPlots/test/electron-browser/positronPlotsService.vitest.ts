@@ -11,7 +11,7 @@ import { IPositronPlotMetadata, PlotClientInstance, PlotClientLocation } from '.
 import { HistoryPolicy, IPositronPlotClient, IPositronPlotsService, PlotOpenTarget, PlotsDisplayLocation, POSITRON_PLOTS_VIEW_ID } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ACTIVE_GROUP, AUX_WINDOW_GROUP, SIDE_GROUP } from '../../../../services/editor/common/editorService.js';
-import { ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeOnlineState, RuntimeOutputKind, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeService, LanguageRuntimeSessionMode, UiRuntimeNotifications, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeOnlineState, RuntimeOutputKind, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CodeAttributionSource } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { ICodeLocation } from '../../../../services/positronConsole/common/codeLocation.js';
 import { RuntimeClientType } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -22,14 +22,15 @@ import { PositronPlotCommProxy } from '../../../../services/languageRuntime/comm
 import { IntrinsicSize, PlotRenderFormat, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { PlotSizingPolicyAuto } from '../../../../services/positronPlots/common/sizingPolicyAuto.js';
 import { PlotSizingPolicyFill } from '../../../../services/positronPlots/common/sizingPolicyFill.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationChangeEvent, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { UiClientInstance } from '../../../../services/languageRuntime/common/languageRuntimeUiClient.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
 import { PositronAssistantService } from '../../../positronAssistant/browser/positronAssistantService.js';
-import { findStoredSizingPolicy } from '../../browser/positronPlotsService.js';
+import { findStoredSizingPolicy, PositronPlotsService } from '../../browser/positronPlotsService.js';
 
 describe('Positron - Plots Service', () => {
 
@@ -58,6 +59,14 @@ describe('Positron - Plots Service', () => {
 
 		return out;
 	}
+
+	it('starts with render settings at the screen\'s pixel density', () => {
+		vi.stubGlobal('devicePixelRatio', 2);
+		onTestFinished(() => { vi.unstubAllGlobals(); });
+		const service = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPlotsService));
+
+		expect(service.getPlotsRenderSettings().pixel_ratio).toBe(2);
+	});
 
 	it('history policy: change history policy', () => {
 		plotsService.selectHistoryPolicy(HistoryPolicy.AlwaysVisible);
@@ -245,6 +254,29 @@ describe('Positron - Plots Service', () => {
 		expect(JSON.parse(stored!).sizing_policy.id).toBe('square');
 	});
 
+	it('editor plot: asks the runtime to draw instead of reusing the pre-render from comm_open', async () => {
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+		const client = new TestRuntimeClientInstance('plot1', RuntimeClientType.Plot);
+		client.rpcHandler = vi.fn(async () => ({ data: { result: {} } }));
+		// The pre-render from comm_open is the figure before anything was drawn on it.
+		session.receiveClientCreatedMessage(client, {
+			data: {
+				pre_render: {
+					mime_type: 'image/png', data: 'RU1QVFk=',
+					settings: { pixel_ratio: 1, format: PlotRenderFormat.Png },
+				},
+			},
+		});
+		await expect(plotsService.openEditor('plot1')).rejects.toThrow('Failed to open editor');
+
+		const editorPlot = plotsService.getEditorInstance('plot1') as PlotClientInstance;
+		const storageService = ctx.instantiationService.get(IStorageService);
+		const stored = storageService.get(`positron.plot.${session.sessionId}.plot1.${PlotClientLocation.View}`, StorageScope.WORKSPACE);
+		plotsService.removeEditorPlot('plot1');
+		expect(editorPlot.lastRender).toBeUndefined();
+		expect(JSON.parse(stored!).pre_render).toBeUndefined();
+	});
+
 	it('sizing policy: a stored custom size keeps its own width and height', () => {
 		plotsService.setCustomPlotSize({ width: 500, height: 200 });
 
@@ -321,6 +353,55 @@ describe('Positron - Plots Service', () => {
 
 	it('selection: expect error removing plot when no plot selected', () => {
 		expect(() => plotsService.removeSelectedPlot()).toThrow('No plot is selected');
+	});
+
+	describe('render settings sent to runtimes', () => {
+		const paneSettings = { size: { width: 400, height: 300 }, pixel_ratio: 2, format: PlotRenderFormat.Png };
+
+		async function startSubscribedSession(languageId: string, defaultSizingPolicy: string) {
+			const configurationService = ctx.instantiationService.get(IConfigurationService) as TestConfigurationService;
+			await configurationService.setUserConfiguration('plots.defaultSizingPolicy', defaultSizingPolicy);
+			plotsService.setPlotsRenderSettings(structuredClone(paneSettings));
+
+			const sent = vi.spyOn(UiClientInstance.prototype, 'didChangePlotsRenderSettings');
+			const metadata = createTestLanguageRuntimeMetadata(ctx.instantiationService, ctx.disposables);
+			const runtime = {
+				...metadata,
+				runtimeId: `${metadata.runtimeId}-${languageId}`,
+				languageId,
+				uiSubscriptions: [UiRuntimeNotifications.DidChangePlotsRenderSettings],
+			};
+			ctx.disposables.add(ctx.instantiationService.get(ILanguageRuntimeService).registerRuntime(runtime));
+			await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables, { runtime });
+			await vi.waitFor(() => expect(sent).toHaveBeenCalled());
+			return { sent, configurationService };
+		}
+
+		it.each([
+			// Python plots default to their intrinsic size, so there's no size to pre-render at.
+			{ languageId: 'python', policy: 'auto', size: undefined },
+			{ languageId: 'python', policy: 'intrinsic', size: undefined },
+			{ languageId: 'python', policy: 'fill', size: paneSettings.size },
+			{ languageId: 'r', policy: 'auto', size: paneSettings.size },
+			// Ark requires a size.
+			{ languageId: 'r', policy: 'intrinsic', size: paneSettings.size },
+		])('sends $languageId with default sizing $policy the size $size', async ({ languageId, policy, size }) => {
+			const { sent } = await startSubscribedSession(languageId, policy);
+
+			expect(sent).toHaveBeenLastCalledWith(
+				size ? { ...paneSettings, size } : { pixel_ratio: paneSettings.pixel_ratio, format: paneSettings.format });
+		});
+
+		it('sends the settings again when the default sizing policy changes', async () => {
+			const { sent, configurationService } = await startSubscribedSession('python', 'auto');
+
+			await configurationService.setUserConfiguration('plots.defaultSizingPolicy', 'fill');
+			configurationService.onDidChangeConfigurationEmitter.fire(stubInterface<IConfigurationChangeEvent>({
+				affectsConfiguration: (key: string) => key === 'plots.defaultSizingPolicy',
+			}));
+
+			expect(sent).toHaveBeenLastCalledWith(paneSettings);
+		});
 	});
 
 	describe('default open target', () => {
@@ -582,7 +663,7 @@ describe('Positron - Plots Service', () => {
 				await vi.waitFor(() => expect(assistant.getCurrentPlotUri()).toBe('data:image/png;base64,dGVzdA=='));
 				expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
 					method: 'render',
-					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400 }, pixel_ratio: 1, format: 'png' },
+					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400 }, pixel_ratio: 1, format: 'png', preview: false },
 				}), expect.any(Number));
 				expect(openViewSpy).not.toHaveBeenCalled();
 			});

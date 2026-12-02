@@ -440,7 +440,6 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		// variables only: a restored session's `initial_env` already holds
 		// what the script set last time, so starting from it would drop
 		// unchanged variables and add to PATH twice.
-		const definitionBaseEnv = { ...process.env, ...this._kernelSpec?.env };
 		if (this.definitionEnvResolver) {
 			this._definitionEnv = await this.definitionEnvResolver(this._kernelSpec?.env);
 		}
@@ -448,7 +447,8 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		for (const [name, value] of Object.entries(this._definitionEnv)) {
 			// Add only what the script added to the start or end of a
 			// variable (as with PATH), so other extensions' changes are kept.
-			const mutation = getTerminalMutation(value, definitionBaseEnv[name]);
+			// process.env finds `Path` for `PATH` on Windows; a spread copy does not.
+			const mutation = getTerminalMutation(value, this._kernelSpec?.env?.[name] ?? process.env[name]);
 			const action = {
 				replace: VarActionType.Replace,
 				prepend: VarActionType.Prepend,
@@ -500,7 +500,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			// Replace {log_file} with the log file path. Not all kernels
 			// have this argument.
 			if (arg === '{log_file}') {
-				fs.writeFile(logFile, '', async () => {
+				fs.writeFile(logFile, '', { mode: 0o600 }, async () => {
 					await this.streamLogFile(logFile);
 				});
 				return logFile;
@@ -508,7 +508,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 			// Same as `log_file` but for profiling logs
 			if (profileFile && arg === '{profile_file}') {
-				fs.writeFile(profileFile, '', async () => {
+				fs.writeFile(profileFile, '', { mode: 0o600 }, async () => {
 					await this.streamProfileFile(profileFile);
 				});
 				return profileFile;
@@ -1329,18 +1329,27 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			throw new Error(`Failed to aquire connection info for session ${this.metadata.sessionId}: ${summarizeError(err)}`);
 		}
 
+		// Keep the kernel's files where only the current user can read them:
+		// mkdtemp creates the directory with mode 0700 on POSIX, and on Windows
+		// the per-user temp folder's ACLs apply. Restarts reuse the directory,
+		// recreating it if something (e.g. a tmp reaper) has removed it.
+		const kerneldir = this._kernelLogFile ?
+			path.dirname(this._kernelLogFile) :
+			await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kernel-'));
+		await fs.promises.mkdir(kerneldir, { recursive: true, mode: 0o700 });
+
 		// Ensure we have a log file
 		if (!this._kernelLogFile) {
-			const logFile = path.join(os.tmpdir(), `kernel-${this.metadata.sessionId}.log`);
+			const logFile = path.join(kerneldir, 'kernel.log');
 			this._kernelLogFile = logFile;
-			fs.writeFile(logFile, '', async () => {
+			fs.writeFile(logFile, '', { mode: 0o600 }, async () => {
 				await this.streamLogFile(logFile);
 			});
 		}
 
 		// Write the connection file to disk
-		const connectionFile = path.join(os.tmpdir(), `connection-${this.metadata.sessionId}.json`);
-		fs.writeFileSync(connectionFile, JSON.stringify(connectionInfo));
+		const connectionFile = path.join(kerneldir, 'connection.json');
+		await fs.promises.writeFile(connectionFile, JSON.stringify(connectionInfo), { mode: 0o600 });
 		const session: JupyterSession = {
 			state: {
 				sessionId: this.metadata.sessionId,

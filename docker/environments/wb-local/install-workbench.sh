@@ -41,9 +41,9 @@ done
 # Validate credential type if provided
 if [ -n "${CREDENTIALS}" ]; then
     case "${CREDENTIALS}" in
-        databricks|snowflake|azure) ;;
+        databricks|snowflake|azure|aws) ;;
         *)
-            echo "Invalid --credentials value: '${CREDENTIALS}' (expected: databricks, snowflake, or azure)"
+            echo "Invalid --credentials value: '${CREDENTIALS}' (expected: databricks, snowflake, azure, or aws)"
             exit 1
             ;;
     esac
@@ -558,6 +558,14 @@ fi
 # supervised processes, which those scripts cannot see, and start a duplicate.
 echo "Installing Workbench..."
 stop_workbench
+# A custom build swap moves the bundled Positron aside. Put it back first, so the
+# package manager finds its own files where it installed them. Same path as the
+# CI action and workbench-local.sh.
+SWAPPED_OUT=/usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
+if [ -d "$SWAPPED_OUT" ] && [ ! -d /usr/lib/rstudio-server/bin/positron-server/bundled ]; then
+    sudo mv "$SWAPPED_OUT" /usr/lib/rstudio-server/bin/positron-server/bundled
+fi
+sudo rm -rf "$SWAPPED_OUT"
 case "${WB_FAMILY}" in
     redhat)
         if ! sudo dnf install -y "./workbench.${WB_PKG_EXT}"; then
@@ -682,7 +690,7 @@ if ! TAG=${POSITRON_TAG} ARCH_SUFFIX=${ARCH_SUFFIX} GITHUB_TOKEN=${GITHUB_TOKEN}
     log_error "Failed to download/install Positron"
 fi
 
-# Configure data sources (one credential type: databricks, snowflake, or azure)
+# Configure data sources (one credential type: databricks, snowflake, azure, or aws)
 CREDENTIALS_OK=false
 if [ -n "${CREDENTIALS}" ]; then
     echo "Configuring data source: ${CREDENTIALS}..."

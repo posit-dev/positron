@@ -14,6 +14,10 @@ inputs:
     description: "Skip restoring caches (use when testing a specific commit)"
     required: false
     default: 'false'
+  skip-core-install:
+    description: "On an exact core cache hit, install only the extensions that missed. Set 'false' to always run the full install."
+    required: false
+    default: 'true'
 
 outputs:
   cache-npm-core-hit:
@@ -112,18 +116,28 @@ runs:
         #   volatile=miss, stable=hit  -> filter=volatile (install volatile only)
         #   both hit OR both miss      -> filter='' (install all or skip via parent condition)
         POSITRON_EXTENSIONS_FILTER: ${{ (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' && 'stable') || (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true' && 'volatile') || '' }}
+        # Core cache hit exactly: install only the extensions that missed.
+        POSITRON_SKIP_CORE_INSTALL: ${{ inputs.skip-core-install == 'true' && steps.restore-caches.outputs.cache-npm-core-hit == 'true' && '1' || '' }}
       with:
         timeout_minutes: 90
         max_attempts: 3
         retry_wait_seconds: 5
         shell: bash
         # Install strategy:
+        # 0. Core cache hit: install only the missed extensions (install-npm-parallel.sh) and stop
         # 1. Pre-install build/ so postinstall can access gulp-merge-json
         # 2. Run root npm ci, which triggers postinstall (installs all extensions)
         # 3. Postinstall skips build/ since it's already installed (avoids duplicate work)
         # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
         command: |
           set -e  # Exit immediately if any command fails
+
+          # If the restored cache fails its check, the script runs its own full install
+          # (build, remote, root, then test/e2e), not the steps below. That is intended.
+          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
+            bash scripts/install-npm-parallel.sh
+            exit 0
+          fi
 
           # Pre-install build directory (required by postinstall for gulp-merge-json)
           npm --prefix build ci --no-audit --no-fund --fetch-timeout 120000
