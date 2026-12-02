@@ -277,8 +277,10 @@ x <- 1
 			const knitr = createModel(['---', 'engine: knitr', '---', '', ...cells].join('\n'));
 			// Elsewhere render never runs the Rcpp cell, so it doesn't pick the kernel.
 			const jupyter = createModel(cells.join('\n'));
+			// Quarto renders an R Markdown file with knitr whatever its frontmatter says.
+			const rmd = createModel(cells.join('\n'), URI.file('/test.Rmd'));
 
-			expect([knitr.primaryLanguage, jupyter.primaryLanguage]).toEqual(['r', 'python']);
+			expect([knitr.primaryLanguage, jupyter.primaryLanguage, rmd.primaryLanguage, rmd.knitrEngine]).toEqual(['r', 'python', 'r', true]);
 		});
 
 		it('handles document without frontmatter', () => {

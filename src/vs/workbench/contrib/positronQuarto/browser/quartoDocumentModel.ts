@@ -6,6 +6,7 @@
 import { Barrier } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { extname } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
@@ -282,7 +283,8 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 		}
 
 		this._jupyterKernel = parsed.jupyterKernel;
-		this._knitrEngine = parsed.knitrEngine;
+		// Quarto renders an R Markdown file with knitr, whatever its frontmatter says.
+		this._knitrEngine = extname(this._textModel.uri).toLowerCase() === '.rmd' ? true : parsed.knitrEngine;
 
 		const primaryLanguage = this._derivePrimaryLanguage();
 		if (primaryLanguage !== this._reportedLanguage) {
