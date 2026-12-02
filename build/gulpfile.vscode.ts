@@ -504,7 +504,13 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 					.pipe(replace('@@COMMIT@@', String(commit)))
 					.pipe(replace('@@APPNAME@@', product.applicationName))
 					.pipe(replace('@@SERVERDATAFOLDER@@', product.serverDataFolderName || '.vscode-remote'))
-					.pipe(replace('@@QUALITY@@', String(quality)))
+					// --- Start Positron ---
+					// The source product.json has no quality. Use the release channel, which is
+					// also written into the packaged product.json and selects the CDN path for
+					// the server download in the WSL scripts.
+					// .pipe(replace('@@QUALITY@@', String(quality)))
+					.pipe(replace('@@QUALITY@@', releaseChannel))
+					// --- End Positron ---
 					.pipe(rename(function (f) { f.basename = product.applicationName; f.extname = ''; })));
 			}
 
