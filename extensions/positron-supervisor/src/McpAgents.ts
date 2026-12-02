@@ -50,6 +50,23 @@ function commandAndArgs(launch: McpLaunch): Record<string, unknown> {
 }
 
 /**
+ * Where the Claude Code extension keeps its CLI, in the order it looks: a
+ * per-platform folder in a multi-platform build (Windows on Arm can run the
+ * x64 one), then the single binary of a platform-specific build.
+ */
+function claudeBundledPaths(): string[] {
+	const binary = process.platform === 'win32' ? 'claude.exe' : 'claude';
+	const platforms = [`${process.platform}-${process.arch}`];
+	if (process.platform === 'win32' && process.arch === 'arm64') {
+		platforms.push('win32-x64');
+	}
+	return [
+		...platforms.map(platform => path.join('resources', 'native-binaries', platform, binary)),
+		path.join('resources', 'native-binary', binary),
+	];
+}
+
+/**
  * A harness Positron adds itself to by running its CLI, which owns a
  * configuration Positron has no business editing by hand.
  */
@@ -58,6 +75,13 @@ export interface McpCliInstall {
 
 	/** The CLI's base name, looked up on the user's `PATH`. */
 	readonly executable: string;
+
+	/**
+	 * Where the harness's extension may ship its own copy of the CLI, relative
+	 * to the extension's folder and in the order to try, for users without it
+	 * on `PATH`.
+	 */
+	readonly bundled?: readonly string[];
 
 	/** Arguments that write Positron's entry. */
 	readonly add: (launch: McpLaunch) => readonly string[];
@@ -108,6 +132,7 @@ export const MCP_AGENTS: readonly McpAgent[] = [
 		install: {
 			kind: 'cli',
 			executable: 'claude',
+			bundled: claudeBundledPaths(),
 			add: launch => [
 				'mcp', 'add',
 				'--scope', 'local',
