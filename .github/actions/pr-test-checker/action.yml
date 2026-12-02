@@ -64,9 +64,10 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        GITHUB_REPOSITORY: ${{ inputs.repository || github.repository }}
+        PR_REPOSITORY: ${{ inputs.repository || github.repository }}
       run: |
-        node "${{ github.action_path }}/../../../.claude/skills/pr-test-checker/scripts/gather-pr-context.mjs" \
+        # A step's env cannot override GITHUB_REPOSITORY, so set it for this process.
+        GITHUB_REPOSITORY="$PR_REPOSITORY" node "${{ github.action_path }}/../../../.claude/skills/pr-test-checker/scripts/gather-pr-context.mjs" \
           "${{ inputs.pr-number }}" \
           "${{ steps.prep.outputs.work_dir }}/context.json"
         echo "::group::context.json (summary)"
@@ -97,10 +98,10 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        GITHUB_REPOSITORY: ${{ inputs.repository || github.repository }}
+        PR_REPOSITORY: ${{ inputs.repository || github.repository }}
         PR_NUMBER: ${{ inputs.pr-number }}
         COMMENT_FILE: ${{ steps.prep.outputs.work_dir }}/comment.md
-      run: bash "${{ github.action_path }}/upsert-comment.sh" "$PR_NUMBER" "$COMMENT_FILE"
+      run: GITHUB_REPOSITORY="$PR_REPOSITORY" bash "${{ github.action_path }}/upsert-comment.sh" "$PR_NUMBER" "$COMMENT_FILE"
 
     - name: Upload analyzer artifacts
       if: always()
