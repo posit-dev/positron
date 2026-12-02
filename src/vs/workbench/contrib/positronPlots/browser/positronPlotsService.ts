@@ -53,7 +53,7 @@ import { WebviewPlotClient } from './webviewPlotClient.js';
 import { ACTIVE_GROUP, AUX_WINDOW_GROUP, IEditorService, SIDE_GROUP } from '../../../services/editor/common/editorService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { PositronPlotCommProxy } from '../../../services/languageRuntime/common/positronPlotCommProxy.js';
-import { PlotResult } from '../../../services/languageRuntime/common/positronPlotComm.js';
+import { PlotResult, PlotRenderSettings as PlotRenderCommSettings } from '../../../services/languageRuntime/common/positronPlotComm.js';
 import { DynamicPlotInstance } from './components/dynamicPlotInstance.js';
 import { plotOriginFromCodeLocation } from './plotUtils.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -560,13 +560,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			}, WebviewPlotInactiveInterval));
 
 		// Initialise current render settings state. These defaults will be changed
-		// at the first render of the plots pane.
+		// at the first render of the plots pane. Plots pre-rendered before then stay
+		// at these settings until the runtime is idle, so match the screen's density.
 		this._plotsRenderSettings = observableValue<PlotRenderSettings>('plots-render-settings', {
 			size: {
 				width: 640,
 				height: 400,
 			},
-			pixel_ratio: 1,
+			pixel_ratio: DOM.getActiveWindow().devicePixelRatio,
 			format: PlotRenderFormat.Png,
 		});
 		this.onDidChangePlotsRenderSettings = Event.fromObservable(this._plotsRenderSettings);
@@ -717,6 +718,37 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		const defaultPolicyId = this._configurationService.getValue<string>(DefaultSizingPolicyConfigKey) ?? 'auto';
 		const policy = this._sizingPolicies.find(policy => policy.id === defaultPolicyId);
 		return policy ?? this._sizingPolicies.find(policy => policy.id === 'auto')!;
+	}
+
+	/**
+	 * Gets the sizing policy a new plot from a language starts with.
+	 *
+	 * @param languageId The language of the runtime that made the plot.
+	 */
+	private getDefaultSizingPolicyForLanguage(languageId: string | undefined): IPositronPlotSizingPolicy {
+		const policy = this.getDefaultSizingPolicy();
+		// Python plots know their own size (e.g. a matplotlib figsize), so Auto means Intrinsic.
+		if (languageId === 'python' && policy.id === PlotSizingPolicyAuto.ID) {
+			return this._intrinsicSizingPolicy;
+		}
+		return policy;
+	}
+
+	/**
+	 * Gets the settings a runtime should pre-render its new plots at. The size comes from
+	 * the selected plot's sizing policy, so it can differ from what a new plot's view asks for.
+	 *
+	 * @param languageId The language of the runtime.
+	 */
+	private getRenderSettingsForNewPlots(languageId: string): PlotRenderCommSettings {
+		const settings = this.getPlotsRenderSettings();
+		// Omit the size for plots drawn at their intrinsic size. Only Python's kernel
+		// accepts settings without a size; Ark still requires one.
+		if (languageId === 'python' &&
+			this.getDefaultSizingPolicyForLanguage(languageId) instanceof PlotSizingPolicyIntrinsic) {
+			return { pixel_ratio: settings.pixel_ratio, format: settings.format };
+		}
+		return settings;
 	}
 
 	/**
@@ -1100,7 +1132,6 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 					id: clientId,
 					session_id: session.sessionId,
 					code,
-					pre_render: data?.pre_render,
 					suggested_file_name: createSuggestedFileNameForPlot(this._storageService),
 					language: session.runtimeMetadata.languageId,
 					zoom_level: ZoomLevel.Fit,
@@ -1108,7 +1139,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 				// Register the plot client
 				const commProxy = this.createCommProxy(event.client, metadata);
-				const plotClient = this.createRuntimePlotClient(commProxy, metadata);
+				const plotClient = this.createRuntimePlotClient(
+					commProxy, metadata, PlotClientLocation.View, data?.pre_render);
 				// Fetch metadata from the backend to populate kind, name, execution_id, and code
 				this.fetchAndUpdateMetadata(commProxy, metadata, plotClient);
 				this.registerPlotClient(plotClient, true);
@@ -1226,14 +1258,24 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		// extension-side middleware in the future, see
 		// https://github.com/posit-dev/positron/issues/4997.
 		if (session.runtimeMetadata.uiSubscriptions?.includes(UiRuntimeNotifications.DidChangePlotsRenderSettings)) {
+			const languageId = session.runtimeMetadata.languageId;
 			this._register(this._runtimeSessionService.watchUiClient(session.sessionId, (uiClient) => {
-				// Send initial settings immediately
-				uiClient.didChangePlotsRenderSettings(this.getPlotsRenderSettings());
+				const send = () => uiClient.didChangePlotsRenderSettings(
+					this.getRenderSettingsForNewPlots(languageId));
 
-				// Forward future settings updates
-				return this.onDidChangePlotsRenderSettings(settings => {
-					uiClient.didChangePlotsRenderSettings(settings);
-				});
+				// Send initial settings immediately
+				send();
+
+				// Forward future settings updates, including a new default sizing
+				// policy, which changes whether new plots have a size of their own.
+				const disposables = new DisposableStore();
+				disposables.add(this.onDidChangePlotsRenderSettings(send));
+				disposables.add(this._configurationService.onDidChangeConfiguration(evt => {
+					if (evt.affectsConfiguration(DefaultSizingPolicyConfigKey)) {
+						send();
+					}
+				}));
+				return disposables;
 			}));
 		}
 	}
@@ -1321,14 +1363,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 	/**
 	 * Save the metadata to storage so that we can restore it when
-	 * the plot is reconnected.
+	 * the plot is reconnected. The pre-render is left out; it's only good until the plot changes.
 	 *
 	 * @param metadata the plot metadata
 	 */
 	private storePlotMetadata(metadata: IPositronPlotMetadata) {
 		this._storageService.store(
 			this.generateStorageKey(metadata.session_id, metadata.id, metadata.location),
-			JSON.stringify(metadata),
+			JSON.stringify({ ...metadata, pre_render: undefined }),
 			StorageScope.WORKSPACE,
 			StorageTarget.MACHINE
 		);
@@ -2130,14 +2172,23 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		return commProxy;
 	}
 
-	private createRuntimePlotClient(comm: PositronPlotCommProxy, metadata: IPositronPlotMetadata, location: PlotClientLocation = PlotClientLocation.View) {
+	/**
+	 * Creates a plot client for a plot comm.
+	 *
+	 * @param comm The plot's comm.
+	 * @param metadata The plot's metadata.
+	 * @param location Where the plot is shown.
+	 * @param preRender The runtime's pre-render from comm_open. Only a new plot has one;
+	 *   one saved in metadata (stored, or copied for an editor) can predate later changes.
+	 */
+	private createRuntimePlotClient(
+		comm: PositronPlotCommProxy,
+		metadata: IPositronPlotMetadata,
+		location: PlotClientLocation = PlotClientLocation.View,
+		preRender?: PlotResult,
+	) {
 		// Get the default sizing policy from configuration
-		let defaultSizingPolicy = this.getDefaultSizingPolicy();
-
-		// for Python plots, use intrinsic sizing policy as default if configured policy is auto
-		if (metadata.language === 'python' && defaultSizingPolicy.id === 'auto') {
-			defaultSizingPolicy = this._intrinsicSizingPolicy;
-		}
+		const defaultSizingPolicy = this.getDefaultSizingPolicyForLanguage(metadata.language);
 
 		// Use existing sizing policy if specified, otherwise use the default
 		const sizingPolicy = findStoredSizingPolicy(metadata.sizing_policy, this._sizingPolicies) ?? defaultSizingPolicy;
@@ -2146,7 +2197,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			id: sizingPolicy.id,
 			size: sizingPolicy instanceof PlotSizingPolicyCustom ? sizingPolicy.size : undefined
 		};
-		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location });
+		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location, pre_render: preRender });
 
 		// For non-Python plots, the intrinsic size is only known after querying
 		// the backend. R plots rendered through Quarto report an intrinsic size

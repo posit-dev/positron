@@ -21,7 +21,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 	let stateEmitter: Emitter<RuntimeState>;
 	let closeEmitter: Emitter<void>;
 	let renderResults: DeferredPromise<PlotResult>[];
-	let commRender: ReturnType<typeof vi.fn<(size: PlotSize | undefined, pixelRatio: number, format: PlotRenderFormat) => Promise<PlotResult>>>;
+	let commRender: ReturnType<typeof vi.fn<(size: PlotSize | undefined, pixelRatio: number, format: PlotRenderFormat, preview: boolean | undefined) => Promise<PlotResult>>>;
 	let comm: PositronPlotComm;
 	let queue: PositronPlotRenderQueue;
 
@@ -97,6 +97,23 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		]);
 		await expect(oneTime.promise).resolves.toBeDefined();
 		await expect(paneRender.promise).resolves.toBeDefined();
+	});
+
+	it('tells the runtime which renders are previews', async () => {
+		const renders = [
+			queue.queueOneTimeRender(request(100), comm).promise,
+			queue.queue(new DeferredRender(request(200), true), comm).promise,
+		];
+		await drain();
+		renders.push(queue.queue(new DeferredRender(request(300)), comm).promise);
+		await drain();
+
+		await Promise.all(renders);
+		expect(commRender.mock.calls.map(call => [call[0]?.width, call[3]])).toEqual([
+			[100, true],
+			[200, true],
+			[300, false],
+		]);
 	});
 
 	it('started resolves only when processing begins', async () => {
