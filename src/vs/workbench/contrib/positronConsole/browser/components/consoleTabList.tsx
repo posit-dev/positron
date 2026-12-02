@@ -16,7 +16,7 @@ import { PositronConsoleTabFocused } from '../../../../common/contextkeys.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { usePositronHoverManager } from '../../../../../platform/positronActionBar/browser/usePositronHoverManager.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { isMacintosh } from '../../../../../base/common/platform.js';
+import { useContextMenuTrigger } from '../../../../../base/browser/positronContextMenuTrigger.js';
 import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
 // ConsoleTabListProps interface.
@@ -134,29 +134,22 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 	};
 
 	/**
-	 * Opens the empty area's context menu on right-click. Tabs open their own
-	 * menu, so only clicks on the list itself count.
+	 * Opens the empty area's context menu on right-click, Shift+F10, and the Menu key. Tabs open
+	 * their own menu, so only events on the list itself count.
 	 */
-	const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-		if (e.target !== e.currentTarget) {
-			return;
-		}
-		e.preventDefault();
-		showEmptyAreaContextMenu(e.clientX, e.clientY);
-	};
+	const contextMenuTrigger = useContextMenuTrigger<HTMLDivElement>(
+		({ anchor }) => showEmptyAreaContextMenu(anchor.x, anchor.y),
+		// The list fills the pane, so a keyboard menu opens at its top instead of below it.
+		{ onlyWhenTargetIsElement: true, keyboardAnchor: 'inside' }
+	);
 
 	/**
-	 * Handles keys on the tab list. Shift+F10 and the Menu key open the empty
-	 * area's context menu, and the arrow keys, Home, and End switch consoles.
+	 * Handles keys on the tab list. The context menu keys go to the context menu trigger, and the
+	 * arrow keys, Home, and End switch consoles.
 	 */
 	const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-		// macOS fires no contextmenu event for these keys. Windows and Linux do, and
-		// handleContextMenu opens the menu there.
-		if (isMacintosh && e.target === e.currentTarget && ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) {
-			e.preventDefault();
-			e.stopPropagation();
-			const rect = e.currentTarget.getBoundingClientRect();
-			showEmptyAreaContextMenu(rect.left, rect.top);
+		contextMenuTrigger.onKeyDown(e);
+		if (e.defaultPrevented) {
 			return;
 		}
 
@@ -219,7 +212,7 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 			role='tablist'
 			style={{ height: props.height, width: props.width }}
 			tabIndex={0}
-			onContextMenu={handleContextMenu}
+			onContextMenu={contextMenuTrigger.onContextMenu}
 			onKeyDown={handleKeyDown}
 		>
 			{consoleInstances.map((positronConsoleInstance) =>
