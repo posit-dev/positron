@@ -517,7 +517,7 @@ registerAction2(class extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const openerService = accessor.get(IOpenerService);
-		openerService.open(URI.parse('https://academy.posit.co/page/all-courses#topic_positron,ways-to-learn_learning-path'));
+		openerService.open(URI.parse('https://pos.it/positron-academy'));
 	}
 });
 // --- End Positron ---
