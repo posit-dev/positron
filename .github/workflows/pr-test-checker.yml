@@ -12,7 +12,7 @@ name: "PR Test Checker"
 # GITHUB_TOKEN cannot read org membership, so a dedicated `gate` job resolves
 # membership at runtime via the GitHub API. It mints a short-lived token from
 # the "Positron Projects" GitHub App (secrets POSITRON_PROJECTS_CLIENT_ID +
-# POSITRON_PROJECTS_PEM, shared with release-generate-sbom.yml) scoped to the
+# POSITRON_PROJECTS_PEM) scoped to the
 # posit-dev org, which carries the App's `Members: read` permission, and
 # exposes an `ok` output the grading job depends on via `needs`. The gate
 # FAILS CLOSED: if the token can't be minted or any API call fails (e.g. the

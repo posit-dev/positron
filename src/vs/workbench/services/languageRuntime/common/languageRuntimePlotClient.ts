@@ -16,6 +16,16 @@ import { PlotSizingPolicyIntrinsic } from '../../positronPlots/common/sizingPoli
 import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from './positronPlotRenderQueue.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IAgentAttribution } from '../../positronConsole/common/positronConsoleCodeExecution.js';
+
+/**
+ * The settings a plot is rendered at.
+ */
+interface RenderSettings {
+	size?: PlotSize;
+	pixel_ratio: number;
+	format?: PlotRenderFormat;
+}
+
 /**
  * Convert a PlotResult with settings to an IRenderedPlot.
  */
@@ -302,19 +312,25 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 			this._lastEventExecutionId = this._commProxy.eventParentId;
 			const preRender = evt.pre_render;
 
+			// What a view last asked for, before a pre-render below replaces the last render.
+			const viewRequest = this._lastRenderIsPreRender ?
+				this.viewRenderRequest(false) : this.viewRenderRequest();
+
 			// If there's a pre-rendering, check if we can use it for immediate display
 			if (preRender?.settings) {
 				const preRenderPlot = plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
 
-				// Capture the current render request BEFORE updating _lastRender; otherwise
-				// the fallback `?? this._lastRender` below would compare against the pre-render
-				// itself and always short-circuit, never queuing a full re-render.
-				const currentRenderRequest = this._currentRender?.renderRequest ?? this._lastRender;
+				// Capture the view's request BEFORE updating _lastRender; otherwise the
+				// fallback to _lastRender would compare against the pre-render itself and
+				// always short-circuit, never queuing a full re-render.
+				const currentRenderRequest = this.viewRenderRequest();
 
 				// Store the pre-rendering as the last render
 				this._lastRender = preRenderPlot;
 				this._lastRenderStale = false;
-				this._lastRenderIsPreRender = false;
+				// The pre-render is a view's render only if it's at the settings the view asked for.
+				this._lastRenderIsPreRender = !viewRequest ||
+					!this.settingsEqual(preRender.settings, viewRequest);
 
 				// Fire the complete render event to actually update the plot instance
 				this._completeRenderEmitter.fire(preRenderPlot);
@@ -339,7 +355,7 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 			// No pre-rendering or settings mismatch: Queue a render request
 			let rendered: IRenderedPlot;
 			try {
-				rendered = await this.queuePlotUpdateRequest();
+				rendered = await this.queuePlotUpdateRequest(viewRequest ?? this._lastRender);
 			} catch (err) {
 				if (!isCancellationError(err)) {
 					this._lastRenderStale = true;
@@ -365,14 +381,32 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 			if (preRender?.settings) {
 				const preRenderPlot = plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
 
+				// What the view last asked for. Until a view asks, the last render is
+				// itself a pre-render, and the view checks it when it first renders.
+				const viewRequest = this._lastRenderIsPreRender ?
+					this.viewRenderRequest(false) : this.viewRenderRequest();
+
 				if (preRenderPlot.uri !== this._lastRender?.uri) {
 					// Store the pre-rendering as the last render
 					this._lastRender = preRenderPlot;
 					this._lastRenderStale = false;
-					this._lastRenderIsPreRender = true;
+					// The pre-render is a view's render only if it's at the settings the view asked for.
+					this._lastRenderIsPreRender = !viewRequest ||
+						!this.settingsEqual(preRender.settings, viewRequest);
 
 					// Fire the complete render event to update the plot display
 					this._completeRenderEmitter.fire(preRenderPlot);
+				}
+
+				// Show the pre-render now, but if the view asked for other settings
+				// (e.g. the plot has its own sizing policy), render again at those.
+				if (viewRequest && !this.settingsEqual(preRender.settings, viewRequest)) {
+					this.queuePlotUpdateRequest(viewRequest).catch(err => {
+						if (!isCancellationError(err)) {
+							this._lastRenderStale = true;
+							this._failRenderUpdateEmitter.fire(err);
+						}
+					});
 				}
 			}
 
@@ -435,24 +469,20 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	}
 
 	/**
-	 * Requests that the plot be rendered at a specific size.
+	 * Gets the settings a view last asked for: the current render request, else the last
+	 * render. A preview (e.g. for Save Plot) is skipped, since no view displays it.
 	 *
-	 * @param size The plot size, in pixels. If undefined, the plot will be rendered at its intrinsic size.
-	 * @param height The plot height, in pixels
-	 * @param width The plot width, in pixels
-	 * @param pixel_ratio The device pixel ratio (e.g. 1 for standard displays, 2 for retina displays)
-	 * @param format The format of the plot ('png', 'svg')
-	 * @param preview If true, the plot will be rendered but not stored and no events are emitted.
-	 * @returns A promise that resolves to a rendered image, or rejects with an error.
+	 * @param includeLastRender Whether to fall back to the last render.
 	 */
+	private viewRenderRequest(includeLastRender = true): RenderSettings | undefined {
+		const current = this._currentRender?.preview ? undefined : this._currentRender?.renderRequest;
+		return current ?? (includeLastRender ? this._lastRender : undefined);
+	}
 
 	/**
 	 * Check if the render settings match
 	 */
-	private settingsEqual(
-		left: { size?: PlotSize; pixel_ratio: number; format?: PlotRenderFormat },
-		right: { size?: PlotSize; pixel_ratio: number; format?: PlotRenderFormat },
-	): boolean {
+	private settingsEqual(left: RenderSettings, right: RenderSettings): boolean {
 		if (left.size?.height !== right.size?.height) {
 			return false;
 		}
@@ -483,6 +513,15 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		return this._configurationService.getValue<boolean>(OldFreezeSlowPlotsConfigKey) ?? true;
 	}
 
+	/**
+	 * Requests that the plot be rendered at a specific size.
+	 *
+	 * @param size The plot size, in pixels. If undefined, the plot will be rendered at its intrinsic size.
+	 * @param pixel_ratio The device pixel ratio (e.g. 1 for standard displays, 2 for retina displays)
+	 * @param format The format of the plot ('png', 'svg')
+	 * @param preview If true, the plot will be rendered but not stored and no events are emitted.
+	 * @returns A promise that resolves to a rendered image, or rejects with an error.
+	 */
 	public render(size: IPlotSize | undefined, pixel_ratio: number, format = PlotRenderFormat.Png, preview = false): Promise<IRenderedPlot> {
 		// Deal with whole pixels only
 		const sizeInt = size && {
@@ -492,8 +531,9 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 		// Compare against the last render request. It is normal for the same
 		// render request to be made multiple times, e.g. when the UI component
-		// is redrawn without changing the plot size.
-		if (sizeInt && this._lastRender?.size && !this._lastRenderStale && this.settingsEqual(
+		// is redrawn without changing the plot size. A render with no size is at
+		// the plot's intrinsic size, and matches a last render with no size.
+		if (this._lastRender && !this._lastRenderStale && this.settingsEqual(
 			{ size: sizeInt, pixel_ratio, format },
 			this._lastRender
 		)) {
@@ -662,8 +702,12 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	/**
 	 * Queues a plot update request, if necessary. Returns a promise that
 	 * resolves with the rendered plot.
+	 *
+	 * @param render The settings to render at. Defaults to what the view last asked for.
 	 */
-	private queuePlotUpdateRequest(): Promise<IRenderedPlot> {
+	private queuePlotUpdateRequest(
+		render: RenderSettings | undefined = this.viewRenderRequest(),
+	): Promise<IRenderedPlot> {
 		if (this._queuedRender) {
 			// There is already a queued render request; it will take care of
 			// updating the plot.
@@ -672,7 +716,6 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 		// If we have never rendered this plot, we can't process any updates
 		// yet.
-		const render = this._currentRender?.renderRequest ?? this._lastRender;
 		if (!render) {
 			return Promise.reject(new Error('Cannot update plot before it has been rendered'));
 		}
@@ -700,7 +743,7 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		const req = new DeferredRender({
 			size: sizeInt,
 			pixel_ratio: pixel_ratio,
-			format: this._currentRender?.renderRequest.format ?? PlotRenderFormat.Png
+			format: render.format ?? PlotRenderFormat.Png
 		});
 
 		this.scheduleRender(req, 0);

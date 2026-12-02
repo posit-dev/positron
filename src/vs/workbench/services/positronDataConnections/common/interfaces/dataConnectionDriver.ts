@@ -211,6 +211,7 @@ export interface IDataConnectionDriverMetadata {
 	id: string;
 	name: string;
 	description: string;
+	// Base64-encoded SVG, ready for a `data:image/svg+xml;base64,` URI.
 	iconSvg: string;
 	mechanisms: IDataConnectionMechanism[];
 	supportedLanguageIds: string[];
