@@ -40,10 +40,10 @@ jobs:
           To build a macOS DMG for this PR, run this command (needs access to posit-dev/positron-builds):
 
           \`\`\`bash
-          gh workflow run pr-build-dmg.yml -R posit-dev/positron-builds -f pr_number=$PR
+          gh workflow run pr-build-dmg.yml -R posit-dev/positron-builds --ref pr-lane -f pr_number=$PR
           \`\`\`
 
-          Or start **PR: Build macOS DMG** from the [Actions page](https://github.com/posit-dev/positron-builds/actions/workflows/pr-build-dmg.yml). The build takes about one hour and posts the result on this PR.
+          Or start **PR: Build macOS DMG** from the [Actions page](https://github.com/posit-dev/positron-builds/actions/workflows/pr-build-dmg.yml): select the branch \`pr-lane\` in "Use workflow from". A run from \`main\` is refused. The build takes about one hour and posts the result on this PR.
           EOF
           )
           fi
