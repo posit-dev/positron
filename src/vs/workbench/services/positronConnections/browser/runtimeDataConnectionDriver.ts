@@ -3,7 +3,6 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { decodeBase64 } from '../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -72,7 +71,7 @@ export class RuntimeDataConnectionDriver extends Disposable implements IDataConn
 				? localize('positron.dataConnections.runtimeDriverR', "R Session")
 				: localize('positron.dataConnections.runtimeDriverPython', "Python Session"),
 			description: '',
-			iconSvg: decodeBase64(isR ? R_ICON_BASE64 : PYTHON_ICON_BASE64).toString(),
+			iconSvg: isR ? R_ICON_BASE64 : PYTHON_ICON_BASE64,
 			mechanisms: [{
 				id: RUNTIME_CONNECTION_MECHANISM_ID,
 				label: localize('positron.dataConnections.runtimeMechanismLive', "Live"),
