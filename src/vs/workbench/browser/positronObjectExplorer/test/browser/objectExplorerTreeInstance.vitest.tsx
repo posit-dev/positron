@@ -132,6 +132,13 @@ describe('ObjectExplorerTreeInstance', () => {
 		expect(columnWidths.name).toBe(201);
 	});
 
+	it('keeps short Name cells at their minimum width in the levels it leaves room for', async () => {
+		const { columnWidths } = await createTree({ a: { b: 1 } });
+
+		// 16 (indent) + 32 (two more levels) + 19 (twisty) + 40 (the narrowest Name cell).
+		expect(columnWidths.name).toBe(107);
+	});
+
 	it('toggles the cursor row with Enter and Space', async () => {
 		const { tree } = await createTree({ a: 1, b: { c: 'x' } });
 		tree.setCursorRow(2);

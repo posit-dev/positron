@@ -188,7 +188,7 @@ export class ObjectExplorerColumnWidths extends Disposable {
 		let name = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
 		let type = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
 		for (const { indent, node } of this._fitRows) {
-			name = Math.max(name, indent + TWISTY_WIDTH + textWidth(node.display_name) + CELL_PADDING);
+			name = Math.max(name, indent + TWISTY_WIDTH + Math.max(MINIMUM_NAME_CELL_WIDTH, textWidth(node.display_name) + CELL_PADDING));
 			type = Math.max(type, textWidth(node.display_type) + CELL_PADDING);
 		}
 		this._nameContentWidth = Math.ceil(name);
