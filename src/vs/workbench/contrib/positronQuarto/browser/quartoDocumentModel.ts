@@ -12,7 +12,7 @@ import { StringSHA1 } from '../../../../base/common/hash.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IQuartoDocumentModel, QuartoCodeCell, QuartoCellChangeEvent, QuartoNodeType } from '../common/quartoTypes.js';
 import { kernelToLanguageId, parseQuarto } from '../common/quartoParser.js';
-import { GGSQL_LANGUAGE, cellRuntimeLanguage, hasRuntimeProvider, runtimeLanguageOf } from '../common/quartoLanguages.js';
+import { GGSQL_LANGUAGE, cellRuntimeLanguage, hasRuntimeProvider, isHostedCellOutsideKnitr, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 
 /**
@@ -340,7 +340,8 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 	 * diagrams, can't host a kernel; a document made only of those has no primary
 	 * language. A cell in a hosted language counts as its host language (`r`
 	 * for `{Rcpp}`), so that it runs in the same session as the host language's
-	 * cells, which call the functions it defines.
+	 * cells, which call the functions it defines; outside a knitr document, where
+	 * it doesn't run, it doesn't count.
 	 *
 	 * Derived on read, since the providers are known only once extensions have
 	 * been scanned, which can happen after the document is first parsed.
@@ -348,6 +349,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 	private _derivePrimaryLanguage(): string | undefined {
 		return (this._jupyterKernel ? kernelToLanguageId(this._jupyterKernel) : undefined)
 			?? this._cells
+				.filter(cell => !isHostedCellOutsideKnitr(cell.language, this))
 				.map(cell => cellRuntimeLanguage(cell.language))
 				.find(language => hasRuntimeProvider(language, this._runtimeStartupService))
 			// A document of `{sql}` cells alone runs them in ggsql; see `runtimeLanguageOf`.
