@@ -111,6 +111,14 @@
 					"schema": {
 						"$ref": "#/components/schemas/plot_render_format"
 					}
+				},
+				{
+					"name": "preview",
+					"description": "Whether the render is a one-off that no plot view displays, such as for Save Plot or Copy Plot. The runtime should not pre-render the plot at a preview's settings. Defaults to false.",
+					"schema": {
+						"type": "boolean"
+					},
+					"required": false
 				}
 			],
 			"result": {

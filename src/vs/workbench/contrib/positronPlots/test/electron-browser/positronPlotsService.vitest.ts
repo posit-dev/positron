@@ -30,7 +30,7 @@ import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '..
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
 import { PositronAssistantService } from '../../../positronAssistant/browser/positronAssistantService.js';
-import { findStoredSizingPolicy } from '../../browser/positronPlotsService.js';
+import { findStoredSizingPolicy, PositronPlotsService } from '../../browser/positronPlotsService.js';
 
 describe('Positron - Plots Service', () => {
 
@@ -59,6 +59,14 @@ describe('Positron - Plots Service', () => {
 
 		return out;
 	}
+
+	it('starts with render settings at the screen\'s pixel density', () => {
+		vi.stubGlobal('devicePixelRatio', 2);
+		onTestFinished(() => { vi.unstubAllGlobals(); });
+		const service = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPlotsService));
+
+		expect(service.getPlotsRenderSettings().pixel_ratio).toBe(2);
+	});
 
 	it('history policy: change history policy', () => {
 		plotsService.selectHistoryPolicy(HistoryPolicy.AlwaysVisible);
@@ -655,7 +663,7 @@ describe('Positron - Plots Service', () => {
 				await vi.waitFor(() => expect(assistant.getCurrentPlotUri()).toBe('data:image/png;base64,dGVzdA=='));
 				expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
 					method: 'render',
-					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400 }, pixel_ratio: 1, format: 'png' },
+					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400 }, pixel_ratio: 1, format: 'png', preview: false },
 				}), expect.any(Number));
 				expect(openViewSpy).not.toHaveBeenCalled();
 			});

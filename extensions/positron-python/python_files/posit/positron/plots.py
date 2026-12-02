@@ -219,6 +219,7 @@ class Plot:
                 request.params.size,
                 request.params.pixel_ratio,
                 request.params.format,
+                preview=request.params.preview is True,
             )
         elif isinstance(request, GetIntrinsicSizeRequest):
             self._handle_get_intrinsic_size()
@@ -232,6 +233,8 @@ class Plot:
         size: PlotSize | None,
         pixel_ratio: float,
         format_: str,
+        *,
+        preview: bool,
     ) -> None:
         try:
             rendered = self._render(size, pixel_ratio, format_)
@@ -250,8 +253,8 @@ class Plot:
         settings = PlotRenderSettings(
             size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
         )
-        # Only PNG renders are shown in the Plots pane; other formats are for Save Plot.
-        if settings.format == PlotRenderFormat.Png:
+        # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
+        if not preview:
             self._last_render_settings = settings
         result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
         self._comm.send_result(data=result)

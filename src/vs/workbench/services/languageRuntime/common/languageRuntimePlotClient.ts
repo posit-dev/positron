@@ -328,8 +328,9 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 				// Store the pre-rendering as the last render
 				this._lastRender = preRenderPlot;
 				this._lastRenderStale = false;
-				// If no view has asked for settings yet, the pre-render isn't a view's request.
-				this._lastRenderIsPreRender = !viewRequest;
+				// The pre-render is a view's render only if it's at the settings the view asked for.
+				this._lastRenderIsPreRender = !viewRequest ||
+					!this.settingsEqual(preRender.settings, viewRequest);
 
 				// Fire the complete render event to actually update the plot instance
 				this._completeRenderEmitter.fire(preRenderPlot);
@@ -389,7 +390,9 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 					// Store the pre-rendering as the last render
 					this._lastRender = preRenderPlot;
 					this._lastRenderStale = false;
-					this._lastRenderIsPreRender = true;
+					// The pre-render is a view's render only if it's at the settings the view asked for.
+					this._lastRenderIsPreRender = !viewRequest ||
+						!this.settingsEqual(preRender.settings, viewRequest);
 
 					// Fire the complete render event to update the plot display
 					this._completeRenderEmitter.fire(preRenderPlot);

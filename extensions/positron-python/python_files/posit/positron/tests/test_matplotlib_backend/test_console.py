@@ -138,15 +138,23 @@ def _verify_show_notification(message: dict[str, Any]) -> None:
 
 
 def _do_render(
-    plot_comm: DummyComm, size: PlotSize | None = None, pixel_ratio=2.0, format_="png"
+    plot_comm: DummyComm,
+    size: PlotSize | None = None,
+    pixel_ratio=2.0,
+    format_="png",
+    *,
+    preview: bool | None = None,
 ) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "size": size.dict() if size else None,
+        "pixel_ratio": pixel_ratio,
+        "format": format_,
+    }
+    if preview is not None:
+        params["preview"] = preview
     msg = json_rpc_request(
         "render",
-        {
-            "size": size.dict() if size else None,
-            "pixel_ratio": pixel_ratio,
-            "format": format_,
-        },
+        params,
         comm_id="dummy_comm_id",
     )
     plot_comm.handle_msg(msg)
@@ -499,8 +507,9 @@ def test_mpl_pre_render_uses_render_settings(
 
 
 @pytest.mark.usefixtures("no_render_settings")
-def test_mpl_show_pre_renders_at_last_png_render_settings(
-    shell: PositronShell, plots_service: PlotsService
+@pytest.mark.parametrize("preview_format", ["png", "svg"])
+def test_mpl_show_pre_renders_at_last_view_render_settings(
+    shell: PositronShell, plots_service: PlotsService, preview_format: str
 ) -> None:
     # The plot's own sizing policy in the frontend (e.g. Square) differs from the settings
     # for new plots, so showing it again from a loop should keep its own size.
@@ -511,9 +520,9 @@ def test_mpl_show_pre_renders_at_last_png_render_settings(
     square = PlotRenderSettings(
         size=PlotSize(width=400, height=400), pixel_ratio=2.0, format=PlotRenderFormat.Png
     )
-    _do_render(plot_comm, square.size)
-    # A Save Plot render in another format shouldn't become the size the plot is shown at.
-    _do_render(plot_comm, PlotSize(width=1200, height=800), format_="svg")
+    _do_render(plot_comm, square.size, preview=False)
+    # A Save or Copy Plot render shouldn't become the size the plot is shown at.
+    _do_render(plot_comm, PlotSize(width=1400, height=300), format_=preview_format, preview=True)
     plot_comm.messages.clear()
 
     shell.run_cell("plt.plot([1, 2]); plt.show()").raise_error()

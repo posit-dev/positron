@@ -560,13 +560,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			}, WebviewPlotInactiveInterval));
 
 		// Initialise current render settings state. These defaults will be changed
-		// at the first render of the plots pane.
+		// at the first render of the plots pane. Plots pre-rendered before then stay
+		// at these settings until the runtime is idle, so match the screen's density.
 		this._plotsRenderSettings = observableValue<PlotRenderSettings>('plots-render-settings', {
 			size: {
 				width: 640,
 				height: 400,
 			},
-			pixel_ratio: 1,
+			pixel_ratio: DOM.getActiveWindow().devicePixelRatio,
 			format: PlotRenderFormat.Png,
 		});
 		this.onDidChangePlotsRenderSettings = Event.fromObservable(this._plotsRenderSettings);

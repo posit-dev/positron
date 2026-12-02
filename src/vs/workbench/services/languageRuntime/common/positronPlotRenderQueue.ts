@@ -67,6 +67,9 @@ export interface PlotOperationRequest {
 
 	/** For render operations: the format of the plot */
 	format?: PlotRenderFormat;
+
+	/** For render operations: whether the render is a one-off that no plot view displays */
+	preview?: boolean;
 }
 
 /**
@@ -309,7 +312,8 @@ export class PositronPlotRenderQueue extends Disposable {
 			type: OperationType.Render,
 			size: deferredRender.renderRequest.size,
 			pixel_ratio: deferredRender.renderRequest.pixel_ratio,
-			format: deferredRender.renderRequest.format
+			format: deferredRender.renderRequest.format,
+			preview: deferredRender.preview
 		};
 
 		const deferredOperation = this.queueOperation(operationRequest, comm);
@@ -339,7 +343,8 @@ export class PositronPlotRenderQueue extends Disposable {
 			type: OperationType.Render,
 			size: request.size,
 			pixel_ratio: request.pixel_ratio,
-			format: request.format
+			format: request.format,
+			preview: true
 		}, comm);
 		this._oneTimeOperations.add(deferredOperation);
 
@@ -499,7 +504,8 @@ export class PositronPlotRenderQueue extends Disposable {
 			// Handle render operation
 			queuedOperation.comm.render(operationRequest.size,
 				operationRequest.pixel_ratio!,
-				operationRequest.format!).then((response) => {
+				operationRequest.format!,
+				operationRequest.preview).then((response) => {
 					// The render was successful; record the render time
 					const finishedTime = Date.now();
 					const renderTimeMs = finishedTime - startedTime;

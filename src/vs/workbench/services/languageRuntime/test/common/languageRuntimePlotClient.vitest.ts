@@ -277,6 +277,27 @@ describe('Positron - PlotClientInstance', () => {
 		expect(client.lastRenderIsPreRender).toBe(false);
 	});
 
+	it.each([
+		{ event: 'show', size: { width: 200, height: 200 }, isPreRender: false },
+		{ event: 'show', size: { width: 300, height: 300 }, isPreRender: true },
+		{ event: 'update', size: { width: 200, height: 200 }, isPreRender: false },
+		{ event: 'update', size: { width: 300, height: 300 }, isPreRender: true },
+	])('marks a $event pre-render at $size.width px as a view\'s render only at the view\'s size', async ({ event, size, isPreRender }) => {
+		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
+		const render = client.render({ width: 200, height: 200 }, 1);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+		renderSpy.mock.calls[0][0].complete({
+			uri: 'data:image/png;base64,BBBB', size: { width: 200, height: 200 },
+			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
+		});
+		await render;
+
+		const emitter = event === 'show' ? showPlotEmitter : renderUpdateEmitter;
+		emitter.fire({ pre_render: preRender('CCCC', size) });
+
+		expect(client.lastRenderIsPreRender).toBe(isPreRender);
+	});
+
 	it('clears the mark when a render at a new size succeeds', async () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
 
