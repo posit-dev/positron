@@ -512,7 +512,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// The row is a presentational element inside a tree that owns focus and keyboard
 		// navigation; right-click is a pointer affordance for the actions menu, which the
 		// keyboard-reachable actions button also opens. Matches VS Code's tree behavior.
-		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions, local/code-context-menu-keyboard -- the tree keeps focus on its own container, so Shift+F10 cannot reach the row until the data grid handles it; the actions button opens the same menu.
 		<div ref={rowRef} className='data-connection-entry-row' onContextMenu={onContextMenu}>
 			<div className='codicon codicon-positron-db-database data-connection-entry-icon' />
 			<div className='data-connection-entry-text'>

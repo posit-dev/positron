@@ -271,6 +271,7 @@ export const ConsoleResourceMonitor = ({ data, busy }: ConsoleResourceMonitorPro
 			aria-label={resourceMonitorAriaLabel}
 			className={positronClassNames('console-resource-monitor', { 'busy': busy })}
 			role='img'
+			// eslint-disable-next-line local/code-context-menu-keyboard -- a passive readout that is not focusable; hiding it is also a setting.
 			onContextMenu={handleContextMenu}
 		>
 			{hasContent &&

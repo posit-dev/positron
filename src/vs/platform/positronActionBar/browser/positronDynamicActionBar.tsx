@@ -514,7 +514,7 @@ export const PositronDynamicActionBar = (props: PositronDynamicActionBarProps) =
 		// it can host an optional context menu (see onEmptySpaceContextMenu).
 		gridComponents.push(...leftGridElements);
 		gridComponents.push(
-			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- optional right-click-only affordance for empty space; any action it offers is also reachable elsewhere (e.g. Settings), so no keyboard equivalent is required here.
+			// eslint-disable-next-line jsx-a11y/no-static-element-interactions, local/code-context-menu-keyboard -- optional right-click-only affordance for empty space; any action it offers is also reachable elsewhere (e.g. Settings), so no keyboard equivalent is required here.
 			<div className='action-bar-gap' onContextMenu={props.onEmptySpaceContextMenu} />
 		);
 		gridComponents.push(...rightGridElements);
