@@ -337,15 +337,15 @@ async function main() {
 	}
 
 	const { text: safeReport, redactions } = redactSecrets(report);
-	// Always write the scrubbed text (it is what the artifact preserves). If
-	// anything was redacted, treat it as a possible prompt-injection exfil
-	// attempt: fail the step so the upsert step is skipped and nothing posts,
-	// and surface it for a human to inspect the uploaded artifact.
-	writeFileSync(join(WORK_DIR, 'comment.md'), wrapWithMarker(safeReport));
+	// If anything was redacted, treat it as a possible prompt-injection exfil
+	// attempt: fail the step so nothing posts, and keep the scrubbed text for a
+	// human to inspect under a name that no caller posts.
 	if (redactions > 0) {
+		writeFileSync(join(WORK_DIR, 'comment.refused.md'), wrapWithMarker(safeReport));
 		console.error(`::error::[analyzer] redacted ${redactions} secret-shaped string(s) from the report; refusing to post. Possible prompt-injection in PR content -- inspect the uploaded artifact.`);
 		process.exit(1);
 	}
+	writeFileSync(join(WORK_DIR, 'comment.md'), wrapWithMarker(safeReport));
 	console.log(`[analyzer] wrote ${safeReport.length} chars to comment.md (turns=${turnCount}, input_tokens=${usage?.input_tokens}, output_tokens=${usage?.output_tokens})`);
 }
 
