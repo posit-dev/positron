@@ -153,20 +153,33 @@ export const PanZoomImage = (props: PanZoomImageProps) => {
 						setLoadedUri(e.currentTarget.getAttribute('src') ?? undefined);
 					}}
 				/>
-				{/* The markers sit over the image in the image box, so they pan with it. */}
-				{props.locatorPoints?.length ? <div aria-hidden='true' className='plot-locator-points'>
+				{/* The markers sit over the image in the image box, so they pan with it. They are
+				SVG shapes because the part of a ring past the image edge does not make the
+				scroller scrollable, as an HTML element would. */}
+				{props.locatorPoints?.length ? <svg
+					aria-hidden='true'
+					className='plot-locator-points'
+					height={imageBox.height}
+					width={imageBox.width}
+				>
 					{props.locatorPoints.map((point, index) =>
-						<div
-							key={index}
-							className='plot-locator-point'
-							data-testid='plot-locator-point'
-							style={{
-								left: point.x * imageBox.width,
-								top: point.y * imageBox.height,
-							}}
-						/>
+						<g key={index}>
+							<circle
+								className='plot-locator-point-halo'
+								cx={point.x * imageBox.width}
+								cy={point.y * imageBox.height}
+								r={5}
+							/>
+							<circle
+								className='plot-locator-point'
+								cx={point.x * imageBox.width}
+								cy={point.y * imageBox.height}
+								data-testid='plot-locator-point'
+								r={5}
+							/>
+						</g>
 					)}
-				</div> : null}
+				</svg> : null}
 			</div>
 		</div>
 	);

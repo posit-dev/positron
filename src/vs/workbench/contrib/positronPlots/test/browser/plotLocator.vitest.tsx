@@ -313,8 +313,7 @@ describe('Plot locator mode', () => {
 
 		const markers = screen.getAllByTestId('plot-locator-point');
 		expect(markers).toHaveLength(2);
-		expect(markers[0]).toHaveStyle({ left: '50px', top: '100px' });
-		expect(markers[1]).toHaveStyle({ left: '200px', top: '0px' });
+		expect(markers.map(marker => [marker.getAttribute('cx'), marker.getAttribute('cy')])).toEqual([['50', '100'], ['200', '0']]);
 
 		act(() => plotsService.setLocatorPoints(undefined));
 		expect(screen.queryByTestId('plot-locator-point')).not.toBeInTheDocument();
