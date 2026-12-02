@@ -16,11 +16,11 @@ inputs:
     required: false
     default: "25"
   repository:
-    description: "Repository of the PR, as owner/name. Defaults to the repository the workflow runs in. Set it when the action runs in another repository, such as posit-dev/positron-builds."
+    description: "Repository of the PR, as owner/name. Defaults to the repository the workflow runs in. Set it when the action runs in another repository: for example, posit-dev/positron when the action runs in posit-dev/positron-builds."
     required: false
     default: ""
   post-comment:
-    description: "Post the verdict on the PR. With 'false', the caller posts comment.md from the uploaded artifact."
+    description: "Post the verdict on the PR. With 'false', the caller posts comment.md from the uploaded artifact, and only when the action succeeded. A refused report is in comment.refused.md; do not post it."
     required: false
     default: "true"
 runs:
