@@ -8,10 +8,10 @@ import * as os from 'os';
 import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
-import { azurePostgresResource } from './azureClouds.js';
+import { azurePostgresEndpoint } from './azureClouds.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
-import { azureTokenProvider, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
+import { azureTokenProvider, cachedAzureTokenFailure, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
 
 /**
  * Type guard for a non-empty string.
@@ -498,20 +498,20 @@ function passwordConnectionFields(params: positron.DataConnectionParameterValues
  * elsewhere.
  */
 function entraConnectionFields(params: positron.DataConnectionParameterValues, defaultUser?: string, caBundle?: string): PostgresConnectionFields | undefined {
-	const host = isNonEmptyString(params.host) ? params.host : undefined;
-	const entraResource = host ? azurePostgresResource(host) : undefined;
-	if (!host || !entraResource) {
+	const endpoint = isNonEmptyString(params.host) ? azurePostgresEndpoint(params.host) : undefined;
+	if (!endpoint) {
 		return undefined;
 	}
 	return {
-		host,
+		// The normalized host, as at connect time.
+		host: endpoint.host,
 		port: typeof params.port === 'number' ? params.port : 5432,
 		user: isNonEmptyString(params.user) ? params.user : defaultUser,
 		database: isNonEmptyString(params.database) ? params.database : undefined,
 		// The password is a bearer token, so the server must prove it is the one named.
 		sslmode: 'verify-full',
 		sslrootcert: caBundle,
-		entraResource,
+		entraResource: endpoint.resource,
 	};
 }
 
@@ -666,15 +666,16 @@ function requireTcpEndpoint(params: positron.DataConnectionParameterValues): { h
 /**
  * Validates and returns the Entra ID mechanism's endpoint and the Entra ID resource to request a
  * token for, throwing if the host is not an Azure Database for PostgreSQL server. Checked before any
- * token is fetched, so the token is never sent to another server.
+ * token is fetched, so the token is never sent to another server. The host returned is the normalized
+ * one that passed the check, not the text entered, so it is exactly the host connected to.
  */
 function requireAzureEndpoint(params: positron.DataConnectionParameterValues): { host: string; port: number; resource: string } {
 	const { host, port } = requireTcpEndpoint(params);
-	const resource = azurePostgresResource(host);
-	if (!resource) {
+	const endpoint = azurePostgresEndpoint(host);
+	if (!endpoint) {
 		throw new Error(notAzureHostMessage());
 	}
-	return { host, port, resource };
+	return { host: endpoint.host, port, resource: endpoint.resource };
 }
 
 /**
@@ -940,7 +941,7 @@ export function createPostgreSQLDriver(
 					// A blank user is filled from the token, as at connect time. If no token can be had,
 					// the code omits the user and the client library's default applies.
 					// No token is fetched for a host that is not an Azure server; no code is generated then.
-					const resource = isNonEmptyString(params.host) ? azurePostgresResource(params.host) : undefined;
+					const resource = isNonEmptyString(params.host) ? azurePostgresEndpoint(params.host)?.resource : undefined;
 					let defaultUser: string | undefined;
 					if (!isNonEmptyString(params.user) && resource) {
 						defaultUser = await entraToken(resource).then(entraUserFromToken, () => undefined);
@@ -952,9 +953,18 @@ export function createPostgreSQLDriver(
 			}
 		},
 		async validateParameters(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnectionParameterValidation> {
-			// A blank host is left to the dialog's required-field check.
-			if (mechanismId === ENTRA_MECHANISM_ID && isNonEmptyString(params.host) && !azurePostgresResource(params.host)) {
-				return { errors: { host: notAzureHostMessage() } };
+			if (mechanismId === ENTRA_MECHANISM_ID) {
+				// A blank host is left to the dialog's required-field check.
+				if (isNonEmptyString(params.host) && !azurePostgresEndpoint(params.host)) {
+					return { errors: { host: notAzureHostMessage() } };
+				}
+				// If Workbench has already said this session it does not sign in with Entra ID, say so
+				// here rather than on connect. Sends no token request. Shown on the first field, as the
+				// error is about the session, not any one parameter.
+				const failure = cachedAzureTokenFailure(AZURE_POSTGRES_SERVICE_NAME);
+				if (failure) {
+					return { errors: { host: failure } };
+				}
 			}
 			return {};
 		},

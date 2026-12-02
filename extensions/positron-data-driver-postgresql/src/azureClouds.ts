@@ -22,8 +22,24 @@ const AZURE_POSTGRES_CLOUDS: ReadonlyArray<{ readonly hostSuffix: string; readon
 ];
 
 /**
- * The Entra ID resource to request a token for when connecting to the given Azure Database for
- * PostgreSQL host, or undefined when the host is not one.
+ * A DNS host name: two or more labels of letters, digits and inner hyphens, separated by single dots.
+ * Checked before the suffix so that a value which only ends like an Azure host (a socket path such as
+ * `/tmp/x.postgres.database.azure.com`, or one with spaces, `#` or empty labels) is not taken for one.
+ */
+const DNS_HOST_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/** An Azure Database for PostgreSQL server: the host name to connect to and its Entra ID resource. */
+export interface AzurePostgresEndpoint {
+	/** The host name, normalized: trimmed, lowercase, without a trailing dot. */
+	readonly host: string;
+	/** The Entra ID resource to request a token for. */
+	readonly resource: string;
+}
+
+/**
+ * The normalized host and the Entra ID resource to request a token for when connecting to the given
+ * Azure Database for PostgreSQL host, or undefined when the host is not one. Connect with the
+ * returned host rather than the one entered, so the name that passed the check is the name used.
  *
  * This is also the check that keeps the token from reaching other servers: the token is a bearer
  * credential every Azure PostgreSQL server in the cloud accepts, so it is only ever sent to a host
@@ -31,9 +47,13 @@ const AZURE_POSTGRES_CLOUDS: ReadonlyArray<{ readonly hostSuffix: string; readon
  * a certificate only Microsoft can obtain. Private Link and VNet-integrated servers still match, as
  * their names (`<server>.privatelink.postgres.database.azure.com`) sit under the same domain.
  *
- * @param host The host name the user entered. Case and a trailing dot are ignored.
+ * @param host The host name the user entered. Case, surrounding spaces and a trailing dot are ignored.
  */
-export function azurePostgresResource(host: string): string | undefined {
+export function azurePostgresEndpoint(host: string): AzurePostgresEndpoint | undefined {
 	const normalized = host.trim().toLowerCase().replace(/\.$/, '');
-	return AZURE_POSTGRES_CLOUDS.find(cloud => normalized.endsWith(cloud.hostSuffix))?.resource;
+	if (!DNS_HOST_NAME.test(normalized)) {
+		return undefined;
+	}
+	const resource = AZURE_POSTGRES_CLOUDS.find(cloud => normalized.endsWith(cloud.hostSuffix))?.resource;
+	return resource ? { host: normalized, resource } : undefined;
 }

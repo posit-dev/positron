@@ -154,11 +154,13 @@ function classifyFailure(description: string): AzureTokenErrorCode {
 	}
 	// AADSTS700082 / AADSTS70043: the refresh token expired. AADSTS50173 / AADSTS50078: revoked or
 	// needs fresh credentials. `invalid_grant` is the OAuth error code Entra ID uses for all of them.
-	if (/AADSTS(700082|70043|50173|50078)|invalid_grant|expired/i.test(description)) {
+	// Checked before the case below, which also matches "refresh token": the client keeps that failure
+	// for the whole session, so a refresh token that merely expired or was revoked must not land there.
+	if (/AADSTS(700082|70043|50173|50078)|invalid_grant|expired|revoked/i.test(description)) {
 		return 'reauthenticate';
 	}
 	// Workbench refuses outright when it holds no refresh token for the user: it does not use Entra ID,
-	// or `offline_access` is missing from its scopes.
+	// or `offline_access` is missing from its scopes. That holds for the whole session.
 	if (/refresh[ _]token|openid|offline_access/i.test(description)) {
 		return 'entra-not-configured';
 	}
@@ -226,6 +228,10 @@ export function parseDelegatedTokenResponse(status: number, body: string, now: n
  * expires. Every Workbench call exchanges the user's refresh token with Entra ID, which may throttle
  * repeated exchanges, so callers can ask for a token on every connect and let this cache absorb it.
  * Tokens are never written to disk or logged.
+ *
+ * Failures are not cached, except `entra-not-configured`: Workbench holds no refresh token for the
+ * user, for any resource, and will not until the session ends. The first such failure is kept and
+ * thrown again by every later call without a request.
  */
 export class DelegatedAzureTokenClient {
 	private readonly _env: NodeJS.ProcessEnv;
@@ -240,6 +246,9 @@ export class DelegatedAzureTokenClient {
 	/** Tokens by resource, including requests still in flight, so concurrent connects share one exchange. */
 	private readonly _tokens = new Map<string, Promise<DelegatedAzureToken>>();
 
+	/** The first `entra-not-configured` failure, kept for the session. */
+	private _notConfigured: AzureTokenError | undefined;
+
 	constructor(private readonly _options: AzureTokenClientOptions) {
 		this._env = _options.env ?? process.env;
 		this._transport = _options.transport ?? fetchTransport;
@@ -249,10 +258,22 @@ export class DelegatedAzureTokenClient {
 	}
 
 	/**
+	 * The failure every `getToken` call now throws without a request, if any: Workbench has said it
+	 * holds no Entra ID refresh token for the user.
+	 */
+	get sessionFailure(): AzureTokenError | undefined {
+		return this._notConfigured;
+	}
+
+	/**
 	 * A delegated access token for the given Azure resource (e.g. `https://ossrdbms-aad.database.windows.net`),
 	 * from the cache while it has more than the refresh buffer left. Throws an `AzureTokenError`.
 	 */
 	async getToken(resource: string): Promise<DelegatedAzureToken> {
+		if (this._notConfigured) {
+			throw this._notConfigured;
+		}
+
 		// A failed exchange removes itself from the map (below), so an entry here is either a token or
 		// an exchange in flight. A caller that joins one in flight shares its failure rather than
 		// starting a second exchange.
@@ -274,9 +295,13 @@ export class DelegatedAzureTokenClient {
 
 		const request = this._exchange(resource);
 		this._tokens.set(resource, request);
-		request.catch(() => {
+		// Attached before any caller awaits the request, so the failure is recorded before they see it.
+		request.catch(error => {
 			if (this._tokens.get(resource) === request) {
 				this._tokens.delete(resource);
+			}
+			if (error instanceof AzureTokenError && error.code === 'entra-not-configured') {
+				this._notConfigured ??= error;
 			}
 		});
 		return request;

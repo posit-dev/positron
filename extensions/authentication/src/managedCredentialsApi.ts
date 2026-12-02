@@ -63,6 +63,15 @@ export interface ManagedCredentialsApi {
 	 * @param serviceName The service's user-facing name, for the consent error message.
 	 */
 	getDelegatedAzureToken(resource: string, serviceName: string): Promise<DelegatedAzureToken | undefined>;
+
+	/**
+	 * The localized message `getDelegatedAzureToken` would throw without sending a request, when an
+	 * earlier request in this session found that Posit Workbench does not sign in with Microsoft Entra
+	 * ID. Undefined otherwise, including before any request. Never sends a request itself.
+	 *
+	 * @param serviceName The service's user-facing name, as passed to `getDelegatedAzureToken`.
+	 */
+	getDelegatedAzureTokenFailure(serviceName: string): string | undefined;
 }
 
 /** Reads the managed credential for a provider id from its Workbench-provisioned file. */
@@ -114,6 +123,9 @@ function azureTokenErrorMessage(code: AzureTokenErrorCode, serviceName: string):
 export function createManagedCredentialsApi(): ManagedCredentialsApi {
 	// Created on first use: most sessions never ask for an Azure token.
 	let azureClient: DelegatedAzureTokenClient | undefined;
+	// The client throws its session failure again on every call, without a request. Log it once, not on
+	// every preview refresh.
+	let loggedSessionFailure: AzureTokenError | undefined;
 	return {
 		getManagedCredential: readManagedCredential,
 		isDelegatedAzureTokenAvailable: () => !!hasManagedCredentials(AZURE_DELEGATED_CREDENTIALS),
@@ -129,9 +141,18 @@ export function createManagedCredentialsApi(): ManagedCredentialsApi {
 				return await azureClient.getToken(resource);
 			} catch (error) {
 				const code = error instanceof AzureTokenError ? error.code : 'unknown';
-				azureLogger.warn(`Delegated Azure token request for ${resource} failed (${code}): ${error instanceof Error ? error.message : String(error)}`);
+				if (error !== loggedSessionFailure) {
+					azureLogger.warn(`Delegated Azure token request for ${resource} failed (${code}): ${error instanceof Error ? error.message : String(error)}`);
+					if (error === azureClient.sessionFailure) {
+						loggedSessionFailure = azureClient.sessionFailure;
+					}
+				}
 				throw new Error(azureTokenErrorMessage(code, serviceName));
 			}
+		},
+		getDelegatedAzureTokenFailure(serviceName) {
+			const failure = azureClient?.sessionFailure;
+			return failure ? azureTokenErrorMessage(failure.code, serviceName) : undefined;
 		},
 	};
 }

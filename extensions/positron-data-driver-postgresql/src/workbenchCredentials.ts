@@ -36,6 +36,7 @@ export interface ManagedCredential {
 interface ManagedCredentialsApi {
 	getManagedCredential(authProviderId: string): Promise<ManagedCredential | undefined>;
 	getDelegatedAzureToken?(resource: string, serviceName: string): Promise<{ accessToken: string; expiresAt: number } | undefined>;
+	getDelegatedAzureTokenFailure?(serviceName: string): string | undefined;
 }
 
 /** The shape of the Authentication extension's `activate()` return value that a driver reads. */
@@ -102,6 +103,19 @@ export function azureTokenProvider(resource: string, displayName: string): () =>
 		}
 		return token.accessToken;
 	};
+}
+
+/**
+ * The localized error a delegated Azure token request would fail with, when an earlier request in this
+ * session found that Posit Workbench does not sign in with Microsoft Entra ID; undefined otherwise.
+ * Sends no request and does not activate the Authentication extension: until it is active, no request
+ * has been made.
+ *
+ * @param displayName The service's user-facing name, for the error message.
+ */
+export function cachedAzureTokenFailure(displayName: string): string | undefined {
+	const extension = vscode.extensions.getExtension<AuthenticationExtensionExports>(AUTHENTICATION_EXTENSION_ID);
+	return extension?.isActive ? extension.exports?.managedCredentials?.getDelegatedAzureTokenFailure?.(displayName) : undefined;
 }
 
 /**

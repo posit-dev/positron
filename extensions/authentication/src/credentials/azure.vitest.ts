@@ -57,6 +57,13 @@ function createClient(options: {
 	});
 }
 
+/** The error a token request fails with. */
+async function failureOf(request: Promise<unknown>): Promise<AzureTokenError> {
+	return request.then(() => {
+		throw new Error('expected the request to fail');
+	}, (error: AzureTokenError) => error);
+}
+
 describe('isDelegatedAzureTokenAvailable', () => {
 	it('needs the server address and a cookie source', () => {
 		expect([
@@ -175,6 +182,36 @@ describe('DelegatedAzureTokenClient', () => {
 		const retry = await client.getToken(RESOURCE);
 
 		expect([results.map(result => result.status), retry.accessToken, requests.length]).toEqual([['rejected', 'rejected'], 'abc', 2]);
+	});
+
+	it('keeps the first entra-not-configured failure for the session, for every resource', async () => {
+		const { transport, requests } = fakeTransport({ status: 200, body: { error: 'No refresh token available for user' } });
+		const client = createClient({ transport });
+
+		const first = await failureOf(client.getToken(RESOURCE));
+		const again = await failureOf(client.getToken(RESOURCE));
+		const otherResource = await failureOf(client.getToken('https://management.azure.com'));
+
+		expect([first.code, again === first, otherResource === first, client.sessionFailure === first, requests.length])
+			.toEqual(['entra-not-configured', true, true, true, 1]);
+	});
+
+	// A refresh token that expired or was revoked also mentions "refresh token", but signing in again
+	// fixes it, so it must not be kept for the session.
+	it.each([
+		'The refresh token has expired',
+		'refresh token expired',
+		'invalid_grant',
+		'AADSTS700082: The refresh token has expired due to inactivity.',
+		'The refresh token was revoked',
+	])('does not keep "%s" for the session', async description => {
+		const { transport, requests } = fakeTransport({ status: 200, body: { error: description } }, tokenBody('abc'));
+		const client = createClient({ transport });
+
+		const failure = await failureOf(client.getToken(RESOURCE));
+		const retry = await client.getToken(RESOURCE);
+
+		expect([failure.code, client.sessionFailure, retry.accessToken, requests.length]).toEqual(['reauthenticate', undefined, 'abc', 2]);
 	});
 
 	it('reads the cookie again and retries once when Workbench rejects it', async () => {

@@ -3,13 +3,14 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { azurePostgresResource } from './azureClouds';
+import { azurePostgresEndpoint } from './azureClouds';
 
 // The expected values are each cloud's `postgresqlServerEndpoint` and `ossrDbmsResourceId` from its
 // Azure Resource Manager metadata, e.g. https://management.azure.com/metadata/endpoints?api-version=2022-09-01
 // (and management.usgovcloudapi.net, management.chinacloudapi.cn for the other clouds).
-describe('azurePostgresResource', () => {
+describe('azurePostgresEndpoint', () => {
 	it('maps each Azure cloud\'s PostgreSQL hosts to that cloud\'s token resource', () => {
+		const azurePostgresResource = (host: string) => azurePostgresEndpoint(host)?.resource;
 		const hosts = [
 			'myserver.postgres.database.azure.com',
 			'myserver.postgres.database.usgovcloudapi.net',
@@ -47,7 +48,26 @@ describe('azurePostgresResource', () => {
 			'ossrdbms-aad.database.windows.net',
 			'postgres.database.azure.com',
 			'',
+			// Not a DNS name, though it ends with an Azure PostgreSQL suffix: a socket path, spaces,
+			// a fragment, empty labels, and labels that start or end with a hyphen.
+			'/tmp/x.postgres.database.azure.com',
+			'my server.postgres.database.azure.com',
+			'x#.postgres.database.azure.com',
+			'evil.com#.postgres.database.azure.com',
+			'.postgres.database.azure.com',
+			'x..postgres.database.azure.com',
+			'-x.postgres.database.azure.com',
+			'x-.postgres.database.azure.com',
+			'user@x.postgres.database.azure.com',
+			'x.postgres.database.azure.com:5432',
 		];
-		expect(hosts.filter(host => azurePostgresResource(host) !== undefined)).toEqual([]);
+		expect(hosts.filter(host => azurePostgresEndpoint(host) !== undefined)).toEqual([]);
+	});
+
+	it('returns the normalized host, which is the one to connect to', () => {
+		expect(azurePostgresEndpoint('  My-Server.Postgres.Database.Azure.COM.  ')).toEqual({
+			host: 'my-server.postgres.database.azure.com',
+			resource: 'https://ossrdbms-aad.database.windows.net',
+		});
 	});
 });
