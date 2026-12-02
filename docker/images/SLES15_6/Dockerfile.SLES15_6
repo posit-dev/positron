@@ -317,6 +317,14 @@ RUN mkdir -p ${HOME}/scratch && \
     chmod +x ${HOME}/scratch/R-4.3.3/bin/R && \
     rig system make-links
 
+# Deregister last: the registration writes SCC credentials into an earlier
+# layer, and they stay readable there. Deregistering makes them invalid.
+RUN if [ -f /etc/zypp/credentials.d/SCCcredentials ]; then \
+        SUSEConnect --de-register && \
+        rm -f /etc/zypp/credentials.d/* && \
+        PATH=/usr/bin:/bin:$PATH zypper clean -a; \
+    fi
+
 # Playwright/Electron/Positron
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
