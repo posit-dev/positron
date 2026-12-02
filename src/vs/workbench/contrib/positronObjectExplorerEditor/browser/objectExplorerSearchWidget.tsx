@@ -98,7 +98,7 @@ export function ObjectExplorerSearchBox({ instance }: { readonly instance: IPosi
 
 	const label = localize('positron.objectExplorer.searchPlaceholder', "Search names and values");
 	return (
-		<div ref={ref} className='object-explorer-search' onKeyDownCapture={keyDownHandler}>
+		<div ref={ref} className='object-explorer-search' data-testid='object-explorer-search' onKeyDownCapture={keyDownHandler}>
 			<ActionBarFilter
 				ref={filterRef}
 				ariaLabel={label}
