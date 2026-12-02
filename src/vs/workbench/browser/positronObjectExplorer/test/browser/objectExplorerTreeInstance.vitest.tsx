@@ -33,6 +33,7 @@ vi.mock('../../../positronComponents/customContextMenu/customContextMenu.js', ()
 
 const VIEWPORT_WIDTH = 600;
 const VIEWPORT_HEIGHT = 240; // Ten 24px rows.
+const CHARACTER_WIDTH = 7;
 
 describe('ObjectExplorerTreeInstance', () => {
 	const ctx = createTestContainer().withReactServices().build();
@@ -57,6 +58,7 @@ describe('ObjectExplorerTreeInstance', () => {
 		const backend = new JsonObjectExplorerBackend('json:test', 'data', value);
 		const client = store.add(new ObjectExplorerClientInstance(backend));
 		const columnWidths = store.add(new ObjectExplorerColumnWidths());
+		columnWidths.setTextWidthCalculator(text => text.length * CHARACTER_WIDTH);
 		const clipboardService = stubInterface<IClipboardService>({ writeText: vi.fn(async () => { }) });
 		const notificationService = stubInterface<INotificationService>({ error: vi.fn() });
 		const editorService = stubInterface<IEditorService>({ openEditor: vi.fn(async () => undefined) });
@@ -121,6 +123,13 @@ describe('ObjectExplorerTreeInstance', () => {
 		const userNarrow = widths();
 		await tree.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
 		expect([fitted, narrow, userNarrow, widths()]).toEqual([[169, 80], [120, 75], [126, 94], [200, 150]]);
+	});
+
+	it('leaves room in the Name column for two more levels when a child can be expanded', async () => {
+		const { columnWidths } = await createTree({ a_rather_long_name: { x: 1 } });
+
+		// 16 (indent) + 32 (two more levels) + 19 (twisty) + 18 * 7 + 8.
+		expect(columnWidths.name).toBe(201);
 	});
 
 	it('toggles the cursor row with Enter and Space', async () => {

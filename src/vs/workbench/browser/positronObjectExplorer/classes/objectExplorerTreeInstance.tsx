@@ -88,11 +88,6 @@ export interface ObjectExplorerSearchResults {
 }
 
 /**
- * An estimate of the width of a character, in pixels, for sizing columns to their contents.
- */
-const CHARACTER_WIDTH = 7;
-
-/**
  * The padding at the end of a cell, in pixels (see objectExplorerRow.css).
  */
 const CELL_PADDING = 8;
@@ -118,6 +113,10 @@ export class ObjectExplorerColumnWidths extends Disposable {
 	// The widths that fit the contents of the Name and Type columns.
 	private _nameContentWidth = 280;
 	private _typeContentWidth = 160;
+
+	// The rows the contents are fitted to, and the calculator of the width of their text.
+	private _fitRows: readonly { readonly indent: number; readonly node: ObjectNode }[] = [];
+	private _textWidthCalculator: ((text: string) => number) | undefined;
 
 	// The widths the user resized the columns to.
 	private _userWidths: { readonly name: number; readonly type: number } | undefined;
@@ -162,18 +161,38 @@ export class ObjectExplorerColumnWidths extends Disposable {
 	}
 
 	/**
+	 * Sets the calculator of the width of a row's text, in pixels.
+	 */
+	setTextWidthCalculator(textWidthCalculator: (text: string) => number): void {
+		this._textWidthCalculator = textWidthCalculator;
+		this._fit();
+	}
+
+	/**
 	 * Sizes the Name and Type columns to fit the names and types of some nodes.
 	 * @param rows The nodes, with the indent of each, in pixels.
 	 */
 	fitContent(rows: readonly { readonly indent: number; readonly node: ObjectNode }[]): void {
+		this._fitRows = rows;
+		this._fit();
+	}
+
+	/**
+	 * Computes the widths that fit the contents, once their text can be measured.
+	 */
+	private _fit(): void {
+		const textWidth = this._textWidthCalculator;
+		if (!textWidth) {
+			return;
+		}
 		let name = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
 		let type = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
-		for (const { indent, node } of rows) {
-			name = Math.max(name, indent + TWISTY_WIDTH + node.display_name.length * CHARACTER_WIDTH + CELL_PADDING);
-			type = Math.max(type, node.display_type.length * CHARACTER_WIDTH + CELL_PADDING);
+		for (const { indent, node } of this._fitRows) {
+			name = Math.max(name, indent + TWISTY_WIDTH + textWidth(node.display_name) + CELL_PADDING);
+			type = Math.max(type, textWidth(node.display_type) + CELL_PADDING);
 		}
-		this._nameContentWidth = name;
-		this._typeContentWidth = type;
+		this._nameContentWidth = Math.ceil(name);
+		this._typeContentWidth = Math.ceil(type);
 		this._update();
 	}
 
@@ -616,11 +635,13 @@ export class ObjectExplorerTreeInstance extends PositronTreeInstance<ObjectNodeD
 			}
 		} while (children.length < wanted && children.length < total);
 
-		// Size the columns to the root and its children.
+		// Size the columns to the root and its children, leaving room for two more levels of indent
+		// when a child can be expanded.
 		if (path.length === 0) {
+			const indent = children.some(child => child.hasChildren) ? 3 * INDENT_WIDTH : INDENT_WIDTH;
 			this._columnWidths.fitContent([
 				{ indent: 0, node: node.data.node },
-				...children.flatMap(child => child.data.type === 'node' ? [{ indent: INDENT_WIDTH, node: child.data.node }] : [])
+				...children.flatMap(child => child.data.type === 'node' ? [{ indent, node: child.data.node }] : [])
 			]);
 		}
 
