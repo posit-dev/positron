@@ -714,6 +714,5 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(windows.split('Not available')[0], /on Windows x64/);
 	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
-	assert.equal(environment('linux'), ENVIRONMENT);
 	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
 });

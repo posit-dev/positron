@@ -276,7 +276,7 @@ export function describeChange({ git, base, head }) {
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
  * licenses, provider keys); without this list the gate waves through changes
  * only reachable there and the explorer files the missing service as a bug.
- * Keep it in step with explore-pr.yml's explore and explore-windows jobs.
+ * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
  * The gate rules for the Linux run, so it reads ENVIRONMENT.
  */
 export function environment(platform) {
@@ -285,7 +285,7 @@ export function environment(platform) {
 		'Available in this run:',
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
-			'- Python 3.13.0 and 3.14.7 with the e2e test packages, R 4.6, and the Pythons the runner image ships, including a conda base that Positron picks first. No venv is set up; make one if a scenario needs it.',
+			'- Python 3.14.7 with the e2e test packages, Python 3.13.0 with ipykernel, R 4.6, and the Pythons the runner image ships, including a conda base that Positron picks first. No venv is set up; make one if a scenario needs it.',
 			// launch.sh starts the app through WMI, so the job's env vars never reach it.
 			'- Posit Assistant, and an Anthropic key at `$ANTHROPIC_KEY`. The app does not get this job\'s environment (see Cold start), so Assistant may start signed out; if it does, sign in with that key.',
 		] : [
