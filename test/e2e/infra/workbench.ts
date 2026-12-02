@@ -165,7 +165,7 @@ export class Workbench {
 		this.search = new Search(code);
 		this.assistant = new Assistant(code, this.quickaccess, this.toasts);
 		this.positConnect = new PositConnect(code);
-		this.positAssistant = new PositAssistant(code);
+		this.positAssistant = new PositAssistant(code, this.quickaccess);
 		this.editReview = new EditReview(code);
 		this.providerManager = new ProviderManager(code, this.toasts, this.quickaccess);
 		this.inlineDataExplorer = new InlineDataExplorer(code.driver.currentPage);

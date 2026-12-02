@@ -35,8 +35,10 @@ const TEST_CONFIG: DatabricksConnectionConfig = {
 const noopHost = {
 	previewObject: async () => 'noop-dataset',
 	previewColumn: async () => 'noop-dataset',
+	previewQuery: async () => 'noop-dataset',
 	openTableView: async () => { },
 	openColumnView: async () => { },
+	openQueryView: async () => { },
 	closeTableView: () => { },
 };
 
@@ -203,14 +205,15 @@ suite('Databricks Driver Tests', () => {
 		assert.deepStrictEqual(schemas.map(s => s.name), ['bronze', 'silver']);
 	});
 
-	test('schema getChildren returns Tables, Views, and Volumes groups', async () => {
+	test('schema getChildren returns Tables, Views, Metric Views, and Volumes groups', async () => {
 		const schemaNode = createSchemaNode(createMockClient(), noopHost, 'main', 'sales');
 		const groups = await schemaNode.getChildren!();
 
-		assert.deepStrictEqual(groups.map(g => g.name), ['Tables', 'Views', 'Volumes']);
+		assert.deepStrictEqual(groups.map(g => g.name), ['Tables', 'Views', 'Metric Views', 'Volumes']);
 		assert.deepStrictEqual(groups.map(g => g.kind), [
 			positron.DataConnectionNodeKind.GroupTables,
 			positron.DataConnectionNodeKind.GroupViews,
+			positron.DataConnectionNodeKind.GroupSemanticViews,
 			positron.DataConnectionNodeKind.GroupVolumes,
 		]);
 	});
@@ -296,6 +299,339 @@ suite('Databricks Driver Tests', () => {
 		assert.deepStrictEqual(groups.map(g => g.name), ['Columns']);
 	});
 
+	// --- Metric views ---
+
+	// A star-schema metric view's `DESCRIBE TABLE EXTENDED ... AS JSON` document, as captured from a
+	// SQL warehouse (with the catalog, schema, and owner renamed).
+	const LINEITEM_STAR_JSON = '{"table_name": "lineitem_star", "catalog_name": "cat", "namespace": ["sch"], "schema_name": "sch", "columns": [{"name": "Ship Mode", "type": {"name": "string", "collation": "UTF8_BINARY"}, "nullable": true}, {"name": "Customer Segment", "type": {"name": "string", "collation": "UTF8_BINARY"}, "nullable": true}, {"name": "Nation", "type": {"name": "string", "collation": "UTF8_BINARY"}, "nullable": true}, {"name": "Quantity", "type": {"name": "decimal", "precision": 28, "scale": 2}, "nullable": true, "is_measure": true}, {"name": "Net Revenue", "type": {"name": "decimal", "precision": 38, "scale": 4}, "nullable": true, "comment": "Extended price after discount", "is_measure": true}, {"name": "Distinct Customers", "type": {"name": "bigint"}, "nullable": false, "is_measure": true}], "owner": "owner@example.com", "created_time": "2026-11-17T06:36:37Z", "last_access": "UNKNOWN", "created_by": "Spark ", "type": "METRIC_VIEW", "comment": "Line items with order, customer, and nation joins", "view_text": "version: 1.1\\n\\nsource: samples.tpch.lineitem\\n\\njoins:\\n  - name: dim_orders\\n    source: samples.tpch.orders\\n    \\"on\\": source.l_orderkey = dim_orders.o_orderkey\\n    joins:\\n      - name: dim_customer\\n        source: samples.tpch.customer\\n        \\"on\\": dim_orders.o_custkey = dim_customer.c_custkey\\n        joins:\\n          - name: dim_nation\\n            source: samples.tpch.nation\\n            \\"on\\": dim_customer.c_nationkey = dim_nation.n_nationkey\\n\\ncomment: \\"Line items with order, customer, and nation joins\\"\\n\\ndimensions:\\n  - name: Ship Mode\\n    expr: l_shipmode\\n\\n  - name: Customer Segment\\n    expr: dim_orders.dim_customer.c_mktsegment\\n\\n  - name: Nation\\n    expr: dim_orders.dim_customer.dim_nation.n_name\\n\\nmeasures:\\n  - name: Quantity\\n    expr: SUM(l_quantity)\\n\\n  - name: Net Revenue\\n    expr: SUM(l_extendedprice * (1 - l_discount))\\n    comment: Extended price after discount\\n\\n  - name: Distinct Customers\\n    expr: COUNT(DISTINCT dim_orders.o_custkey)", "language": "YAML", "table_properties": {"metric_view.from.name": "samples.tpch.lineitem", "metric_view.from.type": "ASSET", "metric_view.joins": "[{\\"name\\":\\"dim_orders\\",\\"joins\\":[{\\"name\\":\\"dim_customer\\",\\"joins\\":[{\\"name\\":\\"dim_nation\\"}]}]}]", "metric_view.materialization.enabled": "false"}, "collation": "UTF8_BINARY"}';
+
+	// A mock client for a schema holding one table, one view, and the metric view above, which the
+	// metadata API reports as a plain VIEW and information_schema as a METRIC_VIEW.
+	function metricViewClient(queries: string[] = []) {
+		return createMockClient((sql) => {
+			queries.push(sql);
+			if (/information_schema\.tables/.test(sql)) {
+				return { rows: [{ table_name: 'lineitem_star', table_owner: 'owner@example.com', comment: 'Line items', created: '2026-11-17T06:36:37Z' }] };
+			}
+			if (/^DESCRIBE TABLE EXTENDED `main`\.`sales`\.`lineitem_star` AS JSON$/.test(sql)) {
+				return { rows: [{ json_metadata: LINEITEM_STAR_JSON }] };
+			}
+			return { rows: [] };
+		}, [
+			relationRow('sales', 'orders', 'TABLE'),
+			relationRow('sales', 'orders_summary', 'VIEW'),
+			relationRow('sales', 'lineitem_star', 'VIEW'),
+		]);
+	}
+
+	test('metric views are listed under Metric Views and left out of Views', async () => {
+		const queries: string[] = [];
+		const schemaNode = createSchemaNode(metricViewClient(queries), noopHost, 'main', 'sales');
+		const groups = await schemaNode.getChildren!();
+		const views = await groups.find(g => g.kind === positron.DataConnectionNodeKind.GroupViews)!.getChildren!();
+		const metricViews = await groups.find(g => g.kind === positron.DataConnectionNodeKind.GroupSemanticViews)!.getChildren!();
+
+		assert.deepStrictEqual(views.map(v => v.name), ['orders_summary']);
+		assert.deepStrictEqual(metricViews.map(v => [v.name, v.kind, v.path]), [
+			['lineitem_star', positron.DataConnectionNodeKind.SemanticView, '`main`.`sales`.`lineitem_star`'],
+		]);
+		// One information_schema lookup serves both groups.
+		assert.strictEqual(queries.filter(q => /information_schema\.tables/.test(q)).length, 1);
+		assert.match(queries.find(q => /information_schema\.tables/.test(q))!, /FROM `main`\.information_schema\.tables WHERE table_catalog = 'main' AND table_schema = 'sales' AND table_type = 'METRIC_VIEW'/);
+	});
+
+	test('hive_metastore has no Metric Views group, keeps its views, and sends no information_schema query', async () => {
+		const queries: string[] = [];
+		const mock = createMockClient((sql) => {
+			queries.push(sql);
+			return { rows: [] };
+		}, [relationRow('sales', 'orders_summary', 'VIEW')]);
+		const schemaNode = createSchemaNode(mock, noopHost, 'hive_metastore', 'sales');
+
+		assert.deepStrictEqual((await schemaNode.getChildren!()).map(g => g.kind), [
+			positron.DataConnectionNodeKind.GroupTables,
+			positron.DataConnectionNodeKind.GroupViews,
+			positron.DataConnectionNodeKind.GroupVolumes,
+		]);
+		assert.deepStrictEqual((await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupViews)).map(v => v.name), ['orders_summary']);
+		assert.deepStrictEqual(queries.filter(q => /information_schema/.test(q)), []);
+	});
+
+	test('a catalog with no information_schema has no metric views and keeps its views', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema/.test(sql)) {
+				throw new Error('[TABLE_OR_VIEW_NOT_FOUND] The table or view `legacy`.`information_schema`.`tables` cannot be found');
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'orders_summary', 'VIEW')]);
+		const schemaNode = createSchemaNode(mock, noopHost, 'legacy', 'sales');
+
+		assert.deepStrictEqual((await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupViews)).map(v => v.name), ['orders_summary']);
+		assert.deepStrictEqual(await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews), []);
+	});
+
+	test('Views still lists its views when the metric views cannot be listed', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.tables/.test(sql)) {
+				throw new Error('Query timed out');
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'orders_summary', 'VIEW')]);
+		const schemaNode = createSchemaNode(mock, noopHost, 'main', 'sales');
+		const groups = await schemaNode.getChildren!();
+
+		assert.deepStrictEqual((await groups.find(g => g.kind === positron.DataConnectionNodeKind.GroupViews)!.getChildren!()).map(v => v.name), ['orders_summary']);
+		await assert.rejects(async () => groups.find(g => g.kind === positron.DataConnectionNodeKind.GroupSemanticViews)!.getChildren!(), /timed out/);
+	});
+
+	test('a metric view expands to Dimensions, Measures, and Joins from one DESCRIBE', async () => {
+		const queries: string[] = [];
+		const schemaNode = createSchemaNode(metricViewClient(queries), noopHost, 'main', 'sales');
+		const [metricView] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews);
+
+		const groups = await metricView.getChildren!();
+		assert.deepStrictEqual(groups.map(g => [g.name, g.kind, g.childCount]), [
+			['Dimensions', positron.DataConnectionNodeKind.GroupDimensions, 3],
+			['Measures', positron.DataConnectionNodeKind.GroupMetrics, 3],
+			['Joins', positron.DataConnectionNodeKind.GroupRelationships, 3],
+		]);
+		const [dimensions, measures, joins] = await Promise.all(groups.map(g => g.getChildren!()));
+		assert.deepStrictEqual(dimensions.map(d => [d.name, d.kind, d.dataType]), [
+			['Ship Mode', positron.DataConnectionNodeKind.Dimension, 'string'],
+			['Customer Segment', positron.DataConnectionNodeKind.Dimension, 'string'],
+			['Nation', positron.DataConnectionNodeKind.Dimension, 'string'],
+		]);
+		assert.deepStrictEqual(measures.map(m => [m.name, m.kind, m.dataType]), [
+			['Quantity', positron.DataConnectionNodeKind.Metric, 'decimal(28,2)'],
+			['Net Revenue', positron.DataConnectionNodeKind.Metric, 'decimal(38,4)'],
+			['Distinct Customers', positron.DataConnectionNodeKind.Metric, 'bigint'],
+		]);
+		assert.deepStrictEqual(joins.map(j => [j.name, j.dataType, j.path]), [
+			['dim_orders', 'samples.tpch.orders', '`samples`.`tpch`.`orders`'],
+			['dim_customer', 'samples.tpch.customer', '`samples`.`tpch`.`customer`'],
+			['dim_nation', 'samples.tpch.nation', '`samples`.`tpch`.`nation`'],
+		]);
+
+		// Clicking the metric view reuses the DESCRIBE its expansion ran.
+		const details = await metricView.getDetails!();
+		assert.deepStrictEqual(details.tabs!.map(t => t.title), ['Overview', 'Query', 'Definition']);
+		assert.strictEqual(queries.filter(q => /^DESCRIBE TABLE EXTENDED/.test(q)).length, 1);
+	});
+
+	test('a metric view with no joins has no Joins group', async () => {
+		const doc = JSON.parse(LINEITEM_STAR_JSON);
+		doc.view_text = doc.view_text.replace(/joins:[\s\S]*?(?=\ncomment:)/, '');
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.tables/.test(sql)) {
+				return { rows: [{ table_name: 'single' }] };
+			}
+			if (/^DESCRIBE TABLE EXTENDED/.test(sql)) {
+				return { rows: [{ json_metadata: JSON.stringify(doc) }] };
+			}
+			return { rows: [] };
+		});
+		const [metricView] = await groupChildren(createSchemaNode(mock, noopHost, 'main', 'sales'), positron.DataConnectionNodeKind.GroupSemanticViews);
+		assert.deepStrictEqual((await metricView.getChildren!()).map(g => g.name), ['Dimensions', 'Measures']);
+	});
+
+	test('a metric view with no readable fields offers no query rather than SELECT *', async () => {
+		const previewed: string[] = [];
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.tables/.test(sql)) {
+				return { rows: [{ table_name: 'broken' }] };
+			}
+			if (/^DESCRIBE TABLE EXTENDED `main`\.`sales`\.`broken` AS JSON$/.test(sql)) {
+				// No columns, and a definition that does not parse: no dimension or measure can be read.
+				return { rows: [{ json_metadata: JSON.stringify({ type: 'METRIC_VIEW', view_text: 'dimensions: [', columns: [] }) }] };
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'broken', 'VIEW')]);
+		const host = { ...noopHost, previewQuery: async (_client: unknown, _key: string[], query: string) => { previewed.push(query); return 'ds'; } };
+		const [broken] = await groupChildren(createSchemaNode(mock, host, 'main', 'sales'), positron.DataConnectionNodeKind.GroupSemanticViews);
+
+		await assert.rejects(async () => broken.preview!(), /No dimensions or measures could be read from metric view broken/);
+		assert.deepStrictEqual(previewed, []);
+		const queryTab = (await broken.getDetails!()).tabs!.find(t => t.title === 'Query')!;
+		assert.deepStrictEqual(queryTab.sections.map(s => s.title), ['How to Query']);
+	});
+
+	test('metric view details show its source, members, a query, and its YAML', async () => {
+		const schemaNode = createSchemaNode(metricViewClient(), noopHost, 'main', 'sales');
+		const [metricView] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews);
+		const details = await metricView.getDetails!();
+		const [overview, query, definition] = details.tabs!;
+
+		const properties = overview.sections.find(s => s.kind === 'properties') as positron.DataConnectionNodeDetailsPropertiesSection;
+		assert.deepStrictEqual(properties.properties.find(p => p.name === 'Source'), { name: 'Source', value: 'samples.tpch.lineitem' });
+		const measures = overview.sections.find(s => s.kind === 'group' && s.title === 'Measures') as positron.DataConnectionNodeDetailsGroupSection;
+		const items = (measures.sections[0] as positron.DataConnectionNodeDetailsItemsSection).items;
+		assert.deepStrictEqual(items.find(i => i.name === 'Net Revenue')!.code, 'SUM(l_extendedprice * (1 - l_discount))');
+
+		const example = query.sections[0] as positron.DataConnectionNodeDetailsCodeSection;
+		assert.match(example.code, /MEASURE\(`Net Revenue`\) AS `Net Revenue`/);
+		assert.match(example.code, /FROM `main`\.`sales`\.`lineitem_star`/);
+
+		const yaml = definition.sections[0] as positron.DataConnectionNodeDetailsCodeSection;
+		assert.strictEqual(yaml.languageId, 'yaml');
+		assert.match(yaml.code, /^version: 1\.1/);
+	});
+
+	test('a metric view opens an aggregate query in the Data Explorer, not SELECT *', async () => {
+		const previews: Array<{ key: string[]; query: string; displayName: string }> = [];
+		const host = { ...noopHost, previewQuery: async (_client: unknown, key: string[], query: string, displayName: string) => { previews.push({ key, query, displayName }); return 'dataset'; } };
+		const schemaNode = createSchemaNode(metricViewClient(), host, 'main', 'sales');
+		const [metricView] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews);
+		assert.strictEqual(metricView.defaultAction, 'details');
+
+		await metricView.preview!();
+		const [, measuresGroup] = await metricView.getChildren!();
+		const [quantity] = await measuresGroup.getChildren!();
+		await quantity.preview!();
+
+		assert.strictEqual(previews[0].query,
+			'SELECT `Ship Mode`, `Customer Segment`, `Nation`, ' +
+			'MEASURE(`Quantity`) AS `Quantity`, MEASURE(`Net Revenue`) AS `Net Revenue`, MEASURE(`Distinct Customers`) AS `Distinct Customers` ' +
+			'FROM `main`.`sales`.`lineitem_star` GROUP BY ALL');
+		assert.deepStrictEqual(previews[0].key, ['main', 'sales', 'lineitem_star']);
+		assert.strictEqual(previews[1].query,
+			'SELECT `Ship Mode`, `Customer Segment`, `Nation`, MEASURE(`Quantity`) AS `Quantity` FROM `main`.`sales`.`lineitem_star` GROUP BY ALL');
+		assert.deepStrictEqual(previews[1].key, ['main', 'sales', 'lineitem_star', 'measure', 'Quantity']);
+	});
+
+	test('a dimension shows its expression and an example query', async () => {
+		const schemaNode = createSchemaNode(metricViewClient(), noopHost, 'main', 'sales');
+		const [metricView] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupSemanticViews);
+		const [dimensionsGroup] = await metricView.getChildren!();
+		const nation = (await dimensionsGroup.getChildren!()).find(d => d.name === 'Nation')!;
+		const details = await nation.getDetails!();
+
+		assert.strictEqual(details.description, 'Dimension');
+		const codes = details.sections.filter(s => s.kind === 'code') as positron.DataConnectionNodeDetailsCodeSection[];
+		assert.deepStrictEqual(codes.map(c => c.title), ['Expression', 'Example Query']);
+		assert.strictEqual(codes[0].code, 'dim_orders.dim_customer.dim_nation.n_name');
+		assert.match(codes[1].code, /GROUP BY ALL/);
+	});
+
+	// --- Details and paths ---
+
+	test('catalog, schema, table, and volume nodes carry their paths', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.volumes/.test(sql)) {
+				return { rows: [{ volume_name: 'raw files' }] };
+			}
+			if (/^LIST /.test(sql)) {
+				return { rows: [{ name: 'a.csv', size: 10 }, { name: 'dir/', size: 0 }] };
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'orders', 'TABLE')]);
+		const catalogNode = createCatalogNode(mock, noopHost, 'main');
+		const schemaNode = createSchemaNode(mock, noopHost, 'main', 'sales');
+		const [orders] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupTables);
+		const [volume] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupVolumes);
+		const files = await volume.getChildren!();
+
+		assert.deepStrictEqual([catalogNode, schemaNode, orders, volume, ...files].map(n => n.path), [
+			'`main`',
+			'`main`.`sales`',
+			'`main`.`sales`.`orders`',
+			'/Volumes/main/sales/raw files',
+			'/Volumes/main/sales/raw files/dir',
+			'/Volumes/main/sales/raw files/a.csv',
+		]);
+	});
+
+	test('catalog details list what DESCRIBE CATALOG reports', async () => {
+		const mock = createMockClient((sql) => {
+			if (/^DESCRIBE CATALOG EXTENDED `main`$/.test(sql)) {
+				return {
+					rows: [
+						{ info_name: 'Catalog Name', info_value: 'main' },
+						{ info_name: 'Comment', info_value: '' },
+						{ info_name: 'Owner', info_value: 'data team' },
+						{ info_name: 'Catalog Type', info_value: 'Regular' },
+					],
+				};
+			}
+			if (/catalog_tags/.test(sql)) {
+				return { rows: [{ tag_name: 'tier', tag_value: 'gold' }] };
+			}
+			return { rows: [] };
+		});
+		const details = await createCatalogNode(mock, noopHost, 'main').getDetails!();
+
+		assert.deepStrictEqual(details.sections, [
+			{ kind: 'properties', title: undefined, properties: [{ name: 'Path', value: '`main`' }] },
+			{ kind: 'properties', title: undefined, properties: [{ name: 'Owner', value: 'data team' }, { name: 'Catalog Type', value: 'Regular' }] },
+			{ kind: 'properties', title: undefined, properties: [{ name: 'Tags', value: 'tier: gold' }] },
+		]);
+	});
+
+	test('table details show the overview, commented columns, and properties', async () => {
+		const describe = {
+			table_name: 'orders', type: 'MANAGED', provider: 'delta', owner: 'ana', comment: 'All orders',
+			created_time: '2026-01-02T03:04:05Z', clustering_columns: ['region'],
+			columns: [{ name: 'id', type: { name: 'bigint' }, comment: 'Order id' }, { name: 'total', type: { name: 'decimal', precision: 10, scale: 2 } }],
+			table_properties: { 'delta.minReaderVersion': '3', team: 'sales' },
+		};
+		const mock = createMockClient((sql) => {
+			if (/^DESCRIBE TABLE EXTENDED `main`\.`sales`\.`orders` AS JSON$/.test(sql)) {
+				return { rows: [{ json_metadata: JSON.stringify(describe) }] };
+			}
+			if (/^DESCRIBE DETAIL/.test(sql)) {
+				return { rows: [{ sizeInBytes: 2048, numFiles: 3 }] };
+			}
+			// The tag views name the schema column `schema_name` (only information_schema.tables calls
+			// it `table_schema`), so match the whole statement: a wrong column name gets no tags.
+			if (sql === 'SELECT * FROM `main`.information_schema.table_tags WHERE catalog_name = \'main\' AND schema_name = \'sales\' AND table_name = \'orders\'') {
+				return { rows: [{ tag_name: 'tier', tag_value: 'gold' }] };
+			}
+			if (sql === 'SELECT * FROM `main`.information_schema.column_tags WHERE catalog_name = \'main\' AND schema_name = \'sales\' AND table_name = \'orders\'') {
+				return { rows: [{ column_name: 'id', tag_name: 'pii', tag_value: '' }] };
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'orders', 'TABLE')]);
+		const [orders] = await groupChildren(createSchemaNode(mock, noopHost, 'main', 'sales'), positron.DataConnectionNodeKind.GroupTables);
+		const details = await orders.getDetails!();
+
+		assert.strictEqual(details.description, 'Managed table');
+		assert.deepStrictEqual(details.tabs!.map(t => t.title), ['Overview', 'Columns', 'Properties']);
+		const overview = (details.tabs![0].sections[0] as positron.DataConnectionNodeDetailsPropertiesSection).properties;
+		assert.deepStrictEqual(overview.filter(p => ['Type', 'Owner', 'Size', 'Files', 'Clustered By', 'Tags', 'Comment'].includes(p.name)), [
+			{ name: 'Type', value: 'MANAGED' },
+			{ name: 'Owner', value: 'ana' },
+			{ name: 'Size', value: formatFileSize(2048) },
+			{ name: 'Files', value: '3' },
+			{ name: 'Clustered By', value: 'region' },
+			{ name: 'Tags', value: 'tier: gold' },
+			{ name: 'Comment', value: 'All orders' },
+		]);
+		assert.deepStrictEqual((details.tabs![1].sections[0] as positron.DataConnectionNodeDetailsItemsSection).items, [
+			{ name: 'id', dataType: 'bigint', description: 'Order id | Tags: pii', kind: positron.DataConnectionNodeKind.Field },
+			{ name: 'total', dataType: 'decimal(10,2)', description: undefined, kind: positron.DataConnectionNodeKind.Field },
+		]);
+		// Properties people set come before Delta's own.
+		assert.deepStrictEqual((details.tabs![2].sections[0] as positron.DataConnectionNodeDetailsTableSection).rows, [
+			['team', 'sales'],
+			['delta.minReaderVersion', '3'],
+		]);
+	});
+
+	test('table details fall back on the columns when DESCRIBE AS JSON is not supported', async () => {
+		const mock = createMockClient((sql) => {
+			if (/AS JSON$/.test(sql)) {
+				throw new Error('[PARSE_SYNTAX_ERROR] Syntax error at or near \'AS\'');
+			}
+			if (/^DESCRIBE TABLE `hive_metastore`/.test(sql)) {
+				return { rows: [{ col_name: 'id', data_type: 'int' }] };
+			}
+			return { rows: [] };
+		}, [relationRow('sales', 'legacy', 'TABLE')]);
+		const [legacy] = await groupChildren(createSchemaNode(mock, noopHost, 'hive_metastore', 'sales'), positron.DataConnectionNodeKind.GroupTables);
+		const details = await legacy.getDetails!();
+
+		assert.deepStrictEqual((details.tabs![1].sections[0] as positron.DataConnectionNodeDetailsItemsSection).items.map(i => [i.name, i.dataType]), [['id', 'int']]);
+	});
+
 	// --- Volumes ---
 
 	test('Volumes group lists the schema volumes from information_schema', async () => {
@@ -372,6 +708,30 @@ suite('Databricks Driver Tests', () => {
 				{ name: 'logo.png', kind: positron.DataConnectionNodeKind.File, dataType: '512 B' },
 				{ name: 'orders.parquet', kind: positron.DataConnectionNodeKind.File, dataType: '2.0 KB' },
 			]);
+	});
+
+	test('a volume file shows its size and its modification time as a date', async () => {
+		const mock = createMockClient((sql) => {
+			if (/information_schema\.volumes/.test(sql)) {
+				return { rows: [{ volume_name: 'raw_files' }] };
+			}
+			if (/^LIST /.test(sql)) {
+				// LIST reports modification_time as a BIGINT of epoch milliseconds, which the client
+				// returns as a bigint.
+				return { rows: [{ name: 'orders.parquet', size: 2048n, modification_time: 1732000000000n }] };
+			}
+			return { rows: [] };
+		});
+		const schemaNode = createSchemaNode(mock, noopHost, 'main', 'sales');
+		const [volume] = await groupChildren(schemaNode, positron.DataConnectionNodeKind.GroupVolumes);
+		const [file] = await volume.getChildren!();
+		const details = await file.getDetails!();
+
+		assert.deepStrictEqual((details.sections[0] as positron.DataConnectionNodeDetailsPropertiesSection).properties, [
+			{ name: 'Path', value: '/Volumes/main/sales/raw_files/orders.parquet' },
+			{ name: 'Size', value: `${formatFileSize(2048)} (${(2048).toLocaleString()} bytes)` },
+			{ name: 'Last Modified', value: new Date(1732000000000).toLocaleString() },
+		]);
 	});
 
 	test('a directory inside a volume expands against its own path', async () => {
@@ -469,6 +829,7 @@ suite('Databricks Driver Tests', () => {
 		const handler = {
 			openTableView: async (datasetId: string) => { ids.push(datasetId); },
 			openColumnView: async () => { },
+			openQueryView: async () => { },
 			closeTableView: () => { },
 		};
 		const conn = new DatabricksConnection(TEST_CONFIG, handler);

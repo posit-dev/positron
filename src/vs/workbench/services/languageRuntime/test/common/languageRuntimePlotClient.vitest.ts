@@ -15,7 +15,7 @@ import { PlotSizingPolicyAuto } from '../../../positronPlots/common/sizingPolicy
 import { PlotSizingPolicyFill } from '../../../positronPlots/common/sizingPolicyFill.js';
 import { PlotSizingPolicyIntrinsic } from '../../../positronPlots/common/sizingPolicyIntrinsic.js';
 import { PlotRenderFormat, PlotResult, PlotSize, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
-import { DeferredRender, IRenderedPlot } from '../../common/positronPlotRenderQueue.js';
+import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PlotClientInstance', () => {
 	const disposables = ensureNoLeakedDisposables();
@@ -24,6 +24,7 @@ describe('Positron - PlotClientInstance', () => {
 	let showPlotEmitter: Emitter<ShowEvent>;
 	let closeEmitter: Emitter<void>;
 	let renderSpy: ReturnType<typeof vi.fn<(request: DeferredRender) => void>>;
+	let renderOnceSpy: ReturnType<typeof vi.fn<(request: RenderRequest) => IOneTimeRender>>;
 	let getIntrinsicSize: ReturnType<typeof vi.fn<() => Promise<IntrinsicSize | undefined>>>;
 
 	/** Build a pre-render whose data (and therefore URI) and settings are controllable. */
@@ -47,6 +48,7 @@ describe('Positron - PlotClientInstance', () => {
 			onDidSetIntrinsicSize: intrinsicSizeEmitter.event,
 			eventParentId: undefined,
 			render: renderSpy,
+			renderOnce: renderOnceSpy,
 			getIntrinsicSize,
 		});
 		const fullMetadata: IPositronPlotMetadata = {
@@ -65,7 +67,34 @@ describe('Positron - PlotClientInstance', () => {
 		showPlotEmitter = disposables.add(new Emitter<ShowEvent>());
 		closeEmitter = disposables.add(new Emitter<void>());
 		renderSpy = vi.fn<(request: DeferredRender) => void>();
+		renderOnceSpy = vi.fn<(request: RenderRequest) => IOneTimeRender>();
 		getIntrinsicSize = vi.fn(() => Promise.resolve(undefined));
+	});
+
+	it('renderOnce does not change lastRender or fire events', async () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		const before = client.lastRender;
+		renderOnceSpy.mockReturnValue(stubInterface<IOneTimeRender>({ promise: Promise.resolve(before!) }));
+		const onComplete = vi.fn();
+		const onState = vi.fn();
+		disposables.add(client.onDidCompleteRender(onComplete));
+		disposables.add(client.onDidChangeState(onState));
+
+		await client.renderOnce({ width: 300, height: 200 }, 1).promise;
+
+		expect(client.lastRender).toBe(before);
+		expect(onComplete).not.toHaveBeenCalled();
+		expect(onState).not.toHaveBeenCalled();
+	});
+
+	it('renderOnce floors the size', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+		client.renderOnce({ width: 640.7, height: 480.2 }, 2);
+
+		expect(renderOnceSpy).toHaveBeenCalledWith({
+			size: { width: 640, height: 480 }, pixel_ratio: 2, format: PlotRenderFormat.Png,
+		});
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {

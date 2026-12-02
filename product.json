@@ -267,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.139.0",
-			"sha256": "f81a865c511a1c674d020d727b30b0cf499365fe0908ee1edbeb579f116cf22b",
+			"version": "1.140.0",
+			"sha256": "05b677ba48900db5b8c2dafd4a96e4ff16545117a945b455fc191612d083ed22",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
