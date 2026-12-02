@@ -62,6 +62,8 @@ export interface PlotSizeEditorProps {
 	resolution?: number;
 	/** Extra controls shown after the size boxes, on the same row. */
 	children?: React.ReactNode;
+	/** Extra options shown beside the Maintain aspect ratio checkbox. */
+	extraOptions?: React.ReactNode;
 	/** Shows the resize handle's hint as a workbench hover; without it the hint is only announced. */
 	hoverManager?: IHoverManager;
 	previewUri?: string;
@@ -114,10 +116,10 @@ const errorMessage = (error: PlotSizeError | undefined, max: number): string | u
 	}
 };
 
-/** Gets the typed size, if both boxes hold a valid size. */
 /** A fixed size value with its unit, such as "7 in". */
 const fixedValue = (value: number, unit: string) => localize('positron.plotSizeEditor.fixedValue', "{0} {1}", value, unit);
 
+/** Gets the typed size, if both boxes hold a valid size. */
 const typedSize = (widthText: string, heightText: string, max: number): IPlotSize | undefined => {
 	const width = parsePlotDimension(widthText, max);
 	const height = parsePlotDimension(heightText, max);
@@ -494,7 +496,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			<div className='plot-size-inputs'>
 				{/* Not a control: the wrapper only sees Enter and focus leaving the two boxes in it. */}
 				{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-				<div ref={pairRef} className='plot-size-pair' onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
+				<div ref={pairRef} className={fixed ? 'plot-size-pair fixed' : 'plot-size-pair'} onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
 					<LabeledTextInput
 						errorMsg={fixed ? undefined : errorMessage(width.error, maxSize)}
 						label={localize('positron.plotSizeEditor.width', "Width")}
@@ -518,14 +520,17 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				</div>
 				{props.children}
 			</div>
-			{/* A fixed size keeps its own ratio, so it shows checked; the key remounts it with the real state after. */}
-			<Checkbox
-				key={fixed ? 'fixed' : 'free'}
-				disabled={fixed || props.locked || (lockedRatio === undefined && currentRatio === undefined)}
-				initialChecked={fixed || lockedRatio !== undefined}
-				label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
-				onChanged={keepRatioChangedHandler}
-			/>
+			<div className='plot-size-options'>
+				{/* A fixed size keeps its own ratio, so it shows checked; the key remounts it with the real state after. */}
+				<Checkbox
+					key={fixed ? 'fixed' : 'free'}
+					disabled={fixed || props.locked || (lockedRatio === undefined && currentRatio === undefined)}
+					initialChecked={fixed || lockedRatio !== undefined}
+					label={localize('positron.plotSizeEditor.maintainAspectRatio', "Maintain aspect ratio")}
+					onChanged={keepRatioChangedHandler}
+				/>
+				{props.extraOptions}
+			</div>
 			<div className='plot-size-activity'>
 				<div className='plot-size-progress'>
 					{showBusy && <ProgressBar />}

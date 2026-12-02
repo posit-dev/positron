@@ -27,8 +27,6 @@ export interface PlotSizeDialogOptions {
 	renderer: PositronModalReactRenderer;
 	/** The multiplier for previews and the final draw. */
 	resolution: number;
-	/** The resolution of the preview; defaults to `resolution`. */
-	previewResolution?: number;
 	/** When true, previews and the final draw send no size. */
 	intrinsic?: boolean;
 	/** The height of the dialog's rows outside the size editor, kept free of the frame's drag room. */
@@ -102,7 +100,6 @@ const sameRequest = (requested: IPlotSize | undefined | null, wanted: IPlotSize 
  */
 export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialog {
 	const { plotClient, renderer, resolution, intrinsic = false, extraHeight = 0 } = options;
-	const previewResolution = options.previewResolution ?? resolution;
 
 	// Cap the size where the drawn image stays within MAX_PLOT_SIZE.
 	const maxSize = Math.min(MAX_PLOT_SIZE, Math.floor(MAX_PLOT_SIZE / resolution));
@@ -150,7 +147,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		return () => observer.disconnect();
 	}, [renderer]);
 
-	const preview = usePlotPreview(plotClient, previewResolution);
+	const preview = usePlotPreview(plotClient, resolution);
 	const status: PlotPreviewStatus = preview.status === 'unavailable' ? 'unavailable' : (runStatus ?? preview.status);
 	// Like a typed size that failed, an intrinsic size that failed would fail again on Save.
 	const valid = intrinsic ? status !== 'failed' : boxesValid;
@@ -181,15 +178,15 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		}
 	}, [plotClient, initialSize, intrinsic, requestPreview]);
 
-	// A new preview resolution redraws the preview, which also clears a failure at the old one.
+	// A new resolution redraws the preview, which also clears a failure at the old one.
 	// Turning intrinsic on draws with no size; turning it off draws the committed size again.
-	const lastPreviewRef = useRef({ previewResolution, intrinsic });
+	const lastPreviewRef = useRef({ resolution, intrinsic });
 	useEffect(() => {
 		const last = lastPreviewRef.current;
-		if (last.previewResolution === previewResolution && last.intrinsic === intrinsic) {
+		if (last.resolution === resolution && last.intrinsic === intrinsic) {
 			return;
 		}
-		lastPreviewRef.current = { previewResolution, intrinsic };
+		lastPreviewRef.current = { resolution, intrinsic };
 		intrinsicRef.current = intrinsic;
 		if (busyRef.current) {
 			return;
@@ -203,7 +200,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		if (size.width <= maxSize && size.height <= maxSize) {
 			requestPreview(size);
 		}
-	}, [previewResolution, intrinsic, maxSize, requestPreview]);
+	}, [resolution, intrinsic, maxSize, requestPreview]);
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -307,8 +304,8 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 			if (e.key !== 'Enter') {
 				return;
 			}
-			// The size boxes and other buttons handle their own Enter.
-			if (DOM.isHTMLElement(e.target) && e.target.closest('.plot-size-pair, .quick-input-widget, .drop-down-list-box, button:not(.plot-size-handle)')) {
+			// Editable size boxes and other buttons handle their own Enter.
+			if (DOM.isHTMLElement(e.target) && e.target.closest('.plot-size-pair:not(.fixed), .quick-input-widget, .drop-down-list-box, button:not(.plot-size-handle)')) {
 				return;
 			}
 			e.preventDefault();

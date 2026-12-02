@@ -10,7 +10,7 @@ import { IFileDialogService, ISaveDialogOptions } from '../../../../../platform/
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import { NullLogService } from '../../../../../platform/log/common/log.js';
+import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService, IPromptChoice } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
@@ -97,8 +97,12 @@ describe('PositronPlotsService - save plot folder', () => {
 		expect(info).not.toHaveBeenCalled();
 		expect(prompt).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/^Plot saved to .*plot\.png\.$/), [expect.anything()]);
 		const [reveal] = prompt.mock.lastCall![2] as IPromptChoice[];
+		// A failed reveal is logged, not left as an unhandled rejection.
+		const logError = vi.spyOn(ctx.get(ILogService), 'error');
+		executeCommand.mockRejectedValueOnce(new Error('no file manager'));
 		reveal.run();
 		expect(executeCommand).toHaveBeenCalledWith('revealFileInOS', path);
+		await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(expect.stringContaining('no file manager')));
 	});
 
 	it('reports a failed write instead of saying it saved', async () => {

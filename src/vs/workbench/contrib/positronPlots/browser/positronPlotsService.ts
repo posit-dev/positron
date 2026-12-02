@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2023-2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2023-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
@@ -1688,7 +1688,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			const label = isWindows ? localize('positronPlotsService.revealInWindows', 'Reveal in File Explorer')
 				: isMacintosh ? localize('positronPlotsService.revealInMac', 'Reveal in Finder')
 					: localize('positronPlotsService.openContainer', 'Open Containing Folder');
-			this._notificationService.prompt(Severity.Info, message, [{ label, run: () => this._commandService.executeCommand(RevealInOSCommandId, options.path) }]);
+			this._notificationService.prompt(Severity.Info, message, [{ label, run: () => this._commandService.executeCommand(RevealInOSCommandId, options.path).catch(e => this._logService.error(`Failed to reveal saved plot: ${e}`)) }]);
 		} else {
 			this._notificationService.info(message);
 		}

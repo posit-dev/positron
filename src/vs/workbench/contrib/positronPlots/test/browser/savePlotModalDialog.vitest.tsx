@@ -367,7 +367,7 @@ describe('Save Plot dialog drawing', () => {
 			policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null, format: PlotRenderFormat.Png,
 		});
 
-		expect(renderOnce).toHaveBeenCalledWith(undefined, 1);
+		expect(renderOnce).toHaveBeenCalledWith(undefined, 2);
 		expect(screen.getByRole('checkbox', { name: INTRINSIC_NAME, checked: true })).toBeInTheDocument();
 		const width = screen.getByRole('textbox', { name: 'Width' });
 		const height = screen.getByRole('textbox', { name: 'Height' });
@@ -377,7 +377,19 @@ describe('Save Plot dialog drawing', () => {
 		expect(height).toHaveValue('4.7 in');
 
 		await save(user, onSave);
-		expect(renderOnce).toHaveBeenCalledWith(undefined, 2, PlotRenderFormat.Png);
+		// The PNG save reuses the intrinsic preview, already drawn at the save resolution.
+		expect(renderOnce).toHaveBeenCalledTimes(1);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 2 }));
+	});
+
+	it('Enter in a fixed intrinsic size box saves', async () => {
+		const { onSave, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Png });
+		await act(async () => state.renders[0].result.complete(rendered({ width: 1, height: 1 }, 'drawn')));
+
+		await user.click(screen.getByRole('textbox', { name: 'Width' }));
+		await user.keyboard('{Enter}');
+
+		await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
 	});
 
 	it('turns Save off when the plot fails to draw at its intrinsic size', async () => {

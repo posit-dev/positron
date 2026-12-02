@@ -160,7 +160,6 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		plotClient,
 		renderer,
 		resolution: drawResolution,
-		previewResolution: useIntrinsic ? 1 : drawResolution,
 		intrinsic: useIntrinsic,
 		extraHeight: EXTRA_ROWS_HEIGHT,
 		logLabel: 'Save Plot',
@@ -249,14 +248,14 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						'positron.savePlotModalDialog.invalidNameError',
 						"Plot name cannot be empty."
 					)}</div>}
-					{intrinsicSize && <Checkbox
-						disabled={dialog.busy}
-						initialChecked={useIntrinsic}
-						label={localize('positron.savePlotModalDialog.useIntrinsicSize', "Use intrinsic size")}
-						onChanged={checked => setUseIntrinsic(checked)}
-					/>}
 					<PlotSizeEditor
 						{...dialog.editorProps}
+						extraOptions={intrinsicSize && <Checkbox
+							disabled={dialog.busy}
+							initialChecked={useIntrinsic}
+							label={localize('positron.savePlotModalDialog.useIntrinsicSize', "Use intrinsic size")}
+							onChanged={checked => setUseIntrinsic(checked)}
+						/>}
 						fixed={useIntrinsic && intrinsicSize ? {
 							width: intrinsicSize.width,
 							height: intrinsicSize.height,

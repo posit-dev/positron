@@ -11,13 +11,7 @@
 .positron-modal-dialog-box .labeled-text-input.disabled,
 .positron-dynamic-modal-dialog-box .labeled-text-input.disabled {
 	cursor: default;
-	color: var(--vscode-disabledForeground);
-}
-
-/* No lighter than an enabled drop-down's border, with text that matches the disabled label. */
-.positron-modal-dialog-box .labeled-text-input.disabled .text-input,
-.positron-dynamic-modal-dialog-box .labeled-text-input.disabled .text-input {
-	border-color: var(--vscode-positronDropDownListBox-border);
+	border-color: var(--vscode-disabledForeground);
 	color: var(--vscode-disabledForeground);
 }
 
