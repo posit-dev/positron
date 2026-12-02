@@ -81,7 +81,7 @@ describe('ObjectExplorerTreeInstance', () => {
 		await tree.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
 		await waitFor(() => expect(tree.isExpanded(objectNodeId([]))).toBe(true));
 		await waitFor(() => expect(tree.isLoading(objectNodeId([]))).toBe(false));
-		return { tree, backend, clipboardService, notificationService, editorService, dataExplorerService, clearSearch };
+		return { tree, backend, columnWidths, clipboardService, notificationService, editorService, dataExplorerService, clearSearch };
 	}
 
 	const rowNames = (tree: ObjectExplorerTreeInstance) => tree.visibleNodes.map(visible =>
@@ -103,8 +103,24 @@ describe('ObjectExplorerTreeInstance', () => {
 
 		const rows = await screen.findAllByTestId('object-explorer-row');
 
-		// 280 - 19 (twisty) at depth 0, and 16 less again at depth 1.
-		expect(rows.map(row => row.style.getPropertyValue('--object-explorer-name-width'))).toEqual(['261px', '245px']);
+		// 80 (the minimum) - 19 (twisty) at depth 0, and 16 less again at depth 1.
+		expect(rows.map(row => row.style.getPropertyValue('--object-explorer-name-width'))).toEqual(['61px', '45px']);
+	});
+
+	it('sizes the Name and Type columns to their contents within the available width', async () => {
+		const { tree, columnWidths } = await createTree({ a_rather_long_name: 1 });
+		const widths = () => [columnWidths.name, columnWidths.type];
+
+		// 16 (indent) + 19 (twisty) + 18 * 7 + 8 for the name; the minimum for the type.
+		const fitted = widths();
+		await tree.setSize(300, VIEWPORT_HEIGHT);
+		const narrow = widths();
+
+		// The user's widths shrink in proportion to leave the Value column 80px, and stay otherwise.
+		columnWidths.set(200, 150);
+		const userNarrow = widths();
+		await tree.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+		expect([fitted, narrow, userNarrow, widths()]).toEqual([[169, 80], [120, 75], [126, 94], [200, 150]]);
 	});
 
 	it('toggles the cursor row with Enter and Space', async () => {

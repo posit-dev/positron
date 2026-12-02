@@ -7,6 +7,7 @@ import { act, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { stubGridLayoutWithSize } from '../../../../../test/vitest/stubGridLayout.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { IPositronObjectExplorerInstance } from '../../../../services/positronObjectExplorer/browser/interfaces/positronObjectExplorerInstance.js';
@@ -29,8 +30,19 @@ describe('ObjectExplorerSearchBox', () => {
 			onDidChangeSearch: onDidChangeSearch.event,
 		});
 		rtl.render(<ObjectExplorerSearchBox instance={instance} />);
-		return { setSearchText, clearSearch, onDidRequestSearchFocus, onDidChangeSearch, input: screen.getByPlaceholderText('Search names and values') };
+		return { setSearchText, clearSearch, onDidRequestSearchFocus, onDidChangeSearch, input: screen.getByRole('textbox', { name: 'Search names and values' }) };
 	}
+
+	it('shortens its placeholder when narrow', () => {
+		const restoreLayout = stubGridLayoutWithSize(150, 24);
+		try {
+			const { input } = renderSearchBox();
+			expect(input).toHaveAttribute('placeholder', 'Search');
+		} finally {
+			restoreLayout();
+			vi.unstubAllGlobals();
+		}
+	});
 
 	it('passes typed text to the instance', async () => {
 		const user = userEvent.setup();
