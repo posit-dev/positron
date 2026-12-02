@@ -13,6 +13,7 @@ import { applyFontInfo } from '../../../../../editor/browser/config/domFontInfo.
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { IAction, Separator } from '../../../../../base/common/actions.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { useContextMenuTrigger } from '../../../../../base/browser/positronContextMenuTrigger.js';
 import { localize } from '../../../../../nls.js';
 import { HistoryEntryItem } from './positronHistoryPanel.js';
 
@@ -531,19 +532,13 @@ export const HistoryEntry = (props: HistoryEntryProps) => {
 	});
 
 	/**
-	 * Handle context menu
+	 * Opens the context menu on right-click, Shift+F10, and the Menu key.
 	 */
-	const handleContextMenu = (event: React.MouseEvent) => {
-		event.preventDefault();
-		event.stopPropagation();
-
+	const contextMenuTrigger = useContextMenuTrigger<HTMLButtonElement>(({ anchor: { x, y } }) => {
 		// If this entry is not already selected, select it (replacing any multi-select)
 		if (!isSelected) {
 			onSelect();
 		}
-
-		const x = event.clientX;
-		const y = event.clientY;
 
 		const actions: IAction[] = [];
 
@@ -600,7 +595,7 @@ export const HistoryEntry = (props: HistoryEntryProps) => {
 			anchorAlignment: AnchorAlignment.LEFT,
 			anchorAxisAlignment: AnchorAxisAlignment.VERTICAL
 		});
-	};
+	});
 
 	// Only show expand indicator if we have more than MAX_COLLAPSED_LINES + 1 lines,
 	// since showing "1 more lines" would use the same space as showing that 1 extra line
@@ -623,9 +618,14 @@ export const HistoryEntry = (props: HistoryEntryProps) => {
 			onClick={(e) => {
 				onSelect(e);
 			}}
-			onContextMenu={handleContextMenu}
+			onContextMenu={contextMenuTrigger.onContextMenu}
 			onDoubleClick={() => onToConsole()}
-			onKeyDown={onKeyDown}
+			onKeyDown={e => {
+				contextMenuTrigger.onKeyDown(e);
+				if (!e.defaultPrevented) {
+					onKeyDown(e);
+				}
+			}}
 		>
 			<div className='history-entry-content'>
 				{/* Show "... N more lines" above if smart excerpt hides lines above */}
