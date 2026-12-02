@@ -96,7 +96,8 @@ export const PanZoomImage = (props: PanZoomImageProps) => {
 		'plot-pan-zoom positron-scrollbar';
 
 	return (
-		// Dragging is a mouse shortcut for scrolling; keyboard users scroll the scroller itself.
+		// Dragging is a mouse-only shortcut for scrolling. The scroller cannot take keyboard focus,
+		// so a zoomed plot cannot be panned from the keyboard yet.
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 		<div
 			ref={scrollerRef}
