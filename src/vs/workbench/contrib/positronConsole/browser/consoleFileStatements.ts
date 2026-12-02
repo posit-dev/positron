@@ -150,8 +150,9 @@ async function findStatementAt(
 
 /**
  * Whether a tokenized line of Python is a whole statement: it doesn't start
- * inside a string, its brackets balance, it doesn't end with a backslash, and
- * the next line that isn't blank is neither indented nor inside a string.
+ * inside a string, its brackets balance, it isn't a decorator, it doesn't end
+ * with a backslash, and the next line that isn't blank is neither indented nor
+ * inside a string.
  */
 function isWholePythonLine(model: ITextModel, lineNumber: number): boolean {
 	const tokens = model.tokenization.getLineTokens(lineNumber);
@@ -178,7 +179,7 @@ function isWholePythonLine(model: ITextModel, lineNumber: number): boolean {
 			}
 		}
 	}
-	if (depth !== 0 || code.trimEnd().endsWith('\\')) {
+	if (depth !== 0 || code.trimEnd().endsWith('\\') || code.trimStart().startsWith('@')) {
 		return false;
 	}
 	for (let next = lineNumber + 1; next <= model.getLineCount(); next++) {

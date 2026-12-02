@@ -161,4 +161,15 @@ describe('findFileStatements', () => {
 			requests: 4,
 		});
 	});
+
+	it('asks the provider for Python decorators', async () => {
+		const { languageFeatures, createModel } = setup();
+		const script = createModel([
+			'@cache',
+			'def f():',
+			'  pass',
+		].join('\n'), URI.file('/a.py'), 'python');
+		const statements = await findFileStatements([script], languageFeatures, 'python', '@c', 3, undefined, CancellationToken.None);
+		expect(statements).toEqual(['@cache\ndef f():\n  pass']);
+	});
 });
