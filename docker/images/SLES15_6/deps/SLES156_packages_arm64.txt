@@ -116,6 +116,7 @@ unzip
 vim
 wget
 which
+x11vnc
 xkbcomp-devel
 xmlsec1-devel
 xorg-x11
