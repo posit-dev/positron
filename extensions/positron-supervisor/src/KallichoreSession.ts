@@ -38,6 +38,7 @@ import { SocketSession } from './ws/SocketSession';
 import { KernelExecutionRequestedMessage, KernelOutputMessage } from './ws/KernelMessage';
 import { UICommRequest } from './UICommRequest';
 import { createUniqueId, summarizeError, summarizeAxiosError } from './util';
+import { describeWebSocketClose, describeWebSocketError } from './websocketEvents';
 import { AdoptedSession } from './AdoptedSession';
 import { DebugRequest } from './jupyter/DebugRequest';
 import { JupyterMessageType } from './jupyter/JupyterMessageType.js';
@@ -1865,22 +1866,24 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			};
 
 			this._socket.ws.onerror = (err: any) => {
-				this.log(`Websocket error: ${JSON.stringify(err)}`, vscode.LogLevel.Error);
+				const errorText = describeWebSocketError(err);
+				this.log(`Websocket error: ${errorText}`, vscode.LogLevel.Error);
 				if (this._connected.isOpen()) {
 					// If the error happened after the connection was established,
-					// something bad happened. Close the connected barrier and
+					// the connection was lost. Close the connected barrier and
 					// show an error.
 					this.closeConnectedBarrier();
-					vscode.window.showErrorMessage(`Error connecting to ${this.dynState.sessionName} (${this.metadata.sessionId}): ${JSON.stringify(err)}`);
+					vscode.window.showErrorMessage(vscode.l10n.t('Lost connection to {0} ({1}): {2}', this.dynState.sessionName, this.metadata.sessionId, errorText));
 				} else {
 					// The connection never established; reject the promise and
-					// let the caller handle it.
-					reject(err);
+					// let the caller handle it. Reject with an Error (not the raw
+					// event) so that callers can summarize the reason.
+					reject(err?.error instanceof Error ? err.error : new Error(errorText));
 				}
 			};
 
 			this._socket.ws.onclose = (evt: any) => {
-				this.log(`Websocket closed with kernel in status ${this._runtimeState}: ${JSON.stringify(evt)}`, vscode.LogLevel.Info);
+				this.log(`Websocket closed with kernel in status ${this._runtimeState} (${describeWebSocketClose(evt)})`, vscode.LogLevel.Info);
 
 				// Only fire the disconnected event if we are eligible to
 				// reconnect
