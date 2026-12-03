@@ -54,7 +54,7 @@ fi
 id=""
 for _ in $(seq 1 "$tries"); do
 	id=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?event=workflow_dispatch&branch=$REF" \
-		--jq ".workflow_runs[] | select((.display_title | endswith(\"$SUFFIX\")) and .triggering_actor.login == \"positron-bot[bot]\") | .id" \
+		--jq ".workflow_runs[] | select((.display_title | endswith(\"$SUFFIX\")) and (.triggering_actor.login | IN(\"positron-builds-dispatch[bot]\", \"positron-bot[bot]\"))) | .id" \
 		| head -n 1) || id=""
 	if [ -n "$id" ]; then break; fi
 	sleep 5
