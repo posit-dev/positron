@@ -1,5 +1,5 @@
 name: "Setup Build Environment (Windows)"
-description: "Restores build caches, installs the VS 2022 C++ build tools and node dependencies when a cache misses, and downloads the Ark and Kallichore binaries on a Windows runner"
+description: "Restores build caches, installs the VS 2022 C++ build tools, installs node dependencies, and downloads the Ark and Kallichore binaries on a Windows runner"
 
 # Windows counterpart of setup-build-env, shared by every job that builds
 # Positron from source on Windows (test-e2e-windows.yml in
@@ -68,9 +68,8 @@ runs:
     # toolchain check is satisfied too. The Spectre-mitigated runtime libs are
     # added explicitly because our native modules (e.g. @vscode/native-watchdog,
     # @vscode/deviceid) build with Spectre mitigation required (MSB8040).
-    # Skipped when every npm cache hits: the only native build left is the
-    # "Download binaries" step's `npm rebuild`, which runs npm's own bundled
-    # node-gyp. That one recognizes VS 2026 and builds with it.
+    # Runs even when every npm cache hits: test/e2e's npm ci always builds
+    # @vscode/sqlite3 from source, with Spectre mitigation required.
     # Installed straight from Microsoft's CDN rather than the Chocolatey
     # community feed: choco's visualstudio2022-workload-vctools package
     # deterministically fails to resolve its chocolatey-dotnetfx.extension
@@ -78,9 +77,6 @@ runs:
     # that package wraps anyway. Exit code 3010 means "success, reboot required"
     # and is treated as success. Retry guards against transient CDN/network blips.
     - name: Install Visual Studio 2022 C++ build tools
-      if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||
-          steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' ||
-          steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true'
       uses: nick-fields/retry@v4
       with:
         timeout_minutes: 30
