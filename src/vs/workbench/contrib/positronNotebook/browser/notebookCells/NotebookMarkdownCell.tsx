@@ -112,6 +112,7 @@ export function NotebookMarkdownCell({ cell }: { cell: PositronNotebookMarkdownC
 						ref={markdownContentRef}
 						aria-label={renderedMarkdownContent}
 						className='cell-contents positron-notebook-cell-outputs'
+						// eslint-disable-next-line local/code-context-menu-keyboard -- focus sits on the cell, not this section, so the cell would need to own the keyboard menu.
 						onContextMenu={handleContextMenu}
 						onDoubleClick={toggleEditor}
 					>

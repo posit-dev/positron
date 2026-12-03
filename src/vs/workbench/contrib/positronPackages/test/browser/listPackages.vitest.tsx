@@ -319,14 +319,25 @@ describe('ListPackages', () => {
 	const rightClick = (user: ReturnType<typeof userEvent.setup>, name: string) =>
 		user.pointer({ keys: '[MouseRight]', target: itemRow(name) as HTMLElement });
 
+	/**
+	 * Presses Shift+F10 or the Menu key the way the browser does: macOS sends only the key, and
+	 * Windows and Linux follow it with a contextmenu event.
+	 */
+	function pressContextMenuKey(element: HTMLElement, init: KeyboardEventInit) {
+		// eslint-disable-next-line testing-library/prefer-user-event -- user.keyboard targets document.activeElement, and the virtualized grid takes no real DOM focus in happy-dom.
+		fireEvent.keyDown(element, init);
+		if (!isMacintosh) {
+			fireEvent.contextMenu(element);
+		}
+	}
+
 	it('opens the context menu for the selected package on Shift+F10', async () => {
 		renderList(NARROW_VIEWPORT_WIDTH);
 		expect(await screen.findByText('numpy')).toBeInTheDocument();
 		act(() => onDidChangePackages.fire(['numpy']));
 		await waitFor(() => expect(listRow('numpy')).toHaveClass('selected'));
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- user.keyboard targets document.activeElement, and the virtualized grid takes no real DOM focus in happy-dom.
-		fireEvent.keyDown(screen.getByText('numpy'), { key: 'F10', code: 'F10', shiftKey: true });
+		pressContextMenuKey(screen.getByText('numpy'), { key: 'F10', code: 'F10', shiftKey: true });
 
 		expect(menuLabels()).toEqual([
 			'Show Help',
@@ -344,8 +355,7 @@ describe('ListPackages', () => {
 		act(() => onDidChangePackages.fire(['numpy']));
 		await waitFor(() => expect(listRow('numpy')).toHaveClass('selected'));
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
-		fireEvent.keyDown(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
+		pressContextMenuKey(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
 
 		expect(menuLabels()).toContain('Show Help');
 	});
@@ -360,10 +370,9 @@ describe('ListPackages', () => {
 		act(() => onDidChangePackages.fire(['numpy']));
 		await waitFor(() => expect(listRow('numpy')).toHaveClass('selected'));
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
+		// eslint-disable-next-line testing-library/prefer-user-event -- see pressContextMenuKey.
 		fireEvent.keyDown(screen.getByText('numpy'), { key: 'ArrowDown', code: 'ArrowDown' });
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
-		fireEvent.keyDown(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
+		pressContextMenuKey(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
 
 		// numpy is still the selection, so a menu naming numpy means we targeted the wrong row.
 		expect(menuLabels()).toContain(`Copy 'pandas (2.0.0)'`);
@@ -380,11 +389,10 @@ describe('ListPackages', () => {
 		await user.click(itemRow('numpy') as HTMLElement);
 		await waitFor(() => expect(listRow('numpy')).toHaveClass('selected'));
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
+		// eslint-disable-next-line testing-library/prefer-user-event -- see pressContextMenuKey.
 		fireEvent.keyDown(screen.getByText('numpy'), { key: 'ArrowDown', code: 'ArrowDown', shiftKey: true });
 		await waitFor(() => expect(listRow('pandas')).toHaveClass('selected'));
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
-		fireEvent.keyDown(screen.getByText('numpy'), { key: 'F10', code: 'F10', shiftKey: true });
+		pressContextMenuKey(screen.getByText('numpy'), { key: 'F10', code: 'F10', shiftKey: true });
 
 		expect(lastMenuLabels()).toEqual(['Copy 2 Packages', 'Copy All', 'Update Packages', 'Uninstall Packages']);
 		runMenuAction('Copy 2 Packages');
@@ -396,8 +404,7 @@ describe('ListPackages', () => {
 		renderList(NARROW_VIEWPORT_WIDTH);
 		expect(await screen.findByText('numpy')).toBeInTheDocument();
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
-		fireEvent.keyDown(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
+		pressContextMenuKey(screen.getByText('numpy'), { key: 'ContextMenu', code: 'ContextMenu' });
 
 		expect(menuLabels()).toContain(`Copy 'numpy (1.26.0)'`);
 	});
@@ -411,8 +418,7 @@ describe('ListPackages', () => {
 		await user.type(screen.getByPlaceholderText('Filter packages'), 'nosuchpackage');
 		expect(await screen.findByText('No packages found.')).toBeInTheDocument();
 
-		// eslint-disable-next-line testing-library/prefer-user-event -- see the note on the Shift+F10 test above.
-		fireEvent.keyDown(screen.getByText('No packages found.'), { key: 'ContextMenu', code: 'ContextMenu' });
+		pressContextMenuKey(screen.getByText('No packages found.'), { key: 'ContextMenu', code: 'ContextMenu' });
 
 		expect(showContextMenu).not.toHaveBeenCalled();
 	});

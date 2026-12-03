@@ -22,6 +22,7 @@ import { IAction, Separator } from '../../../../../base/common/actions.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
+import { useContextMenuTrigger } from '../../../../../base/browser/positronContextMenuTrigger.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { RuntimeIcon } from './runtimeIcon.js';
 import { getFittedSessionName, getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
@@ -295,23 +296,14 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 		};
 
 	/**
-	 * Opens the context menu below the tab on Shift+F10 or the Menu key. The tab opens its menu on
-	 * mouse down, not on contextmenu, so these keys are handled here on every platform.
+	 * Opens the context menu below the tab on Shift+F10 or the Menu key. The tab opens its mouse
+	 * menu on mouse down, so the hook handles only the keys. Keys typed in the rename input are
+	 * left to the input.
 	 */
-	const handleKeyDown =
-		(e: KeyboardEvent<HTMLDivElement>) => {
-			// Leave keys typed in the rename input to the input.
-			if (e.target !== e.currentTarget) {
-				return;
-			}
-			if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
-				e.preventDefault();
-				e.stopPropagation();
-				hoverManager?.hideHover();
-				const rect = e.currentTarget.getBoundingClientRect();
-				showContextMenu(rect.left, rect.bottom);
-			}
-		};
+	const contextMenuTrigger = useContextMenuTrigger<HTMLDivElement>(({ anchor }) => {
+		hoverManager?.hideHover();
+		showContextMenu(anchor.x, anchor.y);
+	}, { keyboardOnly: true, onlyWhenTargetIsElement: true });
 
 	/**
 	 * Tracks whether the pointer is over the tab, which drives the hover. React's
@@ -581,7 +573,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			role='tab'
 			tabIndex={isActiveTab ? 0 : -1}
 			onClick={handleClick}
-			onKeyDown={handleKeyDown}
+			onKeyDown={contextMenuTrigger.onKeyDown}
 			onMouseDown={handleMouseDown}
 			onMouseEnter={handleMouseEnter}
 			onMouseLeave={handleMouseLeave}

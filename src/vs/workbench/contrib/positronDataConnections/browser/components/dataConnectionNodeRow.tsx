@@ -374,6 +374,7 @@ export const DataConnectionNodeRow = ({ countLabel, dto, handle, labelPrefix, on
 			ref={rowRef}
 			className={positronClassNames('data-connection-node-row', { 'group': isGroup })}
 			onClick={onClick}
+			// eslint-disable-next-line local/code-context-menu-keyboard -- the tree keeps focus on its own container, so keyboard menus cannot reach rows until the data grid handles them.
 			onContextMenu={onContextMenu}
 			onDoubleClick={onDoubleClick}
 		>

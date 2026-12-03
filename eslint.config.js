@@ -201,6 +201,8 @@ export default defineConfig(
 			],
 			// Do not allow non-interactive elements to have interactive handlers
 			'jsx-a11y/no-static-element-interactions': 'error',
+			// Right-click menus must open from the keyboard too (see .claude/rules/accessibility.md)
+			'local/code-context-menu-keyboard': 'error',
 		},
 	},
 	// React Tests

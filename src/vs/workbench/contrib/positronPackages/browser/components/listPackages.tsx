@@ -18,6 +18,8 @@ import React, {
 
 // Other dependencies.
 import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
+import { isHTMLElement } from '../../../../../base/browser/dom.js';
+import { useContextMenuTrigger } from '../../../../../base/browser/positronContextMenuTrigger.js';
 import { ActionBarFilter, ActionBarFilterHandle } from '../../../../../platform/positronActionBar/browser/components/actionBarFilter.js';
 import { ViewsProps } from '../positronPackages.js';
 import { IAction, Separator } from '../../../../../base/common/actions.js';
@@ -546,16 +548,6 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 				// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 				<div
 					className={positronClassNames('packages-list-item', `item-size-${itemSize}`, { 'recently-changed': flashedIds.has(pkg.id) })}
-					onContextMenu={(e) => {
-						// Right-click. The data grid's row cell calls e.stopPropagation() on
-						// mousedown, so right-click handling lives on contextmenu instead.
-						e.preventDefault();
-						e.stopPropagation();
-						// The menu acts on the selection. The grid's mousedown has already
-						// settled it: right-clicking inside the selection keeps it, and
-						// right-clicking any other row selects just that row.
-						showPackageContextMenu(listInstance.getSelectedItems(), { x: e.clientX, y: e.clientY });
-					}}
 					onDoubleClick={() => {
 						// Double-click pins the editor (matching the Extensions pane behaviour).
 						lastOpenedRef.current = pkg.name;
@@ -760,17 +752,21 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 		});
 	};
 
-	// Shift+F10 and the ContextMenu key open the row menu, which is the keyboard equivalent of
-	// right-click. The data grid keeps DOM focus on its own container rather than on a row, so a
-	// keyboard-fired contextmenu event targets that container and never reaches the row's
-	// onContextMenu handler; the list has to translate these keys itself. This matters most below
-	// the narrow-width threshold, where the menu is the only route to the row's actions, but it is
-	// deliberately not width-gated: the menu's Copy and Uninstall entries have no button at any
-	// width. The keydown bubbles up from the focused grid container to this wrapper.
-	const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-		const isContextMenuKey = e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
-		if (!isContextMenuKey) {
-			return;
+	// Opens the row menu on right-click, Shift+F10, and the Menu key. The hook sits on the wrapper
+	// around the list, because the data grid keeps DOM focus on its own container rather than on a
+	// row: the keys and a keyboard-fired contextmenu event both reach the wrapper, never the row.
+	// The menu matters most below the narrow-width threshold, where it is the only route to the
+	// row's actions, but it is not width-gated: Copy and Uninstall have no button at any width.
+	const contextMenuTrigger = useContextMenuTrigger<HTMLDivElement>(({ element, target, fromKeyboard, anchor }) => {
+		if (!fromKeyboard) {
+			// Right-click opens the menu only on a row. The menu acts on the selection, which the
+			// grid's mousedown has already settled: right-clicking inside the selection keeps it,
+			// and right-clicking any other row selects just that row.
+			if (!isHTMLElement(target) || !target.closest('.packages-list-item')) {
+				return false;
+			}
+			showPackageContextMenu(listInstance.getSelectedItems(), anchor);
+			return true;
 		}
 
 		// The menu acts on the selection when the cursor row is part of it (a click, or a
@@ -779,12 +775,8 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 		// counterpart of right-clicking an unselected row.
 		const cursorItem = listInstance.getCursorItem();
 		if (!cursorItem) {
-			return;
+			return false;
 		}
-
-		e.preventDefault();
-		e.stopPropagation();
-
 		if (!listInstance.getSelectedItems().includes(cursorItem)) {
 			listInstance.selectRow(listInstance.cursorRowIndex);
 		}
@@ -793,9 +785,10 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 		// The class is PositronList's default row styling, applied by the list itself. Falling back
 		// to the wrapper keeps the menu reachable if the row is scrolled out of the rendered window.
 		// eslint-disable-next-line no-restricted-syntax -- the row belongs to PositronList's DOM and carries no role or text of its own to query by.
-		const cursorRow = e.currentTarget.querySelector('.positron-list-row.focused');
-		showPackageContextMenu(listInstance.getSelectedItems(), (cursorRow as HTMLElement | null) ?? e.currentTarget);
-	};
+		const cursorRow = element.querySelector('.positron-list-row.focused');
+		showPackageContextMenu(listInstance.getSelectedItems(), isHTMLElement(cursorRow) ? cursorRow : element);
+		return true;
+	});
 
 	// Only show the "No packages found" message when the user has narrowed the
 	// list (free text or active category filters). An unfiltered empty list
@@ -820,8 +813,7 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 					onFilterTextChanged={handleFilterTextChanged}
 				/>
 			</div>
-			{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- this wrapper only relays a key the focused grid inside it does not handle; the grid owns the focus and the roles. */}
-			<div className='packages-list-container' onKeyDown={handleListKeyDown}>
+			<div className='packages-list-container' {...contextMenuTrigger}>
 				<PositronList
 					emptyListRenderer={emptyListRenderer}
 					instance={listInstance}

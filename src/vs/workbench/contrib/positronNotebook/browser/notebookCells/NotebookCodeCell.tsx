@@ -26,6 +26,7 @@ import { CellOutputCollapseButton } from './CellOutputCollapseButton.js';
 import { useNotebookInstance, useNotebookOptions } from '../NotebookInstanceProvider.js';
 import { CodeCellStatusFooter } from './CodeCellStatusFooter.js';
 import { getActiveWindow, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { useContextMenuTrigger } from '../../../../../base/browser/positronContextMenuTrigger.js';
 import { IAction, Separator } from '../../../../../base/common/actions.js';
 import { renderHtml } from '../../../../../base/browser/positron/renderHtml.js';
 import { ShadowDomContent } from '../../../../../base/browser/positron/ShadowDomContent.js';
@@ -143,22 +144,21 @@ const CellOutputsSection = React.memo(function CellOutputsSection({ cell, output
 		cell.container?.focus();
 	};
 
-	const handleContextMenu = (event: React.MouseEvent) => {
+	// Opens the output menu on right-click, Shift+F10, and the Menu key. The outputs can be
+	// taller than the view, so a keyboard menu opens at their top.
+	const contextMenuTrigger = useContextMenuTrigger<HTMLElement>(({ target, anchor: { x, y } }) => {
 		// Only show context menu if there are outputs
 		if (!hasOutputs) {
-			return;
+			return false;
 		}
 
-		const x = event.clientX;
-		const y = event.clientY;
-
 		// Check if the click target is an <img> with a data: URL
-		const src = isHTMLElement(event.target) && event.target.tagName === 'IMG'
-			? (event.target as HTMLImageElement).src
+		const src = isHTMLElement(target) && target.tagName === 'IMG'
+			? (target as HTMLImageElement).src
 			: undefined;
 		const imageDataUrl = src?.startsWith('data:') ? src : undefined;
 
-		const targetElement = isHTMLElement(event.target) ? event.target : undefined;
+		const targetElement = isHTMLElement(target) ? target : undefined;
 		// Identify the clicked output so image actions can distinguish siblings.
 		const imageOutputId = targetElement?.dataset.positronImageOutputId;
 		const jsonOutputElement = targetElement?.closest<HTMLElement>('[data-positron-json-output-id]');
@@ -223,7 +223,8 @@ const CellOutputsSection = React.memo(function CellOutputsSection({ cell, output
 
 			showContextMenu({ x, y }, getClipboardActions, onHide, menuActionOptions);
 		}, 0);
-	};
+		return true;
+	}, { keyboardAnchor: 'inside' });
 
 	return (
 		<div className={positronClassNames(
@@ -240,8 +241,9 @@ const CellOutputsSection = React.memo(function CellOutputsSection({ cell, output
 				role='region'
 				tabIndex={0}
 				onBlur={handleOutputBlur}
-				onContextMenu={handleContextMenu}
+				onContextMenu={contextMenuTrigger.onContextMenu}
 				onFocus={handleOutputFocus}
+				onKeyDown={contextMenuTrigger.onKeyDown}
 			>
 				<div ref={outputsInnerRef} className={positronClassNames(
 					'positron-notebook-code-cell-outputs-inner',
