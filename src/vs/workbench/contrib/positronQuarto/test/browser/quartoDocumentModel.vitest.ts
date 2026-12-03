@@ -261,10 +261,10 @@ x <- 1
 			expect(model.primaryLanguage).toBe('julia');
 		});
 
-		it('takes the host language of an Rcpp cell, which runs in R', () => {
+		it('takes the host language of an Rcpp cell, which runs in R, in a knitr document', () => {
 			// No extension provides Rcpp runtimes, but Rcpp cells compile in R,
-			// so a document whose first cell is Rcpp gets an R kernel.
-			const content = [
+			// so a knitr document whose first cell is Rcpp gets an R kernel.
+			const cells = [
 				'```{Rcpp}',
 				'int one() { return 1; }',
 				'```',
@@ -273,10 +273,14 @@ x <- 1
 				'x = 1',
 				'```',
 				'',
-			].join('\n');
-			const model = createModel(content);
+			];
+			const knitr = createModel(['---', 'engine: knitr', '---', '', ...cells].join('\n'));
+			// Elsewhere render never runs the Rcpp cell, so it doesn't pick the kernel.
+			const jupyter = createModel(cells.join('\n'));
+			// Quarto renders an R Markdown file with knitr whatever its frontmatter says.
+			const rmd = createModel(cells.join('\n'), URI.file('/test.Rmd'));
 
-			expect(model.primaryLanguage).toBe('r');
+			expect([knitr.primaryLanguage, jupyter.primaryLanguage, rmd.primaryLanguage, rmd.knitrEngine]).toEqual(['r', 'python', 'r', true]);
 		});
 
 		it('handles document without frontmatter', () => {
