@@ -686,6 +686,10 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 				return extHostNotebookFeatures.getOutputCache();
 			},
 
+			async loadOutputsFromFile(notebookUri: string, file: vscode.Uri): Promise<positron.notebooks.LoadOutputsResult> {
+				return extHostNotebookFeatures.loadOutputsFromFile(notebookUri, file);
+			},
+
 			async getCellOutputs(notebookUri: string, cellIndex: number): Promise<positron.notebooks.NotebookCellOutput[]> {
 				return extHostNotebookFeatures.getCellOutputs(notebookUri, cellIndex);
 			},

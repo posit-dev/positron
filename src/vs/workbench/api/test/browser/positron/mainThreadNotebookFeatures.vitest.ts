@@ -26,7 +26,12 @@ import { NOTEBOOK_EDITOR_ID } from '../../../../contrib/notebook/common/notebook
 import { MainThreadNotebookFeatures } from '../../../browser/positron/mainThreadNotebookFeatures.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { QuartoNotebook, QuartoNotebooks } from '../../../../contrib/positronQuarto/browser/quartoNotebook.js';
-import { IQuartoOutputCacheService } from '../../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
+import { ICachedCellOutput, ICachedDocument, IQuartoOutputCacheService } from '../../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
+import { QuartoOutputContribution } from '../../../../contrib/positronQuarto/browser/quartoOutputManager.js';
+import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
+import { ITextModel } from '../../../../../editor/common/model.js';
+import { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
 
 const { mockRasterizeSvgToPng } = vi.hoisted(() => ({ mockRasterizeSvgToPng: vi.fn() }));
 vi.mock('../../../../contrib/positronNotebook/browser/svgToPng.js', () => ({
@@ -80,6 +85,8 @@ function createFeatures(outputItems: { mime: string; data: VSBuffer }[]): MainTh
 		stubInterface<IRuntimeSessionService>(),
 		quartoInstantiationService(),
 		stubInterface<IQuartoOutputCacheService>(),
+		stubInterface<ICodeEditorService>(),
+		stubInterface<IFileService>(),
 	);
 }
 
@@ -207,6 +214,8 @@ describe('MainThreadNotebookFeatures $getActiveNotebookContext', () => {
 			}),
 			quartoInstantiationService(options.quartoNotebooks, options.activeQuartoNotebook),
 			stubInterface<IQuartoOutputCacheService>(),
+			stubInterface<ICodeEditorService>(),
+			stubInterface<IFileService>(),
 		);
 	}
 
@@ -399,6 +408,8 @@ describe('MainThreadNotebookFeatures output cache', () => {
 			stubInterface<IRuntimeSessionService>(),
 			quartoInstantiationService(),
 			cacheService,
+			stubInterface<ICodeEditorService>(),
+			stubInterface<IFileService>(),
 		);
 		return { features };
 	}
@@ -421,5 +432,426 @@ describe('MainThreadNotebookFeatures output cache', () => {
 
 		expect(URI.revive(cache!.uri).scheme).toBe('vscode-userdata');
 		features.dispose();
+	});
+});
+
+describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
+	createLightTestContainer().build();
+
+	const DOC = URI.file('/work/doc.qmd');
+	const FILE = URI.file('/tmp/outputs.ipynb');
+	const text = (data: string) => ({ outputId: `id-${data}`, items: [{ mime: 'text/plain', data }] });
+	const cell = (index: number, hash: string, data = 'x'): ICachedCellOutput => ({ cellId: `${index}-${hash}`, contentHash: hash, outputs: [text(data)] });
+
+	interface Harness {
+		features: MainThreadNotebookFeatures;
+		readFile: ReturnType<typeof vi.fn>;
+		parseIpynb: ReturnType<typeof vi.fn>;
+		mergeCells: ReturnType<typeof vi.fn>;
+		flushCache: ReturnType<typeof vi.fn>;
+		editors: ICodeEditor[];
+		/** Runs when `mergeCells` is awaited, to model the world changing mid-await. */
+		duringMerge: { run?: () => void };
+	}
+
+	/** A code editor whose model is `uri`, with `contribution` (or none, as in a peek or diff side). */
+	function editorOn(uri: URI | undefined, contribution?: Partial<QuartoOutputContribution>): ICodeEditor {
+		return stubInterface<ICodeEditor>({
+			getModel: () => uri ? stubInterface<ITextModel>({ uri }) : null,
+			getContribution: ((id: string) => id === QuartoOutputContribution.ID ? contribution ?? null : null) as ICodeEditor['getContribution'],
+		});
+	}
+
+	function contributionStub(overrides: Partial<{ pushCells: (cells: readonly ICachedCellOutput[]) => unknown; applyPushToStash: unknown; canShowOutputs: boolean }> = {}) {
+		return {
+			pushCells: vi.fn(overrides.pushCells ?? (async (cells: readonly ICachedCellOutput[]) => ({ matched: cells.length, skipped: 0 }))),
+			applyPushToStash: vi.fn(overrides.applyPushToStash as never ?? (() => undefined)),
+			canShowOutputs: vi.fn(() => overrides.canShowOutputs ?? true),
+		};
+	}
+
+	function build(options: { cells?: ICachedCellOutput[]; parsed?: ICachedDocument | null | 'throw'; editors?: ICodeEditor[] } = {}): Harness {
+		const cells = options.cells ?? [cell(0, 'h0')];
+		const editors = options.editors ?? [];
+		const duringMerge: Harness['duringMerge'] = {};
+		const readFile = vi.fn(async () => ({ value: VSBuffer.fromString('FILE-TEXT') }));
+		const parseIpynb = vi.fn((_uri: URI, _text: string) => {
+			if (options.parsed === 'throw') {
+				throw new SyntaxError('Unexpected token');
+			}
+			return options.parsed === null ? undefined : options.parsed ?? { sourceUri: DOC.toString(), lastUpdated: 0, cells };
+		});
+		const mergeCells = vi.fn(async (_uri: URI, merged: readonly ICachedCellOutput[]) => {
+			duringMerge.run?.();
+			return { merged: merged.length, invalid: 0 };
+		});
+		const flushCache = vi.fn(async () => { });
+		const features = new MainThreadNotebookFeatures(
+			stubInterface<IExtHostContext>(),
+			stubInterface<IEditorService>(),
+			stubInterface<IPositronNotebookService>(),
+			stubInterface<ILogService>({ warn: vi.fn(), info: vi.fn() }),
+			stubInterface<IConfigurationService>(),
+			stubInterface<IRuntimeSessionService>(),
+			quartoInstantiationService(),
+			stubInterface<IQuartoOutputCacheService>({ parseIpynb, mergeCells, flushCache }),
+			stubInterface<ICodeEditorService>({ listCodeEditors: () => editors }),
+			stubInterface<IFileService>({ readFile: readFile as never }),
+		);
+		return { features, readFile, parseIpynb, mergeCells, flushCache, editors, duringMerge };
+	}
+
+	describe('with an editor showing the document', () => {
+		it('pushes through the editor, flushes the cache, and reports live', async () => {
+			const contribution = contributionStub();
+			const h = build({ editors: [editorOn(DOC, contribution as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result).toEqual({ matched: 1, skipped: 0, live: true });
+			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
+			expect(h.flushCache).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }));
+			expect(h.mergeCells).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('reads the file through the file service at the given URI, whatever its scheme', async () => {
+			const remote = URI.from({ scheme: 'vscode-remote', authority: 'ssh-remote+box', path: '/tmp/outputs.ipynb' });
+			const h = build({ editors: [editorOn(DOC, contributionStub() as never)] });
+
+			await h.features.$loadOutputsFromFile(DOC.toString(), remote);
+
+			expect(h.readFile).toHaveBeenCalledWith(expect.objectContaining({ scheme: 'vscode-remote', authority: 'ssh-remote+box' }));
+			expect(h.parseIpynb).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), 'FILE-TEXT');
+			h.features.dispose();
+		});
+
+		it('does not use an embedded editor on the same model that has no output contribution', async () => {
+			const peek = editorOn(DOC);
+			const real = contributionStub();
+			const h = build({ editors: [peek, editorOn(DOC, real as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result.live).toBe(true);
+			expect(real.pushCells).toHaveBeenCalledTimes(1);
+			h.features.dispose();
+		});
+
+		// The contribution is registered on every code editor, so having one proves nothing: a diff
+		// editor side, an editor with inline output off, and an editor on a Python file all have it.
+		it('treats an editor whose contribution cannot show outputs as no editor', async () => {
+			const diffSide = contributionStub({ canShowOutputs: false });
+			const h = build({ editors: [editorOn(DOC, diffSide as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result.live).toBe(false);
+			expect(diffSide.pushCells).not.toHaveBeenCalled();
+			expect(h.mergeCells).toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('pushes only to the editors that can show outputs when two show the document', async () => {
+			const diffSide = contributionStub({ canShowOutputs: false });
+			const real = contributionStub();
+			const h = build({ editors: [editorOn(DOC, diffSide as never), editorOn(DOC, real as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result.live).toBe(true);
+			expect(diffSide.pushCells).not.toHaveBeenCalled();
+			expect(real.pushCells).toHaveBeenCalledTimes(1);
+			h.features.dispose();
+		});
+
+		it('rejects an open document that is not Quarto, although its editor has a contribution', async () => {
+			const py = URI.file('/work/script.py');
+			const h = build({ editors: [editorOn(py, contributionStub({ canShowOutputs: false }) as never)] });
+
+			await expect(h.features.$loadOutputsFromFile(py.toString(), FILE)).rejects.toThrow(/Quarto|R Markdown/);
+			expect(h.readFile).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('pushes to every editor that shows the document, so two visible groups do not disagree', async () => {
+			const first = contributionStub();
+			const second = contributionStub({ pushCells: async () => ({ matched: 1, skipped: 0 }) });
+			const h = build({ editors: [editorOn(DOC, first as never), editorOn(DOC, second as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(first.pushCells).toHaveBeenCalledTimes(1);
+			expect(second.pushCells).toHaveBeenCalledTimes(1);
+			expect(result).toEqual({ matched: 1, skipped: 0, live: true });
+			expect(h.flushCache).toHaveBeenCalledTimes(1);
+			h.features.dispose();
+		});
+
+		it('still reports live when one of two editors left the document while its push waited', async () => {
+			const staying = contributionStub();
+			const leaving = contributionStub({ pushCells: async () => undefined });
+			const h = build({ editors: [editorOn(DOC, leaving as never), editorOn(DOC, staying as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result).toEqual({ matched: 1, skipped: 0, live: true });
+			expect(h.mergeCells).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('resolves a URI string with an encoded character to the editor model with the same URI', async () => {
+			const spaced = URI.file('/work/my doc #1.qmd');
+			const contribution = contributionStub();
+			const h = build({ editors: [editorOn(spaced, contribution as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(spaced.toString(), FILE);
+
+			expect(result.live).toBe(true);
+			expect(contribution.pushCells).toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('merges the pushed cells into the stash of every other editor, so a second group does not restore stale outputs', async () => {
+			const live = contributionStub();
+			const otherGroup = contributionStub();
+			const unrelated = contributionStub();
+			const h = build({ editors: [editorOn(DOC, live as never), editorOn(URI.file('/work/plain.txt'), otherGroup as never), editorOn(undefined, unrelated as never)] });
+
+			await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(otherGroup.applyPushToStash).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'h0')]);
+			expect(unrelated.applyPushToStash).toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('counts cells with an empty id or hash as skipped and does not push them', async () => {
+			const bad = { cellId: '', contentHash: 'h', outputs: [text('x')] };
+			const contribution = contributionStub();
+			const h = build({ cells: [cell(0, 'h0'), bad], editors: [editorOn(DOC, contribution as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result).toEqual({ matched: 1, skipped: 1, live: true });
+			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
+			h.features.dispose();
+		});
+
+		it('adds the cells the editor skipped (changed code) to the skipped count', async () => {
+			const contribution = contributionStub({ pushCells: async () => ({ matched: 1, skipped: 2 }) });
+			const h = build({ cells: [cell(0, 'a'), cell(1, 'b'), cell(2, 'c')], editors: [editorOn(DOC, contribution as never)] });
+
+			expect(await h.features.$loadOutputsFromFile(DOC.toString(), FILE)).toEqual({ matched: 1, skipped: 2, live: true });
+			h.features.dispose();
+		});
+	});
+
+	describe('with no editor showing the document', () => {
+		it('merges into the cache, reports not live, and does not throw', async () => {
+			const h = build({ cells: [cell(0, 'a'), cell(1, 'b')] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result).toEqual({ matched: 2, skipped: 0, live: false });
+			expect(h.mergeCells).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'a'), cell(1, 'b')]);
+			h.features.dispose();
+		});
+
+		it('merges into the stash of a background tab: an editor that now shows another document', async () => {
+			const background = contributionStub();
+			const h = build({ editors: [editorOn(URI.file('/work/other.qmd'), background as never)] });
+
+			await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(background.applyPushToStash).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'h0')]);
+			h.features.dispose();
+		});
+
+		it.each(['/work/a.qmd', '/work/A.QMD', '/work/a.Rmd'])('accepts %s', async path => {
+			const h = build();
+
+			expect((await h.features.$loadOutputsFromFile(URI.file(path).toString(), FILE)).live).toBe(false);
+			h.features.dispose();
+		});
+
+		it.each(['/work/a.ipynb', '/work/a.md', '/work/a', '/work/a.qmd.bak'])('rejects %s and names the cause', async path => {
+			const h = build();
+
+			await expect(h.features.$loadOutputsFromFile(URI.file(path).toString(), FILE)).rejects.toThrow(/Quarto|R Markdown/);
+			expect(h.mergeCells).not.toHaveBeenCalled();
+			expect(h.readFile).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('treats an embedded editor on the document that has no contribution as no editor', async () => {
+			const h = build({ editors: [editorOn(DOC)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result.live).toBe(false);
+			expect(h.mergeCells).toHaveBeenCalled();
+			h.features.dispose();
+		});
+	});
+
+	describe('races with the editors', () => {
+		// The file read and the cache merge both await, and a tab can switch during either one.
+		it('looks for the editor after reading the file, not before', async () => {
+			const contribution = contributionStub();
+			const editors: ICodeEditor[] = [];
+			const h = build({ editors });
+			h.readFile.mockImplementation(async () => {
+				editors.push(editorOn(DOC, contribution as never)); // the tab becomes active while the file is read
+				return { value: VSBuffer.fromString('FILE-TEXT') };
+			});
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(result.live).toBe(true);
+			expect(h.mergeCells).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('pushes live as well when the document becomes visible while the cache merge runs', async () => {
+			// An editor that restored from the cache before the merge wrote would otherwise show stale outputs.
+			const contribution = contributionStub();
+			const editors: ICodeEditor[] = [];
+			const h = build({ editors });
+			h.duringMerge.run = () => { editors.push(editorOn(DOC, contribution as never)); };
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(h.mergeCells).toHaveBeenCalled();
+			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
+			expect(result.live).toBe(true);
+			h.features.dispose();
+		});
+
+		it('falls back to the cache when the editor leaves the document while its push waits', async () => {
+			const leaving = contributionStub({ pushCells: async () => undefined });
+			const h = build({ editors: [editorOn(DOC, leaving as never)] });
+
+			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			expect(h.mergeCells).toHaveBeenCalled();
+			expect(result).toEqual({ matched: 1, skipped: 0, live: false });
+			h.features.dispose();
+		});
+
+		it('handles several pushes at once for one document without losing any', async () => {
+			const contribution = contributionStub();
+			const h = build({ editors: [editorOn(DOC, contribution as never)] });
+
+			const results = await Promise.all([1, 2, 3].map(() => h.features.$loadOutputsFromFile(DOC.toString(), FILE)));
+
+			expect(results.every(r => r.live && r.matched === 1)).toBe(true);
+			expect(contribution.pushCells).toHaveBeenCalledTimes(3);
+			h.features.dispose();
+		});
+	});
+
+	describe('concurrent loads of one document', () => {
+		// Two loads that interleave can write the cache out of order, leaving the file with the earlier
+		// push while the editor shows the later one. Loads of a document therefore run one at a time.
+		it('runs one load to completion before the next one starts', async () => {
+			const events: string[] = [];
+			let releaseFirst!: () => void;
+			const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+			let calls = 0;
+			const contribution = contributionStub({
+				pushCells: async (cells: readonly ICachedCellOutput[]) => {
+					const n = ++calls;
+					events.push(`start ${n}`);
+					if (n === 1) {
+						await firstGate;
+					}
+					events.push(`end ${n}`);
+					return { matched: cells.length, skipped: 0 };
+				},
+			});
+			const h = build({ editors: [editorOn(DOC, contribution as never)] });
+
+			const first = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const second = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			await new Promise(resolve => setTimeout(resolve, 0));
+			releaseFirst();
+			await Promise.all([first, second]);
+
+			expect(events).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
+			h.features.dispose();
+		});
+
+		it('does not hold up a different document', async () => {
+			let releaseFirst!: () => void;
+			const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+			const slow = contributionStub({ pushCells: async () => { await gate; return { matched: 1, skipped: 0 }; } });
+			const other = URI.file('/work/other.qmd');
+			const quick = contributionStub();
+			const h = build({ editors: [editorOn(DOC, slow as never), editorOn(other, quick as never)] });
+
+			const first = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(other.toString(), FILE);
+			releaseFirst();
+			await first;
+
+			expect(result.live).toBe(true);
+			h.features.dispose();
+		});
+
+		it('runs the next load after one that failed', async () => {
+			const h = build({ editors: [editorOn(DOC, contributionStub() as never)] });
+			h.readFile.mockRejectedValueOnce(new Error('ENOENT'));
+
+			const failed = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const next = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+
+			await expect(failed).rejects.toThrow(/ENOENT/);
+			expect((await next).live).toBe(true);
+			h.features.dispose();
+		});
+	});
+
+	describe('bad input', () => {
+		it('throws and names the cause when the file is not a Positron cache file', async () => {
+			const h = build({ parsed: null, editors: [editorOn(DOC, contributionStub() as never)] });
+
+			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/not a Positron output cache file/);
+			h.features.dispose();
+		});
+
+		it('throws and names the cause when the file is not JSON', async () => {
+			const h = build({ parsed: 'throw' });
+
+			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/outputs\.ipynb.*Unexpected token/s);
+			h.features.dispose();
+		});
+
+		it('throws and names the cause when the file cannot be read', async () => {
+			const h = build();
+			h.readFile.mockRejectedValue(new Error('ENOENT'));
+
+			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/Could not read.*ENOENT/s);
+			expect(h.mergeCells).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('does not touch any editor or the cache when the file is invalid', async () => {
+			const contribution = contributionStub();
+			const h = build({ parsed: null, editors: [editorOn(DOC, contribution as never)] });
+
+			await h.features.$loadOutputsFromFile(DOC.toString(), FILE).catch(() => undefined);
+
+			expect(contribution.pushCells).not.toHaveBeenCalled();
+			expect(contribution.applyPushToStash).not.toHaveBeenCalled();
+			expect(h.flushCache).not.toHaveBeenCalled();
+			h.features.dispose();
+		});
+
+		it('accepts a file with no cells and changes nothing', async () => {
+			const h = build({ cells: [] });
+
+			expect(await h.features.$loadOutputsFromFile(DOC.toString(), FILE)).toEqual({ matched: 0, skipped: 0, live: false });
+			h.features.dispose();
+		});
 	});
 });

@@ -11,7 +11,9 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { IPositronNotebookService } from '../../../../contrib/positronNotebook/browser/positronNotebookService.js';
 import { IQuartoOutputCacheService } from '../../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
 import { MainThreadNotebookFeatures } from '../../../browser/positron/mainThreadNotebookFeatures.js';
@@ -36,6 +38,8 @@ describe('MainThreadNotebookFeatures output cache schema', () => {
 			stubInterface<IRuntimeSessionService>(),
 			stubInterface<IInstantiationService>({ createInstance: (() => ({})) as IInstantiationService['createInstance'] }),
 			stubInterface<IQuartoOutputCacheService>({ cacheDirectory: URI.file('/cache') }),
+			stubInterface<ICodeEditorService>(),
+			stubInterface<IFileService>(),
 		);
 
 		expect((await features.$getOutputCache())!.schema).toBe(7);
