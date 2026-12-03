@@ -17,7 +17,7 @@ import { fileProcess, isPositronLog, parseLedger, parseSystemLine } from '../sha
 import { problem } from './lint-rules.mjs';
 import { CAUSE_LEAD_WORDS, lintPreconditionActions, OPENING_WORDS, RESULT_MAX, SCENARIO_ID, sentencesOf, stepListProblems, stepProblems, verifyProblems, wordsOf } from './lint-wording.mjs';
 import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.mjs';
-import { basename, escapeRegExp, isNewTestFile } from '../shared/text.mjs';
+import { basename, escapeRegExp, fileName, isNewTestFile } from '../shared/text.mjs';
 
 /** Lines outside fenced code blocks, with their index. */
 function prose(markdown) {
@@ -245,7 +245,7 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 		const state = String(text).split(' | ')[0];
 		const twice = new Set();
 		for (const [, path] of state.matchAll(FILES_PATH)) {
-			const name = basename(path);
+			const name = fileName(path);
 			if (!twice.has(name) && state.includes(`\`${name}\``)) {
 				twice.add(name);
 				problems.push(problem('file-named-twice', `${where} names ${name} twice, bare and as ${path}; write \`${path}\` once in place of the name, and the page shows it as ${name}`));
@@ -263,7 +263,7 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 			// A files/ path is the rule above's.
 			// A drive-positron helper the run set up with is not a test file.
 			if (findFile(files, m[1]) || APP_CONFIG.test(m[1]) || m[1].startsWith('files/') || HELPERS.has(basename(m[1]))) { continue; }
-			const same = files.filter(f => basename(f.path) === basename(m[1]));
+			const same = files.filter(f => fileName(f.path) === fileName(m[1]));
 			if (same.length > 1) {
 				problems.push(problem('file-name-ambiguous', `${where} names ${m[1]}, which matches ${same.map(f => f.path).join(' and ')}; name it by its files/ path`));
 				continue;
@@ -283,20 +283,19 @@ const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'iu');
 
 /**
  * The text with each listed name FILE_NAME can't read whole blanked, so a saved
- * `report #1.txt` isn't taken for an unsaved `1.txt`. Not basename(), which cuts a URL at # or ?.
+ * `report #1.txt` isn't taken for an unsaved `1.txt`.
  * Also the blanked names that match more than one listed file.
  */
 function blankOddNames(text, files) {
 	const paths = files.map(f => f.path);
-	const tail = p => p.split('/').pop();
-	const odd = [...new Set([...paths, ...paths.map(tail)])].filter(n => n && !WHOLE_FILE_NAME.test(n));
+	const odd = [...new Set([...paths, ...paths.map(fileName)])].filter(n => n && !WHOLE_FILE_NAME.test(n));
 	const ambiguous = [];
 	for (const n of odd.sort((a, b) => b.length - a.length)) {
 		// Only where the name stands alone, so a saved config.js leaves config.json.
 		const blanked = text.replace(new RegExp(`(?<![${NAME_CHAR}/.:@-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'giu'), ' ');
 		if (blanked === text) { continue; }
 		text = blanked;
-		const same = paths.filter(p => tail(p).toLowerCase() === n.toLowerCase());
+		const same = paths.filter(p => fileName(p).toLowerCase() === n.toLowerCase());
 		if (same.length > 1) { ambiguous.push([n, same]); }
 	}
 	return { text, ambiguous };

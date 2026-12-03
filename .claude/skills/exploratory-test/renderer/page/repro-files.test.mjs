@@ -329,6 +329,11 @@ test('table: a TSV splits on tabs, and a quoted field may span lines', () => {
 	assert.doesNotMatch(v, /Showing the first/);
 });
 
+test('files: a link to a file with ? or # in its name opens that file, not a query or a fragment', () => {
+	const html = renderWith('files/what? #1.txt', Buffer.from('x\n'));
+	assert.match(card(html, 1), /<a class="fn" href="files\/what%3F%20%231\.txt"/);
+});
+
 test('files: a nested file shows its workspace folder in the viewer and Test files, and on the card from its hidden folder on', () => {
 	const html = renderWith('files/ws-off/.vscode/settings.json', Buffer.from('{ "quarto.embeddedLanguageFeatures.native": false }\n'), 'settings.json');
 	const id = 'file-ws-off-vscode-settings-json';

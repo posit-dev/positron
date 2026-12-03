@@ -10,7 +10,7 @@
 // working when only the HTML is forwarded; `files/<path>` is the fallback.
 
 import { copyScript } from './page-common.mjs';
-import { basename, escapeHtml, escapeRegExp, unescapeHtml } from '../shared/text.mjs';
+import { escapeHtml, escapeRegExp, fileName, pathHref, unescapeHtml } from '../shared/text.mjs';
 
 // The viewer shows this many lines; Download has the rest.
 export const PREVIEW_LINES = 400;
@@ -169,7 +169,7 @@ export function resolveFiles(entries, readFile) {
 		// `rel` is where the file goes in the workspace; `dir` is its folder there, if any.
 		const rel = e.path.replace(/^files\//, '');
 		const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
-		const base = { ...e, name: basename(e.path), rel, dir, id: makeId(e.path, taken), ext, type: TYPE[ext] ?? (ext ? ext.toUpperCase() : 'File') };
+		const base = { ...e, name: fileName(e.path), rel, dir, id: makeId(e.path, taken), ext, type: TYPE[ext] ?? (ext ? ext.toUpperCase() : 'File') };
 		if (!bytes) {
 			return { ...base, kind: 'missing' };
 		}
@@ -199,7 +199,7 @@ export function findFile(files, ref) {
 	const bare = r.replace(/^files\//, '');
 	// A ledger entry has a path and no name, so take the name from the path:
 	// a file saved under a mirrored folder is still found by its file name.
-	const byName = files.filter(f => (f.name ?? basename(f.path)) === basename(bare));
+	const byName = files.filter(f => (f.name ?? fileName(f.path)) === fileName(bare));
 	return files.find(f => f.path === r || f.path === `files/${bare}`)
 		?? (byName.length === 1 ? byName[0] : null);
 }
@@ -207,7 +207,7 @@ export function findFile(files, ref) {
 /** Every entry a piece of markdown names, by its path or file name, in list order. */
 export function filesNamedIn(files, markdown) {
 	const text = String(markdown ?? '');
-	return files.filter(f => [f.path, f.name ?? basename(f.path)].some(n => new RegExp(`(?<![\\w/.-])${escapeRegExp(n)}(?!\\w|\\.\\w)`).test(text)));
+	return files.filter(f => [f.path, f.name ?? fileName(f.path)].some(n => new RegExp(`(?<![\\w/.-])${escapeRegExp(n)}(?!\\w|\\.\\w)`).test(text)));
 }
 
 function metaText(f) {
@@ -242,7 +242,7 @@ export function linkFilePaths(html, files) {
 		return skip ? part : part.replace(FILES_PATH, (whole, path) => {
 			const f = findFile(files, path);
 			return f && f.kind !== 'missing'
-				? `<a class="fn-view" href="${escapeHtml(f.path)}" data-file="${f.id}">view ${escapeHtml(shownName(f))}</a>`
+				? `<a class="fn-view" href="${escapeHtml(pathHref(f.path))}" data-file="${f.id}">view ${escapeHtml(shownName(f))}</a>`
 				: whole;
 		});
 	}).join('');
@@ -267,7 +267,7 @@ function fileChip(f, { path = false } = {}) {
 	if (f.kind === 'missing') {
 		return `<code>${label}</code>`;
 	}
-	return `<a class="fn" href="${escapeHtml(f.path)}" data-file="${f.id}" title="Open ${escapeHtml(f.rel)}">${label}</a>`;
+	return `<a class="fn" href="${escapeHtml(pathHref(f.path))}" data-file="${f.id}" title="Open ${escapeHtml(f.rel)}">${label}</a>`;
 }
 
 /**
@@ -285,9 +285,8 @@ export function linkFiles(html, files) {
 			return f ? fileChip(f) : whole;
 		})
 		.replace(/<code>([^<]+)<\/code>/g, (whole, name) => {
-			// Only a span that is a name and nothing else; a listed file of any type.
-			const t = unescapeHtml(name).trim();
-			const f = /^[\w./-]+$/.test(t) ? findFile(files, t) : null;
+			// Only a span that is a listed file's whole name or path, of any type.
+			const f = findFile(files, unescapeHtml(name).trim());
 			return f ? fileChip(f) : whole;
 		});
 }
@@ -350,7 +349,7 @@ export function renderFileViewers(files) {
 			? `<button type="button" class="fv-b f-copy" data-src="src-${f.id}">${ICON.copy}<span>Copy</span></button>`
 			: '';
 		const embedded = f.kind === 'text' && f.text !== null;
-		const download = `<a class="fv-b f-dl" href="${escapeHtml(f.path)}" download="${escapeHtml(f.name)}"${embedded ? ` data-src="src-${f.id}"` : ''}>${ICON.download}<span>Download</span></a>`;
+		const download = `<a class="fv-b f-dl" href="${escapeHtml(pathHref(f.path))}" download="${escapeHtml(f.name)}"${embedded ? ` data-src="src-${f.id}"` : ''}>${ICON.download}<span>Download</span></a>`;
 		let body;
 		if (f.notebook) {
 			body = renderCells(f.notebook);
