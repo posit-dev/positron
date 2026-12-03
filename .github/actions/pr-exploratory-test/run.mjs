@@ -19,7 +19,7 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, ENVIRONMENT, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -71,12 +71,28 @@ mustEnv('ANTHROPIC_API_KEY');
 const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url));
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
-	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The container is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
+	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
 	`**Keep the logs in \`${WORK_DIR}/logs/\`.** Follow the skill's Logs section for the pre-launched instance and any you launch. The pre-launched instance's run directory is the only one under \`/tmp/positron-dev-launch/\` when you start, so note it before you launch another. A finding whose log was deleted cannot be checked by the person reading the report.`,
 	'**Do not look the PR up.** Leave out the report\'s `header.pr`, which the workflow adds, and start the ledger\'s header line at `Branch:`.',
 	`**The renderer is \`${RENDER_PATH}\`**, with \`lint-json.mjs\` and \`report.schema.json\` beside it.`,
 ];
 const CI_OVERRIDES_LIST = CI_OVERRIDES.map((text, i) => `${i + 1}. ${text}`).join('\n');
+
+const COLD_START_LINUX = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
+
+\`\`\`bash
+COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
+\`\`\`
+
+`;
+const COLD_START_WINDOWS = `On Windows, \`launch.sh\` starts the app through WMI, because R sessions die at startup in a process the agent spawns directly. The app gets the machine's environment, not your shell's, so \`env PATH=...\` and \`--pass-env\` do not reach it. You cannot make a tool read as absent by editing PATH: list that scenario as dropped and name this as the reason.
+
+\`\`\`bash
+/tmp/launch-cold.sh --repo "$PWD" --source-user-data-dir "$SEED_DIR" -- <app args>
+\`\`\`
+
+`;
 
 const CI_TAIL = `
 
@@ -84,13 +100,13 @@ const CI_TAIL = `
 
 # CI run
 
-You are running inside a GitHub Actions container. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
+You are running inside a GitHub Actions job. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
 
 ${CI_OVERRIDES_LIST}
 
-## What this container has
+## What this run has
 
-${ENVIRONMENT}
+${environment(process.platform)}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 
@@ -112,14 +128,7 @@ sed 's#node build/lib/preLaunch.ts#true#' \\
 chmod +x /tmp/launch-cold.sh
 \`\`\`
 
-To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
-
-\`\`\`bash
-COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
-env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
-\`\`\`
-
-Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
+${process.platform === 'win32' ? COLD_START_WINDOWS : COLD_START_LINUX}Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
 
 The Python extension caches uv and conda detection for the extension host's lifetime, and reloading the window does not restart the extension host. A fresh instance is the only reliable way to make one of those tools read as absent.
 

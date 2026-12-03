@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -707,4 +707,12 @@ test('the artifact text names the positron-builds run once', () => {
 	const body = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: '', runUrl: url, headSha: SHA, buildsRun: true });
 	assert.match(body, /positron-builds run\]\(.*runs\/2\); only posit-dev org members can open it/);
 	assert.equal(body.split(url).length - 1, 1);
+});
+
+test('environment describes a Windows run as Windows, and the gate keeps the Linux text', () => {
+	const windows = environment('win32');
+	assert.match(windows.split('Not available')[0], /on Windows x64/);
+	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
+	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
+	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
 });

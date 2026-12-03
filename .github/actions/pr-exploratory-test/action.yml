@@ -178,11 +178,20 @@ runs:
       if: inputs.mode != 'comment' && inputs.mode != 'summary'
       # Workaround for an Agent SDK bug that resolves the musl-variant binary
       # before the glibc one on Linux runners (claude-agent-sdk-typescript#296).
+      # Also keeps every OS on the same CLI version, so `opus` names the same model.
       shell: bash
       run: |
-        npm install -g @anthropic-ai/claude-code
-        echo "CLAUDE_CODE_PATH=$(which claude)" >> "$GITHUB_ENV"
-        claude --version
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # The postinstall swaps in the native binary; `which claude` is npm's
+          # shell shim, which the SDK cannot launch.
+          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
+          cli="$(cygpath -m "$(npm root -g)")/@anthropic-ai/claude-code/bin/claude.exe"
+        else
+          npm install -g @anthropic-ai/claude-code
+          cli="$(which claude)"
+        fi
+        echo "CLAUDE_CODE_PATH=$cli" >> "$GITHUB_ENV"
+        "$cli" --version
 
     - name: Run the Agent SDK
       id: agent

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 // lib.mjs (which loads the renderer). The tests check these match lib.mjs.
 export const COMMENT_MARKER = '<!-- exploratory-test -->';
 const SHA = /Exploratory testing\*\* ([0-9a-f]{7,40})/;
-const REPORT = /\[View report [^\]]*\]\((https:\/\/\S+?\/exploratory-report-(\d+)-\d+-([a-z0-9-]+?)-ubuntu-x64)\/index\.html\)/;
+const REPORT = /\[View report [^\]]*\]\((https:\/\/\S+?\/exploratory-report-(\d+)-\d+-([a-z0-9-]+?)-(?:ubuntu|windows)-x64)\/index\.html\)/;
 
 // More than this many findings in one comment is not a request to fix them.
 const MAX_ASKED = 10;
