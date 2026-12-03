@@ -65,7 +65,8 @@ export function absolutePath(p, base) {
 		return p;
 	}
 	return /^https?:\/\//i.test(base)
-		? new URL(p, base.endsWith('/') ? base : `${base}/`).href
+		// A # or ? in a file name is part of the name, not a fragment or query.
+		? new URL(p.replace(/[?#]/g, encodeURIComponent), base.endsWith('/') ? base : `${base}/`).href
 		: resolvePath(base, p);
 }
 

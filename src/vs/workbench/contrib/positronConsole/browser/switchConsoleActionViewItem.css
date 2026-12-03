@@ -1,0 +1,55 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * The Switch Console dropdown in the Console view title. These rules match the Terminal's
+ * Switch Terminal dropdown (terminal.css), and add the secondary side bar, where task layouts
+ * can put the Console.
+ */
+
+.part.panel > .title > .title-actions .switch-console > .monaco-select-box {
+	border-width: 1px;
+	border-style: solid;
+}
+
+.monaco-workbench .part.sidebar > .title > .title-actions .switch-console,
+.monaco-workbench .part.auxiliarybar > .title > .title-actions .switch-console {
+	display: flex;
+	align-items: center;
+	font-size: 11px;
+	margin-right: 0.3em;
+	height: 20px;
+	flex-shrink: 1;
+	margin-top: 7px;
+	border-width: 1px;
+	border-style: solid;
+}
+
+.monaco-workbench.mac .part.sidebar > .title > .title-actions .switch-console,
+.monaco-workbench.mac .part.auxiliarybar > .title > .title-actions .switch-console {
+	border-radius: 4px;
+}
+
+.monaco-workbench .part.sidebar > .title > .title-actions .switch-console > .monaco-select-box,
+.monaco-workbench .part.auxiliarybar > .title > .title-actions .switch-console > .monaco-select-box {
+	border: none !important;
+	display: block !important;
+	background-color: unset !important;
+	padding: 0 22px 0 6px;
+	/*
+	 * Shrink with the container, which can be narrower than the select box's 100px minimum,
+	 * so the right padding keeps the text clear of the dropdown arrow.
+	 */
+	min-width: 0;
+}
+
+.monaco-pane-view .pane > .pane-header .monaco-action-bar .switch-console {
+	border-width: 1px;
+	border-style: solid;
+}
+
+.monaco-pane-view .pane > .pane-header .monaco-action-bar .switch-console.action-item.select-container {
+	border: none !important;
+}
