@@ -40,7 +40,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { QUARTO_INLINE_OUTPUT_SPLIT_STATEMENTS_KEY } from '../../common/positronQuartoConfig.js';
-import { QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../../common/quartoParametersCell.js';
+import { QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../../common/quartoParameters.js';
 import { TestNotificationService } from '../../../../../platform/notification/test/common/testNotificationService.js';
 
 const TestLanguageRuntimeMetadata: ILanguageRuntimeMetadata = {
@@ -2215,22 +2215,14 @@ describe('QuartoExecutionManager', () => {
 		});
 	});
 
-	describe('Parameters cell', () => {
-		const kParameters = ['```{python}', '#| tags: [parameters]', 'alpha = 0.1', 'ratio = 2', '```'];
-		const kParametersCode = 'alpha = 0.1\nratio = 2';
-		const kUse = ['```{python}', 'print(alpha)', '```'];
-		const kOther = ['```{python}', 'y = 2', '```'];
+	describe('Parameters', () => {
 		const documentUri = URI.file('/parameters.qmd');
 
 		/**
-		 * Use a document made of the given front matter and cells (each the
-		 * lines of a fenced code block), and return its cells.
+		 * Use a document with the given primary language, made of the given
+		 * front matter and cells (each the lines of a fenced code block), and
+		 * return its cells.
 		 */
-		function useDocument(frontMatter: string[], ...blocks: string[][]): QuartoCodeCell[] {
-			return useDocumentIn('python', frontMatter, ...blocks);
-		}
-
-		/** As `useDocument`, for a document with the given primary language. */
 		function useDocumentIn(primaryLanguage: string, frontMatter: string[], ...blocks: string[][]): QuartoCodeCell[] {
 			const lines = frontMatter.length > 0 ? ['---', ...frontMatter, '---', ''] : [];
 			const cells = blocks.map((block, index): QuartoCodeCell => {
@@ -2282,116 +2274,13 @@ describe('QuartoExecutionManager', () => {
 			return (await executionsSent(run, executions)).map(([code]) => code);
 		}
 
-		it('runs the parameters before another cell, once', async () => {
-			const [, use, other] = useDocument(['jupyter: python3'], kParameters, kUse, kOther);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-			expect(await codeSent(() => executionManager.executeCell(documentUri, other), 1))
-				.toEqual(['y = 2']);
-		});
-
-		it('runs them before code that is run inline, once', async () => {
-			const [, use] = useDocument(['jupyter: python3'], kParameters, kUse);
-			const useRange = new Range(use.codeStartLine, 1, use.codeEndLine, 13);
-
-			expect(await codeSent(() => executionManager.executeInlineCells(documentUri, [useRange]), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-			expect(await codeSent(() => executionManager.executeInlineCells(documentUri, [useRange]), 1))
-				.toEqual(['print(alpha)']);
-		});
-
-		it('runs them once for cells that are queued together', async () => {
-			const [, use, other] = useDocument(['jupyter: python3'], kParameters, kUse, kOther);
-
-			const sent = await codeSent(async () => {
-				await Promise.all([
-					executionManager.executeCell(documentUri, use),
-					executionManager.executeCell(documentUri, other),
-				]);
-			}, 3);
-
-			expect(sent).toEqual([kParametersCode, 'print(alpha)', 'y = 2']);
-		});
-
-		it('runs them again once the parameters cell is edited', async () => {
-			let [, use] = useDocument(['jupyter: python3'], kParameters, kUse);
-			await codeSent(() => executionManager.executeCell(documentUri, use), 2);
-
-			const edited = ['```{python}', '#| tags: [parameters]', 'alpha = 0.5', 'ratio = 2', '```'];
-			[, use] = useDocument(['jupyter: python3'], edited, kUse);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
-				.toEqual(['alpha = 0.5\nratio = 2', 'print(alpha)']);
-		});
-
-		it('runs them again once the kernel has restarted', async () => {
-			const [, use] = useDocument(['jupyter: python3'], kParameters, kUse);
-			await codeSent(() => executionManager.executeCell(documentUri, use), 2);
-
-			mockSession.setRuntimeState(RuntimeState.Restarting);
-			mockSession.setRuntimeState(RuntimeState.Ready);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-		});
-
-		it('running the parameters cell itself runs it once, and counts', async () => {
-			const [parameters, use] = useDocument(['jupyter: python3'], kParameters, kUse);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, parameters), 1))
-				.toEqual([kParametersCode]);
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
-				.toEqual(['print(alpha)']);
-		});
-
-		it('running all cells does not run the parameters twice', async () => {
-			const cells = useDocument(['jupyter: python3'], kParameters, kUse);
-
-			expect(await codeSent(() => executionManager.executeCells(documentUri, cells), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-			expect(await codeSent(() => executionManager.executeCell(documentUri, cells[1]), 1))
-				.toEqual(['print(alpha)']);
-		});
-
-		it('running a line of the parameters cell runs only that line, and does not count', async () => {
-			const [parameters, use] = useDocument(['jupyter: python3'], kParameters, kUse);
-			const ratioLine = new Range(parameters.codeEndLine, 1, parameters.codeEndLine, 10);
-
-			expect(await codeSent(() => executionManager.executeInlineCells(documentUri, [ratioLine]), 1))
-				.toEqual(['ratio = 2']);
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-		});
-
-		it('still runs a single cell that has eval: false', async () => {
-			const [, skipped] = useDocument(['jupyter: python3'], kParameters, ['```{python}', '#| eval: false', 'print(alpha)', '```']);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, skipped), 2))
-				.toEqual([kParametersCode, 'print(alpha)']);
-		});
-
-		it('leaves a parameters cell with eval: false alone', async () => {
-			const [, use] = useDocument(
+		it('does not run a cell tagged parameters ahead of other cells', async () => {
+			const [, use] = useDocumentIn(
+				'python',
 				['jupyter: python3'],
-				['```{python}', '#| tags: [parameters]', '#| eval: false', 'alpha = 0.1', '```'],
-				kUse
+				['```{python}', '#| tags: [parameters]', 'alpha = 0.1', '```'],
+				['```{python}', 'print(alpha)', '```']
 			);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
-				.toEqual(['print(alpha)']);
-		});
-
-		it('leaves a knitr document alone', async () => {
-			const [, use] = useDocument(['engine: knitr'], kParameters, kUse);
-
-			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
-				.toEqual(['print(alpha)']);
-		});
-
-		it('does nothing when the setting is off', async () => {
-			await configurationService.setUserConfiguration(QUARTO_AUTO_LOAD_PARAMETERS_KEY, false);
-			const [, use] = useDocument(['jupyter: python3'], kParameters, kUse);
 
 			expect(await codeSent(() => executionManager.executeCell(documentUri, use), 1))
 				.toEqual(['print(alpha)']);

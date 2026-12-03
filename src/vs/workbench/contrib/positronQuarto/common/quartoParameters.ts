@@ -4,31 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { parse as parseYaml } from '../../../../base/common/yaml.js';
-import { parseCellExecutionOptions } from './quartoExecutionOptions.js';
 
 /**
- * Configuration key for running a document's parameters cell ahead of its
- * other cells. The setting is contributed by the Quarto extension, which does
+ * Configuration key for loading a document's parameters ahead of its cells. The setting is contributed by the Quarto extension, which does
  * the same for cells that run in the console; it is on unless set to false.
  */
 export const QUARTO_AUTO_LOAD_PARAMETERS_KEY = 'quarto.cells.autoLoadParameters';
 
-/** The tag that marks a cell as the one holding a document's parameters. */
-const PARAMETERS_TAG = 'parameters';
-
 /** Matches the YAML front matter block at the start of a document. */
 const FRONT_MATTER_REGEX = /^---\r?\n(?<content>[\s\S]*?)\r?\n---/;
-
-/**
- * Whether a cell is tagged `parameters` (`#| tags: [parameters]`), as
- * papermill and `quarto render -P` read it.
- *
- * @param code The cell's code, including its option lines
- */
-export function isParametersCell(code: string): boolean {
-	const tags = parseCellExecutionOptions(code).metadata['tags'];
-	return Array.isArray(tags) ? tags.includes(PARAMETERS_TAG) : tags === PARAMETERS_TAG;
-}
 
 /**
  * Whether a document is rendered by knitr rather than Jupyter, by the rules
