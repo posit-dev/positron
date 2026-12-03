@@ -43,10 +43,10 @@ Work the branches in order; the first match wins.
    the `AI: Create Diagnostic Report` ask (see `voice.md`).
 
 3. **Duplicate of an existing issue or discussion?**
-   Comment thanking them and linking the original. If certain, close as duplicate
-   and add the `duplicate` label. If it is a judgment call, ask the reporter to
-   confirm and let them close it. Cross-repo duplicates (assistant, ark, upstream
-   VS Code) get **linked, not closed**.
+   Comment thanking them and linking the original, and add the `duplicate` label
+   either way. If certain, close it as a duplicate. If it is a judgment call, ask the
+   reporter to confirm and let them close it. Cross-repo duplicates (assistant, ark,
+   upstream VS Code) get **linked, not closed**.
 
 4. **Actually an upstream VS Code issue?**
    Still ours to triage, but say so. See `upstream-and-assistant.md` for the search
@@ -56,6 +56,9 @@ Work the branches in order; the first match wins.
 5. **Not reproducible, or missing information?**
    Comment with specific asks, add `info needed`, leave `Status` empty. The issue
    stays in the intake queue and the next sweep will surface it as waiting.
+   This is deliberate, even though the wiki's triage checklist lists `info needed`
+   next to `Status = Triage`. An issue still waiting on the reporter is not ready
+   for triage.
 
 6. **Enough information to be triaged?**
    Label it (area/language + `support`), set the type (`Bug` / `Enhancement`),
@@ -120,12 +123,14 @@ Channels on a Jira ticket:
 
 - **Comment field** -- internal, for devs. Support generally does not read it.
 - **"Zendesk Support"** (from the *More* dropdown) -- reaches Support, who relay to
-  the customer. The workflow transition for this is named **`Notify Zendesk Support`**,
-  and it lands the ticket in `With Support` on its own.
+  the customer. Writing it is only half the reply: **Support does not get it until the
+  ticket moves to `With Support`** (the `With Support` or `Notify Zendesk Support`
+  transition). The transition has no screen and carries no text of its own, so it
+  cannot stand in for the reply.
 
-Moving a ticket to `With Support` is how you hand it back. Do that once you have
-replied and the next move belongs to Support or the customer -- it takes the ticket out
-of the working set, and they will return it if we are needed again.
+Moving a ticket to `With Support` is how you hand it back. Do that right after the
+Zendesk Support reply, once the next move belongs to Support or the customer. It takes
+the ticket out of the working set, and they will return it if we are needed again.
 
 Zendesk itself often holds context that never made it to Jira. Worth having access.
 And a 20-minute call with the customer frequently beats a week of ticket comments.
