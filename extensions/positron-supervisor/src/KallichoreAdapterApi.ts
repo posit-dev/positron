@@ -18,7 +18,7 @@ import { isAxiosError } from 'axios';
 import { KallichoreServerState } from './ServerState.js';
 import { KallichoreApiInstance, KallichoreTransport } from './KallichoreApiInstance.js';
 import { KallichoreInstances } from './KallichoreInstances.js';
-import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, resolveDefinitionEnv } from './interpreterDefinition';
+import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, InterpreterEnvironmentSetup, resolveDefinitionEnv } from './interpreterDefinition';
 import { DapComm } from './DapComm';
 import { HandshakeSocket } from './HandshakeSocket.js';
 import { describeServerOutput, findTerminalPathOverride, terminalEnvSetting } from './serverOutput.js';
@@ -1463,6 +1463,25 @@ export class KCApi implements PositronSupervisorApi {
 		}
 		this.log(`Applying interpreter definition "${definition.label}" (env: ${Object.keys(env).join(', ') || 'none'})`);
 		return env;
+	}
+
+	/**
+	 * Get the environment variables that loading modules, sourcing a startup
+	 * script, and setting variables produce, as for an interpreter definition,
+	 * starting from this process's environment.
+	 *
+	 * @param setup The modules, startup script, and variables.
+	 * @returns The variables that are set or changed, by name.
+	 */
+	async resolveEnvironmentSetup(setup: InterpreterEnvironmentSetup): Promise<Record<string, string>> {
+		const baseEnv: Record<string, string> = {};
+		for (const [name, value] of Object.entries(process.env)) {
+			if (value !== undefined) {
+				baseEnv[name] = value;
+			}
+		}
+		const moduleInit = setup.startupScript || setup.modules?.length ? await getModuleInitScript() : undefined;
+		return resolveDefinitionEnv(setup, baseEnv, process.platform, moduleInit);
 	}
 
 	/**

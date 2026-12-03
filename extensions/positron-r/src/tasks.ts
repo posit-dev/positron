@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import * as os from 'os';
 import { RSessionManager } from './session-manager';
-import { getForwardedSessionEnvVars, getRuntimeModuleEnvVars } from './r-process-environment';
+import { getForwardedSessionEnvVars, getRuntimeEnvVars } from './r-process-environment';
 import { prepCliEnvVars } from './uri-handler';
 
 export class RPackageTaskProvider implements vscode.TaskProvider {
@@ -87,9 +87,10 @@ export async function getRPackageTasks(editorFilePath?: string): Promise<vscode.
 	];
 
 	// Every task runs the session's R, so it needs the environment of that R's
-	// modules, as the console has. Task terminals don't get the module
-	// environment that other terminals get through shell integration.
-	const moduleEnv = await getRuntimeModuleEnvVars();
+	// modules, startup script, and interpreter definition, as the console has.
+	// Task terminals don't get the environment that other terminals get
+	// through shell integration.
+	const moduleEnv = await getRuntimeEnvVars();
 
 	return taskData.map(data => {
 		const taskEnv = { ...moduleEnv };

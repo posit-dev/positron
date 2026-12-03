@@ -250,13 +250,33 @@ export interface PositronSupervisorApi extends vscode.Disposable {
 	 * Get the environment variables a session's interpreter definition (from
 	 * the `interpreters.definitions` setting) sets, including the ones its
 	 * modules and startup script set. The values are complete: a variable the
-	 * definition adds to, such as PATH, includes its value in this process.
+	 * definition adds to, such as PATH, includes the value the interpreter
+	 * started from.
 	 *
 	 * @param session The session.
 	 * @returns The variables, or none if the session's runtime has no definition.
 	 * @throws If the definition's modules or startup script fail.
 	 */
 	getInterpreterDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>>;
+
+	/**
+	 * Get the environment variables that loading environment modules,
+	 * sourcing a startup script, and setting variables produce, the same way
+	 * an interpreter definition's are resolved. Modules and startup scripts
+	 * are skipped on Windows.
+	 *
+	 * @param setup The modules to load, the startup script to source, and the
+	 *   variables to set.
+	 * @returns The variables that are set or changed, by name. The values are
+	 *   complete: a variable the setup adds to, such as PATH, includes its
+	 *   value in this process.
+	 * @throws If the modules or the startup script fail.
+	 */
+	resolveEnvironmentSetup(setup: {
+		readonly modules?: readonly string[];
+		readonly startupScript?: string;
+		readonly env?: Readonly<Record<string, string>>;
+	}): Promise<Record<string, string>>;
 
 	/**
 	 * Restore a session for a Jupyter-compatible kernel.
