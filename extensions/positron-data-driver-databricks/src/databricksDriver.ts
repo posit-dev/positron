@@ -177,15 +177,19 @@ const GGSQL_DATABRICKS_TOKEN_VERSION: readonly [number, number, number] = [0, 6,
 
 /**
  * Whether a ggsql of the given version adds the Workbench token to a Databricks line. A ggsql that
- * does not would get a line that cannot sign in. With no ggsql installed (no version), the answer is
- * yes: offering ggsql then leads to Positron's dialog that tells the user to install it. A version
- * that cannot be read is treated as too old.
+ * does not would get a line that cannot sign in. A version that cannot be read is treated as too old.
+ *
+ * With no ggsql runtime (no version), the answer depends on the ggsql extension. With no extension,
+ * the answer is yes: offering ggsql then leads to Positron's dialog that tells the user to install
+ * it. With the extension, its runtime is not registered yet (the extension activates after startup,
+ * and discovery takes time), and its version is not known, so the answer is no until it registers.
  *
  * @param version The `languageVersion` of the preferred ggsql runtime, or undefined when there is none.
+ * @param ggsqlExtensionInstalled Whether an enabled extension contributes a ggsql language runtime.
  */
-export function ggsqlAddsDatabricksToken(version: string | undefined): boolean {
+export function ggsqlAddsDatabricksToken(version: string | undefined, ggsqlExtensionInstalled: boolean): boolean {
 	if (version === undefined) {
-		return true;
+		return !ggsqlExtensionInstalled;
 	}
 	const match = /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)/.exec(version.trim());
 	if (!match?.groups) {
@@ -200,11 +204,19 @@ export function ggsqlAddsDatabricksToken(version: string | undefined): boolean {
 	return true;
 }
 
+/** Whether an enabled extension contributes a language runtime for ggsql. */
+function ggsqlExtensionInstalled(): boolean {
+	return vscode.extensions.all.some(extension => {
+		const runtimes: unknown = extension.packageJSON?.contributes?.languageRuntimes;
+		return Array.isArray(runtimes) && runtimes.some(runtime => runtime?.languageId === 'ggsql');
+	});
+}
+
 /** Whether the ggsql that Connect With would run adds the Workbench token to a Databricks line. */
 async function preferredGgsqlAddsDatabricksToken(): Promise<boolean> {
 	try {
 		const runtime = await positron.runtime.getPreferredRuntime('ggsql');
-		return ggsqlAddsDatabricksToken(runtime?.languageVersion);
+		return ggsqlAddsDatabricksToken(runtime?.languageVersion, ggsqlExtensionInstalled());
 	} catch {
 		return false;
 	}

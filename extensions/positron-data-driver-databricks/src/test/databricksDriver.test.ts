@@ -1046,17 +1046,20 @@ suite('Databricks ggsql Connection Code', () => {
 	test('ggsql is offered only for a ggsql that adds the Workbench token for Databricks', () => {
 		assert.deepStrictEqual({
 			// No ggsql at all: offering it leads to Positron's ggsql Not Installed dialog.
-			notInstalled: ggsqlAddsDatabricksToken(undefined),
-			released: ggsqlAddsDatabricksToken('0.5.2'),
-			older: ggsqlAddsDatabricksToken('0.4.9'),
-			nextPatch: ggsqlAddsDatabricksToken('0.5.3'),
-			first: ggsqlAddsDatabricksToken('0.6.0'),
-			laterPatch: ggsqlAddsDatabricksToken('0.6.1'),
-			major: ggsqlAddsDatabricksToken('1.0.0'),
-			withSuffix: ggsqlAddsDatabricksToken('0.6.0-dev'),
-			unreadable: ggsqlAddsDatabricksToken('unknown'),
+			notInstalled: ggsqlAddsDatabricksToken(undefined, false),
+			// The extension is installed but its runtime has not registered yet: the version is unknown.
+			notRegisteredYet: ggsqlAddsDatabricksToken(undefined, true),
+			released: ggsqlAddsDatabricksToken('0.5.2', true),
+			older: ggsqlAddsDatabricksToken('0.4.9', true),
+			nextPatch: ggsqlAddsDatabricksToken('0.5.3', true),
+			first: ggsqlAddsDatabricksToken('0.6.0', true),
+			laterPatch: ggsqlAddsDatabricksToken('0.6.1', true),
+			major: ggsqlAddsDatabricksToken('1.0.0', true),
+			withSuffix: ggsqlAddsDatabricksToken('0.6.0-dev', true),
+			unreadable: ggsqlAddsDatabricksToken('unknown', true),
 		}, {
 			notInstalled: true,
+			notRegisteredYet: false,
 			released: false,
 			older: false,
 			nextPatch: false,
