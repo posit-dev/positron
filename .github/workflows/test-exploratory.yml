@@ -488,8 +488,8 @@ jobs:
     #
     # The check runs in posit-dev/positron-builds (explore-gate.yml), which
     # holds the Anthropic key, checks out the PR and gives an agent a shell in
-    # it. This job holds only the bot key: it cuts a branch for the check,
-    # dispatches it, waits, and reads back the verdict. Like dispatch, only
+    # it. This job holds only the bot key: it starts the check, waits, and
+    # reads back the verdict. Like dispatch, only
     # main may hand its harness SHA to positron-builds.
     #
     # Fails open, as the check itself does: a check that never ran or wrote no
@@ -526,24 +526,12 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
-          permission-contents: write
 
       # positron-builds runs a bot check only from its own branch cut from
       # main, so a cache the PR's code saves is never restored by another run.
-      - name: Cut the check branch
-        id: cut
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-        run: |
-          set -euo pipefail
-          main_sha=$(gh api repos/posit-dev/positron-builds/git/ref/heads/main --jq '.object.sha')
-          gh api repos/posit-dev/positron-builds/git/refs -f "ref=refs/heads/$LANE" -f "sha=$main_sha" > /dev/null
-          echo "Cut $LANE at $main_sha"
-
+      # explore-lane.yml there cuts $LANE and dispatches the check from it.
       - name: Run the check in positron-builds
         id: run
-        if: steps.cut.outcome == 'success'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -597,7 +585,7 @@ jobs:
       # dispatched but never found.
       - name: Cancel the check
         if: >-
-          ${{ always() && steps.cut.outcome == 'success' &&
+          ${{ always() && steps.token.outcome == 'success' &&
           (cancelled() || (steps.run.outcome == 'failure' && steps.run.outputs.run_id == '')) }}
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -615,12 +603,12 @@ jobs:
           gh run cancel "$RUN_ID" -R posit-dev/positron-builds || echo "::warning::Could not cancel check run $RUN_ID."
 
       - name: Delete the check branch
-        if: always() && steps.cut.outcome == 'success'
+        if: always() && steps.token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
-          gh api -X DELETE "repos/posit-dev/positron-builds/git/refs/heads/$LANE" > /dev/null \
-            || echo "::warning::Could not delete $LANE; the next run's sweep removes it."
+          bash .harness/.github/actions/pr-exploratory-test/explore-lane.sh delete "$LANE" \
+            || echo "::warning::Could not start the delete of $LANE; the next run's sweep removes it."
 
   # announce's running comment for an auto-run, after the gate rather than
   # alongside it: nobody asked for this run, so a declined one gets no
@@ -666,8 +654,8 @@ jobs:
 
   # Runs the exploration in posit-dev/positron-builds (explore-pr.yml), which
   # builds and runs the PR's code, scans the output and publishes the report.
-  # This job holds no secret but the bot key: it cuts a branch for the run,
-  # dispatches it, waits, and turns its result files into one state per model.
+  # This job holds no secret but the bot key: it starts the run, waits, and
+  # turns its result files into one state per model.
   dispatch:
     name: dispatch
     needs: [resolve, worthiness]
@@ -681,8 +669,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
-      # To tell which positron runs a leftover explore-run branch belongs to.
-      actions: read
       contents: read
     outputs:
       run_id: ${{ steps.dispatch.outputs.run_id }}
@@ -715,60 +701,6 @@ jobs:
       # lib.mjs reads the renderer's shared text helpers, which need marked.
       - name: Install renderer dependencies
         run: npm ci --prefix .harness/.claude/skills/exploratory-test/renderer --ignore-scripts --no-audit --no-fund
-
-      - name: Mint a token for the sweep and the branch
-        id: setup-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: positron-builds
-          permission-actions: write
-          permission-contents: write
-
-      # A run whose cleanup failed leaves its branch behind; remove those whose
-      # positron run has finished. explore-gate/ branches are worthiness's.
-      - name: Remove finished runs' branches
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.setup-token.outputs.token }}
-          REPO_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          refs=""
-          for prefix in explore-run explore-gate; do
-            found=$(gh api --paginate "repos/posit-dev/positron-builds/git/matching-refs/heads/$prefix/" --jq '.[].ref') || {
-              echo "::warning::Could not list $prefix branches."
-              continue
-            }
-            refs="$refs $found"
-          done
-          for ref in $refs; do
-            name=${ref#refs/heads/}
-            run=${name#*/}
-            [[ "$run" =~ ^[0-9]+-[0-9]+$ ]] || continue
-            status=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run%%-*}" --jq '.status' 2>/dev/null) || continue
-            if [ "$status" = "completed" ]; then
-              if gh api -X DELETE "repos/posit-dev/positron-builds/git/refs/heads/$name" > /dev/null; then
-                echo "Removed $name"
-              else
-                echo "::warning::Could not remove $name."
-              fi
-            fi
-          done
-
-      # positron-builds runs a bot dispatch only from its own branch cut from
-      # main, so a cache one run saves is never restored by another.
-      - name: Cut the run branch
-        id: cut
-        env:
-          GH_TOKEN: ${{ steps.setup-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          main_sha=$(gh api repos/posit-dev/positron-builds/git/ref/heads/main --jq '.object.sha')
-          gh api repos/posit-dev/positron-builds/git/refs -f "ref=refs/heads/$LANE" -f "sha=$main_sha" > /dev/null
-          echo "Cut $LANE at $main_sha"
 
       # Minted here so the first wait part has its full hour.
       - name: Mint a token for the dispatch and the first wait
@@ -812,19 +744,23 @@ jobs:
             -f "focus=$FOCUS" -f "time_limit=$TIME_LIMIT" -f "main_replay=$MAIN_REPLAY" -f "harness_sha=$HARNESS_SHA"
             -f "title=$title")
           if [ -n "$PR" ]; then args+=(-f "pr_number=$PR"); else args+=(-f "branch=$REF"); fi
-          gh workflow run explore-pr.yml -R posit-dev/positron-builds --ref "$LANE" "${args[@]}"
+          # positron-builds runs a bot dispatch only from its own branch cut from
+          # main, so a cache one run saves is never restored by another.
+          # explore-lane.yml there cuts $LANE and dispatches the run from it.
+          bash .harness/.github/actions/pr-exploratory-test/explore-lane.sh start "$LANE" "${args[@]}"
           echo "dispatched=true" >> "$GITHUB_OUTPUT"
           # The dispatch API returns no run id; find the run by the run id its
           # run-name ends with, and only among dispatches the bot itself started.
+          # Six minutes: the lane workflow needs a runner before it dispatches.
           id=""
-          for _ in $(seq 1 24); do
+          for _ in $(seq 1 72); do
             id=$(gh api "repos/posit-dev/positron-builds/actions/workflows/explore-pr.yml/runs?event=workflow_dispatch&branch=$LANE" \
               --jq ".workflow_runs[] | select((.display_title | endswith(\" ($POSITRON_RUN)\")) and .triggering_actor.login == \"positron-bot[bot]\") | .id" | head -n 1)
             if [ -n "$id" ]; then break; fi
             sleep 5
           done
           if [ -z "$id" ]; then
-            echo "::error::Dispatched explore-pr.yml but could not find its run within two minutes."
+            echo "::error::Dispatched explore-pr.yml but could not find its run within six minutes."
             exit 1
           fi
           url="https://github.com/posit-dev/positron-builds/actions/runs/$id"
@@ -902,7 +838,7 @@ jobs:
 
       # Fresh, for everything after the wait: cancel, read, download, clean up.
       - name: Mint a token to finish with
-        if: always() && steps.cut.outcome == 'success'
+        if: always() && steps.token.outcome == 'success'
         id: final-token
         uses: actions/create-github-app-token@v3
         with:
@@ -911,7 +847,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
-          permission-contents: write
 
       # Cancelling this run would otherwise leave the explore job running there,
       # as would a dispatch whose run the lookup never found, a wait that gave
@@ -989,12 +924,12 @@ jobs:
         run: node .harness/.github/actions/pr-exploratory-test/dispatch-result.ts
 
       - name: Delete the run branch
-        if: always() && steps.cut.outcome == 'success'
+        if: always() && steps.final-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.final-token.outputs.token }}
         run: |
-          gh api -X DELETE "repos/posit-dev/positron-builds/git/refs/heads/$LANE" > /dev/null \
-            || echo "::warning::Could not delete $LANE; the next run's sweep removes it."
+          bash .harness/.github/actions/pr-exploratory-test/explore-lane.sh delete "$LANE" \
+            || echo "::warning::Could not start the delete of $LANE; the next run's sweep removes it."
 
       - name: Report the explore run
         if: always() && steps.dispatch.outputs.run_id != ''

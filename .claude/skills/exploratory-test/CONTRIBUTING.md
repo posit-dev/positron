@@ -233,7 +233,7 @@ holds the text helpers and the ledger parser.
 | CI's prompt and agent sessions | `.github/actions/pr-exploratory-test/run.mjs`, `lib.mjs`, `session.mjs` |
 | Whether a PR gets a run | `gate.mjs` (declines `/explore`), `suggest.ts` (suggests it) |
 | The PR comment | `renderPrComment` in `lib.mjs`, posted by `comment.mjs` |
-| The workflows | `test-exploratory.yml` (`/explore` and manual runs), `test-exploratory-suggest.yml`, `exploratory-test-checks.yml`; in positron-builds, `explore-pr.yml`, `explore-gate.yml`, `explore-suggest.yml`, `explore-outcomes.yml` |
+| The workflows | `test-exploratory.yml` (`/explore` and manual runs), `test-exploratory-suggest.yml`, `exploratory-test-checks.yml`; in positron-builds, `explore-pr.yml`, `explore-gate.yml`, `explore-lane.yml` (the per-run branches), `explore-suggest.yml`, `explore-outcomes.yml` |
 
 Launching and driving the app belongs to drive-positron. See its
 [CONTRIBUTING.md](../drive-positron/CONTRIBUTING.md).

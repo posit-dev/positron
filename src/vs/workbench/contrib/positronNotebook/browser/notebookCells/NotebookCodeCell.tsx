@@ -5,6 +5,7 @@
 
 // CSS.
 import './NotebookCodeCell.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useCallback, useEffect } from 'react';
@@ -245,7 +246,7 @@ const CellOutputsSection = React.memo(function CellOutputsSection({ cell, output
 			>
 				<div ref={outputsInnerRef} className={positronClassNames(
 					'positron-notebook-code-cell-outputs-inner',
-					'positron-notebook-scrollable',
+					'positron-scrollbar',
 					'positron-notebook-scrollable-fade',
 					{ 'output-scrolling': applyOutputScrolling },
 				)}>

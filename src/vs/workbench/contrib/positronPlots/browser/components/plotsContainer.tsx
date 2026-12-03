@@ -5,6 +5,7 @@
 
 // CSS.
 import './plotsContainer.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -34,6 +35,7 @@ import { usePositronReactServicesContext } from '../../../../../base/browser/pos
 import { isNavigableSourceUri, openPlotOriginFile, openPlotSource } from '../plotUtils.js';
 import { localize } from '../../../../../nls.js';
 import { ViewEmptyState } from '../../../../browser/positronComponents/viewEmptyState/viewEmptyState.js';
+import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 
 const plotsHint = localize('positron.plots.empty.plotsHint', "Plots created in your session appear here.");
 const plotsDocsAriaLabel = localize('positron.plots.empty.docsAriaLabel', "View documentation for the Plots pane");
@@ -483,7 +485,12 @@ export const PlotsContainer = (props: PlotContainerProps) => {
 
 	// Render the plot history gallery.
 	const renderHistory = () => {
-		return <div ref={plotHistoryRef} className='plot-history-scroller'>
+		return <div
+			ref={plotHistoryRef}
+			className='plot-history-scroller positron-scrollbar'
+			data-testid='plot-history-scroller'
+			onWheel={keepWheelFromWorkbench}
+		>
 			<div className='plot-history'>
 				{positronPlotsContext.positronPlotInstances.map((plotInstance) => (
 					renderThumbnail(plotInstance,

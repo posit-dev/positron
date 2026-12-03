@@ -43,8 +43,9 @@ download() {
 	esac
 
 	OS_NAME="linux"
-	# Build download URL using Positron's pattern
-	local_url="https://cdn.posit.co/positron/dailies/reh/${ARCH_LONG}/positron-reh-${OS_NAME}-${ARCH_SHORT}-${VERSION}.tar.gz"
+	# Build download URL using Positron's pattern (see serverDownloadUrlTemplate in product.json).
+	# QUALITY is the release channel ('releases' or 'dailies'), which names the CDN path.
+	local_url="https://cdn.posit.co/positron/${QUALITY}/reh/${ARCH_LONG}/positron-reh-${OS_NAME}-${ARCH_SHORT}-${VERSION}.tar.gz"
 
 	echo "Downloading Positron server for $OS_NAME-$ARCH_SHORT ($VERSION)..."
 	wget -O "$local_name" "$local_url"

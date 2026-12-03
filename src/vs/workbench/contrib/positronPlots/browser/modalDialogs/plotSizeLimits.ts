@@ -12,6 +12,9 @@ export const MIN_PLOT_SIZE = 100;
 /** The largest plot size, in pixels, for each side. */
 export const MAX_PLOT_SIZE = 10000;
 
+/** The matplotlib default DPI, used to show an intrinsic size in inches as pixels. */
+export const BASE_DPI = 100;
+
 /** How long to wait after the last typed change before committing a size. */
 export const TYPED_SIZE_DELAY_MS = 300;
 
