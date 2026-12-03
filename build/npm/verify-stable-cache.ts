@@ -14,11 +14,22 @@ import { compareLock } from './compare-lock.ts';
 
 const OUTPUTS_FILE = path.join(import.meta.dirname, '../../.github/cache-scripts/stable-install-outputs.txt');
 
+// A line may start with a platform prefix ("darwin: path") to check that path on that platform only.
 function readOutputsList(file: string): string[] {
-	return fs.readFileSync(file, 'utf8')
-		.split('\n')
-		.map(l => l.trim())
-		.filter(l => l && !l.startsWith('#'));
+	const outputs: string[] = [];
+	for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
+		const line = raw.trim();
+		if (!line || line.startsWith('#')) {
+			continue;
+		}
+		const match = /^(\w+):\s+(.+)$/.exec(line);
+		if (!match) {
+			outputs.push(line);
+		} else if (match[1] === process.platform) {
+			outputs.push(match[2]);
+		}
+	}
+	return outputs;
 }
 
 function stableInstallDirs(dirs: string[], volatile: string[]): string[] {

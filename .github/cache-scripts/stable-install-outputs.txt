@@ -2,14 +2,15 @@
 # build/npm/verify-stable-cache.ts checks each one after a stable cache restore.
 # A node_modules entry whose parent has a package-lock.json is checked against that lock.
 # Add a line here when an install script starts writing a new file outside node_modules.
+# Prefix a line with a platform (as Node's process.platform names it) to check it there only, e.g. "darwin: path".
 
 # postinstall: cd renderer && npm install
 extensions/positron-ipywidgets/renderer/node_modules
 
-# postinstall: scripts/install-excel-extension.ts
+# postinstall: scripts/install-excel-extension.ts (the footer is written on macOS only)
 extensions/positron-duckdb/resources/EXCEL_VERSION
 extensions/positron-duckdb/resources/excel.duckdb_extension
-extensions/positron-duckdb/resources/excel.duckdb_extension.footer
+darwin: extensions/positron-duckdb/resources/excel.duckdb_extension.footer
 
 # postinstall: scripts/download-pdfjs.ts
 extensions/positron-pdf-server/pdfjs-dist
