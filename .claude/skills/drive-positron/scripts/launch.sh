@@ -84,7 +84,7 @@
 #                       instead of the checkout: the executable inside it, such as
 #                       Positron.app/Contents/MacOS/Positron. It gets the same
 #                       profile copy, ports and logs; no checkout is needed and
-#                       pre-launch does not run. Not on Windows.
+#                       pre-launch does not run.
 #   --source-user-data-dir <path>
 #                       The profile to copy, such as a minimal seed made with
 #                       mkdir -p /tmp/seed/User and a settings.json, or one
@@ -612,6 +612,8 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 		# argument containing %20 would arrive as "0"). Nothing follows this
 		# line, so there is no need to return to the wrapper.
 		if [[ -n "$APP" ]]; then
+			# WMI starts the process in system32; give it the caller's directory.
+			printf 'cd /d "%s"\n' "$(cmd_escape "$(to_native_path "${REPO:-$PWD}")")"
 			printf '"%s"' "$(cmd_escape "$(to_native_path "$APP")")"
 		else
 			echo "set VSCODE_SKIP_PRELAUNCH=1"

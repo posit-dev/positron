@@ -23,8 +23,9 @@ import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mus
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
-const WORK_DIR = mustEnv('WORK_DIR');
-const REPO_ROOT = mustEnv('REPO_ROOT');
+// Forward slashes: the agent pastes these into bash, which eats Windows backslashes.
+const WORK_DIR = mustEnv('WORK_DIR').replaceAll('\\', '/');
+const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
@@ -68,7 +69,7 @@ mustEnv('ANTHROPIC_API_KEY');
 
 // Shots stay relative (`shots/<file>`): index.html and report.json are
 // published beside shots/, so they resolve without a base URL in the prompt.
-const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url));
+const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url)).replaceAll('\\', '/');
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
 	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
