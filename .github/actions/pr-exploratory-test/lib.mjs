@@ -322,6 +322,19 @@ export function environment(platform) {
 
 export const ENVIRONMENT = environment('linux');
 
+/**
+ * A job-log warning naming each `$VAR` that environment() promises but `env`
+ * leaves unset or empty, or null when all are set. The list lives here and the
+ * job env in positron-builds, so a dropped secret otherwise surfaces as a false finding.
+ */
+export function missingEnvWarning(platform, env) {
+	const names = [...new Set(environment(platform).match(/\$[A-Z][A-Z0-9_]*/g) ?? [])].map(n => n.slice(1));
+	const missing = names.filter(n => !env[n]);
+	return missing.length
+		? `::warning title=Exploratory run missing variables::The agent is told these exist, but the job does not set them: ${missing.join(', ')}. Pass them in explore-pr.yml or drop them from environment() in lib.mjs.`
+		: null;
+}
+
 const PR_BODY_MAX = 4000;
 
 /**

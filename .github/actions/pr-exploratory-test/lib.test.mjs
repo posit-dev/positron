@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -715,4 +715,11 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
 	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
+});
+
+test('missingEnvWarning names only the listed variables the job leaves unset', () => {
+	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
+	assert.equal(missingEnvWarning('win32', all), null);
+	const warning = missingEnvWarning('win32', { ...all, DATABRICKS_HTTP_PATH: '', DATABRICKS_PAT: undefined });
+	assert.match(warning, /^::warning title=[^:]+::.*: DATABRICKS_PAT, DATABRICKS_HTTP_PATH\./);
 });
