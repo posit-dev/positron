@@ -95,6 +95,7 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 \`\`\`
 
 `;
+
 const CI_TAIL = `
 
 ---

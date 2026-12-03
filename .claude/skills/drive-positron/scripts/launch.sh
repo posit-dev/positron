@@ -631,10 +631,8 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	APP_CMD_NATIVE="$(to_native_path "$APP_CMD")"
 	APP_CMD_NATIVE="${APP_CMD_NATIVE//\'/\'\'}"
 
-	# A WMI-started process gets the machine's environment, not this one, so
-	# hand it this environment minus the secrets. The values go from this
-	# script's environment to PowerShell's in memory; only the names to strip
-	# are written down.
+	# WMI would give the app the machine's environment; pass this one minus the
+	# secrets. Only the names to strip touch disk, never the values.
 	STRIP_FILE="$RUN_DIR/launch-env-strip.txt"
 	printf '%s\n' "$UNSET_NAMES" >"$STRIP_FILE"
 	STRIP_FILE_NATIVE="$(to_native_path "$STRIP_FILE")"
