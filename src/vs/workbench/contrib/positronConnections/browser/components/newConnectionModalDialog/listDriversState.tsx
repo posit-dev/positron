@@ -5,6 +5,7 @@
 
 // CSS.
 import './listDriversState.css';
+import '../../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from 'react';
@@ -120,7 +121,7 @@ export const ListDrivers = (props: PropsWithChildren<ListDriversProps>) => {
 			>
 			</DropDownListBox>
 		</div>
-		<div className='driver-list'>
+		<div className='driver-list positron-scrollbar'>
 			{
 				driversByName.size > 0 ?
 					[...driversByName].map(([name, drivers]) => (

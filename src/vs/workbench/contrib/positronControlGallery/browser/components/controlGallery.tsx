@@ -5,6 +5,7 @@
 
 // CSS.
 import './controlGallery.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { useState } from 'react';
@@ -28,7 +29,7 @@ export const ControlGallery = () => {
 	return (
 		<div className='control-gallery'>
 			<div className='control-gallery-body'>
-				<nav aria-label='Controls' className='control-gallery-nav'>
+				<nav aria-label='Controls' className='control-gallery-nav positron-scrollbar'>
 					<ul>
 						{entries.map(entry => (
 							<li key={entry.id}>

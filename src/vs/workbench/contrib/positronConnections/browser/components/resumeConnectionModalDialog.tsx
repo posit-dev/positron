@@ -5,6 +5,7 @@
 
 // CSS.
 import './resumeConnectionModalDialog.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren, useRef } from 'react';
@@ -131,7 +132,7 @@ const ResumeConnectionModalDialog = (props: PropsWithChildren<ResumeConnectionMo
 				<ContentArea>
 					<div className='content'>
 						<div className='title'>{localize('positron.resumeConnectionModalDialog.code', "Connection Code")}</div>
-						<div className='code'>
+						<div className='code positron-scrollbar'>
 							<SimpleCodeEditor
 								ref={editorRef}
 								code={code}

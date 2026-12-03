@@ -5,6 +5,7 @@
 
 // CSS.
 import './visualizeModalDialog.css';
+import '../../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { useEffect, useRef, useState } from 'react';
@@ -528,7 +529,7 @@ function InsertModeOption({ title, description, icon, selected, onSelect }: {
 
 function CodePreview({ source }: { source: string }) {
 	return (
-		<pre className='visualize-code-preview'>
+		<pre className='visualize-code-preview positron-scrollbar'>
 			<code>{source}</code>
 		</pre>
 	);

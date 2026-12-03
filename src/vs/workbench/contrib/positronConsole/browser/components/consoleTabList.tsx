@@ -5,6 +5,7 @@
 
 // CSS.
 import './consoleTabList.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -179,7 +180,7 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 		<div
 			ref={tabListRef}
 			aria-orientation='vertical'
-			className='tabs-container'
+			className='tabs-container positron-scrollbar'
 			role='tablist'
 			style={{ height: props.height, width: props.width }}
 			tabIndex={0}

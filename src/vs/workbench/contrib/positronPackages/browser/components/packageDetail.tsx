@@ -6,6 +6,7 @@
 // CSS.
 import './packageDetail.css';
 import '../packageVulnerabilities.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { ReactNode, useEffect, useRef, useState } from 'react';
@@ -534,7 +535,7 @@ export const PackageDetail = (props: PackageDetailProps) => {
 	}
 
 	return (
-		<div className='positron-package-detail'>
+		<div className='positron-package-detail positron-scrollbar'>
 			<div className='package-detail-header'>
 				<div aria-hidden='true' className='package-detail-icon'>{languageBadge}</div>
 				<div className='package-detail-header-main'>
