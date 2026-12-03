@@ -42,19 +42,25 @@
 			margin: 0;
 		}
 
-		.survey-card {
-			display: block;
-			/* Negative side margins offset the padding so the link text lines up
-			with the links above and below the card. */
-			margin: 1em -1em;
+		.survey-banner {
+			/* Zero width plus full min-width keeps the description text from widening
+			the column past the logo, while the banner still fills the column. */
+			width: 0;
+			min-width: 100%;
+			box-sizing: border-box;
+			margin-bottom: 1.5em;
 			padding: 0.75em 1em;
 			border: 1px solid var(--vscode-contrastBorder, var(--vscode-editorWidget-border));
 			border-radius: 6px;
 			background-color: var(--vscode-editorWidget-background);
 		}
 
-		.survey-card:hover {
-			border-color: var(--vscode-focusBorder);
+		.survey-banner p {
+			margin: 0 0 0.5em;
+		}
+
+		.survey-banner-title {
+			font-weight: 600;
 		}
 	</style>
 </head>
@@ -63,6 +69,12 @@
 	<div class="container">
 		<div>
 			<img alt="Positron Logo" class="logo" />
+
+			<aside class="survey-banner" aria-labelledby="survey-banner-title">
+				<p id="survey-banner-title" class="survey-banner-title">Help shape Positron</p>
+				<p>Tell us how it's going in
+				<a href="https://survey.positron.posit.co?src=ide">our short survey</a>.</p>
+			</aside>
 
 			<div>
 				<ul>
@@ -74,9 +86,7 @@
 					<li><a href="https://github.com/posit-dev/positron/discussions">Positron Community Forum</a></li>
 					<li><a href="command:workbench.action.openIssueReporter">Report a Bug in Positron</a></li>
 					<li><a href="https://posit.co/positron-updates-signup/">Sign Up for Positron Updates</a></li>
-				</ul>
-				<a class="survey-card" href="https://survey.positron.posit.co?src=ide">Take the Positron Survey</a>
-				<ul>
+					<br />
 					<li><a href="https://posit.co/resources/cheatsheets/">Posit Cheat Sheets</a></li>
 					<li><a href="https://posit.co/products/">Posit Products</a></li>
 					<li><a href="https://support.posit.co/">Posit Support</a></li>
