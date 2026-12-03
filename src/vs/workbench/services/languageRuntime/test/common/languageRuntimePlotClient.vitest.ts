@@ -156,7 +156,12 @@ describe('Positron - PlotClientInstance', () => {
 		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
 	});
 
-	it('settles a render in flight with a show event pre-rendered at its settings', async () => {
+	/** Build the runtime's answer to a render. */
+	function rendered(data: string, size: PlotSize = { width: 100, height: 100 }): IRenderedPlot {
+		return { uri: `data:image/png;base64,${data}`, size, pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0 };
+	}
+
+	it('does not replace a show event\'s image with the same image from a render in flight', async () => {
 		// No pre-render on comm_open, so the view's first render waits for the runtime.
 		const client = createPlotClient({});
 		const completed: string[] = [];
@@ -165,27 +170,67 @@ describe('Positron - PlotClientInstance', () => {
 		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
 
 		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
-		// The runtime answers the view's render after the show.
-		renderSpy.mock.calls[0][0].complete({
-			uri: 'data:image/png;base64,CCCC', size: { width: 100, height: 100 },
-			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
-		});
+		// The runtime answers the view's render after the show, with the same figure.
+		renderSpy.mock.calls[0][0].complete(rendered('BBBB'));
 
 		expect((await viewRender).uri).toBe('data:image/png;base64,BBBB');
 		await timeout(0);
-		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
+		expect(completed.length).toBeGreaterThan(0);
 		expect(completed.every(uri => uri === 'data:image/png;base64,BBBB')).toBe(true);
 	});
 
-	it('does not send a render that a show event pre-rendered at its settings before it started', async () => {
+	it('shows the runtime\'s answer to a render in flight when the figure changed after a show event', async () => {
 		const client = createPlotClient({});
 		const viewRender = client.render({ width: 100, height: 100 }, 1);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
 
 		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+		// The cell drew more after the show, and nothing else redraws the figure (plt.ioff()).
+		renderSpy.mock.calls[0][0].complete(rendered('CCCC'));
 
-		expect((await viewRender).uri).toBe('data:image/png;base64,BBBB');
+		expect((await viewRender).uri).toBe('data:image/png;base64,CCCC');
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,CCCC');
+	});
+
+	/**
+	 * Start a render at one size, queue one at another, then show the plot pre-rendered at
+	 * the queued size.
+	 */
+	async function showAtQueuedSize(client: PlotClientInstance): Promise<void> {
+		client.render({ width: 400, height: 300 }, 1).catch(() => { });
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+		client.render({ width: 600, height: 400 }, 1).catch(() => { });
+		showPlotEmitter.fire({ pre_render: preRender('SHOW', { width: 600, height: 400 }) });
+		// The runtime answers the render at the older size.
+		renderSpy.mock.calls[0][0].complete(rendered('OLD', { width: 400, height: 300 }));
 		await timeout(0);
-		expect(renderSpy).not.toHaveBeenCalled();
+	}
+
+	it('does not show a render at older settings after a show event pre-rendered at the queued settings', async () => {
+		const client = createPlotClient({});
+		const completed: string[] = [];
+		disposables.add(client.onDidCompleteRender(plot => completed.push(plot.uri)));
+
+		await showAtQueuedSize(client);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+		renderSpy.mock.calls[1][0].complete(rendered('SHOW', { width: 600, height: 400 }));
+		await timeout(0);
+
+		expect(completed.length).toBeGreaterThan(0);
+		expect(completed.every(uri => uri === 'data:image/png;base64,SHOW')).toBe(true);
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,SHOW');
+	});
+
+	it('renders an update after a show event pre-rendered at a queued render\'s settings', async () => {
+		const client = createPlotClient({});
+		await showAtQueuedSize(client);
+		const calls = renderSpy.mock.calls.length;
+
+		// The figure changes again, and the runtime sends no image with the update.
+		renderUpdateEmitter.fire({});
+
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(calls + 1));
+		expect(renderSpy.mock.lastCall?.[0].renderRequest.size).toEqual({ width: 600, height: 400 });
 	});
 
 	/** Render a Save Plot preview that finishes, as the save dialog does. */

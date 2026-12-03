@@ -552,6 +552,37 @@ with w.Output():
     assert comm_open["data"]["pre_render"]["settings"] == settings.dict()
 
 
+def test_mpl_draw_updates_figure_opened_without_pre_render(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # A loop that redraws a figure with `fig.canvas.draw()` updates the Plots pane while the
+    # cell runs, though the figure was empty when opened, so the frontend hasn't rendered it.
+    shell.run_cell(
+        """\
+fig, ax = plt.subplots()
+fig.canvas.draw()
+line, = ax.plot([1, 2])
+fig.canvas.draw()
+line.set_ydata([2, 1])
+fig.canvas.draw()
+"""
+    ).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+
+    # The first draw has only empty axes; each drawn line sends an update.
+    assert _event_methods(plot_comm) == ["update", "update", "update"]
+
+
+def test_mpl_draw_of_empty_figure_sends_no_update(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # Drawing a figure that's still as empty as when it was opened changes nothing.
+    shell.run_cell("fig = plt.figure(); fig.canvas.draw()").raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+
+    assert _event_methods(plot_comm) == []
+
+
 @pytest.mark.usefixtures("no_render_settings")
 @pytest.mark.parametrize("preview_format", ["png", "svg"])
 def test_mpl_show_pre_renders_at_last_view_render_settings(
