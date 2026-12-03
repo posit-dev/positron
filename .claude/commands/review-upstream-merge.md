@@ -95,6 +95,20 @@ Key dependencies for PWB:
 - `@xterm/*`: Terminal packages (major version changes need attention)
 - `node-pty`: PTY handling
 
+#### Lockfile refresh
+
+The repository installs with pnpm since upstream 1.146: there are three install roots (`.`, `build`, `remote`), each with its own `pnpm-lock.yaml`, and no `package-lock.json`. The weekly workflow `pwb-dependency-audit.yml` runs `scripts/pwb-dependency-audit.sh --fix` on every `pnpm-lock.yaml` and opens a PR from the GitHub App in the `pwb-dependency-audit` environment. If a `pnpm-lock.yaml` has a merge conflict, do not edit it by hand:
+
+1. Take the upstream copy: `git checkout --theirs -- <dir>/pnpm-lock.yaml`.
+2. Add back the PWB dependencies: run `pnpm install --lockfile-only` in `<dir>`. pnpm takes only releases that meet `minimumReleaseAge` in `pnpm-workspace.yaml`.
+3. Apply the advisory fixes again: `echo <dir> > /tmp/roots.txt && bash scripts/pwb-dependency-audit.sh --fix --roots /tmp/roots.txt`. The script needs `pnpm` and `jq`.
+
+#### Pinned `@vscode/markdown-editor`
+
+`extensions/markdown-language-features/package.json` pins `@vscode/markdown-editor` to an exact version. Upstream uses a caret range, for example `^0.0.2-74`. That range accepts every later `0.0.2-*` prerelease, and these prereleases can remove exports. Without the pin, a lockfile refresh takes the newest prerelease, and `markdown-editor-src/editor.ts` does not compile.
+
+If this line has a merge conflict, keep the upstream version without the `^`. Then do the lockfile steps above for the root install root (`.`).
+
 ### Step 5: Check Node Version in Build Environments
 
 Upstream merges often update the Node.js version in `.nvmrc`. If this changes, the build Dockerfiles must be updated to match.

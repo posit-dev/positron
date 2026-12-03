@@ -873,6 +873,89 @@ suite('ConfigurationModel', () => {
 		assert.deepStrictEqual(result.keys, ['a.b']);
 	});
 
+	test('merge does not recurse into inherited __proto__ of configuration contents', () => {
+		const base = new ConfigurationModel({ 'a': { 'b': 1 } }, ['a.b'], [], undefined, new NullLogService());
+		const add = new ConfigurationModel(JSON.parse('{ "a": { "__proto__": { "pollutedByMerge": true } } }'), ['a.__proto__'], [], undefined, new NullLogService());
+
+		try {
+			const result = base.merge(add);
+
+			assert.deepStrictEqual({
+				pollutedPrototype: (Object.prototype as Record<string, unknown>)['pollutedByMerge'],
+				pollutedObject: ({} as Record<string, unknown>)['pollutedByMerge'],
+				prototype: Object.getPrototypeOf(result.getValue('a')),
+				b: result.getValue('a.b'),
+			}, {
+				pollutedPrototype: undefined,
+				pollutedObject: undefined,
+				prototype: Object.prototype,
+				b: 1,
+			});
+		} finally {
+			delete (Object.prototype as Record<string, unknown>)['pollutedByMerge'];
+		}
+	});
+
+	test('merge does not pollute Object.prototype when overriding contents contain __proto__', () => {
+		const base = new ConfigurationModel({}, [], [{ identifiers: ['c'], contents: { 'a': { 'b': 1 } }, keys: ['a.b'] }], undefined, new NullLogService());
+		const add = new ConfigurationModel({}, [], [{ identifiers: ['c'], contents: JSON.parse('{ "a": { "__proto__": { "pollutedByOverrideMerge": true } } }'), keys: [] }], undefined, new NullLogService());
+
+		try {
+			const result = base.merge(add);
+
+			assert.deepStrictEqual({
+				pollutedPrototype: (Object.prototype as Record<string, unknown>)['pollutedByOverrideMerge'],
+				b: result.override('c').getValue('a.b'),
+			}, {
+				pollutedPrototype: undefined,
+				b: 1,
+			});
+		} finally {
+			delete (Object.prototype as Record<string, unknown>)['pollutedByOverrideMerge'];
+		}
+	});
+
+	test('chained merges with __proto__ contents do not pollute Object.prototype', () => {
+		const base = new ConfigurationModel({ 'a': { 'b': 1 } }, ['a.b'], [], undefined, new NullLogService());
+		const hostile = new ConfigurationModel(JSON.parse('{ "__proto__": { "pollutedByChain": { "v": true } }, "a": { "__proto__": { "pollutedByChainNested": true } } }'), [], [], undefined, new NullLogService());
+		const other = new ConfigurationModel({ 'c': 1 }, ['c'], [], undefined, new NullLogService());
+
+		try {
+			const result = base.merge(hostile).merge(other).merge(other);
+
+			assert.deepStrictEqual({
+				pollutedPrototype: (Object.prototype as Record<string, unknown>)['pollutedByChain'],
+				pollutedNestedPrototype: (Object.prototype as Record<string, unknown>)['pollutedByChainNested'],
+				b: result.getValue('a.b'),
+				c: result.getValue('c'),
+			}, {
+				pollutedPrototype: undefined,
+				pollutedNestedPrototype: undefined,
+				b: 1,
+				c: 1,
+			});
+		} finally {
+			delete (Object.prototype as Record<string, unknown>)['pollutedByChain'];
+			delete (Object.prototype as Record<string, unknown>)['pollutedByChainNested'];
+		}
+	});
+
+	test('override does not set prototype from __proto__ contents', () => {
+		const testObject = new ConfigurationModel(JSON.parse('{ "__proto__": { "inherited": 1 }, "a": 1 }'), [], [{ identifiers: ['c'], contents: { 'a': 2 }, keys: ['a'] }], undefined, new NullLogService());
+
+		const override = testObject.override('c');
+
+		assert.deepStrictEqual({
+			prototype: Object.getPrototypeOf(override.contents),
+			inherited: (override.contents as Record<string, unknown>)['inherited'],
+			a: override.getValue('a'),
+		}, {
+			prototype: Object.prototype,
+			inherited: undefined,
+			a: 2,
+		});
+	});
+
 	test('simple merge overrides', () => {
 		const base = new ConfigurationModel({ 'a': { 'b': 1 } }, ['a.b'], [{ identifiers: ['c'], contents: { 'a': 2 }, keys: ['a'] }], undefined, new NullLogService());
 		const add = new ConfigurationModel({ 'a': { 'b': 2 } }, ['a.b'], [{ identifiers: ['c'], contents: { 'b': 2 }, keys: ['b'] }], undefined, new NullLogService());
@@ -1277,6 +1360,43 @@ suite('Configuration', () => {
 		testObject.updateValue('a', 2);
 
 		assert.strictEqual(testObject.getValue('a', {}, undefined), 2);
+	});
+
+	test('Test update value for a resource in a folder after reading it', () => {
+		const testObject = new TestConfiguration(toConfigurationModel({ 'a': 1 }), ConfigurationModel.createEmptyModel(new NullLogService()), ConfigurationModel.createEmptyModel(new NullLogService()), ConfigurationModel.createEmptyModel(new NullLogService()));
+		const folder = URI.file('folder');
+		const workspace = new Workspace('a', [new WorkspaceFolder({ index: 0, name: 'a', uri: folder })]);
+		testObject.updateFolderConfiguration(folder, toConfigurationModel({ 'b': 2 }));
+		const resource = URI.joinPath(folder, 'file.txt');
+
+		const valueBeforeUpdate = testObject.getValue('a', { resource }, workspace);
+		testObject.updateValue('a', 3);
+
+		assert.deepStrictEqual({ valueBeforeUpdate, valueAfterUpdate: testObject.getValue('a', { resource }, workspace) }, { valueBeforeUpdate: 1, valueAfterUpdate: 3 });
+	});
+
+	test('Test policy-applied configuration is reused and refreshed after configuration and policy updates', () => {
+		const testObject = new TestConfiguration(toConfigurationModel({ 'a': 1, 'b': 1 }), toConfigurationModel({ 'a': 10 }), ConfigurationModel.createEmptyModel(new NullLogService()), toConfigurationModel({ 'a': 2, 'b': 2 }));
+		// Reading the whole configuration goes through the policy-applied model, including non-policy keys.
+		const read = () => testObject.getValue(undefined, {}, undefined);
+
+		const initial = read();
+		const reused = read() === initial;
+		testObject.updateLocalUserConfiguration(toConfigurationModel({ 'a': 3, 'b': 3 }));
+		const afterUserUpdate = read();
+		testObject.updateValue('b', 4);
+		const afterMemoryUpdate = read();
+		testObject.compareAndUpdatePolicyConfiguration(toConfigurationModel({ 'a': 20, 'b': 30 }));
+		const afterPolicyUpdate = read();
+
+		assert.deepStrictEqual({ initial, reused, afterUserUpdate, afterMemoryUpdate, afterPolicyUpdate, policyValue: testObject.inspect('a', {}, undefined).policyValue }, {
+			initial: { a: 10, b: 2 },
+			reused: true,
+			afterUserUpdate: { a: 10, b: 3 },
+			afterMemoryUpdate: { a: 10, b: 4 },
+			afterPolicyUpdate: { a: 20, b: 30 },
+			policyValue: 20,
+		});
 	});
 
 	test('Test compare and update default configuration', () => {

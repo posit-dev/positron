@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'false'
   skip-core-install:
-    description: "On an exact core cache hit, install only the extensions that missed. Set 'false' to always run the full install."
+    description: "Deprecated and ignored: pnpm installs the whole workspace whenever any npm cache misses. Kept so existing callers don't fail."
     required: false
     default: 'true'
 
@@ -24,10 +24,10 @@ outputs:
     description: "Whether npm core cache was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-core-hit }}
   cache-npm-extensions-volatile-hit:
-    description: "Whether npm volatile extensions cache (python, assistant, r) was restored"
+    description: "Whether npm volatile extensions cache (python, r) was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-extensions-volatile-hit }}
   cache-npm-extensions-stable-hit:
-    description: "Whether npm stable extensions cache (all except python, assistant, r) was restored"
+    description: "Whether npm stable extensions cache (all except python, r) was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-extensions-stable-hit }}
   cache-builtins-hit:
     description: "Whether builtins cache was restored"
@@ -36,13 +36,13 @@ outputs:
     description: "Whether Playwright browsers cache was restored"
     value: ${{ steps.restore-caches.outputs.cache-playwright-hit }}
   extensions-volatile-hash:
-    description: "Generated hash for volatile extensions (python, assistant, r)"
+    description: "Generated hash for volatile extensions (python, r)"
     value: ${{ steps.restore-caches.outputs.extensions-volatile-hash }}
   extensions-stable-hash:
-    description: "Generated hash for stable extensions (all except python, assistant, r)"
+    description: "Generated hash for stable extensions (all except python, r)"
     value: ${{ steps.restore-caches.outputs.extensions-stable-hash }}
   package-locks-hash:
-    description: "Computed hash of all package-lock.json files"
+    description: "Computed hash of the pnpm lockfiles and install scripts"
     value: ${{ steps.restore-caches.outputs.package-locks-hash }}
   node-version:
     description: "Detected Node.js version"
@@ -68,8 +68,8 @@ runs:
     # toolchain check is satisfied too. The Spectre-mitigated runtime libs are
     # added explicitly because our native modules (e.g. @vscode/native-watchdog,
     # @vscode/deviceid) build with Spectre mitigation required (MSB8040).
-    # Runs even when every npm cache hits: test/e2e's npm ci always builds
-    # @vscode/sqlite3 from source, with Spectre mitigation required.
+    # Runs even when every npm cache hits, so that later native builds (e.g.
+    # @vscode/sqlite3 for test/e2e) find the toolchain.
     # Installed straight from Microsoft's CDN rather than the Chocolatey
     # community feed: choco's visualstudio2022-workload-vctools package
     # deterministically fails to resolve its chocolatey-dotnetfx.extension
@@ -95,6 +95,9 @@ runs:
           )
           if ($p.ExitCode -notin 0,3010) { exit $p.ExitCode }
 
+    # One root pnpm install installs everything (its postinstall installs build/, remote/ and test/e2e),
+    # so any cache miss runs one full install.
+    # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
     - name: Install node dependencies
       if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||
           steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' ||
@@ -105,45 +108,24 @@ runs:
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
         ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         POSITRON_GITHUB_RO_PAT: ${{ github.token }}
-        POSITRON_PARALLEL_INSTALL: '0'         # Disabled on Windows due to native module file locking races
-        NPM_CONFIG_AUDIT: 'false'              # Skip security audit during install (speeds up install)
-        NPM_CONFIG_FUND: 'false'               # Skip funding messages
-        NPM_CONFIG_UPDATE_NOTIFIER: 'false'    # Skip update notifications
-        # Extension filter logic:
-        #   volatile=hit, stable=miss  -> filter=stable (install stable only)
-        #   volatile=miss, stable=hit  -> filter=volatile (install volatile only)
-        #   both hit OR both miss      -> filter='' (install all or skip via parent condition)
-        POSITRON_EXTENSIONS_FILTER: ${{ (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' && 'stable') || (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true' && 'volatile') || '' }}
-        # Core cache hit exactly: install only the extensions that missed.
-        POSITRON_SKIP_CORE_INSTALL: ${{ inputs.skip-core-install == 'true' && steps.restore-caches.outputs.cache-npm-core-hit == 'true' && '1' || '' }}
       with:
         timeout_minutes: 90
         max_attempts: 3
         retry_wait_seconds: 5
         shell: bash
-        # Install strategy:
-        # 0. Core cache hit: install only the missed extensions (install-npm-parallel.sh) and stop
-        # 1. Pre-install build/ so postinstall can access gulp-merge-json
-        # 2. Run root npm ci, which triggers postinstall (installs all extensions)
-        # 3. Postinstall skips build/ since it's already installed (avoids duplicate work)
-        # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
         command: |
           set -e  # Exit immediately if any command fails
+          bash scripts/install-npm-parallel.sh
 
-          # If the restored cache fails its check, the script runs its own full install
-          # (build, remote, root, then test/e2e), not the steps below. That is intended.
-          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
-            bash scripts/install-npm-parallel.sh
-            exit 0
-          fi
-
-          # Pre-install build directory (required by postinstall for gulp-merge-json)
-          npm --prefix build ci --no-audit --no-fund --fetch-timeout 120000
-
-          # Run root npm ci (triggers postinstall which installs all extensions)
-          npm ci --no-audit --no-fund --fetch-timeout 120000
-
-          echo "npm ci completed successfully"
+    # On a full cache hit the install is skipped; make sure pnpm is on PATH for the later steps,
+    # whose package.json scripts call pnpm.
+    - name: Set up pnpm
+      shell: bash
+      run: |
+        if ! command -v pnpm >/dev/null 2>&1; then
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable pnpm || npm install -g "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\+.*$/, '')")"
+        fi
+        pnpm --version
 
     # Runs on every run, not only on a cache hit like download-binaries does:
     # the Windows jobs have always rebuilt here, and the retry covers the
@@ -162,6 +144,6 @@ runs:
 
           cd extensions
           echo "Downloading Ark binary..."
-          cd positron-r && npm rebuild --foreground-scripts
+          cd positron-r && pnpm run postinstall
           echo "Downloading Kallichore binary..."
-          cd ../positron-supervisor && npm rebuild --foreground-scripts
+          cd ../positron-supervisor && pnpm run postinstall

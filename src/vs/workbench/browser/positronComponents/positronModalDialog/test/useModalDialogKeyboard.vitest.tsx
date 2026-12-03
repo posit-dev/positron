@@ -184,7 +184,7 @@ describe('useModalDialogKeyboard', () => {
 			</Harness>
 		);
 		// A password input has no implicit ARIA role, so there is no semantic query for it.
-		// eslint-disable-next-line no-restricted-syntax -- see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 		const password = document.querySelector<HTMLInputElement>('input[type="password"]')!;
 		password.focus();
 
@@ -226,7 +226,7 @@ describe('useModalDialogKeyboard', () => {
 		);
 		// The widget is identified by the class the quick pick actually carries, which is the
 		// contract the hook keys off.
-		// eslint-disable-next-line no-restricted-syntax -- see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 		const quickPickInput = document.querySelector<HTMLInputElement>('.quick-input-widget input')!;
 		quickPickInput.focus();
 
@@ -253,7 +253,7 @@ describe('useModalDialogKeyboard', () => {
 				<button className='default' onClick={() => defaultButtonClicked++}>OK</button>
 			</Harness>
 		);
-		// eslint-disable-next-line no-restricted-syntax -- see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 		const quickPickInput = document.querySelector<HTMLInputElement>('.quick-input-widget input')!;
 		quickPickInput.focus();
 

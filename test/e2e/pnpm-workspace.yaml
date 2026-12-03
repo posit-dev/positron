@@ -1,0 +1,28 @@
+# The e2e tests are a separate install root (see separateRoots in build/npm/dirs.ts): their native
+# modules build for Node.js, not for Electron like the main workspace's. The settings follow
+# build/pnpm-workspace.yaml.
+pnpmfile: .pnpmfile.mjs
+nodeLinker: isolated
+strictPeerDependencies: false
+autoInstallPeers: false
+dedupePeerDependents: false
+fetchTimeout: 180000
+engineStrict: false
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@vscode/*'
+  - '@anthropic-ai/*'
+strictDepBuilds: true
+sideEffectsCache: false
+verifyDepsBeforeRun: false
+# See pmOnFail in the root pnpm-workspace.yaml
+pmOnFail: download
+skills:
+  dirs: []
+allowBuilds:
+  '@vscode/sqlite3@5.1.12-vscode': true
+  canvas@3.2.3: true
+overrides:
+  # resemblejs pins the optional canvas@2.11.2, which has no prebuilt binary for current Node.js and
+  # doesn't build from source with it. canvas 3 keeps the API that resemblejs uses.
+  resemblejs>canvas: ^3.2.0

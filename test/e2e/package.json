@@ -2,9 +2,10 @@
   "name": "positron-e2e-tests",
   "version": "0.0.1",
   "license": "MIT",
+  "packageManager": "pnpm@12.16.0",
   "scripts": {
     "compile": "node ../../node_modules/typescript/bin/tsc6",
-    "watch-e2e": "npm run compile -- --watch --preserveWatchOutput",
+    "watch-e2e": "pnpm run compile --watch --preserveWatchOutput",
     "watch": "npm-run-all -lp watch-e2e"
   },
   "dependencies": {
@@ -27,9 +28,16 @@
     "@types/rimraf": "3.0.2",
     "@vscode/sqlite3": "^5.1.12-vscode",
     "archiver": "^7.0.1",
+    "axe-core": "^4.11.1",
     "npm-run-all": "^4.1.5",
+    "playwright-core": "1.64.0",
     "tree-kill": "^1.2.2",
     "vscode-uri": "^3.0.2",
     "watch": "^1.0.2"
+  },
+  "nativeBuild": {
+    "runtime": "node",
+    "disturl": "https://nodejs.org/dist",
+    "forceProcessConfig": true
   }
 }

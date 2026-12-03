@@ -4,25 +4,23 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { existsSync } from 'fs';
-import path from 'path';
 
 /**
- * Complete list of directories where npm should be executed to install node modules
+ * Members of the main pnpm workspace (`pnpm-workspace.yaml` at the repository root), in a fixed
+ * order. `''` is the repository root. They share the root `pnpm-lock.yaml` and are installed by a
+ * single `pnpm install` at the root. They include the built-in extensions, which the product build
+ * bundles, the Copilot extension and `chat-lib`, which is extracted from its sources and published as
+ * an npm package (see `extract-chat-lib`), and the sanity tests. Their native modules build for
+ * Electron, with the `nativeBuild` field of the root `package.json`.
  */
-// --- Start Positron ---
-// change to let to allow modification below
-export let dirs = [
-	// --- End Positron ---
+export const workspaceMembers = [
 	'',
-	'build',
-	'build/rspack',
-	'build/vite',
+	'.eslint-plugin-local',
+	'.vscode/extensions/vscode-selfhost-import-aid',
+	'.vscode/extensions/vscode-selfhost-test-provider',
+	'.vscode/extensions/vscode-pr-pinger',
 	'extensions',
 	// --- Start Positron ---
-	// The ai-lib packages are npm workspace members of the root package.json
-	// (file: deps), so the root install manages their node_modules. Running npm
-	// in those dirs would walk up to the ai-lib workspace root and reify a
-	// second, conflicting tree at ai-lib/node_modules (see #15065).
 	'extensions/authentication',
 	'extensions/next-edit-suggestions',
 	'extensions/open-remote-ssh',
@@ -59,9 +57,12 @@ export let dirs = [
 	'extensions/positron-proxy',
 	'extensions/positron-viewer',
 	'extensions/positron-zed',
+	'extensions/positron-ipywidgets/renderer',
+	'extensions/open-remote-wsl',
 	// --- End Positron ---
 	'extensions/configuration-editing',
 	'extensions/copilot',
+	'extensions/copilot/chat-lib',
 	'extensions/css-language-features',
 	'extensions/css-language-features/server',
 	'extensions/debug-auto-launch',
@@ -81,135 +82,119 @@ export let dirs = [
 	'extensions/json-language-features',
 	'extensions/json-language-features/server',
 	'extensions/markdown-language-features',
+	'extensions/markdown-language-features/test-workspace/checkbox-count-extension',
 	'extensions/markdown-math',
-	'extensions/media-preview',
 	'extensions/merge-conflict',
 	'extensions/mermaid-markdown-features',
 	'extensions/microsoft-authentication',
 	'extensions/notebook-renderers',
 	'extensions/npm',
+	'extensions/pdf-preview',
 	'extensions/php-language-features',
 	'extensions/references-view',
 	'extensions/search-result',
 	'extensions/simple-browser',
-	'extensions/tunnel-forwarding',
 	'extensions/terminal-suggest',
+	'extensions/tunnel-forwarding',
 	'extensions/typescript-language-features',
 	'extensions/vscode-api-tests',
-	'extensions/vscode-colorize-tests',
 	'extensions/vscode-colorize-perf-tests',
+	'extensions/vscode-colorize-tests',
 	'extensions/vscode-test-resolver',
-	'remote',
-	'remote/web',
-	// --- Start Positron ---
-	// Note: 'remote/reh-web' must be declared AFTER 'build' for the postinstall script to work.
-	'remote/reh-web',
+	'scripts',
+	'src/vs/sessions/test/e2e',
+	'test/componentFixtures/playwright',
 	'test/integration/browser',
 	'test/monaco',
-	'test/mcp', // TODO 1.104.0 do we remove this?
-	// We've removed these test folders
-	// 'test/automation',
-	// 'test/smoke',
-
-	// no need to compile e2e tests during release builds
-	// 'test/e2e',
-	// --- End Positron ---
-	'.vscode/extensions/vscode-selfhost-import-aid',
-	'.vscode/extensions/vscode-selfhost-test-provider',
+	'test/sanity',
+	'test/unit',
+	// --- Start Positron ---
+	// Positron removed test/automation, test/scenario and test/smoke. The e2e tests (test/e2e) are a
+	// separate root (see separateRoots).
 	'.vscode/extensions/vscode-extras',
-	'.vscode/extensions/vscode-pr-pinger',
+	// The ai-lib packages (from the ai-lib submodule). The root and the authentication extension
+	// depend on them with `workspace:*`, so pnpm links them and installs their dependencies; the
+	// postinstall builds their dist/ (see buildAiLib).
+	'ai-lib/packages/ai-config',
+	'ai-lib/packages/ai-credentials',
+	'ai-lib/packages/ai-provider-bridge',
+	// --- End Positron ---
 ];
 
-// --- Start Positron ---
-// Add the open-remote-wsl extension on Windows
-if (process.platform === 'win32') {
-	dirs.push('extensions/open-remote-wsl');
-}
-// --- End Positron ---
-
-if (existsSync(`${import.meta.dirname}/../../.build/distro/npm`)) {
-	dirs.push('.build/distro/npm');
-	dirs.push('.build/distro/npm/remote');
-	dirs.push('.build/distro/npm/remote/web');
-}
-
-// --- Start Positron ---
-// CI Cache optimization: Support filtered installation based on change frequency
-// This enables split caching strategy where volatile extensions (that change frequently)
-// can be cached separately from stable extensions (that change rarely).
-//
-// DEPENDENCY ISOLATION:
-// Each extension has its own package.json and node_modules/ directory.
-// Volatile and stable extensions have zero shared dependencies (except parent-level
-// devDependencies like esbuild). This means:
-//   - Caching volatile separately does NOT affect stable extensions
-//   - npm ci in one extension cannot corrupt another
-//   - Cache invalidation is fully independent
-//
-// Volatile extensions: Change frequently (71% of extension commits over 6 months)
-// THIS IS THE SINGLE SOURCE OF TRUTH for volatile extension list
-export const volatileExtensions = [
-	'extensions/positron-python',
-	'extensions/positron-r'
+/**
+ * Folders of the main workspace whose projects get the `node_modules` layout of a separate install
+ * of the folder in the product: the build lays out their production dependencies the way pnpm's
+ * hoisted linker would install the workspace members in the folder, without the rest of the
+ * workspace (see `build/lib/dependencies.ts`). A member belongs to the deepest one that contains it;
+ * the others belong to the repository root. So the product's `extensions/node_modules` (the
+ * dependencies that the built-in extensions share), `extensions/copilot/node_modules` and root
+ * `node_modules` don't depend on each other's dependencies.
+ */
+export const layoutRoots = [
+	'extensions',
+	'extensions/copilot',
+	// --- Start Positron ---
+	// The reh-web server packages the dependencies of remote/reh-web in its own node_modules.
+	'remote/reh-web',
+	// These extensions ship their production dependencies in their own node_modules, laid out as a
+	// separate install of the extension (see extensionsWithNpmDeps in build/lib/extensions.ts).
+	'extensions/positron-duckdb',
+	'extensions/positron-data-driver-databricks',
+	'extensions/positron-data-driver-pins',
+	// --- End Positron ---
 ];
 
-// Usage: Set POSITRON_EXTENSIONS_FILTER=volatile|stable|core to install subset
-//   - volatile: Install only frequently-changed extensions (python, assistant, r)
-//   - stable: Install all other extensions
-//   - core: Install only the root, build/, and its rspack/vite subfolders (used by the @claude workflow).
-//     The subfolders are kept to match the npm-core cache; they add ~3s on a cache miss.
-//   - unset/empty: Install all extensions (default behavior)
-const POSITRON_EXTENSIONS_FILTER = process.env.POSITRON_EXTENSIONS_FILTER;
+/**
+ * Separate pnpm install roots (each with its own `pnpm-workspace.yaml` and `pnpm-lock.yaml`) that
+ * the root postinstall installs after the workspace, in this order. They build native modules for a
+ * different runtime than the workspace (see the `nativeBuild` field of their `package.json`, and
+ * their `.pnpmfile.mjs`): `build` for the Node.js that runs the build scripts, `remote` for the
+ * Node.js of the server.
+ */
+export const separateRoots = [
+	'build',
+	'remote',
+	// --- Start Positron ---
+	// The e2e tests run in Node.js (Playwright), so their native modules (canvas, @vscode/sqlite3)
+	// build for the Node.js that runs the install, not for Electron like the workspace's.
+	'test/e2e',
+	// --- End Positron ---
+];
 
-if (POSITRON_EXTENSIONS_FILTER) {
+/**
+ * Members of the workspaces of separate roots, by root: they share the root's `pnpm-lock.yaml` and
+ * are installed by its `pnpm install`. pnpm uses the nearest `pnpm-workspace.yaml` above a folder,
+ * so folders inside a separate root can't be members of the main workspace. `remote/web` holds the
+ * dependencies of the web build, which packages them flat (see `getFlatProductionDependencies`).
+ */
+export const separateRootMembers: Readonly<Record<string, readonly string[]>> = {
+	'build': ['build/rspack', 'build/vite'],
+	// --- Start Positron ---
+	// remote/reh-web holds the dependencies of the server build for the web (reh-web): the
+	// dependencies of remote and remote/web together. The postinstall generates its package.json
+	// before it installs remote (see generateRehWebPackageJson).
+	// 'remote': ['remote/web'],
+	'remote': ['remote/web', 'remote/reh-web'],
+	// --- End Positron ---
+};
 
-	if (POSITRON_EXTENSIONS_FILTER === 'volatile') {
-		// allow-any-unicode-next-line
-		console.log('🔥 Installing volatile extensions only (python, assistant, r)');
-		// Keep base dirs + volatile extensions
-		//
-		// OPTIMIZATION: Skip reinstalling extensions/node_modules if it already exists
-		//
-		// This branch only executes when the stable extensions cache had an EXACT key match
-		// (cache-hit = 'true' in GitHub Actions). An exact match guarantees that:
-		//   1. extensions/package.json hasn't changed (it's part of the cache key hash)
-		//   2. extensions/node_modules is valid for the current extensions/package.json
-		//   3. Safe to skip reinstalling to avoid wasteful delete/recreate cycle
-		//
-		// SAFETY: Partial cache hits via restore-keys return cache-hit = 'false', which
-		// sets POSITRON_EXTENSIONS_FILTER = '' (empty), causing full reinstall of all
-		// directories including extensions/. No stale dependencies can occur.
-		const extensionsNodeModulesPath = path.join(import.meta.dirname, '../../extensions/node_modules');
-		const extensionsNodeModulesExists = existsSync(extensionsNodeModulesPath);
+/**
+ * Distro folders, present only when the distro is checked out in `.build/distro`. Each one is a
+ * separate pnpm install root, never a workspace member.
+ */
+export const distroRoots = existsSync(`${import.meta.dirname}/../../.build/distro/npm`) ? [
+	'.build/distro/npm',
+	'.build/distro/npm/remote',
+	'.build/distro/npm/remote/web',
+] : [];
 
-		if (extensionsNodeModulesExists) {
-			console.log('  → Skipping extensions/ directory (node_modules already exists)');
-			const baseDirs = dirs.filter(d => !d.startsWith('extensions/') && d !== 'extensions');
-			dirs = [...baseDirs, ...volatileExtensions];
-		} else {
-			const baseDirs = dirs.filter(d => !d.startsWith('extensions/') || d === 'extensions');
-			dirs = [...baseDirs, ...volatileExtensions];
-		}
-	} else if (POSITRON_EXTENSIONS_FILTER === 'stable') {
-		// allow-any-unicode-next-line
-		console.log('🧊 Installing stable extensions only (all except python, assistant, r)');
-		// Keep base dirs + parent 'extensions' + stable extensions
-		const allExtensions = dirs.filter(d => d.startsWith('extensions/') && d !== 'extensions');
-		const stableExtensions = allExtensions.filter(d => !volatileExtensions.includes(d));
-		const baseDirs = dirs.filter(d => !d.startsWith('extensions/') || d === 'extensions');
-		dirs = [...baseDirs, ...stableExtensions];
-	} else if (POSITRON_EXTENSIONS_FILTER === 'core') {
-		console.log('Installing core dependencies only (root, build/, build/rspack, build/vite)');
-		dirs = dirs.filter(d => d === '' || d === 'build' || d.startsWith('build/'));
-	}
-}
-
-// POSITRON_SKIP_CORE_INSTALL=1: the npm-core cache was an exact hit, so install only the extensions.
-// build/rspack and build/vite aren't cached, but nothing on the extensions install needs them.
-export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
-if (skipCoreInstall) {
-	// .vscode/extensions are in the stable cache, so the volatile filter doesn't need them either.
-	const keepVscodeExtensions = POSITRON_EXTENSIONS_FILTER !== 'volatile';
-	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || (keepVscodeExtensions && d.startsWith('.vscode/extensions/')));
-}
-// --- End Positron ---
+/**
+ * Complete list of directories whose dependencies are installed by `pnpm install` at the root:
+ * the workspace members, then the separate roots, each followed by its members, then the distro
+ * roots.
+ */
+export const dirs = [
+	...workspaceMembers,
+	...separateRoots.flatMap(folder => [folder, ...separateRootMembers[folder] ?? []]),
+	...distroRoots,
+];

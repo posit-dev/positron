@@ -110,6 +110,21 @@ upstream adds is covered.
 - `test/e2e/tests/assistant/chat-command-palette-gating.test.ts` checks this end
   to end.
 
+### Chat action preconditions
+
+Positron's own chat actions are gated differently. Positron defines
+`ChatContextKeys.available` (`enabled` AND `aiFeaturesEnabled`, in
+`chat/common/actions/chatContextKeys.ts`) and uses it in place of upstream's
+`ChatContextKeys.enabled` in action preconditions, or ANDs `aiFeaturesEnabled`
+into them, so the actions hide when AI is off. Upstream edits these
+preconditions on most merges (1.149 changed about a dozen in `chatActions.ts`,
+`chatExecuteActions.ts`, `chatNewActions.ts`, `agentSessionsActions.ts` and
+others). Take upstream's new precondition as written, then swap `enabled` back
+to `available` (or re-add `aiFeaturesEnabled`) inside a Positron marker. When
+upstream moves an action into a factory or helper, as it did with
+`newChatIconVariantAction()`, move the gate into the factory's precondition
+rather than dropping it.
+
 ## Upstream Divergence
 
 Because vscode-server and Positron merge upstream release branches, it is
@@ -140,6 +155,60 @@ Note that many `.json` files don't support comments, and therefore don't
 contain change markers. In these cases, read the code carefully to determine
 which changes need to be preserved.
 
+## Upstream Took Positron's Change
+
+Upstream regularly ships a fix or feature that Positron already has, either
+because Positron upstreamed it or because Positron pulled an upstream fix in
+early. In 1.149 that happened four times: the snippet/suggest cursor fix in
+`cursor.ts`, the `onDidRequestOpenExternal` event in `browserView`, the
+untrusted-workspace configuration fix in `configuration.ts`, and the webview
+Cmd+C patch in `webviewShellMessaging.test.ts`.
+
+- Take upstream's version and drop Positron's copy and its markers. Then check
+  the file against upstream: if it's identical, Positron no longer touches it.
+- Don't keep both. The two copies usually have the same names, so keeping both
+  gives a duplicate emitter, field or registration that may still compile. For
+  an event or API, grep for the declaration, the emitter, the `fire` and any
+  forwarding, and check each exists once.
+- The change often spans several files (an interface, its electron-main
+  implementation and a forwarding service). Resolve them together, so no file
+  keeps Positron's copy while another takes upstream's.
+- Keep Positron's tests if they cover a path upstream's tests don't.
+
+When Positron pulls in an upstream fix early, put the upstream PR or commit in
+the Positron marker's comment, so the next merge can recognize it.
+
+## Conflicts That Need a Specific Fix
+
+- **Conflicted, but no conflict markers.** Generated files such as
+  `src/vs/monaco.d.ts` and `src/vs/editor/common/standalone/standaloneEnums.ts`
+  can show as both-modified with no markers. Both are generated from
+  `editorOptions.ts`. Check that their `EditorOption` enum matches the source
+  enum (same entries, order and values) and keeps Positron's options, then
+  stage them as they are.
+- **Webview CSP hash.** `src/vs/workbench/contrib/webview/browser/pre/index.html`
+  allows its inline module script by a `sha256-` hash in its CSP. If either side
+  changed that script, recompute the hash from the merged script; taking either
+  side's hash breaks every webview. Use the method of the `matches the preload
+  script CSP hash` test in `webviewShellMessaging.test.ts`: SHA-256 of the text
+  inside `<script async type="module">`, with CRLF converted to LF, as base64.
+- **A rename that git paired wrongly.** Git's rename detection can match a file
+  one side deleted to an unrelated new file on the other side. In 1.149 it
+  paired upstream's deleted `update/browser/media/releasenoteseditor.css` with
+  the new `sessions/common/theme.ts`, though Positron's `releaseNotesEditor.ts`
+  still imports the CSS. For a rename-paired conflict, check the contents of
+  both paths and grep for imports of the old path. Write the new file's upstream
+  content, recreate the old file if Positron still uses it, and `git add` both.
+- **A Positron override that runs before upstream's new logic.** When upstream
+  adds routing to a base class method, a Positron override that handles the
+  case itself and returns before calling `super` skips the new routing, with no
+  conflict and no compile error. In 1.149, Positron's `FileDecisionAction.run`
+  in `chatEditingActions.ts` searched the editing session before upstream's new
+  session-working-set routing, so Keep/Undo on working-set rows went to the
+  wrong place. Only a core Mocha test caught it. For every Positron override in
+  a conflicted or changed upstream class, read what upstream's base method now
+  does and call it first where it applies.
+
 ## Deleted Files
 
 For files that have been changed upstream but deleted in Positron, resolve the
@@ -165,10 +234,19 @@ Known cases, with what to do on every merge:
 - **Root `.mcp.json`.** In 1.143 upstream renamed `.vscode/mcp.json` to `.mcp.json`. Claude Code reads a root `.mcp.json` and prompts every engineer to enable its servers; `.vscode/mcp.json` is read only by VS Code, and `test/mcp/README.md` links to it. Keep the file at `.vscode/mcp.json` (with the `servers` / `cwd` format) and port any server changes into it. Don't take the rename.
 - **GitHub cloud agent config.** `.github/sandbox.yml` and `.github/hooks/` (plus `build/npm/cloudSandboxSetup.ts` and `build/lib/test/cloudSandbox.test.ts`) configure GitHub's cloud coding agent. Positron removed them in 1.143. Resolve modify/delete conflicts on them by deleting, and delete any new hook files upstream adds there.
 - **Copilot CLI shim.** Positron deleted the `copilot_shim/` Rust crate in 1.143 (only upstream's Azure pipelines build it) and commented out its `rust-analyzer.linkedProjects` entry in `.vscode/settings.json`. Resolve modify/delete conflicts under `copilot_shim/` by deleting. The references to it elsewhere (`build/azure-pipelines/copilot-shim/`, `resources/linux/copilot-link.sh`, the `#ifdef CopilotShim` parts of `code.iss`) do nothing in Positron; leave them for the Copilot removal rather than adding conflicts in ~30 upstream files. The Windows launcher is the exception because it ships, see "Check what ships" below.
+- **pnpm (adopted in 1.149).** Upstream moved from npm to pnpm in 1.149 and Positron adopted it fully. Positron's packages are members of the root `pnpm-workspace.yaml` (a Positron block that mirrors `workspaceMembers` in `build/npm/dirs.ts`), and `test/e2e` is a separate install root (`separateRoots`) because its native modules (canvas, @vscode/sqlite3) build for Node, not Electron. Never bring back a `package-lock.json`. Keep Positron's blocks in `pnpm-workspace.yaml` (`allowBuilds`, `overrides`, `hoistPattern`, `packageExtensions`) and the `positronHooks.ts` wrapper in `.pnpmfile.mjs`. The `hoistPattern` exclusion of `@types/vscode` matters: without it the built-in extensions' type checks fail with hundreds of errors against `src/vscode-dts`.
+- **Phantom dependencies.** pnpm doesn't hoist transitive packages to the root, so Positron code that imports a package it doesn't declare breaks, often only once `node_modules` is rebuilt from scratch. When build-check, a bundle or a test reports `Cannot find module`, declare the package in the importing package's `package.json` (or through `packageExtensions` for the ai-lib submodule) rather than adding a public hoist pattern.
+- **ESLint -> oxlint (1.149).** Upstream lints with oxlint, generated from `eslint.config.js` by `build/lib/oxlintConfig.ts`, and its local rules in `.eslint-plugin-local/` use `@oxlint/plugins`, not `eslint`. Positron's config blocks may only have `name` / `files` / `ignores` / `rules`. eslint-plugin-react loads as the JS plugin `react-js` (oxlint reserves `react`), and rules oxlint lacks run as `eslint-js/...` (e.g. `eslint-js/no-restricted-syntax`, in rules and disable directives alike). New Positron local rules must use `@oxlint/plugins` types.
+- **event-stream (removed in 1.149).** Build code uses `build/lib/streams.ts` (`through`, `merge`, `mapStream`, `mapStreamSync`). Port any Positron build file that still uses `event-stream`.
+- **`IClipboardService.writeImage`.** Upstream's `writeImage` takes image bytes; Positron's data-URI version is `writeImageDataUri`. Don't merge them back into one name.
+- **`showWindow` / `hideWindow` in `INativeHostService`.** Positron keeps its own `hideWindow` (returns a boolean and leaves fullscreen first) and adds an epoch bump to upstream's `showWindow`. Upstream's `hideWindow` stays commented out.
+- **Update service feed URL.** Positron's `AbstractUpdateService` declares `buildUpdateFeedUrl(channel)` and keeps its own `doIsLatestVersion`. Upstream's wrapper `getUpdateFeedUrl(quality, commit, options)` around a 3-argument `buildUpdateFeedUrl` can't coexist with it, so Positron drops the wrapper and upstream's `getUpdateFeedUrl` overrides in `updateService.{darwin,linux,win32}.ts`. Expect conflicts there on every merge. In 1.149 upstream rewrote `updateService.darwin.ts` (an `IDarwinUpdateHost` over `electron.autoUpdater`, early staging, restart telemetry); Positron's version is built on that structure, with every `autoUpdater` call going through `this.host`. Upstream additions to `IUpdateService` (e.g. `setEarlyStagingDefault`) need a no-op in every implementation, including `workbench/services/update/browser/updateService.ts`.
+- **Welcome page Agents banner.** Positron replaces the welcome page's categories slide with its React page and omits upstream's Agents banner. `gettingStarted.ts` comments out the banner's imports, constructor injections, helpers (`setAgentsWindowGraphicLayout`, `fitAgentsWindowGraphic`) and the autorun that positions it, in Positron markers. Comment out whatever banner code upstream adds next, including imports that become unused. Keep general features such as `GettingStartedFocusOutline` live.
+- **E2E app shutdown.** `test/e2e/infra/{code,electron,playwrightDriver}.ts` are Positron's forks of `test/automation`, and git applies upstream's automation changes to them by rename. Take upstream's additions that don't conflict (diagnostics, new options), but keep Positron's process-tree kill and exit flow in `code.ts` over upstream's SIGTERM-only `kill()`. Switching would change how the e2e harness shuts the app down.
 
 ### Before deleting an unused upstream file
 
-- **Check what imports it.** A file can look like part of an unused feature and still be load-bearing. In 1.143, `build/npm/cloudSandbox.ts` arrived with the cloud agent config, but `preinstall.ts`, `postinstall.ts` and `fast-install.ts` import it, so deleting it breaks `npm install`. Grep for the file's basename before deleting. If the module is a no-op for Positron (`cloudSandbox.ts` returns early unless `GITHUB_ENVIRONMENT_ID` is set), keep it rather than editing the upstream importers.
+- **Check what imports it.** A file can look like part of an unused feature and still be load-bearing. In 1.143, `build/npm/cloudSandbox.ts` arrived with the cloud agent config, but `preinstall.ts` and `postinstall.ts` import it, so deleting it breaks `pnpm install`. Grep for the file's basename before deleting. If the module is a no-op for Positron (`cloudSandbox.ts` returns early unless `GITHUB_ENVIRONMENT_ID` is set), keep it rather than editing the upstream importers.
 - **Weigh the merge cost.** Every deleted file that upstream keeps changing becomes a modify/delete conflict on later merges. Delete only what causes a real problem (a prompt, a CI job, something that ships). Leave inert code that belongs to a feature Positron plans to remove, and note it as deferred in the log.
 
 ### Check what ships
@@ -177,13 +255,23 @@ Release packaging lives in the `positron-builds` repo, checked out next to this 
 
 In particular, `build-release-windows.yml` zips the whole Windows package folder into `Positron-win32-<version>-<arch>.zip` for extension testing. Anything gulp writes into that folder ships in the zip, even when `code.iss` keeps it out of the installers (they exclude `\bin\*`). In 1.143 that was the Copilot CLI launcher, `bin/copilot-shim/copilot`. Positron comments out the block that writes it in `build/gulpfile.vscode.ts` (search for `renderCopilotShimLauncher`), and drops the helper from the `./lib/copilot.ts` import. Check that both Positron markers survived the merge.
 
-When you comment out build code like this, remember `build/tsconfig.json` sets `noUnusedLocals`: also remove imports that become unused, inside the same Positron marker, and confirm with `cd build && npm run typecheck`.
+When you comment out build code like this, remember `build/tsconfig.json` sets `noUnusedLocals`: also remove imports that become unused, inside the same Positron marker, and confirm with `cd build && pnpm run typecheck`.
 
 ## Design Decisions
 
 You will occasionally encounter a merge conflict that requires major, nontrivial
 design decisions. If this happens, stop and ask the user how to proceed,
 explaining the problem and suggesting solutions while noting the tradeoffs.
+
+## Splitting the Work Across Sub-agents
+
+A large merge (1.149 had 234 conflicted paths) is often split across sub-agents. Split it so that each one can finish its files:
+
+- **Split by coupling, not by directory.** An interface and all its implementations, or an event and everything that declares, fires and forwards it, belong to the same sub-agent. In 1.149, a split by directory gave `IUpdateService` (`platform/update` and `workbench/.../update`) and `browserView` (`platform/browserView` and `workbench/contrib/browserView`) to two sub-agents each, and each could only flag the other half. Before splitting, grep the conflicted files for shared interface and event names, and group the files that share them.
+- **Give each sub-agent its own scratch folder** (e.g. `<scratchpad>/forkA/`) for helper scripts. In 1.149 one sub-agent overwrote another's `res.py` partway through.
+- **Have each one report what it couldn't finish.** Ask for a "Flags" section listing the files outside its scope that need a matching change, the decisions it made, and what it didn't verify. Act on every flag after they finish.
+- **Sub-agents don't compile.** Running build-check on the combined result is the first check that their work fits together. Run it before the tests, and expect cross-file errors (duplicate imports, a missing interface member in a file another sub-agent resolved).
+- **Don't run heavy jobs in parallel.** Resolving conflicts in parallel is fine. Builds and test suites in parallel slow each other into timeouts (see Step 5).
 
 ## Logs
 
@@ -217,52 +305,67 @@ Resolve the conflicts one by one. Once a file is free of conflict markers, stage
 
 ### Step 3: Install
 
-Once all conflicts are resolved, perform a dependency install (npm install). You
+Positron installs with pnpm, at the version that `packageManager` in the root
+`package.json` pins (`corepack enable pnpm` provides it). There are four pnpm
+install roots, each with its own `pnpm-lock.yaml`: the repository root (whose
+workspace covers the built-in extensions, the test folders and the ai-lib
+packages; see `pnpm-workspace.yaml`), `build/`, `remote/` and `test/e2e`. The
+root install's postinstall installs the other three (see `separateRoots` in
+`build/npm/dirs.ts`).
+
+Once all conflicts are resolved, run `pnpm install` at the repository root. You
 may need to `nvm install` first if the change introduces a new Node version.
-Stage any lockfile updates. If you see problems, fix them and run `npm install`
+Don't hand-merge a conflicted `pnpm-lock.yaml`: take either side and let
+`pnpm install` regenerate it from the `package.json` files. Stage the updated
+lockfiles (all four roots). If you see problems, fix them and run `pnpm install`
 again until all lockfile issues are resolved.
 
-Once `npm install` succeeds, run `npm ci` until it passes to confirm that the
-lockfile is complete. Do not skip this: a hand-resolved lockfile can leave an
-entry that `npm install` reports as "up to date" (it only reconciles against the
-node_modules already on disk) while `npm ci` rejects it with an error like
-`Missing: <pkg>@ from lock file`. This bites hardest on `overrides` (e.g. the
-`sharp` stub), where the merge can nest the override under the wrong package
-instead of at the top level. If `npm ci` fails, regenerate the lockfile from
-package.json alone with `npm install --package-lock-only` rather than editing it
-further by hand, then confirm with `npm ci --dry-run`.
+Once `pnpm install` succeeds, run `pnpm install --frozen-lockfile` (the
+equivalent of `npm ci`, and what CI runs) until it passes, to confirm that every
+lockfile matches its `package.json` files. A frozen install fails instead of
+updating an outdated lockfile. Run it with `pnpm_config_frozen_lockfile=true`
+in the environment as well: the root postinstall installs `build/`, `remote/`
+and `test/e2e` frozen only then (or in CI), so without it a stale lockfile in
+one of those roots is silently updated instead of reported. Overrides need the
+same care as before: pnpm reads `overrides` only from the root
+`pnpm-workspace.yaml` (Positron's are in its Positron block), never from a
+member's `package.json`.
 
 #### Check for new postinstall artifacts
 
-The `test / vscode` CI job fails with `npm install created N files outside
-node_modules/` if postinstall writes a file that isn't in
-`.github/cache-scripts/cache-paths.sh`. On a cache hit postinstall is skipped, so
-an uncached artifact would be missing. Upstream changes to the install scripts
-usually merge without conflicts, and no local step catches this: your tree
-already has the file, and the CI lab reuses warm volumes. Check the install
-scripts by hand:
+The `test / vscode` CI job fails with `pnpm install created N files outside
+node_modules/` if postinstall writes a file that no cache covers
+(`.github/cache-scripts/check-uncached-artifacts.sh` checks it). On a cache hit
+the install is skipped, so an uncached artifact would be missing. Upstream
+changes to the install scripts usually merge without conflicts, and no local
+step catches this: your tree already has the file, and the CI lab reuses warm
+volumes. Check the install scripts by hand:
 
 ```bash
-git diff <pre-merge-commit> HEAD -- build/npm/ package.json | grep -nE "writeFile|mkdir|\.build/|path\.join\(root"
+git diff <pre-merge-commit> HEAD -- build/npm/ package.json .pnpmfile.mjs pnpm-workspace.yaml | grep -nE "writeFile|mkdir|\.build/|path\.join\(root"
 ```
 
 For each new output path outside `node_modules/` (for example, the
 `.build/typings/electron.d.ts` download from `build/npm/electronTypes.ts`), add it
-to `NPM_CORE_PATHS` in `cache-paths.sh`. Then add the script that writes it, plus
-any file that pins its content, to `buildScripts` in
-`generate-package-locks-hash.sh`, so the cache key changes when they do.
+to `NPM_CORE_ARTIFACT_PATHS` in `.github/cache-scripts/cache-paths.sh`. Then add
+the script that writes it, plus any file that pins its content, to
+`buildScripts` in `.github/cache-scripts/generate-package-locks-hash.sh`, so the
+cache key changes when they do. The `node_modules` folders themselves need no
+entry: `cache-paths.sh` derives them from `build/npm/dirs.ts`. A new separate
+install root (a new entry in `separateRoots`) is picked up the same way, with its
+lockfile, `pnpm-workspace.yaml` and `.pnpmfile.mjs` hashed automatically.
 
 ### Step 4: Compile
 
 Once installation is complete, compile the code to check for compile errors:
-`npm run compile`.
+`pnpm run compile`.
 
 Once the basic compilation test is passing, verify that you can run a release
-build. If you're on macOS: `npm run gulp vscode-darwin-arm64`
+build. If you're on macOS: `pnpm run gulp vscode-darwin-arm64`
 
 #### Typecheck the build tooling
 
-`npm run compile` and the release build both run the **gulp** pipeline. They do
+`pnpm run compile` and the release build both run the **gulp** pipeline. They do
 NOT exercise `build/next/` (the transpile-based build the dev daemons and
 `launch.json` use), and they do not typecheck anything under `build/`. Those
 files run via `--experimental-strip-types`, so a type error there -- for example
@@ -271,7 +374,7 @@ static check and fails only at runtime. Run the build folder's own typecheck to
 cover them:
 
 ```bash
-cd build && npm run typecheck && cd ..
+cd build && pnpm run typecheck && cd ..
 ```
 
 This catches the whole class of "the merge added a required parameter and one
@@ -292,14 +395,14 @@ build systems, and Positron code that only the dev path touches (anything in
 common way engineers actually run Positron, so verify it explicitly:
 
 ```bash
-npm run build-stop && npm run build-start && npm run build-check
+pnpm run build-stop && pnpm run build-start && pnpm run build-check
 ```
 
 `build-check` must report **0 errors from every daemon**, including
 `watch-client-transpile`. Do not accept a "Finished transpilation with N errors"
 line: `build-check` only prints the summary count, not the underlying error. To
 see what actually failed, attach to the offending daemon directly, e.g.
-`npx deemon --attach -- npm run watch-client-transpile`. A transpile error there
+`pnpm exec deemon --attach -- pnpm run watch-client-transpile`. A transpile error there
 means a file didn't emit its `.js`, so the workbench fails to load at runtime
 with `ERR_FILE_NOT_FOUND` / "Failed to fetch dynamically imported module" even
 though every gulp-based check passed.
@@ -339,13 +442,38 @@ run is NOT evidence that units pass. You must run the core Mocha suite to green
 before treating unit tests as done or relying on CI:
 
 ```bash
-npm run build-start && npm run build-check   # daemons must be green first
-npm run test:core                            # the full core Mocha suite
+pnpm run build-start && pnpm run build-check   # daemons must be green first
+pnpm run test:core                             # the full core Mocha suite
 ```
 
 Do not push the merge with the core Mocha suite unrun. If the log records units
 as "not run yet," they are not done -- CI will find what you skipped. The `test /
 unit` CI job runs this suite, so any red here is a red CI job.
+
+Run the core Mocha suite on a quiet machine. Its tests use 5s timeouts, so
+another heavy job at the same time (a release build, a second test run, several
+sub-agents) turns slow tests into failures. In 1.149 a rerun under a load
+average of about 11 took 3 hours instead of 10 minutes, and 18 of its 20
+failures were timeouts that passed when their files ran alone. Before
+investigating a timeout, rerun its file by itself:
+`./scripts/test.sh --run <file>.test.ts`.
+
+Some failures don't come from the merge. Recognize them rather than
+investigating them again:
+
+- **Locale.** `ChatAgentMergeContentPart` file labels expect `3:33 PM` and fail
+  on a non-US locale (en_CA renders `3:33 p.m.`). They pass with
+  `LANG=en_US.UTF-8`.
+- **Timing.** `ChatListWidget` "falls back to a full refresh when the request or
+  the transcript changes" renders words progressively and fails on a slow or
+  busy machine. Neither the renderer nor the test has Positron edits.
+- **Electron request cancellation.** "Request Service - Electron redirects"
+  "aborts the Chromium request when cancelled while reading the body" times out
+  on macOS, with `requestService.ts` and the test identical to upstream's. Watch
+  it in CI rather than changing it.
+
+Check that the file has no Positron edits and is identical to upstream's before
+filing a failure under this list. Add any new one you confirm.
 
 These are the recurring ways an upstream `.test.ts` collides with Positron's
 edits. Watch for all of them, not just the first:
@@ -361,6 +489,20 @@ edits. Watch for all of them, not just the first:
   `off`, not `all`), so the test's expected value no longer holds. Fix the test
   setup to establish the value it needs explicitly rather than leaning on the
   default.
+- **Positron's AI gate hides the chat action under test.** Positron gates chat
+  actions on `ai.enabled` (`AI_ENABLED_KEY`) and on `ChatContextKeys.available`
+  (see "Chat action preconditions"), and upstream's chat tests set neither. The
+  action is then disabled and the test fails on a missing item or a no-op run.
+  In 1.149 this was about ten suites (`chatSessionWorkingSet`, `chatInputPart`,
+  `chatExecuteActions`, `chatNewActions`, `chatOpenActions`, ...). Set
+  `[AI_ENABLED_KEY]: true` in the test's `TestConfigurationService`, or bind
+  `ChatContextKeys.aiFeaturesEnabled` to `true` in its context, inside a Positron
+  marker.
+- **Positron's top action bar adds a row to the workbench grid.** Upstream
+  layout tests that index into the grid (`layout.test.ts` reads the middle
+  section by index) are off by one. `layout.test.ts` has a fake top action bar
+  part and `MIDDLE_SECTION_INDEX = 3`; keep both, and include
+  `positron-top-action-bar` in expected part lists.
 - **PWB behavioral patch invalidates a negative assertion.** PWB patches
   `isProposedApiEnabled` to always return true, so any upstream test asserting
   that a proposed-API check *throws* (`checkProposedApiEnabled`) can never pass.
@@ -386,7 +528,7 @@ edits. Watch for all of them, not just the first:
   ```
 - **The browser runner fails to resolve a bare package import.** The `test /
   vscode` job runs the core suite three times: Electron (`scripts/test.sh`), node
-  (`npm run test-node`), and Chromium (`npm run test-browser-no-install`). The
+  (`pnpm run test-node`), and Chromium (`pnpm run test-browser-no-install`). The
   Electron and browser runners each have an import map
   (`test/unit/{electron,browser}/renderer.html`), and each maps Positron's ESM
   package dependencies (React, `@dnd-kit`, etc.) to `out/esm-package-dependencies`.
@@ -395,8 +537,8 @@ edits. Watch for all of them, not just the first:
   <file>` and no failure. That was 380 files. A *dynamic* `import()` in
   `suiteSetup` fails instead, with `Failed to resolve module specifier
   "react/jsx-runtime"`. If you see that error, or the `BAD` count climbs, check
-  that both maps list the same packages. To reproduce: `npm run
-  test-browser-no-install -- --browser chromium --run <file>.test.ts`. The `BAD`
+  that both maps list the same packages. To reproduce: `pnpm run
+  test-browser-no-install --browser chromium --run <file>.test.ts`. The `BAD`
   lines only show in a full run.
 - **The browser runner's Chromium is not Electron's.** The browser runner uses
   the Chromium that `@playwright/test` pins, which can be several major versions
@@ -407,6 +549,13 @@ edits. Watch for all of them, not just the first:
   but Chromium 156 (Playwright 1.64) returns `calc(100% - 0px)` unchanged. Don't
   pin either spelling. Compare against what the current engine returns for the
   same input.
+
+A new upstream test can also fail because of a real Positron bug that predates
+the merge. In 1.149, a `modernUI.contribution` high-contrast test failed because
+`consoleTabList.css` has an unscoped `.tabs-container` rule that also styles the
+editor tab bar. If you skip such a test to keep the merge moving, say in the
+skip's Positron note what the bug is, list it in the log as a follow-up, and ask
+the user to file an issue. A skip with no issue stays forever.
 
 #### Extension host tests
 
@@ -530,6 +679,6 @@ test needed to be updated to match new or changed behavior.
 
 See these references for more information:
 - `change-markers.md`: how to interpret, create and use change markers (Start Positron, Start PWB)
-- `package-json.md`: how to handle conflicts in package.json and package-lock.json files
+- `package-json.md`: how to handle conflicts in package.json and pnpm-lock.yaml files
 - `codicons.md`: how to handle conflicts in codicon.ttf and codiconLibrary.ts files
 - `themes.md`: how to catch theme regressions from upstream default-on settings and new inherited colors

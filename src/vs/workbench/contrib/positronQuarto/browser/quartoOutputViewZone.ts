@@ -1635,7 +1635,7 @@ export class QuartoOutputViewZone extends Disposable implements IViewZone {
 	private _attachCollapseButton(): void {
 		if (!this._collapseButtonParent) {
 			const container = this._editor.getContainerDomNode();
-			// eslint-disable-next-line no-restricted-syntax -- querying Monaco-rendered DOM, not our own
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- querying Monaco-rendered DOM, not our own
 			const overflowGuard = container.querySelector('.overflow-guard') as HTMLElement | null;
 			this._collapseButtonParent = overflowGuard ?? container;
 		}
@@ -1730,7 +1730,7 @@ export class QuartoOutputViewZone extends Disposable implements IViewZone {
 	 */
 	private _getFoldChevronCenterX(): number {
 		const editorContainer = this._editor.getContainerDomNode();
-		// eslint-disable-next-line no-restricted-syntax -- querying Monaco-rendered fold icons, not our own DOM
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- querying Monaco-rendered fold icons, not our own DOM
 		const foldIcon = editorContainer.querySelector<HTMLElement>(
 			'.margin-view-overlays .codicon-folding-expanded, '
 			+ '.margin-view-overlays .codicon-folding-collapsed, '

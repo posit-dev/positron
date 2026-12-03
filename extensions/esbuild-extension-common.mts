@@ -24,7 +24,8 @@ function resolveBaseOptions(config: ExtensionRunConfig): esbuild.BuildOptions {
 		// --- Start Positron ---
 		// Add 'positron' to the default externals so extensions can `import * as positron from 'positron'`
 		// without bundling it (positron is injected at runtime by the host).
-		external: ['vscode', 'positron'],
+		// external: ['vscode', '@vscode/internal-github'],
+		external: ['vscode', '@vscode/internal-github', 'positron'],
 		// --- End Positron ---
 		format: config.format ?? 'cjs',
 		logOverride: {

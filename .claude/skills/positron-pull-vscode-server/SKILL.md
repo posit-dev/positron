@@ -101,12 +101,12 @@ git show <upstream-SHA>   # read the diff
 ### Step 4: Verify and commit
 
 ```bash
-npm run build-ps                                   # check daemon status; if watch-client is stopped, run build-start first
-npm run build-check                                # TypeScript errors
-npm run precommit -- <file1> <file2> ...           # lint and formatting
+pnpm run build-ps                        # check daemon status; if watch-client is stopped, run build-start first
+pnpm run build-check                     # TypeScript errors
+pnpm run precommit <file1> <file2> ...   # lint and formatting
 ```
 
-The TypeScript-checking daemon (`watch-client`) is often stopped; `build-check` only reports the latest cycle, so start the daemons with `npm run build-start` before relying on its output.
+The TypeScript-checking daemon (`watch-client`) is often stopped; `build-check` only reports the latest cycle, so start the daemons with `pnpm run build-start` before relying on its output.
 
 `build-check` reports errors across the whole project, including pre-existing failures in extensions you didn't touch (e.g. `positron-data-driver-duckdb` "Cannot find module" errors from build ordering). Verify the **files you ported** compile clean; ignore pre-existing errors in untouched code.
 

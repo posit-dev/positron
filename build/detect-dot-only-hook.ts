@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import child_process from 'child_process';
-import es from 'event-stream';
+import { through } from './lib/streams.ts';
 
 export type DotOnlyHookReporter = (message: string, isError: boolean) => void;
 
@@ -12,7 +12,7 @@ export default function detectDotOnlyHook(reporter: DotOnlyHookReporter): NodeJS
 	// If SKIP_DOT_ONLY_CHECK is set, skip the check
 	if (process.env.SKIP_DOT_ONLY_CHECK) {
 		reporter('Skipping .only check for staged test files because SKIP_DOT_ONLY_CHECK is set\n', false);
-		return es.through(function () {
+		return through(function () {
 			/* noop, important for the stream to end */
 		});
 	}
@@ -39,7 +39,7 @@ export default function detectDotOnlyHook(reporter: DotOnlyHookReporter): NodeJS
 		process.exit((error as { status?: number }).status);
 	}
 
-	return es.through(function () {
+	return through(function () {
 		/* noop, important for the stream to end */
 	});
 }

@@ -417,7 +417,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		// Add the onDidRequestRevealExecution event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidRequestRevealExecution((executionId) => {
 			// Find the element with the matching data-execution-id attribute.
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const element = consoleInstanceRef.current.querySelector(
 				`[data-execution-id="${executionId}"]`
 			);
@@ -426,7 +426,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			}
 
 			// Find the activity-input element within this activity.
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const activityInput = element.querySelector('.activity-input');
 			if (!activityInput) {
 				return;

@@ -19,7 +19,8 @@ runs:
     # Install just enough for `playwright test --list` to import every test file
     # and discover its tags. `--list` must import the whole test suite, whose
     # import graph reaches the full root + test/e2e dependency trees -- so both
-    # installs are required. `--ignore-scripts` is the key: it places every
+    # installs are required (test/e2e is a separate pnpm install root, see
+    # build/npm/dirs.ts). `--ignore-scripts` is the key: it places every
     # (pure-JS) dependency without running the native build scripts (kerberos,
     # windows-foreground-love, etc.) that need system dev headers this bare
     # runner lacks and that listing doesn't need. No browser binaries, no
@@ -29,8 +30,11 @@ runs:
       env:
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       run: |
-        npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
-        npm --prefix test/e2e ci --ignore-scripts --no-audit --no-fund --prefer-offline
+        if ! command -v pnpm >/dev/null 2>&1; then
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable pnpm || npm install -g "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")"
+        fi
+        pnpm install --frozen-lockfile --ignore-scripts
+        pnpm --dir test/e2e install --frozen-lockfile --ignore-scripts
         # One test file (plots.test.ts) eagerly imports resemblejs -> canvas,
         # a native addon left unbuilt by --ignore-scripts. Playwright aborts
         # the entire listing if any single file fails to import, so replace

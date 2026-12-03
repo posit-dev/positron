@@ -3,13 +3,11 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as eslint from 'eslint';
-import type * as estree from 'estree';
-import { TSESTree } from '@typescript-eslint/utils';
+import type { Context, CreateRule, ESTree, RuleMeta, Visitor } from '@oxlint/plugins';
 
-export default new class SetupReactRendererBeforeDisposablesCheck implements eslint.Rule.RuleModule {
+export default new class SetupReactRendererBeforeDisposablesCheck implements CreateRule {
 
-	readonly meta: eslint.Rule.RuleMetaData = {
+	readonly meta: RuleMeta = {
 		type: 'problem',
 		messages: {
 			order: '`setupReactRenderer()` must be called before `ensureNoDisposablesAreLeakedInTestSuite()`. ' +
@@ -19,22 +17,22 @@ export default new class SetupReactRendererBeforeDisposablesCheck implements esl
 		schema: false,
 	};
 
-	create(context: eslint.Rule.RuleContext): eslint.Rule.RuleListener {
+	create(context: Context): Visitor {
 		return {
 			// Match setupReactRenderer() as a direct statement (expression or variable declaration) inside a suite callback.
-			['CallExpression[callee.name="suite"] > :function > BlockStatement > :matches(ExpressionStatement, VariableDeclaration) CallExpression[callee.name="setupReactRenderer"]']: (node: estree.CallExpression) => {
+			['CallExpression[callee.name="suite"] > :function > BlockStatement > :matches(ExpressionStatement, VariableDeclaration) CallExpression[callee.name="setupReactRenderer"]']: (node: ESTree.CallExpression) => {
 				// Walk up to the BlockStatement to find sibling statements.
-				let stmt = node as TSESTree.Node;
+				let stmt: ESTree.Node = node;
 				while (stmt.parent && stmt.parent.type !== 'BlockStatement') {
 					stmt = stmt.parent;
 				}
-				const block = stmt.parent as TSESTree.BlockStatement;
-				const setupIdx = block.body.indexOf(stmt as TSESTree.Statement);
+				const block = stmt.parent as ESTree.BlockStatement;
+				const setupIdx = block.body.indexOf(stmt as ESTree.Statement);
 
 				// Scan backward: if ensureNoDisposablesAreLeakedInTestSuite appears earlier, report it.
 				for (let i = setupIdx - 1; i >= 0; i--) {
 					if (isCallInStatement(block.body[i], 'ensureNoDisposablesAreLeakedInTestSuite')) {
-						context.report({ node: block.body[i] as estree.Node, messageId: 'order' });
+						context.report({ node: block.body[i], messageId: 'order' });
 						return;
 					}
 				}
@@ -44,7 +42,7 @@ export default new class SetupReactRendererBeforeDisposablesCheck implements esl
 };
 
 /** Check whether a statement contains a call to the given function name. */
-function isCallInStatement(node: TSESTree.Statement, name: string): boolean {
+function isCallInStatement(node: ESTree.Statement, name: string): boolean {
 	if (node.type === 'ExpressionStatement') {
 		return isCallTo(node.expression, name);
 	}
@@ -54,7 +52,7 @@ function isCallInStatement(node: TSESTree.Statement, name: string): boolean {
 	return false;
 }
 
-function isCallTo(node: TSESTree.Expression, name: string): boolean {
+function isCallTo(node: ESTree.Expression, name: string): boolean {
 	return node.type === 'CallExpression'
 		&& node.callee.type === 'Identifier'
 		&& node.callee.name === name;

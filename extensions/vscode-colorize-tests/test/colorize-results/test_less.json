@@ -4,8 +4,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less punctuation.definition.keyword.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -16,8 +16,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -88,8 +88,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less punctuation.definition.keyword.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -100,8 +100,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -208,8 +208,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less punctuation.definition.keyword.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -220,8 +220,8 @@
 		"t": "source.css.less meta.at-rule.import.less keyword.control.at-rule.import.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -604,8 +604,8 @@
 		"t": "source.css.less meta.selector.less meta.conditional.guarded-namespace.less keyword.control.conditional.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1048,8 +1048,8 @@
 		"t": "source.css.less meta.selector.less meta.conditional.guarded-namespace.less keyword.control.conditional.less",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"

@@ -102,6 +102,9 @@ export class BrowserUpdateService extends Disposable implements IUpdateService {
 		// noop - not applicable in browser
 	}
 
+	async setEarlyStagingDefault(_enabled: boolean): Promise<void> {
+		// noop - not applicable in browser
+	}
 	// --- Start Positron ---
 	updateActiveLanguages(languages: string[]): void {
 		// no-op

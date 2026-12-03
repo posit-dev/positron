@@ -6,25 +6,27 @@ set -euo pipefail
 
 cd "${WORKSPACE_FOLDER:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-echo "==> [1/8] root deps"
-# fast-install.ts hashes package.json/package-lock.json/.npmrc across every dir in
-# build/npm/dirs.ts (root plus each extension), so it catches a new/changed extension
-# package.json even when the root package-lock.json itself didn't change -- unlike a plain
-# non-empty check or a root-lockfile-only sha compare, both of which would skip the install
-# and leave a stale node_modules a volume carried over from before that extension existed.
-node build/npm/fast-install.ts
+echo "==> [1/7] deps (pnpm)"
+# shellcheck source=ensure-pnpm.sh
+. "$(dirname "$0")/ensure-pnpm.sh"
+ensure_pnpm
+# Always run the install: pnpm compares node_modules with pnpm-lock.yaml and does little when they
+# match, and the root pnpm-lock.yaml covers every extension, so a new or changed extension
+# package.json can't slip past it the way a root-only check would, leaving a stale node_modules a
+# volume carried over from before that extension existed. The root postinstall also installs the
+# separate install roots build/, remote/ and test/e2e. --frozen-lockfile is the `npm ci` equivalent:
+# it fails instead of updating a lockfile that doesn't match a package.json; the environment
+# variable passes that on to the separate roots' installs (see build/npm/postinstall.ts).
+pnpm_config_frozen_lockfile=true pnpm install --frozen-lockfile
 
-echo "==> [2/8] test/e2e npm ci"
-[ "$(sha256sum test/e2e/package-lock.json | cut -d' ' -f1)" = "$(cat .build/.ci-arm-state/e2e-deps.sha 2>/dev/null)" ] || npm --prefix test/e2e ci
-
-echo "==> [3/8] compile + electron (${POSITRON_CI_IMAGE_ARCH:-arm64})"
+echo "==> [2/7] compile + electron (${POSITRON_CI_IMAGE_ARCH:-arm64})"
 ELECTRON_ARCH="${POSITRON_CI_IMAGE_ARCH:-arm64}"
-npm exec -- npm-run-all --max_old_space_size=4095 -lp compile "electron ${ELECTRON_ARCH}"
+pnpm exec npm-run-all --max_old_space_size=4095 -lp compile "electron ${ELECTRON_ARCH}"
 
-echo "==> [4/8] playwright install"
-npm exec -- playwright install
+echo "==> [3/7] playwright install"
+pnpm exec playwright install
 
-echo "==> [5/8] chrome-sandbox perms"
+echo "==> [4/7] chrome-sandbox perms"
 SANDBOX=.build/electron/chrome-sandbox
 if [ -f "$SANDBOX" ]; then
   sudo chown root "$SANDBOX"
@@ -34,13 +36,13 @@ else
   echo "WARNING: $SANDBOX not found; electron build may be incomplete"
 fi
 
-echo "==> [6/8] prelaunch"
-npm run prelaunch
+echo "==> [5/7] prelaunch"
+pnpm run prelaunch
 
-echo "==> [7/8] gulp node"
-npm run gulp node
+echo "==> [6/7] gulp node"
+pnpm run gulp node
 
-echo "==> [8/8] license"
+echo "==> [7/7] license"
 LICENSE_DEST="/positron-license/pdol/target/debug/pdol_rsa"   # confirmed in Task 0 spike
 LICENSE_SRC="$(cd "$(dirname "$0")" && pwd)/license.txt"
 if [ -f "$LICENSE_SRC" ]; then

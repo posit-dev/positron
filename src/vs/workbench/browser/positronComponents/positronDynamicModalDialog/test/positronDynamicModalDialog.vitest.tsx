@@ -100,7 +100,7 @@ describe('PositronDynamicModalDialog', () => {
 
 		// The container is a structural div with no role or text of its own, and the class is the
 		// contract the CSS keys off, so there is no semantic query for it.
-		// eslint-disable-next-line no-restricted-syntax -- see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 		expect(container.querySelector('.positron-dynamic-modal-dialog-box-container')).not.toHaveClass('nested');
 	});
 
@@ -108,9 +108,9 @@ describe('PositronDynamicModalDialog', () => {
 		const first = renderDialog();
 		const second = renderDialog();
 
-		// eslint-disable-next-line no-restricted-syntax -- structural div, see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural div, see above
 		expect(first.container.querySelector('.positron-dynamic-modal-dialog-box-container')).not.toHaveClass('nested');
-		// eslint-disable-next-line no-restricted-syntax -- structural div, see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural div, see above
 		expect(second.container.querySelector('.positron-dynamic-modal-dialog-box-container')).toHaveClass('nested');
 	});
 
@@ -122,7 +122,7 @@ describe('PositronDynamicModalDialog', () => {
 
 		const third = renderDialog();
 
-		// eslint-disable-next-line no-restricted-syntax -- structural div, see above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural div, see above
 		expect(third.container.querySelector('.positron-dynamic-modal-dialog-box-container')).not.toHaveClass('nested');
 	});
 
@@ -196,7 +196,7 @@ describe('PositronDynamicModalDialog', () => {
 		});
 
 		expect(screen.getByText('Second step content')).toBeInTheDocument();
-		// eslint-disable-next-line no-restricted-syntax -- structural div, no semantic query
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural div, no semantic query
 		expect(container.querySelector('.positron-dynamic-modal-dialog-box-container')).not.toHaveClass('nested');
 	});
 });

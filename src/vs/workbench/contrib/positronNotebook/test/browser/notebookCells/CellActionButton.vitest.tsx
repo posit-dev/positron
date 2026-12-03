@@ -45,7 +45,7 @@ function mockAction(overrides?: Partial<{
  * a codicon class; no semantic role or label targets it directly.
  */
 function getIcon(button: HTMLElement): Element {
-	// eslint-disable-next-line no-restricted-syntax -- no semantic role or label targets the icon; it is a purely decorative element inside an already-labelled button
+	// eslint-disable-next-line eslint-js/no-restricted-syntax -- no semantic role or label targets the icon; it is a purely decorative element inside an already-labelled button
 	const el = button.querySelector('.codicon');
 	if (!el) {
 		throw new Error('Icon element not found inside button');

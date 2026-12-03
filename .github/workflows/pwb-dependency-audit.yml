@@ -1,0 +1,176 @@
+name: PWB Dependency Audit
+
+# Refreshes every tracked pnpm-lock.yaml with scripts/pwb-dependency-audit.sh, and opens or
+# updates one PR. The script is PWB's pnpm version of Positron's npm-based
+# scripts/dependency-audit.sh: upstream VS Code replaced every package-lock.json with
+# pnpm-lock.yaml files in 1.146.
+#
+# Secrets of the pwb-dependency-audit environment. Limit that environment to the main branch:
+#   SNYK_TOKEN                         Snyk API token for SNYK_CFG_ORG.
+#   DEPENDENCY_AUDIT_APP_CLIENT_ID     Client ID of a GitHub App that can write contents and
+#                                      pull requests in this repository.
+#   DEPENDENCY_AUDIT_APP_PRIVATE_KEY   Private key of that app. A PR from an app starts the
+#                                      PR checks. A PR from GITHUB_TOKEN does not.
+
+on:
+  schedule:
+    - cron: '0 12 * * 1' # Mondays, 12:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  BRANCH: automation/pwb-dependency-audit
+  SNYK_CFG_ORG: posit-workbench-vscode
+  SNYK_VERSION: 1.1308.1
+  SNYK_SHA256: a8b2e420af6d8e61bf1d367c064475ccf699d767fc8763efb0072b9cac250f9a
+
+jobs:
+  audit:
+    name: Refresh pnpm lockfiles
+    if: github.repository == 'rstudio/vscode-server' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: pwb-dependency-audit
+    permissions:
+      contents: read # The app token pushes the branch and opens the PR.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Install the Snyk CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/bin/snyk" \
+            "https://downloads.snyk.io/cli/v${SNYK_VERSION}/snyk-linux"
+          echo "${SNYK_SHA256}  $RUNNER_TEMP/bin/snyk" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bin/snyk"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Audit and fix the lockfiles
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "::error::Add the SNYK_TOKEN secret to the pwb-dependency-audit environment."
+            exit 1
+          fi
+          # Every install root with a tracked lockfile, so that a new upstream lockfile needs no
+          # change here. pnpm takes only releases that meet minimumReleaseAge in each root's
+          # pnpm-workspace.yaml.
+          bash scripts/pwb-dependency-audit.sh --fix --snyk > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Look for changes
+        id: changes
+        run: |
+          other=$(git status --porcelain | grep -v -E '(^| |/)pnpm-lock\.yaml$' || true)
+          if [ -n "$other" ]; then
+            echo "::error::The audit changed files that are not lockfiles:"
+            echo "$other"
+            exit 1
+          fi
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the app secrets
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          CLIENT_ID: ${{ secrets.DEPENDENCY_AUDIT_APP_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.DEPENDENCY_AUDIT_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$PRIVATE_KEY" ]; then
+            echo "::error::Add DEPENDENCY_AUDIT_APP_CLIENT_ID and DEPENDENCY_AUDIT_APP_PRIVATE_KEY to the pwb-dependency-audit environment."
+            exit 1
+          fi
+
+      - name: Get a GitHub App token
+        id: app-token
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.DEPENDENCY_AUDIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDENCY_AUDIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update the PR
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT: ${{ steps.app-token.outputs.app-slug }}[bot]
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Refresh pnpm lockfiles for pnpm audit advisories"
+          bot_id=$(gh api "/users/${BOT}" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "${bot_id}+${BOT}@users.noreply.github.com"
+          gh auth setup-git
+
+          # Only a PR that the bot opened from this repository counts. A fork can use the same branch name.
+          query="repos/$GITHUB_REPOSITORY/pulls?head=$GITHUB_REPOSITORY_OWNER:$BRANCH"
+          pr=$(gh api "$query&state=open" --jq '[.[] | select(.user.login == env.BOT)][0].number // empty')
+          if [ -n "$pr" ]; then
+            people=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/commits" \
+              --jq '.[] | select(.author.login != env.BOT) | .sha')
+            if [ -n "$people" ]; then
+              echo "::warning::PR #$pr has commits from people. The workflow does not replace them. Merge or close the PR."
+              exit 0
+            fi
+          fi
+
+          git switch --create "$BRANCH"
+          git commit --all --message "$title"
+          remote_sha=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f 1)
+          if [ -n "$remote_sha" ]; then
+            git fetch --quiet --depth=1 origin "refs/heads/$BRANCH"
+          fi
+          if [ -n "$remote_sha" ] && git diff --quiet "$remote_sha" HEAD -- '*pnpm-lock.yaml'; then
+            # Same lockfiles as the PR branch: no push, so that the PR checks do not run again.
+            if [ -z "$pr" ]; then
+              export REMOTE_SHA="$remote_sha"
+              closed=$(gh api "$query&state=closed" \
+                --jq '[.[] | select(.user.login == env.BOT and .merged_at == null and .head.sha == env.REMOTE_SHA)][0].html_url // empty')
+              if [ -n "$closed" ]; then
+                echo "Someone closed $closed without a merge, and the lockfiles did not change since then."
+                exit 0
+              fi
+            fi
+          else
+            git push --force-with-lease="refs/heads/$BRANCH:$remote_sha" origin "HEAD:refs/heads/$BRANCH"
+          fi
+
+          {
+            echo "The [PWB Dependency Audit]($RUN_URL) workflow made this PR from \`main\` at $GITHUB_SHA."
+            echo "It ran \`scripts/pwb-dependency-audit.sh --fix --snyk\` on every \`pnpm-lock.yaml\`."
+            echo "pnpm took only releases that meet \`minimumReleaseAge\` in each \`pnpm-workspace.yaml\`."
+            echo
+            cat "$RUNNER_TEMP/report.md"
+            echo
+            echo "### Review"
+            echo
+            echo "1. Read the direct dependency changes. A direct bump can change behavior more than a transitive patch."
+            echo "2. Wait for the PR build and the browser tests to pass."
+          } > "$RUNNER_TEMP/body.md"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi

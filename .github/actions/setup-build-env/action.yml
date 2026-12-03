@@ -18,7 +18,7 @@ inputs:
     description: "GitHub token for private package access"
     required: true
   skip-core-install:
-    description: "On an exact core cache hit, install only the extensions that missed. Set 'false' to always run the full install."
+    description: "Deprecated and ignored: pnpm installs the whole workspace whenever any npm cache misses. Kept so existing callers don't fail."
     required: false
     default: 'true'
 
@@ -27,10 +27,10 @@ outputs:
     description: "Whether npm core cache was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-core-hit }}
   cache-npm-extensions-volatile-hit:
-    description: "Whether npm volatile extensions cache (python, assistant, r) was restored"
+    description: "Whether npm volatile extensions cache (python, r) was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-extensions-volatile-hit }}
   cache-npm-extensions-stable-hit:
-    description: "Whether npm stable extensions cache (all except python, assistant, r) was restored"
+    description: "Whether npm stable extensions cache (all except python, r) was restored"
     value: ${{ steps.restore-caches.outputs.cache-npm-extensions-stable-hit }}
   cache-builtins-hit:
     description: "Whether builtins cache was restored"
@@ -39,13 +39,13 @@ outputs:
     description: "Whether Playwright browsers cache was restored"
     value: ${{ steps.restore-caches.outputs.cache-playwright-hit }}
   extensions-volatile-hash:
-    description: "Generated hash for volatile extensions (python, assistant, r)"
+    description: "Generated hash for volatile extensions (python, r)"
     value: ${{ steps.restore-caches.outputs.extensions-volatile-hash }}
   extensions-stable-hash:
-    description: "Generated hash for stable extensions (all except python, assistant, r)"
+    description: "Generated hash for stable extensions (all except python, r)"
     value: ${{ steps.restore-caches.outputs.extensions-stable-hash }}
   package-locks-hash:
-    description: "Computed hash of all package-lock.json files"
+    description: "Computed hash of the pnpm lockfiles and install scripts"
     value: ${{ steps.restore-caches.outputs.package-locks-hash }}
   node-version:
     description: "Detected Node.js version"
@@ -64,6 +64,8 @@ runs:
       with:
         distro: ${{ inputs.distro }}
 
+    # One root pnpm install installs everything (its postinstall installs build/, remote/ and test/e2e),
+    # so any cache miss runs one full install.
     - name: Install node dependencies
       if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||
           steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' ||
@@ -73,19 +75,7 @@ runs:
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
         ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         POSITRON_GITHUB_RO_PAT: ${{ inputs.github-token }}
-        POSITRON_PARALLEL_INSTALL: '0'
-        POSITRON_NPM_CONCURRENCY: '10'
-        NPM_CONFIG_AUDIT: 'false'
-        NPM_CONFIG_FUND: 'false'
-        NPM_CONFIG_UPDATE_NOTIFIER: 'false'
         DOCKER_CONFIG: /tmp/.docker
-        # Extension filter logic:
-        #   volatile=hit, stable=miss  → filter=stable (install stable only)
-        #   volatile=miss, stable=hit  → filter=volatile (install volatile only)
-        #   both hit OR both miss      → filter='' (install all or skip via parent condition)
-        POSITRON_EXTENSIONS_FILTER: ${{ (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' && 'stable') || (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true' && 'volatile') || '' }}
-        # Core cache hit exactly: install only the extensions that missed.
-        POSITRON_SKIP_CORE_INSTALL: ${{ inputs.skip-core-install == 'true' && steps.restore-caches.outputs.cache-npm-core-hit == 'true' && '1' || '' }}
       with:
         timeout_minutes: 30
         max_attempts: 3
@@ -94,29 +84,25 @@ runs:
         shell: bash
         command: |
           set -e
-          echo "::group::📦 Install node dependencies"
-          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
-            echo "📦 Core restored from cache; installing extensions only (filter: ${POSITRON_EXTENSIONS_FILTER:-all})"
-          elif [ -n "$POSITRON_EXTENSIONS_FILTER" ]; then
-            echo "📦 Installing with filter: $POSITRON_EXTENSIONS_FILTER"
-          else
-            echo "📦 Installing all dependencies"
-          fi
+          echo "::group::Install node dependencies (pnpm)"
           bash scripts/install-npm-parallel.sh
           echo "::endgroup::"
 
-    - name: Install E2E test dependencies
+    # On a full cache hit the install is skipped; make sure pnpm is on PATH for the later steps,
+    # whose package.json scripts call pnpm.
+    - name: Set up pnpm
       shell: bash
       run: |
-        echo "::group::🎭 Install E2E test dependencies"
-        npm --prefix test/e2e ci --prefer-offline --no-audit --no-fund
-        echo "::endgroup::"
+        if ! command -v pnpm >/dev/null 2>&1; then
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable pnpm || npm install -g "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\+.*$/, '')")"
+        fi
+        pnpm --version
 
     - name: Compile Positron and Download Electron
       shell: bash
       run: |
         echo "::group::⚡ Compile Positron and Download Electron"
-        npm exec -- npm-run-all --max-old-space-size=8192 -p compile "electron x64"
+        pnpm exec npm-run-all --max-old-space-size=8192 -p compile "electron x64"
         echo "::endgroup::"
 
     - name: Download binaries (Ark, Kallichore)
@@ -134,12 +120,12 @@ runs:
         echo "::group::🎭 Install Playwright browsers"
         # Don't use --with-deps (uses apt-get which doesn't exist on RHEL/SUSE)
         # System dependencies should be pre-installed in the Docker container
-        npx playwright install
+        pnpm exec playwright install
         echo "::endgroup::"
 
     - name: Prelaunch
       shell: bash
       run: |
         echo "::group::🚀 Download built-in extensions"
-        npm run prelaunch
+        pnpm run prelaunch
         echo "::endgroup::"

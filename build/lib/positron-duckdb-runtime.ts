@@ -10,8 +10,8 @@ import path from 'path';
  * The shared DuckDB runtime of the packaged build.
  *
  * Three extensions load DuckDB (`@duckdb/node-api`) from a forked worker. Each
- * one installs its own copy, so that a dev build and the per-folder `--cpu` rule
- * in build/npm/postinstall.ts keep working. Each copy carries a native library of
+ * one depends on its own copy (pnpm links one installed copy into each), so that a
+ * dev build keeps working. Each packaged copy would carry a native library of
  * about 110 MB, so the packaged build ships one shared copy instead. It leaves the
  * per-extension copies out, and stages the copy of `DUCKDB_SOURCE_EXTENSION` in
  * the shared `extensions/node_modules`. Node resolution from the
@@ -74,7 +74,7 @@ export function assertDuckdbVersionsMatch(extensionsRoot: string): void {
 		if (versions.some(v => v.version === undefined) || new Set(versions.map(v => v.version)).size !== 1) {
 			const details = versions.map(v => `${v.extensionName}: ${v.version ?? 'not installed'}`).join(', ');
 			throw new Error(`The extensions that share DuckDB must install the same version of ${pkg} (${details}). `
-				+ 'Pin the same exact version in each package.json and run npm install.');
+				+ 'Pin the same exact version in each package.json and run pnpm install.');
 		}
 	}
 }

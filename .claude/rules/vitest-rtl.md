@@ -35,7 +35,7 @@ describe('MyComponent', () => {
 });
 ```
 
-3. Run: `npx vitest run src/vs/path/to/yourTest.vitest.tsx`
+3. Run: `pnpm exec vitest run src/vs/path/to/yourTest.vitest.tsx`
 4. If it fails with "missing service" errors, add more `.stub()` calls
 
 ## Query priority
@@ -46,7 +46,7 @@ Prefer Testing Library queries in this order: `getByRole` -> `getByLabelText` ->
 
 Use `@testing-library/jest-dom` matchers: `toBeInTheDocument`, `toHaveTextContent`, `toHaveClass`, `toHaveFocus`, `toBeDisabled`, `toBeChecked`, `toBeVisible`, `toHaveAttribute`, `toHaveValue`, `toHaveStyle`, etc. Prefer the dedicated matcher over manual property reads (`el.classList.contains`, `el.textContent`, `el.disabled`, `el.checked`, `el.getAttribute`, `el.value`, `document.activeElement`).
 
-The matchers register at runtime via `src/vs/test/vitest/setup.ts` (loaded by Vitest's `setupFiles`), so `npx vitest run` works without any per-file setup. For the IDE to recognize them, [`src/vs/test/vitest/reactTestingLibrary.tsx`](../../src/vs/test/vitest/reactTestingLibrary.tsx) carries a `/// <reference types="@testing-library/jest-dom/vitest" />` directive — tests that import `setupRTLRenderer` from there pick the matchers up transitively. A React test that uses jest-dom matchers but doesn't import the helper needs the same directive on its own first lines; see [`textInputActions.vitest.tsx`](../../src/vs/workbench/browser/actions/test/browser/textInputActions.vitest.tsx) for an example.
+The matchers register at runtime via `src/vs/test/vitest/setup.ts` (loaded by Vitest's `setupFiles`), so `pnpm exec vitest run` works without any per-file setup. For the IDE to recognize them, [`src/vs/test/vitest/reactTestingLibrary.tsx`](../../src/vs/test/vitest/reactTestingLibrary.tsx) carries a `/// <reference types="@testing-library/jest-dom/vitest" />` directive — tests that import `setupRTLRenderer` from there pick the matchers up transitively. A React test that uses jest-dom matchers but doesn't import the helper needs the same directive on its own first lines; see [`textInputActions.vitest.tsx`](../../src/vs/workbench/browser/actions/test/browser/textInputActions.vitest.tsx) for an example.
 
 For pure existence checks, wrap in `expect(...).toBeInTheDocument()`: `expect(screen.getByRole('alert')).toBeInTheDocument()`. Every assertion then leads with `expect(`, which reads uniformly. **Use `toBeInTheDocument()` with `getBy*` for presence or `queryBy*` / `findBy*` for absence** -- not with `queryBy*` for presence (use `getBy*`) and not with `getBy*` for absence (use `queryBy*`).
 
@@ -61,7 +61,7 @@ When no semantic query fits (structural div with no role, label, or stable text)
 
 ## Enforcement
 
-RTL rules are enforced by `eslint-plugin-testing-library` (query/action patterns) and `eslint-plugin-jest-dom` (matcher preferences — AST-level detection of `.classList.contains`, `.textContent`, `document.activeElement`, etc., where a jest-dom matcher is cleaner). See the `testing-library/*` and `jest-dom/*` entries in [`eslint.config.js`](../../eslint.config.js) for the enabled rules. Run `npx eslint --max-warnings 0 <file>` to check.
+RTL rules are enforced by `eslint-plugin-testing-library` (query/action patterns) and `eslint-plugin-jest-dom` (matcher preferences — AST-level detection of `.classList.contains`, `.textContent`, `document.activeElement`, etc., where a jest-dom matcher is cleaner). See the `testing-library/*` and `jest-dom/*` entries in [`eslint.config.js`](../../eslint.config.js) for the enabled rules. Run `pnpm run oxlint <file>` to check.
 
 Treat `// eslint-disable*.*(testing-library|jest-dom)/` as a red flag: each disable needs a one-line comment naming the real constraint (not "async is inconvenient" or "fireEvent works"). The lint rules encode the project's RTL conventions — silencing one without justification reintroduces the anti-pattern the rule was written to prevent.
 

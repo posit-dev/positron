@@ -119,7 +119,7 @@ recompiled, and "ready" only means the last build's artifacts are present.
 #### Editing and the Watch task
 
 The **Watch** task incrementally recompiles `src/` to `out/` on save. Start it when you're editing
-Positron's source; you don't need it to run or test the existing build. Dependency changes (for example, a new package-lock.json) require Reinstall deps (or Reinstall e2e deps) or Rebuild instead; the **Doctor** flags this.
+Positron's source; you don't need it to run or test the existing build. Dependency changes (for example, a new pnpm-lock.yaml) require Reinstall deps (or Reinstall e2e deps) or Rebuild instead; the **Doctor** flags this.
 
 #### Run Positron itself
 Click these task buttons to run Positron:
@@ -133,7 +133,7 @@ down (and the report), leaving core services up.
 #### Run tests
 
 Click the run icon in the gutter on any spec (if it's missing, check the selected Playwright project), or
-from the terminal: `npx playwright test --project e2e-electron --grep @:search`.
+from the terminal: `pnpm exec playwright test --project e2e-electron --grep @:search`.
 
 Headed runs (`e2e-electron` and `e2e-chromium`) render on the headless display. Open the noVNC link in the **Doctor** to view it live. Use the **Report** task to serve the report at any time.
 
@@ -227,9 +227,9 @@ non-obvious things it handles:
   `GITHUB_ACTIONS=true`, which is what makes image-comparison tests actually compare).
 - **Branch switches and hand edits stale deps and `out/`.** `out/` is bind-mounted and reflects
   whichever branch was last built here. `ci-lab-up.sh <ref>` (or `--local` for uncommitted edits)
-  reconciles both (sha-compare against `.build/.ci-arm-state/*.sha`, then `reinstall-deps.sh` /
+  reconciles both (`deps-hash.sh` compared against `.build/.ci-arm-state/*.sha`, then `reinstall-deps.sh` /
   incremental compile as needed) -- prefer either over a bare `git checkout`. Neither rebuilds
-  Electron; a change needing `npm run electron` wants a full **Rebuild**.
+  Electron; a change needing `pnpm run electron` wants a full **Rebuild**.
 
 ## Reference
 
@@ -288,8 +288,8 @@ normally. The heavy **container-built dirs** live on Docker volumes instead: nat
 
 | Volume | Holds |
 |---|---|
-| `positron-node-modules` | root `node_modules` (the big one) |
-| `positron-e2e-node-modules` | `test/e2e/node_modules` (separate npm project; small) |
+| `positron-node-modules` | root `node_modules` (the big one; its `.pnpm` folder holds the packages of every workspace member, whose own `node_modules` only link into it) |
+| `positron-e2e-node-modules` | `test/e2e/node_modules` (separate pnpm install root; small) |
 | `positron-remote-node-modules` | `remote/node_modules` (native server modules: spdlog, kerberos, node-pty) |
 | `positron-build` | `.build/` (built Electron + artifacts) |
 | `postgres-data` | the postgres sidecar's database files |
@@ -320,8 +320,8 @@ already mixed, see [Gotchas](#gotchas) for the fix.
 | **Positron CI: Logs** | tails the detached server + desktop logs in a terminal |
 | **Positron CI: Stop** | stops the on-demand server/desktop/report (leaves Xvnc/noVNC/postgres up) |
 | **Positron CI: Doctor** | live dashboard - build status + what's up (Xvnc/noVNC/postgres, server/desktop/report); updates when state changes, any key refreshes, `q` quits |
-| **Positron CI: Reinstall deps** | after the root `package-lock.json` changes; records only the root hash |
-| **Positron CI: Reinstall e2e deps** | after `test/e2e/package-lock.json` changes; records only the e2e hash |
+| **Positron CI: Reinstall deps** | after the root, `build/` or `remote/` `pnpm-lock.yaml` changes; the root install also installs `test/e2e`, so it records both hashes |
+| **Positron CI: Reinstall e2e deps** | after `test/e2e/pnpm-lock.yaml` changes; records only the e2e hash |
 | **Positron CI: Reinstall interpreters** | restore the Linux `pet`/`ark`/`kcserver` binaries after a native build clobbered them (Python/R fail to start; the Doctor flags it) |
 | **Positron CI: Rebuild** | re-runs the whole cold build (idempotent) |
 | **Positron CI: Get QA content** | provision test-files for manual repro; linked at `~/test-files` |
@@ -340,11 +340,11 @@ them means the next open is warm.
 |---|---|---|
 | **Done for the session** (UI) | click **Stop**, then the remote indicator -> **Reopen Folder Locally** (or just close the window). Docker stops the container; volumes persist. | everything -- next open is warm |
 | **Done for the session** (headless) | nothing required; `docker compose stop` from `.devcontainer/ci-arm` if you want the container idle. `ci-lab-up.sh` is idempotent, so you can also just leave it. | everything |
-| **Truly done / reclaim disk** | `npm run ci-lab-reset` -- the *only* time you remove containers + volumes (see [Start over](#start-over-reset) below). | source, `.env`, `license.txt` |
+| **Truly done / reclaim disk** | `pnpm run ci-lab-reset` -- the *only* time you remove containers + volumes (see [Start over](#start-over-reset) below). | source, `.env`, `license.txt` |
 
 Avoid `docker volume rm`, `docker system prune`, or otherwise deleting the `ci-arm_*` volumes by
 hand -- that nukes the warm build state the whole design exists to preserve. Use `reset.sh` /
-`npm run ci-lab-reset` when you actually want a clean slate; it scopes the teardown to this checkout's
+`pnpm run ci-lab-reset` when you actually want a clean slate; it scopes the teardown to this checkout's
 Compose project.
 
 ### Start over (reset)
@@ -354,7 +354,7 @@ To force a fresh cold build and reset the environment:
 2. Then run on the host:
 
 ```bash
-npm run ci-lab-reset                   # shows what it'll remove and prompts
+pnpm run ci-lab-reset                  # shows what it'll remove and prompts
 # (or call the script directly: ./.devcontainer/ci-arm/reset.sh)
 ```
 
@@ -367,11 +367,8 @@ It removes this project's dev container, its data volumes (root + e2e + remote `
 - **Blank/white VNC window** means a stuck Electron instance. The **Desktop** task auto-clears it
   now, so just re-launch it. If it persists, the build may not be ready (run the Doctor) or check the
   desktop log.
-- **`npm ci` may leave files staged in your worktree.** Positron's postinstall runs
-  `git add --renormalize`, which stages line-ending changes in your bind-mounted index. It's
-  harmless: `git restore --staged .`.
 - **First install after an `ai-lib` gitlink bump fails; just run it twice.** When a branch moves the
-  `ai-lib` submodule pointer, the first `npm install` / `fast-install.ts` errors out; a second run
+  `ai-lib` submodule pointer, the first `pnpm install` errors out; a second run
   succeeds. `ci-lab-up.sh` doesn't retry for you, so if a reconcile fails on `ai-lib`, rerun it once
   before digging further.
 - **A drifted submodule pointer looks like a dirty tree.** A stale submodule checkout from an earlier

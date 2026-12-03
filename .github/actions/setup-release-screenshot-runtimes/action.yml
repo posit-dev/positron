@@ -40,20 +40,26 @@ runs:
       with:
         node-version-file: .nvmrc
 
+    # Without the root install scripts, which install the whole repository. test/e2e is a
+    # separate pnpm install root (see build/npm/dirs.ts), installed with its scripts.
     - name: Install npm dependencies
       shell: bash
       env:
         ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-      run: npm ci --ignore-scripts
+      run: |
+        if ! command -v pnpm >/dev/null 2>&1; then
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable pnpm || npm install -g "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")"
+        fi
+        pnpm install --frozen-lockfile --ignore-scripts
 
     - name: Install test/e2e dependencies
       shell: bash
-      run: npm --prefix test/e2e ci --prefer-offline --no-audit --no-fund
+      run: pnpm --dir test/e2e install --frozen-lockfile
 
     - name: Install Playwright Chromium
       shell: bash
-      run: npx playwright install chromium
+      run: pnpm exec playwright install chromium
 
     - name: Install uv + Python (primary, with venv)
       id: setup-python-primary

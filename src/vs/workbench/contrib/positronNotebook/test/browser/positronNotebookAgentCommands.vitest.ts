@@ -315,7 +315,7 @@ describe('positronNotebookAgentCommands', () => {
 
 		it('reports no workspace folder is open', async () => {
 			ctx.instantiationService.stub(IWorkspaceContextService, stubInterface<IWorkspaceContextService>({
-				getWorkspace: () => ({ folders: [], id: 'w', transient: false }),
+				getWorkspace: () => ({ folders: [], id: 'w', uri: undefined, transient: false }),
 			}));
 
 			const result = await createNotebook(ctx.instantiationService, { path: 'notebook.ipynb', language: 'python' });
@@ -326,7 +326,7 @@ describe('positronNotebookAgentCommands', () => {
 		it('reports the file already existing', async () => {
 			const folder = { uri: URI.file('/test'), name: 'test', index: 0, toResource: (relativePath: string) => URI.joinPath(URI.file('/test'), relativePath) };
 			ctx.instantiationService.stub(IWorkspaceContextService, stubInterface<IWorkspaceContextService>({
-				getWorkspace: () => ({ folders: [folder], id: 'w', transient: false }),
+				getWorkspace: () => ({ folders: [folder], id: 'w', uri: folder.uri, transient: false }),
 			}));
 			ctx.instantiationService.stub(IFileService, stubInterface<IFileService>({ exists: async () => true }));
 
@@ -338,7 +338,7 @@ describe('positronNotebookAgentCommands', () => {
 		it('writes the notebook, opens it, and reports success once the instance registers', async () => {
 			const folder = { uri: URI.file('/test'), name: 'test', index: 0, toResource: (relativePath: string) => URI.joinPath(URI.file('/test'), relativePath) };
 			ctx.instantiationService.stub(IWorkspaceContextService, stubInterface<IWorkspaceContextService>({
-				getWorkspace: () => ({ folders: [folder], id: 'w', transient: false }),
+				getWorkspace: () => ({ folders: [folder], id: 'w', uri: folder.uri, transient: false }),
 			}));
 			const writeFile = vi.fn(async (_resource: URI, _content: VSBuffer) => undefined);
 			ctx.instantiationService.stub(IFileService, stubInterface<IFileService>({
@@ -372,7 +372,7 @@ describe('positronNotebookAgentCommands', () => {
 		it('reports the notebook not opening when the instance never registers', async () => {
 			const folder = { uri: URI.file('/test'), name: 'test', index: 0, toResource: (relativePath: string) => URI.joinPath(URI.file('/test'), relativePath) };
 			ctx.instantiationService.stub(IWorkspaceContextService, stubInterface<IWorkspaceContextService>({
-				getWorkspace: () => ({ folders: [folder], id: 'w', transient: false }),
+				getWorkspace: () => ({ folders: [folder], id: 'w', uri: folder.uri, transient: false }),
 			}));
 			ctx.instantiationService.stub(IFileService, stubInterface<IFileService>({
 				exists: async () => false,

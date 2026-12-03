@@ -95,10 +95,10 @@ Several tests use the QA content examples now bundled in-repo at `test/e2e/test-
 
 ### Install
 
-Before compiling the tests, make sure to install dependencies:
+The root `pnpm install` installs the test dependencies too: `test/e2e` is a separate pnpm install root (with its own `pnpm-lock.yaml`), which the root postinstall installs. To install only the test dependencies, for example after `test/e2e/pnpm-lock.yaml` changes:
 
 ```bash
-npm --prefix test/e2e install
+pnpm --dir test/e2e install
 ```
 
 ### Build
@@ -106,7 +106,7 @@ npm --prefix test/e2e install
 The tests are written in TypeScript, but unlike the main Positron code, these files aren’t automatically transpiled by the build daemons. To run the tests, you’ll need to start the build watcher:
 
 ```bash
-npm run --prefix test/e2e watch
+pnpm --dir test/e2e run watch
 ```
 
 _You may see errors in test files before you run this builder step once, as it's looking for types in the not-yet-existing build artifacts._
@@ -134,7 +134,7 @@ We use Playwright as the test framework for end-to-end tests in Positron. Make s
 
 > [!TIP]
 > To manually run and debug Positron against Workbench (`e2e-workbench` project), see
-> [`docker/environments/wb-local/README.md`](../../docker/environments/wb-local/README.md) (`npm run pwb`).
+> [`docker/environments/wb-local/README.md`](../../docker/environments/wb-local/README.md) (`pnpm run pwb`).
 
 #### Running Specific Tests
 
@@ -150,19 +150,19 @@ Run tests directly from the CLI with these scripts:
 
 ```shell
 # run entire electron test suite
-npm run e2e
+pnpm run e2e
 
 # run entire web test suite
-npm run e2e-chromium
+pnpm run e2e-chromium
 
 # run entire pr test suite
-npm run e2e-pr
+pnpm run e2e-pr
 
 # re-run only failed tests from last run
-npm run e2e-failed
+pnpm run e2e-failed
 
 # craft your own custom command
-npx playwright test <testName> --project e2e-electron --grep <someTag> --workers 3
+pnpm exec playwright test <testName> --project e2e-electron --grep <someTag> --workers 3
 ```
 
 #### UI Mode
@@ -170,7 +170,7 @@ npx playwright test <testName> --project e2e-electron --grep <someTag> --workers
 Launch Playwright’s UI mode for a graphical view of test traces, making debugging easier for complex interactions:
 
 ```shell
-npm run e2e-ui
+pnpm run e2e-ui
 ```
 
 #### Target a Positron Build
@@ -179,10 +179,10 @@ To test against a specific build, set the BUILD environment variable:
 
 ```bash
 # Run all tests
-BUILD=/Applications/Positron.app npm run e2e
+BUILD=/Applications/Positron.app pnpm run e2e
 
 # Run PR-tagged tests
-BUILD=/Applications/Positron.app npm run e2e-pr
+BUILD=/Applications/Positron.app pnpm run e2e-pr
 ```
 
 **Note:** During the setup phase, the script will automatically detect and display the version of Positron being tested. This helps verify that the correct build is being used.
@@ -209,7 +209,7 @@ The `e2e-remote-wsl` project (tag `@:remote-wsl`, tests under `test/e2e/tests/re
 
 ```bash
 # From the repo root. Produces ../vscode-reh-linux-x64
-npm run gulp vscode-reh-linux-x64
+pnpm run gulp vscode-reh-linux-x64
 
 # Package it so `bin/positron-server` lands at the tarball root (the extension extracts with
 # --strip-components 1, stripping the top-level vscode-reh-linux-x64/ directory).
@@ -224,7 +224,7 @@ POSITRON_WSL_DISTRO=Ubuntu \
 POSITRON_WSL_SERVER_DOWNLOAD_URL=file:///mnt/c/path/to/positron-reh-linux-x64.tar.gz \
 POSITRON_PY_WSL_VER_SEL=3.12.11 \
 POSITRON_R_WSL_VER_SEL=4.4.3 \
-npx playwright test --project e2e-remote-wsl --workers=1
+pnpm exec playwright test --project e2e-remote-wsl --workers=1
 ```
 
 The suite connects to the distro and waits for the `WSL: <distro>` remote indicator, then: runs `uname` in a terminal to confirm the workbench is executing inside Linux; starts a Python session and evaluates code, checking the result in the console and Variables pane; and does the same for R.

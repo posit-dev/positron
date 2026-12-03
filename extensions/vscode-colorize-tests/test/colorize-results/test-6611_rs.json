@@ -4,8 +4,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -112,8 +112,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -220,8 +220,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -328,8 +328,8 @@
 		"t": "source.rust keyword.control.rust",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -376,8 +376,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -484,8 +484,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -592,8 +592,8 @@
 		"t": "source.rust keyword.control.rust",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -652,8 +652,8 @@
 		"t": "source.rust meta.function.definition.rust keyword.other.fn.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -808,8 +808,8 @@
 		"t": "source.rust meta.function.definition.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -940,8 +940,8 @@
 		"t": "source.rust meta.function.definition.rust keyword.other.fn.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -1096,8 +1096,8 @@
 		"t": "source.rust meta.function.definition.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -1204,8 +1204,8 @@
 		"t": "source.rust keyword.declaration.struct.rust storage.type.rust",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1312,8 +1312,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -1420,8 +1420,8 @@
 		"t": "source.rust keyword.declaration.trait.rust storage.type.rust",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1576,8 +1576,8 @@
 		"t": "source.rust keyword.other.rust",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"

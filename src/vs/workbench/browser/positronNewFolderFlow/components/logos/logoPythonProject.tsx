@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-/* eslint-disable react/jsx-sort-props */
+/* eslint-disable react-js/jsx-sort-props */
 
 // CSS.
 import './folderTemplateLogo.css';

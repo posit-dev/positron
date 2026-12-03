@@ -60,7 +60,7 @@ async function startShell() {
 		send: (channel: string, args: unknown) => port.postMessage({ channel, args }),
 		/** Posts a message to the shell as the content frame's injected script does. */
 		postFromContent: (data: HostMessage) => shellWindow.dispatchEvent(new MessageEvent('message', { data })),
-		// eslint-disable-next-line no-restricted-syntax -- the shell's frames have no role; how many there are is what's under test
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the shell's frames have no role; how many there are is what's under test
 		frames: () => Array.from(document.getElementsByTagName('iframe'), frame => ({ id: frame.id, src: frame.getAttribute('src') })),
 		close: () => port.close(),
 	};
@@ -102,7 +102,7 @@ describe('Viewer external content shell', () => {
 		await vi.waitFor(() => expect(shell.frames()).toEqual([{ id: 'active-frame', src: page('typed') }]));
 
 		const commands: unknown[] = [];
-		// eslint-disable-next-line no-restricted-syntax -- the shell's frames have no role
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the shell's frames have no role
 		const frame = shell.document.getElementsByTagName('iframe')[0];
 		frame?.contentWindow?.addEventListener('message', e => commands.push(e.data));
 		shell.send('execCommand', 'reload-window');

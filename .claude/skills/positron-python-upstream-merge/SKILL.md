@@ -49,7 +49,7 @@ A "Low" area can stop being inert. Check that the Positron override still exists
 bash $S/apply.sh START END
 ```
 
-This runs `git diff | git apply --3way` into the subdirectory, keeps Positron's `package-lock.json`, and deletes new upstream files that Positron's `.gitignore` excludes (build artifacts). Conflicted files keep their markers.
+This runs `git diff | git apply --3way` into the subdirectory, leaves out upstream's `package-lock.json` (the extension is a member of Positron's pnpm workspace and has no lockfile of its own), and deletes new upstream files that Positron's `.gitignore` excludes (build artifacts). Conflicted files keep their markers.
 
 ### 3. Resolve conflicts
 
@@ -80,9 +80,9 @@ Put everything after this in separate commits under the user's name.
 ### 5. Rebuild and verify (commit: "update deps")
 
 In `extensions/positron-python`:
-1. `npm install` to regenerate the lockfile. Check whether each npm `overrides` entry in `package.json` is still needed (`npm ls <pkg>`).
-2. `npx tsc -p ./ --noEmit`. Then, from the repo root, run the TS7 native compiler that Positron CI uses (`build/lib/tsgo.ts`). It is stricter than the extension's TypeScript 5.x. For example, it rejects an interface key that upstream declares twice. Command: `node "$(dirname "$(node -p "require.resolve('@typescript/native/package.json')")")/bin/tsc" --project extensions/positron-python/tsconfig.json --pretty false --noEmit`. If it reports errors in upstream code, fence the fix in a Positron block. Then `npm run lint` and `npm run format-check`. Fix with `npm run format-fix`. Never use the repo-root `scripts/format.mts`, which uses tabs; this extension uses 4 spaces.
-3. `npx tsc -p ./` (the unit tests run from `out/`), then `npm run test:unittests`. Narrow it with `-- --grep` while you iterate, and run everything at the end. Only `*.unit.test.ts` files run here; other `*.test.ts` files run in CI's extension-host job.
+1. `pnpm install` (from the repo root) to update the root `pnpm-lock.yaml`, which holds the extension's dependencies. pnpm ignores `overrides` in a member's `package.json`: the overrides for the workspace members are in the `overrides` of the root `pnpm-workspace.yaml`. Check whether each one that applies to this extension is still needed (`pnpm why --filter python <pkg>`).
+2. `pnpm exec tsc -p ./ --noEmit`. Then, from the repo root, run the TS7 native compiler that Positron CI uses (`build/lib/tsgo.ts`). It is stricter than the extension's TypeScript 5.x. For example, it rejects an interface key that upstream declares twice. Command: `node "$(dirname "$(node -p "require.resolve('@typescript/native/package.json')")")/bin/tsc" --project extensions/positron-python/tsconfig.json --pretty false --noEmit`. If it reports errors in upstream code, fence the fix in a Positron block. Then `pnpm run lint` and `pnpm run format-check`. Fix with `pnpm run format-fix`. Never use the repo-root `scripts/format.mts`, which uses tabs; this extension uses 4 spaces.
+3. `pnpm exec tsc -p ./` (the unit tests run from `out/`), then `pnpm run test:unittests`. Narrow it with `--grep` while you iterate, and run everything at the end. Only `*.unit.test.ts` files run here; other `*.test.ts` files run in CI's extension-host job.
 4. Python: `./scripts/check-python-quality.sh`; pytest in `python_files/posit`; `python python_files/tests/run_all.py` (CI runs `uv run --active python_files/tests/run_all.py`) if upstream changed the `python_files/` adapters. For the last one, mirror the `positron-python-ci.yml` job: `requirements.txt` installed with `pip -t python_files/lib/python`, then `build/test-requirements.txt`. Move the old `python_files/lib/python` to the Trash first: `pip -t` without `--upgrade` skips existing package directories and leaves old code next to new metadata.
 
 ### 6. Mirror upstream CI into Positron (commit: "fix ci")

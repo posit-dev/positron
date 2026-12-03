@@ -5,7 +5,7 @@
 
 import fancyLog from 'fancy-log';
 import { fetchUrls } from './fetch.ts';
-import es from 'event-stream';
+import { merge, mapStreamSync } from './streams.ts';
 import { Stream } from 'stream';
 import gulp from 'gulp';
 import * as util from './util.ts';
@@ -116,7 +116,7 @@ export function getQuarto(): Promise<void> {
 		.pipe(gulp.dest('.build/quarto'));
 
 	return new Promise((resolve, reject) => {
-		es.merge([stream])
+		merge([stream])
 			.on('error', reject)
 			.on('end', resolve);
 	});
@@ -134,14 +134,14 @@ export function getQuartoBinaries(): Stream {
 		.pipe(rename(f => { f.dirname = path.join('quarto', f.dirname || ''); }))
 
 		// Skip generated files that start with '._'
-		.pipe(es.mapSync((f: any) => {
+		.pipe(mapStreamSync((f: any) => {
 			if (!f.basename.startsWith('._')) {
 				return f;
 			}
 		}))
 
 		// On macOS, filter out the opposite-arch tools directory.
-		.pipe(es.mapSync((f: any) => {
+		.pipe(mapStreamSync((f: any) => {
 			if (process.platform !== 'darwin') {
 				return f;
 			}

@@ -35,7 +35,7 @@ build also uses:
   rebase that bumps one is enough.
 - `.build/electron`: deleted and re-downloaded when the Electron version does
   not match.
-- `out/`: when it is absent, pre-launch runs `npm run compile`, which competes
+- `out/`: when it is absent, pre-launch runs `pnpm run compile`, which competes
   with the build daemons.
 
 An interrupted pre-launch can leave a built-in extension deleted or half
@@ -43,8 +43,8 @@ written, and your normal build then fails to start. Do not interrupt the script
 while it reports pre-launch. To repair:
 
 ```bash
-npm run download-builtin-extensions
-npm run electron
+pnpm run download-builtin-extensions
+pnpm run electron
 ```
 
 ## Platforms
@@ -357,7 +357,7 @@ A finding that depends on one of these is about the harness, not the product:
 - **Keys stop working in every editor** (`editor.sh key` fails with "the key
   changed nothing"; cursor, text and unsaved state stay as they were):
   `window.sh reload` clears it.
-- **A built-in extension does not load:** `npm run gulp compile-extensions`. Do
+- **A built-in extension does not load:** `pnpm run gulp compile-extensions`. Do
   not rely on `watch-extensions` when another extension stops the watch task.
 - **Confirm an instance is gone:** `curl -sf -o /dev/null
   "http://127.0.0.1:$CDP_PORT/json/version" && echo running || echo stopped`

@@ -23,3 +23,5 @@ ThirdPartyNotices.txt eol=crlf
 # extensions/positron-sql/scripts/fetch-analyzer.mts.
 extensions/positron-sql/resources/sql-analyzer.wasm filter=lfs diff=lfs merge=lfs -text
 # --- End Positron ---
+
+.github/workflows/*.lock.yml linguist-generated=true

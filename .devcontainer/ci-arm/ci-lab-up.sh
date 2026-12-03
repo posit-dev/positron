@@ -146,19 +146,22 @@ elif [ "$RECONCILE" = true ]; then
 	# reconcile deps and recompile out/ so both match the current source. Skipped without either,
 	# where the current checkout is assumed already built.
 	step "reconcile dependencies"
-	# Root deps go through fast-install.ts, not a root-lockfile-only sha compare: it hashes every
-	# dir in build/npm/dirs.ts (root plus each extension), so a branch that only changes an
-	# extension's own package.json (no root package-lock.json change) still triggers a reinstall
-	# instead of silently keeping a stale node_modules from the branch we switched off of.
+	# Compare the dependency fingerprints (deps-hash.sh) with the ones recorded after the last install
+	# and reinstall only what drifted. The root fingerprint covers the root pnpm-lock.yaml, which
+	# covers every extension too, so a branch that only changes an extension's package.json (with its
+	# lockfile update) still triggers a reinstall instead of silently keeping a stale node_modules
+	# from the branch we switched off of. The root install also installs test/e2e.
 	# $() below is meant to run inside the container, not expand on the host, hence single quotes:
 	# shellcheck disable=SC2016
 	in_ctr '
-		node build/npm/fast-install.ts
-		./.devcontainer/ci-arm/mark-build-state.sh root
-		[ "$(sha256sum test/e2e/package-lock.json | cut -d" " -f1)" = "$(cat .build/.ci-arm-state/e2e-deps.sha 2>/dev/null)" ] || ./.devcontainer/ci-arm/reinstall-deps.sh e2e
+		if [ "$(./.devcontainer/ci-arm/deps-hash.sh root)" != "$(cat .build/.ci-arm-state/deps.sha 2>/dev/null)" ]; then
+			./.devcontainer/ci-arm/reinstall-deps.sh root
+		elif [ "$(./.devcontainer/ci-arm/deps-hash.sh e2e)" != "$(cat .build/.ci-arm-state/e2e-deps.sha 2>/dev/null)" ]; then
+			./.devcontainer/ci-arm/reinstall-deps.sh e2e
+		fi
 	'
 	step "recompile out/ (incremental)"
-	in_ctr 'npm exec -- npm-run-all --max_old_space_size=4095 -lp compile 2>&1 | tee /tmp/compile.log'
+	in_ctr '. ./.devcontainer/ci-arm/ensure-pnpm.sh && ensure_pnpm >/dev/null && pnpm exec npm-run-all --max_old_space_size=4095 -lp compile 2>&1 | tee /tmp/compile.log'
 fi
 
 # 6. Per-start setup (display/VNC, license symlink, postgres check). Idempotent, always safe.

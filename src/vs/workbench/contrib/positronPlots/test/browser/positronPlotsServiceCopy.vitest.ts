@@ -18,11 +18,11 @@ const { showCopyPlotModalDialog } = vi.hoisted(() => ({ showCopyPlotModalDialog:
 vi.mock('../../browser/modalDialogs/copyPlotModalDialog.js', () => ({ showCopyPlotModalDialog }));
 
 describe('PositronPlotsService - copy at custom size', () => {
-	const writeImage = vi.fn(async (_data: string) => { });
+	const writeImageDataUri = vi.fn(async (_data: string) => { });
 	const notifyInfo = vi.fn();
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
-		.stub(IClipboardService, { writeImage })
+		.stub(IClipboardService, { writeImageDataUri })
 		.stub(INotificationService, { info: notifyInfo })
 		.build();
 	let plotsService: PositronPlotsService;
@@ -66,7 +66,7 @@ describe('PositronPlotsService - copy at custom size', () => {
 
 		await lastOptions().onCopy('data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E');
 
-		expect(writeImage).toHaveBeenCalledWith(`data:image/svg+xml;base64,${btoa('<svg></svg>')}`);
+		expect(writeImageDataUri).toHaveBeenCalledWith(`data:image/svg+xml;base64,${btoa('<svg></svg>')}`);
 		expect(notifyInfo).toHaveBeenCalledWith('Plot copied to clipboard.');
 	});
 

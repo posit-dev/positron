@@ -46,6 +46,7 @@ import { prepareMoveCopyEditors } from './editor.js';
 // --- Start Positron ---
 import { getAuxiliaryWindowOptionsForEditors, moveAssistantTabToWindow } from './positronAuxiliaryWindowOptions.js';
 // --- End Positron ---
+import { getEditorsTransferVeto, getGroupTransferVeto, showEditorTransferVeto, transferToNewWindow } from './editorTransferVeto.js';
 
 class ExecuteCommandAction extends Action2 {
 
@@ -1148,7 +1149,12 @@ export class ResetGroupSizesAction extends Action2 {
 			id: 'workbench.action.evenEditorWidths',
 			title: localize2('evenEditorGroups', 'Reset Editor Group Sizes'),
 			f1: true,
-			category: Categories.View
+			category: Categories.View,
+			keybinding: {
+				primary: KeyChord(KeyMod.CtrlCmd | KeyCode.KeyK, KeyCode.Equal),
+				weight: KeybindingWeight.WorkbenchContrib,
+				when: EditorPartMultipleEditorGroupsContext
+			}
 		});
 	}
 
@@ -2634,15 +2640,14 @@ abstract class BaseMoveCopyEditorToNewWindowAction extends Action2 {
 		const commandService = accessor.get(ICommandService);
 		// --- End Positron ---
 
+		const dialogService = accessor.get(IDialogService);
+
 		const resolvedContext = resolveCommandsContext(args, editorService, editorGroupsService, listService);
 		if (!resolvedContext.groupedEditors.length) {
 			return;
 		}
 
-		// --- Start Positron ---
-		// const auxiliaryEditorPart = await editorGroupsService.createAuxiliaryEditorPart();
-		// --- End Positron ---
-
+		// Only the selected editors are asked whether they can go: others of the group stay where they are
 		const { group, editors } = resolvedContext.groupedEditors[0]; // only single group supported for move/copy for now
 
 		// --- Start Positron ---
@@ -2651,21 +2656,30 @@ abstract class BaseMoveCopyEditorToNewWindowAction extends Action2 {
 		if (await moveAssistantTabToWindow(commandService, group, editors)) {
 			return;
 		}
-
-		// Use compact mode for plot editors and Posit Assistant tabs
-		const auxiliaryEditorPart = await editorGroupsService.createAuxiliaryEditorPart(
-			getAuxiliaryWindowOptionsForEditors(editors, getWindowById(group.windowId, true).window)
-		);
 		// --- End Positron ---
 
-		const editorsWithOptions = prepareMoveCopyEditors(group, editors, resolvedContext.preserveFocus);
-		if (this.move) {
-			group.moveEditors(editorsWithOptions, auxiliaryEditorPart.activeGroup);
-		} else {
-			group.copyEditors(editorsWithOptions, auxiliaryEditorPart.activeGroup);
-		}
+		await transferToNewWindow({
+			getVeto: target => getEditorsTransferVeto(editors, group.id, target, { copy: !this.move }),
+			showVeto: veto => showEditorTransferVeto(dialogService, veto),
+			// --- Start Positron ---
+			// Use compact mode for plot editors and Posit Assistant tabs
+			// createPart: () => editorGroupsService.createAuxiliaryEditorPart(),
+			createPart: () => editorGroupsService.createAuxiliaryEditorPart(
+				getAuxiliaryWindowOptionsForEditors(editors, getWindowById(group.windowId, true).window)
+			),
+			// --- End Positron ---
+			isSourceAlive: () => editorGroupsService.getGroup(group.id) === group,
+			transfer: auxiliaryEditorPart => {
+				const editorsWithOptions = prepareMoveCopyEditors(group, editors, resolvedContext.preserveFocus);
+				if (this.move) {
+					group.moveEditors(editorsWithOptions, auxiliaryEditorPart.activeGroup);
+				} else {
+					group.copyEditors(editorsWithOptions, auxiliaryEditorPart.activeGroup);
+				}
 
-		auxiliaryEditorPart.activeGroup.focus();
+				auxiliaryEditorPart.activeGroup.focus();
+			},
+		});
 	}
 }
 
@@ -2716,22 +2730,28 @@ abstract class BaseMoveCopyEditorGroupToNewWindowAction extends Action2 {
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const editorGroupService = accessor.get(IEditorGroupsService);
+		const dialogService = accessor.get(IDialogService);
 		const activeGroup = editorGroupService.activeGroup;
 
-		// --- Start Positron ---
-		// const auxiliaryEditorPart = await editorGroupService.createAuxiliaryEditorPart();
+		await transferToNewWindow({
+			getVeto: target => getGroupTransferVeto(activeGroup, target, { copy: !this.move }),
+			showVeto: veto => showEditorTransferVeto(dialogService, veto),
+			// --- Start Positron ---
+			// Use compact mode for plot editors and Posit Assistant tabs
+			// createPart: () => editorGroupService.createAuxiliaryEditorPart(),
+			createPart: () => editorGroupService.createAuxiliaryEditorPart(
+				getAuxiliaryWindowOptionsForEditors(activeGroup.editors, getWindowById(activeGroup.windowId, true).window)
+			),
+			// --- End Positron ---
+			isSourceAlive: () => editorGroupService.getGroup(activeGroup.id) === activeGroup,
+			transfer: auxiliaryEditorPart => {
+				editorGroupService.mergeGroup(activeGroup, auxiliaryEditorPart.activeGroup, {
+					mode: this.move ? MergeGroupMode.MOVE_EDITORS : MergeGroupMode.COPY_EDITORS
+				});
 
-		// Use compact mode for plot editors and Posit Assistant tabs
-		const auxiliaryEditorPart = await editorGroupService.createAuxiliaryEditorPart(
-			getAuxiliaryWindowOptionsForEditors(activeGroup.editors, getWindowById(activeGroup.windowId, true).window)
-		);
-		// --- End Positron ---
-
-		editorGroupService.mergeGroup(activeGroup, auxiliaryEditorPart.activeGroup, {
-			mode: this.move ? MergeGroupMode.MOVE_EDITORS : MergeGroupMode.COPY_EDITORS
+				auxiliaryEditorPart.activeGroup.focus();
+			},
 		});
-
-		auxiliaryEditorPart.activeGroup.focus();
 	}
 }
 

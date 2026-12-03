@@ -398,7 +398,7 @@ describe('DataConnectionNodeDetailsPage', () => {
 			// The icons are decorative codicons with no role, name, or text, so their class is the only
 			// thing that tells them apart.
 			const iconOf = (item: HTMLElement) =>
-				// eslint-disable-next-line no-restricted-syntax -- decorative codicon; see above
+				// eslint-disable-next-line eslint-js/no-restricted-syntax -- decorative codicon; see above
 				Array.from(item.querySelector('.data-connection-node-details-item-icon')?.classList ?? []).find(name => name.startsWith('codicon-'));
 			expect(detailItems().map(iconOf)).toMatchInlineSnapshot(`
 				[

@@ -225,7 +225,7 @@ describe('QuartoOutputViewZone status bar visibility setting', () => {
 	}
 
 	function getStatusBar(zone: QuartoOutputViewZone): HTMLElement {
-		// eslint-disable-next-line no-restricted-syntax -- the status bar is a plain div built by the zone, with no role or label
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the status bar is a plain div built by the zone, with no role or label
 		return zone.domNode.querySelector<HTMLElement>('.quarto-output-status-bar')!;
 	}
 
@@ -310,7 +310,7 @@ describe('QuartoOutputViewZone error quick-fix height', () => {
 			return 1; // domNode: any non-zero value means "laid out"
 		}
 		if (el.classList.contains('quarto-inline-output')) {
-			// eslint-disable-next-line no-restricted-syntax -- simulating layout: detect the mounted quick-fix subtree
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- simulating layout: detect the mounted quick-fix subtree
 			const hasButtons = !!el.querySelector('.assistant-error-quick-fix');
 			return TEXT_HEIGHT + (hasButtons ? BUTTONS_HEIGHT : 0);
 		}
@@ -385,7 +385,7 @@ describe('QuartoOutputViewZone error quick-fix height', () => {
 		document.body.appendChild(zone.domNode);
 		// jsdom loads no stylesheets, so set the (normally em-based) margins
 		// inline to stand in for their computed values.
-		// eslint-disable-next-line no-restricted-syntax -- reach the styled container to simulate its stylesheet margins
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- reach the styled container to simulate its stylesheet margins
 		const styled = zone.domNode.querySelector<HTMLElement>('.quarto-inline-output')!;
 		// Fractional, as calc(4em / 14) is at a 13px font.
 		styled.style.marginTop = '3.714px';
@@ -407,12 +407,12 @@ describe('QuartoOutputViewZone replaceOutput', () => {
 	const PNG_B = 'iVBORw0KGgoBBBB';
 
 	function nodeFor(zone: QuartoOutputViewZone, id: string): HTMLElement {
-		// eslint-disable-next-line no-restricted-syntax -- the test checks DOM node identity of the zone's plain output divs, which have no role or label
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the test checks DOM node identity of the zone's plain output divs, which have no role or label
 		return zone.domNode.querySelector(`.quarto-output-content > .quarto-output-item[data-output-id="${id}"]`) as HTMLElement;
 	}
 
 	function texts(zone: QuartoOutputViewZone): string[] {
-		// eslint-disable-next-line no-restricted-syntax -- reads the zone's plain output divs in DOM order; they have no role or label
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- reads the zone's plain output divs in DOM order; they have no role or label
 		return Array.from(zone.domNode.querySelectorAll('.quarto-output-content > .quarto-output-item'))
 			.map(node => node.textContent ?? '');
 	}
@@ -447,12 +447,12 @@ describe('QuartoOutputViewZone replaceOutput', () => {
 	it('updates an image in place, keeping the same <img> element', () => {
 		const zone = createViewZone();
 		zone.addOutput(imageOutput('p', PNG_A));
-		// eslint-disable-next-line no-restricted-syntax -- the test checks that the same <img> element is reused
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the test checks that the same <img> element is reused
 		const imgBefore = nodeFor(zone, 'p').querySelector('img');
 
 		expect(zone.replaceOutput(imageOutput('p', PNG_B))).toBe(true);
 
-		// eslint-disable-next-line no-restricted-syntax -- the test checks that the same <img> element is reused
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the test checks that the same <img> element is reused
 		const img = nodeFor(zone, 'p').querySelector('img');
 		expect(img).toBe(imgBefore);
 		expect(img?.src).toBe(getImageDataUrl('image/png', PNG_B));
@@ -469,7 +469,7 @@ describe('QuartoOutputViewZone replaceOutput', () => {
 			outputMetadata: { 'image/png': { width: 200 } },
 		})).toBe(true);
 
-		// eslint-disable-next-line no-restricted-syntax -- the size attributes live on the <img> inside the output item
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the size attributes live on the <img> inside the output item
 		const img = nodeFor(zone, 'p').querySelector('img');
 		expect(img).toHaveAttribute('width', '200');
 		expect(img).not.toHaveAttribute('height');

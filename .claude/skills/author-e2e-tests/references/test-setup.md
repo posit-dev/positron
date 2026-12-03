@@ -4,20 +4,18 @@ In a freshly cloned repository without previous build artifacts or build
 daemons running, the following steps will prepare the machine to run tests:
 
 ```
-# Install Node packages (node_modules) for Positron itself
-npm install
-
-# Install dependencies for the e2e tests.
-npm --prefix test/e2e install
+# Install Node packages (node_modules) for Positron itself. Its postinstall also installs
+# test/e2e, a separate pnpm install root; to reinstall only that: pnpm --dir test/e2e install
+pnpm install
 
 # Compile Positron and install Electron.
-npm exec -- npm-run-all --max-old-space-size=8192 -p compile electron
+pnpm exec npm-run-all --max-old-space-size=8192 -p compile electron
 
 # Install Playwright and dependencies
-npx playwright install --with-deps
+pnpm exec playwright install --with-deps
 
 # Install dependencies required to launch Positron, such as bootstrapped extensions
-npm run prelaunch
+pnpm run prelaunch
 ```
 
 See also the Positron E2E Test Guide in test/e2e/README.md for other setup
