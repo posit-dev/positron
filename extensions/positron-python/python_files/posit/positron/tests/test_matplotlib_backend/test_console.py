@@ -384,7 +384,7 @@ def test_mpl_render(shell: PositronShell, plots_service: PlotsService, images_pa
     plot_comm.messages.clear()
 
     # Send a render request to the plot comm. The frontend would send this on comm creation.
-    size = RenderSize(width=400, height=300, unit=PlotUnit.Pixels)
+    size = PlotSize(width=400, height=300)
     pixel_ratio = 2.0
     format_ = "png"
     response = _do_render(plot_comm, size, pixel_ratio, format_)
