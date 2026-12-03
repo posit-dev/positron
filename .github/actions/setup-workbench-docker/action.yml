@@ -140,6 +140,28 @@ runs:
           chown -R rstudio-server:rstudio-server /usr/lib/rstudio-server/bin/positron-server/new
         "
 
+        # Workbench runs the newest Positron it finds, and a PR build (build
+        # number 0) loses to the one it ships in positron-server/bundled, so move
+        # that out of positron-server (same path as workbench-local.sh and
+        # install-workbench.sh). Then record the PR build's commit, which the e2e
+        # fixture checks each session against (expectSessionRunsSwappedBuild).
+        docker exec test /bin/bash -c '
+          set -e
+          P=/usr/lib/rstudio-server/bin/positron-server
+          moved=/usr/lib/rstudio-server/bin/positron-server-bundled.swapped-out
+          if [ -d "$P/bundled" ]; then
+            rm -rf "$moved"
+            mv "$P/bundled" "$moved"
+          fi
+          commit=$(sed -n "s/.*\"commit\": *\"\([0-9a-f]*\)\".*/\1/p" "$P/new/product.json" | head -n 1)
+          if [ -z "$commit" ]; then
+            echo "::error::No commit in product.json of the installed build" >&2
+            exit 1
+          fi
+          printf "%s\n" "$commit" > /var/lib/positron-swapped-build-commit
+          echo "Installed Positron build: commit $commit"
+        '
+
         # Restart rserver so it picks up our build, then confirm Workbench is
         # still serving. The installer runs Workbench under supervisord (see
         # install-workbench.sh), and its config is at /etc/supervisord.conf,

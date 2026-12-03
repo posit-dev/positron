@@ -28,7 +28,9 @@
    (`dp-lib.ts`, `selectors.ts`, `test/`, ...; a `selectors.ts` change that only adds entries
    reaches the scripts that use them) or the sections would take as long. A fix also
    resolves the findings it cascades to. A regression in a section the check skipped shows up in
-   the next night's full run. `check.ts` runs once before the first session, and a fix is
+   the next night's full run. A case that fails after a fix with the same problem a rerun of the
+   unchanged tree had does not count against the fix, and the report lists it; a new problem
+   does count. `check.ts` runs once before the first session, and a fix is
    rejected only for a check that passed then. No session starts once `--budget-minutes` (what
    the job timeout leaves) are spent. A fix that changes `test/` or `heal/` leads the report
    under "Checks changed"

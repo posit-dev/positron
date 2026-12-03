@@ -13,7 +13,8 @@
     "Programming Languages"
   ],
   "activationEvents": [
-    "onLanguage:sql"
+    "onLanguage:sql",
+    "onLanguage:ggsql"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -22,12 +23,9 @@
       "properties": {
         "sql.enabled": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "order": 0,
-          "markdownDescription": "%configuration.enabled.description%",
-          "tags": [
-            "experimental"
-          ]
+          "markdownDescription": "%configuration.enabled.description%"
         },
         "sql.dialect": {
           "type": "string",

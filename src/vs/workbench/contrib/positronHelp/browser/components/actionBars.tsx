@@ -5,6 +5,7 @@
 
 // CSS.
 import './actionBars.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { FormEvent, KeyboardEvent, PropsWithChildren, useEffect, useId, useRef, useState } from 'react';
@@ -216,7 +217,7 @@ const HelpSearch = () => {
 			{query && <button aria-label={clearHelpSearch} type='button' onClick={() => { cancelSearch(); setQuery(''); setActiveIndex(-1); setFocused(false); inputRef.current?.focus(); }}>
 				<span className={ThemeIcon.asClassName(ThemeIcon.fromId('close'))} />
 			</button>}
-			{suggestionsVisible && <div ref={suggestionsRef} aria-label={helpTopics} className='help-search-suggestions' id={listId} role='listbox'>
+			{suggestionsVisible && <div ref={suggestionsRef} aria-label={helpTopics} className='help-search-suggestions positron-scrollbar' id={listId} role='listbox'>
 				{topics.map((suggestion, index) => <button
 					key={JSON.stringify([suggestion.package, suggestion.topic])}
 					aria-selected={index === activeIndex}

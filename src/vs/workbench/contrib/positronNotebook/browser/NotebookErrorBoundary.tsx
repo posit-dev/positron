@@ -5,6 +5,7 @@
 
 // CSS.
 import './NotebookErrorBoundary.css';
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
@@ -171,7 +172,7 @@ export class NotebookErrorBoundary extends React.Component<
 						)}
 					</div>
 					{showDetails && (
-						<div className='notebook-error-boundary-details'>
+						<div className='notebook-error-boundary-details positron-scrollbar'>
 							<code>
 								{errorMessage}
 								{componentStack && <>{'\n'}{componentStack}</>}

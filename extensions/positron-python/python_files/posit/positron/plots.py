@@ -139,6 +139,10 @@ class Plot:
 
         self._closed = False
 
+        # The settings of this plot's last render, which reflect its own sizing policy in
+        # the frontend (e.g. Square). Pre-renders for show and update events use these.
+        self._last_render_settings: PlotRenderSettings | None = None
+
         self._comm.on_msg(self._handle_msg, PlotBackendMessageContent)
         self._comm.on_close(self._handle_close)
 
@@ -196,8 +200,8 @@ class Plot:
             self._comm.send_event(PlotFrontendEvent.Update, params)
 
     def _generate_pre_render(self) -> PlotResult | None:
-        """Generate a pre-render using the current render settings."""
-        settings = self._plots_service.get_render_settings()
+        """Generate a pre-render at the plot's last render settings, else the service's."""
+        settings = self._last_render_settings or self._plots_service.get_render_settings()
         if settings is None:
             return None
         try:
@@ -215,6 +219,7 @@ class Plot:
                 request.params.size,
                 request.params.pixel_ratio,
                 request.params.format,
+                preview=request.params.preview is True,
             )
         elif isinstance(request, GetIntrinsicSizeRequest):
             self._handle_get_intrinsic_size()
@@ -228,6 +233,8 @@ class Plot:
         size: PlotSize | None,
         pixel_ratio: float,
         format_: str,
+        *,
+        preview: bool,
     ) -> None:
         try:
             rendered = self._render(size, pixel_ratio, format_)
@@ -243,15 +250,12 @@ class Plot:
             return
 
         data = base64.b64encode(rendered).decode()
-
-        # Track render settings for future pre-renders
-        settings = None
-        if size is not None:
-            settings = PlotRenderSettings(
-                size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
-            )
-            self._plots_service.update_render_settings(settings)
-
+        settings = PlotRenderSettings(
+            size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
+        )
+        # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
+        if not preview:
+            self._last_render_settings = settings
         result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
         self._comm.send_result(data=result)
 
@@ -307,9 +311,9 @@ class PlotsService:
 
         self._plots: list[Plot] = []
 
-        # Track the most recent render settings for pre-rendering.
-        # Initially None until we receive actual render settings from the frontend.
-        # Pre-renders will use the plot's intrinsic size when this is None.
+        # The settings to pre-render new and changed plots at, sent by the frontend's
+        # `did_change_plots_render_settings` notification. None until the first one
+        # arrives, and plots aren't pre-rendered until then.
         self._current_render_settings: PlotRenderSettings | None = None
 
     def update_render_settings(self, settings: PlotRenderSettings) -> None:
@@ -354,14 +358,9 @@ class PlotsService:
         # Build data to send with comm_open
         open_data: dict = {}
 
-        # Generate a pre-render only when we already know the frontend's render
-        # settings (size, pixel ratio, format) from a previous render in this
-        # session. For the first plot of a session we have no settings yet, so a
-        # pre-render would be at the wrong (intrinsic) size: the frontend would
-        # display it and then immediately re-render at the actual pane size,
-        # causing a visible flash and a wasted render. Skipping it here keeps the
-        # behavior consistent with `_generate_pre_render`, which is used by the
-        # show/update events and already returns None when settings are unknown.
+        # Pre-render so the frontend can show the plot without asking for a render, which
+        # waits until the kernel is idle. Skip it until the frontend has sent render
+        # settings: an image at a guessed size would be shown and then replaced.
         render_settings = self._current_render_settings
         if render_settings is not None:
             try:

@@ -26,13 +26,13 @@ vi.mock('../../../../../base/common/platform.js', async importOriginal => ({
 }));
 
 /**
- * Mock the tabs. These tests observe only the tab list's own context menu.
+ * Mock the tabs. These tests observe only the tab list itself.
  */
 vi.mock('../../browser/components/consoleTab.js', () => ({
 	ConsoleTab: () => null,
 }));
 
-describe('ConsoleTabList - context menu on Windows and Linux', () => {
+describe('ConsoleTabList', () => {
 	const showContextMenu = vi.fn<(delegate: IContextMenuDelegate) => void>();
 	const ctx = createTestContainer()
 		.withReactServices()
@@ -62,7 +62,16 @@ describe('ConsoleTabList - context menu on Windows and Linux', () => {
 		(ctx.get(IPositronConsoleService) as TestPositronConsoleService).addTestConsoleInstance(instance);
 	}
 
-	it('opens the menu once for Shift+F10: from the contextmenu event, not the key', async () => {
+	it('draws the themed Positron scrollbar on the session list', () => {
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ConsoleTabList height={160} width={200} />
+			</PositronConsoleContextProvider>
+		);
+		expect(screen.getByRole('tablist')).toHaveClass('positron-scrollbar');
+	});
+
+	it('opens the context menu once for Shift+F10 on Windows and Linux: from the contextmenu event, not the key', async () => {
 		addConsoleInstance('tab-list-1');
 		addConsoleInstance('tab-list-2');
 		rtl.render(

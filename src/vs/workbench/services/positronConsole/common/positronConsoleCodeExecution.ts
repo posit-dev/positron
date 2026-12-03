@@ -85,6 +85,12 @@ export function isUserInitiated(attribution: IConsoleCodeAttribution): boolean {
 export const AGENT_NAME_METADATA_KEY = 'agentName';
 
 /**
+ * A well-known key in {@link IConsoleCodeAttribution.metadata}: the version of
+ * the AI agent that ran the code, such as "2.1.0".
+ */
+export const AGENT_VERSION_METADATA_KEY = 'agentVersion';
+
+/**
  * A well-known key in {@link IConsoleCodeAttribution.metadata}: a command,
  * shaped like `{ command: string; arguments?: any[] }`, that reveals where the
  * agent ran the code, such as the message in a chat conversation.
@@ -103,24 +109,49 @@ export interface IAgentAttribution {
 }
 
 /**
+ * Returns the agent name set in the attribution's metadata, if it is a
+ * non-empty string.
+ */
+function getAgentName(attribution: IConsoleCodeAttribution): string | undefined {
+	const agentName = attribution.metadata?.[AGENT_NAME_METADATA_KEY];
+	return typeof agentName === 'string' && agentName ? agentName : undefined;
+}
+
+/**
+ * Returns whether an AI agent ran some code. This is the single rule that
+ * Positron uses to classify code executions as agent-run; it is exposed to
+ * extensions as `CodeAttribution.agent` on `CodeExecutionEvent`.
+ *
+ * 1. If a person chose to run the code ({@link USER_INITIATED_METADATA_KEY}),
+ *    no agent ran it.
+ * 2. If the metadata names an agent ({@link AGENT_NAME_METADATA_KEY}), an
+ *    agent ran it.
+ * 3. If the source is {@link CodeAttributionSource.Agent}, an agent ran it.
+ * 4. Otherwise, no agent ran it.
+ *
+ * @param attribution The attribution describing the source of the code.
+ * @returns `true` if an AI agent ran the code.
+ */
+export function isAgentAttribution(attribution: IConsoleCodeAttribution): boolean {
+	if (isUserInitiated(attribution)) {
+		return false;
+	}
+	return getAgentName(attribution) !== undefined ||
+		attribution.source === CodeAttributionSource.Agent;
+}
+
+/**
  * Gets the AI agent that ran some code.
  *
  * @param attribution The attribution describing the source of the code.
  * @returns The agent, or `undefined` if no agent ran the code.
  */
 export function getAgentAttribution(attribution: IConsoleCodeAttribution): IAgentAttribution | undefined {
-	if (isUserInitiated(attribution)) {
+	if (!isAgentAttribution(attribution)) {
 		return undefined;
 	}
-	const agentName = attribution.metadata?.[AGENT_NAME_METADATA_KEY];
-	let name: string;
-	if (typeof agentName === 'string' && agentName) {
-		name = agentName;
-	} else if (attribution.source === CodeAttributionSource.Agent) {
-		name = localize('positron.console.externalAgent', "External agent");
-	} else {
-		return undefined;
-	}
+	const name = getAgentName(attribution) ??
+		localize('positron.console.externalAgent', "External agent");
 	const revealCommand = attribution.metadata?.[REVEAL_COMMAND_METADATA_KEY];
 	const hasRevealCommand = typeof revealCommand?.command === 'string' &&
 		(revealCommand.arguments === undefined || Array.isArray(revealCommand.arguments));

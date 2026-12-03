@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2022-2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2022-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
@@ -36,6 +36,7 @@ export interface LabeledFolderInputProps {
 	 * By default the user can type into the input field.
 	 */
 	readOnlyInput?: boolean;
+	browseDisabled?: boolean;
 	inputRef?: React.RefObject<HTMLInputElement>;
 	onBrowse: VoidFunction;
 	onChange: ChangeEventHandler<HTMLInputElement>;
@@ -67,7 +68,7 @@ export const LabeledFolderInput = ({ skipValidation = false, ...props }: Labeled
 				{props.label}
 				<div className='folder-input'>
 					<input className='text-input' maxLength={255} placeholder={props.placeholder} readOnly={props.readOnlyInput} type='text' value={props.value} onChange={props.onChange} />
-					<Button className='browse-button' onPressed={props.onBrowse}>
+					<Button className='browse-button' disabled={props.browseDisabled} onPressed={props.onBrowse}>
 						{localize('positronFolderInputBrowse', 'Browse...')}
 					</Button>
 				</div>

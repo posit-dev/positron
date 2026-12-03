@@ -12,7 +12,7 @@ name: "PR Test Checker"
 # GITHUB_TOKEN cannot read org membership, so a dedicated `gate` job resolves
 # membership at runtime via the GitHub API. It mints a short-lived token from
 # the "Positron Projects" GitHub App (secrets POSITRON_PROJECTS_CLIENT_ID +
-# POSITRON_PROJECTS_PEM, shared with release-generate-sbom.yml) scoped to the
+# POSITRON_PROJECTS_PEM) scoped to the
 # posit-dev org, which carries the App's `Members: read` permission, and
 # exposes an `ok` output the grading job depends on via `needs`. The gate
 # FAILS CLOSED: if the token can't be minted or any API call fails (e.g. the
@@ -20,15 +20,11 @@ name: "PR Test Checker"
 # is always live -- there is no allowlist to maintain. To change who PETE runs
 # for, edit the `positron-dev` team on GitHub, not this file.
 #
-# Security model: the job checks out two trees -- the BASE branch (trusted
-# action + skill code, used to run the analyzer with secrets) and the PR HEAD
-# (untrusted source code, mounted as read-only data for the agent's
-# Read/Grep/Glob tools). The analyzer is invoked from the base checkout via
-# `uses: ./base/.github/actions/pr-test-checker` so that PR-head code is never
-# executed with secrets in scope. This closes the "pwn request" pattern where
-# a fork PR modifies action code, and a positron-dev member comments
-# /recheck-tests (an `issue_comment` event that runs in base context with
-# full secrets, unlike `pull_request` events which strip secrets for forks).
+# Security model: the grading runs in posit-dev/positron-builds
+# (pr-test-checker.yml there), which holds the Bedrock role and grades with
+# positron main's action and skill. The `run` job here holds only the
+# positron-bot key: it dispatches the grading, waits, reads back the verdict
+# and posts it. No job here checks out or executes PR code.
 
 on:
   issue_comment:
@@ -108,17 +104,7 @@ jobs:
   run:
     name: Grade on command
     needs: gate
-    # Fires when a positron-dev member comments a trigger command
-    # (/pete, /recheck-tests, /rePETE, /re-pete) on a PR. The issue_comment
-    # event runs in base-repo context with full secrets even when the PR is
-    # from a fork, so two layers of defense:
-    #   1. The `gate` job requires BOTH the commenter AND the PR author to be
-    #      positron-dev members (the PR-author check blocks comments on fork
-    #      PRs by non-members -- attackers can't bait a run on a PR whose
-    #      author is outside the team).
-    #   2. The job checks out the base branch to RUN the action and the
-    #      PR head only as READ-ONLY DATA -- PR-head code never executes.
-    # NOTE: keep the command list in sync with the gate job's `if` above.
+    # NOTE: keep this command list in sync with the `gate` job's `if` above.
     if: |
       github.event.issue.pull_request != null &&
       (contains(github.event.comment.body, '/pete') ||
@@ -127,20 +113,17 @@ jobs:
         contains(github.event.comment.body, '/re-pete')) &&
       needs.gate.outputs.ok == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
       issues: write
-      id-token: write
     concurrency:
       group: pr-test-checker-${{ github.event.issue.number }}
       cancel-in-progress: true
+    env:
+      PR_NUMBER: ${{ github.event.issue.number }}
     steps:
-      # Acknowledge the command with an "eyes" reaction so the commenter gets
-      # immediate visual confirmation that PETE picked it up and is running.
-      # First step so it lands before the slower checkout/analysis steps.
-      # Capture the reaction id so the finalize step can remove it once PETE
-      # is done.
       - name: Acknowledge command
         id: ack
         env:
@@ -153,62 +136,39 @@ jobs:
             -f content=eyes --jq '.id' 2>/dev/null) || echo "Failed to add reaction (non-fatal)"
           echo "reaction_id=${REACTION_ID}" >> "$GITHUB_OUTPUT"
 
-      - name: Resolve PR head SHA
-        id: pr
+      # issue_comment runs on the default branch, so these scripts are main's.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/actions/pr-exploratory-test
+            .github/actions/pr-test-checker
+          persist-credentials: false
+
+      - name: Mint a token for positron-builds
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
+          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: positron-builds
+          permission-actions: write
+
+      - name: Grade the PR in positron-builds
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          bash .github/actions/pr-exploratory-test/run-builds.sh \
+            pr-test-checker.yml main "pete #$PR_NUMBER ($POSITRON_RUN)" 1800 "$RUNNER_TEMP/pete" "pr-test-checker-$PR_NUMBER" \
+            -f "pr_number=$PR_NUMBER" -f "positron_run=$POSITRON_RUN"
+
+      - name: Post the verdict
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.issue.number }}
-        run: |
-          HEAD_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')
-          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+        run: bash .github/actions/pr-test-checker/upsert-comment.sh "$PR_NUMBER" "$RUNNER_TEMP/pete/comment.md"
 
-      - name: Checkout BASE (trusted action + skill code)
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: base
-          sparse-checkout: |
-            .claude/skills/pr-test-checker
-            .claude/rules
-            .github/actions/pr-test-checker
-
-      - name: Checkout PR HEAD (untrusted source data)
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.pr.outputs.head_sha }}
-          path: pr-head
-          sparse-checkout: |
-            CLAUDE.md
-            src
-            extensions
-            test/e2e
-
-      # AWS rejects role session names outside [\w+=,.@-], such as `positron-projects[bot]`.
-      - name: Sanitize role session name
-        id: session-name
-        env:
-          ACTOR: ${{ github.triggering_actor }}
-        run: echo "value=$(sed 's/[^a-zA-Z0-9_+=,.@-]/_/g' <<<"$ACTOR")" >> "$GITHUB_OUTPUT"
-
-      - name: Configure AWS credentials for Bedrock
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ secrets.CLAUDE_BEDROCK_ROLE_ARN }}
-          role-session-name: ${{ steps.session-name.outputs.value }}
-          aws-region: us-east-2
-
-      - name: Run pr-test-checker (from base, source from PR head)
-        uses: ./base/.github/actions/pr-test-checker
-        with:
-          pr-number: ${{ github.event.issue.number }}
-          repo-root: ${{ github.workspace }}/pr-head
-
-      # Replace the "eyes" acknowledgement with a terminal reaction once PETE
-      # finishes: rocket on success, confused on failure. Runs on always() so
-      # the comment never gets stuck showing "running". Skipped if the ack
-      # step never recorded a reaction id (e.g. the initial reaction POST
-      # failed).
       - name: Finalize reaction
         if: always() && steps.ack.outputs.reaction_id != ''
         env:
@@ -218,11 +178,9 @@ jobs:
           REACTION_ID: ${{ steps.ack.outputs.reaction_id }}
           JOB_STATUS: ${{ job.status }}
         run: |
-          # Remove the "eyes" acknowledgement reaction.
           gh api --method DELETE \
             "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions/${REACTION_ID}" \
             || echo "Failed to remove eyes reaction (non-fatal)"
-          # Signal completion: rocket on success, confused otherwise.
           if [ "$JOB_STATUS" = "success" ]; then
             FINAL=rocket
           else

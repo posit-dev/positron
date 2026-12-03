@@ -9,6 +9,16 @@ import { Code } from '../infra/code';
 import { fail } from 'assert';
 import { ContextMenu } from './dialog-contextMenu.js';
 
+interface SavePlotOptions {
+	name: string;
+	format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF';
+	overwrite?: boolean;
+	/** A custom size in pixels, typed into the Width and Height boxes. */
+	size?: { width: number; height: number };
+	/** A resolution multiplier picked from the Resolution dropdown, such as 1 for "1x". */
+	resolution?: number;
+}
+
 const CURRENT_PLOT = '.plot-instance img';
 const CURRENT_STATIC_PLOT = '.plot-instance.static-plot-instance img';
 const CLEAR_PLOTS = '.positron-plots-container .positron-dynamic-action-bar .codicon-trash';
@@ -18,6 +28,7 @@ const CLEAR_PLOTS_BUTTON = '.positron-plots-container .positron-dynamic-action-b
 const PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button';
 const SAVE_PLOT_FROM_PLOTS_PANE_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Save Plot"]';
 const COPY_PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Copy Plot to Clipboard"]';
+const COPY_PLOT_DROPDOWN_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-drop-down-button[aria-label="Select how to copy plot"]';
 const ZOOM_PLOT_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .positron-button[aria-label="Fit"]';
 const OPEN_IN_EDITOR_DROPDOWN_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-drop-down-button[aria-label="Select where to open plot"]';
 const OPEN_IN_EDITOR_PRIMARY_BUTTON = '.positron-plots-container .positron-dynamic-action-bar .action-bar-button-action-button[aria-label="Select where to open plot"]';
@@ -51,6 +62,7 @@ export class Plots {
 	originFileButton: Locator;
 	savePlotModal: Locator;
 	overwriteModal: Locator;
+	copyPlotModal: Locator;
 
 	constructor(private code: Code, private contextMenu: ContextMenu) {
 		this.plotButton = this.code.driver.currentPage.locator(PLOT_BUTTON);
@@ -67,6 +79,7 @@ export class Plots {
 		this.originFileButton = this.code.driver.currentPage.locator(ORIGIN_FILE_BUTTON);
 		this.savePlotModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'Save Plot' });
 		this.overwriteModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'The file already exists' });
+		this.copyPlotModal = this.code.driver.currentPage.locator('.positron-modal-dialog-box').filter({ hasText: 'Copy Plot' });
 	}
 
 	async clickSessionNameButton() {
@@ -210,6 +223,19 @@ export class Plots {
 		});
 	}
 
+	/**
+	 * Expects the current plot's scroll area to have nothing to scroll in either direction.
+	 */
+	async expectPlotNotScrollable() {
+		await test.step('Expect the current plot to have nothing to scroll', async () => {
+			const scroller = this.code.driver.currentPage.locator('.plot-instance [data-testid="plot-scroller"]');
+			await expect.poll(() => scroller.evaluate(element => ({
+				horizontal: element.scrollWidth - element.clientWidth,
+				vertical: element.scrollHeight - element.clientHeight,
+			}))).toEqual({ horizontal: 0, vertical: 0 });
+		});
+	}
+
 	async finishLocator() {
 		await test.step('Click Finish in the plot locator prompt', async () => {
 			await this.code.driver.currentPage.locator(LOCATOR_FINISH_BUTTON).click();
@@ -248,19 +274,44 @@ export class Plots {
 		await this.code.wait(500);
 	}
 
-	async savePlotFromPlotsPane({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	/** Copies the current plot at a custom size using the Copy Plot at Custom Size dialog. */
+	async copyCurrentPlotAtCustomSize({ width, height }: { width: number; height: number }) {
+		await test.step(`Copy current plot at ${width} x ${height}`, async () => {
+			await this.contextMenu.triggerAndClick({
+				menuTrigger: this.code.driver.currentPage.locator(COPY_PLOT_DROPDOWN_BUTTON),
+				menuItemLabel: 'Copy Plot at Custom Size...'
+			});
+			await expect(this.copyPlotModal).toBeVisible();
+			// The aspect ratio lock is on by default and would change the other box.
+			await this.copyPlotModal.getByRole('checkbox', { name: 'Maintain aspect ratio' }).uncheck();
+			await this.copyPlotModal.getByLabel('Width').fill(String(width));
+			await this.copyPlotModal.getByLabel('Height').fill(String(height));
+			await this.copyPlotModal.getByRole('button', { name: 'Copy', exact: true }).click();
+			await expect(this.copyPlotModal).not.toBeVisible();
+		});
+	}
+
+	async getCurrentPlotSrc(): Promise<string | null> {
+		return this.currentPlot.getAttribute('src');
+	}
+
+	async getDevicePixelRatio(): Promise<number> {
+		return this.code.driver.currentPage.evaluate(() => window.devicePixelRatio);
+	}
+
+	async savePlotFromPlotsPane(options: SavePlotOptions) {
 		// click save and wait for save plot modal
 		await this.savePlotFromPlotsPaneButton.click();
-		await this.savePlot({ name, format, overwrite });
+		await this.savePlot(options);
 	}
 
-	async savePlotFromEditor({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	async savePlotFromEditor(options: SavePlotOptions) {
 		// click save and wait for save plot modal
 		await this.savePlotFromEditorButton.click();
-		await this.savePlot({ name, format, overwrite });
+		await this.savePlot(options);
 	}
 
-	private async savePlot({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	private async savePlot({ name, format, overwrite = true, size, resolution }: SavePlotOptions) {
 		await expect(this.savePlotModal).toBeVisible();
 
 		// enter new name and select format
@@ -270,6 +321,17 @@ export class Plots {
 
 		// ensure dropdown value has updated
 		await expect(this.savePlotModal.getByLabel(`Format${format}`)).toBeVisible();
+
+		if (size) {
+			await this.savePlotModal.getByRole('checkbox', { name: 'Maintain aspect ratio' }).uncheck();
+			await this.savePlotModal.getByLabel('Width').fill(String(size.width));
+			await this.savePlotModal.getByLabel('Height').fill(String(size.height));
+		}
+		if (resolution) {
+			await this.savePlotModal.getByLabel('Resolution').click();
+			await this.code.driver.currentPage.getByRole('button', { name: `${resolution}x`, exact: true }).click();
+			await expect(this.savePlotModal.getByLabel(`Resolution${resolution}x`)).toBeVisible();
+		}
 		// bug workaround related to RPC timeout
 		await this.code.driver.currentPage.waitForTimeout(1000);
 

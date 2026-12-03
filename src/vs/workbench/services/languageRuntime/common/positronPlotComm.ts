@@ -154,9 +154,10 @@ export interface PlotRange {
  */
 export interface PlotRenderSettings {
 	/**
-	 * Plot size to render the plot to
+	 * Plot size to render the plot to. If not provided, the plot is rendered
+	 * at its intrinsic size.
 	 */
-	size: PlotSize;
+	size?: PlotSize;
 
 	/**
 	 * The pixel ratio of the display device
@@ -208,6 +209,13 @@ export interface RenderParams {
 	 * The requested plot format
 	 */
 	format: PlotRenderFormat;
+
+	/**
+	 * Whether the render is a one-off that no plot view displays, such as
+	 * for Save Plot or Copy Plot. The runtime should not pre-render the plot
+	 * at a preview's settings. Defaults to false.
+	 */
+	preview?: boolean;
 }
 
 /**
@@ -308,11 +316,14 @@ export class PositronPlotComm extends PositronBaseComm {
 	 * will be rendered at its intrinsic size.
 	 * @param pixelRatio The pixel ratio of the display device
 	 * @param format The requested plot format
+	 * @param preview Whether the render is a one-off that no plot view
+	 * displays, such as for Save Plot or Copy Plot. The runtime should not
+	 * pre-render the plot at a preview's settings. Defaults to false.
 	 *
 	 * @returns A rendered plot
 	 */
-	render(size: PlotSize | undefined, pixelRatio: number, format: PlotRenderFormat): Promise<PlotResult> {
-		return super.performRpc('render', ['size', 'pixel_ratio', 'format'], [size, pixelRatio, format]);
+	render(size: PlotSize | undefined, pixelRatio: number, format: PlotRenderFormat, preview: boolean | undefined): Promise<PlotResult> {
+		return super.performRpc('render', ['size', 'pixel_ratio', 'format', 'preview'], [size, pixelRatio, format, preview]);
 	}
 
 

@@ -76,7 +76,7 @@ export enum DataConnectionNodeKind {
 	Pin = 'pin',
 	// A version (bundle) of a pin on a Posit Connect server (positron-data-driver-pins).
 	Version = 'version',
-	// A Snowflake semantic view (positron-data-driver-snowflake).
+	// A semantic view: a Snowflake semantic view or a Unity Catalog metric view.
 	GroupSemanticViews = 'group-semantic-views',
 	SemanticView = 'semantic-view',
 	// The members of a semantic view, and the groups that hold them.
@@ -211,6 +211,7 @@ export interface IDataConnectionDriverMetadata {
 	id: string;
 	name: string;
 	description: string;
+	// Base64-encoded SVG, ready for a `data:image/svg+xml;base64,` URI.
 	iconSvg: string;
 	mechanisms: IDataConnectionMechanism[];
 	supportedLanguageIds: string[];
