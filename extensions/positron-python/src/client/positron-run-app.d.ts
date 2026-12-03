@@ -163,12 +163,14 @@ export interface RunAppOptions extends RunAppOptionsBase {
      * @param runtime The language runtime metadata for the document's language.
      * @param document The document to run.
      * @param urlPrefix The URL prefix to use, if known.
+     * @param proxyOrigin The origin that the browser loads the app from when Positron proxies it, e.g. `https://example.com`.
      * @returns The terminal options for running the application. Return `undefined` to abort the run.
      */
     getTerminalOptions: (
         runtime: positron.LanguageRuntimeMetadata,
         document: vscode.TextDocument,
         urlPrefix?: string,
+        proxyOrigin?: string,
     ) => RunAppTerminalOptions | undefined | Promise<RunAppTerminalOptions | undefined>;
 }
 
@@ -182,12 +184,14 @@ export interface RunConsoleAppOptions extends RunAppOptionsBase {
      * @param runtime The language runtime metadata for the document's language.
      * @param document The document to run.
      * @param urlPrefix The URL prefix to use, if known.
+     * @param proxyOrigin The origin that the browser loads the app from when Positron proxies it, e.g. `https://example.com`.
      * @returns The console code for running the application. Return `undefined` to abort the run.
      */
     getConsoleCode: (
         runtime: positron.LanguageRuntimeMetadata,
         document: vscode.TextDocument,
         urlPrefix?: string,
+        proxyOrigin?: string,
     ) => RunAppConsoleCode | undefined | Promise<RunAppConsoleCode | undefined>;
 }
 
@@ -211,12 +215,14 @@ export interface DebugAppOptions {
      * @param runtime The language runtime metadata for the document's language.
      * @param document The document to debug.
      * @param urlPrefix The URL prefix to use, if known.
+     * @param proxyOrigin The origin that the browser loads the app from when Positron proxies it, e.g. `https://example.com`.
      * @returns The debug configuration for debugging the application. Return `undefined` to abort debugging.
      */
     getDebugConfiguration(
         runtime: positron.LanguageRuntimeMetadata,
         document: vscode.TextDocument,
         urlPrefix?: string,
+        proxyOrigin?: string,
     ): vscode.DebugConfiguration | undefined | Promise<vscode.DebugConfiguration | undefined>;
 
     /**

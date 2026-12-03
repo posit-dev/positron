@@ -16,7 +16,7 @@ import { AppOutput, ReadOptions } from './appOutput';
 import { buildCommandLine, raceTimeout, SequencerByKey } from './utils';
 import { DAP_CONFIGURATION_TIMEOUT, IS_POSITRON_WEB, IS_RUNNING_ON_PWB, LATE_URL_DETECTION_TIMEOUT, SHELL_INTEGRATION_TIMEOUT, STOP_APP_TIMEOUT } from './constants.js';
 import { AppPreviewOptions, Config, PositronProxyInfo, UrlDetectionResult, UrlDetectionStatus } from './types.js';
-import { shouldUsePositronProxy, showAppFailedToStartMessage, showShellIntegrationNotSupportedMessage, showEnableShellIntegrationMessage, showUrlDetectionTimedOutMessage } from './api-utils.js';
+import { originOf, shouldUsePositronProxy, showAppFailedToStartMessage, showShellIntegrationNotSupportedMessage, showEnableShellIntegrationMessage, showUrlDetectionTimedOutMessage } from './api-utils.js';
 
 /** The outcome of detecting an app's URL in terminal output and previewing it. */
 type TerminalAppPreviewResult =
@@ -245,10 +245,10 @@ export class PositronRunAppApiImpl implements PositronRunApp, vscode.Disposable 
 	private async doRunApplication(document: vscode.TextDocument, options: RunAppOptions, progress: vscode.Progress<{ message?: string }>): Promise<vscode.Uri | undefined> {
 		progress.report({ message: vscode.l10n.t('Preparing the terminal...') });
 
-		const { runtime, urlPrefix, proxyInfo } = await this.prepareRunApplication(document, options);
+		const { runtime, urlPrefix, proxyInfo, proxyOrigin } = await this.prepareRunApplication(document, options);
 
 		// Get the terminal options for the application.
-		const terminalOptions = await options.getTerminalOptions(runtime, document, urlPrefix);
+		const terminalOptions = await options.getTerminalOptions(runtime, document, urlPrefix, proxyOrigin);
 		if (!terminalOptions) {
 			return;
 		}
@@ -484,10 +484,10 @@ export class PositronRunAppApiImpl implements PositronRunApp, vscode.Disposable 
 	): Promise<vscode.Uri | undefined> {
 		progress.report({ message: vscode.l10n.t('Preparing the console...') });
 
-		const { runtime, urlPrefix, proxyInfo } = await this.prepareRunApplication(document, options);
+		const { runtime, urlPrefix, proxyInfo, proxyOrigin } = await this.prepareRunApplication(document, options);
 
 		// Get the console code for the application.
-		const consoleCode = await options.getConsoleCode(runtime, document, urlPrefix);
+		const consoleCode = await options.getConsoleCode(runtime, document, urlPrefix, proxyOrigin);
 		if (!consoleCode) {
 			return;
 		}
@@ -762,7 +762,7 @@ export class PositronRunAppApiImpl implements PositronRunApp, vscode.Disposable 
 
 		// Get the debug config for the application.
 		progress.report({ message: vscode.l10n.t('Preparing debug session...') });
-		const debugConfig = await options.getDebugConfiguration(runtime, document, urlPrefix);
+		const debugConfig = await options.getDebugConfiguration(runtime, document, urlPrefix, proxyInfo && originOf(proxyInfo.externalUri));
 		if (!debugConfig) {
 			return;
 		}
@@ -858,6 +858,7 @@ export class PositronRunAppApiImpl implements PositronRunApp, vscode.Disposable 
 		runtime: positron.LanguageRuntimeMetadata;
 		urlPrefix: string | undefined;
 		proxyInfo: PositronProxyInfo | undefined;
+		proxyOrigin: string | undefined;
 	}> {
 		this._runApplicationDisposableByName.get(options.name)?.dispose();
 		this._runApplicationDisposableByName.delete(options.name);
@@ -876,7 +877,7 @@ export class PositronRunAppApiImpl implements PositronRunApp, vscode.Disposable 
 			urlPrefix = proxyInfo.proxyPath;
 		}
 
-		return { runtime, urlPrefix, proxyInfo };
+		return { runtime, urlPrefix, proxyInfo, proxyOrigin: proxyInfo && originOf(proxyInfo.externalUri) };
 	}
 
 	private async getPreferredRuntime(languageId: string): Promise<positron.LanguageRuntimeMetadata> {

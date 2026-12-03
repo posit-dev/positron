@@ -196,6 +196,11 @@ async function showConsoleSession(sessionId: string): Promise<void> {
  * @param appName The name of the app; indicated in extensions/positron-python/src/client/positron/webAppCommands.ts
  * @returns Whether to use the Positron proxy for the app.
  */
+/** The origin of a URI, e.g. `https://example.com:8443`. */
+export function originOf(uri: vscode.Uri): string {
+	return `${uri.scheme}://${uri.authority}`;
+}
+
 export function shouldUsePositronProxy(appName: string) {
 	// If we're running on Positron Desktop, don't use the proxy.
 	if (!IS_POSITRON_WEB) {
