@@ -5,6 +5,7 @@
 
 // CSS.
 import './GhostCell.css';
+import '../../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
@@ -351,7 +352,7 @@ const GhostCellContent: React.FC<GhostCellContentProps> = ({
 					onKeyDown={preventSpaceScroll}
 				/>
 			</div>
-			<div className='ghost-cell-code-preview'>
+			<div className='ghost-cell-code-preview positron-scrollbar'>
 				<pre className='ghost-cell-code-text'>{code}</pre>
 			</div>
 			<div className='ghost-cell-footer'>

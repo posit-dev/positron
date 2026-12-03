@@ -5,6 +5,7 @@
 
 // CSS.
 import './positronModalPopup.css';
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -591,6 +592,7 @@ export const PositronModalPopup = (props: PropsWithChildren<PositronModalPopupPr
 				ref={popupRef}
 				className={positronClassNames(
 					'positron-modal-popup',
+					'positron-scrollbar',
 					popupLayout.shadow === 'top' ? 'shadow-top' : 'shadow-bottom'
 				)}
 				style={{
