@@ -10,6 +10,8 @@ paths:
 
 What a plan for a UI change must cover before any code is written. UI here means anything users see or work with: panes, views, editors, menus, dialogs, and the commands behind them.
 
+Use this when the change adds, removes, or conditionally shows UI, or adds or changes an action. Skip it for purely visual tweaks.
+
 Most UI bugs come from a few questions the plan never asked. Where does focus go when the control the user just used disappears? What happens to state when a setting flips or a count goes from 1 to 2? What does a service call return when the user cancels? The sections below turn those questions into lists and tables. Each row becomes a test.
 
 Each section states the pattern first, then gives a real bug as an example. The examples so far come from the console tab list work (posit-dev/positron#8912). When a bug from another feature fits a section better, add it or swap it in.
