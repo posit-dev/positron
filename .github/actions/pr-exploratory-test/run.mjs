@@ -86,14 +86,14 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 \`\`\`
 
 `;
-const COLD_START_WINDOWS = `On Windows, \`launch.sh\` starts the app through WMI, because R sessions die at startup in a process the agent spawns directly. The app gets the machine's environment, not your shell's, so \`env PATH=...\` and \`--pass-env\` do not reach it. You cannot make a tool read as absent by editing PATH: list that scenario as dropped and name this as the reason.
+const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. This example hides \`uv\`:
 
 \`\`\`bash
-/tmp/launch-cold.sh --repo "$PWD" --source-user-data-dir "$SEED_DIR" -- <app args>
+COLD_PATH=$(echo "$PATH" | tr ':' '\\n' | grep -vxF "$(dirname "$(command -v uv)")" | paste -sd: -)
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir "$SEED_DIR" -- <app args>
 \`\`\`
 
 `;
-
 const CI_TAIL = `
 
 ---
