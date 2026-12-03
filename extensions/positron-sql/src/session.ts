@@ -905,7 +905,7 @@ export class SqlSession implements vscode.Disposable {
 	private _reportLockConflict(lock: DuckDBLockConflict, connection: ConnectionRef): void {
 		if (lock === 'read-only') {
 			void vscode.window.showWarningMessage(vscode.l10n.t(
-				"Another session, such as another ggsql console, has '{0}' open read-write, so the statement was not run. Close the file there, or open it read-only.",
+				"Another session, such as another ggsql console, has '{0}' open read-write, so the statement was not run. Close the file there, or open it read-only there.",
 				connection.name,
 			));
 			return;
