@@ -286,39 +286,22 @@ def test_mpl_get_intrinsic_size(shell: PositronShell, plots_service: PlotsServic
 
 
 def test_mpl_get_metadata(shell: PositronShell, plots_service: PlotsService) -> None:
-    # Create a plot.
-    plot_comm = _create_mpl_plot(shell, plots_service)
-
-    # Send a get_metadata request to the plot comm.
-    msg = json_rpc_request("get_metadata", {}, comm_id="dummy_comm_id")
-    plot_comm.handle_msg(msg)
-
-    # Check that the response includes the expected metadata.
-    assert len(plot_comm.messages) == 1
-    response = plot_comm.messages[0]
-    result = response["data"]["result"]
-
-    # Verify the metadata structure
-    assert result["kind"] == "matplotlib"
-    assert result["name"] == "matplotlib 1"
-    # execution_id and code may be empty in test context since there's no real execute_request
-    assert "execution_id" in result
-    assert "code" in result
-
-
-def test_mpl_comm_open_sends_name(shell: PositronShell, plots_service: PlotsService) -> None:
-    # The name comes with comm_open, so the frontend doesn't relabel the plot when the
-    # get_metadata reply arrives after the cell.
     shell.run_cell("plt.figure()").raise_error()
     plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
     open_data = plot_comm.messages[0]["data"]
     plot_comm.messages.clear()
 
     plot_comm.handle_msg(json_rpc_request("get_metadata", {}, comm_id="dummy_comm_id"))
+    assert len(plot_comm.messages) == 1
     result = plot_comm.messages[0]["data"]["result"]
 
+    # comm_open sends the name too, so the frontend doesn't relabel the plot when this reply
+    # arrives after the cell.
     assert open_data["name"] == result["name"] == "matplotlib 1"
     assert open_data["kind"] == result["kind"] == "matplotlib"
+    # execution_id and code may be empty in test context since there's no real execute_request
+    assert "execution_id" in result
+    assert "code" in result
     # origin should be None when no code_location is provided
     assert result["origin"] is None
 
@@ -513,14 +496,12 @@ def test_mpl_pre_render_uses_render_settings(
     assert comm_open["msg_type"] == "comm_open"
     _verify_show_notification(show)
 
-    # The figure is empty when it's created, so only the show has a pre-render.
-    assert "pre_render" not in (comm_open["data"] or {})
-    for pre_render in [show["data"]["params"]["pre_render"]]:
-        assert pre_render["settings"] == settings.dict()
-        image = Image.open(io.BytesIO(base64.b64decode(pre_render["data"])))
-        threshold = 0.0 if size is not None else 0.1
-        assert percent_difference(image.size[0], expected_pixels[0] * pixel_ratio) <= threshold
-        assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
+    pre_render = show["data"]["params"]["pre_render"]
+    assert pre_render["settings"] == settings.dict()
+    image = Image.open(io.BytesIO(base64.b64decode(pre_render["data"])))
+    threshold = 0.0 if size is not None else 0.1
+    assert percent_difference(image.size[0], expected_pixels[0] * pixel_ratio) <= threshold
+    assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
 
 
 def test_mpl_comm_open_pre_render_only_with_content(
@@ -547,40 +528,31 @@ with w.Output():
     ).raise_error()
     drawn_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
     assert drawn_comm is not empty_comm
-    comm_open = drawn_comm.messages[0]
-    assert comm_open["msg_type"] == "comm_open"
-    assert comm_open["data"]["pre_render"]["settings"] == settings.dict()
+    assert drawn_comm.messages[0]["data"]["pre_render"]["settings"] == settings.dict()
 
 
-def test_mpl_draw_updates_figure_opened_without_pre_render(
-    shell: PositronShell, plots_service: PlotsService
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        # A figure that's still as empty as when it was opened changes nothing.
+        ("fig = plt.figure(); fig.canvas.draw()", []),
+        # A loop that redraws with `fig.canvas.draw()` updates the Plots pane while the cell
+        # runs, though the frontend hasn't rendered the figure, which was empty when opened.
+        # The first draw adds empty axes; each later draw changes the line.
+        (
+            "fig, ax = plt.subplots(); fig.canvas.draw(); line, = ax.plot([1, 2]);"
+            " fig.canvas.draw(); line.set_ydata([2, 1]); fig.canvas.draw()",
+            ["update", "update", "update"],
+        ),
+    ],
+)
+def test_mpl_draw_after_open_without_pre_render(
+    shell: PositronShell, plots_service: PlotsService, code: str, expected: list[str]
 ) -> None:
-    # A loop that redraws a figure with `fig.canvas.draw()` updates the Plots pane while the
-    # cell runs, though the figure was empty when opened, so the frontend hasn't rendered it.
-    shell.run_cell(
-        """\
-fig, ax = plt.subplots()
-fig.canvas.draw()
-line, = ax.plot([1, 2])
-fig.canvas.draw()
-line.set_ydata([2, 1])
-fig.canvas.draw()
-"""
-    ).raise_error()
+    shell.run_cell(code).raise_error()
     plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
 
-    # The first draw has only empty axes; each drawn line sends an update.
-    assert _event_methods(plot_comm) == ["update", "update", "update"]
-
-
-def test_mpl_draw_of_empty_figure_sends_no_update(
-    shell: PositronShell, plots_service: PlotsService
-) -> None:
-    # Drawing a figure that's still as empty as when it was opened changes nothing.
-    shell.run_cell("fig = plt.figure(); fig.canvas.draw()").raise_error()
-    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
-
-    assert _event_methods(plot_comm) == []
+    assert _event_methods(plot_comm) == expected
 
 
 @pytest.mark.usefixtures("no_render_settings")
