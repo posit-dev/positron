@@ -41,8 +41,10 @@ export type AzureTokenErrorCode =
 	| 'consent-required'
 	/** The user's Entra ID refresh token has expired or been revoked. */
 	| 'reauthenticate'
-	/** Workbench has no refresh token for the user: it does not sign in with Entra ID, or lacks `offline_access`. */
+	/** Workbench holds no OpenID Connect identity for the user: it does not sign in with Entra ID. */
 	| 'entra-not-configured'
+	/** Workbench signs in with Entra ID but holds no refresh token: `offline_access` is missing from its scopes. */
+	| 'offline-access-missing'
 	/** Anything else. The message carries Workbench's own description. */
 	| 'unknown';
 
@@ -122,16 +124,6 @@ export function isSupportedWorkbenchVersion(version: string | undefined): boolea
 	return true;
 }
 
-/**
- * The expiry of an RPC cookie, in milliseconds since the epoch: its second `|`-separated field is an
- * HTTP date. Undefined when the cookie carries none that parses.
- */
-export function parseRpcCookieExpiry(cookie: string): number | undefined {
-	const field = cookie.split('|')[1];
-	const expiresAt = field ? Date.parse(field) : NaN;
-	return Number.isNaN(expiresAt) ? undefined : expiresAt;
-}
-
 /** Reads a UTF-8 file, or undefined when it does not exist or cannot be read. */
 async function readFileIfPresent(filePath: string): Promise<string | undefined> {
 	try {
@@ -144,6 +136,24 @@ async function readFileIfPresent(filePath: string): Promise<string | undefined> 
 /** Sends the request with the extension host's global `fetch`. */
 const fetchTransport: AzureTokenTransport = (url, init) => fetch(url, init);
 
+/**
+ * The failures the client keeps for the whole session: Workbench holds no Entra ID refresh token for
+ * the user, for any resource, and will not until the user signs in again under a corrected setup.
+ */
+const SESSION_FAILURE_CODES: ReadonlySet<AzureTokenErrorCode> = new Set<AzureTokenErrorCode>(['entra-not-configured', 'offline-access-missing']);
+
+/**
+ * The start of each `detail` Workbench sends with `result: false` when it cannot serve delegated tokens
+ * for the rest of the session (`handleGetDelegatedAzureToken` in Workbench's `TokenStore.cpp`). Only
+ * these exact texts are kept for the session, so that a passing failure is never mistaken for one.
+ */
+const SESSION_FAILURE_DETAILS: ReadonlyArray<{ readonly prefix: string; readonly code: AzureTokenErrorCode }> = [
+	// The user has no OpenID Connect identity.
+	{ prefix: 'Workbench is not configured to use Entra ID for sign-in', code: 'entra-not-configured' },
+	// The user has an identity but no refresh token.
+	{ prefix: 'Workbench is not configured to request Entra ID tokens with the \'offline_access\' scope', code: 'offline-access-missing' },
+];
+
 /** Classifies a description Workbench or Entra ID returned for a failed exchange. */
 function classifyFailure(description: string): AzureTokenErrorCode {
 	// AADSTS65001: the user or administrator has not consented to the application's permission. A bare
@@ -154,15 +164,10 @@ function classifyFailure(description: string): AzureTokenErrorCode {
 	}
 	// AADSTS700082 / AADSTS70043: the refresh token expired. AADSTS50173 / AADSTS50078: revoked or
 	// needs fresh credentials. `invalid_grant` is the OAuth error code Entra ID uses for all of them.
-	// Checked before the case below, which also matches "refresh token": the client keeps that failure
-	// for the whole session, so a refresh token that merely expired or was revoked must not land there.
-	if (/AADSTS(700082|70043|50173|50078)|invalid_grant|expired|revoked/i.test(description)) {
+	// "expired" and "revoked" count only after "refresh token", so that, say, a rejected RPC cookie is
+	// not reported as an expired Entra ID sign-in.
+	if (/AADSTS(700082|70043|50173|50078)|invalid_grant|refresh[ _]token\b[^.]*\b(expired|revoked)/i.test(description)) {
 		return 'reauthenticate';
-	}
-	// Workbench refuses outright when it holds no refresh token for the user: it does not use Entra ID,
-	// or `offline_access` is missing from its scopes. That holds for the whole session.
-	if (/refresh[ _]token|openid|offline_access/i.test(description)) {
-		return 'entra-not-configured';
 	}
 	return 'unknown';
 }
@@ -174,7 +179,9 @@ function describe(value: unknown): string {
 	}
 	if (value && typeof value === 'object') {
 		const record = value as Record<string, unknown>;
-		const parts = [record.error, record.message, record.error_description, record.description]
+		// A JSON-RPC error from Workbench carries a generic message and the reason in `properties`.
+		const properties = record.properties && typeof record.properties === 'object' ? record.properties as Record<string, unknown> : {};
+		const parts = [record.error, record.message, record.error_description, record.description, properties.description]
 			.filter((part): part is string => typeof part === 'string' && part.length > 0);
 		if (parts.length > 0) {
 			return parts.join(': ');
@@ -196,18 +203,22 @@ export function parseDelegatedTokenResponse(status: number, body: string, now: n
 		json = undefined;
 	}
 
-	const fail = (description: string): never => {
-		throw new AzureTokenError(classifyFailure(description), `Workbench refused the delegated Azure token request (HTTP ${status}): ${description}`);
+	const fail = (description: string, code = classifyFailure(description)): never => {
+		throw new AzureTokenError(code, `Workbench refused the delegated Azure token request (HTTP ${status}): ${description}`);
 	};
+	const detail = typeof json?.detail === 'string' ? json.detail : undefined;
 
 	if (json?.oauth2_error !== undefined) {
-		return fail(describe(json.oauth2_error));
+		// Workbench adds a hint in `detail` when the provider denies the refresh outright, which usually
+		// means it is not Entra ID. Keep it for the log.
+		return fail(detail ? `${describe(json.oauth2_error)} (${detail})` : describe(json.oauth2_error));
 	}
 	if (json?.error !== undefined && json.error !== null) {
 		return fail(describe(json.error));
 	}
 	if (json?.result === false) {
-		return fail(describe(json.detail ?? 'no detail'));
+		const sessionFailure = detail ? SESSION_FAILURE_DETAILS.find(known => detail.startsWith(known.prefix)) : undefined;
+		return fail(describe(json.detail ?? 'no detail'), sessionFailure?.code);
 	}
 	if (status >= 400) {
 		return fail(body.trim().slice(0, 500) || 'no response body');
@@ -229,9 +240,10 @@ export function parseDelegatedTokenResponse(status: number, body: string, now: n
  * repeated exchanges, so callers can ask for a token on every connect and let this cache absorb it.
  * Tokens are never written to disk or logged.
  *
- * Failures are not cached, except `entra-not-configured`: Workbench holds no refresh token for the
- * user, for any resource, and will not until the session ends. The first such failure is kept and
- * thrown again by every later call without a request.
+ * Failures are not cached, except `entra-not-configured` and `offline-access-missing`: Workbench holds
+ * no refresh token for the user, for any resource, and will not until the user signs in again under a
+ * corrected setup. The first such failure is kept and thrown again by every later call without a
+ * request, until the window is reloaded.
  */
 export class DelegatedAzureTokenClient {
 	private readonly _env: NodeJS.ProcessEnv;
@@ -240,14 +252,11 @@ export class DelegatedAzureTokenClient {
 	private readonly _now: () => number;
 	private readonly _log: (message: string) => void;
 
-	/** The RPC cookie last read, until its own expiry. */
-	private _cookie: { value: string; expiresAt: number } | undefined;
-
 	/** Tokens by resource, including requests still in flight, so concurrent connects share one exchange. */
 	private readonly _tokens = new Map<string, Promise<DelegatedAzureToken>>();
 
-	/** The first `entra-not-configured` failure, kept for the session. */
-	private _notConfigured: AzureTokenError | undefined;
+	/** The first session failure (see `SESSION_FAILURE_CODES`), kept for the session. */
+	private _sessionFailure: AzureTokenError | undefined;
 
 	constructor(private readonly _options: AzureTokenClientOptions) {
 		this._env = _options.env ?? process.env;
@@ -262,7 +271,7 @@ export class DelegatedAzureTokenClient {
 	 * holds no Entra ID refresh token for the user.
 	 */
 	get sessionFailure(): AzureTokenError | undefined {
-		return this._notConfigured;
+		return this._sessionFailure;
 	}
 
 	/**
@@ -270,8 +279,8 @@ export class DelegatedAzureTokenClient {
 	 * from the cache while it has more than the refresh buffer left. Throws an `AzureTokenError`.
 	 */
 	async getToken(resource: string): Promise<DelegatedAzureToken> {
-		if (this._notConfigured) {
-			throw this._notConfigured;
+		if (this._sessionFailure) {
+			throw this._sessionFailure;
 		}
 
 		// A failed exchange removes itself from the map (below), so an entry here is either a token or
@@ -300,8 +309,8 @@ export class DelegatedAzureTokenClient {
 			if (this._tokens.get(resource) === request) {
 				this._tokens.delete(resource);
 			}
-			if (error instanceof AzureTokenError && error.code === 'entra-not-configured') {
-				this._notConfigured ??= error;
+			if (error instanceof AzureTokenError && SESSION_FAILURE_CODES.has(error.code)) {
+				this._sessionFailure ??= error;
 			}
 		});
 		return request;
@@ -318,11 +327,11 @@ export class DelegatedAzureTokenClient {
 		}
 
 		const url = `${serverAddress.replace(/\/+$/, '')}/${DELEGATED_AZURE_TOKEN_METHOD}`;
-		let response = await this._send(url, resource, await this._readCookie(false));
+		let response = await this._send(url, resource, await this._readCookie());
 		if (response.status === 401) {
-			// The cookie may have rotated since it was cached.
+			// Workbench may have rotated the cookie while the request was in flight.
 			this._log('Workbench rejected the RPC cookie; reading it again and retrying.');
-			response = await this._send(url, resource, await this._readCookie(true));
+			response = await this._send(url, resource, await this._readCookie());
 		}
 		const token = parseDelegatedTokenResponse(response.status, await response.text(), this._now());
 		this._log(`Obtained a delegated Azure token for ${resource}, valid for ${Math.round((token.expiresAt - this._now()) / 1000)}s.`);
@@ -352,14 +361,9 @@ export class DelegatedAzureTokenClient {
 	/**
 	 * The session's RPC cookie. The runtime directory's `rpc_cookie` file comes first, as in the
 	 * posit-sdk: Workbench keeps it current, while `RS_SESSION_RPC_COOKIE` is fixed at session launch.
-	 * The cookie is reused until its own expiry unless `force` is set.
+	 * Read on every exchange, which happens about once an hour per resource.
 	 */
-	private async _readCookie(force: boolean): Promise<string> {
-		if (!force && this._cookie && this._cookie.expiresAt > this._now()) {
-			return this._cookie.value;
-		}
-		this._cookie = undefined;
-
+	private async _readCookie(): Promise<string> {
 		const runtimeDir = this._env.PWB_SESSION_RUNTIME_DIR?.trim();
 		const fromFile = runtimeDir ? (await this._readFile(path.join(runtimeDir, 'rpc_cookie')))?.trim() : undefined;
 		const value = fromFile || this._env.RS_SESSION_RPC_COOKIE?.trim();
@@ -367,12 +371,6 @@ export class DelegatedAzureTokenClient {
 			throw new AzureTokenError('no-rpc-cookie', runtimeDir
 				? `No Workbench RPC cookie in ${runtimeDir}/rpc_cookie or RS_SESSION_RPC_COOKIE.`
 				: 'No Workbench RPC cookie: PWB_SESSION_RUNTIME_DIR and RS_SESSION_RPC_COOKIE are unset.');
-		}
-
-		// A cookie without a readable expiry is used once and read again next time.
-		const expiresAt = parseRpcCookieExpiry(value);
-		if (expiresAt !== undefined) {
-			this._cookie = { value, expiresAt };
 		}
 		return value;
 	}

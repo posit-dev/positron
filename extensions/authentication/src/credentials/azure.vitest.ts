@@ -10,12 +10,20 @@ import {
 	isDelegatedAzureTokenAvailable,
 	isSupportedWorkbenchVersion,
 	parseDelegatedTokenResponse,
-	parseRpcCookieExpiry,
 } from './azure';
 
 const RESOURCE = 'https://ossrdbms-aad.database.windows.net';
 const NOW = Date.parse('2026-11-23T12:00:00Z');
-const COOKIE_EXPIRY = 'Mon, 23 Nov 2026 13:00:00 GMT';
+// Workbench percent-encodes the expiry in the cookie's second field.
+const COOKIE_EXPIRY = 'Mon%2C%2023%20Nov%202026%2013%3A00%3A00%20GMT';
+
+// The `result: false` details Workbench sends when it cannot serve delegated tokens for the session
+// (`handleGetDelegatedAzureToken` in Workbench's `TokenStore.cpp`).
+const NOT_ENTRA_BODY = { result: false, detail: 'Workbench is not configured to use Entra ID for sign-in.' };
+const NO_OFFLINE_ACCESS_BODY = {
+	result: false,
+	detail: 'Workbench is not configured to request Entra ID tokens with the \'offline_access\' scope during sign-in, so delegated tokens are not available. You will need to contact an administrator to remedy this.',
+};
 
 /** A transport that answers each request with the next queued response and records the requests. */
 function fakeTransport(...responses: Array<{ status: number; body: unknown } | Error>) {
@@ -89,13 +97,6 @@ describe('isSupportedWorkbenchVersion', () => {
 	});
 });
 
-describe('parseRpcCookieExpiry', () => {
-	it('reads the HTTP date in the second field', () => {
-		expect(parseRpcCookieExpiry(`user|${COOKIE_EXPIRY}|signature`)).toBe(Date.parse(COOKIE_EXPIRY));
-		expect(parseRpcCookieExpiry('no-expiry')).toBeUndefined();
-	});
-});
-
 describe('parseDelegatedTokenResponse', () => {
 	function codeOf(status: number, body: unknown): string {
 		try {
@@ -115,7 +116,13 @@ describe('parseDelegatedTokenResponse', () => {
 		expect({
 			consent: codeOf(200, { oauth2_error: { error: 'invalid_grant', error_description: 'AADSTS65001: The user or administrator has not consented' } }),
 			expired: codeOf(200, { oauth2_error: { error: 'invalid_grant', error_description: 'AADSTS700082: The refresh token has expired' } }),
-			noRefreshToken: codeOf(200, { error: 'No refresh token available for user' }),
+			notEntra: codeOf(200, NOT_ENTRA_BODY),
+			noOfflineAccess: codeOf(200, NO_OFFLINE_ACCESS_BODY),
+			// Other OIDC providers deny the refresh; Workbench adds a hint but it is not certain.
+			accessDenied: codeOf(200, { result: false, detail: 'Are you sure Workbench is using Entra ID for sign-in?', oauth2_error: { error: 'access_denied', error_description: 'denied' } }),
+			// A passing failure that mentions the refresh token must not be kept for the session.
+			refreshTimeout: codeOf(200, { error: 'Failed to use refresh token: request timed out' }),
+			rpcCookieExpired: codeOf(401, 'RPC cookie expired'),
 			errorObject: codeOf(200, { error: { message: 'Something', description: 'broke' } }),
 			resultFalse: codeOf(200, { result: false, detail: 'denied' }),
 			forbidden: codeOf(403, 'Forbidden'),
@@ -125,7 +132,11 @@ describe('parseDelegatedTokenResponse', () => {
 		}).toEqual({
 			consent: 'consent-required',
 			expired: 'reauthenticate',
-			noRefreshToken: 'entra-not-configured',
+			notEntra: 'entra-not-configured',
+			noOfflineAccess: 'offline-access-missing',
+			accessDenied: 'unknown',
+			refreshTimeout: 'unknown',
+			rpcCookieExpired: 'unknown',
 			errorObject: 'unknown',
 			resultFalse: 'unknown',
 			forbidden: 'unknown',
@@ -133,6 +144,28 @@ describe('parseDelegatedTokenResponse', () => {
 			serverError: 'unknown',
 			missingToken: 'unknown',
 		});
+	});
+
+	it('keeps the reason from a Workbench JSON-RPC error and the hint from an OAuth denial', () => {
+		function messageOf(body: unknown): string {
+			try {
+				parseDelegatedTokenResponse(200, JSON.stringify(body), NOW);
+				return 'ok';
+			} catch (error) {
+				return (error as Error).message;
+			}
+		}
+		// The shape Workbench returns for a malformed request (posit-dev/posit-sdk-py#447).
+		expect(messageOf({
+			error: {
+				code: 100,
+				message: 'Error occurred while executing method',
+				error: { code: 71, category: 'system', message: 'system error 71 (Protocol error)' },
+				properties: { description: 'Missing or invalid RPC parameters', user: 'someone' },
+			},
+		})).toContain('Missing or invalid RPC parameters');
+		expect(messageOf({ result: false, detail: 'Are you sure Workbench is using Entra ID for sign-in?', oauth2_error: { error: 'access_denied' } }))
+			.toContain('Are you sure Workbench is using Entra ID for sign-in?');
 	});
 });
 
@@ -184,8 +217,11 @@ describe('DelegatedAzureTokenClient', () => {
 		expect([results.map(result => result.status), retry.accessToken, requests.length]).toEqual([['rejected', 'rejected'], 'abc', 2]);
 	});
 
-	it('keeps the first entra-not-configured failure for the session, for every resource', async () => {
-		const { transport, requests } = fakeTransport({ status: 200, body: { error: 'No refresh token available for user' } });
+	it.each([
+		['entra-not-configured', NOT_ENTRA_BODY],
+		['offline-access-missing', NO_OFFLINE_ACCESS_BODY],
+	])('keeps the first %s failure for the session, for every resource', async (code, body) => {
+		const { transport, requests } = fakeTransport({ status: 200, body });
 		const client = createClient({ transport });
 
 		const first = await failureOf(client.getToken(RESOURCE));
@@ -193,11 +229,11 @@ describe('DelegatedAzureTokenClient', () => {
 		const otherResource = await failureOf(client.getToken('https://management.azure.com'));
 
 		expect([first.code, again === first, otherResource === first, client.sessionFailure === first, requests.length])
-			.toEqual(['entra-not-configured', true, true, true, 1]);
+			.toEqual([code, true, true, true, 1]);
 	});
 
-	// A refresh token that expired or was revoked also mentions "refresh token", but signing in again
-	// fixes it, so it must not be kept for the session.
+	// Signing in again fixes a refresh token that expired or was revoked, so it must not be kept for the
+	// session.
 	it.each([
 		'The refresh token has expired',
 		'refresh token expired',
@@ -212,6 +248,20 @@ describe('DelegatedAzureTokenClient', () => {
 		const retry = await client.getToken(RESOURCE);
 
 		expect([failure.code, client.sessionFailure, retry.accessToken, requests.length]).toEqual(['reauthenticate', undefined, 'abc', 2]);
+	});
+
+	it('reads the cookie on every exchange', async () => {
+		let now = NOW;
+		const files: Record<string, string> = { '/run/session/rpc_cookie': `old|${COOKIE_EXPIRY}|x` };
+		const { transport, requests } = fakeTransport(tokenBody('first', 3600), tokenBody('second', 3600));
+		const client = createClient({ transport, files, now: () => now });
+
+		await client.getToken(RESOURCE);
+		files['/run/session/rpc_cookie'] = `new|${COOKIE_EXPIRY}|y`;
+		now += 3600_000;
+		await client.getToken(RESOURCE);
+
+		expect(requests.map(request => request.headers['X-RS-Session-Server-RPC-Cookie'])).toEqual([`old|${COOKIE_EXPIRY}|x`, `new|${COOKIE_EXPIRY}|y`]);
 	});
 
 	it('reads the cookie again and retries once when Workbench rejects it', async () => {

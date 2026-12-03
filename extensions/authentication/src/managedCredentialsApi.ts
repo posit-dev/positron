@@ -5,11 +5,11 @@
 
 import * as vscode from 'vscode';
 import { AuthProviderLogger } from './authProviderLogger';
-import { DATABRICKS_AUTH_PROVIDER_ID, EXPIRY_REFRESH_BUFFER_MS, SNOWFLAKE_AUTH_PROVIDER_ID } from './constants';
-import { AzureTokenError, AzureTokenErrorCode, DelegatedAzureToken, DelegatedAzureTokenClient } from './credentials/azure';
+import { DATABRICKS_AUTH_PROVIDER_ID, EXPIRY_REFRESH_BUFFER_MS, IS_RUNNING_ON_PWB, SNOWFLAKE_AUTH_PROVIDER_ID } from './constants';
+import { AzureTokenError, AzureTokenErrorCode, DelegatedAzureToken, DelegatedAzureTokenClient, isDelegatedAzureTokenAvailable } from './credentials/azure';
 import { detectDatabricksConfigCredentials } from './credentials/databricks';
 import { readSnowflakeManagedCredentials } from './credentials/snowflake';
-import { AZURE_DELEGATED_CREDENTIALS, hasManagedCredentials } from './managedCredentials';
+import { hasManagedCredentials } from './managedCredentials';
 
 const azureLogger = new AuthProviderLogger('Azure Delegated Credentials');
 
@@ -47,13 +47,6 @@ export interface ManagedCredentialsApi {
 	getManagedCredential(authProviderId: string): Promise<ManagedCredential | undefined>;
 
 	/**
-	 * Whether this session can ask Posit Workbench for delegated Azure (Entra ID) tokens. True on any
-	 * Workbench that gives the session an RPC cookie, including one that does not sign in with Entra
-	 * ID; only `getDelegatedAzureToken` can tell.
-	 */
-	isDelegatedAzureTokenAvailable(): boolean;
-
-	/**
 	 * A delegated Azure access token for one resource (e.g. `https://ossrdbms-aad.database.windows.net`),
 	 * issued by Workbench on the signed-in user's behalf and cached until shortly before it expires.
 	 * Undefined outside Workbench. Throws an `Error` with a localized message saying what the user or
@@ -66,8 +59,9 @@ export interface ManagedCredentialsApi {
 
 	/**
 	 * The localized message `getDelegatedAzureToken` would throw without sending a request, when an
-	 * earlier request in this session found that Posit Workbench does not sign in with Microsoft Entra
-	 * ID. Undefined otherwise, including before any request. Never sends a request itself.
+	 * earlier request in this session found that Posit Workbench cannot serve delegated tokens for the
+	 * user (it does not sign in with Microsoft Entra ID, or does not request `offline_access`).
+	 * Undefined otherwise, including before any request. Never sends a request itself.
 	 *
 	 * @param serviceName The service's user-facing name, as passed to `getDelegatedAzureToken`.
 	 */
@@ -105,7 +99,9 @@ function azureTokenErrorMessage(code: AzureTokenErrorCode, serviceName: string):
 		case 'reauthenticate':
 			return vscode.l10n.t('Your Microsoft Entra ID sign-in has expired. Sign out of Posit Workbench and sign in again.');
 		case 'entra-not-configured':
-			return vscode.l10n.t('Azure credentials need Posit Workbench to sign in with Microsoft Entra ID. Ask your Workbench administrator.');
+			return vscode.l10n.t('Azure credentials need Posit Workbench to sign in with Microsoft Entra ID. Ask your Workbench administrator. After they set it up, sign in to Workbench with Entra ID and reload this window.');
+		case 'offline-access-missing':
+			return vscode.l10n.t('Posit Workbench does not request the offline_access scope when you sign in with Microsoft Entra ID, so it cannot request Azure credentials for you. Ask your Workbench administrator to add it. After they do, sign out of Workbench, sign in again, and reload this window.');
 		case 'no-rpc-cookie':
 			return vscode.l10n.t('This Posit Workbench session is missing its RPC cookie, so it cannot request Azure credentials. Ask your Workbench administrator; a temporary-file cleaner may have removed the session\'s runtime directory.');
 		case 'unreachable':
@@ -128,9 +124,8 @@ export function createManagedCredentialsApi(): ManagedCredentialsApi {
 	let loggedSessionFailure: AzureTokenError | undefined;
 	return {
 		getManagedCredential: readManagedCredential,
-		isDelegatedAzureTokenAvailable: () => !!hasManagedCredentials(AZURE_DELEGATED_CREDENTIALS),
 		async getDelegatedAzureToken(resource, serviceName) {
-			if (!hasManagedCredentials(AZURE_DELEGATED_CREDENTIALS)) {
+			if (!IS_RUNNING_ON_PWB || !isDelegatedAzureTokenAvailable()) {
 				return undefined;
 			}
 			azureClient ??= new DelegatedAzureTokenClient({

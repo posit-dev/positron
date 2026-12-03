@@ -139,9 +139,9 @@ function notAzureHostMessage(): string {
 }
 
 /**
- * The Entra ID user name an access token was issued to, from its `upn` or `preferred_username` claim,
- * which is the role name Azure Database for PostgreSQL expects. Undefined when the token is not a JWT
- * or carries neither claim. The token is decoded, not verified; the server verifies it.
+ * The Entra ID user name an access token was issued to, from the first of its `upn`, `preferred_username`
+ * or `unique_name` claims that is a non-empty string, which is the role name Azure Database for
+ * PostgreSQL expects. Undefined when the token is not a JWT or carries none of them. The token is decoded, not verified; the server verifies it.
  */
 function entraUserFromToken(token: string): string | undefined {
 	const payload = token.split('.')[1];
@@ -150,8 +150,7 @@ function entraUserFromToken(token: string): string | undefined {
 	}
 	try {
 		const claims: Record<string, unknown> = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-		const user = claims.upn ?? claims.preferred_username ?? claims.unique_name;
-		return isNonEmptyString(user) ? user : undefined;
+		return [claims.upn, claims.preferred_username, claims.unique_name].find(isNonEmptyString);
 	} catch {
 		return undefined;
 	}
@@ -300,10 +299,11 @@ interface PostgresConnectionFields {
 
 /**
  * The comment and statement that fetch a Workbench-delegated Entra ID token into `token`, for the
- * generated Python code.
+ * generated Python code. posit-sdk 0.15.1 is the first release whose get_delegated_azure_token() sends
+ * the request Workbench expects (0.14.0 added it; posit-dev/posit-sdk-py#447).
  */
 function pythonEntraTokenLines(resource: string): string {
-	return `# Requires posit-sdk. The token is valid for about an hour.\ntoken = Client().oauth.get_delegated_azure_token("${escapeDoubleQuoted(resource)}")["access_token"]\n`;
+	return `# Requires posit-sdk 0.15.1 or later. The token is valid for about an hour.\ntoken = Client().oauth.get_delegated_azure_token("${escapeDoubleQuoted(resource)}")["access_token"]\n`;
 }
 
 /** Renders psycopg2 connection code from normalized fields. */
@@ -360,7 +360,7 @@ function renderSqlAlchemyCode(fields: PostgresConnectionFields): positron.Connec
 			id: 'sqlalchemy',
 			label: 'SQLAlchemy',
 			code: `import sqlalchemy as sa\nfrom posit.workbench import Client\n\n${engine}\n` +
-				`# Requires posit-sdk. Fetches a fresh token for each new connection in the pool.\n` +
+				`# Requires posit-sdk 0.15.1 or later. Fetches a fresh token for each new connection in the pool.\n` +
 				`@sa.event.listens_for(engine, "do_connect")\n` +
 				`def provide_token(dialect, conn_rec, cargs, cparams):\n` +
 				`\tcparams["password"] = Client().oauth.get_delegated_azure_token("${escapeDoubleQuoted(fields.entraResource)}")["access_token"]\n`,
