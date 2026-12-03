@@ -1,0 +1,27 @@
+# Files that stable extensions' install scripts write outside their node_modules.
+# build/npm/verify-stable-cache.ts checks each one after a stable cache restore.
+# A node_modules entry whose parent has a package-lock.json is checked against that lock.
+# Add a line here when an install script starts writing a new file outside node_modules.
+
+# postinstall: cd renderer && npm install
+extensions/positron-ipywidgets/renderer/node_modules
+
+# postinstall: scripts/install-excel-extension.ts
+extensions/positron-duckdb/resources/EXCEL_VERSION
+extensions/positron-duckdb/resources/excel.duckdb_extension
+extensions/positron-duckdb/resources/excel.duckdb_extension.footer
+
+# postinstall: scripts/download-pdfjs.ts
+extensions/positron-pdf-server/pdfjs-dist
+
+# postinstall: script/postinstall.ts (tokenizers and wasm copied into dist/)
+extensions/copilot/dist/cl100k_base.tiktoken
+extensions/copilot/dist/o200k_base.tiktoken
+extensions/copilot/dist/tree-sitter.wasm
+extensions/copilot/dist/external_ingest_utils_bg.wasm
+
+# prepare: npm run compile
+extensions/positron-data-explorer-protocol/out
+extensions/positron-data-explorer-formatting/out
+extensions/positron-data-explorer-window/out
+extensions/positron-data-explorer-duckdb/out
