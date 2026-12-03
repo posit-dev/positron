@@ -77,6 +77,12 @@ export class ContentHoverController extends Disposable implements IEditorContrib
 		}));
 		this._register(_contextMenuService.onDidHideContextMenu(() => {
 			this._ignoreMouseEvents = false;
+			// --- Start Positron ---
+			// The hover is kept while its inline suggestion toolbar's menu is open,
+			// even after the mouse leaves it; hide it with the menu so it doesn't
+			// linger, possibly showing a suggestion that is no longer there.
+			this.hideContentHover();
+			// --- End Positron ---
 		}));
 		this._hookListeners();
 		this._register(this._editor.onDidChangeConfiguration((e: ConfigurationChangedEvent) => {

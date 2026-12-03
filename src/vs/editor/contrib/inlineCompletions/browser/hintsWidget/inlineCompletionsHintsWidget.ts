@@ -7,7 +7,10 @@ import { h, n } from '../../../../../base/browser/dom.js';
 import { renderMarkdown } from '../../../../../base/browser/markdownRenderer.js';
 import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { KeybindingLabel, unthemedKeybindingLabelOptions } from '../../../../../base/browser/ui/keybindingLabel/keybindingLabel.js';
-import { Action, IAction, Separator } from '../../../../../base/common/actions.js';
+// --- Start Positron ---
+// import { Action, IAction, Separator } from '../../../../../base/common/actions.js';
+import { Action, ActionRunner, IAction, Separator } from '../../../../../base/common/actions.js';
+// --- End Positron ---
 import { equals } from '../../../../../base/common/arrays.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
@@ -241,6 +244,13 @@ export class InlineSuggestionHintsContentWidget extends Disposable implements IC
 				return undefined;
 			},
 			telemetrySource: 'InlineSuggestionToolbar',
+			// --- Start Positron ---
+			// Focus this editor before running an action. Editor actions run on
+			// the focused editor, or else the active one, and the toolbar's
+			// menu takes focus, so its actions otherwise run on the active
+			// editor, which may not be this one (such as for the Console input).
+			actionRunner: this._register(new EditorFocusingActionRunner(editor)),
+			// --- End Positron ---
 		}));
 
 		this.toolBar.setPrependedPrimaryActions([
@@ -321,6 +331,22 @@ export class InlineSuggestionHintsContentWidget extends Disposable implements IC
 		};
 	}
 }
+
+// --- Start Positron ---
+/**
+ * Runs actions after focusing an editor, so editor actions run on it.
+ */
+class EditorFocusingActionRunner extends ActionRunner {
+	constructor(private readonly _editor: ICodeEditor) {
+		super();
+	}
+
+	protected override async runAction(action: IAction, context?: unknown): Promise<void> {
+		this._editor.focus();
+		await super.runAction(action, context);
+	}
+}
+// --- End Positron ---
 
 class ActionViewItemWithClassName extends ActionViewItem {
 	private _className: string | undefined = undefined;

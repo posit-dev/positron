@@ -779,12 +779,16 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		disposableStore.add(codeEditorWidget.onKeyDown(keyDownHandler));
 
 		// Suggest completions from the language's input history and open files,
-		// except while the history browser is up or the user is navigating history.
+		// except while the history browser is up or the input shows an unedited
+		// entry recalled by navigating history.
 		disposableStore.add(services.instantiationService.createInstance(
 			ConsoleInlineSuggestions,
 			codeEditorWidget,
 			props.positronConsoleInstance,
-			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined
+			() => !historyBrowserActiveRef.current && (
+				currentCodeFragmentRef.current === undefined ||
+				codeEditorWidget.getValue() !== getHistoryNavigator()?.current().input
+			)
 		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for
