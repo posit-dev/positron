@@ -8,7 +8,7 @@
 // what decides its Origin.
 //
 // Usage:
-//   node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64]
+//   node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64|win/x86_64]
 //     downloads the latest daily for the platform (default: this machine's),
 //     checks its sha256 against the feed, extracts it into <dir>, writes
 //     <dir>/main-build.json and prints it. Exits 1 with the reason on any
@@ -27,6 +27,7 @@ const FEED = 'https://cdn.posit.co/positron/dailies';
 const BINARY = {
 	'mac/arm64': join('Positron.app', 'Contents', 'MacOS', 'Positron'),
 	'deb/x86_64': join('usr', 'share', 'positron', 'positron'),
+	'win/x86_64': 'Positron.exe',
 };
 // The launcher beside this renderer, which has --app. In CI the renderer comes
 // from the harness while the helpers come from the branch under test, which
@@ -45,12 +46,18 @@ export function platformFor(os = process.platform, arch = process.arch) {
 	if (os === 'linux' && arch === 'x64') {
 		return 'deb/x86_64';
 	}
+	if (os === 'win32' && arch === 'x64') {
+		return 'win/x86_64';
+	}
 	return null;
 }
 
-/** Unpacks a downloaded daily into `dir`: a mac .zip or a Linux .deb. */
+/** Unpacks a downloaded daily into `dir`: a mac or Windows .zip, or a Linux .deb. */
 function defaultExtract(file, dir) {
-	if (file.endsWith('.zip')) {
+	if (file.endsWith('.zip') && process.platform === 'win32') {
+		// Windows' own tar reads zips; the Git Bash tar earlier on PATH does not.
+		execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', file, '-C', dir], { stdio: 'inherit' });
+	} else if (file.endsWith('.zip')) {
 		execFileSync('unzip', ['-q', '-o', file, '-d', dir], { stdio: 'inherit' });
 	} else if (file.endsWith('.deb')) {
 		execFileSync('dpkg-deb', ['-x', file, dir], { stdio: 'inherit' });
@@ -246,7 +253,7 @@ export function mainBuildBrief(build, { repo, base, appArgs = '' }) {
 async function main() {
 	const { positionals, values } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, platform: { type: 'string' } } });
 	if (positionals[0] !== 'fetch' || !values.out) {
-		console.error('usage: node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64]');
+		console.error('usage: node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64|win/x86_64]');
 		process.exit(2);
 	}
 	const platform = values.platform ?? platformFor();

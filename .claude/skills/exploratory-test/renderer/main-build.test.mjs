@@ -40,10 +40,11 @@ function fakeExtract(file, dir) {
 	chmodSync(join(bin, 'Positron'), 0o755);
 }
 
-test('platformFor maps the two supported platforms', () => {
+test('platformFor maps the three supported platforms', () => {
 	assert.equal(platformFor('darwin', 'arm64'), 'mac/arm64');
 	assert.equal(platformFor('linux', 'x64'), 'deb/x86_64');
-	assert.equal(platformFor('win32', 'x64'), null);
+	assert.equal(platformFor('win32', 'x64'), 'win/x86_64');
+	assert.equal(platformFor('win32', 'arm64'), null);
 });
 
 test('fetchDaily rejects a hash mismatch', () => withTmpDir('main-build-', async dir => {
