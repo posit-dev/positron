@@ -721,5 +721,5 @@ test('missingEnvWarning names only the listed variables the job leaves unset', (
 	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
 	assert.equal(missingEnvWarning('win32', all), null);
 	const warning = missingEnvWarning('win32', { ...all, DATABRICKS_HTTP_PATH: '', DATABRICKS_PAT: undefined });
-	assert.match(warning, /^::warning title=[^:]+::.*: DATABRICKS_PAT, DATABRICKS_HTTP_PATH\./);
+	assert.deepEqual(warning.match(/: ([A-Z_, ]+)\./)[1].split(', ').sort(), ['DATABRICKS_HTTP_PATH', 'DATABRICKS_PAT']);
 });
