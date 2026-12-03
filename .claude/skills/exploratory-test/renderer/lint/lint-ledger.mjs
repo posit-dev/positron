@@ -288,15 +288,15 @@ const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'i');
  */
 function blankOddNames(text, files) {
 	const paths = files.map(f => f.path);
-	const tail = p => p.split('/').pop().toLowerCase();
-	const odd = [...new Set([...paths, ...paths.map(p => p.split('/').pop())])].filter(n => n && !WHOLE_FILE_NAME.test(n));
+	const tail = p => p.split('/').pop();
+	const odd = [...new Set([...paths, ...paths.map(tail)])].filter(n => n && !WHOLE_FILE_NAME.test(n));
 	const ambiguous = [];
 	for (const n of odd.sort((a, b) => b.length - a.length)) {
 		// Only where the name stands alone, so a saved config.js leaves config.json.
 		const blanked = text.replace(new RegExp(`(?<![\\w/.:@-])${escapeRegExp(n)}(?!\\w|\\.\\w)`, 'gi'), ' ');
 		if (blanked === text) { continue; }
 		text = blanked;
-		const same = paths.filter(p => tail(p) === n.toLowerCase());
+		const same = paths.filter(p => tail(p).toLowerCase() === n.toLowerCase());
 		if (same.length > 1) { ambiguous.push([n, same]); }
 	}
 	return { text, ambiguous };
