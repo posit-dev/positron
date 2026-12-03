@@ -640,7 +640,8 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 
 	APP_PS1="$RUN_DIR/launch-app.ps1"
 	cat >"$APP_PS1" <<-PSEOF
-		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' | Where-Object { \$_ })
+		# Stop rather than launch with every secret if the list cannot be read.
+		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' -ErrorAction Stop | Where-Object { \$_ })
 		\$vars = [string[]]@(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name } | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
 		\$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ EnvironmentVariables = \$vars }
 		\$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create \`
