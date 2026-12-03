@@ -286,13 +286,11 @@ export function environment(platform) {
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, the current R release, and the Pythons the runner image ships, including a conda base that Positron picks first. No venv is set up; make one if a scenario needs it.',
-			// launch.sh starts the app through WMI, so the job's env vars never reach it.
-			'- Posit Assistant, and an Anthropic key at `$ANTHROPIC_KEY`. The app does not get this job\'s environment (see Cold start), so Assistant may start signed out; if it does, sign in with that key.',
 		] : [
 			'- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
-			'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		]),
+		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
 		...(windows ? [
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`.',

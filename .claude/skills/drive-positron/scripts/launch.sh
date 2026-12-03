@@ -27,7 +27,7 @@
 # it and the launcher keeps its default, so a misplaced --source-user-data-dir
 # copies the real ~/.positron-dev.
 #
-# Secret env vars (not on Windows): the app starts without any variable that
+# Secret env vars: the app starts without any variable that
 # looks like a secret (see test/e2e/infra/appEnv.ts). --pass-env NAME (repeatable) lets NAME through.
 #
 # App arguments worth passing (after the `--`):
@@ -84,7 +84,7 @@
 #                       instead of the checkout: the executable inside it, such as
 #                       Positron.app/Contents/MacOS/Positron. It gets the same
 #                       profile copy, ports and logs; no checkout is needed and
-#                       pre-launch does not run. Not on Windows.
+#                       pre-launch does not run.
 #   --source-user-data-dir <path>
 #                       The profile to copy, such as a minimal seed made with
 #                       mkdir -p /tmp/seed/User and a settings.json, or one
@@ -292,7 +292,6 @@ done
 join_uri_args ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 if [[ -n "$APP" ]]; then
-	[[ "$IS_WINDOWS" == "1" ]] && usage_error "--app is not supported on Windows"
 	[[ -f "$APP" && -x "$APP" ]] || usage_error "--app: no executable at $APP"
 elif [[ -z "$REPO" ]]; then
 	if [[ -x "$PWD/scripts/code.sh" ]]; then
@@ -578,6 +577,15 @@ if [[ -z "$APP" ]]; then
 	fi
 fi
 
+# Strip secret-looking env vars from the app. Capture first so a failing
+# script exits here instead of launching with the full environment.
+# LAUNCH_ENV_ROOT is for a copy of this script that lives outside the checkout.
+ENV_ROOT="${LAUNCH_ENV_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
+UNSET_NAMES=$(cd "$ENV_ROOT" && npx --no-install tsx test/e2e/scripts/app-env-unset.ts ${PASS_ENV[@]+"${PASS_ENV[@]}"}) || {
+	echo "[launch.sh] could not compute the secret env names to strip; not launching." >&2
+	exit 1
+}
+
 # Detach the app after pre-launch. Once CDP responds, Electron has established
 # its independent process tree.
 #
@@ -599,13 +607,19 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	APP_CMD="$RUN_DIR/launch-app.cmd"
 	{
 		echo "@echo off"
-		echo "set VSCODE_SKIP_PRELAUNCH=1"
-		printf 'cd /d "%s"\n' "$(cmd_escape "$(to_native_path "$REPO")")"
 		# Deliberately not `call`: `call` performs an extra round of percent
 		# expansion, which would consume the escaping applied below (an
 		# argument containing %20 would arrive as "0"). Nothing follows this
 		# line, so there is no need to return to the wrapper.
-		printf 'scripts\\code.bat'
+		if [[ -n "$APP" ]]; then
+			# WMI starts the process in system32; give it the caller's directory.
+			printf 'cd /d "%s"\n' "$(cmd_escape "$(to_native_path "${REPO:-$PWD}")")"
+			printf '"%s"' "$(cmd_escape "$(to_native_path "$APP")")"
+		else
+			echo "set VSCODE_SKIP_PRELAUNCH=1"
+			printf 'cd /d "%s"\n' "$(cmd_escape "$(to_native_path "$REPO")")"
+			printf 'scripts\\code.bat'
+		fi
 		for arg in "${ARGS[@]}"; do
 			printf ' "%s"' "$(cmd_escape "$arg")"
 		done
@@ -617,10 +631,21 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	APP_CMD_NATIVE="$(to_native_path "$APP_CMD")"
 	APP_CMD_NATIVE="${APP_CMD_NATIVE//\'/\'\'}"
 
+	# WMI would give the app the machine's environment; pass this one minus the
+	# secrets. Only the names to strip touch disk, never the values.
+	STRIP_FILE="$RUN_DIR/launch-env-strip.txt"
+	printf '%s\n' "$UNSET_NAMES" >"$STRIP_FILE"
+	STRIP_FILE_NATIVE="$(to_native_path "$STRIP_FILE")"
+	STRIP_FILE_NATIVE="${STRIP_FILE_NATIVE//\'/\'\'}"
+
 	APP_PS1="$RUN_DIR/launch-app.ps1"
 	cat >"$APP_PS1" <<-PSEOF
+		# Stop rather than launch with every secret if the list cannot be read.
+		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' -ErrorAction Stop | Where-Object { \$_ })
+		\$vars = [string[]]@(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name } | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
+		\$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ EnvironmentVariables = \$vars }
 		\$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create \`
-			-Arguments @{ CommandLine = 'cmd.exe /c "$APP_CMD_NATIVE"' }
+			-Arguments @{ CommandLine = 'cmd.exe /c "$APP_CMD_NATIVE"'; ProcessStartupInformation = \$startup }
 		if (\$result.ReturnValue -ne 0) {
 			Write-Error "Win32_Process.Create failed with ReturnValue \$(\$result.ReturnValue)."
 			exit 1
@@ -637,14 +662,6 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	fi
 	echo "[launch.sh] launched out-of-tree via WMI (wrapper PID $PID)" >&2
 else
-	# Strip secret-looking env vars from the app. Capture first so a failing
-	# script exits here instead of launching with the full environment.
-	# LAUNCH_ENV_ROOT is for a copy of this script that lives outside the checkout.
-	ENV_ROOT="${LAUNCH_ENV_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
-	UNSET_NAMES=$(cd "$ENV_ROOT" && npx --no-install tsx test/e2e/scripts/app-env-unset.ts ${PASS_ENV[@]+"${PASS_ENV[@]}"}) || {
-		echo "[launch.sh] could not compute the secret env names to strip; not launching." >&2
-		exit 1
-	}
 	UNSET_ARGS=()
 	while IFS= read -r name; do
 		[[ -n "$name" ]] && UNSET_ARGS+=(-u "$name")
