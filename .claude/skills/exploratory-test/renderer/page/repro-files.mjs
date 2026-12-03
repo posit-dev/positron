@@ -31,12 +31,15 @@ const TYPE = {
 // The fence language for the agent prompt, where it differs from the extension.
 const FENCE = { py: 'python', r: 'r', rmd: 'rmd', sh: 'bash', yml: 'yaml', jl: 'julia', ipynb: 'json', txt: '' };
 
+// A name's letters in any language: \w alone reads `données.csv` as `es.csv`.
+export const NAME_CHAR = '\\p{L}\\p{M}\\p{N}_';
+
 /**
  * A file a precondition or step can name: a basename or a relative path ending
  * in a data or source extension. Setting keys such as `positron.r.x` are not
  * one, since a word follows the extension.
  */
-export const FILE_NAME = /(?<![\w/.:@-])((?:[\w-]+\/)*[\w-][\w.-]*\.(?:qmd|rmd|ipynb|py|r|jl|sql|csv|tsv|jsonl?|toml|ya?ml|md|txt|parquet|feather|arrow|sqlite|db|duckdb|xlsx?|rds|rdata|sh))(?!\w|\.\w)/gi;
+export const FILE_NAME = new RegExp(`(?<![${NAME_CHAR}/.:@-])((?:[${NAME_CHAR}-]+/)*[${NAME_CHAR}-][${NAME_CHAR}.-]*\\.(?:qmd|rmd|ipynb|py|r|jl|sql|csv|tsv|jsonl?|toml|ya?ml|md|txt|parquet|feather|arrow|sqlite|db|duckdb|xlsx?|rds|rdata|sh))(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'giu');
 
 /**
  * A saved file named in prose by its `files/` path. Its extension may hold a

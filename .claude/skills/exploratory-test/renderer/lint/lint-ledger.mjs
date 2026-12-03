@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { fileProcess, isPositronLog, parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { problem } from './lint-rules.mjs';
 import { CAUSE_LEAD_WORDS, lintPreconditionActions, OPENING_WORDS, RESULT_MAX, SCENARIO_ID, sentencesOf, stepListProblems, stepProblems, verifyProblems, wordsOf } from './lint-wording.mjs';
-import { FILE_NAME, FILES_PATH, findFile } from '../page/repro-files.mjs';
+import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.mjs';
 import { basename, escapeRegExp, isNewTestFile } from '../shared/text.mjs';
 
 /** Lines outside fenced code blocks, with their index. */
@@ -279,7 +279,7 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 	return problems;
 }
 
-const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'i');
+const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'iu');
 
 /**
  * The text with each listed name FILE_NAME can't read whole blanked, so a saved
@@ -293,7 +293,7 @@ function blankOddNames(text, files) {
 	const ambiguous = [];
 	for (const n of odd.sort((a, b) => b.length - a.length)) {
 		// Only where the name stands alone, so a saved config.js leaves config.json.
-		const blanked = text.replace(new RegExp(`(?<![\\w/.:@-])${escapeRegExp(n)}(?!\\w|\\.\\w)`, 'gi'), ' ');
+		const blanked = text.replace(new RegExp(`(?<![${NAME_CHAR}/.:@-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'giu'), ' ');
 		if (blanked === text) { continue; }
 		text = blanked;
 		const same = paths.filter(p => tail(p).toLowerCase() === n.toLowerCase());

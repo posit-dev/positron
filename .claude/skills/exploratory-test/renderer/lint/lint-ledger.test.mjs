@@ -286,6 +286,10 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		`# Test ledger\n\n## Environment\n- x\n\n## Files\n${paths.map(p => `- ${p} | test file | S01\n`).join('')}\n## S01 - x\nStatus: pass\nResult: ok\n\nPreconditions:\n- odd names | | A workspace with ${state}\n\nSteps:\n1. Open the files.\n`,
 		{ fileExists: () => true, listFiles: () => paths },
 	).filter(t => /not saved|matches/.test(t))),
+	'an accented file name is read whole, saved or not': () => lintLedgerOnly(
+		`# Test ledger\n\n## Environment\n- x\n\n## Files\n- files/naïve.csv | test file | S01\n\n## S01 - x\nStatus: pass\nResult: ok\n\nPreconditions:\n- odd names | | A workspace with \`naïve.csv\`, \`données.csv\` and \`café.csv\`\n\nSteps:\n1. Open the files.\n`,
+		{ fileExists: () => true, listFiles: () => ['files/naïve.csv'] },
+	).filter(t => t.includes('not saved')),
 	'a precondition about a file that does not exist does not ask for it to be saved': () => each(t => pre(t, 'db'), ['`missing.sqlite` does not exist in the workspace', '`missing.sqlite` in the workspace']),
 
 	// Titles, Observed and Expected.
