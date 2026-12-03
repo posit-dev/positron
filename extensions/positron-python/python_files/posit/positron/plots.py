@@ -272,10 +272,8 @@ class Plot:
         self._comm.send_result(data=result)
 
     def _handle_get_metadata(self) -> None:
-        # Generate a short but meaningful name for the plot
-        name = f"{self._kind} {self._figure_num}"
         result = PlotMetadata(
-            name=name,
+            name=_plot_name(self._kind, self._figure_num),
             kind=self._kind,
             execution_id=self._execution_id,
             code=self._code,
@@ -285,6 +283,11 @@ class Plot:
 
     def _handle_close(self, _msg: JsonRecord) -> None:
         self.close()
+
+
+def _plot_name(kind: str, figure_num: int | str) -> str:
+    """A short but meaningful name for the plot."""
+    return f"{kind} {figure_num}"
 
 
 class Renderer(Protocol):
@@ -360,8 +363,9 @@ class PlotsService:
         comm_id = str(uuid.uuid4())
         logger.info(f"Creating plot with comm {comm_id}")
 
-        # Build data to send with comm_open
-        open_data: dict = {}
+        # Send the name with comm_open so the frontend has it before the metadata reply,
+        # which waits until the kernel is idle.
+        open_data: dict = {"name": _plot_name(kind, figure_num), "kind": kind}
 
         # Pre-render so the frontend can show the plot without asking for a render, which
         # waits until the kernel is idle. Skip it until the frontend has sent render
@@ -376,7 +380,7 @@ class PlotsService:
 
         execution_id, code, origin = _current_execution()
 
-        plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data or None)
+        plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data)
         plot = Plot(
             plot_comm,
             render,

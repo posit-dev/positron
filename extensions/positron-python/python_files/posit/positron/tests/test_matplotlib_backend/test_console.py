@@ -304,6 +304,21 @@ def test_mpl_get_metadata(shell: PositronShell, plots_service: PlotsService) -> 
     # execution_id and code may be empty in test context since there's no real execute_request
     assert "execution_id" in result
     assert "code" in result
+
+
+def test_mpl_comm_open_sends_name(shell: PositronShell, plots_service: PlotsService) -> None:
+    # The name comes with comm_open, so the frontend doesn't relabel the plot when the
+    # get_metadata reply arrives after the cell.
+    shell.run_cell("plt.figure()").raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    open_data = plot_comm.messages[0]["data"]
+    plot_comm.messages.clear()
+
+    plot_comm.handle_msg(json_rpc_request("get_metadata", {}, comm_id="dummy_comm_id"))
+    result = plot_comm.messages[0]["data"]["result"]
+
+    assert open_data["name"] == result["name"] == "matplotlib 1"
+    assert open_data["kind"] == result["kind"] == "matplotlib"
     # origin should be None when no code_location is provided
     assert result["origin"] is None
 
