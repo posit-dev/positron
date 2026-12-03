@@ -18,6 +18,7 @@ import { PositronConsoleService } from '../../browser/positronConsoleService.js'
 import { RuntimeItemPendingInput } from '../../browser/classes/runtimeItemPendingInput.js';
 import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { IViewsService } from '../../../views/common/viewsService.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import type { IInputBoundary } from '../../../../../editor/common/languages.js';
 
@@ -78,6 +79,96 @@ describe('PositronConsoleService', () => {
 		const { startReasonId: id, requestingExtensionId } = session.metadata;
 		expect({ id, requestingExtensionId }).toEqual(expected);
 		await executing.catch(() => { });
+	});
+
+	describe('activateConsoleForSession', () => {
+		it('makes a connected session the foreground session', async () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const first = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+			await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+
+			consoleService.activateConsoleForSession(first.sessionId);
+
+			expect(ctx.get(IRuntimeSessionService).foregroundSession?.sessionId).toBe(first.sessionId);
+		});
+
+		it('makes the console active directly when its session never connected', () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const setActive = vi.spyOn(consoleService, 'setActivePositronConsoleSession');
+
+			consoleService.activateConsoleForSession('provisional');
+
+			expect(setActive).toHaveBeenCalledWith('provisional');
+		});
+	});
+
+	describe('deleteConsole', () => {
+		/**
+		 * Starts a session, makes deleting it throw, and deletes its console.
+		 * @param removedBeforeThrowing Whether the session is gone when the deletion throws.
+		 * @returns What deleteConsole returned and the notifications it showed.
+		 */
+		async function deleteConsoleThatThrows(removedBeforeThrowing: boolean) {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+			const runtimeSessionService = ctx.get(IRuntimeSessionService);
+			let registered = true;
+			const getSession = runtimeSessionService.getSession.bind(runtimeSessionService);
+			vi.spyOn(runtimeSessionService, 'getSession')
+				.mockImplementation(sessionId => sessionId === session.sessionId && !registered ? undefined : getSession(sessionId));
+			vi.spyOn(runtimeSessionService, 'deleteSession').mockImplementation(async () => {
+				registered = !removedBeforeThrowing;
+				throw new Error('runtime did not exit');
+			});
+			const warn = vi.spyOn(ctx.get(INotificationService), 'warn');
+			const error = vi.spyOn(ctx.get(INotificationService), 'error');
+
+			const deleted = await consoleService.deleteConsole(session.sessionId);
+
+			return {
+				deleted,
+				warn: warn.mock.calls.map(([message]) => message),
+				error: error.mock.calls.map(([message]) => message),
+			};
+		}
+
+		it('returns false when the user cancels deleting a busy session', async () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+			vi.spyOn(ctx.get(IRuntimeSessionService), 'deleteSession').mockResolvedValue(false);
+
+			expect(await consoleService.deleteConsole(session.sessionId)).toBe(false);
+		});
+
+		it('removes a console whose session never connected', async () => {
+			const consoleService = ctx.disposables.add(
+				ctx.instantiationService.createInstance(PositronConsoleService));
+			const deletePositronConsoleSession = vi.spyOn(consoleService, 'deletePositronConsoleSession');
+
+			const deleted = await consoleService.deleteConsole('provisional');
+
+			expect({ deleted, removed: deletePositronConsoleSession.mock.calls }).toEqual({ deleted: true, removed: [['provisional']] });
+		});
+
+		it('warns that the runtime may still be running when deletion removed the session but threw', async () => {
+			expect(await deleteConsoleThatThrows(true)).toEqual({
+				deleted: true,
+				warn: ['Session deleted, but its runtime may still be running: runtime did not exit'],
+				error: [],
+			});
+		});
+
+		it('reports a failed deletion when the session is still registered', async () => {
+			expect(await deleteConsoleThatThrows(false)).toEqual({
+				deleted: false,
+				warn: [],
+				error: ['Failed to delete session: runtime did not exit'],
+			});
+		});
 	});
 
 	describe('completeness-verified code', () => {

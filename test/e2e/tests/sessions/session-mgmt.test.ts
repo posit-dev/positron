@@ -106,6 +106,37 @@ test.describe('Sessions: Management', {
 			await plots.waitForCurrentPlot();
 			// await plots.expectPlotThumbnailsCountToBe(3); // issue 6036
 		});
+
+	test.describe('Hidden console tabs', () => {
+
+		test.afterEach(async function ({ settings }) {
+			// Other tests in this file read sessions from the tab list.
+			await settings.remove(['console.tabs.enabled']);
+		});
+
+		test('Validate switching consoles from the Switch Console dropdown while tabs are hidden', async function ({ sessions }) {
+			// R starts last, so it is the active console
+			const [pySession, rSession] = await sessions.start(['python', 'r']);
+			await sessions.expectSessionPickerToBe(rSession.name);
+			await sessions.expectAllSessionsToBeReady();
+			const tabNamesBeforeHiding = await sessions.getSessionTabNames();
+
+			// Hide the tab list: the dropdown takes its place
+			await sessions.hideConsoleTabs();
+			await sessions.expectConsoleTabsToBeHidden();
+
+			// Switch to the Python console from the dropdown
+			await sessions.selectInSwitchConsoleDropdown(pySession.name);
+			await sessions.expectSessionPickerToBe(pySession.name);
+
+			// Show the tab list again from the dropdown: Python is still the active console
+			await sessions.selectInSwitchConsoleDropdown('Show Tabs');
+			await sessions.expectConsoleTabsToBeShown(2, pySession.name);
+
+			// The tabs have the same room as before, so they show their names as before
+			await sessions.expectSessionTabNamesToBe(tabNamesBeforeHiding);
+		});
+	});
 });
 
 
