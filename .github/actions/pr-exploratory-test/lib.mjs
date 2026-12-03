@@ -285,7 +285,8 @@ export function environment(platform) {
 		'Available in this run:',
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
-			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, the current R release, and the Pythons the runner image ships, including a conda base that Positron picks first. No venv is set up; make one if a scenario needs it.',
+			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
+			'- R: the current release, which is the default, and the previous minor release, which has no packages installed.',
 		] : [
 			'- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
