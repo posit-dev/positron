@@ -139,7 +139,27 @@
 	color: var(--vscode-positronModalDialog-foreground);
 }
 
+.plot-size-editor .plot-size-handle[aria-disabled='true'] {
+	cursor: default;
+	opacity: 0.4;
+}
+
 .plot-size-editor .plot-size-waiting-note,
 .plot-size-editor .plot-size-scaled-note {
 	color: var(--vscode-descriptionForeground);
+}
+
+/* A fixed size reads as unavailable but stays focusable for screen readers. */
+.plot-size-editor .plot-size-pair.fixed .labeled-text-input {
+	color: var(--vscode-disabledForeground);
+}
+
+.plot-size-editor .plot-size-pair.fixed .text-input {
+	border-color: var(--vscode-positronDropDownListBox-border);
+	color: var(--vscode-disabledForeground);
+}
+
+.plot-size-editor .plot-size-options {
+	display: flex;
+	column-gap: 24px;
 }

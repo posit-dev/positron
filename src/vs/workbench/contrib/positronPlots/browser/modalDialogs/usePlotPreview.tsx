@@ -11,7 +11,8 @@ import { IOneTimeRender, IRenderedPlot } from '../../../../services/languageRunt
 import { PlotPreviewStatus } from './plotSizeEditor.js';
 
 export interface IPendingPreview {
-	size: IPlotSize;
+	/** Undefined draws at the plot's intrinsic size. */
+	size: IPlotSize | undefined;
 	pixelRatio: number;
 	render: IOneTimeRender;
 }
@@ -22,7 +23,9 @@ export interface IPlotPreview {
 	/** Whether the last draw failed; stays set while the next one runs, until one succeeds. */
 	failed: boolean;
 	pending?: IPendingPreview;
-	request: (size: IPlotSize) => void;
+	/** The size requested for the shown preview: undefined is intrinsic, null is nothing shown yet. */
+	shownSize: IPlotSize | undefined | null;
+	request: (size: IPlotSize | undefined) => void;
 }
 
 /**
@@ -34,9 +37,10 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 	const [status, setStatus] = useState<PlotPreviewStatus>('idle');
 	const [pending, setPending] = useState<IPendingPreview | undefined>();
 	const [failed, setFailed] = useState(false);
+	const [shownSize, setShownSize] = useState<IPlotSize | undefined | null>(null);
 
 	// Refs mirror the state so request() and the async work see current values.
-	const previewRef = useRef<IRenderedPlot | undefined>(undefined);
+	const shownRef = useRef<{ size: IPlotSize | undefined; pixelRatio: number } | undefined>(undefined);
 	const pendingRef = useRef<IPendingPreview | undefined>(undefined);
 	const closedRef = useRef(false);
 
@@ -65,16 +69,19 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 		};
 	}, [plotClient, cancelPending]);
 
-	const request = useCallback((size: IPlotSize) => {
+	const request = useCallback((size: IPlotSize | undefined) => {
 		if (closedRef.current) {
 			return;
 		}
-		const same = (a: IPlotSize | undefined, ratio: number | undefined) =>
-			!!a && a.width === size.width && a.height === size.height && ratio === pixelRatio;
-		if (same(pendingRef.current?.size, pendingRef.current?.pixelRatio)) {
+		// Compares requested sizes: an intrinsic draw reports its real size, not undefined.
+		const same = (other: { size: IPlotSize | undefined; pixelRatio: number } | undefined) =>
+			!!other && other.pixelRatio === pixelRatio &&
+			(size === undefined ? other.size === undefined :
+				other.size?.width === size.width && other.size?.height === size.height);
+		if (same(pendingRef.current)) {
 			return;
 		}
-		if (same(previewRef.current?.size, previewRef.current?.pixel_ratio)) {
+		if (same(shownRef.current)) {
 			// The wanted size is already shown: drop any other pending draw or failure.
 			if (pendingRef.current) {
 				cancelPending();
@@ -102,8 +109,9 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 				if (pendingRef.current !== entry) {
 					return;
 				}
-				previewRef.current = result;
+				shownRef.current = { size, pixelRatio };
 				setPreview(result);
+				setShownSize(size);
 				setPendingBoth(undefined);
 				setStatus('idle');
 				setFailed(false);
@@ -123,5 +131,5 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 		void run();
 	}, [plotClient, pixelRatio, cancelPending]);
 
-	return { preview, status, failed, pending, request };
+	return { preview, status, failed, pending, shownSize, request };
 }

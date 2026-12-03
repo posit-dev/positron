@@ -97,6 +97,14 @@ describe('Positron - PlotClientInstance', () => {
 		});
 	});
 
+	it('renderOnce sends no size for an intrinsic draw', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+		client.renderOnce(undefined, 1, PlotRenderFormat.Svg);
+
+		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, pixel_ratio: 1, format: PlotRenderFormat.Svg });
+	});
+
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {
 		// comm_open already placed this pre-render in _lastRender (via the constructor).
 		const client = createPlotClient({ pre_render: preRender('AAAA') });

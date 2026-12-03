@@ -9,6 +9,16 @@ import { Code } from '../infra/code';
 import { fail } from 'assert';
 import { ContextMenu } from './dialog-contextMenu.js';
 
+interface SavePlotOptions {
+	name: string;
+	format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF';
+	overwrite?: boolean;
+	/** A custom size in pixels, typed into the Width and Height boxes. */
+	size?: { width: number; height: number };
+	/** A resolution multiplier picked from the Resolution dropdown, such as 1 for "1x". */
+	resolution?: number;
+}
+
 const CURRENT_PLOT = '.plot-instance img';
 const CURRENT_STATIC_PLOT = '.plot-instance.static-plot-instance img';
 const CLEAR_PLOTS = '.positron-plots-container .positron-dynamic-action-bar .codicon-trash';
@@ -289,19 +299,19 @@ export class Plots {
 		return this.code.driver.currentPage.evaluate(() => window.devicePixelRatio);
 	}
 
-	async savePlotFromPlotsPane({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	async savePlotFromPlotsPane(options: SavePlotOptions) {
 		// click save and wait for save plot modal
 		await this.savePlotFromPlotsPaneButton.click();
-		await this.savePlot({ name, format, overwrite });
+		await this.savePlot(options);
 	}
 
-	async savePlotFromEditor({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	async savePlotFromEditor(options: SavePlotOptions) {
 		// click save and wait for save plot modal
 		await this.savePlotFromEditorButton.click();
-		await this.savePlot({ name, format, overwrite });
+		await this.savePlot(options);
 	}
 
-	private async savePlot({ name, format, overwrite = true }: { name: string; format: 'JPEG' | 'PNG' | 'SVG' | 'PDF' | 'TIFF'; overwrite?: boolean }) {
+	private async savePlot({ name, format, overwrite = true, size, resolution }: SavePlotOptions) {
 		await expect(this.savePlotModal).toBeVisible();
 
 		// enter new name and select format
@@ -311,6 +321,17 @@ export class Plots {
 
 		// ensure dropdown value has updated
 		await expect(this.savePlotModal.getByLabel(`Format${format}`)).toBeVisible();
+
+		if (size) {
+			await this.savePlotModal.getByRole('checkbox', { name: 'Maintain aspect ratio' }).uncheck();
+			await this.savePlotModal.getByLabel('Width').fill(String(size.width));
+			await this.savePlotModal.getByLabel('Height').fill(String(size.height));
+		}
+		if (resolution) {
+			await this.savePlotModal.getByLabel('Resolution').click();
+			await this.code.driver.currentPage.getByRole('button', { name: `${resolution}x`, exact: true }).click();
+			await expect(this.savePlotModal.getByLabel(`Resolution${resolution}x`)).toBeVisible();
+		}
 		// bug workaround related to RPC timeout
 		await this.code.driver.currentPage.waitForTimeout(1000);
 
