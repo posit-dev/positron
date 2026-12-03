@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as semver from 'semver';
 import { RBinary, currentRBinary, currentRInstallation, discoverRInstallationsForRecommendation, discoveredStartupBehavior, getRDiscoveryRootSignature, listedRBinary, looksLikeRProject, makeMetadata, rDefinitionOnlyRuntimes, registerModuleRuntimeWithApi, rFullSearchTriggers, rPixiRuntimeDiscoverer, rRuntimeDiscoverer } from './provider';
-import { PackagerMetadata, RInstallation, RMetadataExtra, ReasonDiscovered, friendlyReason, isModuleMetadata, isRVersionsMetadata } from './r-installation';
+import { PackagerMetadata, RInstallation, RMetadataExtra, ReasonDiscovered, friendlyReason, getModulesFromMetadata } from './r-installation';
 import { RSession, createJupyterKernelExtra } from './session';
 import { createJupyterKernelSpec } from './kernel-spec';
 import { LOGGER, supervisorApi } from './extension';
@@ -34,28 +34,6 @@ import { arePathsSameFile, followLink } from './path-utils.js';
  */
 function isCurrentR(curBin: RBinary | undefined, binpath: string): boolean {
 	return curBin !== undefined && arePathsSameFile(curBin.path, binpath);
-}
-
-/**
- * Extract the list of environment modules to load from an R installation's
- * packager metadata, if it is module-based. Module-discovered installations
- * carry the full list of modules; r-versions entries with a `Module:` field
- * carry a single module.
- *
- * @param packagerMetadata The packager metadata to inspect.
- * @returns The modules to load, or an empty array if not module-based.
- */
-function getModulesFromMetadata(packagerMetadata: PackagerMetadata | undefined): string[] {
-	if (!packagerMetadata) {
-		return [];
-	}
-	if (isModuleMetadata(packagerMetadata)) {
-		return packagerMetadata.modules;
-	}
-	if (isRVersionsMetadata(packagerMetadata) && packagerMetadata.module) {
-		return [packagerMetadata.module];
-	}
-	return [];
 }
 
 /**

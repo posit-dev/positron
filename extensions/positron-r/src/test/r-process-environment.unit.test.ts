@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { RMetadataExtra } from '../r-installation';
-import { getRTerminalEnvironmentMutations, EnvVarMutation } from '../r-process-environment';
+import { ModuleMetadata, RMetadataExtra } from '../r-installation';
+import { getRTerminalEnvironmentMutations, getRuntimeModuleEnvMutations, resolveMutatedValues, EnvVarMutation, RuntimeModuleEnvSources } from '../r-process-environment';
 
 /**
  * Build an RMetadataExtra with sensible defaults for the paths under test.
@@ -116,5 +116,102 @@ suite('getRTerminalEnvironmentMutations', () => {
 		const variables = mutations.map(m => m.name).sort();
 
 		assert.deepStrictEqual(variables, ['PATH', 'QUARTO_R']);
+	});
+});
+
+suite('getRuntimeModuleEnvMutations', () => {
+
+	const moduleMetadata: ModuleMetadata = {
+		type: 'module',
+		environmentName: 'r-4.5',
+		modules: ['gcc/13', 'R/4.5.1'],
+		startupCommand: 'module load gcc/13 R/4.5.1',
+	};
+
+	/**
+	 * Sources that record the module lists they are asked to capture.
+	 */
+	function makeSources(): RuntimeModuleEnvSources & { captured: string[][] } {
+		const captured: string[][] = [];
+		return {
+			captured,
+			getDefinitionEnv: async () => ({ LD_LIBRARY_PATH: '/apps/libiconv/lib:/usr/lib', R_LIBS_SITE: '/apps/site' }),
+			captureModuleEnv: async modules => {
+				captured.push(modules);
+				return [{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' }];
+			},
+		};
+	}
+
+	test('replaces with the values an interpreter definition sets', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeModuleEnvMutations({
+			interpreterDefinition: 'R 4.5 (modules)',
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: moduleMetadata }),
+		}, sources, 'linux');
+
+		assert.deepStrictEqual({ mutations, captured: sources.captured }, {
+			mutations: [
+				{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:/usr/lib', action: 'replace' },
+				{ name: 'R_LIBS_SITE', value: '/apps/site', action: 'replace' },
+			],
+			captured: [],
+		});
+	});
+
+	test('captures the modules of an R discovered in a module', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeModuleEnvMutations({
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: moduleMetadata }),
+		}, sources, 'linux');
+
+		assert.deepStrictEqual({ mutations, captured: sources.captured }, {
+			mutations: [{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' }],
+			captured: [['gcc/13', 'R/4.5.1']],
+		});
+	});
+
+	test('captures the module of an r-versions entry', async () => {
+		const sources = makeSources();
+		await getRuntimeModuleEnvMutations({
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: { type: 'rversions', module: 'R/4.5.1' } }),
+		}, sources, 'linux');
+
+		assert.deepStrictEqual(sources.captured, [['R/4.5.1']]);
+	});
+
+	test('ignores discovered modules off Linux', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeModuleEnvMutations({
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: moduleMetadata }),
+		}, sources, 'darwin');
+
+		assert.deepStrictEqual({ mutations, captured: sources.captured }, { mutations: [], captured: [] });
+	});
+
+	test('is empty for an R without modules', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeModuleEnvMutations({
+			extraRuntimeData: makeMetadataExtra(),
+		}, sources, 'linux');
+
+		assert.deepStrictEqual({ mutations, captured: sources.captured }, { mutations: [], captured: [] });
+	});
+});
+
+suite('resolveMutatedValues', () => {
+
+	test('gives the final value of each mutated variable only', () => {
+		const values = resolveMutatedValues([
+			{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' },
+			{ name: 'MANPATH', value: ':/apps/man', action: 'append' },
+			{ name: 'R_LIBS_SITE', value: '/apps/site', action: 'replace' },
+		], { LD_LIBRARY_PATH: '/usr/lib', MANPATH: '/usr/share/man', HOME: '/home/user' });
+
+		assert.deepStrictEqual(values, {
+			LD_LIBRARY_PATH: '/apps/libiconv/lib:/usr/lib',
+			MANPATH: '/usr/share/man:/apps/man',
+			R_LIBS_SITE: '/apps/site',
+		});
 	});
 });

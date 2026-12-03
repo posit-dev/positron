@@ -8,9 +8,11 @@ import * as positron from 'positron';
 import * as fs from 'fs';
 import { posix, win32 } from 'path';
 import which from 'which';
-import { LOGGER } from './extension';
-import { RMetadataExtra } from './r-installation';
+import { LOGGER, supervisorApi } from './extension';
+import { RMetadataExtra, getModulesFromMetadata } from './r-installation';
 import { EnvVar, RSession, getEnvVars } from './session';
+import { getEnvironmentModulesApi } from './provider-module';
+import { RSessionManager } from './session-manager';
 import { prepCliEnvVars } from './uri-handler';
 
 /**
@@ -253,19 +255,165 @@ export async function getForwardedSessionEnvVars(session?: RSession): Promise<En
 }
 
 /**
+ * Where the environment of an R runtime's modules comes from. See
+ * {@link getRuntimeModuleEnvMutations}.
+ */
+export interface RuntimeModuleEnvSources {
+	/**
+	 * Get the variables the runtime's interpreter definition sets, with
+	 * complete values.
+	 */
+	getDefinitionEnv(): Promise<Record<string, string>>;
+
+	/**
+	 * Get the variables that loading environment modules sets, as changes to
+	 * the environment before they were loaded.
+	 */
+	captureModuleEnv(modules: string[]): Promise<EnvVarMutation[]>;
+}
+
+/**
+ * Get the environment variables that an R runtime's environment modules set,
+ * so that an R process Positron starts for that runtime can load the shared
+ * libraries (and find the tools) the modules provide, as the console can.
+ *
+ * The console gets this environment when its kernel starts: from the
+ * supervisor for a runtime from the `interpreters.definitions` setting, and
+ * from a `module load` startup command for a runtime discovered in a module.
+ * R tasks and the test runner start R some other way, so they need it
+ * applied explicitly. It is not a global environment contribution because it
+ * belongs to one runtime: applied to every process, it would also reach
+ * kernels for other languages and other R installations.
+ *
+ * @param metadata The runtime's metadata.
+ * @param sources Where to get the variables.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The changes to make to the environment of this process.
+ */
+export async function getRuntimeModuleEnvMutations(
+	metadata: Pick<positron.LanguageRuntimeMetadata, 'interpreterDefinition' | 'extraRuntimeData'>,
+	sources: RuntimeModuleEnvSources,
+	platform: NodeJS.Platform = process.platform
+): Promise<EnvVarMutation[]> {
+	// A definition's environment also covers its startup script and `env`.
+	if (metadata.interpreterDefinition) {
+		const env = await sources.getDefinitionEnv();
+		return Object.entries(env).map(([name, value]) => ({ name, value, action: 'replace' }));
+	}
+
+	// Modules found by discovery are only used on Linux; see kernel-spec.ts.
+	if (platform !== 'linux') {
+		return [];
+	}
+	const extra = metadata.extraRuntimeData as RMetadataExtra | undefined;
+	const modules = getModulesFromMetadata(extra?.packagerMetadata);
+	return modules.length > 0 ? sources.captureModuleEnv(modules) : [];
+}
+
+/**
+ * The values that variables end up with when mutations are applied to an
+ * environment.
+ *
+ * @param mutations The mutations.
+ * @param base The environment to apply them to.
+ * @returns The final value of each variable the mutations change.
+ */
+export function resolveMutatedValues(
+	mutations: readonly EnvVarMutation[],
+	base: NodeJS.ProcessEnv
+): Record<string, string> {
+	const env = { ...base };
+	applyMutationsToProcessEnv(env, mutations);
+	const values: Record<string, string> = {};
+	for (const { name } of mutations) {
+		values[name] = env[name] ?? '';
+	}
+	return values;
+}
+
+/**
+ * Module environments captured for R sessions, by session ID. Capturing one
+ * starts a shell and loads the modules, so it is done once per session.
+ */
+const capturedModuleEnvs = new Map<string, Promise<EnvVarMutation[]>>();
+
+/**
+ * Get the environment variables that an R session's environment modules set.
+ * See {@link getRuntimeModuleEnvMutations}.
+ *
+ * @param session The R session.
+ * @returns The changes to make to the environment of this process. None if
+ *   they cannot be determined; the failure is logged.
+ */
+async function getSessionModuleEnvMutations(session: RSession): Promise<EnvVarMutation[]> {
+	try {
+		return await getRuntimeModuleEnvMutations(session.runtimeMetadata, {
+			getDefinitionEnv: async () => (await supervisorApi()).getInterpreterDefinitionEnv(session),
+			captureModuleEnv: modules => {
+				const sessionId = session.metadata.sessionId;
+				let captured = capturedModuleEnvs.get(sessionId);
+				if (!captured) {
+					captured = (async () => {
+						const api = await getEnvironmentModulesApi();
+						if (!api) {
+							throw new Error('the environment modules extension is not available');
+						}
+						return api.captureEnvironmentVariables(modules);
+					})();
+					capturedModuleEnvs.set(sessionId, captured);
+					// Try again next time rather than keep a failure.
+					captured.catch(() => capturedModuleEnvs.delete(sessionId));
+				}
+				return captured;
+			},
+		});
+	} catch (err) {
+		LOGGER.warn(`Could not get the module environment of R session ${session.metadata.sessionId}: ${err}`);
+		return [];
+	}
+}
+
+/**
+ * Get the environment variables that the R session's environment modules
+ * set, as final values, for R processes that Positron starts in a terminal,
+ * such as R tasks.
+ *
+ * @param session The R session. Defaults to the last started session.
+ * @returns The variables, by name.
+ */
+export async function getRuntimeModuleEnvVars(
+	session: RSession | undefined = RSessionManager.instance.getLastSession()
+): Promise<Record<string, string>> {
+	if (!session) {
+		return {};
+	}
+	return resolveMutatedValues(await getSessionModuleEnvMutations(session), process.env);
+}
+
+/**
  * Build the environment for an R process that Positron launches outside of a
  * terminal, such as the test explorer's test runner.
  *
  * A terminal (and therefore an R package task) gets the contributed environment
  * from core, and a kernel gets it from the supervisor. A directly spawned
  * process gets nothing, so we assemble the same layers here: the extension host
- * environment, the contributions, and the variables that come from the R
- * console session itself.
+ * environment, the environment of the R runtime's modules, the contributions,
+ * and the variables that come from the R console session itself.
  *
+ * @param session The R session whose R the process runs. Defaults to the last
+ *   started session.
  * @returns The environment to spawn with.
  */
-export async function buildRProcessEnv(): Promise<NodeJS.ProcessEnv> {
+export async function buildRProcessEnv(
+	session: RSession | undefined = RSessionManager.instance.getLastSession()
+): Promise<NodeJS.ProcessEnv> {
 	const env: NodeJS.ProcessEnv = { ...process.env };
+
+	// Modules first, as in the kernel, where the module environment is set up
+	// before the contributions are applied on top of it.
+	if (session) {
+		applyMutationsToProcessEnv(env, await getSessionModuleEnvMutations(session));
+	}
 
 	applyMutationsToProcessEnv(env, await getContributedMutations());
 

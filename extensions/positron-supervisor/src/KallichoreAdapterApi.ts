@@ -381,7 +381,7 @@ export class KCApi implements PositronSupervisorApi {
 			_context.environmentVariableCollection,
 			MCP_ENV_VARS,
 			sessionId => positron.runtime.getSession(sessionId),
-			session => this.getTerminalDefinitionEnv(session));
+			session => this.getInterpreterDefinitionEnv(session));
 		_context.subscriptions.push(positron.runtime.onDidChangeForegroundSession(sessionId => {
 			this._terminalEnvironment.update(sessionId).catch(err => {
 				this.log(`Failed to update terminal environment: ${summarizeError(err)}`);
@@ -1503,13 +1503,14 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
-	 * Get the variables a session's interpreter definition sets, for its
-	 * terminals.
+	 * Get the variables a session's interpreter definition sets, such as the
+	 * ones its modules set. Used for the session's terminals, and by language
+	 * extensions for the processes they start with the session's interpreter.
 	 *
 	 * @param session The session
 	 * @returns The variables, or none if the session has no definition
 	 */
-	private async getTerminalDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
+	async getInterpreterDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
 		const label = session.runtimeMetadata.interpreterDefinition;
 		if (!label) {
 			return {};
