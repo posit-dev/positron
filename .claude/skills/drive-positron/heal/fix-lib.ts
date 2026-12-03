@@ -18,14 +18,39 @@ export function queue(findings: Finding[], smokeOrder: string[], cap = 5): { att
 	return { attempt: open.slice(0, cap), notAttempted: open.slice(cap) };
 }
 
-/** Cases that passed before a fix and do not pass after it. */
-export function regressions(before: SmokeResults, after: SmokeResults): CaseResult[] {
+/** Pre-fix failures of cases the nightly smoke passed: case name to the problems the reruns saw. */
+export type Unsteady = ReadonlyMap<string, string[]>;
+
+/** A problem with its numbers blanked, so the same failure with other timings or counts matches. */
+const shape = (problem: string) => problem.replace(/\d+/g, '#').trim();
+
+/** Whether `a`, a post-fix failure, is one a rerun of the unchanged tree already had. */
+const seenBefore = (a: CaseResult, unsteady: Unsteady) => unsteady.get(a.name)?.some(p => shape(p) === shape(a.problem)) ?? false;
+
+/** Cases that passed before a fix and do not pass after it. A failure a rerun of the unchanged tree already had (`unsteady`) does not count; a new problem does. */
+export function regressions(before: SmokeResults, after: SmokeResults, unsteady: Unsteady = new Map()): CaseResult[] {
 	const now = new Map(after.cases.map(c => [c.name, c]));
 	return before.cases.filter(c => c.status === 'PASS').flatMap(c => {
 		const a = now.get(c.name);
 		if (!a) { return [{ ...c, status: 'FAIL' as const, problem: 'not reached' }]; }
-		return a.status === 'PASS' ? [] : [a];
+		return a.status === 'PASS' || seenBefore(a, unsteady) ? [] : [a];
 	});
+}
+
+/** The post-fix failures `regressions` let through because a rerun had the same one: recorded so the report shows them. */
+export function flakyAfterFix(before: SmokeResults, after: SmokeResults, unsteady: Unsteady): string[] {
+	const passed = new Set(before.cases.filter(c => c.status === 'PASS').map(c => c.name));
+	return after.cases.filter(a => passed.has(a.name) && a.status !== 'PASS' && seenBefore(a, unsteady)).map(a => a.name);
+}
+
+/** The cases that passed in the nightly smoke but failed in a rerun of the unchanged tree, with each rerun's problem. */
+export function flakedBefore(first: SmokeResults, reruns: SmokeResults[]): Map<string, string[]> {
+	const passed = new Set(first.cases.filter(c => c.status === 'PASS').map(c => c.name));
+	const out = new Map<string, string[]>();
+	for (const c of reruns.flatMap(r => r.cases)) {
+		if (c.status !== 'PASS' && passed.has(c.name)) { out.set(c.name, [...out.get(c.name) ?? [], c.problem]); }
+	}
+	return out;
 }
 
 /** Only the cases in these sections; a post-fix run of some sections is compared on those alone. */

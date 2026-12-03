@@ -7,13 +7,16 @@ import { expect, FrameLocator, Locator } from '@playwright/test';
 import { Code } from '../infra/code';
 import { Toasts } from './dialog-toasts';
 import { HotKeys } from './hotKeys';
+import { QuickAccess } from './quickaccess';
+import { escapeRegExp } from '../utils/strings';
 
 // Webview frame selectors (Posit Assistant renders inside a VS Code webview)
 const OUTER_FRAME = '.webview';
 const INNER_FRAME = '#active-frame';
 
-// Activity bar button and sidebar view
-const ACTIVITY_BAR_BUTTON = 'a.action-label[aria-label="Posit Assistant"]';
+// Not the activity bar icon: a full bar moves it into "Additional Views".
+const VIEW_FOCUS_COMMAND = 'posit-assistant.sidebarView.focus';
+const VIEW_CONTAINER = '[id="workbench.view.extension.posit-assistant"]';
 
 // Header buttons.
 // The new-chat button is scoped to the top bar because the conversation tab
@@ -150,7 +153,7 @@ function mcpToolId(server: string, tool: string): string {
  */
 export class PositAssistant {
 
-	constructor(private code: Code) { }
+	constructor(private code: Code, private quickaccess: QuickAccess) { }
 
 	/**
 	 * Gets the frame locator for the Posit Assistant webview content.
@@ -162,25 +165,22 @@ export class PositAssistant {
 
 	/**
 	 * Ensures the Posit Assistant sidebar view is open.
-	 * Clicks the activity bar icon if it is not already selected.
+	 * Runs the view's focus command if its view container is not already showing.
 	 */
 	async open(): Promise<void> {
-		const button = this.code.driver.currentPage.locator(ACTIVITY_BAR_BUTTON);
-		const isSelected = await button.locator('..').getAttribute('aria-selected');
-		if (isSelected !== 'true') {
-			await button.click();
+		if (!(await this.code.driver.currentPage.locator(VIEW_CONTAINER).isVisible())) {
+			await this.quickaccess.runCommand(VIEW_FOCUS_COMMAND);
 		}
 		await this.expectViewOpen();
 	}
 
 	/**
-	 * Assert the Posit Assistant view is the active view in the sidebar by checking
-	 * that its activity bar button is selected. This avoids waiting on the webview
-	 * to load, so it is a reliable signal that the view container itself is open.
+	 * Assert the Posit Assistant view container is showing. This avoids waiting on
+	 * the webview to load, so it is a reliable signal that the view container
+	 * itself is open.
 	 */
 	async expectViewOpen(): Promise<void> {
-		const button = this.code.driver.currentPage.locator(ACTIVITY_BAR_BUTTON);
-		await expect(button.locator('..')).toHaveAttribute('aria-selected', 'true');
+		await expect(this.code.driver.currentPage.locator(VIEW_CONTAINER)).toBeVisible();
 	}
 
 	/**
@@ -590,9 +590,12 @@ export class PositAssistant {
 
 	/**
 	 * Inline-mode path for {@link selectProviderModel}: open the model trigger and
-	 * click the provider's top model. The radio group is flat, so the provider's
-	 * top model is the header div's immediately-following radio item (adjacent
-	 * sibling combinator scopes the choice to that provider).
+	 * click the provider's top model, the first radio item after the provider's
+	 * header in document order.
+	 *
+	 * Document order, not sibling order: a released assistant renders each model
+	 * as a sibling of the header, the dev build wraps each in a row with a
+	 * favorite button, and a runner can see either.
 	 *
 	 * The open→select→close cycle is retried because the inline picker is not
 	 * stable to drive one-shot:
@@ -605,22 +608,16 @@ export class PositAssistant {
 	 */
 	private async selectProviderModelInlineMode(providerNames: string[]): Promise<void> {
 		const trigger = this.frame.locator(INLINE_MODEL_TRIGGER);
-		const radioGroup = this.frame.locator(MODEL_RADIO_GROUP);
-		// Each alias needs its own full selector: a trailing combinator binds to the
-		// last item of a selector list, so it cannot be appended to the list as a
-		// whole.
-		const headerSelector = (suffix = '') => providerNameSelector(providerNames,
-			name => `div:has(> span:text-is("${name}"))${suffix}`,
-		);
-		const header = radioGroup.locator(headerSelector());
-		// A model shown directly under the provider header (adjacent sibling).
-		const directTopModel = radioGroup.locator(headerSelector(' + [role="menuitemradio"]'));
-		// The provider's "More models" disclosure, present as the header's adjacent
-		// sibling only when the provider has no model shown directly.
-		const moreModels = radioGroup.locator(headerSelector(' + button:has-text("More models")'));
-		// The provider's top model, whether shown directly or revealed by expanding
-		// "More models": the first radio item following this provider's header.
-		const topModel = header.locator('xpath=./following-sibling::*[@role="menuitemradio"][1]');
+		const headerText = new RegExp(`^(?:${providerNames.map(escapeRegExp).join('|')})$`);
+		// The dev build adds a "Favorites" radio group ahead of the model list.
+		const radioGroup = this.frame.locator(MODEL_RADIO_GROUP).filter({ has: this.frame.getByText(headerText) });
+		const header = radioGroup.getByText(headerText);
+		const moreModelsOrModel = '@role="menuitemradio" or (self::button and contains(., "More models"))';
+		// Matches only when "More models" comes before any model of this provider,
+		// which is how a provider with no model shown directly (e.g. Microsoft
+		// Foundry) renders.
+		const moreModels = header.locator(`xpath=following::*[${moreModelsOrModel}][1][self::button]`);
+		const topModel = header.locator('xpath=following::*[@role="menuitemradio"][1]');
 		const page = this.code.driver.currentPage;
 
 		await expect(async () => {
@@ -630,10 +627,7 @@ export class PositAssistant {
 				await trigger.click({ timeout: 5000 });
 				await expect(radioGroup).toBeVisible({ timeout: 5000 });
 			}
-			// Some providers (e.g. Microsoft Foundry) list every model under the
-			// "More models" disclosure with none shown directly; expand it so the
-			// provider has a selectable model.
-			if (await directTopModel.count() === 0 && await moreModels.isVisible().catch(() => false)) {
+			if (await moreModels.count() > 0) {
 				await moreModels.click({ timeout: 5000 });
 			}
 			// Short click timeout so a menu that closed mid-open fails fast and we

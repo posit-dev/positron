@@ -7,7 +7,7 @@ import { Browser, BrowserContext, chromium, expect, Locator, Page } from '@playw
 import { Code } from '../infra/code.js';
 import { Logger } from '../infra/logger.js';
 import { armExternalUrlCapture, waitForExternalUrl } from './externalUrl.js';
-import { completeOktaSignIn, OktaCredentials } from './oktaSignIn.js';
+import { completeOktaSignIn, OktaPasskeyCredentials } from './oktaSignIn.js';
 
 // The Okta-fronted Databricks sign-in for an Okta service account, driven on a page the
 // caller already put in front of the Databricks authorize endpoint. Two callers
@@ -35,12 +35,8 @@ export interface DatabricksOktaSignInOptions {
 	logger: Logger;
 	/** Prefix for log lines, so interleaved shards stay readable (e.g. 'Workbench'). */
 	label: string;
-	/**
-	 * Which Okta account signs in. Defaults to the shared IDE service account (TOTP). Every
-	 * current caller passes the Positron service account, whose passkey second factor cannot
-	 * collide across parallel jobs.
-	 */
-	credentials?: OktaCredentials;
+	/** Which Okta account signs in. Defaults to the Positron service account. */
+	credentials?: OktaPasskeyCredentials;
 }
 
 /**
@@ -125,7 +121,7 @@ export async function completeDatabricksOktaSignIn(page: Page, options: Databric
 export async function completeDatabricksDriverOAuth(
 	code: Code,
 	trigger: () => Promise<void>,
-	options: { credentials?: OktaCredentials; headless?: boolean } = {}
+	options: { credentials?: OktaPasskeyCredentials; headless?: boolean } = {}
 ): Promise<void> {
 	const { credentials, headless = false } = options;
 

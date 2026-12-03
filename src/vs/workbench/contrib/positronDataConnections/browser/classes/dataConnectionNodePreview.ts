@@ -10,14 +10,24 @@ import { IDataConnectionNodeDTO } from '../../../../services/positronDataConnect
 import { IPositronDataConnectionsService } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 
 /**
- * Whether a node can be opened in the Data Explorer: a previewable table, view, column, semantic view
- * logical table (which opens its base table), pin, or pin version. The `hasPreview` gate excludes nodes
- * the driver didn't make previewable (e.g. index-column fields, or pins whose storage type isn't
- * tabular).
+ * The node kinds that can be opened in the Data Explorer: tables, views, columns, pins and pin
+ * versions, and the semantic-layer kinds a driver can read data through -- a semantic view logical
+ * table (which opens its base table), and a metric view, its dimensions and measures (which open an
+ * aggregate query over it) and its joins (which open the joined table).
+ */
+const PREVIEWABLE_KINDS: ReadonlySet<string> = new Set([
+	'table', 'view', 'field', 'pin', 'version',
+	'logical-table', 'semantic-view', 'dimension', 'time-dimension', 'metric', 'relationship',
+]);
+
+/**
+ * Whether a node can be opened in the Data Explorer: a previewable node of one of the kinds above.
+ * The `hasPreview` gate excludes nodes the driver didn't make previewable (e.g. index-column fields,
+ * pins whose storage type isn't tabular, or a Snowflake semantic view's members).
  * @param dto The node.
  */
 export function canPreview(dto: Pick<IDataConnectionNodeDTO, 'kind' | 'hasPreview'>): boolean {
-	return dto.hasPreview && (dto.kind === 'table' || dto.kind === 'view' || dto.kind === 'field' || dto.kind === 'logical-table' || dto.kind === 'pin' || dto.kind === 'version');
+	return dto.hasPreview && PREVIEWABLE_KINDS.has(dto.kind);
 }
 
 /**

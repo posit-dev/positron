@@ -8,6 +8,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { ConnectionsClientInstance } from '../../languageRuntime/common/languageRuntimeConnectionsClient.js';
 import { IRuntimeClientOutput, RuntimeClientState, RuntimeClientType } from '../../languageRuntime/common/languageRuntimeClientInstance.js';
 import { TestRuntimeClientInstance } from '../../languageRuntime/test/common/testRuntimeClientInstance.js';
+import { PYTHON_ICON_BASE64, R_ICON_BASE64 } from '../../positronDataConnections/common/languageIcons.js';
 import { IConnectionMetadata } from '../common/interfaces/positronConnectionsInstance.js';
 import { IRuntimeConnectionEntry, RuntimeDataConnectionDriver } from '../browser/runtimeDataConnectionDriver.js';
 import { RuntimeConnectionLanguage } from '../common/runtimeDataConnections.js';
@@ -74,7 +75,9 @@ describe('Positron - Runtime Data Connection Driver', () => {
 		});
 		const python = disposables.add(new RuntimeDataConnectionDriver('python', () => { }));
 		expect(python.metadata.name).toBe('Python Session');
-		expect(python.metadata.iconSvg).toContain('<svg');
+		// Base64, like every driver's icon, so the pane can use it directly as a data URI.
+		expect(driver.metadata.iconSvg).toBe(R_ICON_BASE64);
+		expect(python.metadata.iconSvg).toBe(PYTHON_ICON_BASE64);
 	});
 
 	it('connect returns the same handle for the same comm', async () => {
