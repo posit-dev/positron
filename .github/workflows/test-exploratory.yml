@@ -157,7 +157,7 @@ jobs:
       - name: Refuse runs off main
         if: github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Exploratory runs start only from main. To test a harness change, run explore-pr.yml by hand in positron-builds, from a throwaway branch cut from its main, with harness_ref set to your branch."
+          echo "::error::Exploratory runs start only from main. To test a harness change, start explore-pr.yml by manual dispatch in positron-builds, from a throwaway branch cut from its main, with harness_ref set to your branch."
           exit 1
 
       - name: Mint org-scoped App token
