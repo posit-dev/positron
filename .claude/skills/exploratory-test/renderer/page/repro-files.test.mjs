@@ -346,6 +346,23 @@ test('files: a command ending in a file\'s path stays code, and a link to a line
 	]);
 });
 
+test('files: a path with a space, #, or ~ in its folders links the file; a folder name links no file', () => {
+	const at = path => [{ path, name: path.split('/').pop(), id: 'f1', rel: path.slice(6) }];
+	assert.deepEqual([
+		linkFiles('<code>my proj/data.csv</code>', at('files/my proj/data.csv')),
+		linkFiles('<code>run #2/data.csv</code>', at('files/run #2/data.csv')),
+		linkFiles('<code>~/proj/data.csv</code>', at('files/proj/data.csv')),
+		linkFiles('<a href="files/a%231.txt#L3">a#1.txt</a>', at('files/a#1.txt')),
+		linkFiles('<code>src/</code>', [{ path: 'files/proj/', id: 'f1', rel: 'proj/' }]),
+	], [
+		'<a class="fn" href="files/my%20proj/data.csv" data-file="f1" title="Open my proj/data.csv">data.csv</a>',
+		'<a class="fn" href="files/run%20%232/data.csv" data-file="f1" title="Open run #2/data.csv">data.csv</a>',
+		'<a class="fn" href="files/proj/data.csv" data-file="f1" title="Open proj/data.csv">data.csv</a>',
+		'<a class="fn" href="files/a%231.txt" data-file="f1" title="Open a#1.txt">a#1.txt</a>',
+		'<code>src/</code>',
+	]);
+});
+
 test('files: the agent prompt\'s URL for a file with ? or # in its name keeps the whole name', () => {
 	assert.equal(absolutePath('files/what? #1.txt', 'https://x.test/r1'), 'https://x.test/r1/files/what%3F%20%231.txt');
 });

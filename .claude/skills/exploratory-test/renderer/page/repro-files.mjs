@@ -47,9 +47,6 @@ export const FILE_NAME = new RegExp(`(?<![${NAME_CHAR}/.:@-])((?:[${NAME_CHAR}-]
  */
 export const FILES_PATH = new RegExp(`(?<![${NAME_CHAR}/.-])(files/[${NAME_CHAR}./-]*\\.[${NAME_CHAR}]+(?:-[${NAME_CHAR}]+)*)(?![${NAME_CHAR}/-]|\\.[${NAME_CHAR}])`, 'gu');
 
-// The folders before a file's name, with no space or command in them.
-const PATH_DIR = new RegExp(`^[${NAME_CHAR}./-]*$`, 'u');
-
 function extOf(path) {
 	const m = /\.([^./]+)$/.exec(path);
 	return m ? m[1].toLowerCase() : '';
@@ -202,7 +199,7 @@ export function findFile(files, ref) {
 	const bare = r.replace(/^files\//, '');
 	// A ledger entry has a path and no name, so take the name from the path:
 	// a file saved under a mirrored folder is still found by its file name.
-	const byName = files.filter(f => (f.name ?? fileName(f.path)) === fileName(bare));
+	const byName = fileName(bare) ? files.filter(f => (f.name ?? fileName(f.path)) === fileName(bare)) : [];
 	return files.find(f => f.path === r || f.path === `files/${bare}`)
 		?? (byName.length === 1 ? byName[0] : null);
 }
@@ -284,18 +281,30 @@ export function linkFiles(html, files) {
 	}
 	return String(html ?? '')
 		.replace(/<a href="(files\/[^"]+)"[^>]*>[\s\S]*?<\/a>/g, (whole, href) => {
-			// A file named with # first, then one with a line anchor such as #L3.
-			const h = unescapeHtml(href);
-			const f = findFile(files, h) ?? findFile(files, h.replace(/[?#][^/]*$/, ''));
+			const f = fileAtHref(files, unescapeHtml(href));
 			return f ? fileChip(f) : whole;
 		})
 		.replace(/<code>([^<]+)<\/code>/g, (whole, name) => {
 			// Only a span that is a listed file's whole name or path, of any type,
 			// not a command that ends in one such as `%run -i ./slow.py`.
 			const t = unescapeHtml(name).trim();
-			const f = PATH_DIR.test(t.slice(0, -fileName(t).length)) && findFile(files, t);
-			return f ? fileChip(f) : whole;
+			const f = findFile(files, t);
+			const ok = f && (`/${f.path}`.endsWith(`/${t.replace(/^\.\//, '')}`) || !/\s/.test(t.slice(0, -fileName(t).length)));
+			return ok ? fileChip(f) : whole;
 		});
+}
+
+/** The file a link opens, as written or percent-decoded: a name with # or ? in it first, then without each anchor or query, such as #L3. */
+function fileAtHref(files, href) {
+	let decoded = href;
+	try { decoded = decodeURIComponent(href); } catch { }
+	for (const start of new Set([href, decoded])) {
+		for (let h = start, prev; h !== prev; prev = h, h = h.replace(/[?#][^?#/]*$/, '')) {
+			const f = findFile(files, h);
+			if (f) { return f; }
+		}
+	}
+	return null;
 }
 
 const ICON = {
