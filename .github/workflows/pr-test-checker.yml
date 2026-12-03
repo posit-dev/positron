@@ -11,8 +11,8 @@ name: "PR Test Checker"
 # team. GitHub Actions `if:` has no team-membership predicate, and the default
 # GITHUB_TOKEN cannot read org membership, so a dedicated `gate` job resolves
 # membership at runtime via the GitHub API. It mints a short-lived token from
-# the "Positron Projects" GitHub App (secrets POSITRON_PROJECTS_CLIENT_ID +
-# POSITRON_PROJECTS_PEM) scoped to the
+# the "positron-builds-dispatch" GitHub App (secrets
+# POSITRON_BUILDS_DISPATCH_CLIENT_ID + POSITRON_BUILDS_DISPATCH_PRIVATE_KEY) scoped to the
 # posit-dev org, which carries the App's `Members: read` permission, and
 # exposes an `ok` output the grading job depends on via `needs`. The gate
 # FAILS CLOSED: if the token can't be minted or any API call fails (e.g. the
@@ -23,7 +23,7 @@ name: "PR Test Checker"
 # Security model: the grading runs in posit-dev/positron-builds
 # (pr-test-checker.yml there), which holds the Bedrock role and grades with
 # positron main's action and skill. The `run` job here holds only the
-# positron-bot key: it dispatches the grading, waits, reads back the verdict
+# dispatch app key: it dispatches the grading, waits, reads back the verdict
 # and posts it. No job here checks out or executes PR code.
 
 on:
@@ -65,14 +65,14 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ secrets.POSITRON_PROJECTS_CLIENT_ID }}
-          private-key: ${{ secrets.POSITRON_PROJECTS_PEM }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: posit-dev
 
       - name: Check team membership
         id: check
         env:
-          # Short-lived token from the Positron Projects GitHub App, scoped to
+          # Short-lived token from the positron-builds-dispatch GitHub App, scoped to
           # the posit-dev org. Reading team membership needs the App's
           # `Members: read` permission; without it the gh calls 404 and the gate
           # stays ok=false -- fail closed.
@@ -148,8 +148,8 @@ jobs:
         id: token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write

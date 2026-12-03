@@ -156,9 +156,9 @@ export class ProviderManager {
 						await expect(userCode).toHaveText(/\S/, { timeout: 30000 });
 						const verificationCode = (await userCode.textContent())!.trim();
 						const verificationUrl = (await frame.locator(DEVICE_VERIFICATION_URL).textContent())?.trim();
-						await completeOAuthDeviceCodeLoginWithCode(getOAuthConfig(provider), verificationCode, options, verificationUrl);
-						await expect(frame.getByText('Authentication Successful!')).toBeVisible({ timeout: 30000 });
 						// An account with setup still pending gets "Close" / "Complete Setup" instead, and fails here.
+						await completeOAuthDeviceCodeLoginWithCode(getOAuthConfig(provider), verificationCode, options, verificationUrl,
+							() => expect(frame.getByText('Authentication Successful!')).toBeVisible({ timeout: 30000 }));
 						await frame.getByRole('button', { name: 'Back', exact: true }).click();
 						break;
 					}

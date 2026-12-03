@@ -172,6 +172,16 @@ export function isNewTestFile(testCase) {
 	return /\bnew\b/i.test(testCase.note) && !/\bexists?\b/i.test(testCase.note);
 }
 
+/** A saved file's name: the end of its path, kept whole where basename() would cut a URL at # or ?. */
+export function fileName(path) {
+	return String(path).split('/').pop();
+}
+
+/** A relative path as a URL path, so a `#` or `?` in a file name is not read as a fragment or query. */
+export function pathHref(path) {
+	return path.split('/').map(encodeURIComponent).join('/');
+}
+
 /** `text` with every regex metacharacter escaped, to match it literally. */
 export function escapeRegExp(text) {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -185,7 +186,7 @@ class QuartoEquationPreviewViewZone extends QuartoInlinePreviewViewZone {
 			lineNumber,
 			latex,
 			'quarto-equation-preview-wrapper',
-			'quarto-equation-preview-container',
+			'quarto-equation-preview-container positron-scrollbar',
 			MIN_VIEW_ZONE_HEIGHT,
 		);
 

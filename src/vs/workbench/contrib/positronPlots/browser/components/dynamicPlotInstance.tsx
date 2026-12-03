@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import React, { useEffect, useState } from 'react';
 
 // Other dependencies.
@@ -358,13 +359,13 @@ export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 		};
 
 		if (!error) {
-			return <div className='image-placeholder' style={style}>
+			return <div className='image-placeholder positron-scrollbar' style={style}>
 				<div className='image-placeholder-text'>Rendering plot</div>
 			</div>;
 		}
 
 		const text = renderErrorMessage(error);
-		return <div className='image-placeholder' style={style}>
+		return <div className='image-placeholder positron-scrollbar' style={style}>
 			<div className='image-placeholder-text'>{text}</div>
 			<Button
 				className='image-placeholder-link'

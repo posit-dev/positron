@@ -10,7 +10,7 @@ import { IRuntimeStartupService, PreferredRuntimeReason } from '../../../../serv
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { TestQuickPick } from '../../../../../test/vitest/testQuickPick.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
-import { DiscoverAllRuntimesAction, DuplicateActiveConsoleSessionAction, EvaluateCodeAction, SelectSessionAction, StartNewConsoleSessionAction, selectLanguage, selectLanguageRuntimeSession, selectNewLanguageRuntime, startNewAgentSession, startNewConsoleSession, summarizeActiveSession, summarizeRegisteredRuntime } from '../../browser/languageRuntimeActions.js';
+import { DiscoverAllRuntimesAction, DuplicateActiveConsoleSessionAction, EvaluateCodeAction, LANGUAGE_RUNTIME_RENAME_SESSION_ID, RenameActiveSessionAction, RenameSessionAction, SelectSessionAction, StartNewConsoleSessionAction, selectLanguage, selectLanguageRuntimeSession, selectNewLanguageRuntime, startNewAgentSession, startNewConsoleSession, summarizeActiveSession, summarizeRegisteredRuntime } from '../../browser/languageRuntimeActions.js';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -1406,6 +1406,63 @@ describe('selectLanguageRuntimeSession - change notebook session', () => {
 		const result = await openInterpreterPicker();
 		expect(executeCommand).toHaveBeenCalledWith(SELECT_KERNEL_ID_POSITRON);
 		expect(result).toBeUndefined();
+	});
+});
+
+describe('RenameSessionAction', () => {
+	const updateSessionName = vi.fn();
+	const input = vi.fn(async () => ' Analysis ');
+	const sessions = new Map<string, ILanguageRuntimeSession>([
+		['console', stubInterface<ILanguageRuntimeSession>({ sessionId: 'console', metadata: stubInterface<ILanguageRuntimeSession['metadata']>({ sessionMode: LanguageRuntimeSessionMode.Console }) })],
+		['notebook', stubInterface<ILanguageRuntimeSession>({ sessionId: 'notebook', metadata: stubInterface<ILanguageRuntimeSession['metadata']>({ sessionMode: LanguageRuntimeSessionMode.Notebook }) })],
+	]);
+
+	const ctx = createLightTestContainer()
+		.withRuntimeServices()
+		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
+			getSession: (sessionId: string) => sessions.get(sessionId),
+			updateSessionName,
+		}))
+		.stub(IQuickInputService, stubInterface<IQuickInputService>({ input }))
+		.stub(INotificationService, stubInterface<INotificationService>({ error: vi.fn() }))
+		.build();
+
+	function runAction(sessionId: string) {
+		return ctx.instantiationService.invokeFunction(accessor => new RenameSessionAction().run(accessor, sessionId));
+	}
+
+	it('renames the given console session with the trimmed name the user typed', async () => {
+		await runAction('console');
+
+		expect(updateSessionName).toHaveBeenCalledWith('console', 'Analysis');
+	});
+
+	it('does nothing for a notebook session or a session it does not know', async () => {
+		await runAction('notebook');
+		await runAction('provisional');
+
+		expect(input).not.toHaveBeenCalled();
+	});
+});
+
+describe('RenameActiveSessionAction', () => {
+	const executeCommand = vi.fn(async () => undefined);
+	let foregroundSession: ILanguageRuntimeSession | undefined;
+
+	const ctx = createLightTestContainer()
+		.withRuntimeServices()
+		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
+			get foregroundSession() { return foregroundSession; },
+		}))
+		.stub(ICommandService, { executeCommand })
+		.build();
+
+	it('runs Rename Interpreter Session with the active session', async () => {
+		foregroundSession = stubInterface<ILanguageRuntimeSession>({ sessionId: 'active' });
+
+		await ctx.instantiationService.invokeFunction(accessor => new RenameActiveSessionAction().run(accessor));
+
+		expect(executeCommand).toHaveBeenCalledWith(LANGUAGE_RUNTIME_RENAME_SESSION_ID, 'active');
 	});
 });
 

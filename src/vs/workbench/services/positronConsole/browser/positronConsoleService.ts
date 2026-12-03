@@ -47,7 +47,7 @@ import { RuntimeItemStartupFailure } from './classes/runtimeItemStartupFailure.j
 import { ActivityItem, ActivityItemOutput, RuntimeItemActivity } from './classes/runtimeItemActivity.js';
 import { ActivityItemInput, ActivityItemInputState } from './classes/activityItemInput.js';
 import { ActivityItemStream, ActivityItemStreamType } from './classes/activityItemStream.js';
-import { CodeSubmissionResult, DidNavigateInputHistoryUpEventArgs, FocusInputOptions, IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID, PositronConsoleState, SessionAttachMode } from './interfaces/positronConsoleService.js';
+import { CONSOLE_TABS_ENABLED_SETTING_ID, CodeSubmissionResult, DidNavigateInputHistoryUpEventArgs, FocusInputOptions, IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID, PositronConsoleState, SessionAttachMode } from './interfaces/positronConsoleService.js';
 import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageError, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageOutputData, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, RuntimeOutputKind, RuntimeState, RUNTIME_CODE_INCOMPLETE_ERROR, RUNTIME_EXECUTION_CANCELLED_ERROR, formatLanguageRuntimeMetadata, formatLanguageRuntimeSession } from '../../languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionStartReason, RuntimeStartMode, SessionStartReasonId } from '../../runtimeSession/common/runtimeSessionService.js';
 import { UiFrontendEvent } from '../../languageRuntime/common/positronUiComm.js';
@@ -369,7 +369,13 @@ configurationRegistry.registerConfiguration({
 		'console.showResourceMonitor': {
 			type: 'boolean',
 			default: true,
-			markdownDescription: localize('console.showResourceMonitor', "Controls whether the resource monitor (CPU and memory usage) is shown in the console. The monitor appears in the session list when multiple sessions are running, or in the console action bar when a single session is running."),
+			markdownDescription: localize('console.showResourceMonitor', "Controls whether the resource monitor (CPU and memory usage) is shown in the console. The monitor appears in the console tabs when they are shown, or in the console action bar when they are hidden."),
+		},
+		// Whether to show the console tab list
+		[CONSOLE_TABS_ENABLED_SETTING_ID]: {
+			type: 'boolean',
+			default: true,
+			markdownDescription: localize('positron.console.tabs.enabled', "Controls whether console tabs display as a list to the side of the console. When this is disabled a dropdown will display instead."),
 		},
 		// Whether to show Assistant-powered actions (Fix, Explain) on console errors
 		'console.assistantActions.enabled': {
@@ -1136,9 +1142,65 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	}
 
 	/**
-	 * Deletes the Positron console instance corresponding to the given session ID.
+	 * Makes the console for the given session the active console.
 	 *
-	 * @param sessionId The session ID to delete.
+	 * @param sessionId The session ID of the console to switch to.
+	 */
+	activateConsoleForSession(sessionId: string): void {
+		const session = this._runtimeSessionService.getSession(sessionId);
+		if (session) {
+			// The active console follows the foreground session.
+			this._runtimeSessionService.foregroundSession = session;
+		} else {
+			// A provisional console whose session never connected has no session to bring forward.
+			this.setActivePositronConsoleSession(sessionId);
+		}
+	}
+
+	/**
+	 * Deletes the session for a console, and with it the console.
+	 *
+	 * @param sessionId The session ID of the console to delete.
+	 * @returns Whether the console was deleted.
+	 */
+	async deleteConsole(sessionId: string): Promise<boolean> {
+		let wasRegistered = false;
+		try {
+			if (this._runtimeSessionService.getSession(sessionId)) {
+				wasRegistered = true;
+				// False when the user cancels deleting a busy session.
+				return await this._runtimeSessionService.deleteSession(sessionId);
+			}
+
+			// A provisional console whose session never connected, or one whose session is
+			// already gone.
+			this.deletePositronConsoleSession(sessionId);
+			return true;
+		} catch (error) {
+			const message = error.message || JSON.stringify(error);
+
+			// `deleteSession()` removes the session before rethrowing if force-quit cannot stop its
+			// runtime.
+			if (wasRegistered && !this._runtimeSessionService.getSession(sessionId)) {
+				this._notificationService.warn(
+					localize('positronDeleteSessionRuntimeStillRunning', "Session deleted, but its runtime may still be running: {0}", message)
+				);
+				return true;
+			}
+
+			this._notificationService.error(
+				localize('positronDeleteSessionError', "Failed to delete session: {0}", message)
+			);
+			return false;
+		}
+	}
+
+	/**
+	 * Removes the console for the given session ID. It does not delete the session, so it is only
+	 * called after the session is gone or for a console that never had one. To delete a console,
+	 * use deleteConsole.
+	 *
+	 * @param sessionId The session ID of the console to remove.
 	 */
 	deletePositronConsoleSession(sessionId: string): void {
 		const consoleInstance = this._positronConsoleInstancesBySessionId.get(sessionId);

@@ -9,7 +9,8 @@ import { useEffect, useState } from 'react';
 // Other dependencies.
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
-import { IPositronConsoleInstance } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { usePositronConfiguration } from '../../../../base/browser/positronReactHooks.js';
+import { CONSOLE_TABS_ENABLED_SETTING_ID, IPositronConsoleInstance } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 
 /**
  * The Positron console state.
@@ -17,7 +18,11 @@ import { IPositronConsoleInstance } from '../../../services/positronConsole/brow
 export interface PositronConsoleState {
 	readonly positronConsoleInstances: IPositronConsoleInstance[];
 	readonly activePositronConsoleInstance?: IPositronConsoleInstance;
-	readonly consoleSessionListCollapsed: boolean;
+	/**
+	 * Whether the console tab list is shown. It is shown when the console.tabs.enabled setting
+	 * is on and two or more consoles exist.
+	 */
+	readonly consoleTabListVisible: boolean;
 }
 
 /**
@@ -31,7 +36,7 @@ export const usePositronConsoleState = (): PositronConsoleState => {
 	// Hooks.
 	const [positronConsoleInstances, setPositronConsoleInstances] = useState<IPositronConsoleInstance[]>([]);
 	const [activePositronConsoleInstance, setActivePositronConsoleInstance] = useState<IPositronConsoleInstance | undefined>(undefined);
-	const [consoleSessionListCollapsed, setConsoleSessionListCollapsed] = useState<boolean>(positronConsoleInstances.length <= 1);
+	const consoleTabsEnabled = usePositronConfiguration<boolean>(CONSOLE_TABS_ENABLED_SETTING_ID) !== false;
 
 	// Add event handlers.
 	useEffect(() => {
@@ -72,14 +77,10 @@ export const usePositronConsoleState = (): PositronConsoleState => {
 		return () => disposableStore.dispose();
 	}, [services.positronConsoleService, services.runtimeSessionService, setActivePositronConsoleInstance]);
 
-	useEffect(() => {
-		setConsoleSessionListCollapsed(positronConsoleInstances.length <= 1);
-	}, [positronConsoleInstances]);
-
-
 	// Return the Positron console state.
 	return {
-		consoleSessionListCollapsed,
+		// The Switch Console menu item in positronConsoleTabsActions.ts repeats this rule.
+		consoleTabListVisible: consoleTabsEnabled && positronConsoleInstances.length > 1,
 		positronConsoleInstances,
 		activePositronConsoleInstance: activePositronConsoleInstance,
 	};

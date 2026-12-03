@@ -189,6 +189,7 @@
   "src/vs/workbench/contrib/extensions/browser/positronCompatibleVersion.ts": ["@:extensions"],
   "src/vs/workbench/contrib/extensions/common/positronCustomGalleryProbe.ts": ["@:extensions"],
   "src/vs/workbench/contrib/extensions/electron-browser/positronCustomGalleryValidation.ts": ["@:extensions"],
+  "src/vs/workbench/contrib/files/": [],
   "src/vs/workbench/contrib/inlineChat/": [],
   "src/vs/workbench/contrib/inlineChat/browser/positronNotebookUtils.ts": ["@:positron-notebooks", "@:assistant"],
   "src/vs/workbench/contrib/notebook/": [],

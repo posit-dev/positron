@@ -523,7 +523,7 @@ test.afterAll(async function ({ logger, suiteId, }, testInfo) {
 
 		try {
 			const attachLogs = AttachLogsToReportFixture();
-			await attachLogs({ suiteId, logsPath: renamedLogsPath, testInfo }, async () => { /* no-op */ });
+			await attachLogs({ suiteId, logsPath: renamedLogsPath, testInfo, always: true }, async () => { /* no-op */ });
 		} catch (e) {
 			console.log(e);
 		}

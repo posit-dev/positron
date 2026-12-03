@@ -5,7 +5,7 @@
 
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IRuntimeStartupService } from '../../../../services/runtimeStartup/common/runtimeStartupService.js';
-import { cellRuntimeLanguage, hostedCellLanguages, ICellRuntimeContext, isExecutableLanguage, leadingConnectLine, rcppWithSourceCpp, rendersWithKnitr, runtimeLanguageOf } from '../../common/quartoLanguages.js';
+import { cellRuntimeLanguage, hostedCellLanguages, ICellRuntimeContext, isExecutableLanguage, isRunnableCell, leadingConnectLine, rcppWithSourceCpp, rendersWithKnitr, runtimeLanguageOf } from '../../common/quartoLanguages.js';
 import { ggsqlCellConnects } from '../../common/quartoGgsqlConnects.js';
 
 function context(knitrEngine: boolean | undefined, ...languages: string[]): ICellRuntimeContext {
@@ -41,8 +41,14 @@ describe('runtimeLanguageOf', () => {
 		]).toEqual(['ggsql', 'ggsql', 'sql', 'ggsql', 'python']);
 	});
 
-	it('runs a hosted cell language in its host language', () => {
-		expect(runtimeLanguageOf('Rcpp', context(undefined, 'python'))).toBe('r');
+	it('runs a hosted cell language in its host language where knitr renders it, and nowhere else', () => {
+		expect([
+			runtimeLanguageOf('Rcpp', context(true, 'python')),
+			runtimeLanguageOf('Rcpp', context(undefined, 'r', 'Rcpp')),
+			// only knitr runs {Rcpp} cells at render
+			runtimeLanguageOf('Rcpp', context(false, 'r', 'Rcpp')),
+			runtimeLanguageOf('Rcpp', context(undefined, 'python', 'Rcpp')),
+		]).toEqual(['r', 'r', 'rcpp', 'rcpp']);
 	});
 });
 
@@ -102,6 +108,21 @@ function runtimeStartupService(languageIds: string[]): IRuntimeStartupService {
 		hasLanguageRuntimeProvider: (languageId: string) => languageIds.includes(languageId),
 	});
 }
+
+describe('isRunnableCell', () => {
+	it('runs an {Rcpp} cell in R only in a document that knitr renders', () => {
+		const r = runtimeStartupService(['r', 'python']);
+		expect([
+			isRunnableCell('Rcpp', context(true, 'python', 'Rcpp'), r),
+			isRunnableCell('Rcpp', context(undefined, 'r', 'Rcpp'), r),
+			// `engine: jupyter`, even with an R kernel
+			isRunnableCell('Rcpp', context(false, 'r', 'Rcpp'), r),
+			isRunnableCell('Rcpp', context(undefined, 'python', 'Rcpp'), r),
+			// R's own cells run either way
+			isRunnableCell('r', context(false, 'r', 'Rcpp'), r),
+		]).toEqual([true, true, false, false, true]);
+	});
+});
 
 describe('quartoLanguages', () => {
 	describe('hostedCellLanguages', () => {

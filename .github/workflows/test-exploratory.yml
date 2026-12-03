@@ -165,8 +165,8 @@ jobs:
         if: github.event_name == 'issue_comment'
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ secrets.POSITRON_PROJECTS_CLIENT_ID }}
-          private-key: ${{ secrets.POSITRON_PROJECTS_PEM }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: posit-dev
 
       - name: Check command and membership
@@ -488,7 +488,7 @@ jobs:
     #
     # The check runs in posit-dev/positron-builds (explore-gate.yml), which
     # holds the Anthropic key, checks out the PR and gives an agent a shell in
-    # it. This job holds only the bot key: it starts the check, waits, and
+    # it. This job holds only the dispatch app key: it starts the check, waits, and
     # reads back the verdict. Like dispatch, only
     # main may hand its harness SHA to positron-builds.
     #
@@ -521,8 +521,8 @@ jobs:
         id: token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
@@ -654,7 +654,7 @@ jobs:
 
   # Runs the exploration in posit-dev/positron-builds (explore-pr.yml), which
   # builds and runs the PR's code, scans the output and publishes the report.
-  # This job holds no secret but the bot key: it starts the run, waits, and
+  # This job holds no secret but the dispatch app key: it starts the run, waits, and
   # turns its result files into one state per model.
   dispatch:
     name: dispatch
@@ -707,8 +707,8 @@ jobs:
         id: token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
@@ -789,8 +789,8 @@ jobs:
         id: token2
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: read
@@ -815,8 +815,8 @@ jobs:
         id: token3
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: read
@@ -842,8 +842,8 @@ jobs:
         id: final-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
@@ -1022,8 +1022,8 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: read
