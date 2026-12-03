@@ -359,6 +359,12 @@ export interface ICachedCellOutput {
 }
 
 /**
+ * The layout version of the output cache files, stored as `metadata.quarto_cache_version` in each file.
+ * `positron.notebooks.getOutputCache()` reports it as `schema`. A file with another version is not read.
+ */
+export const CACHE_VERSION = 1;
+
+/**
  * Cached document containing cell outputs.
  */
 export interface ICachedDocument {
@@ -394,6 +400,9 @@ export const DEFAULT_CACHE_CONFIG: IQuartoCacheConfig = {
  */
 export interface IQuartoOutputCacheService {
 	readonly _serviceBrand: undefined;
+
+	/** The directory the cache files are written to. */
+	readonly cacheDirectory: URI;
 
 	/**
 	 * Load cached outputs for a document.

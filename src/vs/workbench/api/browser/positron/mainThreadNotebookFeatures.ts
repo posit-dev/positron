@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
-import { MainPositronContext, MainThreadNotebookFeaturesShape, INotebookCellOutputDTO } from '../../common/positron/extHost.positron.protocol.js';
+import { MainPositronContext, MainThreadNotebookFeaturesShape, INotebookCellOutputDTO, IOutputCacheDTO } from '../../common/positron/extHost.positron.protocol.js';
 import { INotebookCellDTO, INotebookContextDTO, NotebookCellType } from '../../../common/positron/notebookAssistant.js';
 import { IPositronNotebookService } from '../../../contrib/positronNotebook/browser/positronNotebookService.js';
 import { IPositronNotebookInstance, NotebookOperationType } from '../../../contrib/positronNotebook/browser/IPositronNotebookInstance.js';
@@ -12,6 +12,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { getNotebookInstanceFromActiveEditorPane, getUnsupportedNotebookEditorMessage } from '../../../contrib/positronNotebook/browser/notebookUtils.js';
 import { getSelectedCells } from '../../../contrib/positronNotebook/browser/selectionMachine.js';
 import { URI } from '../../../../base/common/uri.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { CellEditType } from '../../../contrib/notebook/common/notebookCommon.js';
 import { cellToCellDtoForRestore } from '../../../contrib/positronNotebook/browser/cellClipboardUtils.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -24,6 +25,7 @@ import { POSITRON_NOTEBOOK_EDITOR_INPUT_ID } from '../../../contrib/positronNote
 import { addNotebookCell, collectCellOutputDTOs, deleteNotebookCells, mapCellToDTO, runNotebookCells, updateNotebookCellContent } from '../../../contrib/positronNotebook/browser/notebookAgentOperations.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { QuartoNotebook, QuartoNotebooks } from '../../../contrib/positronQuarto/browser/quartoNotebook.js';
+import { CACHE_VERSION, IQuartoOutputCacheService } from '../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
 
 /**
  * Main thread implementation of notebook features for extension host communication.
@@ -36,15 +38,36 @@ export class MainThreadNotebookFeatures implements MainThreadNotebookFeaturesSha
 	private readonly _quartoNotebooks: QuartoNotebooks;
 
 	constructor(
-		_extHostContext: IExtHostContext,
+		private readonly _extHostContext: IExtHostContext,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IPositronNotebookService private readonly _positronNotebookService: IPositronNotebookService,
 		@ILogService private readonly _logService: ILogService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IQuartoOutputCacheService private readonly _outputCacheService: IQuartoOutputCacheService,
 	) {
 		this._quartoNotebooks = instantiationService.createInstance(QuartoNotebooks);
+	}
+
+	/**
+	 * Gets where the notebook output cache lives.
+	 * @returns The cache directory and its layout version.
+	 */
+	async $getOutputCache(): Promise<IOutputCacheDTO | undefined> {
+		return { uri: this._forExtensionHost(this._outputCacheService.cacheDirectory), schema: CACHE_VERSION };
+	}
+
+	/**
+	 * The workbench sees user data under the user-data scheme, which the file layer maps to the same
+	 * path under `file`. A local extension host runs on that filesystem, so it gets the `file` URI. A
+	 * remote one does not (the cache is on the client machine), so it keeps the user-data scheme and
+	 * the caller can tell that it cannot read the path.
+	 */
+	private _forExtensionHost(uri: URI): URI {
+		return uri.scheme === Schemas.vscodeUserData && !this._extHostContext.remoteAuthority
+			? uri.with({ scheme: Schemas.file })
+			: uri;
 	}
 
 	/**

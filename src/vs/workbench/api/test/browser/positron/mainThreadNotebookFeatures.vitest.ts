@@ -26,6 +26,7 @@ import { NOTEBOOK_EDITOR_ID } from '../../../../contrib/notebook/common/notebook
 import { MainThreadNotebookFeatures } from '../../../browser/positron/mainThreadNotebookFeatures.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { QuartoNotebook, QuartoNotebooks } from '../../../../contrib/positronQuarto/browser/quartoNotebook.js';
+import { IQuartoOutputCacheService } from '../../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
 
 const { mockRasterizeSvgToPng } = vi.hoisted(() => ({ mockRasterizeSvgToPng: vi.fn() }));
 vi.mock('../../../../contrib/positronNotebook/browser/svgToPng.js', () => ({
@@ -78,6 +79,7 @@ function createFeatures(outputItems: { mime: string; data: VSBuffer }[]): MainTh
 		stubInterface<IConfigurationService>(),
 		stubInterface<IRuntimeSessionService>(),
 		quartoInstantiationService(),
+		stubInterface<IQuartoOutputCacheService>(),
 	);
 }
 
@@ -204,6 +206,7 @@ describe('MainThreadNotebookFeatures $getActiveNotebookContext', () => {
 				foregroundSession: options.foregroundSession,
 			}),
 			quartoInstantiationService(options.quartoNotebooks, options.activeQuartoNotebook),
+			stubInterface<IQuartoOutputCacheService>(),
 		);
 	}
 
@@ -371,6 +374,52 @@ describe('MainThreadNotebookFeatures $getActiveNotebookContext', () => {
 		});
 
 		await expect(features.$getActiveNotebookContext()).rejects.toThrow(UNSUPPORTED_NOTEBOOK_EDITOR_MESSAGE);
+		features.dispose();
+	});
+});
+
+describe('MainThreadNotebookFeatures output cache', () => {
+	createLightTestContainer().build();
+
+	// The renderer sees the cache under the user-data scheme, as it does on desktop.
+	const CACHE_DIR = URI.file('/global-storage/quarto-inline-outputs').with({ scheme: 'vscode-userdata' });
+
+	/**
+	 * Builds the features against a cache service that reports the given directory, for an extension
+	 * host that is local (no remote authority) or remote.
+	 */
+	function createCacheFeatures(remoteAuthority: string | null = null): { features: MainThreadNotebookFeatures } {
+		const cacheService = stubInterface<IQuartoOutputCacheService>({ cacheDirectory: CACHE_DIR });
+		const features = new MainThreadNotebookFeatures(
+			stubInterface<IExtHostContext>({ remoteAuthority }),
+			stubInterface<IEditorService>(),
+			stubInterface<IPositronNotebookService>(),
+			stubInterface<ILogService>(),
+			stubInterface<IConfigurationService>(),
+			stubInterface<IRuntimeSessionService>(),
+			quartoInstantiationService(),
+			cacheService,
+		);
+		return { features };
+	}
+
+	it('$getOutputCache reports the cache directory under file: for a local extension host, with the layout version', async () => {
+		const { features } = createCacheFeatures();
+
+		const cache = await features.$getOutputCache();
+
+		expect(cache).toBeDefined();
+		expect(URI.revive(cache!.uri).toString()).toBe('file:///global-storage/quarto-inline-outputs');
+		expect(cache!.schema).toBe(1);
+		features.dispose();
+	});
+
+	it('$getOutputCache keeps the user-data scheme for a remote extension host, where the directory is not on its filesystem', async () => {
+		const { features } = createCacheFeatures('ssh-remote+host');
+
+		const cache = await features.$getOutputCache();
+
+		expect(URI.revive(cache!.uri).scheme).toBe('vscode-userdata');
 		features.dispose();
 	});
 });

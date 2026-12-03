@@ -24,15 +24,13 @@ import {
 	IClearCacheResult,
 	DEFAULT_CACHE_CONFIG,
 	DATA_EXPLORER_MIME_TYPE,
+	CACHE_VERSION,
 	OBJECT_EXPLORER_MIME_TYPE,
 } from '../common/quartoExecutionTypes.js';
 import { isQuartoOrRmdFile } from '../common/positronQuartoConfig.js';
 
 // Cache directory name within global storage
 const CACHE_DIR_NAME = 'quarto-inline-outputs';
-
-// Cache file format version
-const CACHE_VERSION = 1;
 
 /**
  * ipynb format cell structure for cache files.
@@ -119,6 +117,11 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 	private readonly _dirtyDocuments = new Set<string>();
 	private readonly _pendingWrites = new Map<string, Promise<void>>();
 	private readonly _writeTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+
+	/** The directory the cache files are written to. */
+	get cacheDirectory(): URI {
+		return this._cacheDir;
+	}
 
 	constructor(
 		@IFileService private readonly _fileService: IFileService,

@@ -5,6 +5,7 @@
 
 import * as extHostProtocol from './extHost.positron.protocol.js';
 import type * as positron from 'positron';
+import { URI } from '../../../../base/common/uri.js';
 import { INotebookContextDTO, NotebookCellType } from '../../../common/positron/notebookAssistant.js';
 
 /**
@@ -142,5 +143,13 @@ export class ExtHostNotebookFeatures implements extHostProtocol.ExtHostNotebookF
 	async clearCellOutputs(notebookUri: string, cellIndices?: number[]): Promise<void> {
 		return this._proxy.$clearCellOutputs(notebookUri, cellIndices);
 	}
-}
 
+	/**
+	 * Gets where the notebook output cache lives.
+	 * @returns The cache directory and its layout version.
+	 */
+	async getOutputCache(): Promise<positron.notebooks.OutputCache | undefined> {
+		const cache = await this._proxy.$getOutputCache();
+		return cache ? { uri: URI.revive(cache.uri), schema: cache.schema } : undefined;
+	}
+}

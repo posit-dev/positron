@@ -5506,6 +5506,46 @@ declare module 'positron' {
 		 * @param cellIndices Optional array of cell indices to clear. If omitted, clears all cells.
 		 */
 		export function clearCellOutputs(notebookUri: string, cellIndices?: number[]): Thenable<void>;
+
+		/**
+		 * Where Positron keeps the outputs it persists for Quarto and R Markdown
+		 * documents, so that they reappear when a document is reopened.
+		 */
+		export interface OutputCache {
+			/**
+			 * The directory holding one `.ipynb` file (nbformat 4) per document.
+			 *
+			 * For an extension host on the same machine as the workbench, this is a
+			 * `file` URI. For a remote extension host, the directory is on the
+			 * workbench's machine, not the host's, so the scheme is not `file` and
+			 * the directory cannot be read by path. Check `uri.scheme` before using
+			 * `uri.fsPath`.
+			 */
+			readonly uri: vscode.Uri;
+
+			/**
+			 * Version of the cache layout, the same number as `metadata.quarto_cache_version`
+			 * in each file. Currently 1. Refuse a version you do not know instead of guessing
+			 * at the layout.
+			 */
+			readonly schema: number;
+		}
+
+		/**
+		 * Get where Positron keeps persisted notebook outputs.
+		 *
+		 * The directory is shared by all profiles and workspaces, so do not derive
+		 * it from an extension's own storage path. Positron writes a file about one
+		 * second after an output changes, and writes it in place, not atomically.
+		 * A reader that watches the directory can see a partly written file, so it
+		 * should retry when parsing fails.
+		 *
+		 * Resolves to `undefined` when this Positron has no output cache. That is
+		 * the only meaning of `undefined`.
+		 *
+		 * @returns A Thenable resolving to the cache location, or undefined.
+		 */
+		export function getOutputCache(): Thenable<OutputCache | undefined>;
 	}
 
 	/**

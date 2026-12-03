@@ -582,6 +582,15 @@ export interface MainThreadNotebookFeaturesShape extends IDisposable {
 	$reorderCells(notebookUri: string, newOrder: number[]): Promise<void>;
 	$scrollToCellIfNeeded(notebookUri: string, cellIndex: number): Promise<void>;
 	$clearCellOutputs(notebookUri: string, cellIndices?: number[]): Promise<void>;
+	$getOutputCache(): Promise<IOutputCacheDTO | undefined>;
+}
+
+/**
+ * Where the notebook output cache lives, as sent to the extension host.
+ */
+export interface IOutputCacheDTO {
+	readonly uri: UriComponents;
+	readonly schema: number;
 }
 
 /**
