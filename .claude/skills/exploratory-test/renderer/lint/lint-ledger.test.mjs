@@ -273,6 +273,10 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		});
 		return [...lint(json, LEDGER, { fileExists: () => true, repoFileExists: p => p === 'src/a.test.ts' }), ...lint(json)];
 	},
+	'a saved file whose name has a space or # is found whole, but an unsaved one is still named': () => [true, false].flatMap(saved => lintLedgerOnly(
+		`# Test ledger\n\n## Environment\n- x\n\n## Files\n- files/report #1.txt | test file | S01\n\n## S01 - x\nStatus: pass\nResult: ok\n\nPreconditions:\n- odd names | | A workspace with \`report #1.txt\` and \`files/report #1.txt\`${saved ? '' : ' and `report #2.txt`'}\n\nSteps:\n1. Open the files.\n`,
+		{ fileExists: () => true, listFiles: () => ['files/report #1.txt'] },
+	).filter(t => t.includes('not saved'))),
 	'a precondition about a file that does not exist does not ask for it to be saved': () => each(t => pre(t, 'db'), ['`missing.sqlite` does not exist in the workspace', '`missing.sqlite` in the workspace']),
 
 	// Titles, Observed and Expected.

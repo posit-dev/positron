@@ -253,7 +253,7 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 		}
 		// A setup that is about a file not being there names it on purpose.
 		const absent = /\b(does not exist|doesn't exist|nonexistent|non-existent|missing|absent|not there|deleted)\b/i.test(String(text).replace(/`[^`]*`/g, ''));
-		for (const m of String(text).matchAll(FILE_NAME)) {
+		for (const m of blankOddNames(String(text), files).matchAll(FILE_NAME)) {
 			if (twice.has(m[1]) || absent) { continue; }
 			// "user settings.json" is the app's own file; the setting goes in the step.
 			// A files/ path is the rule above's.
@@ -273,6 +273,17 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 		problems.push(problem('file-not-saved', `${name} is named by ${at.join(', ')} but not saved; save it to files/ as it was when used and list it under ## Files in the ledger`));
 	}
 	return problems;
+}
+
+const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'i');
+
+/**
+ * The text with each listed name FILE_NAME can't read whole blanked, so a saved
+ * `report #1.txt` isn't taken for an unsaved `1.txt`. Not basename(), which cuts a URL at # or ?.
+ */
+function blankOddNames(text, files) {
+	const odd = files.flatMap(f => [f.path, f.path.split('/').pop()]).filter(n => !WHOLE_FILE_NAME.test(n));
+	return odd.sort((a, b) => b.length - a.length).reduce((t, n) => t.split(n).join(' '), text);
 }
 
 // The app's own configuration files, named by where a setting lives.
