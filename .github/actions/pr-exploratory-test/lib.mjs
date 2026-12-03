@@ -293,8 +293,8 @@ export function environment(platform) {
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
 		...(windows ? [
-			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`.',
-			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`.',
+			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT`.',
+			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`, Databricks `$DATABRICKS_PAT` with `$DATABRICKS_WORKSPACE`.',
 		] : [
 			'- A Postgres server at host `postgres`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT`.',
@@ -307,7 +307,7 @@ export function environment(platform) {
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
 			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
 		windows
-			? '- Postgres, Databricks, Redshift, and any database not listed above.'
+			? '- Postgres, Redshift, and any database not listed above.'
 			: '- Redshift (private network) and any database not listed above.',
 		'- Posit AI and Bedrock as Assistant model providers (no sign-in for either). Posit Assistant itself is available, as above.',
 		'- GitHub sign-in, and so GitHub Copilot: the run has no GitHub account to sign in with.',
