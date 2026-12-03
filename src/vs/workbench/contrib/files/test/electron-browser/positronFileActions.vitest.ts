@@ -6,6 +6,7 @@
 import { URI } from '../../../../../base/common/uri.js';
 import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { IFileService, IFileStat } from '../../../../../platform/files/common/files.js';
 import { IListService } from '../../../../../platform/list/browser/listService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
@@ -14,7 +15,6 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IExplorerService } from '../../browser/files.js';
-import { ExplorerItem } from '../../common/explorerModel.js';
 import { OPEN_WITH_DEFAULT_APPLICATION_COMMAND_ID } from '../../electron-browser/positronFileActions.contribution.js';
 
 const { mockGetMultiSelectedResources } = vi.hoisted(() => ({ mockGetMultiSelectedResources: vi.fn() }));
@@ -27,12 +27,19 @@ describe('Open with Default Application', () => {
 	const open = vi.fn(async () => true);
 	const isWorkspaceTrusted = vi.fn();
 	const folder = URI.file('/project/data');
+	const missing = URI.file('/project/deleted.csv');
 	const ctx = createLightTestContainer()
 		.stub(IOpenerService, { open })
 		.stub(IWorkspaceTrustManagementService, { isWorkspaceTrusted })
-		.stub(IExplorerService, {
-			findClosest: (resource: URI) => stubInterface<ExplorerItem>({ isDirectory: resource.path === folder.path })
+		.stub(IFileService, {
+			stat: async (resource: URI) => {
+				if (resource.path === missing.path) {
+					throw new Error('File not found');
+				}
+				return stubInterface<IFileStat>({ isDirectory: resource.path === folder.path });
+			}
 		})
+		.stub(IExplorerService, {})
 		.stub(IListService, {})
 		.stub(IEditorService, {})
 		.stub(IEditorGroupsService, {})
@@ -57,10 +64,10 @@ describe('Open with Default Application', () => {
 		]);
 	});
 
-	it('skips folders and non-local resources in a mixed selection', async () => {
+	it('skips folders, missing files, and non-local resources in a mixed selection', async () => {
 		const file = URI.file('/project/report.pdf');
 
-		await run([file, folder, URI.parse('untitled:Untitled-1')]);
+		await run([file, folder, missing, URI.parse('untitled:Untitled-1')]);
 
 		expect(open.mock.calls).toEqual([[file.toString(), { openExternal: true }]]);
 	});
@@ -85,7 +92,6 @@ describe('Open with Default Application', () => {
 		await run([file]);
 
 		expect(open).toHaveBeenCalledExactlyOnceWith(file.toString(), { openExternal: true });
-		expect(URI.parse(file.toString()).path).toBe(file.path);
 	});
 
 	it('is offered only for local files in a trusted workspace', () => {

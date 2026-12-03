@@ -10,6 +10,7 @@ import { localize2 } from '../../../../nls.js';
 import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IListService } from '../../../../platform/list/browser/listService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
@@ -23,24 +24,39 @@ import { ExplorerFolderContext } from '../common/files.js';
 
 export const OPEN_WITH_DEFAULT_APPLICATION_COMMAND_ID = 'workbench.action.files.openWithDefaultApplication';
 
+// Files that the Integrated Browser opens. Keep in sync with the regex in
+// OpenFileInIntegratedBrowserAction (browserView/electron-browser/features/browserTabManagementFeatures.ts).
 const INTEGRATED_BROWSER_EXTENSIONS = /\.(?:html?|mht(?:ml)?)$/i;
 
-/** Opens each selected local file with the application the OS associates with it. */
+/** Returns true if the resource exists and is not a directory. */
+async function isExistingFile(fileService: IFileService, resource: URI): Promise<boolean> {
+	try {
+		return !(await fileService.stat(resource)).isDirectory;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Opens each selected local file with the application the OS associates with it.
+ * Skips HTML and MHTML files, which open in the Integrated Browser instead.
+ */
 async function openWithDefaultApplication(accessor: ServicesAccessor, resource?: URI): Promise<void> {
 	if (!accessor.get(IWorkspaceTrustManagementService).isWorkspaceTrusted()) {
 		return;
 	}
 
-	const explorerService = accessor.get(IExplorerService);
+	const fileService = accessor.get(IFileService);
 	const openerService = accessor.get(IOpenerService);
-	const resources = getMultiSelectedResources(resource, accessor.get(IListService), accessor.get(IEditorService), accessor.get(IEditorGroupsService), explorerService);
+	const resources = getMultiSelectedResources(resource, accessor.get(IListService), accessor.get(IEditorService), accessor.get(IEditorGroupsService), accessor.get(IExplorerService));
 
 	// The menu checks the right-clicked item, so check each selected resource here.
-	const files = resources.filter(file =>
+	const candidates = resources.filter(file =>
 		file.scheme === Schemas.file &&
-		!INTEGRATED_BROWSER_EXTENSIONS.test(extname(file)) &&
-		!explorerService.findClosest(file)?.isDirectory
+		!INTEGRATED_BROWSER_EXTENSIONS.test(extname(file))
 	);
+	const isFile = await Promise.all(candidates.map(file => isExistingFile(fileService, file)));
+	const files = candidates.filter((_, index) => isFile[index]);
 
 	// Pass the encoded string to preserve '#' and '?' in the path. For a URI,
 	// the opener service serializes without escaping and calls encodeURI,
