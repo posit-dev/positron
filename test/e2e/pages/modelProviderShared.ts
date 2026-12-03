@@ -236,7 +236,7 @@ async function completePositLogin(page: Page, config: OAuthDeviceCodeConfig, ver
 	await authorizeButton.click();
 
 	// The text check below can match the consent page itself, so wait for that page to go first.
-	await expect(authorizeButton).toBeHidden({ timeout: 30000 });
+	await expect(authorizeButton).toBeHidden({ timeout: 10000 });
 	await expect(page.locator('body')).toContainText(/success|authorized|complete|congratulations/i, { timeout: 30000 });
 }
 
