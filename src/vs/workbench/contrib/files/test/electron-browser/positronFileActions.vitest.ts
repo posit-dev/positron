@@ -65,6 +65,14 @@ describe('Open with Default Application', () => {
 		expect(open.mock.calls).toEqual([[file.toString(), { openExternal: true }]]);
 	});
 
+	it('skips HTML files in a mixed selection', async () => {
+		const pdf = URI.file('/project/report.pdf');
+
+		await run([pdf, URI.file('/project/index.html'), URI.file('/project/page.MHTML')]);
+
+		expect(open.mock.calls).toEqual([[pdf.toString(), { openExternal: true }]]);
+	});
+
 	it('does not open files when invoked directly in an untrusted workspace', async () => {
 		await run([URI.file('/project/report.pdf')], false);
 
