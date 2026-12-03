@@ -724,6 +724,14 @@ async function main() {
 		}
 
 		if (dir === 'build') {
+			// --- Start Positron ---
+			// preinstall.ts already installed build/ in this same npm run; a second
+			// install costs ~1.5 min on Windows. Running postinstall on its own still installs it.
+			if (process.env['npm_lifecycle_event'] === 'postinstall' && !skipCoreInstall) {
+				log('build', 'Already installed by preinstall, skipping');
+				continue;
+			}
+			// --- End Positron ---
 			nativeTasks.push(() => {
 				const env: NodeJS.ProcessEnv = { ...process.env };
 				if (process.env['CC']) { env['CC'] = 'gcc'; }
