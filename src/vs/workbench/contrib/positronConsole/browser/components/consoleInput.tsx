@@ -22,7 +22,7 @@ import { DisposableStore, IDisposable } from '../../../../../base/common/lifecyc
 import { FormatOnType } from '../../../../../editor/contrib/format/browser/formatActions.js';
 import { EditorExtensionsRegistry } from '../../../../../editor/browser/editorExtensions.js';
 import { MarkerController } from '../../../../../editor/contrib/gotoError/browser/gotoError.js';
-import { EditorOption, IEditorOptions } from '../../../../../editor/common/config/editorOptions.js';
+import { IEditorOptions } from '../../../../../editor/common/config/editorOptions.js';
 import { CodeEditorWidget } from '../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { SuggestController } from '../../../../../editor/contrib/suggest/browser/suggestController.js';
 import { SnippetController2 } from '../../../../../editor/contrib/snippet/browser/snippetController2.js';
@@ -35,17 +35,11 @@ import { LanguageRuntimeSessionMode, RuntimeCodeExecutionMode } from '../../../.
 import { PositronConsoleInputCursorBoundary } from '../../../../common/contextkeys.js';
 import { HistoryBrowserPopup } from './historyBrowserPopup.js';
 import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
-import { registerHistoryInlineCompletionsProvider } from '../consoleHistoryInlineCompletions.js';
-import { findFileStatements, IActiveCursor } from '../consoleFileStatements.js';
-import { isCodeEditor } from '../../../../../editor/browser/editorBrowser.js';
-import { ResourceSet } from '../../../../../base/common/map.js';
-import { isDefined } from '../../../../../base/common/types.js';
-import { CellUri } from '../../../notebook/common/notebookCommon.js';
+import { ConsoleInlineSuggestions, getLanguageInputEntries } from '../consoleHistoryInlineCompletions.js';
 import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrategy.js';
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
 import { CodeSubmissionResult, IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { inlineSuggestionsDelaySettingId, inlineSuggestionsMaxLinesSettingId, inlineSuggestionsMinCharactersSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 import { ContentHoverController } from '../../../../../editor/contrib/hover/browser/contentHoverController.js';
 import { IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
@@ -125,23 +119,6 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			return debugHistoryNavigatorRef.current;
 		}
 		return historyNavigatorRef.current;
-	};
-
-	/**
-	 * Gets the input history for the console's language, limited to entries
-	 * from the current debug state (debug entries while debugging, others
-	 * otherwise).
-	 *
-	 * @returns The matching input history entries, oldest first.
-	 */
-	const getLanguageInputEntries = () => {
-		const isDebugMode = isForegroundDebugSession(services.contextKeyService);
-		return services.executionHistoryService.getInputEntries(
-			props.positronConsoleInstance.runtimeMetadata.languageId
-		).filter(entry => {
-			const isDebugEntry = !!entry.debug && entry.debug !== 'inactive';
-			return isDebugMode === isDebugEntry;
-		});
 	};
 
 	/**
@@ -803,41 +780,11 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 
 		// Suggest completions from the language's input history and open files,
 		// except while the history browser is up or the user is navigating history.
-		const isSuggesting = () => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined;
-		disposableStore.add(registerHistoryInlineCompletionsProvider(
-			services.languageFeaturesService,
-			inputModel,
-			() => isSuggesting() ? getLanguageInputEntries() : [],
-			() => ({
-				suggestNextCommand: services.configurationService.getValue<boolean>(suggestNextCommandSettingId) === true,
-				maxLines: services.configurationService.getValue<number>(inlineSuggestionsMaxLinesSettingId),
-				includeFiles: services.configurationService.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
-				minPrefixLength: services.configurationService.getValue<number>(inlineSuggestionsMinCharactersSettingId),
-				delayMs: services.configurationService.getValue<number>(inlineSuggestionsDelaySettingId),
-				sessionStart: props.positronConsoleInstance.sessionMetadata.createdTimestamp,
-			}),
-			async (prefix, maxLines, token) => {
-				if (!isSuggesting()) {
-					return [];
-				}
-				const editor = services.editorService.activeTextEditorControl;
-				const model = isCodeEditor(editor) ? editor.getModel() : null;
-				const position = isCodeEditor(editor) ? editor.getPosition() : null;
-				const activeCursor: IActiveCursor | undefined = model && position ?
-					{ model, lineNumber: position.lineNumber } :
-					undefined;
-				// Search the files open in editor tabs, and the cells of open notebooks.
-				const openResources = new ResourceSet(services.editorService.editors.map(e => e.resource).filter(isDefined));
-				return findFileStatements(
-					services.modelService.getModels().filter(m => openResources.has(CellUri.parse(m.uri)?.notebook ?? m.uri)),
-					services.languageFeaturesService,
-					props.positronConsoleInstance.runtimeMetadata.languageId,
-					prefix,
-					maxLines,
-					activeCursor,
-					token
-				);
-			}
+		disposableStore.add(services.instantiationService.createInstance(
+			ConsoleInlineSuggestions,
+			codeEditorWidget,
+			props.positronConsoleInstance,
+			() => !historyBrowserActiveRef.current && currentCodeFragmentRef.current === undefined
 		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for
@@ -963,19 +910,6 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			}
 		}));
 
-		// Asks for an inline suggestion of the next command when the focused
-		// input is empty and ready. Suggestions are otherwise requested only as
-		// the user types.
-		const suggestNextCommand = () => {
-			if (props.positronConsoleInstance.state === PositronConsoleState.Ready &&
-				codeEditorWidget.hasTextFocus() &&
-				codeEditorWidget.getOption(EditorOption.inlineSuggest).enabled &&
-				codeEditorWidget.getModel()?.getValueLength() === 0) {
-				InlineCompletionsController.get(codeEditorWidget)?.model.get()?.trigger();
-			}
-		};
-		disposableStore.add(codeEditorWidget.onDidFocusEditorText(suggestNextCommand));
-
 		// Add the onDidChangeState event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidChangeState(state => {
 			// Update just the line number options.
@@ -984,7 +918,6 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				shouldExecuteOnStartRef.current = false;
 				executeCodeEditorWidgetCodeIfPossible();
 			}
-			suggestNextCommand();
 		}));
 
 		// Add the onDidPasteText event handler.
@@ -1058,7 +991,11 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			// If the history browser is not active, engage the history browser with the prefix match
 			// strategy. Otherwise, navigate history up.
 			if (e.usingPrefixMatch && !historyBrowserActiveRef.current) {
-				engageHistoryBrowser(new HistoryPrefixMatchStrategy(getLanguageInputEntries()));
+				engageHistoryBrowser(new HistoryPrefixMatchStrategy(getLanguageInputEntries(
+					services.executionHistoryService,
+					services.contextKeyService,
+					props.positronConsoleInstance.runtimeMetadata.languageId
+				)));
 			} else {
 				navigateHistoryUp();
 			}
@@ -1070,7 +1007,11 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		// Add the onDidEngageHistoryInfixSearch event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidEngageHistoryInfixSearch(() => {
 			// Engage a reverse history search (like bash) using the infix match strategy.
-			engageHistoryBrowser(new HistoryInfixMatchStrategy(getLanguageInputEntries()));
+			engageHistoryBrowser(new HistoryInfixMatchStrategy(getLanguageInputEntries(
+				services.executionHistoryService,
+				services.contextKeyService,
+				props.positronConsoleInstance.runtimeMetadata.languageId
+			)));
 
 			// Focus the code editor widget.
 			codeEditorWidget.focus();
