@@ -525,7 +525,7 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: 'positron.help.positAcademy',
-			title: localize2('positron.help.positAcademy', 'Learn Positron with Posit Academy'),
+			title: localize2('positron.help.positAcademy', 'Positron Courses on Posit Academy'),
 			category: Categories.Help,
 			f1: true,
 			menu: {
