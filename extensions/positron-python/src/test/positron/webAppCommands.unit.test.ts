@@ -338,7 +338,12 @@ suite('Web app commands', () => {
                 return options?.documentText ?? '';
             },
         } as vscode.TextDocument;
-        const terminalOptions = await debugAppOptions!.getDebugConfiguration(runtime, document, options?.urlPrefix);
+        const terminalOptions = await debugAppOptions!.getDebugConfiguration(
+            runtime,
+            document,
+            options?.urlPrefix,
+            options?.proxyOrigin,
+        );
         assert.deepStrictEqual(terminalOptions, expectedDebugConfig);
     }
 
@@ -371,6 +376,30 @@ suite('Web app commands', () => {
                 args: ['dev', documentPath],
             },
             { urlPrefix },
+        );
+    });
+
+    test('Debug Marimo in terminal - behind the proxy', async () => {
+        await verifyDebugAppCommand(
+            Commands.Debug_Marimo_In_Terminal,
+            {
+                type: 'python',
+                name: 'Marimo',
+                request: 'launch',
+                jinja: true,
+                stopOnEntry: false,
+                module: 'marimo',
+                args: [
+                    'run',
+                    documentPath,
+                    '--headless',
+                    '--base-url',
+                    '/proxy/1234',
+                    '--allow-origins',
+                    'https://example.com',
+                ],
+            },
+            { urlPrefix: '/proxy/1234/', proxyOrigin: 'https://example.com' },
         );
     });
 
