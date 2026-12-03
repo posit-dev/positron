@@ -45,7 +45,10 @@ export const FILE_NAME = new RegExp(`(?<![${NAME_CHAR}/.:@-])((?:[${NAME_CHAR}-]
  * A saved file named in prose by its `files/` path. Its extension may hold a
  * hyphen (`mr.code-workspace`); a path with no extension is not matched.
  */
-export const FILES_PATH = /(?<![\w/.-])(files\/[\w./-]*\.\w+(?:-\w+)*)(?![\w/-]|\.\w)/g;
+export const FILES_PATH = new RegExp(`(?<![${NAME_CHAR}/.-])(files/[${NAME_CHAR}./-]*\\.[${NAME_CHAR}]+(?:-[${NAME_CHAR}]+)*)(?![${NAME_CHAR}/-]|\\.[${NAME_CHAR}])`, 'gu');
+
+// The folders before a file's name, with no space or command in them.
+const PATH_DIR = new RegExp(`^[${NAME_CHAR}./-]*$`, 'u');
 
 function extOf(path) {
 	const m = /\.([^./]+)$/.exec(path);
@@ -207,7 +210,7 @@ export function findFile(files, ref) {
 /** Every entry a piece of markdown names, by its path or file name, in list order. */
 export function filesNamedIn(files, markdown) {
 	const text = String(markdown ?? '');
-	return files.filter(f => [f.path, f.name ?? fileName(f.path)].some(n => new RegExp(`(?<![\\w/.-])${escapeRegExp(n)}(?!\\w|\\.\\w)`).test(text)));
+	return files.filter(f => [f.path, f.name ?? fileName(f.path)].some(n => new RegExp(`(?<![${NAME_CHAR}/.-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'u').test(text)));
 }
 
 function metaText(f) {
@@ -281,12 +284,16 @@ export function linkFiles(html, files) {
 	}
 	return String(html ?? '')
 		.replace(/<a href="(files\/[^"]+)"[^>]*>[\s\S]*?<\/a>/g, (whole, href) => {
-			const f = findFile(files, unescapeHtml(href));
+			// A file named with # first, then one with a line anchor such as #L3.
+			const h = unescapeHtml(href);
+			const f = findFile(files, h) ?? findFile(files, h.replace(/[?#][^/]*$/, ''));
 			return f ? fileChip(f) : whole;
 		})
 		.replace(/<code>([^<]+)<\/code>/g, (whole, name) => {
-			// Only a span that is a listed file's whole name or path, of any type.
-			const f = findFile(files, unescapeHtml(name).trim());
+			// Only a span that is a listed file's whole name or path, of any type,
+			// not a command that ends in one such as `%run -i ./slow.py`.
+			const t = unescapeHtml(name).trim();
+			const f = PATH_DIR.test(t.slice(0, -fileName(t).length)) && findFile(files, t);
 			return f ? fileChip(f) : whole;
 		});
 }

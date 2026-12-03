@@ -11,7 +11,8 @@ import { parseLedger } from '../shared/ledger.mjs';
 import { renderReportHtml } from './html.mjs';
 import { formatProblems } from '../lint-json.mjs';
 import { reportFromJson } from './report-json.mjs';
-import { PREVIEW_LINES, EMBED_BYTES, findFile } from './repro-files.mjs';
+import { PREVIEW_LINES, EMBED_BYTES, FILES_PATH, filesNamedIn, findFile, linkFiles } from './repro-files.mjs';
+import { absolutePath } from './page-common.mjs';
 import { withLogsRun } from '../shared/tmp-dirs.mjs';
 
 // The renders these tests spawn must not post usage rows.
@@ -332,6 +333,30 @@ test('table: a TSV splits on tabs, and a quoted field may span lines', () => {
 test('files: a link to a file with ? or # in its name opens that file, not a query or a fragment', () => {
 	const html = renderWith('files/what? #1.txt', Buffer.from('x\n'));
 	assert.match(card(html, 1), /<a class="fn" href="files\/what%3F%20%231\.txt"/);
+});
+
+test('files: a command ending in a file\'s path stays code, and a link to a line in a file opens the file', () => {
+	const files = [{ path: 'files/slow.py', name: 'slow.py', id: 'f1', rel: 'slow.py' }];
+	assert.deepEqual([
+		linkFiles('<code>%run -i ./slow.py</code>', files),
+		linkFiles('<a href="files/slow.py#L3">slow.py</a>', files),
+	], [
+		'<code>%run -i ./slow.py</code>',
+		'<a class="fn" href="files/slow.py" data-file="f1" title="Open slow.py">slow.py</a>',
+	]);
+});
+
+test('files: the agent prompt\'s URL for a file with ? or # in its name keeps the whole name', () => {
+	assert.equal(absolutePath('files/what? #1.txt', 'https://x.test/r1'), 'https://x.test/r1/files/what%3F%20%231.txt');
+});
+
+test('files: an accented name is matched whole, not by its ASCII end', () => {
+	const files = [{ path: 'files/es.csv', name: 'es.csv' }];
+	assert.deepEqual([
+		filesNamedIn(files, 'open `données.csv`'),
+		filesNamedIn(files, 'open `es.csv`'),
+		[...'see files/naïve.csv'.matchAll(FILES_PATH)].map(m => m[1]),
+	], [[], files, ['files/naïve.csv']]);
 });
 
 test('files: a nested file shows its workspace folder in the viewer and Test files, and on the card from its hidden folder on', () => {

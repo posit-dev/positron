@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { fileProcess, isPositronLog, parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { problem } from './lint-rules.mjs';
 import { CAUSE_LEAD_WORDS, lintPreconditionActions, OPENING_WORDS, RESULT_MAX, SCENARIO_ID, sentencesOf, stepListProblems, stepProblems, verifyProblems, wordsOf } from './lint-wording.mjs';
-import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.mjs';
+import { FILE_NAME, FILES_PATH, findFile } from '../page/repro-files.mjs';
 import { basename, escapeRegExp, fileName, isNewTestFile } from '../shared/text.mjs';
 
 /** Lines outside fenced code blocks, with their index. */
@@ -253,7 +253,7 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 		}
 		// A setup that is about a file not being there names it on purpose.
 		const absent = /\b(does not exist|doesn't exist|nonexistent|non-existent|missing|absent|not there|deleted)\b/i.test(String(text).replace(/`[^`]*`/g, ''));
-		const odd = blankOddNames(String(text), files);
+		const odd = blankSavedNames(String(text), files);
 		for (const [name, same] of absent ? [] : odd.ambiguous) {
 			problems.push(problem('file-name-ambiguous', `${where} names ${name}, which matches ${same.join(' and ')}; name it by its files/ path`));
 		}
@@ -279,26 +279,21 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 	return problems;
 }
 
-const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'iu');
-
 /**
- * The text with each listed name FILE_NAME can't read whole blanked, so a saved
- * `report #1.txt` isn't taken for an unsaved `1.txt`.
- * Also the blanked names that match more than one listed file.
+ * The text with each code span that names a listed file blanked, so a saved
+ * `report #1.txt` isn't read as an unsaved `1.txt`. Also each bare name that
+ * matches more than one listed file.
  */
-function blankOddNames(text, files) {
-	const paths = files.map(f => f.path);
-	const odd = [...new Set([...paths, ...paths.map(fileName)])].filter(n => n && !WHOLE_FILE_NAME.test(n));
+function blankSavedNames(text, files) {
 	const ambiguous = [];
-	for (const n of odd.sort((a, b) => b.length - a.length)) {
-		// Only where the name stands alone, so a saved config.js leaves config.json.
-		const blanked = text.replace(new RegExp(`(?<![${NAME_CHAR}/.:@-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'giu'), ' ');
-		if (blanked === text) { continue; }
-		text = blanked;
-		const same = paths.filter(p => fileName(p).toLowerCase() === n.toLowerCase());
-		if (same.length > 1) { ambiguous.push([n, same]); }
-	}
-	return { text, ambiguous };
+	const blanked = text.replace(/`([^`]+)`/g, (whole, ref) => {
+		const t = ref.trim();
+		if (findFile(files, t)) { return ' '; }
+		const same = files.filter(f => fileName(f.path) === t).map(f => f.path);
+		if (same.length > 1) { ambiguous.push([t, same]); return ' '; }
+		return whole;
+	});
+	return { text: blanked, ambiguous };
 }
 
 // The app's own configuration files, named by where a setting lives.
