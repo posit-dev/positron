@@ -404,17 +404,17 @@ export class MainThreadDataConnections implements MainThreadDataConnectionsShape
  */
 class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 	/**
-	 * Constructor.
-	 * @param id The unique driver identifier.
-	 * @param metadata Serializable driver info forwarded from the ext host.
-	 * @param _proxy RPC proxy for calling back into the extension host.
-	 */
-	/**
 	 * The driver's last answer to getSupportedLanguageIds for each connection (keyed by mechanism and
 	 * parameter values), used when the driver is slow or fails.
 	 */
 	private readonly _lastSupportedLanguageIds = new Map<string, string[]>();
 
+	/**
+	 * Constructor.
+	 * @param id The unique driver identifier.
+	 * @param metadata Serializable driver info forwarded from the ext host.
+	 * @param _proxy RPC proxy for calling back into the extension host.
+	 */
 	constructor(
 		readonly id: string,
 		readonly metadata: IDataConnectionDriverMetadata,
