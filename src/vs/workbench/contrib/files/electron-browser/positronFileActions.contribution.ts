@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Schemas } from '../../../../base/common/network.js';
+import { extname } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize2 } from '../../../../nls.js';
 import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
@@ -34,11 +35,16 @@ async function openWithDefaultApplication(accessor: ServicesAccessor, resource?:
 	const openerService = accessor.get(IOpenerService);
 	const resources = getMultiSelectedResources(resource, accessor.get(IListService), accessor.get(IEditorService), accessor.get(IEditorGroupsService), explorerService);
 
-	// The selection can mix files with folders, even though the menu item is
-	// only offered when the right-clicked item is a file.
-	const files = resources.filter(file => file.scheme === Schemas.file && !explorerService.findClosest(file)?.isDirectory);
+	// The menu checks the right-clicked item, so check each selected resource here.
+	const files = resources.filter(file =>
+		file.scheme === Schemas.file &&
+		!INTEGRATED_BROWSER_EXTENSIONS.test(extname(file)) &&
+		!explorerService.findClosest(file)?.isDirectory
+	);
 
-	// Pass a string: given a URI, the opener service double-encodes '#' and '?'.
+	// Pass the encoded string to preserve '#' and '?' in the path. For a URI,
+	// the opener service serializes without escaping and calls encodeURI,
+	// which leaves those characters as fragment and query delimiters.
 	await Promise.all(files.map(file => openerService.open(file.toString(), { openExternal: true })));
 }
 
