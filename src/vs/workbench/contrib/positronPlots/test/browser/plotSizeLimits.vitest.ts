@@ -24,6 +24,13 @@ describe('plotSizeLimits', () => {
 		it('floors decimals to whole pixels', () => {
 			expect(parsePlotDimension(' 640.9 ')).toEqual({ value: 640 });
 		});
+
+		it('rounds a unit with steps to the nearest step, within its own limits', () => {
+			// Hundredths of an inch, from 1 to 100 in.
+			expect(parsePlotDimension('8.27', 10000, 100, 100)).toEqual({ value: 827 });
+			expect(parsePlotDimension('0.99', 10000, 100, 100).error).toBe('tooSmall');
+			expect(parsePlotDimension('100.01', 10000, 100, 100).error).toBe('tooLarge');
+		});
 	});
 
 	describe('maxDragSize', () => {

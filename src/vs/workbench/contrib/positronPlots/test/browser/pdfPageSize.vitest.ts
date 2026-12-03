@@ -5,7 +5,7 @@
 
 import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
-import { PDF_PRESETS, orient, orientationOf, plotPaneInches, presetPortraitSize, resolvePdfSize } from '../../browser/modalDialogs/pdfPageSize.js';
+import { PDF_PRESETS, kernelPixelsPerInch, orient, orientationOf, plotPaneInches, presetPortraitSize, resolvePdfSize } from '../../browser/modalDialogs/pdfPageSize.js';
 
 describe('pdfPageSize', () => {
 	const pane: IPlotSize = { width: 672, height: 480 };
@@ -121,23 +121,31 @@ describe('pdfPageSize', () => {
 		});
 	});
 
+	describe('kernelPixelsPerInch', () => {
+		it('is matplotlib\'s default DPI for Python and Ark\'s for everything else', () => {
+			expect([kernelPixelsPerInch('python'), kernelPixelsPerInch('r'), kernelPixelsPerInch(undefined)])
+				.toEqual([100, 96, 96]);
+		});
+	});
+
 	describe('plotPaneInches', () => {
-		it('converts the pane pixels at 96 per inch, rounded to two decimals', () => {
-			expect(plotPaneInches(pane, undefined)).toEqual({ width: 7, height: 5 });
+		it('converts the pane pixels at the given pixels per inch, rounded to two decimals', () => {
+			expect(plotPaneInches(pane, undefined, 96)).toEqual({ width: 7, height: 5 });
+			expect(plotPaneInches(pane, undefined, 100)).toEqual({ width: 6.72, height: 4.8 });
 		});
 
 		it('uses inches from the intrinsic size as they are', () => {
-			expect(plotPaneInches(undefined, { width: 6.3, height: 4.7, unit: PlotUnit.Inches, source: 'Test' }))
+			expect(plotPaneInches(undefined, { width: 6.3, height: 4.7, unit: PlotUnit.Inches, source: 'Test' }, 96))
 				.toEqual({ width: 6.3, height: 4.7 });
 		});
 
-		it('converts intrinsic pixels at 96 per inch', () => {
-			expect(plotPaneInches(undefined, { width: 960, height: 480, unit: PlotUnit.Pixels, source: 'Test' }))
+		it('converts intrinsic pixels at the given pixels per inch', () => {
+			expect(plotPaneInches(undefined, { width: 960, height: 480, unit: PlotUnit.Pixels, source: 'Test' }, 96))
 				.toEqual({ width: 10, height: 5 });
 		});
 
 		it('falls back to 7 x 5 inches with no size', () => {
-			expect(plotPaneInches(undefined, undefined)).toEqual({ width: 7, height: 5 });
+			expect(plotPaneInches(undefined, undefined, 96)).toEqual({ width: 7, height: 5 });
 		});
 	});
 

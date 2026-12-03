@@ -25,6 +25,22 @@
 }
 
 .drop-down-list-box
+.titles-sized-to-widest {
+	display: grid;
+}
+
+.drop-down-list-box
+.titles-sized-to-widest > * {
+	/* Every title in the same cell, so the cell is as wide as the widest. */
+	grid-area: 1 / 1;
+}
+
+.drop-down-list-box
+.titles-sized-to-widest > .inactive {
+	visibility: hidden;
+}
+
+.drop-down-list-box
 .chevron {
 	display: flex;
 	align-items: center;

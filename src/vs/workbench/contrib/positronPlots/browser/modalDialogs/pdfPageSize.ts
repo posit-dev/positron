@@ -60,9 +60,14 @@ const PORTRAIT_PRESET_SIZES: Record<NamedPreset, IPlotSize> = {
 };
 
 /**
- * Pixels per inch used to convert plot pixel sizes to inches.
+ * Gets the pixels per inch a language's kernel draws a plot of a given pixel size at, so a
+ * pixel size can be converted to the inch size the kernel drew.
+ * @param language The plot's language, e.g. 'python' or 'r'.
+ * @returns 100 for Python (matplotlib's default `figure.dpi`), else 96 (Ark's default DPI).
  */
-const PIXELS_PER_INCH = 96;
+export function kernelPixelsPerInch(language: string | undefined): number {
+	return language === 'python' ? 100 : 96;
+}
 
 /**
  * The size used when no plot size is known, in inches.
@@ -122,14 +127,15 @@ export function roundInches(value: number): number {
  * Gets the size of the Plot Pane preset in inches.
  * @param paneSize The Plot Pane size in pixels, if known.
  * @param intrinsic The plot's intrinsic size, if known.
+ * @param pixelsPerInch The pixels per inch the plot's kernel draws at; see `kernelPixelsPerInch`.
  * @returns The pane size in inches, or the intrinsic size in inches, or the intrinsic size
  * in pixels converted to inches, or 7 x 5 inches when none of these is known.
  */
-export function plotPaneInches(paneSize: IPlotSize | undefined, intrinsic: IntrinsicSize | undefined): IPlotSize {
+export function plotPaneInches(paneSize: IPlotSize | undefined, intrinsic: IntrinsicSize | undefined, pixelsPerInch: number): IPlotSize {
 	if (paneSize) {
 		return {
-			width: roundInches(paneSize.width / PIXELS_PER_INCH),
-			height: roundInches(paneSize.height / PIXELS_PER_INCH),
+			width: roundInches(paneSize.width / pixelsPerInch),
+			height: roundInches(paneSize.height / pixelsPerInch),
 		};
 	}
 	if (intrinsic?.unit === PlotUnit.Inches) {
@@ -137,8 +143,8 @@ export function plotPaneInches(paneSize: IPlotSize | undefined, intrinsic: Intri
 	}
 	if (intrinsic) {
 		return {
-			width: roundInches(intrinsic.width / PIXELS_PER_INCH),
-			height: roundInches(intrinsic.height / PIXELS_PER_INCH),
+			width: roundInches(intrinsic.width / pixelsPerInch),
+			height: roundInches(intrinsic.height / pixelsPerInch),
 		};
 	}
 	return { ...FALLBACK_PANE_INCHES };
