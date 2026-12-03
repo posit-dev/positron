@@ -649,7 +649,8 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 
 	APP_PS1="$RUN_DIR/launch-app.ps1"
 	cat >"$APP_PS1" <<-PSEOF
-		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' | Where-Object { \$_ })
+		# Stop rather than launch with every secret if the list cannot be read.
+		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' -ErrorAction Stop | Where-Object { \$_ })
 		\$bash = 'HOME','SHELL','TERM','SHLVL','PWD','OLDPWD','_','EXEPATH','PLINK_PROTOCOL','ORIGINAL_PATH','ORIGINAL_TEMP','ORIGINAL_TMP','MANPATH','INFOPATH','PKG_CONFIG_PATH','ACLOCAL_PATH','CONFIG_SITE'
 		\$registry = @(([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' | Where-Object { \$_ } | ForEach-Object { \$_.TrimEnd('\\') })
 		\$gitRoot = '$GIT_ROOT\\'

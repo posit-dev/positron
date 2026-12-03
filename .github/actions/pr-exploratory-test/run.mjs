@@ -87,7 +87,7 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 \`\`\`
 
 `;
-const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. This example hides \`uv\`:
+const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. Positron can still find some tools without PATH, R and Python through the registry or their usual install folders, so make sure that the new instance reports the tool as missing before you test; if it does not, list the scenario as dropped. This example hides \`uv\`:
 
 \`\`\`bash
 COLD_PATH=$(echo "$PATH" | tr ':' '\\n' | grep -vxF "$(dirname "$(command -v uv)")" | paste -sd: -)
