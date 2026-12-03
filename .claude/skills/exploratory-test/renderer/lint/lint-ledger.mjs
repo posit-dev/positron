@@ -283,6 +283,9 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 	return problems;
 }
 
+// A name with a character FILE_NAME stops at, such as a space or #.
+const ODD_NAME = new RegExp(`[^${NAME_CHAR}./-]`, 'u');
+
 /**
  * The text with each code span that names a listed file blanked, and each
  * listed name FILE_NAME can't read whole blanked wherever it stands, so a saved
@@ -299,9 +302,9 @@ function blankSavedNames(text, files) {
 		if (same.length > 1) { ambiguous.set(t, same); return ' '; }
 		return whole;
 	});
-	// Only names with a character FILE_NAME stops at, so a saved `data` leaves `data/raw.csv`.
+	// Only odd names, so a saved `data` leaves `data/raw.csv`.
 	const paths = files.map(f => f.path);
-	const odd = [...new Set([...paths, ...paths.map(p => p.replace(/^files\//, '')), ...paths.map(fileName)])].filter(n => new RegExp(`[^${NAME_CHAR}./-]`, 'u').test(n));
+	const odd = [...new Set([...paths, ...paths.map(p => p.replace(/^files\//, '')), ...paths.map(fileName)])].filter(n => ODD_NAME.test(n));
 	for (const n of odd.sort((x, y) => y.length - x.length)) {
 		const blanked = text.replace(new RegExp(`(?<![${NAME_CHAR}/.:@-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'gu'), ' ');
 		if (blanked === text) { continue; }
