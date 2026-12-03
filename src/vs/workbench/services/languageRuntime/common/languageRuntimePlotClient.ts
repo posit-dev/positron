@@ -334,6 +334,7 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 				// Fire the complete render event to actually update the plot instance
 				this._completeRenderEmitter.fire(preRenderPlot);
+				this.settlePendingRender(preRenderPlot);
 
 				// Fire the render update event to select the updated plot in the UI
 				this._renderUpdateEmitter.fire(preRenderPlot);
@@ -397,6 +398,7 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 					// Fire the complete render event to update the plot display
 					this._completeRenderEmitter.fire(preRenderPlot);
 				}
+				this.settlePendingRender(preRenderPlot);
 
 				// Show the pre-render now, but if the view asked for other settings
 				// (e.g. the plot has its own sizing policy), render again at those.
@@ -477,6 +479,19 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	private viewRenderRequest(includeLastRender = true): RenderSettings | undefined {
 		const current = this._currentRender?.preview ? undefined : this._currentRender?.renderRequest;
 		return current ?? (includeLastRender ? this._lastRender : undefined);
+	}
+
+	/**
+	 * Completes a pending view render at the pre-render's settings with the pre-render,
+	 * so the runtime's later answer to it can't replace the image again.
+	 */
+	private settlePendingRender(preRender: IRenderedPlot): void {
+		for (const pending of [this._currentRender, this._queuedRender]) {
+			if (pending && !pending.isComplete && !pending.preview &&
+				this.settingsEqual(pending.renderRequest, preRender)) {
+				pending.complete(preRender);
+			}
+		}
 	}
 
 	/**
@@ -618,7 +633,10 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 				this.startQueuedRenderIfNeeded();
 			});
 
-			this._commProxy.render(request);
+			// A pre-render may have settled the request while it waited.
+			if (!request.isComplete) {
+				this._commProxy.render(request);
+			}
 		}, delay);
 	}
 

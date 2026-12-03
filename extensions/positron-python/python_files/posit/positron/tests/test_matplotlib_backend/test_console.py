@@ -498,12 +498,43 @@ def test_mpl_pre_render_uses_render_settings(
     assert comm_open["msg_type"] == "comm_open"
     _verify_show_notification(show)
 
-    for pre_render in [comm_open["data"]["pre_render"], show["data"]["params"]["pre_render"]]:
+    # The figure is empty when it's created, so only the show has a pre-render.
+    assert "pre_render" not in (comm_open["data"] or {})
+    for pre_render in [show["data"]["params"]["pre_render"]]:
         assert pre_render["settings"] == settings.dict()
         image = Image.open(io.BytesIO(base64.b64decode(pre_render["data"])))
         threshold = 0.0 if size is not None else 0.1
         assert percent_difference(image.size[0], expected_pixels[0] * pixel_ratio) <= threshold
         assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
+
+
+def test_mpl_comm_open_pre_render_only_with_content(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # An empty figure isn't pre-rendered on comm_open: the frontend would show the empty image,
+    # then replace it when the figure is shown. A figure that already has content is.
+    pytest.importorskip("ipywidgets")
+    settings = PlotRenderSettings(size=None, pixel_ratio=1.0, format=PlotRenderFormat.Png)
+    plots_service.update_render_settings(settings)
+
+    shell.run_cell("plt.figure()").raise_error()
+    empty_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    assert "pre_render" not in (empty_comm.messages[0]["data"] or {})
+
+    # A figure drawn while an ipywidgets Output is capturing is opened after the cell.
+    shell.run_cell(
+        """\
+import ipywidgets as w
+with w.Output():
+    plt.figure()
+    plt.plot([1, 2])
+"""
+    ).raise_error()
+    drawn_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    assert drawn_comm is not empty_comm
+    comm_open = drawn_comm.messages[0]
+    assert comm_open["msg_type"] == "comm_open"
+    assert comm_open["data"]["pre_render"]["settings"] == settings.dict()
 
 
 @pytest.mark.usefixtures("no_render_settings")

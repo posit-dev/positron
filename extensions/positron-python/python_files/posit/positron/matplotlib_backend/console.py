@@ -89,6 +89,20 @@ def _detect_plotting_library() -> str:
     return "matplotlib"
 
 
+def _figure_has_content(figure: Figure) -> bool:
+    """Whether anything is drawn on the figure, besides its background."""
+    return bool(
+        figure.axes
+        or figure.artists
+        or figure.lines
+        or figure.patches
+        or figure.texts
+        or figure.images
+        or figure.legends
+        or figure.subfigs
+    )
+
+
 def _detach_figures(*, library_kinds: frozenset[str] | None = None) -> None:
     """
     Detach Positron figures from matplotlib's global registry.
@@ -306,7 +320,7 @@ class FigureManagerPositron(FigureManagerBase):
         # pane if it's not shown inside the Output; see `show` and `_detach_library_figures`.
         self._plot: Plot | None = None
         if kind not in _NO_PLOT_KINDS and not is_capturing():
-            self._plot = self._create_plot()
+            self._plot = self._create_plot(pre_render=_figure_has_content(canvas.figure))
 
     def _on_close(self) -> None:
         """
@@ -337,7 +351,7 @@ class FigureManagerPositron(FigureManagerBase):
             self._show_static()
         elif self._plot is None:
             # Opening the plot triggers a render from the frontend.
-            self._plot = self._create_plot()
+            self._plot = self._create_plot(pre_render=_figure_has_content(self.canvas.figure))
         else:
             self._plot.show()
 

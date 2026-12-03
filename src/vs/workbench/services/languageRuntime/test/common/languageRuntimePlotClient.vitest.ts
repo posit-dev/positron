@@ -156,6 +156,38 @@ describe('Positron - PlotClientInstance', () => {
 		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
 	});
 
+	it('settles a render in flight with a show event pre-rendered at its settings', async () => {
+		// No pre-render on comm_open, so the view's first render waits for the runtime.
+		const client = createPlotClient({});
+		const completed: string[] = [];
+		disposables.add(client.onDidCompleteRender(plot => completed.push(plot.uri)));
+		const viewRender = client.render({ width: 100, height: 100 }, 1);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+
+		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+		// The runtime answers the view's render after the show.
+		renderSpy.mock.calls[0][0].complete({
+			uri: 'data:image/png;base64,CCCC', size: { width: 100, height: 100 },
+			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
+		});
+
+		expect((await viewRender).uri).toBe('data:image/png;base64,BBBB');
+		await timeout(0);
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
+		expect(completed.every(uri => uri === 'data:image/png;base64,BBBB')).toBe(true);
+	});
+
+	it('does not send a render that a show event pre-rendered at its settings before it started', async () => {
+		const client = createPlotClient({});
+		const viewRender = client.render({ width: 100, height: 100 }, 1);
+
+		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+
+		expect((await viewRender).uri).toBe('data:image/png;base64,BBBB');
+		await timeout(0);
+		expect(renderSpy).not.toHaveBeenCalled();
+	});
+
 	/** Render a Save Plot preview that finishes, as the save dialog does. */
 	async function savePreview(client: PlotClientInstance, call: number): Promise<void> {
 		const preview = client.render({ width: 1200, height: 900 }, 2, PlotRenderFormat.Jpeg, true);

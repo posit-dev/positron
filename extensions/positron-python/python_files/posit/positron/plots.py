@@ -331,6 +331,8 @@ class PlotsService:
         kind: str,
         figure_num: int | str,
         on_close: Callable[[], None] | None = None,
+        *,
+        pre_render: bool = True,
     ) -> Plot:
         """
         Create a plot for the execute_request currently being handled.
@@ -347,6 +349,9 @@ class PlotsService:
             The figure number, used for generating plot names.
         on_close
             An optional callback to invoke when the plot is closed.
+        pre_render
+            Whether to send a pre-render with comm_open. Pass False when the plot has nothing
+            drawn yet, so the frontend doesn't show an empty image that a later show replaces.
 
         See Also
         --------
@@ -362,10 +367,10 @@ class PlotsService:
         # waits until the kernel is idle. Skip it until the frontend has sent render
         # settings: an image at a guessed size would be shown and then replaced.
         render_settings = self._current_render_settings
-        if render_settings is not None:
+        if pre_render and render_settings is not None:
             try:
-                pre_render = _render_to_plot_result(render, render_settings)
-                open_data["pre_render"] = pre_render.dict()
+                rendered = _render_to_plot_result(render, render_settings)
+                open_data["pre_render"] = rendered.dict()
             except Exception:
                 logger.warning("Failed to generate pre-render for comm_open", exc_info=True)
 
