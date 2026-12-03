@@ -772,3 +772,23 @@ suite('PostgreSQL Lazy pg Loading', () => {
 			{ connect: 'function', query: 'function' });
 	});
 });
+
+suite('PostgreSQL SSL Options', () => {
+	/** The `ssl` option the pg client was built with, for the test fields with the given SSL settings. */
+	async function sslOf(ssl: { ssl: boolean; sslVerify?: boolean }): Promise<unknown> {
+		const client = await buildPgClient({ kind: 'fields', host: 'localhost', port: 5432, user: 'testuser', password: 'testpass', database: 'testdb', ...ssl });
+		return (client as unknown as { ssl: unknown }).ssl;
+	}
+
+	// The Entra ID mechanism sends a bearer token as the password, so the server certificate has to
+	// be verified before the token is sent.
+	test('sslVerify verifies the server certificate', async () => {
+		assert.deepStrictEqual(await sslOf({ ssl: true, sslVerify: true }), { rejectUnauthorized: true });
+	});
+
+	test('without sslVerify, SSL keeps its current behavior', async () => {
+		assert.deepStrictEqual(
+			{ permissive: await sslOf({ ssl: true }), off: await sslOf({ ssl: false }) },
+			{ permissive: { rejectUnauthorized: false }, off: false });
+	});
+});
