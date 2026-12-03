@@ -235,17 +235,21 @@ export function ensureCommit(repo, commit) {
  * (CI); otherwise the explorer reuses its own.
  */
 export function mainBuildBrief(build, { repo, base, appArgs = '' }) {
+	// Forward slashes: the agent pastes these into bash, which eats Windows backslashes.
+	const slash = path => path.replaceAll('\\', '/');
+	const [launch, binary] = [slash(LAUNCH), slash(build.binary)];
+	repo = slash(repo);
 	return [
 		'## Main build',
 		'',
 		'A packaged build of main is ready for the main replay of each finding (see "On main" in your instructions).',
 		'',
 		`- Version ${build.version}, built from main at \`${build.commit}\`${build.pubDate ? ` (published ${build.pubDate})` : ''}. The base of this change is \`${base}\`; the daily is main as of its build, not the base.`,
-		`- Binary: \`${build.binary}\``,
+		`- Binary: \`${binary}\``,
 		appArgs
 			// The PR launch passes the Assistant key through launch.sh's secret stripping; do the same here.
-			? `- Launch: \`${LAUNCH} --app ${build.binary} --pass-env ANTHROPIC_API_KEY -- ${appArgs}\`, with the same launcher flags (before the \`--\`) as your PR instance.`
-			: `- Launch: \`${LAUNCH} --app ${build.binary}\`, followed by the same launcher flags and app arguments as your PR instance.`,
+			? `- Launch: \`${launch} --app ${binary} --pass-env ANTHROPIC_API_KEY -- ${appArgs}\`, with the same launcher flags (before the \`--\`) as your PR instance.`
+			: `- Launch: \`${launch} --app ${binary}\`, followed by the same launcher flags and app arguments as your PR instance.`,
 		`- Whether main has a \`needs\` ID: \`git -C ${repo} grep -q <id> ${build.commit} -- src extensions\` (exit 0: main has it; exit 1: main lacks it; any other exit: the lookup failed, so record \`couldNotRun\`).`,
 	].join('\n');
 }

@@ -105,6 +105,14 @@ test('mainBuildBrief gives the app arguments when the run knows them', () => {
 	assert.match(mainBuildBrief(build, { repo: '/r', base: 'a' }), /the same launcher flags and app arguments as your PR instance/);
 });
 
+test('mainBuildBrief gives Windows paths with forward slashes, which bash keeps', () => {
+	const build = { version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'win/x86_64', binary: 'D:\\a\\main\\Positron.exe' };
+	const brief = mainBuildBrief(build, { repo: 'D:\\a\\positron', base: 'a' });
+	assert.match(brief, /--app D:\/a\/main\/Positron\.exe`/);
+	assert.match(brief, /git -C D:\/a\/positron grep/);
+	assert.doesNotMatch(brief, /\\/);
+});
+
 test('ensureCommit is true for a commit the checkout has, and false for one it cannot fetch', () => withTmpDir('main-commit-', dir => {
 	const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 	git('init', '-q');
