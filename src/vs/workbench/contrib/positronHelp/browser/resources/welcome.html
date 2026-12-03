@@ -43,11 +43,8 @@
 		}
 
 		.survey-banner {
-			/* Zero width plus full min-width keeps the description text from widening
-			the column past the logo, while the banner still fills the column. */
-			width: 0;
-			min-width: 100%;
-			box-sizing: border-box;
+			/* Keeps the banner text from widening the column past the logo. */
+			contain: inline-size;
 			margin-bottom: 1.5em;
 			padding: 0.75em 1em;
 			border: 1px solid var(--vscode-contrastBorder, var(--vscode-editorWidget-border));
@@ -57,6 +54,10 @@
 
 		.survey-banner p {
 			margin: 0 0 0.5em;
+		}
+
+		.survey-banner p:last-child {
+			margin-bottom: 0;
 		}
 
 		.survey-banner-title {
