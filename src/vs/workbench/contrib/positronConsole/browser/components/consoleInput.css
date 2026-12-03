@@ -14,3 +14,8 @@
 	display: none;
 	background-color: red;
 }
+
+/* Hide the inline suggestion toolbar's More Actions menu, whose actions don't work in the Console input. */
+.console-input .inlineSuggestionsHints .action-item:has(.codicon-toolbar-more) {
+	display: none;
+}
