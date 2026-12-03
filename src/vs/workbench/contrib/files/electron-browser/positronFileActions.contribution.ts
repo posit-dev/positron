@@ -12,6 +12,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IListService } from '../../../../platform/list/browser/listService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
+import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { ResourceContextKey } from '../../../common/contextkeys.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -25,6 +26,10 @@ const INTEGRATED_BROWSER_EXTENSIONS = /\.(?:html?|mht(?:ml)?)$/i;
 
 /** Opens each selected local file with the application the OS associates with it. */
 async function openWithDefaultApplication(accessor: ServicesAccessor, resource?: URI): Promise<void> {
+	if (!accessor.get(IWorkspaceTrustManagementService).isWorkspaceTrusted()) {
+		return;
+	}
+
 	const explorerService = accessor.get(IExplorerService);
 	const openerService = accessor.get(IOpenerService);
 	const resources = getMultiSelectedResources(resource, accessor.get(IListService), accessor.get(IEditorService), accessor.get(IEditorGroupsService), explorerService);

@@ -8,6 +8,7 @@ import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actio
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IListService } from '../../../../../platform/list/browser/listService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
@@ -24,9 +25,11 @@ vi.mock('../../browser/files.js', async importOriginal => ({
 
 describe('Open with Default Application', () => {
 	const open = vi.fn(async () => true);
+	const isWorkspaceTrusted = vi.fn();
 	const folder = URI.file('/project/data');
 	const ctx = createLightTestContainer()
 		.stub(IOpenerService, { open })
+		.stub(IWorkspaceTrustManagementService, { isWorkspaceTrusted })
 		.stub(IExplorerService, {
 			findClosest: (resource: URI) => stubInterface<ExplorerItem>({ isDirectory: resource.path === folder.path })
 		})
@@ -35,7 +38,8 @@ describe('Open with Default Application', () => {
 		.stub(IEditorGroupsService, {})
 		.build();
 
-	async function run(selection: URI[]) {
+	async function run(selection: URI[], trusted = true) {
+		isWorkspaceTrusted.mockReturnValue(trusted);
 		mockGetMultiSelectedResources.mockReturnValue(selection);
 		const command = CommandsRegistry.getCommand(OPEN_WITH_DEFAULT_APPLICATION_COMMAND_ID)!;
 		await ctx.instantiationService.invokeFunction(command.handler, selection[0]);
@@ -59,6 +63,12 @@ describe('Open with Default Application', () => {
 		await run([file, folder, URI.parse('untitled:Untitled-1')]);
 
 		expect(open.mock.calls).toEqual([[file.toString(), { openExternal: true }]]);
+	});
+
+	it('does not open files when invoked directly in an untrusted workspace', async () => {
+		await run([URI.file('/project/report.pdf')], false);
+
+		expect(open).not.toHaveBeenCalled();
 	});
 
 	it('passes an encoded string that preserves special characters', async () => {
