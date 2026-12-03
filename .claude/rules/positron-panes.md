@@ -43,12 +43,12 @@ Never use `react-window`. Positron plans to remove it as a dependency. Variables
 Let the browser scroll an `overflow: auto` element, and add all three of these:
 
 - **Wheel on web:** `onWheel={keepWheelFromWorkbench}` (`src/vs/workbench/browser/positronWorkbenchWheel.ts`), as in `consoleInstance.tsx`. See [Why the wheel fails on web](#why-the-wheel-fails-on-web).
-- **Scrollbar styling:** `::-webkit-scrollbar` rules scoped to the pane's own class. See `consoleInstance.css`.
+- **Scrollbar styling:** import `src/vs/base/browser/ui/positronComponents/positronScrollbar.css` and add the `positron-scrollbar` class to the scrolling element, as in `panZoomImage.tsx`. It draws thin scrollbars in the theme's colors. To change the 8px size, set `--_positron-scrollbar-size` on the element or an ancestor, as `positronHistoryPanel.css` does.
 - **Scroll position when the pane is hidden:** subscribe to `IReactComponentContainer.onSaveScrollPosition` and `onRestoreScrollPosition`, and use `DOM.saveParentsScrollTop` and `restoreParentsScrollTop`. See `variablesInstance.tsx`. The pane's view class implements `IReactComponentContainer` and passes itself to the React component, as `PositronHistoryViewPane` does in `positronHistoryView.tsx`.
 
 If new content arrives at the bottom, decide whether the view should follow it. The console keeps the view at the bottom unless the user scrolls up, which the code calls scroll lock (`consoleInstance.tsx`). If the content can grow without limit, cap it, as the console does with its scrollback size setting.
 
-No shared component does this yet. Console, Variables, and History each handle some of these pieces by hand, and not consistently: History has no wheel fix. If you are about to repeat it again, create a shared React component in `src/vs/base/browser/ui/positronComponents/` that renders the `overflow: auto` element and handles all three. Keep the browser doing the scrolling (see [Avoid](#avoid)).
+There is no shared React component for these three, and none is needed. The wheel fix is one prop, the scrollbar look is one class, and saving the scroll position depends on how each view class is set up.
 
 Test wheel and trackpad scrolling in a web build (see the `drive-positron-web` skill), not only on desktop.
 
@@ -68,21 +68,22 @@ If an existing VS Code editor already does the job, such as the diff editor, emb
 
 ## Avoid
 
-- **Wrapping VS Code's scroll widget around React content.** This means `DomScrollableElement` or `SmoothScrollableElement`. Positron's `Scrollable` component (`src/vs/base/browser/ui/positronComponents/scrollable/Scrollable.tsx`) does this for the plot view only. Do not reuse it, and do not write another wrapper like it. Wrapping causes two problems:
-  - **React loses track of its element.** React remembers where each element it rendered sits on the page and uses that record to update or remove it later. The widget moves the element into a wrapper of its own without telling React. When React later updates or removes the element, it looks in the old place. The result is an error, or old content left on the page. The plot view hit this, which is why `dynamicPlotInstance.tsx` adds an extra wrapper div around `Scrollable`.
-  - **The scrollbar goes stale unless someone re-measures.** The widget only learns the content's size when told to re-measure (`scanDomNode()`). In React, content can change size from any child re-rendering, and the wrapper cannot see those changes. If the wrapper misses one, the scrollbar shows the wrong size or cannot reach the end of the content. The Welcome page hit this: upstream's getting-started editor (`gettingStarted.ts`) wraps Positron's React welcome page in `DomScrollableElement`, and the scrollbar went stale until a resize observer was added (posit-dev/positron#16024). Re-measuring on every render instead, as `Scrollable` does, forces the browser to recalculate the layout on every update, which slows down panes that update often.
+- **Wrapping VS Code's scroll widget around React content.** This means `DomScrollableElement` or `SmoothScrollableElement`. Positron's Plots pane used to do this through a `Scrollable` component, which was removed in posit-dev/positron#17570. Do not write another wrapper like it. Wrapping causes two problems:
+  - **React loses track of its element.** React remembers where each element it rendered sits on the page and uses that record to update or remove it later. The widget moves the element into a wrapper of its own without telling React. When React later updates or removes the element, it looks in the old place. The result is an error, or old content left on the page. The plot view hit this and needed an extra wrapper div around `Scrollable` to avoid it.
+  - **The scrollbar goes stale unless someone re-measures.** The widget only learns the content's size when told to re-measure (`scanDomNode()`). In React, content can change size from any child re-rendering, and the wrapper cannot see those changes. If the wrapper misses one, the scrollbar shows the wrong size or cannot reach the end of the content. The Welcome page hit this: upstream's getting-started editor (`gettingStarted.ts`) wraps Positron's React welcome page in `DomScrollableElement`, and the scrollbar went stale until a resize observer was added (posit-dev/positron#16024). Re-measuring on every render instead, as `Scrollable` did, forces the browser to recalculate the layout on every update, which slows down panes that update often.
 
   Embedding a VS Code widget is fine when the widget owns its own DOM and React renders nothing inside it, such as the code editor in the console input or the diff editor.
 - **Scrolling the element yourself with `scrollBy(e.deltaX, e.deltaY)`.** That ignores line-based wheel deltas, smooth scrolling, trackpad momentum, and Shift+wheel.
 - **Calling `preventDefault()` in a React `onWheel` handler.** React registers its wheel listener as passive (a promise to the browser never to cancel the event), so the browser ignores the call. If you really need to cancel a wheel event, use a native listener with `{ passive: false }`, as `dataGridWaffle.tsx` does.
 - **Unscoped `::-webkit-scrollbar` rules.** They change every scrollbar in the app.
+- **Copying `::-webkit-scrollbar` rules into a pane's CSS.** Use the `positron-scrollbar` class. Keep only the rules that differ in the pane, such as Variables hiding its horizontal scrollbar.
 
 ## Known scrolling bugs
 
 These are bugs to fix, not patterns to copy. If your change touches one, fix it or work around it on purpose, and say which in the PR.
 
-- **History and Runtime Sessions do not scroll with the wheel on web.** Neither calls `keepWheelFromWorkbench`. Confirmed for History in a web build: dragging the scrollbar works, but a trackpad scroll does nothing. Runtime Sessions is a developer-only pane with the same setup.
-- **Variables sets app-wide scrollbar CSS.** `variablesInstance.css` has `::-webkit-scrollbar` rules with no selector in front, including `height: 0`. That hides horizontal browser scrollbars across the app wherever another rule does not override it: a test scroll box in Positron Web had a horizontal scrollbar 0 pixels tall, and 15 pixels once `height: 0` was turned off. This likely explains the missing horizontal scrollbar in Plots (posit-dev/positron#2507), which led to `Scrollable`. Scope these rules to the Variables pane.
+- **Some scroll areas do not scroll with the wheel on web.** The console's session tab list and the Help search suggestions dropdown do not call `keepWheelFromWorkbench`, so a wheel or trackpad scroll over them does nothing.
+- **The History sticky date header blocks the wheel.** The header lies over the top of the History list but is not inside the element that scrolls. A wheel or trackpad scroll over the header moves nothing, on desktop and on web.
 - **The data grid handles navigation keys in `onKeyDown`.** `PositronList`, `PositronTree`, and the Data Explorer inherit keys users cannot rebind (see [keybindings.md](keybindings.md)). Use these components anyway. Fix it once in the data grid, not in each pane.
 
 ## Background

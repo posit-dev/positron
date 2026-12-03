@@ -17,6 +17,8 @@
 }
 
 .history-list-container {
+	/* The width of the list's scrollbar. The sticky header stops this far from the right edge. */
+	--_positron-scrollbar-size: 8px;
 	flex: 1;
 	overflow: hidden;
 	position: relative;
@@ -28,13 +30,12 @@
 	position: absolute;
 	top: 0;
 	left: 0;
-	right: 0;
+	right: var(--_positron-scrollbar-size);
 	z-index: 100;
 	display: flex;
 	border: none;
 	font-size: 11px;
 	padding-right: 8px;
-	margin-right: 8px;
 	align-items: center;
 	box-sizing: border-box;
 	text-transform: uppercase;

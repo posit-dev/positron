@@ -213,6 +213,19 @@ export class Plots {
 		});
 	}
 
+	/**
+	 * Expects the current plot's scroll area to have nothing to scroll in either direction.
+	 */
+	async expectPlotNotScrollable() {
+		await test.step('Expect the current plot to have nothing to scroll', async () => {
+			const scroller = this.code.driver.currentPage.locator('.plot-instance [data-testid="plot-scroller"]');
+			await expect.poll(() => scroller.evaluate(element => ({
+				horizontal: element.scrollWidth - element.clientWidth,
+				vertical: element.scrollHeight - element.clientHeight,
+			}))).toEqual({ horizontal: 0, vertical: 0 });
+		});
+	}
+
 	async finishLocator() {
 		await test.step('Click Finish in the plot locator prompt', async () => {
 			await this.code.driver.currentPage.locator(LOCATOR_FINISH_BUTTON).click();

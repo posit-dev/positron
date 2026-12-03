@@ -394,9 +394,8 @@ export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 			onMouseDown={locating ? () => wrapperRef.current?.focus() : undefined}
 		>
 			{showBanner && <PlotLocatorBanner onFinish={() => services.positronPlotsService.resolveLocator(undefined)} />}
-			<div ref={progressRef}></div>
-			{/* Scrollable moves its element out of React's tree, so give React a wrapper it can remove. */}
-			{uri && <div style={{ display: 'contents' }}>{renderedImage()}</div>}
+			<div ref={progressRef} className='plot-progress'></div>
+			{uri && renderedImage()}
 			{!uri && placeholderImage()}
 		</div>
 	);
