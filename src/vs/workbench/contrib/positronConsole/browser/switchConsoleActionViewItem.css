@@ -38,6 +38,11 @@
 	display: block !important;
 	background-color: unset !important;
 	padding: 0 22px 0 6px;
+	/*
+	 * Shrink with the container, which can be narrower than the select box's 100px minimum,
+	 * so the right padding keeps the text clear of the dropdown arrow.
+	 */
+	min-width: 0;
 }
 
 .monaco-pane-view .pane > .pane-header .monaco-action-bar .switch-console {
