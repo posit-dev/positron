@@ -5,9 +5,11 @@
 
 import { expect } from '@playwright/test';
 import { Code } from '../../infra/code.js';
-import { generateTOTP } from '../../utils/totp.js';
-import { isOktaLockedOut, otpRetryDelayMs } from '../../utils/otpRetry.js';
+import { installPasskey, readPositronServiceAccountCredentials, selectPasskeyFactor } from '../../utils/oktaSignIn.js';
 import { expectSecretValue, fillSecretValue } from '../../utils/secretInput.js';
+
+/** The Linux user that Workbench makes for the OpenID sign-in of the Positron service account. */
+export const WORKBENCH_OPENID_USER = 'positron.service';
 
 export class AuthPage {
 	get username() { return this.code.driver.currentPage.getByRole('textbox', { name: 'username' }); }
@@ -30,25 +32,14 @@ export class AuthPage {
 
 	/**
 	 * Sign in via Azure OIDC. Requires Workbench to be configured with auth-openid=1 against the
-	 * Azure AD tenant. Clicks the OIDC Sign In button, navigates the Microsoft -> Okta -> OTP flow
-	 * using the service account credentials, then handles the "Stay signed in?" prompt and lands
-	 * back on the PWB homepage.
-	 *
-	 * Env vars (loaded by the workflow via 1Password):
-	 * - IDE_SERVICE_ACCOUNT_EMAIL  (the rstudio-ide-test service account UPN)
-	 * - IDE_SERVICE_ACCOUNT_PASSWORD
-	 * - IDE_SERVICE_ACCOUNT_OTP_SECRET (base32 TOTP seed)
+	 * Azure AD tenant. Clicks the OIDC Sign In button, navigates the Microsoft -> Okta flow as the
+	 * Positron service account (password, then its passkey, answered by a virtual authenticator;
+	 * see oktaSignIn.ts), then handles the "Stay signed in?" prompt and lands back on the PWB
+	 * homepage. The session runs as the JIT user WORKBENCH_OPENID_USER.
 	 */
 	async signInWithAzure(): Promise<void> {
 		const page = this.code.driver.currentPage;
-		const serviceAccountEmail = process.env.IDE_SERVICE_ACCOUNT_EMAIL;
-		const serviceAccountPassword = process.env.IDE_SERVICE_ACCOUNT_PASSWORD;
-		const otpSecret = process.env.IDE_SERVICE_ACCOUNT_OTP_SECRET;
-		if (!serviceAccountEmail || !serviceAccountPassword || !otpSecret) {
-			throw new Error(
-				'signInWithAzure requires IDE_SERVICE_ACCOUNT_EMAIL, IDE_SERVICE_ACCOUNT_PASSWORD, and IDE_SERVICE_ACCOUNT_OTP_SECRET env vars to be set'
-			);
-		}
+		const account = readPositronServiceAccountCredentials();
 
 		// 1. Click the OIDC Sign In button on the PWB landing page (redirects to Microsoft).
 		await expect(this.signInButton).toBeVisible({ timeout: 15000 });
@@ -56,45 +47,24 @@ export class AuthPage {
 
 		// 2. Microsoft sign-in page: enter the service account UPN and click Next.
 		const msUsername = page.locator('input[type="email"], input[name="loginfmt"]').first();
-		await this.typeIntoField(msUsername, serviceAccountEmail);
+		await this.typeIntoField(msUsername, account.email);
 		await page.getByRole('button', { name: /^Next$/ }).click();
 
-		// 3. Microsoft federates to posit.okta.com for password.
+		// 3. Microsoft federates to posit.okta.com for the password.
+		await page.waitForURL(/okta\.com/, { timeout: 60000 });
+		await installPasskey(page, account.passkeyCredential);
 		//    Wait for the Okta page to settle so Angular has bound the form before we type.
 		await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => { /* not all browsers honor networkidle, fall through */ });
 		const oktaPassword = page.locator('input[type="password"]').first();
-		await this.typeIntoField(oktaPassword, serviceAccountPassword, { secret: true });
+		await this.typeIntoField(oktaPassword, account.password, { secret: true });
 		await page.getByRole('button', { name: /^Verify$/ }).click();
 
-		// 4. OTP prompt. The TOTP secret is shared across parallel shards, so a code can be
-		//    rejected (reused by another shard) or the account can be locked out ("too many
-		//    attempts"). Retry up to 3 times, backing off with jitter between attempts so we
-		//    fall into a different TOTP window than the competing shard. See otpRetry.ts.
-		const otpField = page.locator('input[autocomplete="one-time-code"], input[type="tel"], input[type="text"]').first();
-		const verifyOtpButton = page.getByRole('button', { name: /^Verify$/ });
+		// 4. Passkey challenge. Nothing is shared between parallel shards, so there is no retry.
 		const staySignedInYes = page.getByRole('button', { name: /^Yes$/ });
-
-		const maxAttempts = 3;
-		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-			await this.typeIntoField(otpField, generateTOTP(otpSecret));
-			await verifyOtpButton.click();
-
-			// Success when the "Stay signed in?" prompt appears.
-			try {
-				await expect(staySignedInYes).toBeVisible({ timeout: 10000 });
-				break;
-			} catch (err) {
-				if (attempt === maxAttempts) {
-					throw new Error(`OTP authentication failed after ${maxAttempts} attempts`);
-				}
-				const lockedOut = await isOktaLockedOut(page);
-				const delay = otpRetryDelayMs(lockedOut);
-				this.code.logger.log(`Azure OTP not accepted (attempt ${attempt}/${maxAttempts}, lockedOut=${lockedOut}); backing off ${delay}ms before retry`);
-				await page.waitForTimeout(delay);
-			}
-		}
+		await selectPasskeyFactor(page, this.code.logger, 'Workbench Azure', staySignedInYes);
 
 		// 5. "Stay signed in?" -> Yes. Lands back on the PWB homepage.
+		await expect(staySignedInYes).toBeVisible({ timeout: 45000 });
 		await staySignedInYes.click();
 	}
 

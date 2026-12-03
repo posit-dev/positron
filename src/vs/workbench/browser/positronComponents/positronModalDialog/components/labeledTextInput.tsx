@@ -41,6 +41,7 @@ export interface LabeledTextInputProps {
 	 */
 	maxLength?: number;
 	disabled?: boolean;
+	readOnly?: boolean;
 }
 
 /**
@@ -83,6 +84,7 @@ export const LabeledTextInput = forwardRef<HTMLInputElement, LabeledTextInputPro
 					max={props.max}
 					maxLength={props.maxLength}
 					min={props.min}
+					readOnly={props.readOnly}
 					type={props.type}
 					value={props.value}
 					onChange={props.onChange}

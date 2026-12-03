@@ -6,15 +6,15 @@ description: >
   showing or reading an HTML file, URL or app in the Viewer, finding or adding
   interpreters, listing, switching, starting, restarting or interrupting
   sessions, setting up Python, reading, installing or updating a session's
-  packages, running, stopping, debugging or troubleshooting a web app
-  (Shiny, Flask, Dash, Streamlit, FastAPI, Gradio, marimo), reading Data
-  Connections and their tables and columns, creating, editing or running
-  notebook cells, and reading help. Use when the user wants Positron itself
-  to act or to know what is installed, not to run code. Triggers: "show the
-  variables pane", "open data.csv", "show this HTML in the Viewer", "switch to
-  my R session", "my session is stuck", "is pandas installed?", "set up a
-  Python environment", "why won't my shiny app start", "what tables are in my
-  warehouse", "add a cell to this notebook".
+  packages, running, stopping or debugging a web app (Shiny, Flask, Dash,
+  Streamlit, FastAPI, Gradio, marimo), exploring Data Connections (catalogs,
+  tables, metric and semantic views), creating, editing or running notebook
+  cells, and reading help. Use when the user wants Positron itself to act or
+  to know what is installed, not to run code. Triggers: "show the variables
+  pane", "open data.csv", "show this HTML in the Viewer", "switch to my R
+  session", "my session is stuck", "is pandas installed?", "set up a Python
+  environment", "why won't my shiny app start", "explore my Databricks
+  catalog", "add a cell to this notebook".
 ---
 
 # Positron IDE commands
@@ -134,8 +134,10 @@ default, or wherever the user's preview mode setting points.
 **Data connections and schemas** -- [references/data-connections.md]({{skill_dir}}/references/data-connections.md)
 Read when the user asks about: the database or warehouse connections they have
 configured, which of them are connected, the tables and columns a live
-connection exposes, where a table's or column's data comes from or what is
-built from it (lineage), or writing a query against one of their connections.
+connection exposes, what a table, column or metric means (its comment,
+definition or expression), where a table's or column's data comes from or what is
+built from it (lineage), or writing a query against one of their connections --
+including a Snowflake semantic view or Databricks metric view.
 
 **Notebooks** -- [references/notebooks.md]({{skill_dir}}/references/notebooks.md)
 Read when the user wants to create a Jupyter notebook, or read, insert, edit,

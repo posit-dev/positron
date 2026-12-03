@@ -282,7 +282,7 @@ Workbench gives a session AWS credentials only when the user signs in through Op
 The install does not assign an AWS role, because Workbench registers the test account only at its first sign-in. The e2e fixture assigns the role after that sign-in. To assign the role by hand, sign in one time, then run:
 
 ```bash
-docker exec test sudo rstudio-server set-aws-role-arns rstudio-ide-test <role ARN>
+docker exec test sudo rstudio-server set-aws-role-arns positron.service <role ARN>
 ```
 
 The Redshift workgroup that the e2e test connects to is private. The machine that runs the container must be on the Tailscale network.

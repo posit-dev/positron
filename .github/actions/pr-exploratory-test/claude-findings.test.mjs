@@ -50,6 +50,11 @@ test('latestRun takes only the newest workflow comment, not a quote of one', () 
 	assert.match(latestRun([newer, running]).problem, /newest exploratory run on this PR \(1234567\) has no report/);
 });
 
+test('latestRun reads a Windows run\'s report link', () => {
+	const win = BASE.replace('ubuntu-x64', 'windows-x64');
+	assert.deepEqual(latestRun([result(win, '2026-11-02T00:00:00Z')]), { run: '38443304195', model: 'opus', report: `${win}/index.html`, sha: '78afc20' });
+});
+
 test('findingsPrompt wraps the texts in its tag and says what is missing or why none loaded', () => {
 	const out = findingsPrompt({ asked: [1, 2, 3], texts: new Map([[1, '## Finding 1\nBroken.\n']]), tooLarge: new Set([3]), report: `${BASE}/index.html`, sha: '78afc20', tag: 't1' });
 	assert.match(out, /run on commit 78afc20/);

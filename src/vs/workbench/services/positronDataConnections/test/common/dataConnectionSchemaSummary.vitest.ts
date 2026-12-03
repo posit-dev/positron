@@ -105,17 +105,20 @@ describe('summarizeDataConnectionSchema', () => {
 			.toEqual({ retained: [true], released: [1, 2, 3] });
 	});
 
-	it('frees every handle it was given when a fetch fails partway through the walk', async () => {
-		// A walk that throws is still holding handles the ext host keeps through the pane's
-		// refreshes; left unreleased, they would stay until the connection closes.
+	it('reports an object it cannot list and summarizes the rest, freeing every handle', async () => {
+		// One unreadable object -- a foreign catalog whose source is down, say -- must not cost the
+		// caller the rest of the schema, and the handles fetched before it must still be freed.
 		const calls = { retained: [] as (boolean | undefined)[], released: [] as number[], handedOut: [] as number[] };
 		const handle = createFakeHandle([
 			{ name: 'Tables', kind: 'groupTables', children: [{ name: 'orders', kind: 'table', children: [{ name: 'id', kind: 'field' }] }] },
 			{ name: 'Views', kind: 'groupViews', children: [], failsWith: 'connection lost' },
 		], 1, [], calls);
 
-		await expect(summarizeDataConnectionSchema(handle)).rejects.toThrow('connection lost');
-
+		expect((await summarizeDataConnectionSchema(handle)).lines).toEqual([
+			'Tables [groupTables]',
+			'Tables.orders [table] (id)',
+			'Views [groupViews] !unreadable "connection lost"',
+		]);
 		expect([...calls.released].sort((a, b) => a - b)).toEqual(calls.handedOut);
 	});
 

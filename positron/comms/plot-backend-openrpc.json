@@ -111,6 +111,14 @@
 					"schema": {
 						"$ref": "#/components/schemas/plot_render_format"
 					}
+				},
+				{
+					"name": "preview",
+					"description": "Whether the render is a one-off that no plot view displays, such as for Save Plot or Copy Plot. The runtime should not pre-render the plot at a preview's settings. Defaults to false.",
+					"schema": {
+						"type": "boolean"
+					},
+					"required": false
 				}
 			],
 			"result": {
@@ -220,7 +228,7 @@
 				"description": "The settings used to render the plot",
 				"properties": {
 					"size": {
-						"description": "Plot size to render the plot to",
+						"description": "Plot size to render the plot to. If not provided, the plot is rendered at its intrinsic size.",
 						"$ref": "#/components/schemas/plot_size"
 					},
 					"pixel_ratio": {
@@ -232,7 +240,7 @@
 						"$ref": "#/components/schemas/plot_render_format"
 					}
 				},
-				"required": ["size", "pixel_ratio", "format"],
+				"required": ["pixel_ratio", "format"],
 				"rust": {
 					"copy": true
 				}

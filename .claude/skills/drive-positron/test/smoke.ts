@@ -387,6 +387,10 @@ const cases: Case[] = [
 	{ name: 'qmd wait 1', run: ['qmd.sh', '--file', 'report.qmd', 'wait', '1', '30'], check: o => includes(o.json!.output?.text, 'qmd-answer 42') || includes(o.json!.toolbar?.buttons, 'Run this cell') || logged('qmd.sh -s=net1: read report.qmd cell 1 after wait: completed') },
 	{ name: 'qmd read', run: ['qmd.sh', '--file', 'report.qmd', 'read'], check: o => includes(o.json!.outputs, 'qmd-answer 42') },
 	{ name: 'qmd stop a finished cell', run: ['qmd.sh', '--file', 'report.qmd', 'stop', '1'], fail: true, check: o => includes(o.json!.error, 'the toolbar shows Run this cell') },
+	// With inline output, Ctrl+Enter runs the line in the document's kernel, not a console.
+	{ name: 'editor run a line in a .qmd runs it inline', before: putCursorOnReportCode, run: ['editor.sh', 'run'], check: o => includes(o.json!.shown, 'quarto cell') },
+	// run returns on the first toolbar change; the next case needs the cell idle again.
+	{ name: 'qmd wait 1 after the inline run', run: ['qmd.sh', '--file', 'report.qmd', 'wait', '1', '30'], check: o => includes(o.json!.toolbar?.buttons, 'Run this cell') },
 	// The last run's output stays under the cell until the new run prints: run reports only this run's.
 	{ name: 'qmd run 1 again', run: ['qmd.sh', '--file', 'report.qmd', 'run', '1'], check: o => o.json!.toolbar?.executionId === o.json!.before?.toolbar?.executionId && 'the execution id did not change' },
 	// More cell actions: a menu opening is a change; menu lists and closes it, or chooses.
@@ -577,6 +581,12 @@ function showFilmstrip(): string | undefined {
 function showInstalledExtensions(): string | undefined {
 	const o = sh([join(scripts, 'palette-run.sh'), '--session', SESSION, 'Extensions: Show Installed Extensions']);
 	return o.json?.ok ? undefined : `palette-run.sh Extensions: Show Installed Extensions: ${o.json?.error ?? o.stderr}`;
+}
+
+/** A case's `before`: puts the cursor on line 9 of report.qmd, a line of code inside its first cell. */
+function putCursorOnReportCode(): string | undefined {
+	const o = sh([join(scripts, 'editor.sh'), '--session', SESSION, 'goto', '9']);
+	return o.json?.ok ? undefined : `editor.sh goto 9: ${o.json?.error ?? o.stderr}`;
 }
 
 /** A case's `before`: puts the error console behind another, reads the Console view (which marks it stacked), then brings it back. */
