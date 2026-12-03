@@ -284,7 +284,7 @@ export function environment(platform) {
 	return [
 		'Available in this run:',
 		...(windows ? [
-			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`. Git Bash turns an argument that starts with `/` into a Windows path when it runs a Windows program such as `node`, so put `MSYS_NO_PATHCONV=1` before a helper command that passes such a value, for example `$DATABRICKS_HTTP_PATH`.',
+			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
 			'- R: the current release, which is the default, and the previous minor release, which has no packages installed.',
 		] : [
