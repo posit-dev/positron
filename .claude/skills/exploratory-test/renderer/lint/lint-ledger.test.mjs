@@ -277,6 +277,15 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		`# Test ledger\n\n## Environment\n- x\n\n## Files\n- files/report #1.txt | test file | S01\n\n## S01 - x\nStatus: pass\nResult: ok\n\nPreconditions:\n- odd names | | A workspace with \`report #1.txt\` and \`files/report #1.txt\`${saved ? '' : ' and `report #2.txt`'}\n\nSteps:\n1. Open the files.\n`,
 		{ fileExists: () => true, listFiles: () => ['files/report #1.txt'] },
 	).filter(t => t.includes('not saved'))),
+	'an odd saved name blanks only itself, in any case, and says when two files share it': () => [
+		[['files/proj/', 'files/proj/x.txt'], '`data.csv` in `files/proj/`'],
+		[['files/config.js'], '`config.js` and `config.json`'],
+		[['files/a/report #1.txt', 'files/b/report #1.txt'], '`report #1.txt`'],
+		[['files/Report #1.TXT'], '`report #1.txt`'],
+	].flatMap(([paths, state]) => lintLedgerOnly(
+		`# Test ledger\n\n## Environment\n- x\n\n## Files\n${paths.map(p => `- ${p} | test file | S01\n`).join('')}\n## S01 - x\nStatus: pass\nResult: ok\n\nPreconditions:\n- odd names | | A workspace with ${state}\n\nSteps:\n1. Open the files.\n`,
+		{ fileExists: () => true, listFiles: () => paths },
+	).filter(t => /not saved|matches/.test(t))),
 	'a precondition about a file that does not exist does not ask for it to be saved': () => each(t => pre(t, 'db'), ['`missing.sqlite` does not exist in the workspace', '`missing.sqlite` in the workspace']),
 
 	// Titles, Observed and Expected.

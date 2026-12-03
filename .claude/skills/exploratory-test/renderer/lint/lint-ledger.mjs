@@ -253,7 +253,11 @@ function lintFiles(markdown, ledger, needs, { fileExists, listFiles }) {
 		}
 		// A setup that is about a file not being there names it on purpose.
 		const absent = /\b(does not exist|doesn't exist|nonexistent|non-existent|missing|absent|not there|deleted)\b/i.test(String(text).replace(/`[^`]*`/g, ''));
-		for (const m of blankOddNames(String(text), files).matchAll(FILE_NAME)) {
+		const odd = blankOddNames(String(text), files);
+		for (const [name, same] of absent ? [] : odd.ambiguous) {
+			problems.push(problem('file-name-ambiguous', `${where} names ${name}, which matches ${same.join(' and ')}; name it by its files/ path`));
+		}
+		for (const m of odd.text.matchAll(FILE_NAME)) {
 			if (twice.has(m[1]) || absent) { continue; }
 			// "user settings.json" is the app's own file; the setting goes in the step.
 			// A files/ path is the rule above's.
@@ -280,10 +284,22 @@ const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'i');
 /**
  * The text with each listed name FILE_NAME can't read whole blanked, so a saved
  * `report #1.txt` isn't taken for an unsaved `1.txt`. Not basename(), which cuts a URL at # or ?.
+ * Also the blanked names that match more than one listed file.
  */
 function blankOddNames(text, files) {
-	const odd = files.flatMap(f => [f.path, f.path.split('/').pop()]).filter(n => !WHOLE_FILE_NAME.test(n));
-	return odd.sort((a, b) => b.length - a.length).reduce((t, n) => t.split(n).join(' '), text);
+	const paths = files.map(f => f.path);
+	const tail = p => p.split('/').pop().toLowerCase();
+	const odd = [...new Set([...paths, ...paths.map(p => p.split('/').pop())])].filter(n => n && !WHOLE_FILE_NAME.test(n));
+	const ambiguous = [];
+	for (const n of odd.sort((a, b) => b.length - a.length)) {
+		// Only where the name stands alone, so a saved config.js leaves config.json.
+		const blanked = text.replace(new RegExp(`(?<![\\w/.:@-])${escapeRegExp(n)}(?!\\w|\\.\\w)`, 'gi'), ' ');
+		if (blanked === text) { continue; }
+		text = blanked;
+		const same = paths.filter(p => tail(p) === n.toLowerCase());
+		if (same.length > 1) { ambiguous.push([n, same]); }
+	}
+	return { text, ambiguous };
 }
 
 // The app's own configuration files, named by where a setting lives.
