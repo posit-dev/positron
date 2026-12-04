@@ -330,9 +330,8 @@ export function environment(platform, { fillEnv = true } = {}) {
 export const ENVIRONMENT = environment('linux', { fillEnv: false });
 
 /**
- * A job-log warning naming each `$VAR` that environment() promises but `env`
- * leaves unset or empty, or null when all are set. The list lives here and the
- * job env in positron-builds, so a dropped secret otherwise surfaces as a false finding.
+ * A job-log warning naming each `$VAR` environment() promises that `env` lacks, or null.
+ * The job env lives in positron-builds, so a dropped secret would otherwise read as a finding.
  */
 export function missingEnvWarning(platform, env) {
 	const names = [...new Set(environment(platform).match(/\$[A-Z][A-Z0-9_]*/g) ?? [])].map(n => n.slice(1));

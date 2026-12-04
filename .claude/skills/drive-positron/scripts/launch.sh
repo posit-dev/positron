@@ -638,9 +638,8 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	STRIP_FILE_NATIVE="$(to_native_path "$STRIP_FILE")"
 	STRIP_FILE_NATIVE="${STRIP_FILE_NATIVE//\'/\'\'}"
 
-	# Also drop what Git Bash adds, so the app sees what a Start menu launch
-	# does: its own variables, and its tool folders on PATH that the
-	# registry PATH does not list (they shadow Windows' find, sort and more).
+	# Also drop Git Bash's own variables and its PATH folders the registry does not
+	# list (they shadow Windows' find and sort): a Start menu launch has neither.
 	GIT_ROOT="$(cygpath -w /)"
 	GIT_ROOT="${GIT_ROOT%\\}"
 	GIT_ROOT="${GIT_ROOT//\'/\'\'}"
