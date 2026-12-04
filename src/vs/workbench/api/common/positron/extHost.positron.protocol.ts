@@ -9,6 +9,7 @@ import { IHostedLanguageContribution, ILanguageRuntimeInfo, ILanguageRuntimeMeta
 import { createProxyIdentifier, IRPCProtocol, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { MainContext, IWebviewPortMapping, WebviewExtensionDescription, ExtHostQuickOpenShape, ITextEditorAddData, IEditorPropertiesChangeData } from '../extHost.protocol.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
+import { IProcessEnvironment, OperatingSystem } from '../../../../base/common/platform.js';
 import { IEditorContext } from '../../../services/frontendMethods/common/editorContext.js';
 import { IPackageRepositoryRequest, IPackageRepositoryResponse } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { RuntimeClientType, LanguageRuntimeSessionChannel } from './extHostTypes.positron.js';
@@ -33,6 +34,7 @@ import { IPlotSize } from '../../../services/positronPlots/common/sizingPolicy.j
 import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { Event } from '../../../../base/common/event.js';
+import { IAgentTerminal, IAgentTerminalCommand, IAgentTerminalCreateOptions, IAgentTerminalOutput, IAgentTerminalStatus } from '../../../contrib/positronAgentTerminal/common/agentTerminalService.js';
 import { IThreeButtonModalDialogPromptOptions } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
 
 // NOTE: This check is really to ensure that extHost.protocol is included by the TypeScript compiler
@@ -469,9 +471,22 @@ export interface ExtHostDataExplorerShape {
 
 export interface MainThreadEnvironmentShape extends IDisposable {
 	$getEnvironmentContributions(filter?: EnvironmentContributionFilter): Promise<Record<string, EnvironmentVariableAction[]>>;
+	$resolveTerminalEnvironment(baseEnv: IProcessEnvironment, workspaceFolder: UriComponents | undefined, excludeExtensions: readonly string[], os: OperatingSystem): Promise<IProcessEnvironment>;
 }
 
 export interface ExtHostEnvironmentShape { }
+
+export interface MainThreadAgentTerminalShape extends IDisposable {
+	$createTerminal(extensionId: string, options: IAgentTerminalCreateOptions): Promise<IAgentTerminal>;
+	$getTerminals(extensionId: string): Promise<IAgentTerminal[]>;
+	$runCommand(extensionId: string, terminalId: string, commandLine: string, waitMs: number, token: CancellationToken): Promise<IAgentTerminalCommand>;
+	$waitForCommand(extensionId: string, terminalId: string, commandId: string, waitMs: number, token: CancellationToken): Promise<IAgentTerminalCommand>;
+	$getStatus(extensionId: string, terminalId: string): Promise<IAgentTerminalStatus>;
+	$readOutput(extensionId: string, terminalId: string, commandId: string, offset: number, limit: number): Promise<IAgentTerminalOutput>;
+	$interrupt(extensionId: string, terminalId: string): Promise<void>;
+	$show(extensionId: string, terminalId: string, preserveFocus: boolean): Promise<void>;
+	$disposeTerminal(extensionId: string, terminalId: string): Promise<void>;
+}
 
 export interface ISerializedAgentCommandArg {
 	name: string;
@@ -718,6 +733,7 @@ export const MainPositronContext = {
 	MainThreadModalDialogs: createProxyIdentifier<MainThreadModalDialogsShape>('MainThreadModalDialogs'),
 	MainThreadConsoleService: createProxyIdentifier<MainThreadConsoleServiceShape>('MainThreadConsoleService'),
 	MainThreadEnvironment: createProxyIdentifier<MainThreadEnvironmentShape>('MainThreadEnvironment'),
+	MainThreadAgentTerminal: createProxyIdentifier<MainThreadAgentTerminalShape>('MainThreadAgentTerminal'),
 	MainThreadContextKeyService: createProxyIdentifier<MainThreadContextKeyServiceShape>('MainThreadContextKeyService'),
 	MainThreadMethods: createProxyIdentifier<MainThreadMethodsShape>('MainThreadMethods'),
 	MainThreadConnections: createProxyIdentifier<MainThreadConnectionsShape>('MainThreadConnections'),

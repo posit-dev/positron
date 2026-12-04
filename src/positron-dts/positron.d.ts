@@ -4269,7 +4269,42 @@ declare module 'positron' {
 		ProcessCreation = 'processCreation',
 	}
 
+	/**
+	 * Options for {@link environment.resolveTerminalEnvironment}.
+	 */
+	export interface ResolveTerminalEnvironmentOptions {
+		/** The environment to start from. */
+		baseEnv: { [key: string]: string | undefined };
+
+		/**
+		 * The workspace folder whose scoped contributions apply too. When
+		 * omitted, or not a folder open in the workspace, only contributions
+		 * that apply everywhere are used.
+		 */
+		workspaceFolder?: vscode.Uri;
+
+		/** The IDs of extensions whose contributions are left out. */
+		excludeExtensions?: readonly string[];
+	}
+
 	namespace environment {
+		/**
+		 * Add to an environment what terminals add to theirs, in the same order:
+		 * the `terminal.integrated.env.*` setting, `LANG` as
+		 * `terminal.integrated.detectLocale` decides, and the environment
+		 * variable changes extensions contribute, with the same precedence and
+		 * for the workspace folder. References such as `${env:HOME}` resolve
+		 * against `baseEnv`; one that can't be resolved is left as it is.
+		 *
+		 * The environment is for processes without shell integration, so
+		 * contributions terminals apply through shell integration are applied
+		 * directly. Variables that identify the terminal, such as
+		 * `TERM_PROGRAM`, aren't added.
+		 *
+		 * @returns `baseEnv` with these additions.
+		 */
+		export function resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }>;
+
 		/**
 		 * Get the environment variable contributions for the current session.
 		 *
@@ -4280,6 +4315,206 @@ declare module 'positron' {
 		 * @returns A map of extension IDs to arrays of environment variable actions.
 		 */
 		export function getEnvironmentContributions(filter?: EnvironmentContributionFilter): Thenable<Record<string, EnvironmentVariableAction[]>>;
+	}
+
+	/**
+	 * Options for creating an agent terminal.
+	 */
+	export interface AgentTerminalOptions {
+		/** The name shown in the terminal's tab. */
+		name: string;
+
+		/** The working directory to start the shell in. */
+		cwd?: string | vscode.Uri;
+
+		/**
+		 * Variables to add to the shell's environment. A `null` value removes
+		 * the variable. Unless `strictEnv` is set, extensions' environment
+		 * variable contributions apply too, as in other terminals. The user's
+		 * shell startup files always run.
+		 *
+		 * The shell also gets variables that keep tools from waiting for input,
+		 * which `env` can override or remove: `AI_AGENT` (the extension's ID,
+		 * with characters other than letters, digits, `_`, and `-` replaced by
+		 * `_`), `GIT_PAGER=cat`, `GIT_EDITOR=:`, `GIT_MERGE_AUTOEDIT=no`, and
+		 * `DEBIAN_FRONTEND=noninteractive`. In zsh, `!` history expansion is off.
+		 */
+		env?: { [key: string]: string | null | undefined };
+
+		/**
+		 * Whether `env` is the shell's whole environment. When true, the
+		 * terminal does not inherit Positron's environment, apply extensions'
+		 * environment variable contributions, or add the variables other
+		 * terminals get, such as `TERM_PROGRAM` and `LANG`.
+		 */
+		strictEnv?: boolean;
+
+		/** The shell to run. Defaults to the user's default terminal profile. */
+		shellPath?: string;
+
+		/** Arguments for `shellPath`. */
+		shellArgs?: string[] | string;
+	}
+
+	/**
+	 * A command run in an agent terminal.
+	 */
+	export interface AgentTerminalCommand {
+		/** The command's ID, unique within its terminal. */
+		readonly id: string;
+
+		/** The command line, as sent or as the shell reported it. */
+		readonly commandLine: string;
+
+		/** Whether the command is still running. */
+		readonly running: boolean;
+
+		/**
+		 * The exit code the shell reported, once the command finished.
+		 * PowerShell reports only success (0) or failure (1).
+		 */
+		readonly exitCode: number | undefined;
+
+		/** When the command started, in milliseconds since the epoch. */
+		readonly startTime: number;
+
+		/** When the command finished, in milliseconds since the epoch. */
+		readonly endTime: number | undefined;
+
+		/** How many lines of the command's output the terminal holds. */
+		readonly lineCount: number;
+
+		/**
+		 * Whether the command's first lines scrolled out of the terminal's
+		 * scrollback (the `terminal.integrated.scrollback` setting). The output
+		 * then starts at the oldest line the terminal holds, and line numbers
+		 * shift as more lines scroll out.
+		 */
+		readonly outputTrimmed: boolean;
+	}
+
+	/**
+	 * Part of a command's output.
+	 */
+	export interface AgentTerminalOutput {
+		/** The command, as of this read. */
+		readonly command: AgentTerminalCommand;
+
+		/** The line number of the first line returned, 0-based. */
+		readonly offset: number;
+
+		/**
+		 * The lines as the terminal shows them, so a progress bar keeps only its
+		 * last state. Lines longer than 1,000 characters are cut and end with
+		 * ` [truncated]`. While the command runs, the last line may be
+		 * unfinished.
+		 */
+		readonly lines: string[];
+
+		/** Where the next read starts, or `undefined` if these lines reach the end of the output so far. */
+		readonly nextOffset: number | undefined;
+	}
+
+	/**
+	 * The state of an agent terminal.
+	 */
+	export interface AgentTerminalStatus {
+		/** Whether the shell exited or the user closed the terminal. */
+		readonly exited: boolean;
+
+		/** The shell's exit code, if it exited and reported one. */
+		readonly exitCode: number | undefined;
+
+		/** The terminal's most recent commands (up to 50), oldest first. */
+		readonly commands: AgentTerminalCommand[];
+	}
+
+	/**
+	 * A terminal an agent runs commands in. It appears in the Terminal pane
+	 * with an agent icon. Commands run one at a time. Their output is read from
+	 * the terminal's scrollback, so an extension can find the terminal again with
+	 * {@link agentTerminals.getAll} and read it after the extension host restarts
+	 * or the window reloads (when the user's terminals persist across reloads).
+	 */
+	export interface AgentTerminal {
+		/** The terminal's ID. */
+		readonly id: string;
+
+		/** The name shown in the terminal's tab. */
+		readonly name: string;
+
+		/**
+		 * Run a command line in the terminal's shell. Resolves when the command
+		 * finishes or after `waitMs`, whichever comes first; use
+		 * {@link waitForCommand} to wait on a command that is still running.
+		 * Text the user left at the prompt is cleared first.
+		 *
+		 * @param commandLine The command line to run.
+		 * @param options.waitMs How long to wait for the command to finish, in milliseconds. Defaults to 30,000.
+		 * @param token Stops waiting; it doesn't stop the command (see {@link interrupt}).
+		 * @throws If another command is running, the terminal exited, or the shell didn't report the command starting.
+		 */
+		runCommand(commandLine: string, options?: { waitMs?: number }, token?: vscode.CancellationToken): Thenable<AgentTerminalCommand>;
+
+		/**
+		 * Wait for a command to finish. Resolves when it finishes or after
+		 * `waitMs`, whichever comes first.
+		 *
+		 * @param commandId The command's ID.
+		 * @param options.waitMs How long to wait, in milliseconds. Defaults to 30,000.
+		 * @param token Stops waiting.
+		 */
+		waitForCommand(commandId: string, options?: { waitMs?: number }, token?: vscode.CancellationToken): Thenable<AgentTerminalCommand>;
+
+		/**
+		 * Read part of a command's output.
+		 *
+		 * @param commandId The command's ID.
+		 * @param options.offset The line to start at, 0-based. Defaults to 0.
+		 * @param options.limit The most lines to return, up to 1,000. Defaults to 100.
+		 */
+		readOutput(commandId: string, options?: { offset?: number; limit?: number }): Thenable<AgentTerminalOutput>;
+
+		/** Get the terminal's state and recent commands. */
+		getStatus(): Thenable<AgentTerminalStatus>;
+
+		/** Send Ctrl+C to the terminal, interrupting the running command. */
+		interrupt(): Thenable<void>;
+
+		/**
+		 * Show the terminal in the Terminal pane.
+		 *
+		 * @param preserveFocus Whether to keep focus where it is.
+		 */
+		show(preserveFocus?: boolean): Thenable<void>;
+
+		/** Close the terminal, killing its shell, and discard its commands. */
+		dispose(): Thenable<void>;
+	}
+
+	/**
+	 * Terminals that agents run commands in, so that the commands get the
+	 * same environment as the user's terminals, outlive the extension host, and
+	 * stay visible to the user.
+	 */
+	namespace agentTerminals {
+		/**
+		 * Create an agent terminal and wait for its shell to start.
+		 *
+		 * The terminal needs shell integration to tell where each command starts
+		 * and ends, and fails to create without it.
+		 *
+		 * @throws If the shell exits while starting, or shell integration is
+		 *   turned off or doesn't start.
+		 */
+		export function start(options: AgentTerminalOptions): Thenable<AgentTerminal>;
+
+		/**
+		 * Get the agent terminals this extension created and hasn't disposed,
+		 * including ones created before the extension host restarted or the
+		 * window reloaded.
+		 */
+		export function getAll(): Thenable<AgentTerminal[]>;
 	}
 
 	/**
