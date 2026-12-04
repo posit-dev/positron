@@ -9,7 +9,7 @@ import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { IDuckDBDataExplorerHost } from 'positron-data-explorer-duckdb';
 import { KeyAuthenticator, TokenAuthenticator } from './connectAuth.js';
-import { ConnectClient, isAuthFailure, normalizeServerUrl } from './connectClient.js';
+import { ConnectClient, ConnectHttpError, isAuthFailure, normalizeServerUrl } from './connectClient.js';
 import { escapeDoubleQuoted } from './pinsCode.js';
 import { PinsCache } from './pinsCache.js';
 import { PinsConnection } from './pinsConnection.js';
@@ -269,9 +269,10 @@ export function createPinsDriver(
 						// Publisher returns a stale session when it cannot refresh an OAuth token, and a
 						// revoked key stays in place until the user signs in again. So when Connect rejects
 						// an existing sign-in, ask Publisher to sign in again, which updates the credential
-						// in place. A sign-in that was just made is not retried, so the user is not asked
-						// twice; neither is a transient failure, which says nothing about the credential.
-						if (signedIn || !isAuthFailure(err)) {
+						// in place. Only a 401 is retried: a 403 means the account lacks access, which a new
+						// sign-in cannot fix. A sign-in that was just made is not retried either, so the user
+						// is not asked twice.
+						if (signedIn || !(err instanceof ConnectHttpError && err.status === 401)) {
 							throw err;
 						}
 						logger?.info('Connect rejected the Posit Publisher sign-in; asking Publisher to sign in again.');
@@ -337,13 +338,14 @@ export function createPinsDriver(
 			}
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
-			// Both the env-var and token mechanisms generate the pins packages' default board open, but the
-			// two mean different things to the user, so they are labelled differently. For an env-var
-			// connection the default open reads CONNECT_SERVER and CONNECT_API_KEY, which is the
-			// mechanism's own configuration. For a browser sign-in there is no credential to name: the
-			// pins packages resolve credentials through their own channels (R's rsconnect account
-			// registry, Python's CONNECT_* variables) and cannot read the token this driver keeps in
-			// secret storage, so the snippet is only the package default and is labelled as such.
+			// The env-var, token, and Publisher mechanisms all generate the pins packages' default board
+			// open, but it means different things to the user, so it is labelled differently. For an
+			// env-var connection the default open reads CONNECT_SERVER and CONNECT_API_KEY, which is the
+			// mechanism's own configuration. For a browser or Publisher sign-in there is no credential to
+			// name: the pins packages resolve credentials through their own channels (R's rsconnect
+			// account registry, Python's CONNECT_* variables) and cannot read the token this driver keeps
+			// in secret storage or the credential Publisher keeps, so the snippet is only the package
+			// default and is labelled as such.
 			if (mechanismId === ENVVAR_MECHANISM_ID || mechanismId === TOKEN_MECHANISM_ID || mechanismId === PUBLISHER_MECHANISM_ID) {
 				const code = boardOpenCode(languageId);
 				if (!code) {

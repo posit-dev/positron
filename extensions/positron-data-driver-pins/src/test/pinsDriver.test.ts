@@ -372,6 +372,26 @@ suite('Pins Driver mechanisms', () => {
 		assert.ok(!options.some(o => o.forceNewSession));
 	});
 
+	test('publisher connect does not sign in again when Connect answers 403', async () => {
+		// A 403 means the account lacks access; a new sign-in would only overwrite a working credential.
+		const options: vscode.AuthenticationGetSessionOptions[] = [];
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			fetch: (async () => new Response('', { status: 403 })) as typeof fetch,
+			getSession: async (_id, _scopes, o) => { options.push(o); return session('a-key', 'Key'); },
+		});
+		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /HTTP 403/);
+		assert.ok(!options.some(o => o.forceNewSession));
+	});
+
+	test('publisher connect explains a canceled sign-in', async () => {
+		for (const message of ['User did not consent to login.', 'Canceled']) {
+			const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+				getSession: async (_id, _scopes, o) => { if (o.createIfNone) { throw new Error(message); } return undefined; },
+			});
+			await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Sign in with Posit Publisher was canceled/);
+		}
+	});
+
 	test('publisher connect rejects sessions from a Publisher that is too old to share them', async () => {
 		// Before 2.13.36, Publisher ignored the server scope, returned every server's credential, and
 		// set no auth-scheme scope.

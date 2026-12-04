@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { RequestAuthenticator } from './connectAuth.js';
 
 /** The id of the authentication provider Posit Publisher registers for Posit Connect. */
-export const PUBLISHER_AUTH_PROVIDER_ID = 'posit-connect';
+const PUBLISHER_AUTH_PROVIDER_ID = 'posit-connect';
 
 /** The session scope Publisher sets when the access token is an OAuth token. */
 const AUTH_SCHEME_BEARER = 'auth-scheme:Bearer';
@@ -23,7 +23,7 @@ export type GetSessionFn = (
 ) => Thenable<vscode.AuthenticationSession | undefined>;
 
 /** The Authorization header for a Publisher session, chosen by its `auth-scheme:` scope. */
-export function sessionAuthHeader(session: vscode.AuthenticationSession): string {
+function sessionAuthHeader(session: vscode.AuthenticationSession): string {
 	const scheme = session.scopes.includes(AUTH_SCHEME_BEARER) ? 'Bearer' : 'Key';
 	return `${scheme} ${session.accessToken}`;
 }
@@ -64,6 +64,10 @@ function mapProviderError(err: unknown): unknown {
 	// Publisher versions before 2.13.36 cannot create a session for another extension.
 	if (detail === 'Not supported') {
 		return publisherTooOldError();
+	}
+	// VS Code rejects with these when the user declines the sign-in prompt or closes the account picker.
+	if (detail === 'User did not consent to login.' || (err instanceof vscode.CancellationError) || detail === 'Canceled') {
+		return new Error(vscode.l10n.t('Sign in with Posit Publisher was canceled.'));
 	}
 	return err;
 }
