@@ -34,12 +34,16 @@ class PositronWorkModesStartupContribution implements IWorkbenchContribution {
 
 registerWorkbenchContribution2(PositronWorkModesStartupContribution.ID, PositronWorkModesStartupContribution, WorkbenchPhase.BlockStartup);
 
+/** The Command Palette category for work mode commands. */
+const WORK_MODE_CATEGORY = localize2('positron.workModes.category', "Work Mode");
+
 /** Opens a quick pick of the modes, with a check on the current one. */
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: 'positron.workModes.switch',
 			title: localize2('positron.workModes.switch', "Switch Mode..."),
+			category: WORK_MODE_CATEGORY,
 			f1: true,
 			precondition: PositronWorkModesEnabledContext,
 			metadata: {
@@ -77,7 +81,8 @@ function registerModeAction(mode: WorkModeDefinition): void {
 		constructor() {
 			super({
 				id: `positron.workModes.${mode.id}`,
-				title: localize2('positron.workModes.modeCommand', "Mode: {0}", mode.label.value),
+				title: localize2('positron.workModes.modeCommand', "Switch to {0}", mode.label.value),
+				category: WORK_MODE_CATEGORY,
 				f1: true,
 				precondition: PositronWorkModesEnabledContext,
 				metadata: {
