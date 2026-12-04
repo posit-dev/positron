@@ -58,6 +58,16 @@ on:
           - Opus
           - Sonnet
           - Both (Opus + Sonnet)
+      # A named OS skips the worthiness check, as a focus does.
+      os:
+        description: "Machine to explore on. auto lets the worthiness check pick."
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - linux
+          - windows
       # Minutes to explore; the agent is told when they are up and stopped 10
       # minutes later. Setup and the build are not counted. 15 is about the
       # least that yields a useful run.
@@ -149,7 +159,10 @@ jobs:
       model: ${{ steps.comment.outputs.model || steps.dispatch.outputs.model }}
       focus: ${{ steps.comment.outputs.focus || steps.dispatch.outputs.focus }}
       time_limit: ${{ steps.comment.outputs.time_limit || steps.dispatch.outputs.time_limit }}
-      # run, focus or off: whether worthiness runs, and if not, why.
+      # auto, linux or windows. A command that names two sets two_oses instead.
+      os: ${{ steps.comment.outputs.os || steps.dispatch.outputs.os }}
+      two_oses: ${{ steps.comment.outputs.two_oses }}
+      # run, focus, os or off: whether worthiness runs, and if not, why.
       worthiness: ${{ steps.comment.outputs.worthiness || steps.dispatch.outputs.worthiness }}
     steps:
       # dispatch hands this ref's SHA to positron-builds as the harness, which
@@ -168,6 +181,18 @@ jobs:
           client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
           private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: posit-dev
+
+      # This workflow's own commit, never the PR's code: only the parser runs
+      # here, before anything is trusted.
+      - name: Check out the command parser
+        if: github.event_name == 'issue_comment'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .harness
+          sparse-checkout: .github/actions/pr-exploratory-test/command.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Check command and membership
         id: comment
@@ -194,20 +219,27 @@ jobs:
             exit 0
           fi
 
-          # After the command, an optional time limit (20m) and then the focus:
-          # everything else, on one line. The model is the dispatch's choice
-          # only; a comment always runs opus.
+          # After the command, an optional time limit (20m), an optional OS and
+          # then the focus: everything else, on one line. The model is the
+          # dispatch's choice only; a comment always runs opus.
           rest=$(printf '%s\n' "$BODY" | tr -d '\r' \
             | awk 'NF && !seen { seen = 1; sub(/^[ \t]*[^ \t]+/, "") } seen' \
             | tr '\n\t' '  ' | tr -s ' ' | sed 's/^ //; s/ $//')
-          time_limit=""
-          word=$(printf '%s' "${rest%% *}" | tr '[:upper:]' '[:lower:]')
-          if [[ "$word" =~ ^[0-9]+m$ ]]; then
-            time_limit=$word
-            if [[ "$rest" == *" "* ]]; then rest=${rest#* }; else rest=""; fi
+          # command.mjs reads the time limit, OS and focus from $rest. The focus
+          # is typed by a person, so it is read line by line, never sourced.
+          if ! parsed=$(REST="$rest" node .harness/.github/actions/pr-exploratory-test/command.mjs); then
+            echo "::error::Could not read the /explore command."
+            exit 1
           fi
-          # Capped: it is shown in the PR comment and handed to the agent.
-          focus=${rest:0:500}
+          time_limit="" os=auto two_oses="" focus=""
+          while IFS= read -r line; do
+            case "$line" in
+              time_limit=*) time_limit=${line#time_limit=} ;;
+              os=*) os=${line#os=} ;;
+              two_oses=*) two_oses=${line#two_oses=} ;;
+              focus=*) focus=${line#focus=} ;;
+            esac
+          done <<<"$parsed"
 
           # Active member: 200 {"state":"active"}. Non-member: 404, empty
           # stdout. Pending invite: "pending", which does not count.
@@ -273,6 +305,15 @@ jobs:
             block "the PR branch is in $head_repo, not this repo"
           fi
 
+          # One run uses one OS, so a command naming two starts nothing. Past the
+          # membership checks, so a non-member gets no answer.
+          if [ "$two_oses" = "true" ]; then
+            echo "two_oses=true" >> "$GITHUB_OUTPUT"
+            echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+            echo "Command names two OSes"
+            exit 0
+          fi
+
           # A plain /explore while a run on the same head is going is a repeat. Fails
           # open: a missed repeat costs a run, a wrong block costs theirs.
           if [ -z "$focus" ]; then
@@ -291,11 +332,12 @@ jobs:
             echo "pr_title=$(jq -r '.title' <<<"$pr" | tr '\r\n' '  ')"
             echo "model=opus"
             echo "time_limit=$time_limit"
+            echo "os=$os"
             echo "focus=$focus"
-            echo "worthiness=$([ -n "$focus" ] && echo focus || echo run)"
+            echo "worthiness=$([ -n "$focus" ] && echo focus || { [ "$os" != auto ] && echo os || echo run; })"
             echo "ok=true"
           } >> "$GITHUB_OUTPUT"
-          echo "Membership gate: ok (time limit=${time_limit:-none}, focus=${focus:-none})"
+          echo "Membership gate: ok (time limit=${time_limit:-none}, os=$os, focus=${focus:-none})"
 
       - name: Resolve branch and PR
         id: dispatch
@@ -306,6 +348,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           FOCUS: ${{ inputs.focus }}
           TIME_LIMIT: ${{ inputs.time_limit }}
+          OS: ${{ inputs.os }}
           WORTHINESS_CHECK: ${{ inputs.worthiness_check }}
           AUTO_RUN_PR: ${{ inputs.auto_run_pr }}
           GH_TOKEN: ${{ github.token }}
@@ -357,7 +400,10 @@ jobs:
             *) model=opus ;;
           esac
           focus=$(printf '%s' "$FOCUS" | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//')
+          # An auto-run sends no OS, so it reads as auto.
+          case "$OS" in linux | windows) os=$OS ;; *) os=auto ;; esac
           if [ -n "$focus" ]; then worthiness=focus
+          elif [ "$os" != auto ]; then worthiness=os
           elif [ "$WORTHINESS_CHECK" != "true" ]; then worthiness=off
           else worthiness=run
           fi
@@ -369,6 +415,7 @@ jobs:
             echo "pr_title=$pr_title"
             echo "model=$model"
             echo "time_limit=$TIME_LIMIT"
+            echo "os=$os"
             # On one line, as a comment's focus is.
             echo "focus=$focus"
             echo "worthiness=$worthiness"
@@ -383,7 +430,7 @@ jobs:
   announce:
     name: announce
     needs: [resolve]
-    if: needs.resolve.outputs.ok == 'true' || needs.resolve.outputs.busy != '' || needs.resolve.outputs.blocked != ''
+    if: needs.resolve.outputs.ok == 'true' || needs.resolve.outputs.busy != '' || needs.resolve.outputs.blocked != '' || needs.resolve.outputs.two_oses == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -401,6 +448,14 @@ jobs:
           RUN_URL: ${{ needs.resolve.outputs.busy }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="An exploratory test is already running on this PR ([view run](${RUN_URL})), so this \`/explore\` was skipped. Comment \`/explore\` again once it finishes, or \`/explore <focus>\` to test something specific alongside it." > /dev/null
+
+      - name: Say a command named two OSes
+        if: needs.resolve.outputs.two_oses == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="This \`/explore\` named two operating systems, and one run uses one. Comment \`/explore windows\` and \`/explore linux\` separately to start two runs." > /dev/null
 
       - name: Say why the run was blocked
         if: needs.resolve.outputs.blocked != ''
@@ -451,6 +506,7 @@ jobs:
           pr-number: ${{ needs.resolve.outputs.pr_number }}
           github-token: ${{ github.token }}
           head-sha: ${{ needs.resolve.outputs.sha }}
+          os: ${{ needs.resolve.outputs.os != 'auto' && needs.resolve.outputs.os || '' }}
 
       # The run page names its PR now, not when explore ends.
       - name: Summarize the target
@@ -469,7 +525,7 @@ jobs:
       - name: Say why the worthiness check is skipped
         if: needs.resolve.outputs.ok == 'true' && needs.resolve.outputs.worthiness != 'run'
         env:
-          WHY: ${{ needs.resolve.outputs.worthiness == 'focus' && 'A test focus was named, and what to test is then the person''s call' || 'It was turned off for this run' }}
+          WHY: ${{ needs.resolve.outputs.worthiness == 'focus' && 'A test focus was named, and what to test is then the person''s call' || needs.resolve.outputs.worthiness == 'os' && 'An OS was named, and the run is then the person''s call' || 'It was turned off for this run' }}
         run: |
           printf '**Worthiness check skipped**, explore will run.\n\n%s.\n' "$WHY" >> "$GITHUB_STEP_SUMMARY"
 
