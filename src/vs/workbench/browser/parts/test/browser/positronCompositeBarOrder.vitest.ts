@@ -60,6 +60,17 @@ describe('composite bar order helper', () => {
 		expect(getCompositeBarEntries(storage, ViewContainerLocation.AuxiliaryBar).map(entry => entry.id)).toEqual(['c', 'b', 'a']);
 	});
 
+	it('adds view groups missing from storage, such as one the user made again', () => {
+		storage.store(RIGHT_COLUMN_KEY, JSON.stringify([{ id: 'a', pinned: true }]), StorageScope.PROFILE, StorageTarget.USER);
+
+		setCompositeBarOrder(storage, ViewContainerLocation.AuxiliaryBar, [{ id: 'new', pinned: false }, { id: 'a' }]);
+
+		expect(JSON.parse(storage.get(RIGHT_COLUMN_KEY, StorageScope.PROFILE)!)).toEqual([
+			{ id: 'new', pinned: false, visible: true },
+			{ id: 'a', pinned: true },
+		]);
+	});
+
 	it('sets the order on the activity bar and the side bar\'s own bar, and reads it from the first', () => {
 		const activityBar = fakeBar(['x', 'y']);
 		const sidebarBar = fakeBar(['y', 'x']);
