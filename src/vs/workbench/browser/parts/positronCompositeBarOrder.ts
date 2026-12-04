@@ -20,11 +20,23 @@ const PINNED_KEY_BY_LOCATION: Record<ViewContainerLocation, string> = {
 	[ViewContainerLocation.AuxiliaryBar]: 'workbench.auxiliarybar.pinnedPanels',
 };
 
-const PART_BY_LOCATION: Record<ViewContainerLocation, Parts> = {
-	[ViewContainerLocation.Sidebar]: Parts.SIDEBAR_PART,
-	[ViewContainerLocation.Panel]: Parts.PANEL_PART,
-	[ViewContainerLocation.AuxiliaryBar]: Parts.AUXILIARYBAR_PART,
+/**
+ * The parts whose composite bars show each area's view groups. The side
+ * bar's view groups show in the activity bar, and in the side bar's own bar
+ * when the activity bar is at the top or bottom. Both read one storage key.
+ */
+const PARTS_BY_LOCATION: Record<ViewContainerLocation, readonly Parts[]> = {
+	[ViewContainerLocation.Sidebar]: [Parts.ACTIVITYBAR_PART, Parts.SIDEBAR_PART],
+	[ViewContainerLocation.Panel]: [Parts.PANEL_PART],
+	[ViewContainerLocation.AuxiliaryBar]: [Parts.AUXILIARYBAR_PART],
 };
+
+/** The composite bars that exist for an area. */
+function barsFor(location: ViewContainerLocation) {
+	return PARTS_BY_LOCATION[location]
+		.map(part => PaneCompositeBar.compositeBarByPart.get(part))
+		.filter(bar => bar !== undefined);
+}
 
 /** Reads the saved pin state list for an area. Returns an empty list for a bad value. */
 function readPinned(storageService: IStorageService, location: ViewContainerLocation): { id: string }[] {
@@ -38,7 +50,7 @@ function readPinned(storageService: IStorageService, location: ViewContainerLoca
 
 /** The ids in an area's icon or tab order, as its composite bar shows them. */
 export function getCompositeBarOrder(storageService: IStorageService, location: ViewContainerLocation): string[] {
-	const bar = PaneCompositeBar.compositeBarByPart.get(PART_BY_LOCATION[location]);
+	const [bar] = barsFor(location);
 	if (bar) {
 		return bar.getCompositeBarItems().map(item => item.id);
 	}
@@ -47,13 +59,15 @@ export function getCompositeBarOrder(storageService: IStorageService, location: 
 
 /**
  * Puts an area's view groups in this order, keeping their pin state. It sets
- * the order on the live composite bar, and also writes it to the bar's
- * storage key. A bar that was never drawn ignores changes, and with the
+ * the order on each live composite bar, and also writes it to the bars'
+ * storage key. A bar that was never drawn does not save, and with the
  * activity bar hidden the side bar may have no bar at all. The storage write
- * covers both: the bar reads the key at the next startup.
+ * covers both: a bar reads the key when it is created.
  */
 export function setCompositeBarOrder(storageService: IStorageService, location: ViewContainerLocation, ids: readonly string[]): void {
-	PaneCompositeBar.compositeBarByPart.get(PART_BY_LOCATION[location])?.setOrder(ids);
+	for (const bar of barsFor(location)) {
+		bar.setOrder(ids);
+	}
 
 	const pinned = readPinned(storageService, location);
 	const reordered = reorderCompositeBarItems(pinned, ids);
