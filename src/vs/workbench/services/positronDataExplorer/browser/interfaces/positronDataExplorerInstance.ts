@@ -11,6 +11,7 @@ import { TableSummaryDataGridInstance } from '../tableSummaryDataGridInstance.js
 import { PositronDataExplorerLayout } from './positronDataExplorerService.js';
 import { CodeSyntaxName } from '../../../languageRuntime/common/positronDataExplorerComm.js';
 import { IDataImportView } from '../../common/positronDataImporterRegistry.js';
+import { DataExplorerWidthClass } from '../../common/dataExplorerWidthClass.js';
 
 /**
  * Describes what a Data Explorer is showing, where its cursor is, and what is selected. Rows are
@@ -118,6 +119,46 @@ export interface IPositronDataExplorerInstance extends IDisposable {
 	 * The onDidChangeColumnSorting event.
 	 */
 	readonly onDidChangeColumnSorting: Event<boolean>;
+
+	/**
+	 * Gets the width class of the layout the Data Explorer shows. It is 'wide' unless the adaptive
+	 * layout is on and the Data Explorer is narrower.
+	 */
+	readonly widthClass: DataExplorerWidthClass;
+
+	/**
+	 * The onDidChangeWidthClass event.
+	 */
+	readonly onDidChangeWidthClass: Event<DataExplorerWidthClass>;
+
+	/**
+	 * Sets the width class. The rendered Data Explorer calls this when its width class changes.
+	 * @param widthClass The width class.
+	 */
+	setWidthClass(widthClass: DataExplorerWidthClass): void;
+
+	/**
+	 * Gets a value which indicates whether the narrow layout shows the data grid instead of the
+	 * summary. The choice is kept while the width class changes, and applies again in narrow.
+	 */
+	readonly narrowShowsData: boolean;
+
+	/**
+	 * The onDidChangeNarrowShowsData event.
+	 */
+	readonly onDidChangeNarrowShowsData: Event<boolean>;
+
+	/**
+	 * Sets whether the narrow layout shows the data grid instead of the summary.
+	 * @param showsData true to show the data grid; false to show the summary.
+	 */
+	setNarrowShowsData(showsData: boolean): void;
+
+	/**
+	 * Gets a value which indicates whether the data grid is showing. It is hidden only in the
+	 * narrow layout while the summary shows.
+	 */
+	readonly isDataGridShown: boolean;
 
 	/**
 	 * Requests focus for the instance.

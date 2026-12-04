@@ -6,6 +6,7 @@
 import { PositronDataExplorerEditorInput } from './positronDataExplorerEditorInput.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { PositronDataExplorerLayout } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerService.js';
+import { DataExplorerWidthClass } from '../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
 
 /**
  * A ContextKeyExpression that is true when the active editor is a Positron data explorer editor.
@@ -27,6 +28,21 @@ export const POSITRON_DATA_EXPLORER_LAYOUT = new RawContextKey<PositronDataExplo
 	'positronDataExplorerLayout',
 	PositronDataExplorerLayout.SummaryOnLeft
 );
+export const POSITRON_DATA_EXPLORER_WIDTH_CLASS = new RawContextKey<DataExplorerWidthClass>(
+	'positronDataExplorer.widthClass',
+	'wide'
+);
+export const POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN = new RawContextKey<boolean>(
+	'positronDataExplorer.dataGridShown',
+	true
+);
+
+/**
+ * A ContextKeyExpression that is true when the summary can move or collapse. That is only in the
+ * wide layout, where the summary sits beside the data grid.
+ */
+export const POSITRON_DATA_EXPLORER_IS_WIDE = POSITRON_DATA_EXPLORER_WIDTH_CLASS.isEqualTo('wide');
+
 export const POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING = new RawContextKey<boolean>(
 	'positronDataExplorerIsColumnSorting',
 	false
