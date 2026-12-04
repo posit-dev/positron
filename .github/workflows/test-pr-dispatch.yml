@@ -106,7 +106,7 @@ jobs:
           set -euo pipefail
           for state in queued in_progress waiting pending; do
             gh api --paginate "repos/posit-dev/positron-builds/actions/workflows/test-pr.yml/runs?branch=pr-lane&event=workflow_dispatch&status=$state&per_page=100" \
-              --jq ".workflow_runs[] | select((.display_title | contains(\" · pr #$PR · \") or startswith(\"positron PR #$PR at \")) and (.triggering_actor.login | IN(\"positron-builds-dispatch[bot]\", \"positron-bot[bot]\"))) | .id"
+              --jq ".workflow_runs[] | select((.display_title | contains(\" · pr #$PR · \") or startswith(\"pr #$PR :: \") or startswith(\"positron PR #$PR at \")) and (.triggering_actor.login | IN(\"positron-builds-dispatch[bot]\", \"positron-bot[bot]\"))) | .id"
           done | sort -u |
             while read -r id; do
               echo "Cancelling https://github.com/posit-dev/positron-builds/actions/runs/$id"

@@ -147,9 +147,16 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-          # A manual dispatch has no PR in its event, so it names who started it.
-          AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          READ_TOKEN: ${{ github.token }}
         run: |
+          # A manual dispatch has no PR in its event: look the author up, else
+          # name who started it.
+          if [ -z "$AUTHOR" ]; then
+            AUTHOR=$(GH_TOKEN=$READ_TOKEN gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .user.login) ||
+              echo "::warning::Could not read the author of PR #$PR_NUMBER for the run name."
+            AUTHOR=${AUTHOR:-$GITHUB_ACTOR}
+          fi
           bash .github/actions/pr-exploratory-test/run-builds.sh \
             explore-suggest.yml main "$AUTHOR · pr #$PR_NUMBER · suggest ($POSITRON_RUN)" 900 "$RUNNER_TEMP/judge" explore-suggest \
             -f "pr_number=$PR_NUMBER" -f "positron_run=$POSITRON_RUN"
