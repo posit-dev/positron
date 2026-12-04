@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
  * Credentials CI holds under names the suffix rule misses. Widening the rule to
  * USER or URL would catch $USER and every harmless URL too.
  */
-export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE'];
+export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE', 'DATABRICKS_HTTP_PATH'];
 
 /** Shorter values would match ordinary words on screen. */
 const MIN_LENGTH = 8;
