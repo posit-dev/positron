@@ -126,7 +126,7 @@ runs:
         # Install strategy:
         # 0. Core cache hit: install only the missed extensions (install-npm-parallel.sh) and stop
         # 1. Run root npm ci. Its preinstall installs build/ (needed by postinstall for
-        #    gulp-merge-json), then postinstall installs everything else, all extensions included
+        #    gulp-merge-json), then postinstall installs build/ again and all extensions
         # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
         command: |
           set -e  # Exit immediately if any command fails

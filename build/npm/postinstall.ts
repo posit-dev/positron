@@ -11,7 +11,6 @@ import { createRequire } from 'module';
 // --- Start Positron ---
 // import { dirs } from './dirs.ts';
 import { dirs, skipCoreInstall } from './dirs.ts';
-import { consumeBuildInstallMarker } from './buildInstallMarker.ts';
 // --- End Positron ---
 import { root, stateFile, stateContentsFile, computeState, computeContents, isUpToDate } from './installStateHash.ts';
 import { ensureElectronTypes } from './electronTypes.ts';
@@ -667,7 +666,6 @@ function exportRootNpmrcConfig(): void {
 
 async function main() {
 	// --- Start Positron ---
-	const installedByPreinstall = consumeBuildInstallMarker();
 	if (skipCoreInstall) {
 		exportRootNpmrcConfig();
 	}
@@ -726,14 +724,6 @@ async function main() {
 		}
 
 		if (dir === 'build') {
-			// --- Start Positron ---
-			// Skip when preinstall.ts installed build/ in this npm run; a second
-			// install costs ~1.5 min on Windows. Without its marker, install as before.
-			if (installedByPreinstall) {
-				log('build', 'Already installed by preinstall, skipping');
-				continue;
-			}
-			// --- End Positron ---
 			nativeTasks.push(() => {
 				const env: NodeJS.ProcessEnv = { ...process.env };
 				if (process.env['CC']) { env['CC'] = 'gcc'; }
