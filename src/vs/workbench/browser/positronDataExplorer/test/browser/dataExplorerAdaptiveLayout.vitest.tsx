@@ -252,4 +252,135 @@ describe('DataExplorer adaptive layout', () => {
 		expect(instance.isSummaryCollapsed).toBe(true);
 		expect(screen.getByTestId('data-explorer-summary').closest('.data-explorer')).toHaveClass('summary-collapsed');
 	});
+
+	/**
+	 * Gets the column summary cards.
+	 */
+	function cards() {
+		return within(screen.getByRole('list', { name: 'Column Summaries' })).queryAllByRole('button');
+	}
+
+	it('shows the column summary cards above the data grid at medium width', async () => {
+		const { instance } = await renderAt(700);
+		expect(shownGrids()).toEqual({ data: true, summary: false });
+		expect(cards()[0]).toHaveAccessibleName('column_0, integer column, 0% missing');
+		expect(instance.widthClass).toBe('medium');
+	});
+
+	it('loads profiles for the cards in view at medium width', async () => {
+		const { backend } = await renderAt(700, 40);
+		const profiled = new Set(backend.profileRequests.flat());
+		// 700px holds 4 cards. The summary grid never rendered, so only the cards asked.
+		expect([0, 1, 2, 3].every(column => profiled.has(column))).toBe(true);
+		expect(profiled.has(30)).toBe(false);
+	});
+
+	it('renders no cards for a table with no columns', async () => {
+		await renderAt(700, 0);
+		expect(cards()).toHaveLength(0);
+	});
+
+	it('renders one card for a table with one column', async () => {
+		await renderAt(700, 1);
+		expect(cards().map(card => [card.closest('[role=listitem]')?.getAttribute('aria-posinset'), card.closest('[role=listitem]')?.getAttribute('aria-setsize')]))
+			.toEqual([['1', '1']]);
+	});
+
+	it('renders only the cards in view, plus a few on each side, and gives each its place in the row', async () => {
+		await renderAt(700, 40);
+		const items = within(screen.getByRole('list', { name: 'Column Summaries' })).getAllByRole('listitem');
+		expect({
+			rendered: items.length,
+			first: [items[0].getAttribute('aria-posinset'), items[0].getAttribute('aria-setsize')],
+		}).toEqual({ rendered: 7, first: ['1', '40'] });
+	});
+
+	it('selects a card\'s column in the data grid on click, and keeps focus on the card', async () => {
+		const user = userEvent.setup();
+		const { instance } = await renderAt(700);
+		await user.click(cards()[2]);
+		expect(instance.tableDataDataGridInstance.cursorColumnIndex).toBe(2);
+		expect(cards()[2]).toHaveAttribute('aria-pressed', 'true');
+		expect(cards()[2]).toHaveFocus();
+	});
+
+	it('highlights the card of a column selected in the data grid', async () => {
+		const { instance } = await renderAt(700);
+		await act(async () => instance.tableDataDataGridInstance.selectColumn(1));
+		expect(cards().map(card => card.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false', 'false']);
+	});
+
+	it('is one Tab stop, and the card commands move focus between cards', async () => {
+		const user = userEvent.setup();
+		const { instance } = await renderAt(700);
+		expect(cards().map(card => card.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+
+		await user.click(cards()[0]);
+		expect(instance.isSummaryCardsFocused).toBe(true);
+		act(() => instance.moveSummaryCardFocus('next'));
+		expect(cards()[1]).toHaveFocus();
+		act(() => instance.moveSummaryCardFocus('last'));
+		expect(cards()[4]).toHaveFocus();
+		act(() => instance.moveSummaryCardFocus('previous'));
+		expect(cards()[3]).toHaveFocus();
+		act(() => instance.moveSummaryCardFocus('first'));
+		expect(cards()[0]).toHaveFocus();
+		expect(cards().map(card => card.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+	});
+
+	it('says a card\'s missing values are unavailable when profiles fail', async () => {
+		layout = stubLayout(700);
+		const backend = createFakeDataExplorerBackend(3);
+		backend.failProfiles = true;
+		const instance = createTestDataExplorerInstance(backend);
+		ctx.disposables.add(instance);
+		rtl.render(
+			<PositronDataExplorerContextProvider instance={instance}>
+				<DataExplorer />
+			</PositronDataExplorerContextProvider>
+		);
+		await flushLoads();
+		expect(cards()[0]).toHaveAccessibleName('column_0, integer column, missing values unavailable');
+	});
+
+	it('moves focus from the side summary to the data grid when a resize goes medium', async () => {
+		const { instance } = await renderAt(1200);
+		act(() => instance.tableSchemaDataGridInstance.setCursorRow(3));
+		act(() => within(screen.getByTestId('data-explorer-summary')).getByRole('grid').focus());
+
+		await resizeTo(700);
+		expect(within(screen.getByTestId('data-explorer-data')).getByRole('grid')).toHaveFocus();
+	});
+
+	it('moves focus from the cards to the data grid when a resize goes wide', async () => {
+		const user = userEvent.setup();
+		const { instance } = await renderAt(700);
+		await user.click(cards()[2]);
+
+		await resizeTo(1200);
+		expect(within(screen.getByTestId('data-explorer-data')).getByRole('grid')).toHaveFocus();
+		expect(instance.tableDataDataGridInstance.cursorColumnIndex).toBe(2);
+		expect(instance.isSummaryCardsFocused).toBe(false);
+	});
+
+	it('keeps the data grid\'s scroll position, selection, and column widths across wide, medium, and narrow', async () => {
+		const { instance } = await renderAt(1200, 40);
+		const tableData = instance.tableDataDataGridInstance;
+		await act(async () => {
+			tableData.selectColumn(5);
+			await tableData.setColumnWidth(5, 333);
+			await tableData.setScrollOffsets(250, 0);
+		});
+		// The column widths add up to the scroll width, so it changes if any width changes.
+		const before = { scroll: tableData.horizontalScrollOffset, selected: tableData.columnSelectionState(5), widths: tableData.scrollWidth };
+
+		const after = [];
+		for (const width of [700, 300, 1200]) {
+			await resizeTo(width);
+			after.push({ scroll: tableData.horizontalScrollOffset, selected: tableData.columnSelectionState(5), widths: tableData.scrollWidth });
+		}
+		expect(before).toMatchObject({ scroll: 250, selected: expect.any(Number) });
+		expect(before.selected).not.toBe(0);
+		expect(after).toEqual([before, before, before]);
+	});
 });

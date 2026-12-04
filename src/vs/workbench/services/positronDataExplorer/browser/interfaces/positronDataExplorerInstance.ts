@@ -14,6 +14,11 @@ import { IDataImportView } from '../../common/positronDataImporterRegistry.js';
 import { DataExplorerWidthClass } from '../../common/dataExplorerWidthClass.js';
 
 /**
+ * Where to move focus between the column summary cards.
+ */
+export type SummaryCardFocusMove = 'next' | 'previous' | 'first' | 'last';
+
+/**
  * Describes what a Data Explorer is showing, where its cursor is, and what is selected. Rows are
  * identified by their labels and columns by their names.
  */
@@ -159,6 +164,33 @@ export interface IPositronDataExplorerInstance extends IDisposable {
 	 * narrow layout while the summary shows.
 	 */
 	readonly isDataGridShown: boolean;
+
+	/**
+	 * Gets a value which indicates whether the column summary cards hold focus.
+	 */
+	readonly isSummaryCardsFocused: boolean;
+
+	/**
+	 * The onDidChangeSummaryCardsFocused event.
+	 */
+	readonly onDidChangeSummaryCardsFocused: Event<boolean>;
+
+	/**
+	 * Sets whether the column summary cards hold focus. The rendered cards call this.
+	 * @param focused true if the cards hold focus; otherwise, false.
+	 */
+	setSummaryCardsFocused(focused: boolean): void;
+
+	/**
+	 * Moves focus between the column summary cards. The card commands call this.
+	 * @param move Where to move focus.
+	 */
+	moveSummaryCardFocus(move: SummaryCardFocusMove): void;
+
+	/**
+	 * The onDidRequestSummaryCardFocusMove event.
+	 */
+	readonly onDidRequestSummaryCardFocusMove: Event<SummaryCardFocusMove>;
 
 	/**
 	 * Requests focus for the instance.

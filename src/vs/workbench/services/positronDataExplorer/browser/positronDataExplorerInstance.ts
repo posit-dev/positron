@@ -17,7 +17,7 @@ import { PositronDataExplorerLayout } from './interfaces/positronDataExplorerSer
 import { PositronReactServices } from '../../../../base/browser/positronReactServices.js';
 import { CodeSyntaxName } from '../../languageRuntime/common/positronDataExplorerComm.js';
 import { DataExplorerWidthClass } from '../common/dataExplorerWidthClass.js';
-import { IDataExplorerViewContext, IPositronDataExplorerInstance } from './interfaces/positronDataExplorerInstance.js';
+import { IDataExplorerViewContext, IPositronDataExplorerInstance, SummaryCardFocusMove } from './interfaces/positronDataExplorerInstance.js';
 import { buildDataImportView } from '../common/positronDataImportView.js';
 import { IDataImportView } from '../common/positronDataImporterRegistry.js';
 import { DataExplorerClientInstance } from '../../languageRuntime/common/languageRuntimeDataExplorerClient.js';
@@ -128,6 +128,21 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * The onDidChangeNarrowShowsData event emitter.
 	 */
 	private readonly _onDidChangeNarrowShowsDataEmitter = this._register(new Emitter<boolean>());
+
+	/**
+	 * The onDidChangeSummaryCardsFocused event emitter.
+	 */
+	private readonly _onDidChangeSummaryCardsFocusedEmitter = this._register(new Emitter<boolean>());
+
+	/**
+	 * The onDidRequestSummaryCardFocusMove event emitter.
+	 */
+	private readonly _onDidRequestSummaryCardFocusMoveEmitter = this._register(new Emitter<SummaryCardFocusMove>());
+
+	/**
+	 * Whether the column summary cards hold focus.
+	 */
+	private _isSummaryCardsFocused = false;
 
 	/**
 	 * The width class of the layout the Data Explorer shows.
@@ -401,6 +416,32 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 */
 	get isDataGridShown() {
 		return this._widthClass !== 'narrow' || this._narrowShowsData;
+	}
+
+	/**
+	 * Gets whether the column summary cards hold focus.
+	 */
+	get isSummaryCardsFocused() {
+		return this._isSummaryCardsFocused;
+	}
+
+	/**
+	 * Sets whether the column summary cards hold focus.
+	 * @param focused true if the cards hold focus; otherwise, false.
+	 */
+	setSummaryCardsFocused(focused: boolean): void {
+		if (this._isSummaryCardsFocused !== focused) {
+			this._isSummaryCardsFocused = focused;
+			this._onDidChangeSummaryCardsFocusedEmitter.fire(focused);
+		}
+	}
+
+	/**
+	 * Moves focus between the column summary cards.
+	 * @param move Where to move focus.
+	 */
+	moveSummaryCardFocus(move: SummaryCardFocusMove): void {
+		this._onDidRequestSummaryCardFocusMoveEmitter.fire(move);
 	}
 
 	/**
@@ -788,6 +829,16 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * onDidChangeNarrowShowsData event.
 	 */
 	readonly onDidChangeNarrowShowsData = this._onDidChangeNarrowShowsDataEmitter.event;
+
+	/**
+	 * onDidChangeSummaryCardsFocused event.
+	 */
+	readonly onDidChangeSummaryCardsFocused = this._onDidChangeSummaryCardsFocusedEmitter.event;
+
+	/**
+	 * onDidRequestSummaryCardFocusMove event.
+	 */
+	readonly onDidRequestSummaryCardFocusMove = this._onDidRequestSummaryCardFocusMoveEmitter.event;
 
 	/**
 	 * The onDidChangeColumnSorting event.

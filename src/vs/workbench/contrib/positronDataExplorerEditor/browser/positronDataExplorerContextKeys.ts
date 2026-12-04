@@ -37,6 +37,11 @@ export const POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN = new RawContextKey<boole
 	true
 );
 
+export const POSITRON_DATA_EXPLORER_SUMMARY_CARDS_FOCUSED = new RawContextKey<boolean>(
+	'positronDataExplorer.summaryCardsFocused',
+	false
+);
+
 /**
  * A ContextKeyExpression that is true when the summary can move or collapse. That is only in the
  * wide layout, where the summary sits beside the data grid.
