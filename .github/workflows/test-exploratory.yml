@@ -511,8 +511,8 @@ jobs:
           persist-credentials: false
 
       # One comment per /explore, under the command that asked for it. report
-      # turns it into this run's result; earlier runs' results stay put. An
-      # auto-run's comment waits for the gate, in ack-auto.
+      # turns it into this run's result; earlier runs' results stay put. ack adds
+      # the gate's OS to it. An auto-run's comment waits for the gate, in ack.
       - name: Post running comment
         id: running
         if: github.event_name == 'issue_comment' && needs.resolve.outputs.ok == 'true'
@@ -580,6 +580,9 @@ jobs:
       testable: ${{ steps.verdict.outputs.testable }}
       refused: ${{ steps.verdict.outputs.refused }}
       reason: ${{ steps.verdict.outputs.reason }}
+      # true when the gate picked Windows; empty means Linux.
+      windows: ${{ steps.verdict.outputs.windows }}
+      windows_note: ${{ steps.verdict.outputs.windows_note }}
     env:
       POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       LANE: explore-gate/${{ github.run_id }}-${{ github.run_attempt }}
@@ -625,7 +628,8 @@ jobs:
 
       # report shows the reason on the PR, so it is held to one line. A
       # refusal (the PR moved on, a fork, a bad request) stops the run like a
-      # decline; only a check that wrote nothing fails open.
+      # decline; only a check that wrote nothing fails open, on Linux.
+      # The Windows note is model text, held to one line and passed only via env.
       - name: Read the verdict
         id: verdict
         env:
@@ -639,6 +643,9 @@ jobs:
           testable=$(jq -r '.testable // ""' "$FILE" 2>/dev/null) || testable=""
           reason=$(jq -r '.reason // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || reason=""
           reason=${reason:0:1000}
+          windows=$(jq -r '.windows // ""' "$FILE" 2>/dev/null) || windows=""
+          windows_note=$(jq -r '.windows_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || windows_note=""
+          windows_note=${windows_note:0:500}
           if [ "$status" = "refused" ]; then
             { echo "testable=false"; echo "refused=true"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
             echo "::warning::The worthiness check refused the run: $reason"
@@ -648,6 +655,9 @@ jobs:
             printf '**Worthiness check declined the run.**\n\n%s\n\n[Details](%s)\n' "$reason" "$url" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$testable" = "true" ]; then
             echo "testable=true" >> "$GITHUB_OUTPUT"
+            if [ "$windows" = "true" ]; then
+              { echo "windows=true"; echo "windows_note=$windows_note"; } >> "$GITHUB_OUTPUT"
+            fi
             printf '**Worthiness check passed**, explore will run. [Details](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "testable=true" >> "$GITHUB_OUTPUT"
@@ -685,17 +695,19 @@ jobs:
           bash .harness/.github/actions/pr-exploratory-test/explore-lane.sh delete "$LANE" \
             || echo "::warning::Could not start the delete of $LANE; the next run's sweep removes it."
 
-  # announce's running comment for an auto-run, after the gate rather than
+  # Once the gate has picked the OS, names it in the running comment. For an
+  # /explore the gate ran on, it edits announce's comment to add the OS.
+  # For an auto-run it posts the first comment, after the gate rather than
   # alongside it: nobody asked for this run, so a declined one gets no
   # "running" comment, only report's "Not run" result. No reaction, since
   # there is no comment to react to.
-  ack-auto:
-    name: ack-auto
-    needs: [resolve, worthiness]
-    # always(): worthiness is skipped when its check is off.
+  ack:
+    name: ack
+    needs: [resolve, announce, worthiness]
+    # always(): worthiness is skipped when its check is off, and announce can be.
     if: >-
-      ${{ always() && inputs.auto_run_pr != '' &&
-      needs.resolve.outputs.ok == 'true' && needs.worthiness.outputs.testable != 'false' }}
+      ${{ always() && needs.resolve.outputs.ok == 'true' && needs.worthiness.outputs.testable != 'false' &&
+      (inputs.auto_run_pr != '' || (github.event_name == 'issue_comment' && needs.resolve.outputs.worthiness == 'run')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -715,17 +727,23 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Post running comment
+      # A failed label never stops the run. The OS is worked out as in dispatch,
+      # which this job cannot wait for.
+      - name: Post or label the running comment
         id: running
         continue-on-error: true
         uses: ./.harness/.github/actions/pr-exploratory-test
         with:
           mode: comment
           comment-state: running
-          auto-run: "true"
+          # Empty for an auto-run, or when announce could not post: a new one is posted.
+          comment-id: ${{ needs.announce.outputs.comment_id }}
+          focus: ${{ needs.resolve.outputs.focus }}
+          auto-run: ${{ inputs.auto_run_pr != '' }}
           pr-number: ${{ needs.resolve.outputs.pr_number }}
           github-token: ${{ github.token }}
           head-sha: ${{ needs.resolve.outputs.sha }}
+          os: ${{ needs.resolve.outputs.os != 'auto' && needs.resolve.outputs.os || (needs.worthiness.outputs.windows == 'true' && 'windows' || 'linux') }}
 
   # Runs the exploration in posit-dev/positron-builds (explore-pr.yml), which
   # builds and runs the PR's code, scans the output and publishes the report.
@@ -746,6 +764,8 @@ jobs:
     permissions:
       contents: read
     outputs:
+      # linux or windows: the OS this run uses.
+      os: ${{ steps.os.outputs.os }}
       run_id: ${{ steps.dispatch.outputs.run_id }}
       run_attempt: ${{ steps.run.outputs.attempt }}
       results: ${{ steps.collect.outputs.results }}
@@ -756,6 +776,21 @@ jobs:
       # on or off: whether findings are replayed on main's latest daily build.
       MAIN_REPLAY: ${{ ((github.event_name == 'workflow_dispatch' && !inputs.main_replay) || vars.EXPLORE_MAIN_REPLAY == 'off') && 'off' || 'on' }}
     steps:
+      # The OS a person named, else the gate's pick. A gate that was skipped,
+      # failed or gave no Windows answer means Linux. ack repeats this.
+      - name: Choose the OS
+        id: os
+        env:
+          ASKED: ${{ needs.resolve.outputs.os }}
+          GATE_WINDOWS: ${{ needs.worthiness.outputs.windows }}
+        run: |
+          if [ "$ASKED" = linux ] || [ "$ASKED" = windows ]; then os=$ASKED
+          elif [ "$GATE_WINDOWS" = true ]; then os=windows
+          else os=linux
+          fi
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+          echo "Exploring on $os"
+
       - name: Check out the harness
         uses: actions/checkout@v7
         with:
@@ -801,23 +836,30 @@ jobs:
           TIME_LIMIT: ${{ needs.resolve.outputs.time_limit }}
           HARNESS_SHA: ${{ github.sha }}
           PR_TITLE: ${{ needs.resolve.outputs.pr_title }}
+          OS: ${{ steps.os.outputs.os }}
+          # The gate's note on the Windows code to test first: model text, so env only.
+          PRIORITY: ${{ steps.os.outputs.os == 'windows' && needs.worthiness.outputs.windows_note || '' }}
         run: |
           set -euo pipefail
+          # The run is found later by its title's " ($POSITRON_RUN)" ending, so the
+          # Windows tag goes before it.
+          tag=""
+          if [ "$OS" = windows ]; then tag=" [win]"; fi
+          suffix=" ($POSITRON_RUN)"
           if [ -n "$PR" ]; then
             # The whole title stays within 72 characters, so it fits on one line in
             # the positron-builds Actions run list.
             prefix="explore #$PR :: "
-            suffix=" ($POSITRON_RUN)"
-            room=$((72 - ${#prefix} - ${#suffix}))
+            room=$((72 - ${#prefix} - ${#tag} - ${#suffix}))
             subject=$PR_TITLE
             if [ ${#PR_TITLE} -gt $room ]; then subject="${PR_TITLE:0:room-3}"; subject="${subject% }..."; fi
-            title="$prefix$subject$suffix"
+            title="$prefix$subject$tag$suffix"
           else
-            title="explore $REF ($POSITRON_RUN)"
+            title="explore $REF$tag$suffix"
           fi
           args=(-f "positron_run=$POSITRON_RUN" -f "sha=$SHA" -f "base=$BASE_REF" -f "model=$MODEL"
             -f "focus=$FOCUS" -f "time_limit=$TIME_LIMIT" -f "main_replay=$MAIN_REPLAY" -f "harness_sha=$HARNESS_SHA"
-            -f "title=$title")
+            -f "title=$title" -f "os=$OS" -f "priority=$PRIORITY")
           if [ -n "$PR" ]; then args+=(-f "pr_number=$PR"); else args+=(-f "branch=$REF"); fi
           # positron-builds runs a bot dispatch only from its own branch cut from
           # main, so a cache one run saves is never restored by another.
@@ -1022,16 +1064,16 @@ jobs:
   # Replaces this run's "running" comment with the result and swaps the reaction. A separate job
   # for the same reason as announce. always(): a failed build must still replace
   # "running" with the truth.
-  # A /explore's result, or an auto-run's once ack-auto has said it is running.
+  # A /explore's result, or an auto-run's once ack has said it is running.
   # An auto-run the gate declined also posts, so the PR says why and how to run
   # it anyway; one it refused (say, the PR moved on) stays silent.
   report:
     name: report
-    needs: [resolve, worthiness, announce, ack-auto, dispatch]
+    needs: [resolve, worthiness, announce, ack, dispatch]
     if: >-
       ${{ always() && needs.resolve.outputs.ok == 'true' &&
       (github.event_name == 'issue_comment' ||
-        (inputs.auto_run_pr != '' && (needs.ack-auto.result == 'success' ||
+        (inputs.auto_run_pr != '' && (needs.ack.result == 'success' ||
           (needs.worthiness.outputs.testable == 'false' && needs.worthiness.outputs.refused != 'true')))) }}
     runs-on: ubuntu-latest
     permissions:
@@ -1134,7 +1176,7 @@ jobs:
           focus: ${{ needs.resolve.outputs.focus }}
           auto-run: ${{ inputs.auto_run_pr != '' }}
           # Empty when announce could not post; comment mode then posts a new one.
-          comment-id: ${{ needs.announce.outputs.comment_id || needs.ack-auto.outputs.comment_id }}
+          comment-id: ${{ needs.announce.outputs.comment_id || needs.ack.outputs.comment_id }}
           outcome: ${{ steps.result.outputs.outcome }}
           decline-reason: ${{ needs.worthiness.outputs.reason }}
           work-dir: ${{ env.WORK_DIR }}
@@ -1146,6 +1188,8 @@ jobs:
           pr-number: ${{ needs.resolve.outputs.pr_number }}
           github-token: ${{ github.token }}
           head-sha: ${{ needs.resolve.outputs.sha }}
+          # Empty when no run started, as for a decline: the title then names no OS.
+          os: ${{ needs.dispatch.outputs.os }}
 
       # rocket only when the agent finished on its own, +1 when the gate
       # declined. A partial run (turn cap), a job timeout, a failed scan and a
