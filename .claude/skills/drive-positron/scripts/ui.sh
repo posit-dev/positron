@@ -31,7 +31,8 @@
 # Commands:
 #   read [VIEW...]        the view's accessibility tree, icon glyphs removed, cut
 #                         at 150 lines; several views at once come back as
-#                         "trees", by name
+#                         "trees", by name, and those not on screen in
+#                         "missing"; it fails only when none is on screen
 #   watch VIEW            sample the view's text every --every ms (default
 #                         100) for --for seconds (default 5) inside the page,
 #                         and return its distinct "states" in order: "at" (ms
