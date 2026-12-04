@@ -40,6 +40,12 @@ export const CURRENT_WORK_MODE_STORAGE_KEY = 'positron.workModes.current';
 export const PREVIOUS_ARRANGEMENT_STORAGE_KEY = 'positron.workModes.previousArrangement';
 
 /**
+ * Whether this folder's bottom panel was open before work modes first hid it.
+ * Restored at the first startup in the folder with work modes off.
+ */
+export const PANEL_WAS_OPEN_STORAGE_KEY = 'positron.workModes.panelWasOpen';
+
+/**
  * Owns the current work mode of this window. With work modes off, it only
  * sets the `positronWorkModes.enabled` context key to false.
  */
@@ -94,6 +100,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		this._register(userDataProfileService.onDidChangeCurrentProfile(() => this.onDidChangeProfile()));
 
 		if (!this.enabled) {
+			this.restoreBottomPanelAtStartup();
 			this.restorePreviousArrangementAtStartup();
 			return;
 		}
@@ -170,7 +177,12 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		await this._layoutService.whenRestored;
 
 		// The layout may have restored the panel, and Positron's panel maximize
-		// block may have hidden the editor area. Undo both.
+		// block may have hidden the editor area. Undo both. The layout saves the
+		// panel's open state per folder, so note it first, to reopen the panel
+		// once work modes are off.
+		if (this._storageService.get(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE) === undefined) {
+			this._storageService.store(PANEL_WAS_OPEN_STORAGE_KEY, String(this._layoutService.isVisible(Parts.PANEL_PART)), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		}
 		this.hideBottomPanel();
 		if (!this._layoutService.isVisible(Parts.EDITOR_PART, mainWindow)) {
 			this._layoutService.setPartHidden(false, Parts.EDITOR_PART);
@@ -217,6 +229,19 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		} catch (error) {
 			this._logService.error('[work modes] Could not place the views.', error);
 		}
+	}
+
+	/** With work modes off, reopens the bottom panel if it was open before work modes hid it, once. */
+	private async restoreBottomPanelAtStartup(): Promise<void> {
+		const wasOpen = this._storageService.get(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE);
+		if (wasOpen === undefined) {
+			return;
+		}
+		await this._layoutService.whenRestored;
+		if (wasOpen === 'true' && !this._layoutService.isVisible(Parts.PANEL_PART)) {
+			this._layoutService.setPartHidden(false, Parts.PANEL_PART);
+		}
+		this._storageService.remove(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE);
 	}
 
 	/** With work modes off, brings back the placement saved at the first run, once. */

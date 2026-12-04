@@ -27,7 +27,7 @@ import { IPaneCompositePartService } from '../../../panecomposite/browser/paneco
 import { IPositronViewArrangementService } from '../../../positronLayout/browser/viewArrangementService.js';
 import { ArrangementRegistry, ViewArrangement } from '../../../positronLayout/common/viewArrangement.js';
 import { DidChangeUserDataProfileEvent, IUserDataProfileService } from '../../../userDataProfile/common/userDataProfile.js';
-import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../browser/workModeService.js';
+import { CURRENT_WORK_MODE_STORAGE_KEY, PANEL_WAS_OPEN_STORAGE_KEY, PositronWorkModeService, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
@@ -492,6 +492,27 @@ describe('PositronWorkModeService', () => {
 				panel: visibleParts.has(Parts.PANEL_PART),
 				editor: visibleParts.has(Parts.EDITOR_PART),
 			}).toEqual({ panel: false, editor: true });
+		});
+
+		it.each([true, false])('reopens the panel at the first startup with work modes off, only if it was open before (open: %s)', async wasOpen => {
+			visibleParts = new Set(wasOpen ? [Parts.EDITOR_PART, Parts.PANEL_PART] : [Parts.EDITOR_PART]);
+			await createService({ registerExtensions: false });
+			// The layout saves the hidden panel for this folder, and a later startup with work modes on keeps the first answer.
+			expect(storage.get(PANEL_WAS_OPEN_STORAGE_KEY)).toBe(String(wasOpen));
+
+			setWorkModesEnabled(false);
+			layoutRestored = new DeferredPromise();
+			await createService({ registerExtensions: false });
+
+			expect({ panel: visibleParts.has(Parts.PANEL_PART), saved: storage.has(PANEL_WAS_OPEN_STORAGE_KEY) }).toEqual({ panel: wasOpen, saved: false });
+		});
+
+		it('keeps the panel state from before the first hide when work modes start again in the folder', async () => {
+			visibleParts = new Set([Parts.EDITOR_PART, Parts.PANEL_PART]);
+			await createService({ registerExtensions: false });
+			layoutRestored = new DeferredPromise();
+			await createService({ registerExtensions: false });
+			expect(storage.get(PANEL_WAS_OPEN_STORAGE_KEY)).toBe('true');
 		});
 
 		it('hides the panel again when something shows it, and puts focus back', async () => {
