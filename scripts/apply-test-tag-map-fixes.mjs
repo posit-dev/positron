@@ -11,7 +11,7 @@
 // mismatch means we refuse to write instead of emitting a broken map.
 //
 // Missing dirs are deliberately NOT auto-added -- assigning a tag needs human
-// judgment and is handled at PR-review time (see test-tag-map-check-weekly.yml).
+// judgment and is handled at PR-review time (see test-tag-map-check-weekly.yml in posit-dev/positron-builds).
 //
 // Usage:
 //   node scripts/apply-test-tag-map-fixes.mjs --map <mapFile> --stale <staleKeysJsonFile>
