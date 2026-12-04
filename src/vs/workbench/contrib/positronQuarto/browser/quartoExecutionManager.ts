@@ -5,7 +5,7 @@
 
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IRange, Range } from '../../../../editor/common/core/range.js';
@@ -13,6 +13,8 @@ import { CancellationToken, CancellationTokenSource } from '../../../../base/com
 import { ResourceMap } from '../../../../base/common/map.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { localize } from '../../../../nls.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IEphemeralStateService } from '../../../../platform/ephemeralState/common/ephemeralState.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -55,6 +57,7 @@ import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalCapability, ICommandDetectionCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { PromptInputState, IPromptInputModel } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { extractExecutableCode, parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
+import { isKnitrDocument, knitrParametersCode, QUARTO_AUTO_LOAD_PARAMETERS_KEY } from '../common/quartoParameters.js';
 import { cellRuntimeLanguage, connectLine, getHostedCellLanguage, GGSQL_LANGUAGE, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { ggsqlCellConnects } from '../common/quartoGgsqlConnects.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
@@ -147,6 +150,20 @@ interface GgsqlCellLocation {
 }
 
 /**
+ * The parameters code that was last run for a document, and where.
+ */
+interface LoadedParameters {
+	readonly code: string;
+	/**
+	 * The session the code ran in. Undefined while the parameters are
+	 * queued to load ahead of other cells and that has not started yet.
+	 */
+	readonly session: ILanguageRuntimeSession | undefined;
+	/** Listeners that forget the parameters when the session restarts or ends. */
+	readonly listeners: IDisposable;
+}
+
+/**
  * Thrown when the session backing an inline execution ends or exits mid-run.
  * A dead kernel never sends the idle message that completes the execution, so
  * the cell is failed and the remaining run is aborted rather than continued on
@@ -215,6 +232,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	 */
 	private readonly _fragmentProgress = new Map<string, ICellFragmentProgress>();
 
+	/**
+	 * For each document, the parameters code that was last run and the session
+	 * it ran in. The parameters load again, ahead of the next cell that is
+	 * run, once their code changes or that session restarts or ends.
+	 */
+	private readonly _loadedParameters = new ResourceMap<LoadedParameters>();
+
 	private readonly _onDidChangeExecutionState = this._register(new Emitter<ExecutionStateChangeEvent>());
 	readonly onDidChangeExecutionState: Event<ExecutionStateChangeEvent> = this._onDidChangeExecutionState.event;
 
@@ -253,6 +277,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IMissingPackagesPreflightService private readonly _missingPackagesPreflightService: IMissingPackagesPreflightService,
 		@IRuntimeStartupService private readonly _runtimeStartupService: IRuntimeStartupService,
+		@INotificationService private readonly _notificationService: INotificationService,
 		@IPositronConnectionsService connectionsService: IPositronConnectionsService,
 	) {
 		super();
@@ -271,6 +296,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				tracker.disposables.dispose();
 			}
 			this._executionTrackers.clear();
+
+			for (const loaded of this._loadedParameters.values()) {
+				loaded.listeners.dispose();
+			}
+			this._loadedParameters.clear();
 		}));
 	}
 
@@ -300,8 +330,8 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 		let filteredCells = cells;
+		const textModel = await this._getTextModel(documentUri);
 		if (isMultiCellExecution) {
-			const textModel = await this._getTextModel(documentUri);
 			if (textModel) {
 				const quartoModel = this._documentModelService.getModel(textModel);
 				filteredCells = cells.filter(cell => {
@@ -336,6 +366,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 
+		// Load the document's parameters first when these cells need them.
+		const parametersCode = textModel && this._parametersToLoad(documentUri, textModel, filteredCells);
+
 		// Signal a fresh execution gesture so consumers (e.g. auto-scroll) re-arm.
 		this._onWillExecute.fire({ documentUri });
 
@@ -352,6 +385,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		const lastPromise = this._executionQueue.get(documentUri) ?? Promise.resolve();
 
 		const executionPromise = lastPromise.then(async () => {
+			if (parametersCode !== undefined) {
+				await this._loadFrontMatterParameters(documentUri, parametersCode, token);
+			}
+
 			for (let i = 0; i < filteredCells.length; i++) {
 				const cell = filteredCells[i];
 
@@ -397,6 +434,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				}
 			}
 		}).finally(() => {
+			if (parametersCode !== undefined) {
+				this._forgetUnstartedParameters(documentUri);
+			}
 			// Clean up queue reference when chain completes
 			if (this._executionQueue.get(documentUri) === executionPromise) {
 				this._executionQueue.delete(documentUri);
@@ -598,6 +638,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return;
 		}
 
+		// Load the document's parameters first when this code needs them.
+		const parametersCode = this._parametersToLoad(documentUri, textModel, filteredExecutions.map(e => e.cell));
+
 		// Signal a fresh execution gesture so consumers (e.g. auto-scroll) re-arm.
 		this._onWillExecute.fire({ documentUri });
 
@@ -630,6 +673,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		const lastPromise = this._executionQueue.get(documentUri) ?? Promise.resolve();
 
 		const executionPromise = lastPromise.then(async () => {
+			if (parametersCode !== undefined) {
+				await this._loadFrontMatterParameters(documentUri, parametersCode, token);
+			}
+
 			for (const execution of filteredExecutions) {
 				// Check cancellation before each range
 				if (token?.isCancellationRequested) {
@@ -700,6 +747,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				}
 			}
 		}).finally(() => {
+			if (parametersCode !== undefined) {
+				this._forgetUnstartedParameters(documentUri);
+			}
 			// Clean up queue reference when chain completes
 			if (this._executionQueue.get(documentUri) === executionPromise) {
 				this._executionQueue.delete(documentUri);
@@ -726,6 +776,165 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return code;
 		}
 		return preamble + stripped;
+	}
+
+	/**
+	 * The code that loads a document's parameters, when they are loaded ahead
+	 * of its cells: R code that defines the `params` that the front matter of
+	 * a knitr document declares (see `knitrParametersCode`), when the
+	 * document's cells run in R.
+	 */
+	private _findParametersCode(textModel: ITextModel): string | undefined {
+		if (this._configurationService.getValue<boolean>(QUARTO_AUTO_LOAD_PARAMETERS_KEY) === false) {
+			return undefined;
+		}
+
+		const documentModel = this._documentModelService.getModel(textModel);
+		const documentText = textModel.getValue();
+
+		// Only R cells read `params`, and only those of a document whose
+		// primary language is R run in the document's kernel.
+		if (documentModel.primaryLanguage?.toLowerCase() !== 'r' ||
+			!isKnitrDocument(documentText, documentModel.cells.map(c => c.language))) {
+			return undefined;
+		}
+		return knitrParametersCode(documentText);
+	}
+
+	/**
+	 * The parameters code to run ahead of `cells`, if any: when some of the
+	 * cells are R cells, and the parameters have not already been loaded as
+	 * they are now in the document's current session.
+	 *
+	 * The parameters are recorded as loaded right away, so that code queued
+	 * meanwhile doesn't load them too. See `_forgetUnstartedParameters`.
+	 */
+	private _parametersToLoad(documentUri: URI, textModel: ITextModel, cells: readonly QuartoCodeCell[]): string | undefined {
+		const code = this._findParametersCode(textModel);
+		if (code === undefined ||
+			!cells.some(cell => cell.language.toLowerCase() === 'r') ||
+			this._loadedParameters.get(documentUri)?.code === code) {
+			return undefined;
+		}
+
+		this._logService.debug(`[QuartoExecutionManager] Loading the params in the front matter first`);
+		this._setLoadedParameters(documentUri, code, undefined);
+		return code;
+	}
+
+	/**
+	 * Define the `params` that a knitr document declares in its front matter,
+	 * in the document's kernel, by running `code` (see `knitrParametersCode`).
+	 *
+	 * The code is not in the document, so it has no cell to show output in:
+	 * it runs out of sight, and an error, or anything else it has to say (such
+	 * as that knitr is not installed), is shown as a notification. Cells run
+	 * all the same after a failure, which is not reported by throwing.
+	 */
+	private async _loadFrontMatterParameters(documentUri: URI, code: string, token?: CancellationToken): Promise<void> {
+		const disposables = new DisposableStore();
+		try {
+			const session = await this._kernelManager.ensureKernelForDocument(documentUri, token);
+			if (!session || token?.isCancellationRequested) {
+				// Left for `_forgetUnstartedParameters` to forget
+				return;
+			}
+
+			// Recorded before the code runs, and whether or not it then fails,
+			// so that failing code doesn't run again ahead of every cell.
+			this._setLoadedParameters(documentUri, code, session);
+
+			const executionId = `${QUARTO_EXEC_PREFIX}-params-${generateUuid()}`;
+			const done = new DeferredPromise<void>();
+			let error: string | undefined;
+			let stderr = '';
+
+			disposables.add(session.onDidReceiveRuntimeMessageError(message => {
+				if (message.parent_id === executionId) {
+					error = message.message || message.name;
+				}
+			}));
+			disposables.add(session.onDidReceiveRuntimeMessageStream(message => {
+				if (message.parent_id === executionId && message.name === 'stderr') {
+					stderr += message.text;
+				}
+			}));
+			disposables.add(session.onDidReceiveRuntimeMessageState(message => {
+				if (message.parent_id === executionId && message.state === RuntimeOnlineState.Idle) {
+					done.complete();
+				}
+			}));
+
+			// A session that is gone never says that it is idle.
+			disposables.add(session.onDidEndSession(() => done.complete()));
+			disposables.add(session.onDidChangeRuntimeState(state => {
+				if (state === RuntimeState.Exited) {
+					done.complete();
+				}
+			}));
+			if (token) {
+				disposables.add(token.onCancellationRequested(() => done.complete()));
+			}
+
+			// Transient rather than silent: a kernel sends back no output, and
+			// so no error, for code that it runs silently.
+			await session.execute(
+				code,
+				executionId,
+				RuntimeCodeExecutionMode.Transient,
+				RuntimeErrorBehavior.Continue
+			);
+			await done.p;
+
+			if (error !== undefined) {
+				this._logService.warn(`[QuartoExecutionManager] Failed to load params for ${documentUri.toString()}: ${error}`);
+				this._notificationService.warn(localize(
+					'positron.quarto.params.loadFailed',
+					"Failed to load the params in this document's front matter: {0}",
+					error
+				));
+			} else if (stderr.trim().length > 0) {
+				this._logService.info(`[QuartoExecutionManager] Loading params for ${documentUri.toString()}: ${stderr.trim()}`);
+				this._notificationService.info(stderr.trim());
+			}
+		} catch (err) {
+			this._logService.error(`[QuartoExecutionManager] Failed to load params for ${documentUri.toString()}:`, err);
+		} finally {
+			disposables.dispose();
+		}
+	}
+
+	private _setLoadedParameters(documentUri: URI, code: string, session: ILanguageRuntimeSession | undefined): void {
+		this._loadedParameters.get(documentUri)?.listeners.dispose();
+
+		// A restarted or ended session no longer holds the parameters.
+		const listeners = new DisposableStore();
+		if (session) {
+			const forget = () => {
+				if (this._loadedParameters.get(documentUri)?.session === session) {
+					this._loadedParameters.delete(documentUri);
+					listeners.dispose();
+				}
+			};
+			listeners.add(session.onDidEndSession(forget));
+			listeners.add(session.onDidChangeRuntimeState(state => {
+				if (state === RuntimeState.Restarting || state === RuntimeState.Exited) {
+					forget();
+				}
+			}));
+		}
+
+		this._loadedParameters.set(documentUri, { code, session, listeners });
+	}
+
+	/**
+	 * Forget parameters that were queued to run but never started, e.g. because
+	 * the run was cancelled or no kernel could be started.
+	 */
+	private _forgetUnstartedParameters(documentUri: URI): void {
+		if (this._loadedParameters.get(documentUri)?.session === undefined) {
+			this._loadedParameters.delete(documentUri);
+		}
 	}
 
 	/**
