@@ -9,5 +9,5 @@ Platform signals. Targets are Linux, Windows, web (Positron Server and Workbench
 | `electron-main`/`electron-browser` code, native dialogs, clipboard, menus, keybindings (Cmd vs Ctrl) | web: check the `browser` fallback |
 | URIs that assume `file:` or `localhost`, webviews, port forwarding, `asExternalUri`, proxies, auth, enforced settings | web, Remote SSH, WSL, dev containers |
 | Extension code that touches the local machine (`os`, `child_process`, fs) or sets `extensionKind` | Remote SSH, WSL, dev containers (the extension host is remote) |
-| Sizes tied to the default font: `em` values, fixed `px` heights around text (see 4b) | Windows, Linux (14px default vs 12px on macOS) |
+| Sizes tied to the default font: `em` values, fixed `px` heights around text, which grow or shrink with the default font size | Windows, Linux (14px default vs 12px on macOS) |
 | CRLF vs LF in parsed text, file watchers, encodings | Windows |

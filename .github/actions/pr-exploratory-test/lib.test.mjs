@@ -761,7 +761,7 @@ test('cleanNote gives one capped line', () => {
 
 test('windowsQuestion states the six rules and the answer format', () => {
 	const q = windowsQuestion('| signal | targets |');
-	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |']) {
+	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |', 'A shared code path that Linux also runs is NO', 'Whether you can reach that code here is not part of this question', 'Do not decline it for running on another platform']) {
 		assert.ok(q.includes(part), part);
 	}
 });

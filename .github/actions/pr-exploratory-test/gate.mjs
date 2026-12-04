@@ -44,7 +44,7 @@ function emit(testable, reason, note = '', cost = undefined, windows = { windows
  * Decides, before the expensive run, whether this change can be exercised here.
  *
  * Bails only on a blocker it can name: a dependency that is not released, a
- * code path this platform never runs, a diff with nothing user-visible in it.
+ * code path that runs on neither Linux nor Windows, a diff with nothing user-visible in it.
  * Awkward is not the same as impossible -- a cached probe or a binary on PATH
  * is the job, and a run that talked itself out of that found nothing at all.
  *
@@ -110,7 +110,7 @@ async function main() {
 		'',
 		windowsQuestion(signals),
 		'',
-		'Reply with exactly two lines and nothing else:',
+		'Reply with exactly two lines and nothing else. The first is one of the two GATE lines below, and the second is the WINDOWS line described above:',
 		'',
 		'GATE: TESTABLE - <what a user could see change>',
 		'',
@@ -132,13 +132,14 @@ async function main() {
 	const gate = parseGate(texts.join('\n'));
 	// Fails open: an unparseable answer, a missing line or a refusal to commit
 	// all mean explore anyway. A gate whose own bugs skip runs is worse than none.
-	// A missing or unclear Windows answer means Linux, and never changes the verdict.
-	const byRule = windowsByRule(entries);
-	const windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
 	if (gate && !gate.testable) {
 		emit('false', gate.reason, '', usd);
 		return;
 	}
+	// After the decline, so a fault here cannot overrule it. A missing or unclear
+	// Windows answer means Linux.
+	const byRule = windowsByRule(entries);
+	const windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
 	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd, windows);
 }
 

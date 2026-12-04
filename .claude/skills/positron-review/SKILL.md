@@ -196,12 +196,10 @@ One line each in the coverage note, only for those the diff touches:
 
 - **Upstream isolation:** a file with a Microsoft header at `BASE` (including vscode-python files under `extensions/positron-python`) needs every edit inside `// --- Start Positron ---` / `// --- End Positron ---` markers, with a reason and the replaced code commented. Unmarked edits, or logic that could live in a new file, are findings.
 - **Where it runs:** `common/` imports no `browser/`, `node/`, or `electron-*/`; `browser/` uses no Node APIs. For the browser build and REH/Workbench: host-relative URLs, `localhost` vs `127.0.0.1`/`::1`, client-only paths, dynamic imports the server build doesn't bundle.
-- **Platforms:** use the signal table below. For each target a signal points to, write a line with its risk (`low` or `at risk`) and the code involved. Targets with no signal are `none` and need no line. Code you can show is wrong on a target is a finding. A risk you can't settle by reading is a `minor (platform)` question that names what to test and where.
+- **Platforms:** use the signal table in `.github/actions/pr-exploratory-test/platform-signals.md`. For each target a signal points to, write a line with its risk (`low` or `at risk`) and the code involved. Targets with no signal are `none` and need no line. Code you can show is wrong on a target is a finding. A risk you can't settle by reading is a `minor (platform)` question that names what to test and where.
 - **Release build:** built-in extension `activationEvents`, strings in `package.nls.json`, files packaging drops or wrongly ships, new `.js` files and `.eslint-allowed-javascript-files`.
 - **Contracts:** `positron.d.ts`, proposed APIs, and `positron/comms/*.json` schemas need regenerated code and a plan for Ark and the Python kernel.
 - **Failing safe:** a check the change relies on that can be skipped (nothing to verify against, an input that doesn't parse, an error swallowed by a fallback). Does the code stop, or continue as if it passed?
-
-The platform signal table is in `.github/actions/pr-exploratory-test/platform-signals.md`.
 
 ### 4g. Accessibility of changed UI
 
