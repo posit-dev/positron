@@ -13,17 +13,7 @@ import { Parts } from '../../../layout/browser/layoutService.js';
 import { IPositronLayoutService } from '../interfaces/positronLayoutService.js';
 import { PositronLayoutAction, PositronLayoutInfo } from './layoutAction.js';
 import { AI_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
-
-const POSIT_ASSISTANT_EXTENSION_ID = 'posit.assistant';
-
-/** Reveals an existing Assistant editor panel, or opens one if none exists. */
-const SHOW_EDITOR_PANEL_COMMAND = 'posit-assistant.showEditorPanel';
-
-/**
- * Always opens another Assistant editor panel. Posit Assistant versions
- * before 1.6.0 do not have SHOW_EDITOR_PANEL_COMMAND, so fall back to this.
- */
-const MOVE_TO_EDITOR_PANEL_COMMAND = 'posit-assistant.moveToEditorPanel';
+import { openPositAssistantEditorPanel } from '../../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
 
 export const positronAgentLayout: PositronLayoutInfo = {
 	id: 'workbench.action.positronAgentLayout',
@@ -88,17 +78,8 @@ registerAction2(class extends PositronLayoutAction {
 
 		// The layout descriptor only covers the panel, sidebar, and auxiliary
 		// bar; the big Assistant pane in the editor area comes from Posit
-		// Assistant's own command (which activates the extension if needed).
-		// SHOW_EDITOR_PANEL_COMMAND reveals an existing Assistant editor panel,
-		// so re-invoking this layout does not open a duplicate tab. Check the
-		// manifest rather than catching a failure, so that a real error from
-		// the new command does not also open a second panel.
-		const extension = await extensionService.getExtension(POSIT_ASSISTANT_EXTENSION_ID);
-		const hasShowEditorPanel = extension?.contributes?.commands?.some(
-			command => command.command === SHOW_EDITOR_PANEL_COMMAND
-		) === true;
-		await commandService.executeCommand(
-			hasShowEditorPanel ? SHOW_EDITOR_PANEL_COMMAND : MOVE_TO_EDITOR_PANEL_COMMAND
-		);
+		// Assistant's own command. Re-invoking this layout reveals the existing
+		// Assistant tab rather than opening a duplicate.
+		await openPositAssistantEditorPanel(extensionService, commandService);
 	}
 });

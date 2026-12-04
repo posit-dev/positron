@@ -1,0 +1,218 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { Sequencer } from '../../../../base/common/async.js';
+import { Emitter } from '../../../../base/common/event.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { ViewContainerLocation } from '../../../common/views.js';
+import { ASSISTANT_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
+import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
+import { IEditorService } from '../../editor/common/editorService.js';
+import { IExtensionService } from '../../extensions/common/extensions.js';
+import { IWorkbenchLayoutService } from '../../layout/browser/layoutService.js';
+import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
+import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
+import { isWorkModesEnabled } from '../common/workModesStartup.js';
+
+/** The mode this folder or workspace was in last. */
+export const CURRENT_WORK_MODE_STORAGE_KEY = 'positron.workModes.current';
+
+/**
+ * Owns the current work mode of this window. With work modes off, it only
+ * sets the `positronWorkModes.enabled` context key to false.
+ */
+export class PositronWorkModeService extends Disposable implements IPositronWorkModeService {
+
+	declare readonly _serviceBrand: undefined;
+
+	readonly enabled: boolean;
+	readonly modes = WORK_MODES;
+
+	private _current: WorkModeId = DEFAULT_WORK_MODE;
+
+	/** Counts `setMode` calls, so a queued `onEnter` can tell a later call came in. */
+	private _setModeCount = 0;
+
+	/** Runs `onEnter` calls one at a time. */
+	private readonly _onEnterSequencer = new Sequencer();
+
+	/** Whether Chat could open Posit Assistant when the settings last changed. */
+	private _chatAvailable: boolean;
+
+	private readonly _modeContextKey: IContextKey<WorkModeId | undefined>;
+
+	private readonly _onDidChangeMode = this._register(new Emitter<WorkModeId>());
+	readonly onDidChangeMode = this._onDidChangeMode.event;
+
+	constructor(
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
+		@IContextKeyService contextKeyService: IContextKeyService,
+		@IEditorService private readonly _editorService: IEditorService,
+		@IExtensionService private readonly _extensionService: IExtensionService,
+		@IInstantiationService private readonly _instantiationService: IInstantiationService,
+		@ILogService private readonly _logService: ILogService,
+		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
+		@IStorageService private readonly _storageService: IStorageService,
+		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
+		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
+	) {
+		super();
+
+		this.enabled = isWorkModesEnabled();
+		PositronWorkModesEnabledContext.bindTo(contextKeyService).set(this.enabled);
+		this._modeContextKey = PositronWorkModeContext.bindTo(contextKeyService);
+		this._chatAvailable = isChatAvailable(this._configurationService);
+
+		if (!this.enabled) {
+			return;
+		}
+
+		this._current = resolveStartupMode(
+			workspaceContextService.getWorkbenchState(),
+			this._storageService.get(CURRENT_WORK_MODE_STORAGE_KEY, StorageScope.WORKSPACE),
+		);
+		this._modeContextKey.set(this._current);
+
+		this._register(this._configurationService.onDidChangeConfiguration(e => {
+			if (e.affectsConfiguration(AI_ENABLED_KEY) || e.affectsConfiguration(ASSISTANT_ENABLED_KEY)) {
+				this.onDidChangeChatAvailability();
+			}
+		}));
+
+		this.restoreAtStartup();
+	}
+
+	get current(): WorkModeId {
+		return this._current;
+	}
+
+	async setMode(id: WorkModeId, options?: { source: 'user' | 'restore' }): Promise<void> {
+		if (!this.enabled) {
+			return;
+		}
+
+		const source = options?.source ?? 'user';
+		const mode = getWorkMode(id);
+		const changed = this._current !== id;
+		const callNumber = ++this._setModeCount;
+		const focusedBefore = getActiveElement();
+
+		// Update the mode before any await, so a call that arrives while this
+		// one waits sees the new mode.
+		if (changed) {
+			this._current = id;
+			this._modeContextKey.set(id);
+			this._onDidChangeMode.fire(id);
+		}
+
+		await this.openSidebarContainer(mode);
+
+		let ranOnEnter = false;
+		if (source === 'user' && changed && mode.onEnter) {
+			ranOnEnter = await this._onEnterSequencer.queue(async () => {
+				// A later setMode call wins: skip an onEnter that has not started.
+				if (callNumber !== this._setModeCount) {
+					return false;
+				}
+				await this.runOnEnter(mode);
+				return true;
+			});
+		}
+
+		this._storageService.store(CURRENT_WORK_MODE_STORAGE_KEY, this._current, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+
+		if (source === 'user') {
+			status(workModeAnnouncement(mode));
+			// onEnter moves focus itself, for example into the Posit Assistant prompt.
+			if (!ranOnEnter && callNumber === this._setModeCount) {
+				this.restoreFocus(focusedBefore);
+			}
+		}
+	}
+
+	/**
+	 * Applies the saved mode once the layout has restored, so the mode's view
+	 * group replaces whatever the left column restored. Then, in Chat with no
+	 * restored editor, opens the Posit Assistant tab once.
+	 */
+	private async restoreAtStartup(): Promise<void> {
+		await this._layoutService.whenRestored;
+		const hadEditors = this._editorService.editors.length > 0;
+		const callNumber = this._setModeCount;
+		await this.setMode(this._current, { source: 'restore' });
+
+		await this._extensionService.whenInstalledExtensionsRegistered();
+
+		// Skip it if the user already picked a mode, or editors restored.
+		if (hadEditors || this._current !== 'chat' || this._setModeCount !== callNumber + 1) {
+			return;
+		}
+		await this._onEnterSequencer.queue(() => this.runOnEnter(getWorkMode('chat')));
+	}
+
+	/** Opens Posit Assistant when AI features turn on while Chat is current. */
+	private onDidChangeChatAvailability(): void {
+		const wasAvailable = this._chatAvailable;
+		this._chatAvailable = isChatAvailable(this._configurationService);
+		if (!wasAvailable && this._chatAvailable && this._current === 'chat') {
+			this._onEnterSequencer.queue(() => this.runOnEnter(getWorkMode('chat')));
+		}
+	}
+
+	/** Shows the mode's view group in the left column, opening the column if it is closed. */
+	private async openSidebarContainer(mode: WorkModeDefinition): Promise<void> {
+		try {
+			const opened = await this._paneCompositePartService.openPaneComposite(mode.sidebarContainer, ViewContainerLocation.Sidebar, false);
+			if (!opened) {
+				this._logService.warn(`[work modes] The view group ${mode.sidebarContainer} for mode ${mode.id} is not registered.`);
+			}
+		} catch (error) {
+			this._logService.error(`[work modes] Could not open the view group ${mode.sidebarContainer} for mode ${mode.id}.`, error);
+		}
+	}
+
+	/** Runs a mode's `onEnter`, logging failures. The mode's empty state covers a failure. */
+	private async runOnEnter(mode: WorkModeDefinition): Promise<void> {
+		if (!mode.onEnter) {
+			return;
+		}
+		try {
+			await this._instantiationService.invokeFunction(accessor => mode.onEnter!(accessor));
+		} catch (error) {
+			this._logService.error(`[work modes] Entering mode ${mode.id} failed.`, error);
+		}
+	}
+
+	/**
+	 * Keeps focus where it was if that element is still on screen. Otherwise
+	 * moves it to the active editor, or else to the left column's view.
+	 */
+	private restoreFocus(focusedBefore: Element | null): void {
+		const stillOnScreen = isHTMLElement(focusedBefore)
+			&& focusedBefore !== focusedBefore.ownerDocument.body
+			&& focusedBefore.isConnected
+			&& (typeof focusedBefore.checkVisibility !== 'function' || focusedBefore.checkVisibility());
+		if (stillOnScreen) {
+			if (getActiveElement() !== focusedBefore) {
+				focusedBefore.focus();
+			}
+			return;
+		}
+		const activeEditor = this._editorService.activeEditorPane;
+		if (activeEditor) {
+			activeEditor.focus();
+			return;
+		}
+		this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
+	}
+}

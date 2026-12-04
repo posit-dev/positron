@@ -102,6 +102,10 @@ import { INotificationService, Severity } from '../../platform/notification/comm
 import { IDefaultAccountService } from '../../platform/defaultAccount/common/defaultAccount.js';
 import { DefaultAccountService } from '../services/accounts/browser/defaultAccount.js';
 import { AccountPolicyService, IAccountPolicyGateService } from '../services/policies/common/accountPolicyService.js';
+// --- Start Positron ---
+import { setWorkModesEnabled } from '../services/positronWorkModes/common/workModesStartup.js';
+import { WORK_MODES_ENABLED_KEY } from '../services/positronWorkModes/common/workModesConfiguration.js';
+// --- End Positron ---
 
 export interface IBrowserMainWorkbench {
 	startup(): IInstantiationService;
@@ -490,6 +494,12 @@ export class BrowserMain extends Disposable {
 				return service;
 			})
 		]);
+
+		// --- Start Positron ---
+		// Record whether work modes are on before any workbench service is
+		// created. Code that runs before services exist reads this value.
+		setWorkModesEnabled(configurationService.getValue<boolean>(WORK_MODES_ENABLED_KEY) === true);
+		// --- End Positron ---
 
 		// Workspace Trust Service
 		const workspaceTrustEnablementService = new WorkspaceTrustEnablementService(configurationService, environmentService);
