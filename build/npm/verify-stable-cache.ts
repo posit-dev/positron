@@ -14,7 +14,10 @@ import { compareLock } from './compare-lock.ts';
 
 const OUTPUTS_FILE = path.join(import.meta.dirname, '../../.github/cache-scripts/stable-install-outputs.txt');
 
+const PLATFORMS = ['darwin', 'linux', 'win32'];
+
 // A line may start with a platform prefix ("darwin: path") to check that path on that platform only.
+// An unknown prefix throws, so a typo can't turn a check off without anyone noticing.
 function readOutputsList(file: string): string[] {
 	const outputs: string[] = [];
 	for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -22,9 +25,11 @@ function readOutputsList(file: string): string[] {
 		if (!line || line.startsWith('#')) {
 			continue;
 		}
-		const match = /^(\w+):\s+(.+)$/.exec(line);
+		const match = /^(\w+):\s*(.+)$/.exec(line);
 		if (!match) {
 			outputs.push(line);
+		} else if (!PLATFORMS.includes(match[1])) {
+			throw new Error(`unknown platform prefix in ${path.basename(file)}: ${line}`);
 		} else if (match[1] === process.platform) {
 			outputs.push(match[2]);
 		}
@@ -66,7 +71,12 @@ try {
 	const { dirs, volatileExtensions } = await import('./dirs.ts');
 	const installDirs = stableInstallDirs(dirs, volatileExtensions);
 	dirCount = installDirs.length;
-	problems = verifyStable(installDirs, readOutputsList(OUTPUTS_FILE));
+	const outputs = readOutputsList(OUTPUTS_FILE);
+	if (installDirs.length === 0 || outputs.length === 0) {
+		problems = [`nothing to check (${installDirs.length} install dirs, ${outputs.length} outputs)`];
+	} else {
+		problems = verifyStable(installDirs, outputs);
+	}
 } catch (err) {
 	problems = [`check failed: ${err}`];
 }
