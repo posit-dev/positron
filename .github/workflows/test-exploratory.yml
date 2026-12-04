@@ -854,11 +854,9 @@ jobs:
         run: |
           set -euo pipefail
           # Author first, as in the test runs. The run is found later by its
-          # title's " ($POSITRON_RUN)" ending, so the Windows tag goes before it.
-          tag=""
-          if [ "$OS" = windows ]; then tag=" · windows"; fi
+          # title's " ($POSITRON_RUN)" ending, so that stays last.
           if [ -n "$PR" ]; then what="pr #$PR"; else what="$REF"; fi
-          title="${AUTHOR:-positron} · $what$tag ($POSITRON_RUN)"
+          title="${AUTHOR:-positron} · $what · explore $OS ($POSITRON_RUN)"
           args=(-f "positron_run=$POSITRON_RUN" -f "sha=$SHA" -f "base=$BASE_REF" -f "model=$MODEL"
             -f "focus=$FOCUS" -f "time_limit=$TIME_LIMIT" -f "main_replay=$MAIN_REPLAY" -f "harness_sha=$HARNESS_SHA"
             -f "title=$title" -f "os=$OS")
