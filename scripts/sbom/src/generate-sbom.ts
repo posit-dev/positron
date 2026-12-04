@@ -18,7 +18,7 @@ import {
 import { generateNpmSbom, generateRustSbom } from './generators';
 import { getBinaryDependencyProjects } from './binary-dependencies';
 import { getBootstrapExtensions } from './bootstrap-extensions';
-import { checkCoverage, isComplete } from './coverage';
+import { addPackagesFromLock, checkCoverage, isComplete } from './coverage';
 import { getVendoredComponents } from './vendored-components';
 
 // Each npm project is one request to the Snyk API.
@@ -79,6 +79,14 @@ async function main() {
 		} else {
 			console.error(`Unknown project type: ${project.type}`);
 			return Promise.resolve(createEmptyBom());
+		}
+	});
+
+	console.log('\n=== Packages that the scanner left out ===\n');
+	repoProjects.forEach((project, index) => {
+		const added = addPackagesFromLock(project, projectBoms[index]);
+		if (added.length > 0) {
+			console.log(`[LOCK] ${project.name}: added ${added.length} packages from its lock file: ${added.join(', ')}`);
 		}
 	});
 

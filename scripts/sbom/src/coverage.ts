@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync } from 'fs';
 import { resolve as resolvePath } from 'path';
-import { BOM, Project } from './types';
+import { BOM, Component, Project } from './types';
 import { getRepoRoot } from './utils';
 
 interface LockEntry {
@@ -33,17 +33,26 @@ export interface CoverageReport {
 
 const NODE_MODULES = 'node_modules/';
 
+interface LockPackage {
+	name: string;
+	version: string;
+}
+
+function id(item: { name: string; version?: string }): string {
+	return `${item.name}@${item.version}`;
+}
+
 /**
- * The production packages in the package-lock.json of a project, as `name@version`.
+ * The production packages in the package-lock.json of a project.
  * Optional and peer packages are left out, because not every install has them.
  */
-function productionPackages(project: Project): string[] | undefined {
+function productionPackages(project: Project): LockPackage[] | undefined {
 	const lockPath = resolvePath(getRepoRoot(), project.path, 'package-lock.json');
 	if (!existsSync(lockPath)) {
 		return undefined;
 	}
 	const packages: Record<string, LockEntry> = JSON.parse(readFileSync(lockPath, 'utf-8')).packages ?? {};
-	const wanted = new Set<string>();
+	const wanted = new Map<string, LockPackage>();
 	for (const [key, entry] of Object.entries(packages)) {
 		const at = key.lastIndexOf(NODE_MODULES);
 		if (at === -1 || !entry.version) {
@@ -52,9 +61,41 @@ function productionPackages(project: Project): string[] | undefined {
 		if (entry.dev || entry.devOptional || entry.optional || entry.peer || entry.link || entry.inBundle || entry.extraneous) {
 			continue;
 		}
-		wanted.add(`${entry.name ?? key.slice(at + NODE_MODULES.length)}@${entry.version}`);
+		const item = { name: entry.name ?? key.slice(at + NODE_MODULES.length), version: entry.version };
+		wanted.set(id(item), item);
 	}
-	return [...wanted].sort();
+	return [...wanted.values()].sort((a, b) => id(a).localeCompare(id(b)));
+}
+
+function missingFrom(bom: BOM, wanted: LockPackage[]): LockPackage[] {
+	const present = new Set((bom.components ?? []).map(id));
+	return wanted.filter(item => !present.has(id(item)));
+}
+
+/**
+ * Adds to the SBOM of an npm project each production package of its lock file
+ * that the scanner left out, and returns their names. The scanner does not
+ * follow a `file:` link to a workspace package (the ai-lib packages of the root
+ * project), so the dependencies of that package are absent.
+ * A project with no SBOM at all is left as it is: the coverage check reports it.
+ */
+export function addPackagesFromLock(project: Project, bom: BOM): string[] {
+	const wanted = project.type === 'npm' ? productionPackages(project) : undefined;
+	if (!wanted || !bom.components?.length) {
+		return [];
+	}
+	const missing = missingFrom(bom, wanted);
+	for (const item of missing) {
+		const component: Component = {
+			'bom-ref': `lock-${id(item)}`,
+			type: 'library',
+			name: item.name,
+			version: item.version,
+			purl: `pkg:npm/${item.name.replace('@', '%40')}@${item.version}`
+		};
+		bom.components.push(component);
+	}
+	return missing.map(id);
 }
 
 /**
@@ -76,12 +117,11 @@ export function checkCoverage(projects: Project[], boms: BOM[]): CoverageReport 
 			// No lock file to compare with (a cloned bootstrap extension can have none).
 			return;
 		}
-		const present = new Set(components.map(component => `${component.name}@${component.version}`));
-		const missing = wanted.filter(item => !present.has(item));
+		const missing = missingFrom(boms[index], wanted);
 		if (missing.length > 0 && missing.length === wanted.length) {
 			report.failedProjects.push(project.name);
 		} else if (missing.length > 0) {
-			report.uncoveredPackages[project.name] = missing;
+			report.uncoveredPackages[project.name] = missing.map(id);
 		}
 	});
 	return report;

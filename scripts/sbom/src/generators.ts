@@ -146,8 +146,8 @@ export async function generateRustSbom(project: Project): Promise<BOM> {
 								const testPath = resolvePath(resolvedPath, f);
 								const content = readFileSync(testPath, 'utf-8');
 								const json = JSON.parse(content);
-								// Skip if it's an OpenAPI spec or npm lock file
-								return json.openapi === undefined && json.lockfileVersion === undefined;
+								// Skip a file that is not a CycloneDX SBOM (an OpenAPI spec, an npm lock file, a tool config)
+								return json.bomFormat !== undefined && Array.isArray(json.components);
 							} catch {
 								return false;
 							}
