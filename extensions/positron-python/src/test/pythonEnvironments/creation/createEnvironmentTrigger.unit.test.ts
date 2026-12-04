@@ -387,6 +387,21 @@ suite('Create Environment Trigger', () => {
         sinon.assert.notCalled(autoInstallPixiEnvStub);
     });
 
+    test('Should show uv sync prompt when uv.lock exists and no venv, even with a non-global python selected', async () => {
+        shouldPromptToCreateEnvStub.returns(true);
+        hasVenvStub.resolves(false);
+        hasPrefixCondaEnvStub.resolves(false);
+        hasKnownFilesStub.resolves(false);
+        isGlobalPythonSelectedStub.resolves(false);
+        pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, 'uv.lock')).resolves(true);
+        showInformationMessageStub.resolves(Common.bannerLabelYes);
+
+        await triggerCreateEnvironmentCheck(CreateEnvironmentCheckKind.Workspace, workspace1.uri);
+
+        sinon.assert.calledOnceWithExactly(autoSyncUvEnvStub, workspace1, pythonRuntimeManager);
+        sinon.assert.notCalled(autoCreateVenvWithDepsStub);
+    });
+
     test('Should not show uv sync prompt when a venv already exists', async () => {
         shouldPromptToCreateEnvStub.returns(true);
         hasVenvStub.resolves(true);
