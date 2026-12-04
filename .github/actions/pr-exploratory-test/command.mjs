@@ -9,10 +9,10 @@ const MAX_FOCUS = 500;
 
 /**
  * Parses the text after `/explore`: an optional time limit such as `20m`, an
- * optional OS word (`win`, `windows`, `linux`, and `window` as the last word or
- * before a time limit that ends the input),
- * then the focus text. The time limit may also follow the OS word. The same OS
- * named twice counts once; two different OSes set `twoOses`.
+ * optional OS word (`win`, `windows`, `linux`, and `window` as the last word or,
+ * when no time limit was taken yet, before one that ends the input), then the
+ * focus text. The time limit may also follow an OS word. The same OS named
+ * twice counts once; two different OSes set `twoOses`.
  * @param {string} rest
  * @returns {{ timeLimit: string, os: 'auto' | 'linux' | 'windows', twoOses: boolean, focus: string }}
  */
@@ -26,8 +26,8 @@ export function parseCommand(rest) {
 		}
 	};
 	takeTime();
-	// `window` counts only as the last word, or followed by nothing but a time limit.
-	const windowAlone = () => words.length === 1 || (words.length === 2 && /^[0-9]+m$/i.test(words[1]));
+	// `window` counts only as the last word, or followed by nothing but a time limit not yet taken.
+	const windowAlone = () => words.length === 1 || (!timeLimit && words.length === 2 && /^[0-9]+m$/i.test(words[1]));
 	const osOf = word => {
 		const w = word?.toLowerCase();
 		if (w === 'win' || w === 'windows' || (w === 'window' && windowAlone())) {
@@ -45,6 +45,7 @@ export function parseCommand(rest) {
 			// The same OS named twice is one OS; a different one is a conflict.
 			twoOses = second !== os;
 			words.shift();
+			takeTime();
 		}
 	}
 	return { timeLimit, os: os ?? 'auto', twoOses, focus: words.join(' ').slice(0, MAX_FOCUS) };
