@@ -107,6 +107,8 @@ describe('PositronDataConnectionsService', () => {
 	// Records the views revealNode asked to open, so a test can tell an opened pane from a silent
 	// refusal.
 	const openedViews: string[] = [];
+	// Whether each openView call asked for focus, in call order.
+	const openedViewFocus: (boolean | undefined)[] = [];
 
 	// What the work modes path of showTree runs: the command that opens the Data Connections page.
 	// A test replaces it to model the page mounting its tree.
@@ -124,8 +126,9 @@ describe('PositronDataConnectionsService', () => {
 		.stub(IExtensionService, new NullExtensionService())
 		.stub(ILogService, new NullLogService())
 		.stub(IViewsService, {
-			openView: async (id: string) => {
+			openView: async (id: string, focus?: boolean) => {
 				openedViews.push(id);
+				openedViewFocus.push(focus);
 				return null;
 			},
 		})
@@ -154,6 +157,7 @@ describe('PositronDataConnectionsService', () => {
 	beforeEach(() => {
 		openDatasetIds.clear();
 		openedViews.length = 0;
+		openedViewFocus.length = 0;
 		executeCommand = vi.fn(async (_id: string, ..._args: unknown[]): Promise<unknown> => undefined);
 		openEditors = [];
 		workbenchState = WorkbenchState.FOLDER;
@@ -1732,10 +1736,15 @@ describe('PositronDataConnectionsService', () => {
 	describe('showing the tree', () => {
 		afterEach(() => setWorkModesEnabled(false));
 
-		it('opens the side bar view while work modes are off', async () => {
+		it('opens the side bar view while work modes are off, focusing it only when asked', async () => {
+			await service.showTree();
 			await service.showTree({ focus: true });
 
-			expect({ openedViews, commands: executeCommand.mock.calls }).toEqual({ openedViews: [POSITRON_DATA_CONNECTIONS_VIEW_ID], commands: [] });
+			expect({ openedViews, openedViewFocus, commands: executeCommand.mock.calls }).toEqual({
+				openedViews: [POSITRON_DATA_CONNECTIONS_VIEW_ID, POSITRON_DATA_CONNECTIONS_VIEW_ID],
+				openedViewFocus: [false, true],
+				commands: [],
+			});
 		});
 
 		it('opens the page while work modes are on, and waits for its tree before returning', async () => {
