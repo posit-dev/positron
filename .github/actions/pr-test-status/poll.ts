@@ -8,13 +8,14 @@ import { closeOpen, depsFromEnv, loadState, publish, saveState, type Deps, type 
 import { groupLanes, type Lane } from './lanes.ts';
 import { laneUrl, renderLane } from './render.ts';
 
-const READ_ERRORS_LIMIT = 3;
+// With one poll each minute, the run can be unreadable for ten minutes.
+export const READ_ERRORS_LIMIT = 10;
 const POLL_SECONDS = 60;
 
 /**
  * One poll: reads the run's jobs, writes each lane's status, and says whether
  * the run is done. Results files are not available yet, so lanes render
- * without them. Three failed reads in a row end the poll as a failure.
+ * without them. READ_ERRORS_LIMIT failed reads in a row end the poll as a failure.
  */
 export async function pollOnce(deps: Deps, state: State): Promise<{ done: boolean; conclusion: string | null }> {
 	let run: { status: string; conclusion: string | null };
