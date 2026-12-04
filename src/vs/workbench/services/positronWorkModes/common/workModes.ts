@@ -14,6 +14,10 @@ import { WorkbenchState } from '../../../../platform/workspace/common/workspace.
 import { ASSISTANT_ENABLED_KEY, openPositAssistantEditorPanel } from '../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
 import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { IExtensionService } from '../../extensions/common/extensions.js';
+import { VIEWLET_ID as EXPLORER_CONTAINER_ID } from '../../../contrib/files/common/files.js';
+import { VIEWLET_ID as SCM_CONTAINER_ID } from '../../../contrib/scm/common/scm.js';
+import { TERMINAL_VIEW_ID } from '../../../contrib/terminal/common/terminal.js';
+import { POSITRON_PLOTS_VIEW_ID as PLOTS_VIEW_ID } from '../../positronPlots/common/positronPlots.js';
 
 /** The four kinds of work a window can be organized around. */
 export type WorkModeId = 'chat' | 'exploreData' | 'reviewChanges' | 'createApp';
@@ -35,15 +39,13 @@ export interface WorkModeDefinition {
 	onEnter?(accessor: ServicesAccessor): Promise<void>;
 }
 
-const EXPLORER_CONTAINER_ID = 'workbench.view.explorer';
-const SCM_CONTAINER_ID = 'workbench.view.scm';
-
-const PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
+// These views export their ids from browser files, which a common file
+// cannot import: POSITRON_PREVIEW_VIEW_ID, POSITRON_HELP_VIEW_ID,
+// POSITRON_CONSOLE_VIEW_ID, and POSITRON_VARIABLES_VIEW_ID.
 const VIEWER_VIEW_ID = 'workbench.panel.positronPreview';
 const HELP_VIEW_ID = 'workbench.panel.positronHelp';
 const CONSOLE_VIEW_ID = 'workbench.panel.positronConsole';
 const VARIABLES_VIEW_ID = 'workbench.panel.positronVariables';
-const TERMINAL_VIEW_ID = 'terminal';
 
 /**
  * Whether Positron's AI features and Posit Assistant's chat are both on. Read

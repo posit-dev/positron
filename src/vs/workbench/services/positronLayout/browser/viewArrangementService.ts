@@ -9,23 +9,22 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { getCompositeBarEntries, setCompositeBarOrder } from '../../../browser/parts/positronCompositeBarOrder.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
-import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
+import { IViewDescriptorService, ViewContainer, ViewContainerLocation, ViewContainerLocationToString } from '../../../common/views.js';
 import { IViewsService } from '../../views/common/viewsService.js';
 import { AREA_IDS, AreaId, ArrangementRegistry, GroupArrangement, reconcileArrangement, ViewArrangement } from '../common/viewArrangement.js';
 
-/** The prefix VS Code gives view groups the user makes by dragging a view to an empty spot. */
+/**
+ * The prefix VS Code gives view groups the user makes by dragging a view to an
+ * empty spot. Copied from `ViewDescriptorService.COMMON_CONTAINER_ID_PREFIX`,
+ * which is private. The service's tests make such a group with the real
+ * `ViewDescriptorService`, so they fail if the two differ.
+ */
 const GENERATED_CONTAINER_PREFIX = 'workbench.views.service.';
 
 const LOCATION_BY_AREA: Record<AreaId, ViewContainerLocation> = {
 	sidebar: ViewContainerLocation.Sidebar,
 	panel: ViewContainerLocation.Panel,
 	auxiliarybar: ViewContainerLocation.AuxiliaryBar,
-};
-
-const AREA_BY_LOCATION: Record<ViewContainerLocation, AreaId> = {
-	[ViewContainerLocation.Sidebar]: 'sidebar',
-	[ViewContainerLocation.Panel]: 'panel',
-	[ViewContainerLocation.AuxiliaryBar]: 'auxiliarybar',
 };
 
 function isGeneratedContainer(container: ViewContainer): boolean {
@@ -80,7 +79,7 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 		for (const container of this._viewDescriptorService.viewContainers) {
 			const defaultLocation = this._viewDescriptorService.getDefaultViewContainerLocation(container);
 			if (!isGeneratedContainer(container) && defaultLocation !== null) {
-				containers.push({ id: container.id, defaultArea: AREA_BY_LOCATION[defaultLocation], order: container.order });
+				containers.push({ id: container.id, defaultArea: ViewContainerLocationToString(defaultLocation), order: container.order });
 			}
 			for (const view of this._viewDescriptorService.getViewContainerModel(container).allViewDescriptors) {
 				const defaultContainer = this._viewDescriptorService.getDefaultContainerById(view.id);

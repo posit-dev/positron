@@ -11,6 +11,8 @@ import { Parts } from '../../../../services/layout/browser/layoutService.js';
 import { CompositeBar } from '../../compositeBar.js';
 import { PaneCompositeBar } from '../../paneCompositeBar.js';
 import { getCompositeBarEntries, setCompositeBarOrder } from '../../positronCompositeBarOrder.js';
+import { ActivitybarPart } from '../../activitybar/activitybarPart.js';
+import { AuxiliaryBarPart } from '../../auxiliarybar/auxiliaryBarPart.js';
 
 const SIDEBAR_KEY = 'workbench.activity.pinnedViewlets2';
 const RIGHT_COLUMN_KEY = 'workbench.auxiliarybar.pinnedPanels';
@@ -35,6 +37,15 @@ describe('composite bar order helper', () => {
 		});
 		return { bar, setOrder };
 	}
+
+	it.each([
+		[ViewContainerLocation.Sidebar, ActivitybarPart.pinnedViewContainersKey],
+		[ViewContainerLocation.AuxiliaryBar, AuxiliaryBarPart.pinnedViewsKey],
+	])('writes area %s to the key its part reads at startup', (location, key) => {
+		storage.store(key, JSON.stringify([{ id: 'a', pinned: true }, { id: 'b', pinned: true }]), StorageScope.PROFILE, StorageTarget.USER);
+		setCompositeBarOrder(storage, location, [{ id: 'b' }]);
+		expect(JSON.parse(storage.get(key, StorageScope.PROFILE)!).map((item: { id: string }) => item.id)).toEqual(['b', 'a']);
+	});
 
 	it('writes the order to storage for an area with no bar, keeping pin state', () => {
 		storage.store(RIGHT_COLUMN_KEY, JSON.stringify([{ id: 'a', pinned: true }, { id: 'b', pinned: false }, { id: 'c', pinned: true }]), StorageScope.PROFILE, StorageTarget.USER);
