@@ -24,6 +24,8 @@ describe('EditorGroupWatermark', () => {
 	const open = vi.fn(async (_resource: URI | string) => true);
 	const executeCommand = vi.fn(async (_id: string) => undefined);
 	let registeredWatermark: IEmptyStateWatermark | undefined;
+	// Read through a function, so a test that clears it can still check it.
+	const registered = () => registeredWatermark;
 
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
@@ -145,14 +147,14 @@ describe('EditorGroupWatermark', () => {
 			registeredWatermark = undefined;
 			renderWatermark(true, group);
 
-			expect(registeredWatermark?.group).toBe(group);
+			expect(registered()?.group).toBe(group);
 		});
 
 		it('does not register without a group', () => {
 			registeredWatermark = undefined;
 			renderWatermark(true);
 
-			expect(registeredWatermark).toBeUndefined();
+			expect(registered()).toBeUndefined();
 		});
 
 		it('draws the empty state and the buttons, even with tips off', () => {

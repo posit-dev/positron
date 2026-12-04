@@ -38,7 +38,7 @@ describe('work modes startup editor', () => {
 		 * at the work modes default of `none` and no user value, and the old
 		 * key set as given.
 		 */
-		function startupPageEnabled(oldWelcomeValue: boolean | undefined): boolean {
+		function startupPageEnabled(oldWelcomeValue: boolean | undefined): unknown {
 			const configurationService = stubInterface<IConfigurationService>({
 				inspect: <T>(key: string) => {
 					if (key === STARTUP_EDITOR_KEY) {
