@@ -258,10 +258,11 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 		}
 	}, [summary, columnIndexesInViewKey]);
 
-	// Track the width of the row.
+	// Track the width of the row. The cards show only with the adaptive layout on, so they check
+	// the width in a floating window too.
 	useLayoutEffect(() => {
 		setViewportWidth(scrollRef.current.offsetWidth);
-		const widthObserver = observeElementWidth(scrollRef.current, setViewportWidth);
+		const widthObserver = observeElementWidth(scrollRef.current, setViewportWidth, true);
 		return () => widthObserver.dispose();
 	}, []);
 
