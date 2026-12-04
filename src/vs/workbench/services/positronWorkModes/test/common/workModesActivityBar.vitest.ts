@@ -5,8 +5,10 @@
 
 import { ResourceMap } from '../../../../../base/common/map.js';
 import { Configuration, ConfigurationModel, ConfigurationModelParser } from '../../../../../platform/configuration/common/configurationModels.js';
+import { IContext } from '../../../../../platform/contextkey/common/contextkey.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
-import { ACTIVITY_BAR_LOCATION_KEY, overrideActivityBarInspect, overrideActivityBarValue } from '../../common/workModesActivityBar.js';
+import { ACTIVITY_BAR_LOCATION_KEY, filterActivityBarToggle, overrideActivityBarInspect, overrideActivityBarValue } from '../../common/workModesActivityBar.js';
+import { PositronWorkModesDisabledContext } from '../../common/workModesContextKeys.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
 function toModel(content: Record<string, unknown>): ConfigurationModel {
@@ -111,5 +113,26 @@ describe('activity bar override', () => {
 		setWorkModesEnabled(false);
 
 		expect(getValue(configuration, ACTIVITY_BAR_LOCATION_KEY)).toBe('top');
+	});
+});
+
+describe('activity bar commands with work modes', () => {
+	const emptyContext: IContext = { getValue: () => undefined };
+	const toggleId = 'workbench.action.toggleActivityBarVisibility';
+	const items = [{ id: 'workbench.action.toggleSidebarVisibility' }, { id: toggleId }];
+
+	afterEach(() => setWorkModesEnabled(false));
+
+	it('enables the activity bar commands in a window without work modes', () => {
+		expect(PositronWorkModesDisabledContext.evaluate(emptyContext)).toBe(true);
+	});
+
+	it('keeps the activity bar toggle in Customize Layout when work modes are off', () => {
+		expect(filterActivityBarToggle(items, toggleId)).toEqual(items);
+	});
+
+	it('leaves the activity bar toggle out of Customize Layout when work modes are on', () => {
+		setWorkModesEnabled(true);
+		expect(filterActivityBarToggle(items, toggleId)).toEqual([items[0]]);
 	});
 });

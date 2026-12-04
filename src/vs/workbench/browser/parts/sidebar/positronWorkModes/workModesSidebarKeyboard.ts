@@ -23,6 +23,9 @@ export const ROVING_GROUP_ATTRIBUTE = 'data-positron-roving-group';
 /** The attribute on each item that arrow keys move focus between. */
 export const ROVING_ITEM_ATTRIBUTE = 'data-positron-roving-item';
 
+/** When the arrow key commands run: work modes on and focus in one of the lists. */
+export const WORK_MODES_SIDEBAR_ARROW_KEY_WHEN = ContextKeyExpr.and(PositronWorkModesEnabledContext, PositronWorkModesSidebarListFocusContext);
+
 type FocusMove = 'next' | 'previous' | 'first' | 'last';
 
 /**
@@ -66,7 +69,7 @@ function registerFocusMoveAction(id: string, title: ILocalizedString, move: Focu
 				keybinding: {
 					primary,
 					weight: KeybindingWeight.WorkbenchContrib,
-					when: ContextKeyExpr.and(PositronWorkModesEnabledContext, PositronWorkModesSidebarListFocusContext),
+					when: WORK_MODES_SIDEBAR_ARROW_KEY_WHEN,
 				},
 			});
 		}

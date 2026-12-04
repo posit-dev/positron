@@ -63,3 +63,14 @@ function withValueAt(value: unknown, path: readonly string[]): unknown {
 	const record = value as Record<string, unknown>;
 	return { ...record, [head]: withValueAt(record[head] ?? {}, rest) };
 }
+
+/**
+ * Returns the Customize Layout visibility items to show. While work modes are
+ * on, the activity bar toggle is left out, because the activity bar is hidden.
+ *
+ * @param items The visibility items Customize Layout would show.
+ * @param activityBarToggleId The id of the activity bar toggle.
+ */
+export function filterActivityBarToggle<T extends { readonly id: string }>(items: readonly T[], activityBarToggleId: string): T[] {
+	return items.filter(item => !(isWorkModesEnabled() && item.id === activityBarToggleId));
+}

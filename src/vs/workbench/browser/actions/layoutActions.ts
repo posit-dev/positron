@@ -43,7 +43,7 @@ import { PositronToggleTopActionBarVisibilityAction } from '../parts/positronTop
 import { PositronTopActionBarVisibleContext } from '../../common/contextkeys.js';  // eslint-disable-line no-duplicate-imports
 import { positronCustomLayoutOptions } from '../../services/positronLayout/browser/positronCustomViews.js';
 import { PositronWorkModesDisabledContext } from '../../services/positronWorkModes/common/workModesContextKeys.js';
-import { isWorkModesEnabled } from '../../services/positronWorkModes/common/workModesStartup.js';
+import { filterActivityBarToggle } from '../../services/positronWorkModes/common/workModesActivityBar.js';
 // --- End Positron ---
 
 // Register Icons
@@ -1570,7 +1570,7 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 			// --- Start Positron ---
 			// Work modes hide the activity bar, so leave out its toggle.
 			// ...ToggleVisibilityActions.map(toQuickPickItem),
-			...ToggleVisibilityActions.filter(item => !(isWorkModesEnabled() && item.id === ToggleActivityBarVisibilityActionId)).map(toQuickPickItem),
+			...filterActivityBarToggle(ToggleVisibilityActions, ToggleActivityBarVisibilityActionId).map(toQuickPickItem),
 			// --- End Positron ---
 			{
 				type: 'separator',
