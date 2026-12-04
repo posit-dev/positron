@@ -24,7 +24,7 @@ import { PositronDataExplorerUri } from '../../../services/positronDataExplorer/
 import { IPositronDataExplorerService, PositronDataExplorerLayout } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerService.js';
 import { PositronDataExplorerEditorInput } from './positronDataExplorerEditorInput.js';
 import { PositronDataExplorerClosed, PositronDataExplorerClosedStatus } from '../../../browser/positronDataExplorer/components/dataExplorerClosed/positronDataExplorerClosed.js';
-import { POSITRON_DATA_EXPLORER_FILE_HAS_HEADER_ROW, POSITRON_DATA_EXPLORER_HAS_IMPORTER, POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING, POSITRON_DATA_EXPLORER_IS_CONVERT_TO_CODE_ENABLED, POSITRON_DATA_EXPLORER_IS_FILE_BACKED, POSITRON_DATA_EXPLORER_IS_PLAINTEXT, POSITRON_DATA_EXPLORER_IS_ROW_FILTERING, POSITRON_DATA_EXPLORER_IS_SEARCHING, POSITRON_DATA_EXPLORER_SUPPORTS_SEARCH, POSITRON_DATA_EXPLORER_IS_REFRESHING, POSITRON_DATA_EXPLORER_IS_XLSX, POSITRON_DATA_EXPLORER_LAYOUT, POSITRON_DATA_EXPLORER_SUPPORTS_REFRESH } from './positronDataExplorerContextKeys.js';
+import { POSITRON_DATA_EXPLORER_FILE_HAS_HEADER_ROW, POSITRON_DATA_EXPLORER_HAS_IMPORTER, POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING, POSITRON_DATA_EXPLORER_IS_CONVERT_TO_CODE_ENABLED, POSITRON_DATA_EXPLORER_IS_FILE_BACKED, POSITRON_DATA_EXPLORER_IS_PLAINTEXT, POSITRON_DATA_EXPLORER_IS_ROW_FILTERING, POSITRON_DATA_EXPLORER_IS_SEARCHING, POSITRON_DATA_EXPLORER_SUPPORTS_SEARCH, POSITRON_DATA_EXPLORER_IS_REFRESHING, POSITRON_DATA_EXPLORER_IS_XLSX, POSITRON_DATA_EXPLORER_LAYOUT, POSITRON_DATA_EXPLORER_SUPPORTS_REFRESH, POSITRON_DATA_EXPLORER_WIDTH_CLASS, POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN } from './positronDataExplorerContextKeys.js';
 import { BackendState, SupportStatus } from '../../../services/languageRuntime/common/positronDataExplorerComm.js';
 import { isGlobalSearchSupported, splitRowFilters } from '../../../services/positronDataExplorer/common/dataExplorerSearch.js';
 import { PositronDataExplorerFocused } from '../../../common/contextkeys.js';
@@ -32,6 +32,7 @@ import { IPositronDataImporterRegistry } from '../../../services/positronDataExp
 import { isSessionVisibleFile } from '../../../services/positronDataExplorer/common/importDataFileUri.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { extname } from '../../../../base/common/resources.js';
+import { DataExplorerWidthClass } from '../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
 
 /**
  * IPositronDataExplorerEditorOptions interface.
@@ -103,6 +104,16 @@ export class PositronDataExplorerEditor extends EditorPane implements IPositronD
 	 * Gets the layout context key.
 	 */
 	private readonly _layoutContextKey: IContextKey<PositronDataExplorerLayout>;
+
+	/**
+	 * Gets the width class context key.
+	 */
+	private readonly _widthClassContextKey: IContextKey<DataExplorerWidthClass>;
+
+	/**
+	 * Gets the is data grid shown context key.
+	 */
+	private readonly _isDataGridShownContextKey: IContextKey<boolean>;
 
 	/**
 	 * Gets the is column sorting context key.
@@ -300,6 +311,12 @@ export class PositronDataExplorerEditor extends EditorPane implements IPositronD
 		this._layoutContextKey = POSITRON_DATA_EXPLORER_LAYOUT.bindTo(
 			this._group.scopedContextKeyService
 		);
+		this._widthClassContextKey = POSITRON_DATA_EXPLORER_WIDTH_CLASS.bindTo(
+			this._group.scopedContextKeyService
+		);
+		this._isDataGridShownContextKey = POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN.bindTo(
+			this._group.scopedContextKeyService
+		);
 		this._isColumnSortingContextKey = POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING.bindTo(
 			this._group.scopedContextKeyService
 		);
@@ -434,6 +451,8 @@ export class PositronDataExplorerEditor extends EditorPane implements IPositronD
 				this._layoutContextKey.set(
 					positronDataExplorerInstance.layout
 				);
+				this._widthClassContextKey.set(positronDataExplorerInstance.widthClass);
+				this._isDataGridShownContextKey.set(positronDataExplorerInstance.isDataGridShown);
 				this._isColumnSortingContextKey.set(
 					positronDataExplorerInstance.tableDataDataGridInstance.isColumnSorting
 				);
@@ -474,6 +493,19 @@ export class PositronDataExplorerEditor extends EditorPane implements IPositronD
 				this._positronReactRenderer.register(
 					positronDataExplorerInstance.onDidChangeLayout(positronDataExplorerLayout =>
 						this._layoutContextKey.set(positronDataExplorerLayout)
+					)
+				);
+
+				// Add the onDidChangeWidthClass and onDidChangeNarrowShowsData event handlers.
+				this._positronReactRenderer.register(
+					positronDataExplorerInstance.onDidChangeWidthClass(widthClass => {
+						this._widthClassContextKey.set(widthClass);
+						this._isDataGridShownContextKey.set(positronDataExplorerInstance.isDataGridShown);
+					})
+				);
+				this._positronReactRenderer.register(
+					positronDataExplorerInstance.onDidChangeNarrowShowsData(() =>
+						this._isDataGridShownContextKey.set(positronDataExplorerInstance.isDataGridShown)
 					)
 				);
 
