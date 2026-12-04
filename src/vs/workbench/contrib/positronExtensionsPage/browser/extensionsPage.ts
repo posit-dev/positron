@@ -26,6 +26,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { PositronWorkModesEnabledContext } from '../../../services/positronWorkModes/common/workModesContextKeys.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { WorkbenchPagedList } from '../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -339,13 +340,14 @@ interface IOpenExtensionsPageArgs {
 /**
  * The command that opens the Extensions page, or brings it to front when it is open.
  */
-class OpenExtensionsPageAction extends Action2 {
+export class OpenExtensionsPageAction extends Action2 {
 	constructor() {
 		super({
 			id: POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID,
 			title: localize2('positron.extensionsPage.open', "Open Extensions Page"),
 			category: localize2('positron.extensionsPage.category', "Extensions"),
 			f1: true,
+			precondition: PositronWorkModesEnabledContext,
 		});
 	}
 
