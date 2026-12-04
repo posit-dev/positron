@@ -32,6 +32,8 @@
 		"src/*.vitest.ts",
 		"src/*.vitest.tsx",
 		"src/vs/test/vitest/**/*",
+		// Shared test helpers kept beside a contrib's tests.
+		"src/vs/**/test/vitest/**/*",
 		// Cross-extension guards at the top of extensions/ (e.g. checks that
 		// copied helpers stay identical). They belong to no single extension.
 		"extensions/*.vitest.ts",

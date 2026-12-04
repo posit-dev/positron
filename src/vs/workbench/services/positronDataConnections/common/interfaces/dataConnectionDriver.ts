@@ -76,7 +76,7 @@ export enum DataConnectionNodeKind {
 	Pin = 'pin',
 	// A version (bundle) of a pin on a Posit Connect server (positron-data-driver-pins).
 	Version = 'version',
-	// A Snowflake semantic view (positron-data-driver-snowflake).
+	// A semantic view: a Snowflake semantic view or a Unity Catalog metric view.
 	GroupSemanticViews = 'group-semantic-views',
 	SemanticView = 'semantic-view',
 	// The members of a semantic view, and the groups that hold them.
@@ -211,12 +211,16 @@ export interface IDataConnectionDriverMetadata {
 	id: string;
 	name: string;
 	description: string;
+	// Base64-encoded SVG, ready for a `data:image/svg+xml;base64,` URI.
 	iconSvg: string;
 	mechanisms: IDataConnectionMechanism[];
 	supportedLanguageIds: string[];
 
 	// Whether the driver implements validateParameters.
 	validatesParameters?: boolean;
+
+	// Whether the driver implements getSupportedLanguageIds.
+	narrowsLanguageIds?: boolean;
 }
 
 /**
@@ -268,6 +272,15 @@ export interface IDataConnectionDriver {
 	 * @param params The current connection parameter values.
 	 */
 	generateConnectionCode(mechanismId: string, languageId: string, params: DataConnectionParameterValues): Promise<IDataConnectionCodeVariant[]>;
+
+	/**
+	 * The languages one connection can generate code for: the driver's supported languages, or
+	 * fewer when the driver narrows them for this connection. Never rejects; when the driver fails
+	 * to answer, resolves to every supported language.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	getSupportedLanguageIds(mechanismId: string, params: DataConnectionParameterValues): Promise<string[]>;
 
 	/**
 	 * Produces a display-safe, redacted form of a stored parameter value (e.g. masking the password

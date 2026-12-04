@@ -23,7 +23,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { QueryTableSummaryResult, Variable } from '../../../services/languageRuntime/common/positronVariablesComm.js';
-import { ILanguageRuntimeCodeExecutedEvent } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
+import { ILanguageRuntimeCodeExecutedEvent, isAgentAttribution } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { EvalResult } from '../../../services/languageRuntime/common/positronUiComm.js';
 import { ICodeLocation } from '../../../services/positronConsole/common/codeLocation.js';
 import * as typeConvert from '../extHostTypeConverters.js';
@@ -1396,6 +1396,7 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 		const attribution: positron.CodeAttribution = {
 			metadata: event.attribution.metadata,
 			source: event.attribution.source as unknown as positron.CodeAttributionSource,
+			agent: isAgentAttribution(event.attribution),
 		};
 
 		// Revive known metadata URIs

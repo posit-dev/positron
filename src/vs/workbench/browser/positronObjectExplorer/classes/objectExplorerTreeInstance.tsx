@@ -88,13 +88,41 @@ export interface ObjectExplorerSearchResults {
 }
 
 /**
+ * The padding at the end of a cell, in pixels (see objectExplorerRow.css).
+ */
+const CELL_PADDING = 8;
+
+/**
+ * The largest shares of the available width the Name and Type columns size to their contents
+ * with, leaving the rest to the Value column.
+ */
+const MAXIMUM_NAME_SHARE = 0.4;
+const MAXIMUM_TYPE_SHARE = 0.25;
+
+/**
  * The column widths shared by the column headers and every tree showing the explored object.
+ * The Name and Type columns size to their contents within a share of the available width, until
+ * the user resizes them.
  */
 export class ObjectExplorerColumnWidths extends Disposable {
 	static readonly MINIMUM_WIDTH = 80;
 
-	private _name = 280;
-	private _type = 160;
+	// The width available to the columns, or 0 before it is known.
+	private _availableWidth = 0;
+
+	// The widths that fit the contents of the Name and Type columns.
+	private _nameContentWidth = 280;
+	private _typeContentWidth = 160;
+
+	// The rows the contents are fitted to, and the calculator of the width of their text.
+	private _fitRows: readonly { readonly indent: number; readonly node: ObjectNode }[] = [];
+	private _textWidthCalculator: ((text: string) => number) | undefined;
+
+	// The widths the user resized the columns to.
+	private _userWidths: { readonly name: number; readonly type: number } | undefined;
+
+	private _name = this._nameContentWidth;
+	private _type = this._typeContentWidth;
 
 	private readonly _onDidChangeEmitter = this._register(new Emitter<void>());
 	readonly onDidChange = this._onDidChangeEmitter.event;
@@ -113,9 +141,87 @@ export class ObjectExplorerColumnWidths extends Disposable {
 		return this._type;
 	}
 
+	/**
+	 * Sets the widths the user resized the columns to.
+	 */
 	set(name: number, type: number): void {
-		name = Math.max(ObjectExplorerColumnWidths.MINIMUM_WIDTH, name);
-		type = Math.max(ObjectExplorerColumnWidths.MINIMUM_WIDTH, type);
+		this._userWidths = {
+			name: Math.max(ObjectExplorerColumnWidths.MINIMUM_WIDTH, name),
+			type: Math.max(ObjectExplorerColumnWidths.MINIMUM_WIDTH, type)
+		};
+		this._update();
+	}
+
+	/**
+	 * Sets the width available to the columns.
+	 */
+	layout(availableWidth: number): void {
+		this._availableWidth = availableWidth;
+		this._update();
+	}
+
+	/**
+	 * Sets the calculator of the width of a row's text, in pixels.
+	 */
+	setTextWidthCalculator(textWidthCalculator: (text: string) => number): void {
+		this._textWidthCalculator = textWidthCalculator;
+		this._fit();
+	}
+
+	/**
+	 * Sizes the Name and Type columns to fit the names and types of some nodes.
+	 * @param rows The nodes, with the indent of each, in pixels.
+	 */
+	fitContent(rows: readonly { readonly indent: number; readonly node: ObjectNode }[]): void {
+		this._fitRows = rows;
+		this._fit();
+	}
+
+	/**
+	 * Computes the widths that fit the contents, once their text can be measured.
+	 */
+	private _fit(): void {
+		const textWidth = this._textWidthCalculator;
+		if (!textWidth) {
+			return;
+		}
+		let name = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
+		let type = ObjectExplorerColumnWidths.MINIMUM_WIDTH;
+		for (const { indent, node } of this._fitRows) {
+			name = Math.max(name, indent + TWISTY_WIDTH + Math.max(MINIMUM_NAME_CELL_WIDTH, textWidth(node.display_name) + CELL_PADDING));
+			type = Math.max(type, textWidth(node.display_type) + CELL_PADDING);
+		}
+		this._nameContentWidth = Math.ceil(name);
+		this._typeContentWidth = Math.ceil(type);
+		this._update();
+	}
+
+	/**
+	 * Computes the column widths, keeping the Value column visible.
+	 */
+	private _update(): void {
+		let name: number;
+		let type: number;
+		const available = this._availableWidth;
+		if (this._userWidths) {
+			// Shrink the user's widths in proportion when they would crowd out the Value column.
+			({ name, type } = this._userWidths);
+			const room = available - ObjectExplorerColumnWidths.MINIMUM_WIDTH;
+			if (available > 0 && name + type > room) {
+				const scale = Math.max(0, room) / (name + type);
+				name *= scale;
+				type *= scale;
+			}
+		} else {
+			name = this._nameContentWidth;
+			type = this._typeContentWidth;
+			if (available > 0) {
+				name = Math.min(name, available * MAXIMUM_NAME_SHARE);
+				type = Math.min(type, available * MAXIMUM_TYPE_SHARE);
+			}
+		}
+		name = Math.round(name);
+		type = Math.round(type);
 		if (name !== this._name || type !== this._type) {
 			this._name = name;
 			this._type = type;
@@ -350,6 +456,14 @@ export class ObjectExplorerTreeInstance extends PositronTreeInstance<ObjectNodeD
 
 	//#region DataGridInstance Overrides
 
+	/**
+	 * Lays out the columns in the new width.
+	 */
+	override async setSize(width: number, height: number): Promise<void> {
+		this._columnWidths.layout(width);
+		await super.setSize(width, height);
+	}
+
 	override get footerHeight(): number {
 		return this._search ? SEARCH_FOOTER_HEIGHT : 0;
 	}
@@ -520,6 +634,16 @@ export class ObjectExplorerTreeInstance extends PositronTreeInstance<ObjectNodeD
 				break;
 			}
 		} while (children.length < wanted && children.length < total);
+
+		// Size the columns to the root and its children, leaving room for two more levels of indent
+		// when a child can be expanded.
+		if (path.length === 0) {
+			const indent = children.some(child => child.hasChildren) ? 3 * INDENT_WIDTH : INDENT_WIDTH;
+			this._columnWidths.fitContent([
+				{ indent: 0, node: node.data.node },
+				...children.flatMap(child => child.data.type === 'node' ? [{ indent, node: child.data.node }] : [])
+			]);
+		}
 
 		return withMoreRow(path, children, total);
 	}

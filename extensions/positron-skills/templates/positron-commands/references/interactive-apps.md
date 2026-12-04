@@ -115,6 +115,10 @@ the problem from what it shows. Read it when:
 - a request to it fails, such as a 500 from `curl` against its `localUrl`, or
   the Viewer shows an error.
 
+An error in the page itself, such as a widget that fails to draw, is in the
+browser console instead: read it with `positronViewer.consoleLogs` when the
+Viewer page has `backend="browser"`.
+
 When the cause starts above what came back -- the top of a traceback is
 missing, say -- page back with `before` while you need to.
 
@@ -181,9 +185,9 @@ authoritative wording; the notes here cover only what changes how you work.
 ### `positron.runApp.previewMode`
 
 Where the app is previewed once its URL is detected: the Viewer pane
-(`viewer`, the default), a Simple Browser editor tab (`editor`), the user's own
-browser (`external`), or nowhere (`none`). It applies to the Python framework
-commands; Shiny is governed separately by `shiny.previewType`.
+(`viewer`), a Simple Browser editor tab (`editor`), the user's own browser
+(`external`), or nowhere (`none`). It applies to the Python framework commands;
+Shiny is governed separately by `shiny.previewType`.
 
 `none` is the one that changes how you work: it turns URL detection off
 entirely, so a healthy app produces no preview anywhere, and
@@ -192,16 +196,22 @@ re-running will not change that. `external` matters less but still makes
 "check the Viewer" the wrong thing to say. Read the setting before telling the
 user which pane to look at, and after a run the user says they cannot see.
 
+{{setting:positron.runApp.previewMode}}
+
 ### `positron.runApp.urlDetectionTimeout`
 
-How long Positron waits for the app to print its URL. A slow app can outrun
-it: the app still runs, it just never gets previewed.
+How long Positron waits for the app to print its URL, in seconds. A slow app
+can outrun it: the app still runs, it just never gets previewed.
+
+{{setting:positron.runApp.urlDetectionTimeout}}
 
 ### `terminal.integrated.shellIntegration.enabled`
 
 URL detection for terminal-run apps rides on shell integration. With it off the
 app still runs, but Positron never sees its URL or its output, and nothing
 previews.
+
+{{setting:terminal.integrated.shellIntegration.enabled}}
 
 Neither the timeout nor shell integration is a reason to re-run. Read the app's
 output with `positronRunApp.readOutput` instead, or, with shell integration

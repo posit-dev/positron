@@ -10,6 +10,8 @@ import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { IPositronPlotMetadata } from '../../languageRuntime/common/languageRuntimePlotClient.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { PlotPoint } from '../../languageRuntime/common/positronUiComm.js';
+import { IPlotLocator, IPlotLocatorPoints } from './plotLocator.js';
 
 export const POSITRON_PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
 
@@ -245,6 +247,32 @@ export interface IPositronPlotsService {
 	 */
 	readonly onDidChangePlotsRenderSettings: Event<PlotRenderSettings>;
 
+	/** The active locator request, if a kernel is waiting for the user to click a plot. */
+	readonly activeLocator: IPlotLocator | undefined;
+
+	/** Notifies subscribers when a locator request begins or ends. */
+	readonly onDidChangeLocator: Event<IPlotLocator | undefined>;
+
+	/**
+	 * Asks the user to click a point on a plot. Resolves `undefined` when the user finishes,
+	 * the plot does not arrive in time, or the locator is cancelled. `size` is the size of the
+	 * plot image to click on, in logical pixels. `executionId` is the ID of the execute request
+	 * that waits for the point; when given, only that request's Idle ends the locator.
+	 */
+	locatePlotPoint(sessionId: string, plotId: string, size: IPlotSize, executionId?: string): Promise<PlotPoint | undefined>;
+
+	/** Answers the active locator: a point for a click, `undefined` to finish. */
+	resolveLocator(point: PlotPoint | undefined): void;
+
+	/**
+	 * The points the user chose on a plot for locator requests of the current execute request.
+	 * Plots show them as markers, because the kernel draws nothing until the call returns.
+	 */
+	readonly locatorPoints: IPlotLocatorPoints | undefined;
+
+	/** Notifies subscribers when the chosen locator points change. */
+	readonly onDidChangeLocatorPoints: Event<IPlotLocatorPoints | undefined>;
+
 	/**
 	 * Notifies subscribers when the settings for rendering a plot have changed.
 	 * This typically happens when the plot viewpane has been resized.
@@ -343,6 +371,21 @@ export interface IPositronPlotsService {
 	 * @throws An error if the plot cannot be copied.
 	 */
 	copyEditorPlotToClipboard(plotId: string): Promise<void>;
+
+	/**
+	 * Opens the Copy Plot dialog for the current plot in the Plots View, to copy it at a chosen size.
+	 *
+	 * @param container The element to show the dialog in, if not the active window's.
+	 */
+	copyViewPlotAtCustomSize(container?: HTMLElement): void;
+
+	/**
+	 * Opens the Copy Plot dialog for the plot in an editor tab, to copy it at a chosen size.
+	 *
+	 * @param plotId The id of the plot to copy.
+	 * @param container The element to show the dialog in, if not the active window's.
+	 */
+	copyEditorPlotAtCustomSize(plotId: string, container?: HTMLElement): void;
 
 	/**
 	 * Opens the selected plot in a new window.

@@ -95,7 +95,7 @@ test.describe('Plots', { tag: [tags.PLOTS, tags.EDITOR] }, () => {
 		test('Python - Verify basic plot functionality - Static Plot', {
 			tag: [tags.WEB, tags.WIN, tags.CRITICAL]
 		}, async function ({ app, logger }, testInfo) {
-			test.skip(isMacIntel, 'Graphviz is not installed on Intel macOS runners; see Setup Graphviz in test-e2e-macos-run.yml');
+			test.skip(isMacIntel, 'Graphviz is not installed on Intel macOS runners; see Setup Graphviz in the macOS lane');
 			logger.log('Sending code to console');
 			await app.workbench.console.executeCode('Python', pythonStaticPlot);
 			await app.workbench.plots.waitForCurrentStaticPlot();
@@ -120,7 +120,7 @@ test.describe('Plots', { tag: [tags.PLOTS, tags.EDITOR] }, () => {
 		});
 
 		test('Python - Verify the plots pane action bar - Plot actions', { tag: [tags.WEB, tags.WIN] }, async function ({ app }) {
-			test.skip(isMacIntel, 'Graphviz is not installed on Intel macOS runners; see Setup Graphviz in test-e2e-macos-run.yml');
+			test.skip(isMacIntel, 'Graphviz is not installed on Intel macOS runners; see Setup Graphviz in the macOS lane');
 			const plots = app.workbench.plots;
 
 			// default plot pane state for action bar
@@ -449,9 +449,26 @@ test.describe('Plots', { tag: [tags.PLOTS, tags.EDITOR] }, () => {
 				await app.workbench.plots.waitForCurrentPlot();
 			});
 
-			await test.step('Save plot as PNG', async () => {
-				await app.workbench.plots.savePlotFromPlotsPane({ name: 'plot', format: 'PNG' });
+			await test.step('Save plot as PNG at a custom size', async () => {
+				// Pin the resolution: the default follows the screen, so a 2x display would save 800 x 600.
+				await app.workbench.plots.savePlotFromPlotsPane({ name: 'plot', format: 'PNG', size: { width: 400, height: 300 }, resolution: 1 });
 				await app.workbench.explorer.verifyExplorerFilesExist(['plot.png'], { collapseFirst: true });
+				expect(pngSize(path.join(app.workspacePathOrFolder, 'plot.png'))).toEqual({ width: 400, height: 300 });
+			});
+
+			await test.step('Verify the saved message offers to reveal the file', async () => {
+				// Toasts are off in e2e runs, so the message is in the notification center.
+				// Clicking the button would open the OS file manager, which the test can't see.
+				const { toasts } = app.workbench;
+				await toasts.openNotificationCenter();
+				const message = toasts.notificationsCenter.locator('.notification-list-item').filter({ hasText: /Plot saved to .*plot\.png/ }).first();
+				await expect(message).toBeVisible();
+				await expect(message.getByRole('button', { name: revealLabel(), exact: true })).toBeVisible();
+				// The button reveals the path the message shows. Compare its end only: the app may
+				// show the folder differently (/private/var, ~, drive-letter case).
+				const shown = (await message.textContent())?.match(/Plot saved to (.*plot\.png)\./)?.[1];
+				expect(shown?.endsWith(path.join(path.basename(app.workspacePathOrFolder), 'plot.png'))).toBe(true);
+				await toasts.closeNotificationCenter();
 			});
 
 			await test.step('Save plot as SVG', async () => {
@@ -771,6 +788,21 @@ show(graph)`;
 const rBasicPlot = `cars <- c(1, 3, 6, 4, 9)
 plot(cars, type="o", col="blue")
 title(main="Autos", col.main="red", font.main=4)`;
+
+/** The label of the button that shows a saved plot in the OS file manager. */
+function revealLabel() {
+	switch (process.platform) {
+		case 'win32': return 'Reveal in File Explorer';
+		case 'darwin': return 'Reveal in Finder';
+		default: return 'Open Containing Folder';
+	}
+}
+
+/** Reads a PNG's pixel size from its header: width and height are big-endian at bytes 16 and 20. */
+function pngSize(file: string) {
+	const header = fs.readFileSync(file).subarray(0, 24);
+	return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
+}
 
 const rSavePlot = `cars <- c(1, 3, 6, 4, 9)
 plot(cars, type="o", col="blue")

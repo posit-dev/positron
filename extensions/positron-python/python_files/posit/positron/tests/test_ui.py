@@ -14,7 +14,7 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from positron.plot_comm import PlotRenderFormat
+from positron.plot_comm import PlotRenderFormat, PlotSize
 from positron.positron_ipkernel import PositronIPyKernel, PositronShell
 from positron.ui import UiService
 from positron.ui_comm import ShowHtmlFileDestination, UiFrontendEvent
@@ -463,18 +463,33 @@ def test_is_module_loaded(ui_comm: DummyComm) -> None:
     assert ui_comm.messages == [json_rpc_response(result=False)]
 
 
-def test_did_change_plots_render_settings(kernel: PositronIPyKernel, ui_comm: DummyComm) -> None:
+@pytest.mark.parametrize(
+    ("size", "expected_size"),
+    [
+        ({"width": 800, "height": 600}, PlotSize(width=800, height=600)),
+        # No size means the plot's intrinsic size.
+        (None, None),
+    ],
+)
+def test_did_change_plots_render_settings(
+    kernel: PositronIPyKernel,
+    ui_comm: DummyComm,
+    size: dict[str, int] | None,
+    expected_size: PlotSize | None,
+) -> None:
+    settings_json: dict[str, Any] = {"pixel_ratio": 2.0, "format": "png"}
+    if size is not None:
+        settings_json["size"] = size
     msg = json_rpc_request(
         "did_change_plots_render_settings",
-        {"settings": {"size": {"width": 800, "height": 600}, "pixel_ratio": 2.0, "format": "png"}},
+        {"settings": settings_json},
         comm_id="dummy_comm_id",
     )
     ui_comm.handle_msg(msg)
 
     settings = kernel.plots_service.get_render_settings()
     assert settings is not None
-    assert settings.size.width == 800
-    assert settings.size.height == 600
+    assert settings.size == expected_size
     assert settings.pixel_ratio == 2.0
     assert settings.format == PlotRenderFormat.Png
 
@@ -603,6 +618,38 @@ def test_holoview_extension_sends_events(shell: PositronShell, ui_comm: DummyCom
 
     assert len(ui_comm.messages) == 1
     assert ui_comm.messages[0] == json_rpc_notification("clear_webview_preloads", {})
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 11),
+    reason="Altair can't be imported in the kernel on Python 3.10 (#17381)",
+)
+def test_altair_chart_sends_events(
+    shell: PositronShell,
+    ui_comm: DummyComm,
+) -> None:
+    """Test that displaying an Altair chart sends it to the plots pane as an HTML file."""
+    shell.run_cell(
+        """\
+import webbrowser
+# Only enable the positron viewer browser; avoids system browsers opening during tests.
+webbrowser._tryorder = ["positron_viewer"]
+
+import altair as alt
+import pandas as pd
+
+alt.renderers.enable("positron")
+alt.Chart(pd.DataFrame({"x": [1, 2]})).mark_point().encode(x="x")
+"""
+    ).raise_error()
+
+    assert len(ui_comm.messages) == 1
+    params = ui_comm.messages[0]["data"]["params"]
+    assert {
+        "destination": params["destination"],
+        "html": params["path"].endswith(".html"),
+        "temp": tempfile.gettempdir() in params["path"],
+    } == {"destination": "plot", "html": True, "temp": True}
 
 
 def test_plotly_show_sends_events(

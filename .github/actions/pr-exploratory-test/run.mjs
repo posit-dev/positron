@@ -19,12 +19,13 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, ENVIRONMENT } from './lib.mjs';
+import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
-const WORK_DIR = mustEnv('WORK_DIR');
-const REPO_ROOT = mustEnv('REPO_ROOT');
+// Forward slashes: the agent pastes these into bash, which eats Windows backslashes.
+const WORK_DIR = mustEnv('WORK_DIR').replaceAll('\\', '/');
+const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
@@ -36,6 +37,15 @@ const FOCUS = process.env.FOCUS || '';
 // Unset leaves each model at its own default effort.
 const EFFORT = process.env.EFFORT || '';
 const MAX_TURNS = parsePosIntEnv('MAX_TURNS', 200, process.env.MAX_TURNS);
+// Turns kept back from exploring to write the report: the explorer is told to
+// wrap up this many before the cap. Recent runs spent under 10 on it.
+const WRAP_UP_TURNS = parsePosIntEnv('WRAP_UP_TURNS', 25, process.env.WRAP_UP_TURNS);
+const WRAP_UP_AT = wrapUpTurn(MAX_TURNS, WRAP_UP_TURNS);
+// Summarized display returns the notes the model writes between tool calls,
+// which otherwise arrive as empty thinking blocks. gate.mjs and the analyzers
+// still disable thinking for claude-code#63192; if a run wedges that way,
+// disable it here too. The wrap-up resumes the same session, so it keeps it.
+const THINKING = { type: 'adaptive', display: 'summarized' };
 // Set when the hard stop fires, so the outcome and stats can say so.
 let timedOut = false;
 let timeWasUp = false;
@@ -59,15 +69,36 @@ mustEnv('ANTHROPIC_API_KEY');
 
 // Shots stay relative (`shots/<file>`): index.html and report.json are
 // published beside shots/, so they resolve without a base URL in the prompt.
-const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url));
+const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url)).replaceAll('\\', '/');
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
-	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The container is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
+	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
 	`**Keep the logs in \`${WORK_DIR}/logs/\`.** Follow the skill's Logs section for the pre-launched instance and any you launch. The pre-launched instance's run directory is the only one under \`/tmp/positron-dev-launch/\` when you start, so note it before you launch another. A finding whose log was deleted cannot be checked by the person reading the report.`,
 	'**Do not look the PR up.** Leave out the report\'s `header.pr`, which the workflow adds, and start the ledger\'s header line at `Branch:`.',
 	`**The renderer is \`${RENDER_PATH}\`**, with \`lint-json.mjs\` and \`report.schema.json\` beside it.`,
 ];
 const CI_OVERRIDES_LIST = CI_OVERRIDES.map((text, i) => `${i + 1}. ${text}`).join('\n');
+
+const COLD_START_LINUX = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
+
+\`\`\`bash
+COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
+\`\`\`
+
+`;
+const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. Positron can still find some tools without PATH, R and Python through the registry or their usual install folders, so make sure that the new instance reports the tool as missing before you test; if it does not, list the scenario as dropped. This example hides \`uv\`:
+
+\`\`\`bash
+COLD_PATH=$(echo "$PATH" | tr ':' '\\n' | grep -vxF "$(dirname "$(command -v uv)")" | paste -sd: -)
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir "$SEED_DIR" -- <app args>
+\`\`\`
+
+`;
+
+// The agent runs the branch's own helpers, which may predate `fill --env`.
+const UI_SH = join(REPO_ROOT, '.claude/skills/drive-positron/scripts/ui.sh');
+const FILL_ENV = existsSync(UI_SH) && /--env VAR/.test(readFileSync(UI_SH, 'utf8'));
 
 const CI_TAIL = `
 
@@ -75,13 +106,13 @@ const CI_TAIL = `
 
 # CI run
 
-You are running inside a GitHub Actions container. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
+You are running inside a GitHub Actions job. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
 
 ${CI_OVERRIDES_LIST}
 
-## What this container has
+## What this run has
 
-${ENVIRONMENT}
+${environment(process.platform, { fillEnv: FILL_ENV, missing: missingVariables(process.platform, process.env) })}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 
@@ -103,14 +134,7 @@ sed 's#node build/lib/preLaunch.ts#true#' \\
 chmod +x /tmp/launch-cold.sh
 \`\`\`
 
-To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
-
-\`\`\`bash
-COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
-env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
-\`\`\`
-
-Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
+${process.platform === 'win32' ? COLD_START_WINDOWS : COLD_START_LINUX}Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
 
 The Python extension caches uv and conda detection for the extension host's lifetime, and reloading the window does not restart the extension host. A fresh instance is the only reliable way to make one of those tools read as absent.
 
@@ -145,6 +169,10 @@ async function runAgent(step) {
 }
 
 async function main() {
+	const envWarning = missingEnvWarning(process.platform, process.env);
+	if (envWarning) {
+		console.log(envWarning);
+	}
 	// The build of main the workflow downloaded while the PR built, or null when
 	// it has none; the explorer replays each finding on it, which decides Origin.
 	// Without main's commit in the checkout, every `needs` lookup would fail and
@@ -217,18 +245,31 @@ async function main() {
 		cwd: REPO_ROOT,
 		timeLimit: TIME_LIMIT,
 		timeUpMessage: EXPLORE_TIME_UP,
+		turnWarning: { at: WRAP_UP_AT, message: turns => exploreTurnsUp(MAX_TURNS - turns) },
 		effort: EFFORT,
-		// Summarized display returns the notes the model writes between tool
-		// calls, which otherwise arrive as empty thinking blocks. gate.mjs and the
-		// analyzers still disable thinking for claude-code#63192; if a run wedges
-		// that way, disable it here too.
-		thinking: { type: 'adaptive', display: 'summarized' },
+		thinking: THINKING,
 		claudeCodePath: CLAUDE_CODE_PATH,
 		label: 'exploratory',
 	});
-	const cost = session.cost;
+	let cost = session.cost;
 	timedOut = session.timedOut;
 	timeWasUp = session.timeWasUp;
+	// Warned before the cap, an explorer that still reached it without a report
+	// gets its session resumed with a few turns to write one.
+	if (session.turnCapHit && session.sessionId && !existsSync(join(WORK_DIR, 'report.json'))) {
+		console.log(`[exploratory] hit the ${MAX_TURNS}-turn cap with no report; resuming for up to ${WRAP_UP_TURNS} turns to write one`);
+		try {
+			const wrapUp = await runSession({
+				prompt: exploreTurnsUp(0), systemPrompt, allowedTools: ['Bash', 'Read', 'Glob', 'Grep'], model: MODEL, maxTurns: WRAP_UP_TURNS,
+				cwd: REPO_ROOT, resume: session.sessionId, effort: EFFORT, thinking: THINKING, claudeCodePath: CLAUDE_CODE_PATH, label: 'wrap-up',
+				// Its own time limit and hard stop, so a hung command cannot hold the job.
+				timeLimit: WRAP_UP_MINUTES, timeUpMessage: exploreTurnsUp(0),
+			});
+			cost = addCost(cost, wrapUp.cost);
+		} catch (err) {
+			console.error(`[exploratory] the wrap-up failed: ${err?.message ?? err}`);
+		}
+	}
 
 	writeFileSync(join(WORK_DIR, 'cost.json'), JSON.stringify(cost, null, 2));
 
@@ -245,9 +286,9 @@ async function main() {
 	// The explorer's alone when there is no report to carry the rest.
 	const passes = report?.cost.passes ?? costPasses(explored, []);
 	const footer = () => renderCostFooter(passes);
-	const partial = typeof cost.num_turns === 'number' && cost.num_turns >= MAX_TURNS;
+	const partial = session.turnCapHit || (typeof cost.num_turns === 'number' && cost.num_turns >= MAX_TURNS);
 	if (process.env.GITHUB_OUTPUT) {
-		appendFileSync(process.env.GITHUB_OUTPUT, `outcome=${runOutcome({ report, numTurns: cost.num_turns, maxTurns: MAX_TURNS, timedOut })}\n`);
+		appendFileSync(process.env.GITHUB_OUTPUT, `outcome=${runOutcome({ report, numTurns: cost.num_turns, maxTurns: MAX_TURNS, timedOut, turnWarned: session.turnWarned })}\n`);
 	}
 	const nearCap = turnCapWarning({ numTurns: cost.num_turns, maxTurns: MAX_TURNS });
 	if (nearCap) {

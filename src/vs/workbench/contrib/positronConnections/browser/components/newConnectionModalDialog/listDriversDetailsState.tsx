@@ -5,6 +5,7 @@
 
 // CSS.
 import './listDriversDetailsState.css';
+import '../../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 
 // React.
@@ -71,7 +72,7 @@ export const ListDriversDetails = (props: PropsWithChildren<ListDriversDetailsPr
 				/> : null}
 			</div>
 		</div>
-		<div className='drivers-list'>
+		<div className='drivers-list positron-scrollbar'>
 			{drivers.map((driver) => (
 				<button
 					key={driver.driverId}

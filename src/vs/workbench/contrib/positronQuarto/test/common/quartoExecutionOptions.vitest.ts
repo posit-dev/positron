@@ -15,6 +15,14 @@ describe('QuartoExecutionOptions', () => {
 	ensureNoLeakedDisposables();
 
 	describe('parseCellExecutionOptions', () => {
+		it('reads SQL cell options from --| lines, so a @connect line under them is the code', () => {
+			const code = '--| label: q\n--| eval: false\n-- @connect: duckdb://x.db\nSELECT 1';
+			const sql = parseCellExecutionOptions(code, 'sql');
+			expect([sql.optionLineCount, sql.options.eval, sql.metadata, parseCellExecutionOptions(code).optionLineCount])
+				.toEqual([2, false, { label: 'q' }, 0]);
+			expect(parseCellExecutionOptions('#| label: q\nSELECT 1', 'ggsql').optionLineCount).toBe(1);
+		});
+
 		it('returns defaults for code without options', () => {
 			const code = `print("hello")
 x = 1 + 2`;
@@ -173,6 +181,28 @@ print("hello")`;
 			expect(result.options.eval).toBe(false);
 			expect(result.optionLineCount).toBe(2);
 			expect(result.metadata).toEqual({ 'fig-width': 10 });
+		});
+	});
+
+	describe('option comments of hosted languages', () => {
+		it('reads //| option lines in an Rcpp cell, as knitr does', () => {
+			const code = `//| eval: false
+//| label: one
+int one() { return 1; }`;
+			const result = parseCellExecutionOptions(code, 'Rcpp');
+
+			expect(result.options.eval).toBe(false);
+			expect(result.optionLineCount).toBe(2);
+			expect(result.metadata).toEqual({ label: 'one' });
+		});
+
+		it('does not read //| lines in other cells', () => {
+			const code = `//| eval: false
+x = 1`;
+			const result = parseCellExecutionOptions(code, 'python');
+
+			expect(result.options.eval).toBe(true);
+			expect(result.optionLineCount).toBe(0);
 		});
 	});
 

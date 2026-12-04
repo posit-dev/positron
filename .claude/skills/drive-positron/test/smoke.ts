@@ -6,7 +6,7 @@
 // drive-positron's smoke test: launches one Positron on a copy of fixture/,
 // runs every helper once through its .sh, as an agent would, and checks the
 // JSON. From the repo root (needs a built checkout, R, and the positron-python
-// venv; about 8 minutes, --quick about 2):
+// venv; about 14 minutes, --quick about 2):
 //
 //   node .claude/skills/drive-positron/test/smoke.ts [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
 //   node .claude/skills/drive-positron/test/smoke.ts --list
@@ -32,7 +32,7 @@ import { spawn, spawnSync } from 'child_process';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { playwrightCli } from '../scripts/dp-lib.ts';
+import { playwrightCli, samePath } from '../scripts/dp-lib.ts';
 import { launchFixture, stopFixture, type App } from './fixture-app.ts';
 import { firstRow, groupIds, nameWords, flagValue, selectCases, SMOKE_ROOT, SMOKE_SESSION, threwResult, type Group, type SmokeResults } from './smoke-lib.ts';
 
@@ -89,8 +89,15 @@ const logged = (needle: string) => { const f = join(root, 'actions.log'); return
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
 /** Started a session of the interpreter that found.copied names. */
 const startedCopied = (o: Out) => (o.json!.started !== true && `not started: ${o.json!.error}`) || (!found.copied.startsWith(`${o.json!.runtime} (`) && `started ${o.json!.runtime}, not ${found.copied}`);
+/** A runtime picker row as "shown" writes it is a Python one: its label ("Python 3.12.3") or description ("uv: ws (Python 3.14.7)") leads with Python. */
+const pythonRow = (x: string) => /^Python |\(Python /.test(x);
+/** The plot shown is thumbnail n's. */
+const showsThumbnail = (o: Out, n: number) => o.json!.plot?.name !== o.json!.filmstrip?.[n - 1]?.name && `shows ${o.json!.plot?.name}, thumbnail ${n} is ${o.json!.filmstrip?.[n - 1]?.name}`;
 /** Says the editor area is hidden and names analysis.R open in it, the active tab. */
 const editorAreaHidden = (o: Out) => includes(o.json!.error, 'the editor area is hidden') || includes(o.json!.error, 'analysis.R (active)');
+
+/** Says one traceback in the console is collapsed. */
+const oneCollapsed = (o: Out) => includes(o.stderr, '1 traceback is collapsed');
 
 const cases: Case[] = [
 	// ---- Palette, sessions, consoles
@@ -111,8 +118,12 @@ const cases: Case[] = [
 	{ name: 'panel tabs is not a command, logged', run: ['panel.sh', 'tabs'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json?.error, '"tabs" is not a command: the nearest is tab;') || logged('panel.sh -s=net1: FAILED tabs: "tabs" is not a command') },
 	{ name: 'panel sessio names the nearest command', run: ['panel.sh', 'sessio'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json?.error, '"sessio" is not a command: the nearest is sessions') },
 	{ name: 'start-session bad language', run: ['start-session.sh', '--language', 'julia'], fail: true },
-	{ name: 'start-session --name no row matches lists the language rows', run: ['start-session.sh', '--language', 'python', '--name', 'no-such-interpreter', '--new', '--timeout', '5'], fail: true, check: o => includes(o.json!.error, 'matches no Python interpreter the picker could pick') || (!o.json!.shown?.length && 'no rows shown') || (o.json!.shown.some((x: string) => !x.startsWith('Python ')) && `not only Python rows: ${JSON.stringify(o.json!.shown)}`) },
-	{ name: 'start-session several interpreters match names --name and lists them all', run: ['start-session.sh', '--language', 'python', '--new', '--timeout', '5'], fail: true, check: o => includes(o.json!.error, 'Python interpreters match; pass words from one of the rows in "shown" as --name') || (o.json!.shown?.some((x: string) => !x.startsWith('Python ')) && `not only Python rows: ${JSON.stringify(o.json!.shown)}`) || (o.json!.shown?.length !== Number(o.json!.error!.split(' ')[0]) && `${o.json!.shown?.length} rows shown for: ${o.json!.error}`) },
+	// The workspace's interpreter can lead its row with its environment ("uv: ws (Python 3.14.7)"): it is listed too.
+	{ name: 'start-session --name no row matches lists the language rows', run: ['start-session.sh', '--language', 'python', '--name', 'no-such-interpreter', '--new', '--timeout', '5'], fail: true, check: o => includes(o.json!.error, 'matches no Python interpreter the picker could pick') || (!o.json!.shown?.length && 'no rows shown') || (o.json!.shown.some((x: string) => !pythonRow(x)) && `not only Python rows: ${JSON.stringify(o.json!.shown)}`) || (!o.json!.shown.some((x: string) => found.pyName.split(' ').every(w => x.includes(w))) && `no row for ${found.pyName} in shown: ${JSON.stringify(o.json!.shown)}`) || void (found.pyRows = String(o.json!.shown.length)) },
+	// No --name and several Python interpreters: the first in picker order (Suggested leads) starts, and the rest are named.
+	// A machine with one Python (as the case above listed) starts it with no picked/others.
+	{ name: 'start-session several interpreters match takes the first and names the others', run: ['start-session.sh', '--language', 'python', '--new'], check: o => keys(o.json, 'runtime', 'sessionId') || (Number(found.pyRows) > 1 && (keys(o.json, 'picked', 'others') || ((!pythonRow(o.json!.picked) && `picked ${o.json!.picked}`) || (o.json!.others?.some((x: string) => !pythonRow(x)) && `others: ${JSON.stringify(o.json!.others)}`) || logged(`start-session.sh -s=net1: ${o.json!.runtime} (first of: `)))) || void (found.pyFirst = o.json!.sessionId) },
+	{ name: 'panel delete-session the first-match session', run: () => ['panel.sh', 'delete-session', found.pyFirst], check: o => !o.json!.deleted && `not deleted: ${JSON.stringify(o.json)}` },
 	// A menu item that opens a quick pick closes its menu: the click still names the quick pick as what opened.
 	{ name: 'ui click Quick Launch Session (opens its menu)', run: ['ui.sh', 'click', 'button', 'Quick Launch Session...'], check: o => includes(o.json!.opened, 'a menu: read it with ui.sh read menu') },
 	{ name: 'ui click Start Another... in the menu names the quick pick it opens', run: ['ui.sh', 'click', 'menuitem', 'Start Another...', '--in', 'menu'], check: o => includes(o.json!.opened, 'a quick pick: read it with ui.sh read quickpick') },
@@ -132,7 +143,10 @@ const cases: Case[] = [
 	// An empty value is a usage error, not the flag left out (which reads the active console).
 	// A Python error's traceback is collapsed: console-read says so, and --expand shows its frames.
 	{ name: 'console-run python error', run: () => ['console-run.sh', '--language', 'python', '--name', found.py, '--capture', 'def smoke_boom():\n    raise ValueError("smoke-boom")\n\nsmoke_boom()'], check: o => includes(o.json!.output, 'smoke-boom') },
-	{ name: 'console-read traceback collapsed', run: () => ['console-read.sh', '--name', found.py, '--tail', '3'], check: o => includes(o.stderr, '1 traceback is collapsed') },
+	{ name: 'console-read traceback collapsed', run: () => ['console-read.sh', '--name', found.py, '--tail', '3'], check: oneCollapsed },
+	// A read marks the consoles stacked under the active one aria-hidden: the mark must not outlast it, or the console
+	// brought to the front next hides its Show Traceback from console-read.
+	{ name: 'console-read traceback collapsed after a read stacked it', before: stackErrorConsoleForARead, run: () => ['console-read.sh', '--name', found.py, '--tail', '3'], check: oneCollapsed },
 	{ name: 'console-read --expand', run: () => ['console-read.sh', '--name', found.py, '--expand', '--tail', '6'], check: o => includes(o.stderr, 'expanded 1 traceback') || includes(o.text, 'raise ValueError("smoke-boom")') },
 	// Blank rows read as drawn: innerText doubled them at every block's edge.
 	{ name: 'console-run python blank rows', run: () => ['console-run.sh', '--language', 'python', '--name', found.py, '--capture', 'print("blank-a\\n\\n\\nblank-b")'], check: o => o.json!.output !== 'blank-a\n\n\nblank-b' && `output ${JSON.stringify(o.json!.output)}` },
@@ -151,11 +165,11 @@ const cases: Case[] = [
 	{ name: 'shot --view missing view', run: ['shot.sh', '--view', 'No Such View', 'smoke-none-view.png'], fail: true },
 	{ name: 'shot --view with no value is a usage error', run: ['shot.sh', 'smoke-no-view.png', '--view'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json!.error, '--view needs a value') },
 	// Last in the section, since it starts a third Python session: a row of "shown", parentheses and all, is a --name that starts that row.
-	// The workspace has several Python interpreters, so --new with no --name lists them in "shown" rather than starting one.
+	// A --name that several Python interpreters fit lists them in "shown" rather than starting one.
 	{
-		name: 'start-session --new with no --name lists Python rows with a description', run: ['start-session.sh', '--language', 'python', '--new', '--timeout', '5'], fail: true,
+		name: 'start-session --name several match lists Python rows with a description', run: ['start-session.sh', '--language', 'python', '--name', 'Python', '--new', '--timeout', '5'], fail: true,
 		check: o => {
-			const row = (o.json!.shown ?? []).find((x: string) => /^Python \S+ \((?!.*running).+\)$/.test(x));
+			const row = (o.json!.shown ?? []).find((x: string) => /^.+ \((?!.*running)Python .+\)$/.test(x));
 			return row ? void (found.copied = row) : `no Python row with a description that is not running in shown: ${JSON.stringify(o.json!.shown)}`;
 		},
 	},
@@ -186,6 +200,9 @@ const cases: Case[] = [
 	{ name: 'palette-run Show Explorer with analysis.R unsaved', run: ['palette-run.sh', 'View: Show Explorer'] },
 	{ name: 'palette-run Show Search deselects the badged Explorer tab', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click tab E --partial lists the deselected badged tab by name', run: ['ui.sh', 'click', 'tab', 'E', '--partial'], fail: true, check: o => includes(o.json!.matches, ') - 1 unsaved file') },
+	// By its plain name too: the badged name runs on past its keys ("Explorer (keys) - 1 unsaved file").
+	{ name: 'ui click tab Explorer reaches the deselected badged tab', run: ['ui.sh', 'click', 'tab', 'Explorer'], check: o => includes(o.json!.did, ') - 1 unsaved file') || includes(o.json!.diff, '- 1 unsaved file" [expanded] [selected]') || includes(o.json!.diff, '+ - heading "Explorer" [level=2]') },
+	{ name: 'palette-run Show Search deselects the badged Explorer tab again', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click a deselected activity bar tab by its badge name', run: () => ['ui.sh', 'click', 'tab', `Explorer (${process.platform === 'darwin' ? '\u21E7\u2318E' : 'Ctrl+Shift+E'}) - 1 unsaved file`], check: o => includes(o.json!.did, ') - 1 unsaved file') },
 	{ name: 'palette-run Revert File', run: ['palette-run.sh', 'File: Revert File'] },
 	// Language features in R, from Ark: completions, the hover, Go to Definition.
@@ -233,6 +250,7 @@ const cases: Case[] = [
 	{ name: 'plots read', quick: true, wait: 1000, run: ['plots.sh', 'read'], check: o => keys(o.json, 'plot', 'zoom', 'toolbar', 'filmstrip', 'devicePixelRatio') || keys(o.json!.plot, 'drawn', 'natural', 'naturalCss', 'box') || (o.json!.blank && 'blank') || (!(o.json!.plot?.pixels?.colours > 1) && 'the image has one colour') || (!/^plot \d+$/.test(o.json!.plot?.name) && `named ${o.json!.plot?.name}`) || logged('plots.sh -s=net1: read Plots: "plot') },
 	{ name: 'ui read Plots', quick: true, run: ['ui.sh', 'read', 'Plots'], check: o => includes(o.json!.tree, 'img "plot') },
 	{ name: 'ui read missing view', run: ['ui.sh', 'read', 'No Such View'], fail: true },
+	{ name: 'ui read of several views, none on screen, says why', run: ['ui.sh', 'read', 'menu', 'dialog'], fail: true, check: o => includes(o.json!.error, 'none of these views is on screen: no menu is open | no dialog is open') },
 	{ name: 'plots zoom 50%', run: ['plots.sh', 'zoom', '50%'], check: o => (o.json!.zoom !== '50%' && `zoom ${o.json!.zoom}`) || logged('plots.sh -s=net1: zoom 50% -> Plots: "plot') },
 	// A toast comes a moment after the click and closes within seconds: the click reports it.
 	{ name: 'ui click Copy Plot (toast)', quick: true, run: ['ui.sh', 'click', 'button', 'Copy Plot to Clipboard', '--in', 'Plots'], check: o => (!o.json!.notification && `no notification: ${JSON.stringify(o.json)}`) || logged('-> toast Info: Plot copied') },
@@ -261,11 +279,16 @@ const cases: Case[] = [
 	{ name: 'plots unknown command is a usage error, logged', run: ['plots.sh', 'foo'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json?.error, '"foo" is not a command') || logged('plots.sh -s=net1: FAILED foo: "foo" is not a command') },
 	{ name: 'plots save --format=SVG takes the glued value', run: ['plots.sh', 'save', '--format=SVG'], check: o => includes(o.json!.tree, 'button "Format": SVG') },
 	{ name: 'ui click Cancel (save --format=SVG)', run: ['ui.sh', 'click', 'button', 'Cancel', '--in', 'dialog'], check: o => includes(o.json!.note, 'closed') },
+	// R's plots are named, so their thumbnails' images have alt "" and no img role: select N must still find thumbnail N.
+	{ name: 'plots select 2 clicks the second thumbnail of named plots', before: showFilmstrip, run: ['plots.sh', 'select', '2'], check: o => showsThumbnail(o, 2) },
+	{ name: 'plots select 1 clicks the first thumbnail of named plots', run: ['plots.sh', 'select', '1'], check: o => showsThumbnail(o, 1) },
 	{ name: 'plots next', run: ['plots.sh', 'next'], check: o => o.json!.plot?.name === o.json!.before?.plot?.name && `still ${o.json!.plot?.name}` },
 	{ name: 'plots open editor', run: ['plots.sh', 'open', 'editor'], check: o => includes(o.json!.opened, 'editor tab "plot') },
 	{ name: 'plots read --editor', run: ['plots.sh', 'read', '--editor'], check: o => includes(o.json!.toolbar, 'Save Plot From Active Editor') },
+	{ name: 'plots remove 1 removes the first thumbnail of named plots', run: ['plots.sh', 'remove', '1'] },
 	{ name: 'plots clear', run: ['plots.sh', 'clear'] },
 	{ name: 'plots read after clear', wait: 500, run: ['plots.sh', 'read'], check: o => !o.json!.blank && 'a plot is still shown' },
+	{ name: 'panel resize secondary back to its width before the filmstrip', run: () => ['panel.sh', 'resize', 'secondary', found.secondaryWidth], check: o => !o.json!.ok && `not resized: ${JSON.stringify(o.json)}` },
 
 	// ---- Views and the Viewer
 	{ name: 'view-read Variables', run: ['view-read.sh', '--view', 'Variables'], check: o => includes(o.text, 'smoke_f') },
@@ -318,6 +341,9 @@ const cases: Case[] = [
 	{ name: 'tree menu missing item', run: ['tree.sh', '--view', 'Explorer', 'menu', 'cars.csv', 'No Such Item'], fail: true },
 	{ name: 'tree missing row', run: ['tree.sh', '--view', 'Explorer', 'click', 'no-such-file.txt'], fail: true },
 	{ name: 'tree unknown command is a usage error, before the page', run: ['tree.sh', '--view', 'Explorer', 'expnad', 'cars.csv'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json?.error, '"expnad" is not a command') },
+	{ name: 'ui read Extensions with the Explorer shown names the tab click that shows it', run: ['ui.sh', 'read', 'Extensions'], fail: true, check: o => includes(o.json!.error, 'ui.sh click tab "Extensions" shows it') },
+	{ name: 'ui read Extensions names the sidebar title it can read', before: showInstalledExtensions, run: ['ui.sh', 'read', 'Extensions'], fail: true, check: o => includes(o.json!.views, 'Extensions: Installed') },
+	{ name: 'palette-run Show Explorer (after Extensions)', run: ['palette-run.sh', 'View: Show Explorer'] },
 	{ name: 'open-file cars.csv', quick: true, run: ['open-file.sh', 'cars.csv'] },
 	{ name: 'de-read cars.csv', quick: true, wait: 1000, run: ['de-read.sh', '--title', 'Data: cars.csv', '--rows', '3'], check: o => (JSON.stringify(o.json!.columns) !== '["model","speed","dist"]' && `columns ${JSON.stringify(o.json!.columns)}`) || (o.json!.rows?.[1]?.model !== 'bravo' && `row 2 ${JSON.stringify(o.json!.rows?.[1])}`) || includes(o.json!.status, '5 rows') },
 	{ name: 'de-read wrong title', run: ['de-read.sh', '--title', 'Data: other'], fail: true },
@@ -356,12 +382,19 @@ const cases: Case[] = [
 	{ name: 'ui click the current editor type (closes the menu)', run: ['ui.sh', 'click', 'menuitemcheckbox', 'Positron Notebook', '--partial', '--in', 'menu'], check: o => includes(o.json!.note, 'the menu closed') },
 	{ name: 'ui choose an editor type from the editor-type button', run: ['ui.sh', 'choose', 'button', 'Positron Notebook', 'Positron Notebook - Native .ipynb Support', '--in', 'editor'], check: o => o.json!.chose !== 'Positron Notebook - Native .ipynb Support' && `chose ${o.json!.chose}` },
 	{ name: 'open-file report.qmd', quick: true, run: ['open-file.sh', 'report.qmd'] },
-	{ name: 'qmd cells', run: ['qmd.sh', '--file', 'report.qmd', 'cells'], check: o => o.json!.cells?.length !== 3 && `${o.json!.cells?.length} cells` },
+	// An Explorer click opens a preview tab, named "report.qmd, preview": the helpers compare the file name alone.
+	{ name: 'palette-run Close Editor (report.qmd, to reopen it as a preview)', run: ['palette-run.sh', 'View: Close Editor'] },
+	{ name: 'tree click report.qmd opens a preview tab', run: ['tree.sh', '--view', 'Explorer', 'click', 'report.qmd'], check: o => includes(o.json!.text, 'report.qmd') },
+	{ name: 'qmd cells on a preview tab', run: ['qmd.sh', '--file', 'report.qmd', 'cells'], check: o => o.json!.cells?.length !== 3 && `${o.json!.cells?.length} cells` },
 	// run reports the cell before and after the click; wait waits for its Run button to show again.
 	{ name: 'qmd run 1', quick: true, run: ['qmd.sh', '--file', 'report.qmd', 'run', '1'], check: o => (!o.json!.changed && 'nothing changed') || keys(o.json!.before, 'toolbar', 'output') },
 	{ name: 'qmd wait 1', run: ['qmd.sh', '--file', 'report.qmd', 'wait', '1', '30'], check: o => includes(o.json!.output?.text, 'qmd-answer 42') || includes(o.json!.toolbar?.buttons, 'Run this cell') || logged('qmd.sh -s=net1: read report.qmd cell 1 after wait: completed') },
 	{ name: 'qmd read', run: ['qmd.sh', '--file', 'report.qmd', 'read'], check: o => includes(o.json!.outputs, 'qmd-answer 42') },
 	{ name: 'qmd stop a finished cell', run: ['qmd.sh', '--file', 'report.qmd', 'stop', '1'], fail: true, check: o => includes(o.json!.error, 'the toolbar shows Run this cell') },
+	// With inline output, Ctrl+Enter runs the line in the document's kernel, not a console.
+	{ name: 'editor run a line in a .qmd runs it inline', before: putCursorOnReportCode, run: ['editor.sh', 'run'], check: o => includes(o.json!.shown, 'quarto cell') },
+	// run returns on the first toolbar change; the next case needs the cell idle again.
+	{ name: 'qmd wait 1 after the inline run', run: ['qmd.sh', '--file', 'report.qmd', 'wait', '1', '30'], check: o => includes(o.json!.toolbar?.buttons, 'Run this cell') },
 	// The last run's output stays under the cell until the new run prints: run reports only this run's.
 	{ name: 'qmd run 1 again', run: ['qmd.sh', '--file', 'report.qmd', 'run', '1'], check: o => o.json!.toolbar?.executionId === o.json!.before?.toolbar?.executionId && 'the execution id did not change' },
 	// More cell actions: a menu opening is a change; menu lists and closes it, or chooses.
@@ -502,12 +535,12 @@ const cases: Case[] = [
 	{ name: 'shot --list', run: ['shot.sh', '--list'], check: o => (o.json!.windows?.length !== 1 && `${o.json!.windows?.length} windows`) || (!o.json!.windows?.[0]?.attached && 'not attached') },
 	{ name: 'window select missing', run: ['window.sh', 'select', '9'], fail: true },
 	{ name: 'window select 0 is a usage error', run: ['window.sh', 'select', '0'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json!.error, 'select N must be the window number shot.sh --list shows: a whole number from 1') },
-	{ name: 'window reload', quick: true, run: ['window.sh', 'reload'], check: o => (o.json!.folder !== ws && `folder ${o.json!.folder}`) || (!o.json!.title && 'no title') || void (found.reloadDialog = o.json!.dialogs?.[0]?.buttons?.[0] ?? '') || logged('window.sh -s=net1: reload window ->') },
+	{ name: 'window reload', quick: true, run: ['window.sh', 'reload'], check: o => (!samePath(String(o.json!.folder), ws) && `folder ${o.json!.folder}`) || (!o.json!.title && 'no title') || void (found.reloadDialog = o.json!.dialogs?.[0]?.buttons?.[0] ?? '') || logged('window.sh -s=net1: reload window ->') },
 	// Sessions that did not reconnect raise a dialog after the reload, now and then: answer it.
 	{ name: 'notifications after the reload', quick: true, run: () => found.reloadDialog ? ['notifications.sh', '--click', found.reloadDialog] : ['notifications.sh'] },
 	{ name: 'palette-run after the reload', run: ['palette-run.sh', '--dry-run', 'View: Show Explorer'] },
 	{ name: 'window open-folder missing', run: ['window.sh', 'open-folder', join(root, 'no-such-folder')], fail: true },
-	{ name: 'window open-folder sub', run: ['window.sh', 'open-folder', join(ws, 'sub')], check: o => (o.json!.folder !== join(ws, 'sub') && `folder ${o.json!.folder}`) || (o.json!.was?.folder !== ws && `was ${JSON.stringify(o.json!.was)}`) },
+	{ name: 'window open-folder sub', run: ['window.sh', 'open-folder', join(ws, 'sub')], check: o => (!samePath(String(o.json!.folder), join(ws, 'sub')) && `folder ${o.json!.folder}`) || (!samePath(String(o.json!.was?.folder), ws) && `was ${JSON.stringify(o.json!.was)}`) },
 ];
 
 // What each section needs from the ones before it, built on a fresh launch.
@@ -539,6 +572,34 @@ function closeAllSessions(): string | undefined {
 	for (const s of list()) { sh([join(scripts, 'panel.sh'), '--session', SESSION, 'delete-session', s.id]); }
 	const left = list().length;
 	return left ? `${left} sessions still open after closing them all` : undefined;
+}
+
+/** A case's `before`: widens the secondary side bar, where the Plots view is, so its filmstrip shows (it needs 300 px and several plots). */
+function showFilmstrip(): string | undefined {
+	const o = sh([join(scripts, 'panel.sh'), '--session', SESSION, 'resize', 'secondary', '600']);
+	found.secondaryWidth = String(o.json?.before ?? 600);
+	return o.json?.ok ? undefined : `panel.sh resize secondary 600: ${o.json?.error ?? o.stderr}`;
+}
+
+/** A case's `before`: shows the installed extensions, a container with one view, so the sidebar is titled "Extensions: Installed" and has no pane header. */
+function showInstalledExtensions(): string | undefined {
+	const o = sh([join(scripts, 'palette-run.sh'), '--session', SESSION, 'Extensions: Show Installed Extensions']);
+	return o.json?.ok ? undefined : `palette-run.sh Extensions: Show Installed Extensions: ${o.json?.error ?? o.stderr}`;
+}
+
+/** A case's `before`: puts the cursor on line 9 of report.qmd, a line of code inside its first cell. */
+function putCursorOnReportCode(): string | undefined {
+	const o = sh([join(scripts, 'editor.sh'), '--session', SESSION, 'goto', '9']);
+	return o.json?.ok ? undefined : `editor.sh goto 9: ${o.json?.error ?? o.stderr}`;
+}
+
+/** A case's `before`: puts the error console behind another, reads the Console view (which marks it stacked), then brings it back. */
+function stackErrorConsoleForARead(): string | undefined {
+	for (const args of [['panel.sh', 'console', found.first], ['ui.sh', 'read', 'Console'], ['panel.sh', 'console', found.py]]) {
+		const o = sh([join(scripts, args[0]), '--session', SESSION, ...args.slice(1)]);
+		if (!o.json?.ok) { return `${args.join(' ')}: ${o.json?.error ?? o.stderr}`; }
+	}
+	return undefined;
 }
 
 // ---- Running ---------------------------------------------------------------------

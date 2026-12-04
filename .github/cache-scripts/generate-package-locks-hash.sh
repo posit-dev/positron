@@ -94,8 +94,10 @@ console.error('Core directories from dirs.ts: ' + coreDirs.length);
 // ----------------------------------------------------------------------------
 // Root dir ('') maps to './package-lock.json'
 // Other dirs map to '{dir}/package-lock.json'
+// Each dir's .npmrc is included too: it sets the native build target (e.g. the
+// Electron version), and a core cache hit skips the core install entirely.
 const lockFiles = coreDirs
-  .map(d => d === '' ? 'package-lock.json' : path.join(d, 'package-lock.json'))
+  .flatMap(d => ['package-lock.json', '.npmrc'].map(f => d === '' ? f : path.join(d, f)))
   .filter(f => {
     try {
       return fs.existsSync(f);
@@ -106,7 +108,7 @@ const lockFiles = coreDirs
   .sort();
 
 console.error('');
-console.error('Hashing ' + lockFiles.length + ' package-lock.json files:');
+console.error('Hashing ' + lockFiles.length + ' package-lock.json and .npmrc files:');
 lockFiles.forEach(f => console.error('  → ' + f));
 
 // ----------------------------------------------------------------------------
@@ -126,6 +128,7 @@ const buildScripts = [
   'build/npm/postinstall.ts',  // Postinstall script - runs npm install in all dirs
   'build/npm/dirs.ts',         // List of directories that get npm install
   'build/npm/electronTypes.ts',   // Downloads .build/typings/electron.d.ts
+  'build/npm/build-esm-package-dependencies.ts', // Builds .build/esm-package-dependencies
   'build/checksums/electron.txt', // Pins the electron.d.ts content
   // Defines which paths this cache saves. Changing the set (e.g. adding a
   // node_modules dir) must rotate the key: on a plain key hit actions/cache

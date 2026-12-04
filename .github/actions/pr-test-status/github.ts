@@ -11,7 +11,16 @@ const API = 'https://api.github.com/repos/posit-dev';
 const BUILDS = `${API}/positron-builds`;
 const STATUSES = `${API}/positron/statuses`;
 
-/** Calls the API. Errors carry the status only: response bodies are not echoed. */
+/** A response that is not ok. It has the status only: response bodies are not echoed. */
+export class ApiError extends Error {
+	readonly status: number;
+	constructor(method: string, status: number) {
+		super(`GitHub API ${method} failed with status ${status}`);
+		this.status = status;
+	}
+}
+
+/** Calls the API. */
 async function call(token: string, method: string, url: string, body?: unknown): Promise<unknown> {
 	const res = await fetch(url, {
 		method,
@@ -25,10 +34,33 @@ async function call(token: string, method: string, url: string, body?: unknown):
 		signal: AbortSignal.timeout(30000),
 	});
 	if (!res.ok) {
-		throw new Error(`GitHub API ${method} failed with status ${res.status}`);
+		throw new ApiError(method, res.status);
 	}
 	return res.json();
 }
+
+/**
+ * Sends a read again when it fails with a 5xx status, a network error or a
+ * timeout: GitHub can give a 502 for a short time, and a read is safe to
+ * repeat. A 4xx status (no access, not found, rate limit) is not sent again.
+ */
+export async function retryRead<T>(read: () => Promise<T>, waits: number[] = [2000, 5000]): Promise<T> {
+	for (const wait of waits) {
+		try {
+			return await read();
+		} catch (e) {
+			if (e instanceof ApiError && e.status < 500) {
+				throw e;
+			}
+			console.log(`Read failed, next attempt in ${wait / 1000} s: ${(e as Error).message}`);
+			await new Promise(r => setTimeout(r, wait));
+		}
+	}
+	return read();
+}
+
+// 100 jobs for each page gives a 502 each time on a run with many jobs. 50 passes, with a 502 now and then.
+const JOBS_PAGE_SIZE = 50;
 
 /** A commit status has four states: anything that ended without passing or failing is `error`. */
 export function statusState(out: LaneOutput): 'pending' | 'success' | 'failure' | 'error' {
@@ -38,16 +70,16 @@ export function statusState(out: LaneOutput): 'pending' | 'success' | 'failure' 
 	return out.conclusion === 'success' || out.conclusion === 'failure' ? out.conclusion : 'error';
 }
 
-/** Lists every job of a positron-builds run, 100 per page. Needs BUILDS_TOKEN. */
+/** Lists every job of a positron-builds run. Needs BUILDS_TOKEN. */
 export async function listJobs(token: string, runId: string): Promise<Job[]> {
 	const jobs: Job[] = [];
 	for (let page = 1; ; page++) {
-		const data = await call(token, 'GET', `${BUILDS}/actions/runs/${runId}/jobs?per_page=100&filter=latest&page=${page}`) as { total_count: number; jobs: Job[] };
+		const data = await retryRead(() => call(token, 'GET', `${BUILDS}/actions/runs/${runId}/jobs?per_page=${JOBS_PAGE_SIZE}&filter=latest&page=${page}`)) as { total_count: number; jobs: Job[] };
 		jobs.push(...data.jobs.map(j => ({
 			id: j.id, name: j.name, status: j.status, conclusion: j.conclusion, html_url: j.html_url,
 			steps: (j.steps ?? []).map(s => ({ name: s.name, conclusion: s.conclusion })),
 		})));
-		if (data.jobs.length < 100 || jobs.length >= data.total_count) {
+		if (data.jobs.length < JOBS_PAGE_SIZE || jobs.length >= data.total_count) {
 			return jobs;
 		}
 	}
@@ -55,7 +87,7 @@ export async function listJobs(token: string, runId: string): Promise<Job[]> {
 
 /** Reads a positron-builds run's status. Needs BUILDS_TOKEN. */
 export async function getRun(token: string, runId: string): Promise<{ status: string; conclusion: string | null }> {
-	const data = await call(token, 'GET', `${BUILDS}/actions/runs/${runId}`) as { status: string; conclusion: string | null };
+	const data = await retryRead(() => call(token, 'GET', `${BUILDS}/actions/runs/${runId}`)) as { status: string; conclusion: string | null };
 	return { status: data.status, conclusion: data.conclusion };
 }
 

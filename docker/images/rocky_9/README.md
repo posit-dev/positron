@@ -1,7 +1,8 @@
 # Rocky Linux 9 CI Images
 
 Docker configuration for CI/testing environments based on Rocky Linux 9. Built
-and published by `.github/workflows/ci-images-build-os.yml` (`os: rocky_9`) as
+and published by `.github/workflows/ci-images-build-os.yml` in
+`posit-dev/positron-builds` (`os: rocky_9`) as
 `ghcr.io/posit-dev/positron-rocky9:<tag>`.
 
 ## Why this exists alongside `rocky_8/`
@@ -11,7 +12,7 @@ arm64 Workbench package for RHEL 8** (the dailies feed has `rhel8-x86_64` only),
 so a Rocky 8 Workbench stack can only run emulated on Apple Silicon. RHEL 9 has
 both arches on both channels, which keeps the local development loop native.
 
-`rocky_8/` and `test-e2e-rocky.yml` are unaffected.
+`rocky_8/` and the Rocky lanes that use it are unaffected.
 
 ## What this image includes
 
@@ -78,8 +79,8 @@ GITHUB_TOKEN=$(gh auth token) docker buildx bake -f docker-compose.arm64.yml tes
   --set test.platform=linux/arm64 --load
 ```
 
-`GITHUB_TOKEN` is required -- it is passed as the `TOKEN` build arg to clone
-`posit-dev/positron-license`.
+`GITHUB_TOKEN` is required. The build reads it as a BuildKit secret (`github_token`) to clone
+`posit-dev/positron-license`. The token is not kept in the image.
 
 ## Environment Variables
 

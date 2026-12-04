@@ -55,7 +55,7 @@ export function activateWebAppCommands(serviceContainer: IServiceContainer, disp
         registerExecCommand(
             Commands.Exec_Marimo_In_Terminal,
             'Marimo',
-            (_runtime, document, urlPrefix) => getMarimoDebugConfig(document, urlPrefix),
+            (_runtime, document, urlPrefix, proxyOrigin) => getMarimoDebugConfig(document, urlPrefix, proxyOrigin),
             undefined,
             undefined,
             // marimo url string: https://github.com/marimo-team/marimo/blob/main/marimo/_server/print.py
@@ -111,7 +111,7 @@ export function activateWebAppCommands(serviceContainer: IServiceContainer, disp
         registerDebugCommand(
             Commands.Debug_Marimo_In_Terminal,
             'Marimo',
-            (_runtime, document, urlPrefix) => getMarimoDebugConfig(document, urlPrefix),
+            (_runtime, document, urlPrefix, proxyOrigin) => getMarimoDebugConfig(document, urlPrefix, proxyOrigin),
             undefined,
             undefined,
             // marimo url string: https://github.com/marimo-team/marimo/blob/main/marimo/_server/print.py
@@ -151,6 +151,7 @@ function registerExecCommand(
         runtime: positron.LanguageRuntimeMetadata,
         document: vscode.TextDocument,
         urlPrefix?: string,
+        proxyOrigin?: string,
     ) => DebugConfiguration | undefined | Promise<DebugConfiguration | undefined>,
     urlPath?: string,
     appReadyMessage?: string,
@@ -166,8 +167,8 @@ function registerExecCommand(
         await runAppApi.runApplication({
             name,
             document,
-            async getTerminalOptions(runtime, document, urlPrefix) {
-                const config = await getDebugConfiguration(runtime, document, urlPrefix);
+            async getTerminalOptions(runtime, document, urlPrefix, proxyOrigin) {
+                const config = await getDebugConfiguration(runtime, document, urlPrefix, proxyOrigin);
                 if (!config) {
                     return undefined;
                 }
@@ -208,6 +209,7 @@ function registerDebugCommand(
         runtime: positron.LanguageRuntimeMetadata,
         document: vscode.TextDocument,
         urlPrefix?: string,
+        proxyOrigin?: string,
     ) => DebugConfiguration | undefined | Promise<DebugConfiguration | undefined>,
     urlPath?: string,
     appReadyMessage?: string,
@@ -223,8 +225,8 @@ function registerDebugCommand(
         await runAppApi.debugApplication({
             name,
             document,
-            async getDebugConfiguration(runtime, document, urlPrefix) {
-                const config = await getPythonDebugConfiguration(runtime, document, urlPrefix);
+            async getDebugConfiguration(runtime, document, urlPrefix, proxyOrigin) {
+                const config = await getPythonDebugConfiguration(runtime, document, urlPrefix, proxyOrigin);
                 if (!config) {
                     return undefined;
                 }
@@ -313,7 +315,11 @@ function getGradioDebugConfig(document: vscode.TextDocument): DebugConfiguration
     return { program: document.uri.fsPath, env };
 }
 
-function getMarimoDebugConfig(document: vscode.TextDocument, urlPrefix?: string): DebugConfiguration {
+function getMarimoDebugConfig(
+    document: vscode.TextDocument,
+    urlPrefix?: string,
+    proxyOrigin?: string,
+): DebugConfiguration {
     const args = ['run', document.uri.fsPath, '--headless'];
 
     // marimo rejects a base URL that is '/' or that ends in '/', so drop any trailing slash and
@@ -321,6 +327,11 @@ function getMarimoDebugConfig(document: vscode.TextDocument, urlPrefix?: string)
     const baseUrl = urlPrefix?.replace(/\/+$/, '');
     if (baseUrl) {
         args.push('--base-url', baseUrl);
+    }
+
+    // marimo 0.26 rejects a WebSocket whose Origin is not the app's own host (#17637).
+    if (proxyOrigin) {
+        args.push('--allow-origins', proxyOrigin);
     }
 
     return { module: 'marimo', args };

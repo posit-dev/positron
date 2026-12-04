@@ -15,6 +15,7 @@ import { IDisposable } from '../../../../../base/common/lifecycle.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
 import { ConfigureDataConnection } from '../dialogs/configureDataConnection.js';
 import { showConnectDataConnectionWith } from '../dialogs/connectDataConnectionWith.js';
+import { showHideDataConnectionConfirmation } from '../dialogs/hideDataConnectionConfirmation.js';
 import { showIncludeSecretsConfirmation } from '../dialogs/includeSecretsConfirmation.js';
 import { showRemoveDataConnectionConfirmation } from '../dialogs/removeDataConnectionConfirmation.js';
 import { showSaveDataConnectionConfirmation } from '../dialogs/saveDataConnectionConfirmation.js';
@@ -52,11 +53,19 @@ interface DataConnectionEntryRowProps {
 }
 
 /**
+ * Counts the menu requests of every row, so a request that a newer one replaced while it waited for
+ * its driver shows no menu. Shared by the rows because one menu shows at a time: a menu for a row the
+ * user has left must not open over the menu of the row they went to.
+ */
+let latestMenuRequest = 0;
+
+/**
  * DataConnectionEntryRow component. Renders a root-level entry: the saved profile plus, when
  * connected, a live-status indicator. Twistie click (handled by PositronTree) opens the connection;
  * collapsing closes it only when nothing else is using it (see DataConnectionsTreeInstance). The
  * actions menu -- reachable from the actions button or by right-clicking the row -- exposes
- * refresh, edit, runtime-language connect options, and disconnect (when connected) / remove.
+ * refresh, edit, runtime-language connect options, and disconnect (when connected) / remove. A
+ * detected (discovered) row offers save and hide in place of remove.
  */
 export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMenuOpening, onRefresh }: DataConnectionEntryRowProps) => {
 	// Services.
@@ -186,15 +195,42 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	};
 
 	/**
+	 * Hides this detected connection. Hiding closes the connection, and the Data Explorers previewed
+	 * from it with it; Show Hidden Connections brings the row back but not those grids. So confirm
+	 * first when any are open, and hide right away when none are.
+	 */
+	const confirmHideProfile = async () => {
+		try {
+			const openDataExplorerCount = positronDataConnectionsService.countOpenDataExplorers(profile.id);
+			if (openDataExplorerCount > 0 &&
+				!await showHideDataConnectionConfirmation(profile.connectionName, openDataExplorerCount)) {
+				return;
+			}
+			positronDataConnectionsService.hideDiscoveredProfile(profile.id);
+		} catch (error) {
+			// The menu that ran this has already closed, so nothing else would tell the user.
+			notificationService.error(localize(
+				'positron.dataConnections.hideFailed',
+				"Could not hide '{0}': {1}",
+				profile.connectionName,
+				error instanceof Error ? error.message : String(error)
+			));
+		}
+	};
+
+	/**
 	 * Shows the actions menu for this connection entry, anchored to the supplied element (the
 	 * actions button when the menu was opened from it; the row itself on right-click). A right
 	 * click also supplies the pointer position, so the menu opens where the user clicked rather
 	 * than at the row's edge; opening from the button has no pointer position to honor and lines
 	 * up with the button instead.
 	 */
-	const showActionsMenu = (anchorElement: HTMLElement, anchorPoint?: AnchorPoint) => {
+	const showActionsMenu = async (anchorElement: HTMLElement, anchorPoint?: AnchorPoint) => {
 		// Either entry point may be under the actions button's hover, whether a menu or an error follows.
 		hoverManager.hideHover();
+
+		// This request replaces any request that still waits for its driver, on this row or another.
+		const menuRequest = ++latestMenuRequest;
 
 		// A runtime row offers only Refresh and, while it is live, Disconnect, which closes the
 		// connection in its session. Once disconnected the row is gone, so there is nothing else.
@@ -301,11 +337,21 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 			});
 		};
 
-		// Find out what languages the are supported.
-		const pythonSupported = driver.metadata.supportedLanguageIds.includes('python');
-		const rSupported = driver.metadata.supportedLanguageIds.includes('r');
-		const sqlSupported = driver.metadata.supportedLanguageIds.includes('sql');
-		const ggsqlSupported = driver.metadata.supportedLanguageIds.includes('ggsql');
+		// Find out which languages this connection supports. A driver can support a language for only
+		// some of its connections, and a language this connection can't generate code for would be a
+		// dead end. The secret-free parameter values are enough for the driver to tell.
+		const languageIds = await driver.getSupportedLanguageIds(mechanismId, profile.parameterValues);
+		// While the driver answered, the user can ask for a menu again, on this row or another, or the
+		// row can re-render without this anchor. Either way, this menu is out of date.
+		if (menuRequest !== latestMenuRequest || !anchorElement.isConnected) {
+			return;
+		}
+		// The connection can also open or close during the wait, so read it as it is now.
+		const instance = positronDataConnectionsService.getInstanceForProfile(profile.id);
+		const pythonSupported = languageIds.includes('python');
+		const rSupported = languageIds.includes('r');
+		const sqlSupported = languageIds.includes('sql');
+		const ggsqlSupported = languageIds.includes('ggsql');
 
 		// Build the menu entries. Refresh leads, separated from the profile actions below it --
 		// Edit Connection is always present, so the separator always has something under it.
@@ -368,7 +414,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// Finally, add a separator and the options that change what the pane holds: disconnect (only
 		// while there is a live connection to close), then save or remove.
 		entries.push(new CustomContextMenuSeparator());
-		if (entry.instance) {
+		if (instance) {
 			entries.push(new CustomContextMenuItem({
 				icon: 'positron-disconnect-connection',
 				label: localize('positron.dataConnections.disconnect', "Disconnect"),
@@ -376,16 +422,23 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 			}));
 		}
 
-		// A discovered connection is not the user's to remove -- it comes from the machine's own
-		// configuration and would simply reappear -- so it offers Save instead, which turns it into
-		// an ordinary saved connection that can then be edited and removed like any other. Only
-		// Remove is marked destructive; disconnecting gives up the connection but keeps the saved
-		// profile, and saving takes nothing away.
+		// A discovered connection is still not the user's to remove -- it comes from the machine's
+		// own configuration and would simply reappear -- so it offers Save (keep it, as an ordinary
+		// saved connection that can then be edited and removed like any other) and Hide (stop
+		// showing it). Only Remove is marked destructive; disconnecting gives up the connection but
+		// keeps the saved profile, saving takes nothing away, and hiding is reversible from the
+		// Show Hidden Connections quick pick. Hiding confirms only when it would close open Data
+		// Explorers.
 		if (profile.discovered) {
 			entries.push(new CustomContextMenuItem({
 				icon: 'save',
 				label: localize('positron.dataConnections.saveConnection', "Save Connection"),
 				onSelected: () => positronDataConnectionsService.saveDiscoveredProfile(profile.id),
+			}));
+			entries.push(new CustomContextMenuItem({
+				icon: 'eye-closed',
+				label: localize('positron.dataConnections.hide', "Hide"),
+				onSelected: () => void confirmHideProfile(),
 			}));
 		} else {
 			entries.push(new CustomContextMenuItem({
@@ -426,7 +479,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 	const onActionsClick = () => {
 		// Guard: if the ref isn't set, we have no anchor for the menu, so do nothing.
 		if (actionsButtonRef.current) {
-			showActionsMenu(actionsButtonRef.current);
+			void showActionsMenu(actionsButtonRef.current);
 		}
 	};
 
@@ -440,7 +493,7 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		}
 		e.preventDefault();
 		e.stopPropagation();
-		showActionsMenu(rowRef.current, { clientX: e.clientX, clientY: e.clientY });
+		void showActionsMenu(rowRef.current, { clientX: e.clientX, clientY: e.clientY });
 	};
 
 	// The connected indicator's label, used as both its tooltip and its accessible name.
@@ -474,6 +527,13 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		hoverManager.hideHover();
 	};
 
+	// The driver's own logo tells a Snowflake row from a Databricks row at a glance, which the
+	// label alone often cannot: a detected connection's label is its description, not its driver.
+	// A saved profile carries the icon it was created with; a detected one, or a profile saved
+	// before its driver had an icon, asks the driver. Both are base64-encoded SVG.
+	const driverIconSvg = profile.driverMetadata.iconSvg
+		|| positronDataConnectionsService.driverManager.getDriver(profile.driverMetadata.id)?.metadata.iconSvg;
+
 	// Render.
 	return (
 		// The row is a presentational element inside a tree that owns focus and keyboard
@@ -481,7 +541,16 @@ export const DataConnectionEntryRow = ({ entry, hoverManager, onDisconnect, onMe
 		// keyboard-reachable actions button also opens. Matches VS Code's tree behavior.
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 		<div ref={rowRef} className='data-connection-entry-row' onContextMenu={onContextMenu}>
-			<div className='codicon codicon-positron-db-database data-connection-entry-icon' />
+			{driverIconSvg ? (
+				<img
+					alt={profile.driverMetadata.name}
+					className='data-connection-entry-icon driver-icon'
+					src={`data:image/svg+xml;base64,${driverIconSvg}`}
+					title={profile.driverMetadata.name}
+				/>
+			) : (
+				<div className='codicon codicon-positron-db-database data-connection-entry-icon' title={profile.driverMetadata.name} />
+			)}
 			<div className='data-connection-entry-text'>
 				{profile.connectionName}
 				{' · '}

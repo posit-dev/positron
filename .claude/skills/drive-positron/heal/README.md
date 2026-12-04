@@ -1,6 +1,6 @@
 # heal/: the nightly self-heal
 
-`.github/workflows/drive-positron-nightly.yml` runs these, in order, sharing one build:
+`drive-positron-nightly.yml` in posit-dev/positron-builds runs these, in order, sharing one build:
 
 1. `test/smoke.ts --results` (the full suite)
 2. `rerun.ts`: reruns smoke once per group with a failure, `--until` its last failed case; a case
@@ -10,7 +10,7 @@
 3. `recent.ts`: fetches the past week's findings into `recent/<run id>/`, for the finder's area pick
    and the earlier verdicts in each fixer brief (and the earlier nights that fixed a finding that
    came back, `fixedBefore`)
-4. `leads.ts`: reads the helper failures from the past week's exploratory runs (`test-exploratory.yml`
+4. `leads.ts`: reads the helper failures from the past week's exploratory runs (positron-builds' `explore-pr.yml`
    artifacts' `actions.log`) into `leads.json`, grouped by helper and error, with what the agent
    did next. Those runs reach the features PRs change, which smoke and the areas do not
 5. `finder.ts`: one agent session reproduces the top leads and writes findings. It runs only when
@@ -18,8 +18,8 @@
    (`areas.json`) as well is opt-in (the `explore` input of a manual run), for a new helper; a
    finding from it may fix a helper but not add a flag or command. With no area, a finding without
    a lead is thrown away: a bug no real run hit is not worth a PR
-6. `fix-loop.ts`: one fixer session per finding (at most 5). A fix that changes a helper must add a
-   smoke case; a read-only reviewer (`reviewer.md`, Sonnet) checks the diff and may send it back
+6. `fix-loop.ts`: one fixer session per finding (at most 5). A finder fix that changes a helper must
+   add a smoke case (a smoke finding's failing case is already its test); a read-only reviewer (`reviewer.md`, Sonnet) checks the diff and may send it back
    to the fixer once. A fix to lines that earlier commits keep patching (`git log -L`, 3 or more
    in 30 days) is a hot spot: the reviewer asks for a fold instead of one more branch, and the
    report names it for a person to refactor. Each fix is then committed, then `check.ts`
@@ -28,7 +28,9 @@
    (`dp-lib.ts`, `selectors.ts`, `test/`, ...; a `selectors.ts` change that only adds entries
    reaches the scripts that use them) or the sections would take as long. A fix also
    resolves the findings it cascades to. A regression in a section the check skipped shows up in
-   the next night's full run. `check.ts` runs once before the first session, and a fix is
+   the next night's full run. A case that fails after a fix with the same problem a rerun of the
+   unchanged tree had does not count against the fix, and the report lists it; a new problem
+   does count. `check.ts` runs once before the first session, and a fix is
    rejected only for a check that passed then. No session starts once `--budget-minutes` (what
    the job timeout leaves) are spent. A fix that changes `test/` or `heal/` leads the report
    under "Checks changed"

@@ -327,7 +327,16 @@ export function createExtensionTasks(tsconfigFile: string, repoRoot = root) {
 
 const tasks = compilations.map(tsconfigFile => createExtensionTasks(tsconfigFile));
 
-const transpileExtensionsTask = task.define('transpile-extensions', task.parallel(...tasks.map(t => t.transpileTask)));
+// --- Start Positron ---
+// positron-python can't be transpiled file by file with esbuild: esbuild hoists the imports in
+// extension.ts above its `require('reflect-metadata')` call and doesn't emit decorator metadata,
+// so the extension fails to activate. Compile it with tsgo instead.
+// const transpileExtensionsTask = task.define('transpile-extensions', task.parallel(...tasks.map(t => t.transpileTask)));
+const positronPythonTsconfig = 'extensions/positron-python/tsconfig.json';
+const transpileExtensionsTask = task.define('transpile-extensions', task.parallel(...tasks.map((t, index) =>
+	compilations[index] === positronPythonTsconfig ? t.compileTask : t.transpileTask
+)));
+// --- End Positron ---
 task.task(transpileExtensionsTask);
 
 // --- Start Positron ---
@@ -431,7 +440,13 @@ task.task(compileNativeExtensionsBuildTask);
  * Compiles the built-in copilot extension for the build.
  * Used by non-CI local builds where copilot is not downloaded as a VSIX.
  */
-export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', () => ext.packageCopilotExtensionStream().pipe(gulp.dest('.build')));
+// --- Start Positron ---
+// Positron does not ship the Copilot Chat extension. Keep the task name defined
+// because release workflows (here and in positron-builds) call it by name, but
+// emit nothing so that the extension is never packaged.
+// export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', () => ext.packageCopilotExtensionStream().pipe(gulp.dest('.build')));
+export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', async () => { });
+// --- End Positron ---
 task.task(compileCopilotExtensionBuildTask);
 
 /**

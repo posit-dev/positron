@@ -8,7 +8,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Range } from '../../../../editor/common/core/range.js';
+import { IRange, Range } from '../../../../editor/common/core/range.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -24,7 +24,7 @@ import { ILanguageService } from '../../../../editor/common/languages/language.j
 import type { IInputBoundary } from '../../../../editor/common/languages.js';
 import { IQuartoKernelManager } from './quartoKernelManager.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
-import { QuartoCodeCell } from '../common/quartoTypes.js';
+import { IQuartoDocumentModel, QuartoCodeCell } from '../common/quartoTypes.js';
 import {
 	CellExecution,
 	CellExecutionState,
@@ -47,15 +47,18 @@ import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/
 import { getWebviewMessageType } from '../../../services/positronIPyWidgets/common/webviewPreloadUtils.js';
 import { DeferredPromise, raceCancellationError, RunOnceScheduler, timeout } from '../../../../base/common/async.js';
 import { CodeAttributionSource, IConsoleCodeAttribution, ILanguageRuntimeCodeExecutedEvent } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
-import { ICodeLocation } from '../../../services/positronConsole/common/codeLocation.js';
+import { createCodeLocation, fragmentCodeLocation, ICodeLocation } from '../../../services/positronConsole/common/codeLocation.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IMissingPackagesPreflightService } from '../../positronMissingPackages/browser/missingPackagesPreflightService.js';
 import { IRuntimeSessionService, ILanguageRuntimeSession } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalCapability, ICommandDetectionCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { PromptInputState, IPromptInputModel } from '../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
-import { parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
-import { isExecutableLanguage, isShellLanguage } from '../common/quartoLanguages.js';
+import { extractExecutableCode, parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
+import { cellRuntimeLanguage, connectLine, getHostedCellLanguage, GGSQL_LANGUAGE, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
+import { ggsqlCellConnects } from '../common/quartoGgsqlConnects.js';
+import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
+import { GgsqlSessionDatabases } from './ggsqlSessionDatabases.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { getWindow } from '../../../../base/browser/dom.js';
 import type { EditorLayoutMetadata } from '../../runtimeNotebookKernel/browser/runtimeNotebookKernel.js';
@@ -111,10 +114,10 @@ interface QuartoCodeFragments {
 	readonly fragments: string[];
 	/**
 	 * 0-based [start, end) line offsets, relative to the first line of the
-	 * executed code range, for each fragment. Aligned with `fragments`. Only
-	 * present when the code was split into more than one fragment at statement
-	 * boundaries; undefined when the whole range is executed as one fragment
-	 * (in which case the whole-cell running treatment should be used).
+	 * executed code range, for each fragment. Aligned with `fragments`. Present
+	 * when the code was split at statement boundaries, even into a single
+	 * statement (which can leave out blank lines around it); undefined when
+	 * the whole range is executed as one fragment.
 	 */
 	readonly lineRanges?: { readonly start: number; readonly end: number }[];
 }
@@ -125,6 +128,22 @@ interface QuartoCodeFragments {
 interface SerializedQueueState {
 	queuedCells: string[];
 	runningCell: string | undefined;
+}
+
+/** The code of a cell, option lines included; empty for an empty cell. */
+function cellSource(textModel: ITextModel, cell: QuartoCodeCell): string {
+	return cell.codeEndLine < cell.codeStartLine ? '' : textModel.getValueInRange(
+		new Range(cell.codeStartLine, 1, cell.codeEndLine, textModel.getLineMaxColumn(cell.codeEndLine)));
+}
+
+/**
+ * A cell that runs in ggsql: its document's text and Quarto models, and its
+ * index among the Quarto model's cells.
+ */
+interface GgsqlCellLocation {
+	readonly textModel: ITextModel;
+	readonly quartoModel: IQuartoDocumentModel;
+	readonly index: number;
 }
 
 /**
@@ -148,24 +167,15 @@ export function shouldSkipFirstCommandFinished(promptModel: IPromptInputModel): 
 }
 
 /**
- * Builds a code location for a chunk/statement in a Quarto document from its
- * line range. Cell ranges are line-based (column 1), so a zero character offset
- * is used; this is sufficient to attribute outputs (e.g. plots) to the source
- * and avoids a dependency on the document's text model being resolved at
- * execution time.
+ * Get the text in a range of a model, with line endings normalized to LF.
  *
- * @param uri The document URI.
- * @param range The 1-based, line-oriented range of the code being executed.
- * @returns A code location with 0-based lines and zero character offsets.
+ * Normalize line endings so the boundary provider's line-by-line parse (and
+ * the local split in `_getCodeFragmentsFromBoundaries`) see clean LF input.
+ * On a CRLF document every split line otherwise keeps its trailing carriage
+ * return, and a fragment that ends in a bare CR is a syntax error to R.
  */
-function codeLocationForRange(uri: URI, range: Range): ICodeLocation {
-	return {
-		uri,
-		range: {
-			start: { line: range.startLineNumber - 1, character: 0 },
-			end: { line: range.endLineNumber - 1, character: 0 },
-		},
-	};
+function getNormalizedValueInRange(textModel: ITextModel, range: IRange): string {
+	return textModel.getValueInRange(range).replace(/\r\n?/g, '\n');
 }
 
 /**
@@ -223,6 +233,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 	private readonly _onWillExecute = this._register(new Emitter<WillExecuteEvent>());
 	readonly onWillExecute: Event<WillExecuteEvent> = this._onWillExecute.event;
 
+	/** The database each ggsql session is on or headed for; see _connectPreambleAt. */
+	private readonly _ggsqlDatabases: GgsqlSessionDatabases;
+
 	constructor(
 		@IQuartoKernelManager private readonly _kernelManager: IQuartoKernelManager,
 		@IQuartoDocumentModelService private readonly _documentModelService: IQuartoDocumentModelService,
@@ -240,8 +253,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IMissingPackagesPreflightService private readonly _missingPackagesPreflightService: IMissingPackagesPreflightService,
 		@IRuntimeStartupService private readonly _runtimeStartupService: IRuntimeStartupService,
+		@IPositronConnectionsService connectionsService: IPositronConnectionsService,
 	) {
 		super();
+
+		this._ggsqlDatabases = this._register(new GgsqlSessionDatabases(_runtimeSessionService, connectionsService, _logService));
 
 		// Restore queue state on startup
 		this._restoreQueueState();
@@ -287,11 +303,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		if (isMultiCellExecution) {
 			const textModel = await this._getTextModel(documentUri);
 			if (textModel) {
-				const primaryLanguage = this._documentModelService.getModel(textModel).primaryLanguage;
+				const quartoModel = this._documentModelService.getModel(textModel);
 				filteredCells = cells.filter(cell => {
 					// Skip diagram/markup cells (mermaid, dot, ...) that have no
 					// way to execute, so one of them can't abort the run.
-					if (!this._isExecutableLanguage(cell.language, primaryLanguage)) {
+					if (!isRunnableCell(cell.language, quartoModel, this._runtimeStartupService)) {
 						this._logService.debug(
 							`[QuartoExecutionManager] Skipping cell ${cell.id} with non-executable language '${cell.language}'`
 						);
@@ -304,7 +320,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 						textModel.getLineMaxColumn(cell.codeEndLine)
 					);
 					const code = textModel.getValueInRange(codeRange);
-					const { options } = parseCellExecutionOptions(code);
+					const { options } = parseCellExecutionOptions(code, cell.language);
 					if (!options.eval) {
 						this._logService.debug(
 							`[QuartoExecutionManager] Skipping cell ${cell.id} due to eval: false`
@@ -508,18 +524,27 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			// Clamp the range to the cell's code boundaries to exclude
 			// fence lines (```{python} / ```) that may be included by
 			// callers such as the Quarto extension's runAllCells command.
-			const clampedRange = new Range(
-				Math.max(range.startLineNumber, containingCell.codeStartLine),
-				range.startLineNumber < containingCell.codeStartLine ? 1 : range.startColumn,
-				Math.min(range.endLineNumber, containingCell.codeEndLine),
-				range.endLineNumber > containingCell.codeEndLine
-					? textModel.getLineMaxColumn(containingCell.codeEndLine)
-					: range.endColumn
-			);
+			// A cell in a hosted language (e.g. Rcpp) can't run by line or
+			// statement, so a line or selection in it runs the whole cell.
+			const clampedRange = getHostedCellLanguage(containingCell.language)
+				? new Range(
+					containingCell.codeStartLine,
+					1,
+					containingCell.codeEndLine,
+					textModel.getLineMaxColumn(containingCell.codeEndLine)
+				)
+				: new Range(
+					Math.max(range.startLineNumber, containingCell.codeStartLine),
+					range.startLineNumber < containingCell.codeStartLine ? 1 : range.startColumn,
+					Math.min(range.endLineNumber, containingCell.codeEndLine),
+					range.endLineNumber > containingCell.codeEndLine
+						? textModel.getLineMaxColumn(containingCell.codeEndLine)
+						: range.endColumn
+				);
 
 			// Get the code content and parse execution options
 			const code = textModel.getValueInRange(clampedRange);
-			const { options, optionLineCount, metadata } = parseCellExecutionOptions(code);
+			const { options, optionLineCount, metadata } = parseCellExecutionOptions(code, containingCell.language);
 
 			// Calculate effective code range (excluding option lines at the start)
 			let effectiveCodeRange = clampedRange;
@@ -685,14 +710,110 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		return executionPromise;
 	}
 
+	async consoleCode(documentUri: URI, lineNumber: number | undefined, code: string, sessionId: string | undefined): Promise<string> {
+		const located = await this._ggsqlCellAt(documentUri, lineNumber ?? code);
+		if (!located) {
+			return code;
+		}
+		// A selection or statement taken from the top of the cell can include its
+		// option lines, which a cell run strips but the console does not; ggsql
+		// would stop reading the cell's directives at them, and `#|` isn't SQL.
+		const stripped = extractExecutableCode(code, located.quartoModel.cells[located.index].language);
+		const preamble = this._connectPreambleAt(located, stripped, sessionId);
+		// Stripping also turns CRLF into LF. Code that needed nothing else is
+		// returned as it came, so the caller can tell it was left alone.
+		if (!preamble && stripped === code.replace(/\r\n?/g, '\n')) {
+			return code;
+		}
+		return preamble + stripped;
+	}
+
 	/**
-	 * Whether a cell's language can be executed: an executable language, or the
-	 * document's primary language, whose kernel the run starts even when no
-	 * extension provides runtimes for it.
+	 * The text model and Quarto model of a document, and the index of a cell
+	 * that runs in ggsql: the one at a line, or else the first whose code,
+	 * without its option lines, is `code`.
 	 */
-	private _isExecutableLanguage(language: string, primaryLanguage: string | undefined): boolean {
-		return isExecutableLanguage(language, this._runtimeStartupService)
-			|| language.toLowerCase() === primaryLanguage?.toLowerCase();
+	private async _ggsqlCellAt(documentUri: URI, where: number | string): Promise<GgsqlCellLocation | undefined> {
+		const textModel = await this._getTextModel(documentUri);
+		if (!textModel) {
+			return undefined;
+		}
+		const quartoModel = this._documentModelService.getModel(textModel);
+		// Code run straight after an edit would otherwise be matched against the
+		// cells from before it, whose line ranges may no longer hold.
+		quartoModel.synchronize();
+		const runsInGgsql = (cell: QuartoCodeCell) => runtimeLanguageOf(cell.language, quartoModel) === GGSQL_LANGUAGE;
+		const cells = quartoModel.cells;
+		let index: number;
+		if (typeof where === 'number') {
+			index = cells.findIndex(cell => cell.codeStartLine <= where && where <= cell.codeEndLine);
+		} else {
+			const code = where.trim();
+			index = !code ? -1 : cells.findIndex(cell => runsInGgsql(cell)
+				&& extractExecutableCode(cellSource(textModel, cell), cell.language).trim() === code);
+		}
+		if (index < 0 || !runsInGgsql(cells[index])) {
+			return undefined;
+		}
+		return { textModel, quartoModel, index };
+	}
+
+	/**
+	 * The `-- @connect:` line to run ahead of code taken from a cell that runs
+	 * in ggsql, or an empty string when none is needed.
+	 *
+	 * A cell's database is its own leading `@connect` line, or the nearest
+	 * earlier ggsql-run cell's; ggsql applies the line only at the top of an
+	 * execution, so a statement run from the middle of a cell, or a cell that
+	 * inherits its connection, would otherwise run wherever the session happens
+	 * to be. A cell that names no database runs against the one the session
+	 * started on, as it would in a render. Not needed when the code starts with
+	 * its own line, or when the session is already headed for that database:
+	 * sending it again would reconnect and drop the session's temporary state.
+	 *
+	 * Whatever line the code will start with is noted as the session's
+	 * database, so call this only for code that is about to be sent to
+	 * `sessionId`.
+	 *
+	 * @param documentUri The Quarto document.
+	 * @param lineNumber A line of the cell the code comes from (1-based).
+	 * @param code The code about to run.
+	 * @param sessionId The session it will run in, if known.
+	 */
+	async connectPreamble(documentUri: URI, lineNumber: number, code: string, sessionId: string | undefined): Promise<string> {
+		const located = leadingConnectLine(code) ? undefined : await this._ggsqlCellAt(documentUri, lineNumber);
+		return this._connectPreambleAt(located, code, sessionId);
+	}
+
+	/** {@link connectPreamble}, for a cell already located, if it runs in ggsql. */
+	private _connectPreambleAt(located: GgsqlCellLocation | undefined, code: string, sessionId: string | undefined): string {
+		const own = leadingConnectLine(code);
+		if (own) {
+			if (sessionId) {
+				this._ggsqlDatabases.noteSent(sessionId, own);
+			}
+			return '';
+		}
+		if (!located) {
+			return '';
+		}
+		// The cell's database, as positron-sql reads it for completions. With no
+		// session yet, a cell that names none needs no reset: the session that
+		// starts for it begins on its startup database.
+		const { textModel, quartoModel, index } = located;
+		const uri = ggsqlCellConnects(quartoModel, quartoModel.cells.map(cell => cellSource(textModel, cell)))[index];
+		const line = uri ? connectLine(uri) : sessionId ? this._ggsqlDatabases.startupLine(sessionId) : undefined;
+		this._logService.trace(`[QuartoExecutionManager] ggsql cell ${index} in session ${sessionId}: database ${uri || '(none)'}, line ${line}, headed for ${sessionId ? this._ggsqlDatabases.expectedLine(sessionId) : '(no session)'}`);
+		if (!line) {
+			return '';
+		}
+		if (sessionId) {
+			if (this._ggsqlDatabases.expectedLine(sessionId) === line) {
+				return '';
+			}
+			this._ggsqlDatabases.noteSent(sessionId, line);
+		}
+		return `${line}\n`;
 	}
 
 	/**
@@ -714,6 +835,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		token?: CancellationToken,
 		executionMetadata?: Record<string, unknown>
 	): Promise<boolean> {
+		// A cell in a hosted language (e.g. Rcpp) runs as code in its host
+		// language (R), in that language's session; see `runtimeLanguageOf`
+		const hostedLanguage = getHostedCellLanguage(cell.language);
 		const cellLanguage = cell.language.toLowerCase();
 
 		// Check if this is a shell language - execute via terminal
@@ -727,10 +851,21 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		if (textModel) {
 			const quartoModel = this._documentModelService.getModel(textModel);
 			const primaryLanguage = quartoModel.primaryLanguage?.toLowerCase();
+			// The runtime's language rather than the cell's: a `{sql}` cell runs in ggsql.
+			const runtimeLanguage = runtimeLanguageOf(cellLanguage, quartoModel);
 
-			if (primaryLanguage && cellLanguage !== primaryLanguage) {
+			// A cell nothing can run, such as a diagram or a `{sql}` cell that
+			// knitr renders, is left alone rather than failed: nothing went wrong.
+			if (!isRunnableCell(cellLanguage, quartoModel, this._runtimeStartupService)) {
+				this._logService.debug(
+					`[QuartoExecutionManager] Not running cell ${cell.id}: nothing runs '${cell.language}' cells in this document`);
+				this._setCellState(cell.id, CellExecutionState.Idle, documentUri);
+				return false;
+			}
+
+			if (primaryLanguage && runtimeLanguage !== primaryLanguage) {
 				// Non-primary language: execute via console service
-				return this._executeRangeViaConsole(documentUri, cell, codeRange, options, token);
+				return this._executeRangeViaConsole(documentUri, cell, codeRange, options, token, runtimeLanguage);
 			}
 		}
 
@@ -755,10 +890,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				const executionId = execution.executionId;
 
 				// Get just the code in the specified range
-				const code = await this._getCodeInRange(documentUri, codeRange);
-				if (!code) {
+				const codeAndLocation = await this._getCodeAndLocationInRange(documentUri, codeRange);
+				if (!codeAndLocation?.code) {
 					throw new Error('Could not get code in range');
 				}
+				const { code, codeLocation: wholeCodeLocation } = codeAndLocation;
 
 				// Completion depends on an idle message from this session. If the
 				// session ends or the kernel exits mid-execution, that message
@@ -783,18 +919,31 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				});
 				cancellationPromise.catch(() => undefined);
 
-				const { fragments: codeFragments, lineRanges } = await this._getCodeFragments(cellLanguage, code, cts.token);
+				// A hosted language cell runs as a whole, as host language code
+				const { fragments, lineRanges }: QuartoCodeFragments = hostedLanguage
+					? { fragments: [hostedLanguage.toHostCode(code)] }
+					: await this._getCodeFragments(cellLanguage, code, cts.token);
+				// The cell's database ahead of its first fragment, if the code does not say it itself.
+				const preamble = await this.connectPreamble(documentUri, codeRange.startLineNumber, code, session.sessionId);
+				// A noted line may never reach the kernel if the run is cancelled.
+				disposables.add(cts.token.onCancellationRequested(() => this._ggsqlDatabases.forget(session.sessionId)));
+				const codeFragments = preamble && fragments.length > 0
+					? [preamble + fragments[0], ...fragments.slice(1)]
+					: fragments;
 				const errorBehavior = options.error
 					? RuntimeErrorBehavior.Stop
 					: RuntimeErrorBehavior.Continue;
 
-				// When the code was split into individual statements, compute the
-				// absolute document line range for each fragment so the gutter can
-				// show per-statement progress as execution advances.
-				const fragmentRanges = lineRanges?.map(({ start, end }) => new Range(
-					codeRange.startLineNumber + start, 1,
-					codeRange.startLineNumber + end - 1, 1,
-				));
+				// When the code was split into more than one statement, compute
+				// the absolute document line range for each fragment so the gutter
+				// can show per-statement progress as execution advances. A single
+				// statement gets the whole-cell running treatment instead.
+				const fragmentRanges = codeFragments.length > 1
+					? lineRanges?.map(({ start, end }) => new Range(
+						codeRange.startLineNumber + start, 1,
+						codeRange.startLineNumber + end - 1, 1,
+					))
+					: undefined;
 
 				for (let index = 0; index < codeFragments.length; index++) {
 					// Stop dispatching fragments if execution was cancelled between
@@ -834,16 +983,23 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 					);
 
 					// Attribute the fragment to its source location in the
-					// document. When the code was split into statements, use the
-					// fragment's own range; otherwise fall back to the whole
-					// cell range. The location is forwarded to the kernel so that
-					// outputs (e.g. plots) can link back to the source.
-					const fragmentRange = fragmentRanges?.[index] ?? codeRange;
-					const codeLocation = codeLocationForRange(documentUri, fragmentRange);
+					// document. When the code was split into statements, narrow
+					// the whole range to the fragment's lines; otherwise use the
+					// whole range. The location is forwarded to the kernel so that
+					// outputs (e.g. plots) can link back to the source. A hosted
+					// language cell's host code isn't the text at that location,
+					// so it gets none (Ark rejects a location that doesn't match
+					// the code it runs).
+					const lineRange = lineRanges?.[index];
+					const codeLocation = hostedLanguage
+						? undefined
+						: lineRange
+							? fragmentCodeLocation(wholeCodeLocation, fragment, lineRange.start, lineRange.end)
+							: wholeCodeLocation;
 					const attribution: IConsoleCodeAttribution = {
 						source: CodeAttributionSource.Notebook,
 						metadata: {
-							codeLocation,
+							...(codeLocation && { codeLocation }),
 							cell: {
 								uri: cell.id,
 								notebook: {
@@ -869,7 +1025,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 						sessionId: session.sessionId,
 						attribution,
 						code: fragment,
-						languageId: cell.language,
+						languageId: cellRuntimeLanguage(cell.language),
 						runtimeName: session.runtimeMetadata.runtimeName,
 						errorBehavior,
 						mode: RuntimeCodeExecutionMode.Interactive,
@@ -916,11 +1072,16 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		cell: QuartoCodeCell,
 		codeRange: Range,
 		options: QuartoCellExecutionOptions = DEFAULT_CELL_EXECUTION_OPTIONS,
-		token?: CancellationToken
+		token?: CancellationToken,
+		language: string = cell.language
 	): Promise<boolean> {
 		this._logService.debug(
-			`[QuartoExecutionManager] Executing ${cell.language} code via console (non-primary language)`
+			`[QuartoExecutionManager] Executing ${cell.language} code via ${language} console (non-primary language)`
 		);
+
+		// A cell in a hosted language (e.g. Rcpp) runs as code in its host
+		// language (R), which `language` already is
+		const hostedLanguage = getHostedCellLanguage(cell.language);
 
 		return this._withExecutionTracking(
 			documentUri, cell, codeRange, 'console',
@@ -930,15 +1091,26 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				const executionId = execution.executionId;
 
 				// Get just the code in the specified range
-				const code = await this._getCodeInRange(documentUri, codeRange);
-				if (!code) {
+				const codeAndLocation = await this._getCodeAndLocationInRange(documentUri, codeRange);
+				if (!codeAndLocation?.code) {
 					throw new Error('Could not get code in range');
 				}
+				// A hosted language cell runs as host language code, which isn't
+				// the text at the cell's location, so it gets no location (Ark
+				// rejects a location that doesn't match the code it runs)
+				const code = hostedLanguage
+					? hostedLanguage.toHostCode(codeAndLocation.code)
+					: codeAndLocation.code;
+				const codeLocation = hostedLanguage ? undefined : codeAndLocation.codeLocation;
 
 				// Set up message handlers BEFORE executing to avoid race conditions.
 				// If a session already exists, set up handlers on it directly.
 				// If not, listen for the new session to start so we capture it immediately.
-				const existingSession = this._runtimeSessionService.getConsoleSessionForLanguage(cell.language);
+				// An exited session counts as none here, but the console service then
+				// picks that exited console anyway, so no session starts, no handlers
+				// are attached, and the cell stays running until it is cancelled
+				// (#17507).
+				const existingSession = liveConsoleSession(language, this._runtimeSessionService);
 				if (existingSession) {
 					this._setupMessageHandlers(tracker, existingSession, documentUri, () => {
 						hadError = true;
@@ -947,7 +1119,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 					// Listen for the session to start so we can set up handlers
 					// before any messages arrive
 					disposables.add(this._runtimeSessionService.onDidStartRuntime(session => {
-						if (session.runtimeMetadata.languageId === cell.language) {
+						if (session.runtimeMetadata.languageId === language) {
 							this._setupMessageHandlers(tracker, session, documentUri, () => {
 								hadError = true;
 							});
@@ -963,15 +1135,22 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 				// Attribute the code to its source location in the document so
 				// that outputs (e.g. plots) can link back to the source chunk.
-				const codeLocation = codeLocationForRange(documentUri, codeRange);
+				// Run in the session the preamble was decided for, which is also the one
+				// the output handlers above are listening to.
+				const sessionId = existingSession?.sessionId;
+				const preamble = await this.connectPreamble(documentUri, codeRange.startLineNumber, code, sessionId);
+				if (sessionId) {
+					// A noted line may never reach the kernel if the run is cancelled.
+					disposables.add(cts.token.onCancellationRequested(() => this._ggsqlDatabases.forget(sessionId)));
+				}
 				await this._consoleService.executeCode(
-					cell.language,
-					undefined,
-					code,
+					language,
+					sessionId,
+					preamble + code,
 					{
 						source: CodeAttributionSource.Notebook,
 						metadata: {
-							codeLocation,
+							...(codeLocation && { codeLocation }),
 							cell: {
 								uri: cell.id,
 								notebook: {
@@ -981,7 +1160,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 						},
 					},
 					false, // focus
-					false, // allowIncomplete
+					// A cell is a whole unit, as it is to the kernel path: incomplete
+					// code is sent as it is, for the runtime to report, rather than
+					// held in the console waiting for more input that never comes.
+					true, // allowIncomplete
 					RuntimeCodeExecutionMode.Interactive,
 					errorBehavior,
 					executionId,
@@ -1725,11 +1907,6 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 	/**
 	 * Get code content for a specific range in the document.
-	 *
-	 * Normalize line endings so the boundary provider's line-by-line parse (and
-	 * the local split in `_getCodeFragmentsFromBoundaries`) see clean LF input.
-	 * On a CRLF document every split line otherwise keeps its trailing carriage
-	 * return, and a fragment that ends in a bare CR is a syntax error to R.
 	 */
 	private async _getCodeInRange(documentUri: URI, range: Range): Promise<string | undefined> {
 		try {
@@ -1738,7 +1915,36 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				return undefined;
 			}
 
-			return textModel.getValueInRange(range).replace(/\r\n?/g, '\n');
+			return getNormalizedValueInRange(textModel, range);
+		} catch (error) {
+			this._logService.warn(`[QuartoExecutionManager] Failed to get code in range:`, error);
+			return undefined;
+		}
+	}
+
+	/**
+	 * Get code content for a specific range in the document, along with the
+	 * code location to send to the kernel for it.
+	 *
+	 * The location's character offsets are UTF-8 bytes computed from the
+	 * document's lines, which is what kernels check against the code: Ark
+	 * discards a location whose end does not match the code's last line. The
+	 * range can be stale (e.g. lines deleted while the cell was queued), so it
+	 * is validated first, the same way `getValueInRange` clamps it, to keep the
+	 * code and its location in step.
+	 */
+	private async _getCodeAndLocationInRange(documentUri: URI, range: Range): Promise<{ code: string; codeLocation: ICodeLocation } | undefined> {
+		try {
+			const textModel = await this._getTextModel(documentUri);
+			if (!textModel) {
+				return undefined;
+			}
+
+			const validRange = textModel.validateRange(range);
+			return {
+				code: getNormalizedValueInRange(textModel, validRange),
+				codeLocation: createCodeLocation(textModel, documentUri, validRange),
+			};
 		} catch (error) {
 			this._logService.warn(`[QuartoExecutionManager] Failed to get code in range:`, error);
 			return undefined;
@@ -1754,19 +1960,8 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 			return { fragments: [code] };
 		}
 
-		const result = await this._getCodeFragmentsFromInputBoundaryProvider(languageId, code, token);
-		if (!result) {
-			return { fragments: [code] };
-		}
-
-		// Only expose per-fragment line ranges (used for granular gutter
-		// progress) when the code was actually split into multiple statements.
-		// A single fragment covers the whole range, which is indistinguishable
-		// from the whole-cell running treatment.
-		if (result.fragments.length > 1) {
-			return result;
-		}
-		return { fragments: result.fragments };
+		return await this._getCodeFragmentsFromInputBoundaryProvider(languageId, code, token)
+			?? { fragments: [code] };
 	}
 
 	/**
@@ -2061,7 +2256,7 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 		// Parse execution options from cell code
 		const code = textModel.getValueInRange(codeRange);
-		const { options, optionLineCount, metadata } = parseCellExecutionOptions(code);
+		const { options, optionLineCount, metadata } = parseCellExecutionOptions(code, currentCell.language);
 
 		// Calculate effective code range (excluding option lines at the start)
 		let effectiveCodeRange = codeRange;

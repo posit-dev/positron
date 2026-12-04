@@ -1197,8 +1197,30 @@ declare module 'positron' {
 		 * example, when code is executed from an extension, it names the
 		 * extension, and when code is executed from a script, it names the
 		 * script.
+		 *
+		 * These keys are stable and can appear for any source:
+		 *
+		 * - `agentName` (string): the display name of the AI agent that ran
+		 *   the code, such as "Posit Assistant" or "Claude Code".
+		 * - `agentVersion` (string): the version of the AI agent that ran the
+		 *   code.
+		 * - `userInitiated` (boolean): `true` when a person chose to run code
+		 *   that came from an AI agent, for example with a Run in Console
+		 *   button. Such code is not attributed to the agent.
+		 * - `revealCommand` (`{ command: string; arguments?: any[] }`): a
+		 *   command that reveals where the agent ran the code.
 		 */
 		metadata?: Record<string, any>;
+
+		/**
+		 * Whether an AI agent ran the code, as opposed to a person. Positron
+		 * always sets this on a `CodeExecutionEvent`, so consumers do not need
+		 * to derive it from `source` and `metadata`. It is `true` when an
+		 * agent name is set in `metadata` or `source` is
+		 * `CodeAttributionSource.Agent`, unless `metadata.userInitiated` is
+		 * `true`.
+		 */
+		agent?: boolean;
 	}
 
 	/**
@@ -2589,6 +2611,22 @@ declare module 'positron' {
 		generateConnectionCode?(mechanismId: string, languageId: string, parameters: DataConnectionParameterValues): Thenable<ConnectionCodeVariant[]>;
 
 		/**
+		 * The languages one connection can generate code for, when that is fewer than the driver's
+		 * `supportedLanguageIds` (for example, a language that works with only one of the driver's
+		 * mechanisms). Positron offers Connect With only for these languages. Languages that are not
+		 * in `supportedLanguageIds` are ignored. When not implemented, every one of the driver's
+		 * `supportedLanguageIds` is offered.
+		 *
+		 * Positron calls this each time the user opens a connection's menu, so it must be fast. It
+		 * gets the saved parameter values without the secret ones.
+		 *
+		 * @param mechanismId The id of the mechanism the connection uses. One of this driver's
+		 *   `mechanisms`.
+		 * @param parameters The connection's parameter values, without the secret ones.
+		 */
+		getSupportedLanguageIds?(mechanismId: string, parameters: DataConnectionParameterValues): Thenable<string[]>;
+
+		/**
 		 * Produces a display-safe, redacted form of a stored secret parameter value, shown in the
 		 * configuration dialog when editing an existing connection (for example, masking the password
 		 * embedded in a connection string). Only called for secret parameters that render in plaintext
@@ -2729,10 +2767,12 @@ declare module 'positron' {
 		Pin = 'pin',
 		// A version (bundle) of a pin on a Posit Connect server (positron-data-driver-pins).
 		Version = 'version',
-		// A Snowflake semantic view: a schema-level business model (logical tables, relationships,
-		// facts, dimensions, metrics) over existing tables (positron-data-driver-snowflake). It holds
-		// definitions rather than rows, so it and its members are browsable but not previewable in
-		// the Data Explorer.
+		// A semantic view: a schema-level business model (dimensions, metrics, and the relationships
+		// between tables) over existing tables. A Snowflake semantic view
+		// (positron-data-driver-snowflake), or a Unity Catalog metric view
+		// (positron-data-driver-databricks), whose measures are Metric nodes and whose joins are
+		// Relationship nodes. It holds definitions rather than rows; a driver that previews one runs
+		// an aggregate query over it.
 		GroupSemanticViews = 'group-semantic-views',
 		SemanticView = 'semantic-view',
 		// The members of a semantic view, and the groups that hold them. A logical table is the
@@ -3408,6 +3448,12 @@ declare module 'positron' {
 		 * method that creates a new webview panel and sets its content to the
 		 * given URL.
 		 *
+		 * On Desktop, when the Viewer uses the integrated browser (the
+		 * `viewer.useIntegratedBrowser` setting), the page isn't in a webview,
+		 * so the panel's `webview` isn't connected to it: `postMessage`
+		 * returns false and no messages arrive. Use `createPreviewPanel` for
+		 * content that exchanges messages with the extension.
+		 *
 		 * @param url The URL to preview
 		 * @param source Optional source information indicating what opened the preview
 		 *
@@ -3419,6 +3465,12 @@ declare module 'positron' {
 		 * Create and show a new preview panel for an HTML file. This is a
 		 * convenience method that creates a new webview panel and sets its
 		 * content to that of the given file.
+		 *
+		 * On Desktop, when the Viewer uses the integrated browser (the
+		 * `viewer.useIntegratedBrowser` setting), the page isn't in a webview,
+		 * so the panel's `webview` isn't connected to it: `postMessage`
+		 * returns false and no messages arrive. Use `createPreviewPanel` for
+		 * content that exchanges messages with the extension.
 		 *
 		 * @param path The fully qualified path to the HTML file to preview
 		 *
@@ -3749,7 +3801,11 @@ declare module 'positron' {
 		 *  contribute attribution details about the code's origin. These fields
 		 *  are merged into `attribution.metadata` on the resulting
 		 *  `CodeExecutionEvent`. Positron retains sole authority over
-		 *  `attribution.source`; callers cannot set it.
+		 *  `attribution.source`; callers cannot set it. An AI agent running
+		 *  code sets `agentName` to its display name, and Positron credits
+		 *  plots the code creates to it. It may also set `revealCommand` to a
+		 *  `{ command: string; arguments?: any[] }` that reveals where it ran
+		 *  the code, which Positron runs when the user clicks the credit.
 		 * @param preserveActiveTab Whether to avoid switching the active tab when
 		 *  revealing the Console and Plots. If another tab is showing where the
 		 *  Console or Plots live, it stays showing, and the foreground session
@@ -4164,8 +4220,10 @@ declare module 'positron' {
 		 * @param params An object of named parameters for `method`.
 		 * @param options Optional options for the call. `sessionId` identifies the calling kernel
 		 *   session, e.g. so console-aware methods can be scoped to that session's own console.
+		 *   `parentId` is the ID of the request that the call belongs to (the parent of the
+		 *   kernel's RPC request), e.g. the execute request that waits for the reply.
 		 */
-		export function call(method: string, params: Record<string, any>, options?: { sessionId?: string }): Thenable<any>;
+		export function call(method: string, params: Record<string, any>, options?: { sessionId?: string; parentId?: string }): Thenable<any>;
 
 		/**
 		 * Retrieve last active editor context.

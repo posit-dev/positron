@@ -68,8 +68,8 @@
 		},
 		{
 			"name": "ms-vscode.js-debug",
-			"version": "1.140.0",
-			"sha256": "d535f02a47031671f8c988bb7e79d6fec1a881883d9c9fa15ff81f28eae98500",
+			"version": "1.140.1",
+			"sha256": "7accf7857ea4f4717b6211a2b75f5b434faf477033203a8919b6d26b6abc1897",
 			"repo": "https://github.com/microsoft/vscode-js-debug",
 			"metadata": {
 				"id": "25629058-ddac-4e17-abba-74678e126c5d",
@@ -100,10 +100,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2026.11.6",
+			"version": "2026.12.3",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "2fb457c63d579c357c37840f5ddd8f83aa5dde2315f016f0296283dbdd5a1b65",
+			"sha256": "ef60a54b09f57de877b1eb04287a78892f182b5fc584688fdbb5150004e8ee5f",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
@@ -117,12 +117,22 @@
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
+		},
+		{
+			"name": "posit.file-navigator",
+			"version": "0.1.0",
+			"repo": "https://github.com/posit-dev/file-navigator-extension",
+			"type": "reh-web-pwb",
+			"sha256": "671e7cbfa5b37918fa5d5a60334745227e4d23fea519c9600711bb4544c0f308",
+			"metadata": {
+				"publisherDisplayName": "Posit PBC"
+			}
 		}
 	],
 	"bootstrapExtensions": [
 		{
 			"name": "charliermarsh.ruff",
-			"version": "2026.94.0",
+			"version": "2026.98.0",
 			"repo": "https://github.com/astral-sh/ruff-vscode",
 			"metadata": {
 				"publisherId": {
@@ -216,7 +226,7 @@
 		},
 		{
 			"name": "meta.pyrefly",
-			"version": "1.4.0",
+			"version": "1.5.2",
 			"repo": "https://github.com/facebook/pyrefly",
 			"metadata": {
 				"publisherId": {
@@ -257,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.139.0",
-			"sha256": "f81a865c511a1c674d020d727b30b0cf499365fe0908ee1edbeb579f116cf22b",
+			"version": "1.140.0",
+			"sha256": "05b677ba48900db5b8c2dafd4a96e4ff16545117a945b455fc191612d083ed22",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
@@ -284,8 +294,8 @@
 		},
 		{
 			"name": "posit.shiny",
-			"version": "1.5.0",
-			"sha256": "0bf87dd2adc6786ecfe3688c368c70e9c1ea170735e12523a3fa2a743b8feb3f",
+			"version": "1.5.1",
+			"sha256": "b6b2a55aa806f55d2dca1a5c10336aabf0eb27fa30da9a9610efb54220a2c276",
 			"repo": "https://github.com/posit-dev/shiny-vscode",
 			"metadata": {
 				"id": "7ffa9a66-85ab-44de-ab80-2eecce45b0fe",
@@ -310,8 +320,8 @@
 		},
 		{
 			"name": "posit.assistant",
-			"version": "1.11.1",
-			"sha256": "334b3bc4eb7f727967662e7b2b87deaf6b3453119e336fd397a03c77e2e27a51",
+			"version": "1.15.1",
+			"sha256": "75e48a8393b505987c5157e812c89d8a00b1c8ac27d573253b796834ac0171d7",
 			"metadata": {
 				"publisherId": "090804ff-7eb2-4fbd-bb61-583e34f2b070",
 				"displayName": "Posit Assistant"
@@ -342,6 +352,11 @@
 		"https://staging.connect.posit.cloud",
 		"https://posit.co",
 		"https://support.posit.co",
+		"https://docs.posit.co",
+		"https://survey.positron.posit.co",
+		"https://assistant.posit.co",
+		"https://posit.ai",
+		"https://staging.posit.ai",
 		"https://*.cloud.databricks.com",
 		"https://*.azuredatabricks.net",
 		"https://*.gcp.databricks.com",
@@ -419,9 +434,7 @@
 		"mcpConnectorsUrl": "https://api.github.com/copilot-connectors/api/v1",
 		"managedSettingsUrl": "https://api.github.com/copilot_internal/managed_settings"
 	},
-	"extensionsEnabledWithApiProposalVersion": [
-		"GitHub.copilot-chat"
-	],
+	"extensionsEnabledWithApiProposalVersion": [],
 	"extensionEnabledApiProposals": {
 		"ms-vscode.vscode-selfhost-test-provider": [
 			"testObserver",
@@ -582,39 +595,6 @@
 		"GitHub.copilot-nightly": [
 			"inlineCompletionsAdditions"
 		],
-		"GitHub.copilot-chat": [
-			"interactive",
-			"terminalDataWriteEvent",
-			"terminalExecuteCommandEvent",
-			"terminalSelection",
-			"terminalQuickFixProvider",
-			"chatParticipantAdditions",
-			"defaultChatParticipant",
-			"embeddings",
-			"chatVariableResolver",
-			"chatProvider",
-			"mappedEditsProvider",
-			"aiRelatedInformation",
-			"codeActionAI",
-			"findTextInFiles",
-			"textSearchProvider",
-			"activeComment",
-			"commentReveal",
-			"contribSourceControlInputBoxMenu",
-			"contribCommentEditorActionsMenu",
-			"contribCommentThreadAdditionalMenu",
-			"contribCommentsViewThreadMenus",
-			"newSymbolNamesProvider",
-			"findFiles2",
-			"extensionsAny",
-			"authGetSessions",
-			"authLearnMore",
-			"testObserver",
-			"aiTextSearchProvider",
-			"documentFiltersExclusive",
-			"chatParticipantPrivate",
-			"lmTools"
-		],
 		"GitHub.remotehub": [
 			"contribRemoteHelp",
 			"contribMenuBarHome",
@@ -716,7 +696,6 @@
 			"posit.assistant"
 		],
 		"github-enterprise": [
-			"GitHub.copilot-chat",
 			"posit.assistant"
 		],
 		"posit-workbench": [
@@ -841,9 +820,7 @@
 			"type": "light"
 		}
 	],
-	"builtInExtensionsEnabledWithAutoUpdates": [
-		"GitHub.copilot-chat"
-	],
+	"builtInExtensionsEnabledWithAutoUpdates": [],
 	"sessionsWindowAllowedExtensions": [],
 	"voiceWsUrl": "wss://falcon-caas.mai.microsoft.com/voice-code/api/v1/realtime/voice"
 }

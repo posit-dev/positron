@@ -71,7 +71,7 @@ if defined SHOW_HELP (
 	echo Available suites:
 	echo   api-folder, api-workspace, colorize, terminal-suggest, typescript,
 	echo   markdown, emmet, git, git-base, ipynb, notebook-renderers,
-	echo   configuration-editing, github-authentication, copilot, css, html, json
+	echo   configuration-editing, github-authentication, css, html, json
 	echo.
 	echo All other options are forwarded to the node.js test runner ^(see scripts\test.bat --help^).
 	echo Note: extra options are not forwarded to extension host suites ^(--suite mode^).
@@ -121,12 +121,12 @@ echo Storing log files into '%VSCODELOGSDIR%'.
 :: Validate --suite filter matches at least one known suite
 if defined SUITE_FILTER (
 	set "_any_match="
-	for %%s in (api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication copilot css html json) do (
+	for %%s in (api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication css html json) do (
 		call :should_run_suite %%s && set "_any_match=1"
 	)
 	if not defined _any_match (
 		echo Error: no suites match filter '%SUITE_FILTER%'
-		echo Available suites: api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication copilot css html json
+		echo Available suites: api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication css html json
 		goto :failed
 	)
 )
@@ -181,7 +181,7 @@ if %errorlevel% neq 0 exit /b %errorlevel%
 :skip_api_workspace
 
 :: --- Start Positron ---
-:: Colorize tests disabled -- see https://github.com/posit-dev/positron/issues/7349
+:: Colorize tests disabled: each upstream merge makes the golden files stale
 :: (mirrors test-integration.sh)
 goto skip_colorize
 :: --- End Positron ---
@@ -297,21 +297,9 @@ if defined GREP_PATTERN (
 if %errorlevel% neq 0 exit /b %errorlevel%
 :skip_github_authentication
 
-call :should_run_suite copilot || goto skip_copilot
-echo.
-echo ### Copilot tests
-if defined GREP_PATTERN (
-	call npm run test-extension -- -l copilot --grep "%GREP_PATTERN%"
-) else (
-	call npm run test-extension -- -l copilot
-)
-if %errorlevel% neq 0 exit /b %errorlevel%
-:skip_copilot
-
 :: --- Start Positron ---
 :: Positron extension suites. Keep this list in sync with test-integration.sh.
-:: positron-run-app is left out there too (flaky). Skipped when --suite is
-:: given, since these suites are not selectable by name.
+:: Skipped when --suite is given, since these suites are not selectable by name.
 if defined SUITE_FILTER goto skip_positron
 :: The extension host loads an extension from a path with a lowercase drive
 :: letter (c:\), while vscode-test requires the test files through the config
@@ -320,7 +308,7 @@ if defined SUITE_FILTER goto skip_positron
 :: activated extension's state. Pass the config through a lowercase-drive path
 :: so both load the same modules.
 for /f "delims=" %%i in ('node -p "const p = require('path').resolve('.vscode-test.js'); p[0].toLowerCase() + p.slice(1)"') do set "VSCODE_TEST_CONFIG=%%i"
-for %%e in (authentication positron-skills positron-code-cells next-edit-suggestions positron-r positron-connections positron-duckdb positron-data-driver-duckdb positron-data-driver-sqlite positron-data-driver-databricks positron-data-driver-pins positron-data-driver-odbc positron-zed) do (
+for %%e in (authentication positron-skills positron-code-cells next-edit-suggestions positron-r positron-connections positron-run-app positron-supervisor positron-duckdb positron-data-driver-duckdb positron-data-driver-sqlite positron-data-driver-databricks positron-data-driver-pins positron-data-driver-odbc positron-zed) do (
 	echo.
 	echo ### %%e tests
 	call npm run test-extension -- -l %%e --config "%VSCODE_TEST_CONFIG%"

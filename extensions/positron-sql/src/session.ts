@@ -9,40 +9,42 @@ import * as vscode from 'vscode';
 import { Analysis, EMPTY_ANALYSIS, SqlAnalyzer, StatementSpan } from './analyzer';
 import { QUOTE_TRIGGERS, SqlCompletionItemProvider } from './completion';
 import { collectDiagnostics } from './diagnostics';
-import { defaultSchemaOf, dialectOfDriver } from './dialects';
-import { errorMessage, ExecutionOutcome, GGSQL_EXTENSION_ID, positronExecutionApi, StatementRunner } from './execution';
+import { baseDirectoryOf, cellsWithNewConnect, connectIn, declaredConnect, isGgsqlCell, isQuartoCell, isQuartoCopy, normalizeConnect } from './connect';
+import { defaultSchemaOf, dialectOfConnectUri, dialectOfDriver } from './dialects';
+import { DuckDBLockConflict, ConnectCode, errorMessage, ExecutionOutcome, GGSQL_EXTENSION_ID, GGSQL_LANGUAGE_ID, positronExecutionApi, StatementRunner } from './execution';
 import { hoverFor } from './hover';
 import { collectLinks } from './links';
 import { SqlLog } from './log';
 import { ConnectionRef, DataConnectionsApi, EMPTY_SCHEMA, SchemaReader, schemaOfProfile, SqlSchema } from './schema';
 import { SchemaIndex } from './schemaIndex';
 import { ConnectionSelection, Donor, EffectiveSelection, resolveSelection } from './selection';
-import { SqlStatementRangeProvider, statementAt } from './statementRange';
+import { selectionQueries, SqlStatementRangeProvider, statementAt, statementsFromLine, statementsToLine } from './statementRange';
 import { AUTOMATIC, ConnectionStatusBar, describeSelection, DialectInUse, explainDataConnectionsOff, pickConnection } from './statusBar';
 
 /** The configuration section every setting this extension reads lives under. */
 export const CONFIGURATION_SECTION = 'sql';
 
-/** The setting, under {@link CONFIGURATION_SECTION}, that turns every feature on. Off by default. */
+/** The setting, under {@link CONFIGURATION_SECTION}, that turns every feature on. */
 export const ENABLED_SETTING = 'enabled';
-
-/** The command that re-reads the tables and columns of the user's data connections. */
-const REFRESH_SCHEMA_COMMAND = 'sql.refreshDatabaseSchema';
 
 /** The setting that switches Data Connections, and so every connection this reads, on and off. */
 const DATA_CONNECTIONS_ENABLED_SETTING = 'dataConnections.enabled';
 
-/** The command behind the status bar item, which scopes a file to one data connection. */
-const SELECT_CONNECTION_COMMAND = 'sql.selectDataConnection';
+/**
+ * The command behind the status bar item, which scopes a file to one data connection. Registered
+ * by `extension.ts`, like the extension's other commands.
+ */
+export const SELECT_CONNECTION_COMMAND = 'sql.selectDataConnection';
 
 /**
- * The command bound to cmd/ctrl+enter in a SQL editor, which runs one statement.
+ * Context key: whether the active editor is a SQL file, wherever focus is.
  *
- * It takes the binding over the Console's own Execute Code, which cannot serve a SQL file: that
- * command resolves a console from the document's language id, and there is no runtime for `sql`.
- * The statement runs in a ggsql console instead; see `execution.ts`.
+ * Run To/From Current Line also answer their keys from the Console, as the Console's own commands
+ * do for R and Python, so the user can scroll back through results and run again without clicking
+ * back into the file. Neither `editorLangId` (the Console input's, `ggsql`) nor `resourceLangId`
+ * (set only inside the editor area) says what file is active while the Console has focus.
  */
-const RUN_STATEMENT_COMMAND = 'sql.runStatement';
+const ACTIVE_EDITOR_IS_SQL_KEY = 'sql.activeEditorIsSql';
 
 /** Set when the user asks not to be offered ggsql again; see the `no-runtime` case of a run. */
 const HIDE_GGSQL_INSTALL_KEY = 'sql.hideGgsqlInstallPrompt';
@@ -53,8 +55,16 @@ const ANALYZER_MODULE = path.join('resources', 'sql-analyzer.wasm');
 /** What a file with no connection to draw on completes against, which is keywords only. */
 const NO_SCHEMA = new SchemaIndex();
 
+/**
+ * The languages this extension reads: SQL, and ggsql, which is SQL with a `VISUALISE` clause on
+ * the end (the analyzer stops at it). ggsql's own extension asks users to map `*.sql` to `ggsql`,
+ * and a Quarto document's `{ggsql}` cells are ggsql, so leaving it out would switch everything off
+ * for exactly the SQL that can be run and rendered.
+ */
+const SQL_LANGUAGES: ReadonlySet<string> = new Set(['sql', GGSQL_LANGUAGE_ID]);
+
 /** Documents this extension provides features for: every SQL document, whatever its scheme. */
-const SQL_DOCUMENTS: vscode.DocumentSelector = { language: 'sql' };
+const SQL_DOCUMENTS: vscode.DocumentSelector = [...SQL_LANGUAGES].map(language => ({ language }));
 
 /**
  * Schemes whose documents are another view of a file rather than one to fix: the left side of a
@@ -246,11 +256,27 @@ export class SqlSession implements vscode.Disposable {
 	/** The document link provider's registration; see {@link _relink}. */
 	private _links: vscode.Disposable | undefined;
 
+	/**
+	 * Which data connection each `@connect` URI is, by the URI in the form it is compared in (see
+	 * `normalizeConnect`): what a ggsql document that names its database is matched against.
+	 *
+	 * Built from the ggsql code each driver writes for its connections, because that is the only
+	 * place the two meet: a profile holds its parameters, not a URI. Asked for only once a ggsql
+	 * document names a database, and dropped with every schema read, since a connection may have
+	 * been added, removed or edited since.
+	 */
+	private _connectIndex: ReadonlyMap<string, string> | undefined;
+
+	/** Whether {@link _connectIndex} is being built, so that it is built once rather than per request. */
+	private _indexing = false;
+
 	constructor(
 		private readonly _context: SessionContext,
 		private readonly _log: SqlLog,
 		private readonly _api: SessionApi = positron.dataConnections,
 		private readonly _changeDelayMs = CONNECTION_CHANGE_DELAY_MS,
+		private readonly _connectCode: (profileId: string) => Thenable<ConnectCode> =
+			profileId => positronExecutionApi().getConnectCode(profileId),
 	) {
 		this._reader = new SchemaReader(_log, _api, undefined, () =>
 			vscode.workspace.getConfiguration().get<boolean>(DATA_CONNECTIONS_ENABLED_SETTING) !== false);
@@ -278,7 +304,7 @@ export class SqlSession implements vscode.Disposable {
 			vscode.languages.registerCompletionItemProvider(
 				SQL_DOCUMENTS,
 				new SqlCompletionItemProvider(document => ({
-					analyzer: this._require(),
+					analyzer: isQuartoCopy(document) ? undefined : this._require(),
 					schema: this._schemaFor(document),
 					dialect: this._dialectFor(document),
 					keywords: this._keywordList(),
@@ -292,18 +318,10 @@ export class SqlSession implements vscode.Disposable {
 			),
 
 			vscode.languages.registerHoverProvider(SQL_DOCUMENTS, {
-				provideHover: (document, position) =>
-					hoverFor(document, position, this._analyze(document), this._schemaFor(document)),
+				provideHover: (document, position) => isQuartoCopy(document)
+					? undefined
+					: hoverFor(document, position, this._analyze(document), this._schemaFor(document)),
 			}),
-
-			vscode.commands.registerCommand(REFRESH_SCHEMA_COMMAND, () => {
-				// Asked for by hand, so a connection that failed to open is worth trying again, and
-				// one that stayed open may have new tables in it.
-				this._attempted.clear();
-				return this.refreshSchema(true);
-			}),
-			vscode.commands.registerCommand(SELECT_CONNECTION_COMMAND, () => this._selectConnection()),
-			vscode.commands.registerCommand(RUN_STATEMENT_COMMAND, () => this._runStatement()),
 
 			// The item speaks for the file in front of the user, so it changes with the editor.
 			vscode.window.onDidChangeActiveTextEditor(() => {
@@ -312,7 +330,7 @@ export class SqlSession implements vscode.Disposable {
 			}),
 
 			vscode.workspace.onDidOpenTextDocument(document => {
-				if (document.languageId === 'sql') {
+				if (isSqlDocument(document)) {
 					// This same buffer reopened in a new language keeps its choice, and a buffer just
 					// saved as this file hands its choice over.
 					if (this._selection.reopen(document.uri, document.getText())) {
@@ -326,8 +344,10 @@ export class SqlSession implements vscode.Disposable {
 				// user does not have to open it by hand before the file works.
 				void this._openConnectionFor(document);
 				// Changing a buffer's language closes and reopens it under the same editor, which
-				// does not change the active editor, so the item is not otherwise told.
+				// does not change the active editor, so the item and the context key are not
+				// otherwise told.
 				this._updateStatusBar();
+				this._updateActiveContext();
 			}),
 			vscode.workspace.onDidChangeTextDocument(event => {
 				// A file saved from an untitled buffer opens empty and receives the buffer's text
@@ -337,6 +357,13 @@ export class SqlSession implements vscode.Disposable {
 					void this._adopt(event.document);
 				}
 				this._schedule(event.document);
+			}),
+			// A `@connect` line in one Quarto cell decides the connection of the cells after it, and
+			// Positron says so by moving their database (see `declaredConnect`).
+			vscode.workspace.onDidChangeNotebookDocument(event => {
+				for (const cell of cellsWithNewConnect(event)) {
+					this._schedule(cell);
+				}
 			}),
 			vscode.workspace.onDidCloseTextDocument(document => {
 				// Diagnostics outlive the document unless they are cleared, so a closed file would
@@ -443,6 +470,7 @@ export class SqlSession implements vscode.Disposable {
 			disposable.dispose();
 		}
 		this._links?.dispose();
+		void vscode.commands.executeCommand('setContext', ACTIVE_EDITOR_IS_SQL_KEY, false);
 	}
 
 	/**
@@ -455,14 +483,14 @@ export class SqlSession implements vscode.Disposable {
 	 * setting exists to switch it off.
 	 */
 	private async _openConnectionFor(document: vscode.TextDocument): Promise<void> {
-		if (document.languageId !== 'sql') {
+		if (!isSqlDocument(document)) {
 			return;
 		}
 		const configuration = vscode.workspace.getConfiguration(CONFIGURATION_SECTION);
 		if (configuration.get<boolean>('connectOnOpen') === false) {
 			return;
 		}
-		const chosen = this._selection.get(document.uri);
+		const chosen = this._declared(document)?.connection ?? this._selection.get(document.uri);
 		if (!chosen || this._attempted.has(chosen.profileId)) {
 			return;
 		}
@@ -503,6 +531,15 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	/**
+	 * Re-reads every open connection because the user asked: a connection that failed to open is
+	 * worth trying again, and one that stayed open may have new tables in it.
+	 */
+	public refreshSchemaByHand(): Promise<void> {
+		this._attempted.clear();
+		return this.refreshSchema(true);
+	}
+
+	/**
 	 * Re-reads the user's data connections and re-analyzes every open document.
 	 *
 	 * @param fresh Walk every open connection again, rather than only those that just opened.
@@ -529,6 +566,7 @@ export class SqlSession implements vscode.Disposable {
 		this._payload = payload;
 		this._read = true;
 		this._scoped.clear();
+		this._connectIndex = undefined;
 		this._forgetRemovedConnections(payload);
 		// The schema decides which names are unknown, so every open document's diagnostics are
 		// stale, and which names are tables, so its links are. The status bar is stale too: a
@@ -603,6 +641,15 @@ export class SqlSession implements vscode.Disposable {
 
 	/** What a document's choice comes to, given what is open and what is configured. */
 	private _resolve(document: vscode.TextDocument): EffectiveSelection {
+		const declared = this._declared(document);
+		if (declared) {
+			if (!declared.connection) {
+				// Named, but not a database the user has set up: no tables rather than another
+				// database's, which is what the only open connection would be.
+				return { kind: 'none' };
+			}
+			return resolveSelection(declared.connection, this._payload.connections);
+		}
 		return resolveSelection(
 			this._selection.get(document.uri),
 			this._payload.connections,
@@ -610,6 +657,62 @@ export class SqlSession implements vscode.Disposable {
 			// user removed and is kept for when it is back on.
 			this._read && !this._payload.dataConnectionsOff ? this._payload.configured : undefined,
 		);
+	}
+
+	/**
+	 * The database a ggsql document, or a Quarto `{sql}` cell (which runs in ggsql too), names in a
+	 * `-- @connect:` line, and the data connection that is, if one is. Undefined for a document that
+	 * names none, which is chosen for as a SQL file is.
+	 */
+	private _declared(document: vscode.TextDocument): { uri: string; connection?: ConnectionRef } | undefined {
+		if (document.languageId !== GGSQL_LANGUAGE_ID && !isGgsqlCell(document)) {
+			return undefined;
+		}
+		const uri = declaredConnect(document);
+		if (!uri) {
+			return undefined;
+		}
+		if (!this._connectIndex) {
+			void this._indexConnections();
+			return { uri };
+		}
+		const profileId = this._connectIndex.get(normalizeConnect(uri, baseDirectoryOf(document)));
+		return { uri, connection: this._payload.configured.find(connection => connection.profileId === profileId) };
+	}
+
+	/** Builds {@link _connectIndex}, and re-reads every open document against it once it has. */
+	private async _indexConnections(): Promise<void> {
+		if (this._indexing || !this._read || this._payload.dataConnectionsOff) {
+			return;
+		}
+		this._indexing = true;
+		const generation = this._generation;
+		const index = new Map<string, string>();
+		try {
+			for (const connection of this._payload.configured) {
+				try {
+					const code = await this._connectCode(connection.profileId);
+					const uri = code.kind === 'code' ? connectIn(code.code) : undefined;
+					if (uri) {
+						index.set(normalizeConnect(uri, undefined), connection.profileId);
+					}
+				} catch (error) {
+					this._log.debug(`Could not get the ggsql code of ${connection.name}: ${error}`);
+				}
+			}
+		} finally {
+			this._indexing = false;
+		}
+		if (this._disposed || generation !== this._generation) {
+			// Overtaken by a read, which dropped the index and will ask for it again.
+			return;
+		}
+		this._connectIndex = index;
+		this._relink();
+		this._refreshAll();
+		for (const document of vscode.workspace.textDocuments) {
+			void this._openConnectionFor(document);
+		}
 	}
 
 	/**
@@ -642,7 +745,7 @@ export class SqlSession implements vscode.Disposable {
 	private _mayAdopt(document: vscode.TextDocument): boolean {
 		// Not another view of a file, such as a diff's left side: it holds the same text as the
 		// file, but is not a file saved from it.
-		return document.languageId === 'sql' && !document.isClosed && !this._selection.get(document.uri)
+		return isSqlDocument(document) && !document.isClosed && !this._selection.get(document.uri)
 			&& !NO_DIAGNOSTICS_SCHEMES.has(document.uri.scheme);
 	}
 
@@ -675,8 +778,19 @@ export class SqlSession implements vscode.Disposable {
 		}
 	}
 
+	/**
+	 * Sets {@link ACTIVE_EDITOR_IS_SQL_KEY}. A notebook cell does not count: the Console-focused
+	 * bindings have no notebook guard, and a cell is not a file to run to or from a line of.
+	 */
+	private _updateActiveContext(): void {
+		const editor = activeSqlEditor();
+		void vscode.commands.executeCommand('setContext', ACTIVE_EDITOR_IS_SQL_KEY,
+			editor !== undefined && editor.document.uri.scheme !== 'vscode-notebook-cell');
+	}
+
 	/** Remembers the SQL document now in front of the user, if it is one; see {@link _recentlyActive}. */
 	private _noteActive(): void {
+		this._updateActiveContext();
 		const active = activeSqlDocument()?.uri.toString();
 		if (active && this._recentlyActive.at(-1) !== active) {
 			this._recentlyActive = [...this._recentlyActive.filter(uri => uri !== active), active].slice(-2);
@@ -689,15 +803,37 @@ export class SqlSession implements vscode.Disposable {
 	 * The work itself is in `execution.ts`; this is the editor's half of it -- finding what to
 	 * run, making sure the file has said what to run it against, moving the cursor on afterwards,
 	 * and saying what happened when nothing did.
+	 *
+	 * @param advance Whether to move the cursor to the next statement afterwards.
 	 */
-	private async _runStatement(): Promise<void> {
+	public runStatement(advance: boolean): Promise<void> {
+		return this._runStatement(editor => this._statementToRun(editor, advance));
+	}
+
+	/**
+	 * Runs every statement up to the cursor's line, or from it to the end; see {@link _statementsByLine}.
+	 *
+	 * @param side Whether to run the statements before the cursor's line or after it.
+	 */
+	public runByLine(side: 'to' | 'from'): Promise<void> {
+		return this._runStatement(editor => this._statementsByLine(editor, side));
+	}
+
+	/**
+	 * The work behind {@link runStatement} and {@link runByLine}, given what to run.
+	 *
+	 * @param pick What to run in the editor, or undefined when there is nothing.
+	 */
+	private async _runStatement(
+		pick: (editor: vscode.TextEditor) => StatementToRun | undefined,
+	): Promise<void> {
 		const editor = activeSqlEditor();
 		if (!editor || this._running) {
 			// The keybinding is scoped to SQL editors, but the command is still reachable by hand.
 			return;
 		}
 
-		const target = this._statementToRun(editor);
+		const target = pick(editor);
 		if (!target) {
 			// An empty file, or a cursor past the last statement. Nothing to run and nothing to
 			// explain: the user can see there is no statement there.
@@ -717,7 +853,7 @@ export class SqlSession implements vscode.Disposable {
 					return;
 				}
 				connection = chosen;
-				outcome = await this._runner.run(editor.document, connection, target.query);
+				outcome = await this._runner.run(editor.document, connection, target.queries);
 			} catch (error) {
 				// Not one of the outcomes below: an API call failing outright, such as Data
 				// Connections being switched off mid-run. Said here rather than left to surface as
@@ -749,6 +885,32 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	/**
+	 * Explains a DuckDB file that ggsql could not open because another session holds its lock.
+	 * DuckDB's own error names a process id, not what to do.
+	 *
+	 * DuckDB lets several sessions open a file only when every one of them opens it read-only, so
+	 * the way out depends on how ggsql tried to open it: read-only means the other session is the
+	 * one writing; read-write means the other session has the file open at all. A read-write open
+	 * is either a read-write connection or a ggsql kernel too old to open it read-only, and the
+	 * connection's read-only flag is not available here to tell them apart, so one message covers
+	 * both. Closing the file in the other session works for either, and names no particular holder,
+	 * since a Python or R session or another ggsql console can hold it as well as the pane.
+	 */
+	private _reportLockConflict(lock: DuckDBLockConflict, connection: ConnectionRef): void {
+		if (lock === 'read-only') {
+			void vscode.window.showWarningMessage(vscode.l10n.t(
+				"Another session, such as another ggsql console, has '{0}' open read-write, so the statement was not run. Close the file there, or open it read-only there.",
+				connection.name,
+			));
+			return;
+		}
+		void vscode.window.showWarningMessage(vscode.l10n.t(
+			"'{0}' is open in another session, such as the Data Connections pane, so the statement was not run. ggsql opened the file read-write. Close the file in the other session to run statements.",
+			connection.name,
+		));
+	}
+
+	/**
 	 * Says why a statement was not run. Never awaited: a notification the user leaves alone must
 	 * not hold up the next run.
 	 */
@@ -759,25 +921,25 @@ export class SqlSession implements vscode.Disposable {
 		switch (outcome.kind) {
 			case 'no-connection':
 				void vscode.window.showWarningMessage(
-					vscode.l10n.t("{0} is no longer one of your data connections.", connection.name),
+					vscode.l10n.t("'{0}' is no longer one of your data connections.", connection.name),
 					vscode.l10n.t("Choose a Connection"),
 				).then(chosen => {
 					if (chosen) {
-						void this._selectConnection();
+						void this.selectConnection();
 					}
 				});
 				break;
 
 			case 'unsupported':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"Statements run in ggsql, which cannot connect to {0} yet.",
+					"Statements run in ggsql, which cannot connect to '{0}' yet.",
 					connection.name,
 				));
 				break;
 
 			case 'unavailable':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"The statement was not run against {0}: {1}",
+					"The statement was not run against '{0}': {1}",
 					connection.name,
 					outcome.reason,
 				));
@@ -821,18 +983,22 @@ export class SqlSession implements vscode.Disposable {
 				break;
 
 			case 'connect-failed':
+				if (outcome.lock) {
+					this._reportLockConflict(outcome.lock, connection);
+					break;
+				}
 				// The console shows ggsql's own error, which says far more about why than anything
 				// here could. This says only that the statement was not run, so that error is not
 				// mistaken for the statement's.
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"ggsql could not connect to {0}, so the statement was not run. The Console shows why.",
+					"ggsql could not connect to '{0}', so the statement was not run. The Console shows why.",
 					connection.name,
 				));
 				break;
 
 			case 'exited':
 				void vscode.window.showWarningMessage(vscode.l10n.t(
-					"The ggsql session exited before it connected to {0}, so the statement was not run.",
+					"The ggsql session exited before it connected to '{0}', so the statement was not run.",
 					connection.name,
 				));
 				break;
@@ -840,14 +1006,18 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	/**
-	 * What cmd+enter runs: the selection if there is one, otherwise the statement at the cursor.
+	 * What cmd+enter (or, without advancing, alt+enter) runs: the selection if there is one,
+	 * otherwise the statement at the cursor.
 	 *
 	 * A selection wins for the same reason it does everywhere else in Positron -- the user has
 	 * said exactly what they mean, including when what they mean is half a statement.
 	 */
-	private _statementToRun(editor: vscode.TextEditor): StatementToRun | undefined {
+	private _statementToRun(editor: vscode.TextEditor, advance: boolean): StatementToRun | undefined {
 		if (!editor.selection.isEmpty) {
-			return { query: editor.document.getText(editor.selection), advance: false };
+			const selected = editor.document.getText(editor.selection);
+			const analyzer = this._require();
+			const statements = analyzer?.statements(selected, this._dialectFor(editor.document)) ?? [];
+			return { queries: selectionQueries(selected, statements), advance: false };
 		}
 
 		const analyzer = this._require();
@@ -860,12 +1030,35 @@ export class SqlSession implements vscode.Disposable {
 		if (!statement) {
 			return undefined;
 		}
-		return {
-			query: text.slice(statement.start, statement.end),
-			advance: true,
-			statements,
-			statement,
-		};
+		const queries = [text.slice(statement.start, statement.end)];
+		return advance ? { queries, advance, statements, statement } : { queries, advance };
+	}
+
+	/**
+	 * What running to or from the cursor's line runs: every statement on that side of it,
+	 * whatever is selected, as with the Console's commands. Each runs whole; see
+	 * {@link statementsToLine}.
+	 */
+	private _statementsByLine(editor: vscode.TextEditor, side: 'to' | 'from'): StatementToRun | undefined {
+		const analyzer = this._require();
+		if (!analyzer) {
+			return undefined;
+		}
+		const document = editor.document;
+		const text = document.getText();
+		const statements = analyzer.statements(text, this._dialectFor(document));
+		const line = document.lineAt(editor.selection.active.line).range;
+		const chosen = side === 'to'
+			? statementsToLine(statements, document.offsetAt(line.end))
+			: statementsFromLine(statements, document.offsetAt(line.start));
+		if (chosen.length === 0) {
+			// As the Console's own commands say, rather than a key press that does nothing.
+			void vscode.window.showInformationMessage(side === 'to'
+				? vscode.l10n.t("No SQL statements found up to the current line.")
+				: vscode.l10n.t("No SQL statements found from the current line."));
+			return undefined;
+		}
+		return { queries: chosen.map(statement => text.slice(statement.start, statement.end)), advance: false };
 	}
 
 	/**
@@ -890,7 +1083,7 @@ export class SqlSession implements vscode.Disposable {
 		// moves to another while the pick is coming up. A closed connection that is picked is
 		// opened before the statement runs rather than alongside it: ggsql opens the same database,
 		// and two opens at once can race for a file database's lock.
-		await this._selectConnection(document);
+		await this.selectConnection(document);
 		return this._selection.get(document.uri);
 	}
 
@@ -899,7 +1092,7 @@ export class SqlSession implements vscode.Disposable {
 	 *
 	 * @param document The file, by default the one in front of the user.
 	 */
-	private async _selectConnection(document = activeSqlDocument()): Promise<void> {
+	public async selectConnection(document = activeSqlDocument()): Promise<void> {
 		if (!document) {
 			// The command is enabled only for SQL editors, but a keybinding can still reach it.
 			return;
@@ -981,9 +1174,10 @@ export class SqlSession implements vscode.Disposable {
 		}
 		const selection = this._resolve(document);
 		// Including a connection that is closed: the file is still written against that database,
-		// and its syntax did not change when the connection did.
+		// and its syntax did not change when the connection did. A database named in a `@connect`
+		// line that is not a data connection still says what it is in its scheme.
 		const dialect = selection.kind === 'none'
-			? ''
+			? dialectOfConnectUri(this._declared(document)?.uri ?? '')
 			: dialectOfDriver(selection.connection.driverId);
 		return { dialect, fromSetting: false };
 	}
@@ -1068,7 +1262,7 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	private _schedule(document: vscode.TextDocument): void {
-		if (document.languageId !== 'sql') {
+		if (!isSqlDocument(document)) {
 			return;
 		}
 		this._cancel(document);
@@ -1089,7 +1283,7 @@ export class SqlSession implements vscode.Disposable {
 	}
 
 	private _refresh(document: vscode.TextDocument): void {
-		if (document.languageId !== 'sql' || NO_DIAGNOSTICS_SCHEMES.has(document.uri.scheme)) {
+		if (!isSqlDocument(document) || NO_DIAGNOSTICS_SCHEMES.has(document.uri.scheme) || isQuartoCopy(document)) {
 			return;
 		}
 		const configuration = vscode.workspace.getConfiguration(CONFIGURATION_SECTION);
@@ -1099,11 +1293,27 @@ export class SqlSession implements vscode.Disposable {
 			this._diagnostics.delete(document.uri);
 			return;
 		}
-		const reportUnknownNames = configuration.get<boolean>('diagnostics.unknownNames') !== false;
+		const reportUnknownNames = configuration.get<boolean>('diagnostics.unknownNames') !== false
+			&& this._knowsItsTables(document);
 		this._diagnostics.set(
 			document.uri,
 			collectDiagnostics(document, this._analyze(document), this._schemaFor(document), reportUnknownNames),
 		);
+	}
+
+	/**
+	 * Whether a name missing from a document's schema can be reported as not existing.
+	 *
+	 * Not in a Quarto cell: each is read alone, so a table an earlier cell creates would be called
+	 * missing. Nor in ggsql that does not name its database: its session is wherever it was last
+	 * connected, or in memory, so the only open connection is a guess -- good enough to complete
+	 * from, but not to call a table missing.
+	 */
+	private _knowsItsTables(document: vscode.TextDocument): boolean {
+		if (isQuartoCell(document)) {
+			return false;
+		}
+		return document.languageId !== GGSQL_LANGUAGE_ID || this._declared(document)?.connection !== undefined;
 	}
 
 	/**
@@ -1119,8 +1329,9 @@ export class SqlSession implements vscode.Disposable {
 	private _relink(): void {
 		this._links?.dispose();
 		this._links = vscode.languages.registerDocumentLinkProvider(SQL_DOCUMENTS, {
-			provideDocumentLinks: document =>
-				collectLinks(document, this._analyze(document), this._schemaFor(document)),
+			provideDocumentLinks: document => isQuartoCopy(document)
+				? []
+				: collectLinks(document, this._analyze(document), this._schemaFor(document)),
 		});
 	}
 
@@ -1131,28 +1342,40 @@ export class SqlSession implements vscode.Disposable {
 	}
 }
 
+/** Whether a document is one this extension reads; see {@link SQL_LANGUAGES}. */
+export function isSqlDocument(document: vscode.TextDocument): boolean {
+	return SQL_LANGUAGES.has(document.languageId);
+}
+
 /** The SQL document the user is looking at, if that is what they are looking at. */
 function activeSqlDocument(): vscode.TextDocument | undefined {
 	return activeSqlEditor()?.document;
 }
 
-/** The SQL editor the user is looking at, if that is what they are looking at. */
+/**
+ * The SQL editor the user is looking at, if that is what they are looking at.
+ *
+ * SQL only, not ggsql: this is what the connection picker, the status bar and running a statement
+ * act on. A ggsql file says which database it runs against in its own `-- @connect:` lines, and is
+ * run by ggsql's extension, so a choice kept beside it would be a second answer to that question.
+ */
 function activeSqlEditor(): vscode.TextEditor | undefined {
 	const editor = vscode.window.activeTextEditor;
 	return editor?.document.languageId === 'sql' ? editor : undefined;
 }
 
 /**
- * What one cmd+enter runs, and whether the cursor should move on afterwards.
+ * What one run command runs (one statement, or several in order), and whether the cursor should
+ * move on afterwards.
  *
  * The statements around it travel with it so that advancing does not have to parse the document a
  * second time -- and so that it advances by the same reading of it, which matters for a document
  * the user is still editing.
  */
 type StatementToRun =
-	| { readonly query: string; readonly advance: false }
+	| { readonly queries: readonly string[]; readonly advance: false }
 	| {
-		readonly query: string;
+		readonly queries: readonly string[];
 		readonly advance: true;
 		readonly statements: readonly StatementSpan[];
 		readonly statement: StatementSpan;

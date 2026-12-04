@@ -285,31 +285,37 @@ New tests are not complete until they run successfully in Github Actions. The te
 
 There are three lanes:
 
-- **PR lane.** The [Test: PR](https://github.com/posit-dev/positron/actions/workflows/pr-dispatch.yml) workflow starts the tests in `positron-builds` for each PR and waits for the result. The PR shows one `required-tests` check and one status for each lane (for example `unit / vitest` and `e2e / electron`). The PR lane runs without credentials, so tests that need a credential skip. A PR from a fork is not tested automatically. A maintainer runs it through the manual lane.
+- **PR lane.** The [Test: PR (dispatch)](https://github.com/posit-dev/positron/actions/workflows/test-pr-dispatch.yml) workflow starts the tests in `positron-builds` for each PR and waits for the result. The PR shows one `required-tests` check and one status for each lane (for example `unit / vitest` and `e2e / electron`). The PR lane runs with the test credentials. A PR from a fork is not tested automatically. A maintainer runs it through the Full Suite lane.
 - **Merge lane.** Each push to `main`, `prerelease/**`, or `release/**` runs the full suite with credentials.
-- **Manual lane.** Posit staff can run the tests against a branch, tag, commit, or PR.
+- **Full Suite lane.** Posit staff can run the tests, with credentials, against `main`, a release tag, or a commit of this repository.
 
-### Running the Manual Lane (Posit-internal)
+### Running the Full Suite Lane (Posit-internal)
 
-Use the manual lane to run your new tests against a branch before merge, or to run more tests than the PR lane selects. You need access to `posit-dev/positron-builds`.
+Use the Full Suite lane to run your new tests against your commit before merge, or to run more tests than the PR lane selects. You need access to `posit-dev/positron-builds`.
 
 ```shell
-gh workflow run test-positron-ref.yml --repo posit-dev/positron-builds --ref pr-lane \
-  -f positron_ref=<branch, tag, SHA, or refs/pull/<n>/merge> \
+gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main \
+  -f positron_ref=<main, refs/tags/<release tag>, or the full SHA of your commit> \
   -f grep='@:critical' \
-  -f run_unit=false -f run_ext_host=false
+  -f run_e2e_web=false -f run_e2e_windows=false -f run_ext_host=false \
+  -f notify_on=never
 ```
 
-- `--ref pr-lane` is necessary for a ref that is not on `main`. Such a run gets no credentials.
-- `grep` accepts tags (comma-separated), test titles, or file names.
-- `run_unit` and `run_ext_host` are on by default. Set them to `false` to get e2e results more quickly.
-- `run_e2e_web=true` adds the browser lane, and `run_e2e_windows=true` adds the Windows lane.
+- A commit that is not on `main` must be given by its full SHA, and it must be on a branch of this repository. The lane refuses a branch name, because a branch can move after the run starts. The lane also refuses the commit of a fork.
+- The run has the test credentials, so no test skips for a missing credential.
+- With no inputs but `positron_ref`, the lane runs every e2e test on Ubuntu (Electron and Chromium) and Windows, and the extension host suites. That is the full suite, and it uses many runners.
+- `grep` accepts tags (comma-separated), test titles, or file names. Set it to run fewer tests.
+- `run_e2e`, `run_e2e_web`, `run_e2e_windows` and `run_ext_host` are on by default. Set the ones you do not need to `false`.
+- `run_unit` is off by default. Set it to `true` to add the unit suites.
+- `notify_on` is `failures_only` by default, which posts a failed run to Slack. Use `never` for a run that is only for you.
+- To repeat one test, set `grep` to its title and `repeat_each` to the number of runs.
+- More lanes are off by default: the web lane on Rocky, openSUSE, SLES and Debian (`run_e2e_web_rocky` and so on), `run_e2e_pyrefly`, `run_e2e_remote_ssh`, `run_e2e_connect`, `run_e2e_jupyter`, and Workbench on the last stable release, on Rocky and on openSUSE (`run_e2e_workbench_stable`, `run_e2e_workbench_rocky`, `run_e2e_workbench_suse`).
 
 ### Github Actions Test Artifacts
 
 When a run is complete, you can debug any test failures that occurred using the HTML report. It has error info, test steps and screenshot(s). The report is the `playwright-report-<project>` artifact on the run in `positron-builds`, and it is kept for 3 days. For the merge lane, the report is also on the report server at `https://positron-reports.tail00da2.ts.net`, which you can open only from the Posit tailnet.
 
-Traces, log attachments and crash dumps are on by default locally. In CI, the PR lane and the merge lane keep traces for failed and retried tests, and log attachments and crash dumps are off. To override either way, set `E2E_TRACES`, `E2E_ATTACH_LOGS` or `E2E_ATTACH_CRASH_DUMPS` to `on` or `off`. Before anything is uploaded, CI scans the artifacts for secret values and skips the upload if it finds any.
+Traces, log attachments and crash dumps are on by default locally. In CI, a lane that turns on traces keeps them for failed and retried tests. Log attachments follow the same rule in a lane that turns them on, and crash dumps are off. To override either way, set `E2E_TRACES`, `E2E_ATTACH_LOGS` or `E2E_ATTACH_CRASH_DUMPS` to `on` or `off`. Before anything is uploaded, CI scans the artifacts for secret values and skips the upload if it finds any.
 
 > [!TIP]
 > To reproduce and debug a CI failure locally using the actual CI image, see [`.devcontainer/ci-arm/README.md`](../../.devcontainer/ci-arm/README.md).

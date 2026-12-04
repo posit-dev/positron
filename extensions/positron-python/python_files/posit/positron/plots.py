@@ -8,8 +8,9 @@ from __future__ import annotations
 import base64
 import logging
 import uuid
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from .execute_request import PositronExecuteRequest
 from .plot_comm import (
     GetIntrinsicSizeRequest,
     GetMetadataRequest,
@@ -18,12 +19,14 @@ from .plot_comm import (
     PlotFrontendEvent,
     PlotMetadata,
     PlotOrigin,
+    PlotRange,
     PlotRenderFormat,
     PlotRenderSettings,
     PlotResult,
     PlotSize,
     PlotUnit,
     RenderRequest,
+    RenderSize,
 )
 from .positron_comm import CommMessage, JsonRpcErrorCode, PositronComm
 
@@ -36,6 +39,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# Formats for which a size in inches is exact.
+VECTOR_FORMATS = ("pdf", "svg")
+
 MIME_TYPE = {
     "png": "image/png",
     "svg": "image/svg+xml",
@@ -46,16 +52,48 @@ MIME_TYPE = {
 
 
 def _render_to_plot_result(
-    render: Callable[[PlotSize | None, float, str], bytes],
+    render: Callable[[RenderSize | None, float, str], bytes],
     settings: PlotRenderSettings,
 ) -> PlotResult:
     """Render a plot and return a PlotResult with base64-encoded data."""
-    rendered = render(settings.size, settings.pixel_ratio, settings.format.value)
+    # Render settings always hold a pixel size; the renderer takes a unit-tagged size.
+    size = (
+        RenderSize(width=settings.size.width, height=settings.size.height, unit=PlotUnit.Pixels)
+        if settings.size is not None
+        else None
+    )
+    rendered = render(size, settings.pixel_ratio, settings.format.value)
     return PlotResult(
         data=base64.b64encode(rendered).decode(),
         mime_type=MIME_TYPE[settings.format.value],
         settings=settings,
     )
+
+
+def _current_execution() -> tuple[str, str, PlotOrigin | None]:
+    """Get the ID, code, and source origin of the execute_request currently being handled."""
+    # Imported lazily to avoid a circular import.
+    from .positron_ipkernel import PositronIPyKernel
+
+    kernel = cast("PositronIPyKernel", PositronIPyKernel.instance())
+    parent = kernel.get_parent("shell")
+    header: dict[str, Any] = cast("dict[str, Any]", parent.get("header", {}))
+    content: dict[str, Any] = cast("dict[str, Any]", parent.get("content", {}))
+
+    code_location = PositronExecuteRequest.from_message(parent).code_location
+    origin = None
+    if code_location is not None:
+        origin = PlotOrigin(
+            uri=code_location.uri,
+            range=PlotRange(
+                start_line=code_location.range.start.line,
+                start_character=code_location.range.start.character,
+                end_line=code_location.range.end.line,
+                end_character=code_location.range.end.character,
+            ),
+        )
+
+    return header.get("msg_id", ""), content.get("code", ""), origin
 
 
 class Plot:
@@ -111,6 +149,10 @@ class Plot:
 
         self._closed = False
 
+        # The settings of this plot's last render, which reflect its own sizing policy in
+        # the frontend (e.g. Square). Pre-renders for show and update events use these.
+        self._last_render_settings: PlotRenderSettings | None = None
+
         self._comm.on_msg(self._handle_msg, PlotBackendMessageContent)
         self._comm.on_close(self._handle_close)
 
@@ -126,6 +168,7 @@ class Plot:
 
         self._comm.open()
         self._closed = False
+        self._plots_service.register_plot(self)
 
     def close(self) -> None:
         """Close the plot."""
@@ -138,6 +181,9 @@ class Plot:
             self._on_close()
 
         self._comm.close()
+
+        # Drop the service's reference so the figure can be garbage collected.
+        self._plots_service.unregister_plot(self)
 
     def show(self) -> None:
         """Show the plot."""
@@ -164,8 +210,8 @@ class Plot:
             self._comm.send_event(PlotFrontendEvent.Update, params)
 
     def _generate_pre_render(self) -> PlotResult | None:
-        """Generate a pre-render using the current render settings."""
-        settings = self._plots_service.get_render_settings()
+        """Generate a pre-render at the plot's last render settings, else the service's."""
+        settings = self._last_render_settings or self._plots_service.get_render_settings()
         if settings is None:
             return None
         try:
@@ -183,6 +229,7 @@ class Plot:
                 request.params.size,
                 request.params.pixel_ratio,
                 request.params.format,
+                preview=request.params.preview is True,
             )
         elif isinstance(request, GetIntrinsicSizeRequest):
             self._handle_get_intrinsic_size()
@@ -193,10 +240,20 @@ class Plot:
 
     def _handle_render(
         self,
-        size: PlotSize | None,
+        size: RenderSize | None,
         pixel_ratio: float,
         format_: str,
+        *,
+        preview: bool,
     ) -> None:
+        # Inch sizes are only meaningful for vector formats, where the page size is exact.
+        if size is not None and size.unit == PlotUnit.Inches and format_ not in VECTOR_FORMATS:
+            self._comm.send_error(
+                JsonRpcErrorCode.INVALID_PARAMS,
+                f"A size in inches is only supported for vector formats, not '{PlotRenderFormat(format_).value}'.",
+            )
+            return
+
         try:
             rendered = self._render(size, pixel_ratio, format_)
         except Exception:
@@ -211,15 +268,19 @@ class Plot:
             return
 
         data = base64.b64encode(rendered).decode()
-
-        # Track render settings for future pre-renders
+        # An inch render is a one-off export with no pixel settings to report or pre-render at.
         settings = None
-        if size is not None:
+        if size is None or size.unit == PlotUnit.Pixels:
             settings = PlotRenderSettings(
-                size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
+                size=None
+                if size is None
+                else PlotSize(width=int(size.width), height=int(size.height)),
+                pixel_ratio=pixel_ratio,
+                format=PlotRenderFormat(format_),
             )
-            self._plots_service.update_render_settings(settings)
-
+        # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
+        if settings is not None and not preview:
+            self._last_render_settings = settings
         result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
         self._comm.send_result(data=result)
 
@@ -254,7 +315,7 @@ class Plot:
 class Renderer(Protocol):
     """A callable that renders a plot. See `plot_comm.RenderRequest` for parameter details."""
 
-    def __call__(self, size: PlotSize | None, pixel_ratio: float, format_: str) -> bytes: ...
+    def __call__(self, size: RenderSize | None, pixel_ratio: float, format_: str) -> bytes: ...
 
 
 class PlotsService:
@@ -275,9 +336,9 @@ class PlotsService:
 
         self._plots: list[Plot] = []
 
-        # Track the most recent render settings for pre-rendering.
-        # Initially None until we receive actual render settings from the frontend.
-        # Pre-renders will use the plot's intrinsic size when this is None.
+        # The settings to pre-render new and changed plots at, sent by the frontend's
+        # `did_change_plots_render_settings` notification. None until the first one
+        # arrives, and plots aren't pre-rendered until then.
         self._current_render_settings: PlotRenderSettings | None = None
 
     def update_render_settings(self, settings: PlotRenderSettings) -> None:
@@ -293,14 +354,11 @@ class PlotsService:
         render: Renderer,
         intrinsic_size: tuple[int, int],
         kind: str,
-        execution_id: str,
-        code: str,
         figure_num: int | str,
         on_close: Callable[[], None] | None = None,
-        origin: PlotOrigin | None = None,
     ) -> Plot:
         """
-        Create a plot.
+        Create a plot for the execute_request currently being handled.
 
         Parameters
         ----------
@@ -310,16 +368,10 @@ class PlotsService:
             The intrinsic size of the plot in inches.
         kind
             The kind of plot, e.g., 'Matplotlib', 'Seaborn', 'plotnine'.
-        execution_id
-            The ID of the execute_request that produced the plot.
-        code
-            The code fragment that produced the plot.
         figure_num
-            The matplotlib figure number, used for generating plot names.
+            The figure number, used for generating plot names.
         on_close
             An optional callback to invoke when the plot is closed.
-        origin
-            The origin (source file) of the plot, if known.
 
         See Also
         --------
@@ -331,14 +383,9 @@ class PlotsService:
         # Build data to send with comm_open
         open_data: dict = {}
 
-        # Generate a pre-render only when we already know the frontend's render
-        # settings (size, pixel ratio, format) from a previous render in this
-        # session. For the first plot of a session we have no settings yet, so a
-        # pre-render would be at the wrong (intrinsic) size: the frontend would
-        # display it and then immediately re-render at the actual pane size,
-        # causing a visible flash and a wasted render. Skipping it here keeps the
-        # behavior consistent with `_generate_pre_render`, which is used by the
-        # show/update events and already returns None when settings are unknown.
+        # Pre-render so the frontend can show the plot without asking for a render, which
+        # waits until the kernel is idle. Skip it until the frontend has sent render
+        # settings: an image at a guessed size would be shown and then replaced.
         render_settings = self._current_render_settings
         if render_settings is not None:
             try:
@@ -346,6 +393,8 @@ class PlotsService:
                 open_data["pre_render"] = pre_render.dict()
             except Exception:
                 logger.warning("Failed to generate pre-render for comm_open", exc_info=True)
+
+        execution_id, code, origin = _current_execution()
 
         plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data or None)
         plot = Plot(
@@ -360,11 +409,21 @@ class PlotsService:
             on_close,
             origin,
         )
-        self._plots.append(plot)
+        self.register_plot(plot)
         return plot
+
+    def register_plot(self, plot: Plot) -> None:
+        """Track an open plot so that it's closed on shutdown."""
+        if plot not in self._plots:
+            self._plots.append(plot)
+
+    def unregister_plot(self, plot: Plot) -> None:
+        """Stop tracking a closed plot."""
+        if plot in self._plots:
+            self._plots.remove(plot)
 
     def shutdown(self) -> None:
         """Shutdown the plots service."""
         for plot in list(self._plots):
+            # Closing a plot unregisters it.
             plot.close()
-            self._plots.remove(plot)

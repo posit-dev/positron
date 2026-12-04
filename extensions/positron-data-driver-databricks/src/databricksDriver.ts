@@ -25,6 +25,7 @@ import * as vscode from 'vscode';
 import { DatabricksConnection } from './databricksConnection.js';
 import { DatabricksAuthType, DatabricksConnectionOptions } from './databricksClient.js';
 import { DatabricksDataExplorerRpcHandler } from './databricksDataExplorerRpcHandler.js';
+import { DATABRICKS_ODBC_DRIVER_PATHS, ggsqlOdbcConnectLine, resolveOdbcDriver } from './ggsqlOdbc.js';
 import { signInToDatabricks } from './databricksSignIn.js';
 import { getManagedCredential, isWorkbenchManaged, resolveManagedCredential } from './workbenchCredentials.js';
 
@@ -112,6 +113,140 @@ export function parseDatabricksHttpPath(input: string): string {
 	}
 	// The UI's warehouse URL omits the API version; the SQL endpoint requires it.
 	return s.replace(/^\/sql\/warehouses\//, '/sql/1.0/warehouses/');
+}
+
+/** A host ggsql can put in `Host=`: a bare hostname, with no user, port, or path. */
+const BARE_HOSTNAME = /^[A-Za-z0-9.-]+$/;
+
+/** An HTTP path ggsql can put in `HTTPPath=`: an API path with no query. */
+const BARE_HTTP_PATH = /^\/[A-Za-z0-9/_.-]+$/;
+
+/**
+ * The HTTP path for a ggsql line, or undefined when there is none or ggsql cannot take it. A query
+ * is dropped: the Databricks UI shows warehouse URLs with `?o=<workspace id>`, which the ODBC driver
+ * does not need (the host names the workspace), and ggsql cuts the line at the first `?`.
+ *
+ * @param params The mechanism's parameter values.
+ */
+function ggsqlHttpPath(params: positron.DataConnectionParameterValues): string | undefined {
+	const httpPath = isNonEmptyString(params.httpPath) ? parseDatabricksHttpPath(params.httpPath).split('?')[0] : '';
+	return BARE_HTTP_PATH.test(httpPath) ? httpPath : undefined;
+}
+
+/**
+ * The ggsql connection code for the Workbench-managed credential. The line goes through ggsql's ODBC
+ * reader and carries no token: ggsql adds the Workbench token at connect time when `Host=` names
+ * the workspace Workbench issued it for. So the line stays the same when Workbench rotates the token,
+ * and the token never shows in the console.
+ *
+ * @param locator The workspace host or URL the Workbench credential was issued for.
+ * @param params The mechanism's parameter values, for the HTTP path and the session settings.
+ * @param driver The ODBC `Driver=` value (see {@link resolveOdbcDriver}).
+ */
+export function databricksWorkbenchGgsqlCode(
+	locator: string,
+	params: positron.DataConnectionParameterValues,
+	driver: string
+): positron.ConnectionCodeVariant[] {
+	const host = parseDatabricksHost(locator);
+	const httpPath = ggsqlHttpPath(params);
+	if (!BARE_HOSTNAME.test(host) || !httpPath) {
+		return [];
+	}
+	const common = commonFields(params);
+	const code = ggsqlOdbcConnectLine([
+		['Driver', driver],
+		['Host', host],
+		['Port', '443'],
+		['HTTPPath', httpPath],
+		['SSL', '1'],
+		['ThriftTransport', '2'],
+		['Catalog', common.catalog],
+		['Schema', common.schema],
+	]);
+	return code ? [{ id: 'ggsql', label: 'ggsql', code }] : [];
+}
+
+/**
+ * The first ggsql version that adds the Workbench token to a Databricks ODBC line (posit-dev/ggsql#625).
+ * ggsql 0.5.2, the latest release when this was written, adds it only for Snowflake.
+ * The ggsql maintainers expect posit-dev/ggsql#625 to ship in 0.6.0.
+ * TODO: confirm this matches the ggsql release that ships posit-dev/ggsql#625.
+ */
+const GGSQL_DATABRICKS_TOKEN_VERSION: readonly [number, number, number] = [0, 6, 0];
+
+/**
+ * Whether a ggsql of the given version adds the Workbench token to a Databricks line. A ggsql that
+ * does not would get a line that cannot sign in. A version that cannot be read is treated as too old.
+ *
+ * With no ggsql runtime (no version), the answer depends on the ggsql extension. With no extension,
+ * the answer is yes: offering ggsql then leads to Positron's dialog that tells the user to install
+ * it. With the extension, its runtime is not registered yet (the extension activates after startup,
+ * and discovery takes time), and its version is not known, so the answer is no until it registers.
+ *
+ * @param version The `languageVersion` of the preferred ggsql runtime, or undefined when there is none.
+ * @param ggsqlExtensionInstalled Whether an enabled extension contributes a ggsql language runtime.
+ */
+export function ggsqlAddsDatabricksToken(version: string | undefined, ggsqlExtensionInstalled: boolean): boolean {
+	if (version === undefined) {
+		return !ggsqlExtensionInstalled;
+	}
+	const match = /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)/.exec(version.trim());
+	if (!match?.groups) {
+		return false;
+	}
+	const parts = [match.groups.major, match.groups.minor, match.groups.patch].map(Number);
+	for (let i = 0; i < parts.length; i++) {
+		if (parts[i] !== GGSQL_DATABRICKS_TOKEN_VERSION[i]) {
+			return parts[i] > GGSQL_DATABRICKS_TOKEN_VERSION[i];
+		}
+	}
+	return true;
+}
+
+/** Whether an enabled extension contributes a language runtime for ggsql. */
+function ggsqlExtensionInstalled(): boolean {
+	return vscode.extensions.all.some(extension => {
+		const runtimes: unknown = extension.packageJSON?.contributes?.languageRuntimes;
+		return Array.isArray(runtimes) && runtimes.some(runtime => runtime?.languageId === 'ggsql');
+	});
+}
+
+/** Whether the ggsql that Connect With would run adds the Workbench token to a Databricks line. */
+async function preferredGgsqlAddsDatabricksToken(): Promise<boolean> {
+	try {
+		const runtime = await positron.runtime.getPreferredRuntime('ggsql');
+		return ggsqlAddsDatabricksToken(runtime?.languageVersion, ggsqlExtensionInstalled());
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A stand-in for the workspace host when checking whether a connection's settings make a ggsql line.
+ * The real host comes from the Workbench credential, which is read only when code is generated.
+ */
+const GGSQL_CHECK_HOST = 'workspace.cloud.databricks.com';
+
+/**
+ * The languages one connection can generate code for, for Connect With. R has no inline form for a
+ * service principal's credentials, and ggsql works only with the Workbench credential and settings
+ * that make a line (the same check {@link databricksWorkbenchGgsqlCode} makes).
+ *
+ * @param mechanismId The connection's mechanism.
+ * @param params The connection's parameter values.
+ */
+export function databricksConnectionLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): string[] {
+	switch (mechanismId) {
+		case WORKBENCH_MECHANISM_ID:
+			return databricksWorkbenchGgsqlCode(GGSQL_CHECK_HOST, params, 'Databricks').length > 0
+				? ['python', 'r', 'ggsql']
+				: ['python', 'r'];
+		case OAUTH_M2M_MECHANISM_ID:
+			return ['python'];
+		default:
+			return ['python', 'r'];
+	}
 }
 
 /**
@@ -474,6 +609,9 @@ export function createDatabricksDriver(
 ): positron.DataConnectionDriver {
 	// Load the SVG icon once at registration time.
 	const iconPath = path.join(context.extensionPath, 'media', 'logo', 'databricks.svg');
+	// The driver is built synchronously during activation and needs its icon before it registers.
+	// This is one small file bundled with the extension, read once.
+	// eslint-disable-next-line local/code-no-sync-fs
 	const iconSvg = readFileSync(iconPath, 'utf-8');
 
 	// Workbench Managed Credentials: the credential Posit Workbench provisions for this session. Its
@@ -563,7 +701,9 @@ export function createDatabricksDriver(
 		name: 'Databricks',
 		description: vscode.l10n.t('Connect to a Databricks workspace'),
 		iconSvg,
-		supportedLanguageIds: ['python', 'r'],
+		// ggsql reaches Databricks only through the Workbench credential, so it is offered only when
+		// Workbench supplies one. That is fixed for the session.
+		supportedLanguageIds: workbenchMechanism ? ['python', 'r', 'ggsql'] : ['python', 'r'],
 		mechanisms,
 		async connect(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnection> {
 			validateRequired(mechanismId, params);
@@ -576,7 +716,18 @@ export function createDatabricksDriver(
 			await connection.connect();
 			return connection;
 		},
+		async getSupportedLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<string[]> {
+			const languageIds = databricksConnectionLanguageIds(mechanismId, params);
+			if (languageIds.includes('ggsql') && !(await preferredGgsqlAddsDatabricksToken())) {
+				return languageIds.filter(languageId => languageId !== 'ggsql');
+			}
+			return languageIds;
+		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
+			// Every mechanism other than the Workbench credential has no ggsql line.
+			if (languageId === 'ggsql' && mechanismId !== WORKBENCH_MECHANISM_ID) {
+				return [];
+			}
 			if (mechanismId === WORKBENCH_MECHANISM_ID) {
 				// The workspace host has no form field; it is the one Workbench's credential was issued
 				// for. With no credential to read, there is no code to generate.
@@ -585,6 +736,13 @@ export function createDatabricksDriver(
 					host = (await getManagedCredential(DATABRICKS_AUTH_PROVIDER_ID, 'Databricks')).locator;
 				} catch {
 					return [];
+				}
+				if (languageId === 'ggsql') {
+					// An older ggsql would get a line it cannot sign in with.
+					if (!(await preferredGgsqlAddsDatabricksToken())) {
+						return [];
+					}
+					return databricksWorkbenchGgsqlCode(host, params, await resolveOdbcDriver(DATABRICKS_ODBC_DRIVER_PATHS, 'Databricks'));
 				}
 				return generateConnectionCode(mechanismId, languageId, { ...params, host });
 			}

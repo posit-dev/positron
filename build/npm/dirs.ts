@@ -61,7 +61,6 @@ export let dirs = [
 	'extensions/positron-zed',
 	// --- End Positron ---
 	'extensions/configuration-editing',
-	'extensions/copilot',
 	'extensions/css-language-features',
 	'extensions/css-language-features/server',
 	'extensions/debug-auto-launch',
@@ -202,5 +201,14 @@ if (POSITRON_EXTENSIONS_FILTER) {
 		console.log('Installing core dependencies only (root, build/, build/rspack, build/vite)');
 		dirs = dirs.filter(d => d === '' || d === 'build' || d.startsWith('build/'));
 	}
+}
+
+// POSITRON_SKIP_CORE_INSTALL=1: the npm-core cache was an exact hit, so install only the extensions.
+// build/rspack and build/vite aren't cached, but nothing on the extensions install needs them.
+export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
+if (skipCoreInstall) {
+	// .vscode/extensions are in the stable cache, so the volatile filter doesn't need them either.
+	const keepVscodeExtensions = POSITRON_EXTENSIONS_FILTER !== 'volatile';
+	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || (keepVscodeExtensions && d.startsWith('.vscode/extensions/')));
 }
 // --- End Positron ---

@@ -4,6 +4,9 @@ set -euo pipefail  # Exit on error, undefined vars, and pipe failures
 # install-npm-parallel.sh
 # Installs npm dependencies in parallel for root, build, remote, and test/e2e directories.
 # This script is used by CI workflows to speed up dependency installation.
+#
+# With POSITRON_SKIP_CORE_INSTALL=1 (exact npm-core cache hit) it installs only the extension
+# dirs. Callers that need test/e2e install it themselves.
 
 # Ensure npm cache dir exists. The composite action should set NPM_CONFIG_CACHE.
 NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE:-.npm-cache}
@@ -17,6 +20,40 @@ if [[ "$OSTYPE" == "msys" ]] || [[ "$OSTYPE" == "cygwin" ]] || [[ "$OSTYPE" == "
 	IS_WINDOWS=true
 elif [[ -n "${RUNNER_OS:-}" ]] && [[ "$RUNNER_OS" == "Windows" ]]; then
 	IS_WINDOWS=true
+fi
+
+# Core cache was an exact hit: check it, and if anything looks off, do the full install instead.
+if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
+	core_paths="$(bash -c 'source .github/cache-scripts/cache-paths.sh && printf "%s\n" "$NPM_CORE_PATHS"' || true)"
+	if ! NPM_CORE_PATHS="$core_paths" node build/npm/verify-core-cache.ts; then
+		echo "::warning::Restored core cache failed its check; running the full install instead."
+		unset POSITRON_SKIP_CORE_INSTALL
+	fi
+fi
+
+# Core cache passed its check: run the root install scripts directly, which install only the
+# extension dirs (see POSITRON_SKIP_CORE_INSTALL in build/npm/dirs.ts).
+if [ "${POSITRON_SKIP_CORE_INSTALL:-}" = "1" ]; then
+	echo "Core dependencies restored from cache; installing extensions only..."
+	export VSCODE_FORCE_INSTALL=1 npm_command=ci
+	# npm ci passes its flags to postinstall's child installs as npm_config_* env vars; set them
+	# here too, with an absolute cache path so every extension dir shares the restored cache.
+	# Set both cases: npm reads either, and the later one in the env wins.
+	if [ "$IS_WINDOWS" = true ]; then
+		abs_cache="$(cd "$NPM_CONFIG_CACHE" && pwd -W)"
+	else
+		abs_cache="$(cd "$NPM_CONFIG_CACHE" && pwd)"
+	fi
+	export NPM_CONFIG_CACHE="$abs_cache" npm_config_cache="$abs_cache" npm_config_prefer_offline=true npm_config_fetch_timeout=120000
+	if ! node build/npm/preinstall.ts || ! node build/npm/postinstall.ts; then
+		echo "ERROR: extensions install failed"
+		exit 1
+	fi
+	echo ""
+	# allow-any-unicode-next-line
+	echo "✅ npm install completed successfully"
+	echo ""
+	exit 0
 fi
 
 # On Windows, install core directories sequentially to avoid node-gyp race conditions

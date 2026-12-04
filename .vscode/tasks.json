@@ -24,7 +24,7 @@
 		},
 		{
 			"label": "Install & Watch (All)",
-			"detail": "Install dependencies and watch all of VS Code (core, extensions and copilot).",
+			"detail": "Install dependencies and watch all of VS Code (core and extensions).",
 			"dependsOn": [
 				"Install Dependencies",
 				"Watch"
@@ -204,48 +204,11 @@
 			}
 		},
 		{
-			"type": "npm",
-			"script": "watch-copilotd",
-			"label": "Copilot - Build",
-			"isBackground": true,
-			"presentation": {
-				"reveal": "never",
-				"group": "buildWatchers",
-				"close": false
-			},
-			"problemMatcher": [
-				"$esbuild-watch",
-				{
-					"owner": "typescript",
-					"applyTo": "closedDocuments",
-					"fileLocation": [
-						"relative",
-						"${workspaceFolder}/extensions/copilot"
-					],
-					"pattern": {
-						"regexp": "\\] ([^(]+)\\((\\d+,\\d+)\\): (.*)$",
-						"file": 1,
-						"location": 2,
-						"message": 3
-					},
-					"background": {
-						// --- Start Positron ---
-						// Fixes for the problem matcher
-						"activeOnStart": true,
-						"beginsPattern": "\\[watch:typecheck\\].*(Starting compilation|File change detected\\. Starting incremental compilation)",
-						"endsPattern": "\\[watch:typecheck\\].*Found \\d+ errors?\\. Watching for file changes"
-						// --- End Positron ---
-					}
-				}
-			]
-		},
-		{
 			"label": "Positron - Build",
 			"dependsOn": [
 				"Core - Transpile",
 				"Core - Typecheck",
-				"Ext - Build",
-				"Copilot - Build"
+				"Ext - Build"
 			],
 			"group": {
 				"kind": "build",
@@ -292,8 +255,7 @@
 				"E2E Tests - Build",
 				"Core - Transpile",
 				"Core - Typecheck",
-				"Ext - Build",
-				"Copilot - Build"
+				"Ext - Build"
 			],
 			"group": {
 				"kind": "build",
@@ -350,25 +312,12 @@
 			"problemMatcher": "$tsc"
 		},
 		{
-			"type": "npm",
-			"script": "kill-watch-copilotd",
-			"label": "Kill Copilot - Build",
-			"group": "build",
-			"presentation": {
-				"reveal": "never",
-				"group": "buildKillers",
-				"close": true
-			},
-			"problemMatcher": []
-		},
-		{
 			"label": "Kill VS Code - Build",
 			"dependsOn": [
 				"Kill Core - Transpile",
 				"Kill Core - Typecheck",
 				"Kill Ext - Build",
-				"Kill E2E Tests - Build",
-				"Kill Copilot - Build"
+				"Kill E2E Tests - Build"
 			],
 			"group": "build",
 			"problemMatcher": []
@@ -611,8 +560,7 @@
 				"Kill Ext - Build",
 				"Kill Core - Transpile",
 				"Kill Core - Typecheck",
-				"Kill E2E Tests - Build",
-				"Kill Copilot - Build"
+				"Kill E2E Tests - Build"
 			],
 			"group": "build",
 			"problemMatcher": []
@@ -836,30 +784,41 @@
 			"isBackground": false
 		},
 		{
-			// One-shot build of the sibling Posit Assistant checkout so its dist/
-			// is current before "Positron (with Assistant)" launches. Terminating
-			// (not a watcher): run `npm run watch:positron` separately for live
-			// rebuilds during the session.
-			"label": "Build Posit Assistant",
+			// Builds the sibling Posit Assistant checkout and keeps it rebuilding on save,
+			// so Reload Window picks up changes.
+			"label": "Watch Posit Assistant",
 			"type": "shell",
-			"command": "npm run build:positron",
+			"command": "npm run dev:positron",
 			"options": {
 				"cwd": "${workspaceFolder}/../assistant"
 			},
+			"isBackground": true,
 			"presentation": {
 				"reveal": "silent",
-				"close": true
+				"group": "assistant"
 			},
-			"problemMatcher": []
+			"problemMatcher": {
+				"owner": "posit-assistant",
+				"pattern": {
+					"regexp": "^(?:\\[[a-z]+\\] )?[✘▲] \\[([A-Z]+)\\] (.+)",
+					"severity": 1,
+					"message": 2
+				},
+				"background": {
+					"activeOnStart": true,
+					"beginsPattern": "@@assistant-positron-bundles-busy",
+					"endsPattern": "@@assistant-positron-bundles-ready"
+				}
+			}
 		},
 		{
 			// Prelaunch for "Positron (with Assistant)": run Positron's own
-			// dependency prep, then build the assistant. Both terminate before
-			// Positron launches.
+			// dependency prep, then start the assistant watcher. Positron launches
+			// once the watcher's first build is done.
 			"label": "Ensure Prelaunch Dependencies (with Assistant)",
 			"dependsOn": [
 				"Ensure Prelaunch Dependencies",
-				"Build Posit Assistant"
+				"Watch Posit Assistant"
 			],
 			"dependsOrder": "sequence"
 		}

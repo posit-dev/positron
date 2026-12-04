@@ -17,6 +17,10 @@ inputs:
   github-token:
     description: "GitHub token for private package access"
     required: true
+  skip-core-install:
+    description: "On an exact core cache hit, install only the extensions that missed. Set 'false' to always run the full install."
+    required: false
+    default: 'true'
 
 outputs:
   cache-npm-core-hit:
@@ -80,6 +84,8 @@ runs:
         #   volatile=miss, stable=hit  → filter=volatile (install volatile only)
         #   both hit OR both miss      → filter='' (install all or skip via parent condition)
         POSITRON_EXTENSIONS_FILTER: ${{ (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' && 'stable') || (steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' && steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true' && 'volatile') || '' }}
+        # Core cache hit exactly: install only the extensions that missed.
+        POSITRON_SKIP_CORE_INSTALL: ${{ inputs.skip-core-install == 'true' && steps.restore-caches.outputs.cache-npm-core-hit == 'true' && '1' || '' }}
       with:
         timeout_minutes: 30
         max_attempts: 3
@@ -89,7 +95,9 @@ runs:
         command: |
           set -e
           echo "::group::📦 Install node dependencies"
-          if [ -n "$POSITRON_EXTENSIONS_FILTER" ]; then
+          if [ "$POSITRON_SKIP_CORE_INSTALL" = "1" ]; then
+            echo "📦 Core restored from cache; installing extensions only (filter: ${POSITRON_EXTENSIONS_FILTER:-all})"
+          elif [ -n "$POSITRON_EXTENSIONS_FILTER" ]; then
             echo "📦 Installing with filter: $POSITRON_EXTENSIONS_FILTER"
           else
             echo "📦 Installing all dependencies"

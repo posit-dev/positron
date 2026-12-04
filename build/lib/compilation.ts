@@ -74,6 +74,7 @@ export function createCompile(src: string, { build, emitError, transpileOnly, pr
 		// Vitest files live in two places:
 		//   1. *.vitest.{ts,tsx} test files (anywhere in src/vs/)
 		//   2. src/vs/test/vitest/ infrastructure directory
+		//   3. src/vs/**/test/vitest/ shared helpers beside a contrib's tests
 		const isVitestFile = (filePath: string) =>
 			filePath.includes('.vitest.') ||
 			/(\/|\\)test(\/|\\)vitest(\/|\\)/.test(filePath);

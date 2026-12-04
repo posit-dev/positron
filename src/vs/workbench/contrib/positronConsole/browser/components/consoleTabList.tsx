@@ -5,6 +5,7 @@
 
 // CSS.
 import './consoleTabList.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,9 +15,10 @@ import { ConsoleTab } from './consoleTab.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
 import { PositronConsoleTabFocused } from '../../../../common/contextkeys.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
-import { PositronActionBarHoverManager } from '../../../../../platform/positronActionBar/browser/positronActionBarHoverManager.js';
+import { usePositronHoverManager } from '../../../../../platform/positronActionBar/browser/usePositronHoverManager.js';
+import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { isMacintosh } from '../../../../../base/common/platform.js';
+import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
 // ConsoleTabListProps interface.
 interface ConsoleTabListProps {
@@ -31,20 +33,10 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 
 	const tabListRef = useRef<HTMLDivElement>(null);
 
-	// One hover manager for the whole strip, mirroring how the action bar sets
-	// its own up in usePositronActionBarState. Sharing it across the tabs is
-	// what makes moving from one tab to the next show the next name instantly
-	// instead of waiting out the hover delay again.
-	const [hoverManager, setHoverManager] = useState<IHoverManager>();
-	useEffect(() => {
-		const disposableStore = new DisposableStore();
-		setHoverManager(disposableStore.add(new PositronActionBarHoverManager(
-			true,
-			services.configurationService,
-			services.hoverService
-		)));
-		return () => disposableStore.dispose();
-	}, [services.configurationService, services.hoverService]);
+	// One hover manager shared by every tab. Sharing it is what makes moving from
+	// one tab to the next show the next name instantly instead of waiting out the
+	// hover delay again.
+	const hoverManager = usePositronHoverManager();
 
 	// The sessions whose tab has no room left for its name. Names are hidden on
 	// every tab as soon as one of them runs out of room, so that the list
@@ -117,25 +109,58 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 	 * @param sessionId The Id of the session that should be active
 	 */
 	const handleChangeForegroundSession = async (sessionId: string): Promise<void> => {
-		// Find the session
-		const session = services.runtimeSessionService.getSession(sessionId);
-
-		if (session) {
-			// Set the session as the foreground session
-			services.runtimeSessionService.foregroundSession = session;
-		} else {
-			// It is possible for a console instance to exist without a
-			// session; this typically happens when we create a provisional
-			// instance while waiting for a session to be connected, but the
-			// session never connects. In this case we can't set the session as
-			// the foreground session, but we can still set the console
-			// instance as the active console instance.
-			services.positronConsoleService.setActivePositronConsoleSession(sessionId);
-		}
+		services.positronConsoleService.activateConsoleForSession(sessionId);
 	};
 
-	// Set the selected tab to the active console instance.
-	const handleKeyDown = (e: React.KeyboardEvent) => {
+	/**
+	 * Shows the context menu for the empty area of the tab list. Its one item
+	 * hides the tab list.
+	 * @param x The x coordinate to show the menu at.
+	 * @param y The y coordinate to show the menu at.
+	 */
+	const showEmptyAreaContextMenu = (x: number, y: number) => {
+		services.contextMenuService.showContextMenu({
+			getActions: () => [{
+				id: PositronConsoleTabsCommandId.HideTabs,
+				label: consoleHideTabsTitle,
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: () => services.commandService.executeCommand(PositronConsoleTabsCommandId.HideTabs, { focusConsole: true } satisfies IConsoleTabsCommandOptions)
+			}],
+			getAnchor: () => ({ x, y }),
+			anchorAlignment: AnchorAlignment.LEFT,
+			anchorAxisAlignment: AnchorAxisAlignment.VERTICAL
+		});
+	};
+
+	/**
+	 * Opens the empty area's context menu on right-click. Tabs open their own
+	 * menu, so only clicks on the list itself count.
+	 */
+	const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+		if (e.target !== e.currentTarget) {
+			return;
+		}
+		e.preventDefault();
+		showEmptyAreaContextMenu(e.clientX, e.clientY);
+	};
+
+	/**
+	 * Handles keys on the tab list. Shift+F10 and the Menu key open the empty
+	 * area's context menu, and the arrow keys, Home, and End switch consoles.
+	 */
+	const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+		// macOS fires no contextmenu event for these keys. Windows and Linux do, and
+		// handleContextMenu opens the menu there.
+		if (isMacintosh && e.target === e.currentTarget && ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) {
+			e.preventDefault();
+			e.stopPropagation();
+			const rect = e.currentTarget.getBoundingClientRect();
+			showEmptyAreaContextMenu(rect.left, rect.top);
+			return;
+		}
+
 		if (!consoleInstances || consoleInstances.length === 0) {
 			return;
 		}
@@ -191,10 +216,11 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 		<div
 			ref={tabListRef}
 			aria-orientation='vertical'
-			className='tabs-container'
+			className='tabs-container positron-scrollbar'
 			role='tablist'
 			style={{ height: props.height, width: props.width }}
 			tabIndex={0}
+			onContextMenu={handleContextMenu}
 			onKeyDown={handleKeyDown}
 		>
 			{consoleInstances.map((positronConsoleInstance) =>

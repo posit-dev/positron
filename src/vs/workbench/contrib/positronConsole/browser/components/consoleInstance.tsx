@@ -15,21 +15,26 @@ import * as nls from '../../../../../nls.js';
 import * as DOM from '../../../../../base/browser/dom.js';
 import { ConsoleInstanceItems } from './consoleInstanceItems.js';
 import { SubmittingOverlay } from './submittingOverlay.js';
+import { isWheelScrollUp } from './consoleWheel.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { disposableTimeout } from '../../../../../base/common/async.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IAction, Separator } from '../../../../../base/common/actions.js';
 import { FontInfo } from '../../../../../editor/common/config/fontInfo.js';
-import { isMacintosh, isWeb } from '../../../../../base/common/platform.js';
+import { isMacintosh } from '../../../../../base/common/platform.js';
 import { useStateRef } from '../../../../../base/browser/ui/react/useStateRef.js';
 import { FontConfigurationManager } from '../../../../browser/fontConfigurationManager.js';
+import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { PlotsDisplayLocation, POSITRON_PLOTS_VIEW_ID } from '../../../../services/positronPlots/common/positronPlots.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { POSITRON_CONSOLE_COPY, POSITRON_CONSOLE_PASTE, POSITRON_CONSOLE_SELECT_ALL } from '../positronConsoleIdentifiers.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { consoleRenameTitle } from '../../common/positronConsoleTabsCommands.js';
+import { LANGUAGE_RUNTIME_RENAME_SESSION_ID } from '../../../languageRuntime/browser/languageRuntimeActions.js';
 
 // ConsoleInstanceProps interface.
 interface ConsoleInstanceProps {
@@ -286,6 +291,21 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			enabled: true,
 			run: () => selectAllRuntimeItems()
 		});
+
+		// Notebook consoles are named after their notebook and can't be renamed.
+		const sessionId = props.positronConsoleInstance.sessionId;
+		if (props.positronConsoleInstance.sessionMetadata.sessionMode === LanguageRuntimeSessionMode.Console &&
+			services.runtimeSessionService.getSession(sessionId)) {
+			actions.push(new Separator());
+			actions.push({
+				id: LANGUAGE_RUNTIME_RENAME_SESSION_ID,
+				label: consoleRenameTitle,
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: () => services.commandService.executeCommand(LANGUAGE_RUNTIME_RENAME_SESSION_ID, sessionId)
+			});
+		}
 
 		// Show the context menu.
 		services.contextMenuService.showContextMenu({
@@ -732,22 +752,17 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 	};
 
 	/**
-	 * Fixes the scroll event override that VS Code drops to prevent gesture navigation.
-	 * @param e A WheelEvent<HTMLDivElement>
-	 */
-	const scrollOverrideHandler = (e: WheelEvent<HTMLDivElement>) => {
-		if (isWeb) {
-			consoleInstanceRef.current.scrollBy(e.deltaX, e.deltaY);
-		}
-	};
-
-	/**
 	 * onWheel event handler.
 	 * @param e A WheelEvent<HTMLDivElement> that describes a user interaction with the wheel.
 	 */
 	const wheelHandler = (e: WheelEvent<HTMLDivElement>) => {
-		// Negative delta Y immediantly engages scroll lock, if the console is scrollable.
-		if (e.deltaY < 0 && !props.positronConsoleInstance.scrollLocked) {
+		// Ctrl + wheel does not scroll the console, so it must not engage scroll lock.
+		if (!keepWheelFromWorkbench(e)) {
+			return;
+		}
+
+		// Scrolling up immediately engages scroll lock, if the console is scrollable.
+		if (!props.positronConsoleInstance.scrollLocked && isWheelScrollUp(e, isMacintosh)) {
 			props.positronConsoleInstance.scrollLocked = scrollable();
 			return;
 		}
@@ -791,7 +806,6 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			<div
 				ref={consoleInstanceContainerRef}
 				className='console-instance-container'
-				onWheel={scrollOverrideHandler}
 			>
 				<ConsoleInstanceItems
 					consoleInputWidth={consoleInputWidth}

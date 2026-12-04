@@ -1000,6 +1000,9 @@ class ReticulateRuntimeMetadata implements positron.LanguageRuntimeMetadata {
 	languageVersion = '1.0';
 	startupBehavior: positron.LanguageRuntimeStartupBehavior = positron.LanguageRuntimeStartupBehavior.Manual;
 	sessionLocation: positron.LanguageRuntimeSessionLocation = positron.LanguageRuntimeSessionLocation.Workspace;
+	// The kernel pre-renders plots at these settings, so a plot can be shown while
+	// code is still running.
+	uiSubscriptions = [positron.UiRuntimeNotifications.DidChangePlotsRenderSettings];
 }
 
 export class ReticulateProvider {

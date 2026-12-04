@@ -28,6 +28,10 @@ export interface LabeledTextInputProps {
 	autoFocus?: boolean;
 	max?: number;
 	min?: number;
+	/**
+	 * The granularity of a number input's value.
+	 */
+	step?: number;
 	type?: 'text' | 'number' | 'password';
 	error?: boolean;
 	/**
@@ -41,6 +45,7 @@ export interface LabeledTextInputProps {
 	 */
 	maxLength?: number;
 	disabled?: boolean;
+	readOnly?: boolean;
 }
 
 /**
@@ -83,6 +88,8 @@ export const LabeledTextInput = forwardRef<HTMLInputElement, LabeledTextInputPro
 					max={props.max}
 					maxLength={props.maxLength}
 					min={props.min}
+					readOnly={props.readOnly}
+					step={props.step}
 					type={props.type}
 					value={props.value}
 					onChange={props.onChange}

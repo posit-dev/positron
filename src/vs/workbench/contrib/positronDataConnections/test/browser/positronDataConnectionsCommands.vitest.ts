@@ -12,7 +12,7 @@ import { IDataConnectionInstance } from '../../../../services/positronDataConnec
 import { IDataConnectionDriver, IDataConnectionHandle, IDataConnectionLineageResult, IDataConnectionProfile } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { IDataConnectionsDriverManager } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionsDriverManager.js';
 import { IPositronDataConnectionsService } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
-import { IDataConnectionCodeCommandArgs, IDataConnectionSchemaCommandArgs, getDataConnectionCode, getDataConnectionLineage, getDataConnectionSchema, getDataConnections, revealDataConnectionNode } from '../../browser/positronDataConnectionsCommands.js';
+import { IDataConnectionCodeCommandArgs, IDataConnectionSchemaCommandArgs, getDataConnectionCode, getDataConnectionDetails, getDataConnectionLineage, getDataConnectionSchema, getDataConnections, revealDataConnectionNode } from '../../browser/positronDataConnectionsCommands.js';
 import { ConnectionsClientInstance } from '../../../../services/languageRuntime/common/languageRuntimeConnectionsClient.js';
 import { RuntimeClientState, RuntimeClientType } from '../../../../services/languageRuntime/common/languageRuntimeClientInstance.js';
 import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
@@ -62,19 +62,22 @@ function createCatalogStubs(
 }
 
 function createDriver(overrides: Partial<IDataConnectionDriver> = {}): IDataConnectionDriver {
+	const metadata = overrides.metadata ?? {
+		id: 'test-driver',
+		name: 'Test Driver',
+		description: '',
+		iconSvg: '',
+		supportedLanguageIds: ['python', 'r'],
+		mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
+	};
 	return stubInterface<IDataConnectionDriver>({
 		id: 'test-driver',
-		metadata: {
-			id: 'test-driver',
-			name: 'Test Driver',
-			description: '',
-			iconSvg: '',
-			supportedLanguageIds: ['python', 'r'],
-			mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
-		},
 		// No code by default; tests that care about the languages payload override this.
 		generateConnectionCode: vi.fn(async () => []),
+		// Every declared language by default, as a driver that does not narrow them answers.
+		getSupportedLanguageIds: vi.fn(async () => [...metadata.supportedLanguageIds]),
 		...overrides,
+		metadata,
 	});
 }
 
@@ -258,6 +261,20 @@ describe('getDataConnections', () => {
 
 		expect(result.summary).toBe(
 			'name=My Connection | driver=test-driver | mechanism=test-mechanism | languages= | parameters=host=localhost');
+	});
+
+	// A driver can support a language for only some of its connections. A language the summary
+	// lists is one the caller will ask for code in, so it lists what this connection supports.
+	it('lists the languages the connection supports, not all the driver declares', async () => {
+		const getSupportedLanguageIds = vi.fn(async () => ['python']);
+		const dataConnectionsService = createDataConnectionsService({ driver: createDriver({ getSupportedLanguageIds }) });
+
+		const [result] = await run(dataConnectionsService);
+
+		expect({ summary: result.summary, calls: getSupportedLanguageIds.mock.calls }).toEqual({
+			summary: 'name=My Connection | driver=test-driver | mechanism=test-mechanism | languages=python | parameters=host=localhost',
+			calls: [['test-mechanism', { host: 'localhost' }]],
+		});
 	});
 
 	// The summary line's own delimiters are ordinary characters in a connection string, so a value
@@ -478,6 +495,22 @@ describe('getDataConnectionCode', () => {
 			available: false,
 			reason: 'no-code',
 			supportedLanguageIds: ['python', 'r'],
+		});
+	});
+
+	// A language the driver declares but this connection cannot generate is not supported either:
+	// naming it in the reply would invite a retry that fails the same way.
+	it('reports no code for a language the connection does not support, naming those it does', async () => {
+		const { generateConnectionCode } = createCodeDriver();
+		const driver = createDriver({ generateConnectionCode, getSupportedLanguageIds: async () => ['python'] });
+		const dataConnectionsService = createDataConnectionsService({ driver });
+
+		expect({
+			result: await run(dataConnectionsService, { profileId: 'conn-1', languageId: 'r' }),
+			generated: generateConnectionCode.mock.calls.length,
+		}).toEqual({
+			result: { available: false, reason: 'no-code', supportedLanguageIds: ['python'] },
+			generated: 0,
 		});
 	});
 
@@ -986,6 +1019,72 @@ describe('getDataConnectionLineage', () => {
 	});
 });
 
+
+// A live connection with one table, `orders`, whose details are a single property. Only the handle
+// members the details lookup reads are set.
+function createDetailsInstance(profileId: string): IDataConnectionInstance {
+	return stubInterface<IDataConnectionInstance>({
+		profileId,
+		connectionHandle: stubInterface<IDataConnectionHandle>({
+			handle: 1,
+			releaseNodes: () => { },
+			getChildren: async () => [{
+				nodeHandle: 1, name: 'orders', kind: 'table', hasGetChildren: false, hasPreview: false, hasDetails: true,
+			}],
+			nodeGetDetails: async () => ({ sections: [{ kind: 'properties', properties: [{ name: 'Owner', value: 'ana' }] }] }),
+		}),
+	});
+}
+
+describe('getDataConnectionDetails', () => {
+	const ctx = createLightTestContainer().build();
+
+	function run(dataConnectionsService: IPositronDataConnectionsService, args?: unknown, enabled: boolean = true) {
+		ctx.instantiationService.stub(IConfigurationService, new TestConfigurationService({
+			'dataConnections.enabled': enabled,
+		}));
+		ctx.instantiationService.stub(ILogService, new NullLogService());
+		ctx.instantiationService.stub(IPositronDataConnectionsService, dataConnectionsService);
+		return getDataConnectionDetails(ctx.instantiationService, args);
+	}
+
+	it('reports the feature flag being off, without touching the service', async () => {
+		const getInstances = vi.fn(() => []);
+		const dataConnectionsService = stubInterface<IPositronDataConnectionsService>({ getInstances });
+
+		expect(await run(dataConnectionsService, { objectName: 'orders' }, false))
+			.toEqual({ available: false, reason: 'disabled' });
+		expect(getInstances).not.toHaveBeenCalled();
+	});
+
+	it('renders the named object\'s details from the live connection', async () => {
+		const dataConnectionsService = createInstancesService([createDetailsInstance('conn-a')]);
+
+		expect(await run(dataConnectionsService, { objectName: 'orders' })).toEqual({
+			profileId: 'conn-a',
+			objectName: 'orders',
+			kind: 'table',
+			lines: ['- Owner: ana'],
+			truncated: false,
+		});
+	});
+
+	it('rejects a whole schema line in place of a path, before connecting anything', async () => {
+		const getInstances = vi.fn(() => []);
+		const dataConnectionsService = stubInterface<IPositronDataConnectionsService>({ getInstances });
+
+		expect(await run(dataConnectionsService, { objectName: 'orders [table]' }))
+			.toEqual({ available: false, reason: 'invalid-arguments' });
+		expect(getInstances).not.toHaveBeenCalled();
+	});
+
+	it('reports an object that does not exist', async () => {
+		const dataConnectionsService = createInstancesService([createDetailsInstance('conn-a')]);
+
+		expect(await run(dataConnectionsService, { objectName: 'orders.missing' }))
+			.toEqual({ available: false, reason: 'object-not-found', resolvedPath: 'orders', candidateNames: [] });
+	});
+});
 
 describe('revealDataConnectionNode', () => {
 	const ctx = createLightTestContainer().build();

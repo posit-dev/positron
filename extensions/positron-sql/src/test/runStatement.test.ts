@@ -21,13 +21,8 @@ suite('sql.runStatement', () => {
 	let shownMessages: string[];
 
 	suiteSetup(async () => {
-		// The command is registered once the extension is active and `sql.enabled` is on.
+		// The command is registered once the extension is active, `sql.enabled` being on by default.
 		await vscode.extensions.getExtension('positron.positron-sql')!.activate();
-		await vscode.workspace.getConfiguration('sql').update('enabled', true, vscode.ConfigurationTarget.Global);
-	});
-
-	suiteTeardown(async () => {
-		await vscode.workspace.getConfiguration('sql').update('enabled', undefined, vscode.ConfigurationTarget.Global);
 	});
 
 	setup(() => {
@@ -55,6 +50,49 @@ suite('sql.runStatement', () => {
 			{ first: true, second: true, notifications: 2 },
 		);
 	});
+
+	test('sql.enabled switched off and back on: the command does nothing while off, then reaches the new session', async () => {
+		// The command is registered once, at activation, and outlives the session it passes to.
+		await vscode.window.showTextDocument(await sqlDocument('SELECT 1;'));
+		const configuration = vscode.workspace.getConfiguration('sql');
+		try {
+			await configuration.update('enabled', false, vscode.ConfigurationTarget.Global);
+			const offSettled = await settlesWithin(vscode.commands.executeCommand('sql.runStatement'));
+			const off = { settled: offSettled, notifications: shownMessages.length };
+			await configuration.update('enabled', undefined, vscode.ConfigurationTarget.Global);
+			const onSettled = await settlesWithin(vscode.commands.executeCommand('sql.runStatement'));
+			const on = { settled: onSettled, notifications: shownMessages.length };
+
+			assert.deepStrictEqual({ off, on }, { off: { settled: true, notifications: 0 }, on: { settled: true, notifications: 1 } });
+		} finally {
+			await configuration.update('enabled', undefined, vscode.ConfigurationTarget.Global);
+		}
+	});
+
+	for (const command of ['sql.runStatementWithoutAdvancing', 'sql.runToCurrentLine', 'sql.runFromCurrentLine']) {
+		test(`${command} finds a statement and asks for a connection, as sql.runStatement does`, async () => {
+			await vscode.window.showTextDocument(await sqlDocument('SELECT 1;'));
+
+			const settled = await settlesWithin(vscode.commands.executeCommand(command));
+
+			assert.deepStrictEqual({ settled, notifications: shownMessages.length }, { settled: true, notifications: 1 });
+		});
+	}
+
+	for (const [command, line, message] of [
+		['sql.runToCurrentLine', 0, 'No SQL statements found up to the current line.'],
+		['sql.runFromCurrentLine', 2, 'No SQL statements found from the current line.'],
+	] as const) {
+		test(`${command} says so when there is no statement on that side of the cursor`, async () => {
+			// Lines 0 and 2 are blank, above and below the statement.
+			const editor = await vscode.window.showTextDocument(await sqlDocument('\nSELECT 1;\n\n'));
+			editor.selection = new vscode.Selection(line, 0, line, 0);
+
+			await vscode.commands.executeCommand(command);
+
+			assert.deepStrictEqual(shownMessages, [message]);
+		});
+	}
 });
 
 /** Whether a promise settles within a second; far longer than a run that asks nothing takes. */

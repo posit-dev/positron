@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Other dependencies.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import { localize } from '../../../../../nls.js';
 import { INotebookCellDTO, INotebookContextDTO } from '../../../../common/positron/notebookAssistant.js';
 
@@ -51,7 +52,7 @@ export const AssistantPanelContext = (props: AssistantPanelContextProps) => {
 		}
 
 		return (
-			<div className='assistant-panel-context-expanded'>
+			<div className='assistant-panel-context-expanded positron-scrollbar'>
 				{context.allCells.map((cell) => (
 					<div key={cell.id} className='assistant-panel-context-cell'>
 						{localize('assistantPanel.context.cellItem', 'Cell {0} ({1})',

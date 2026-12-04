@@ -5,6 +5,7 @@
 
 // CSS.
 import './LatexOutput.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
@@ -23,7 +24,7 @@ export function LatexOutput({ content }: { content: string }) {
 	const latex = React.useMemo(() => normalizeLatex(content), [content]);
 
 	return (
-		<div className='positron-notebook-latex-output'>
+		<div className='positron-notebook-latex-output positron-scrollbar'>
 			<KatexMath displayMode latex={latex} />
 		</div>
 	);

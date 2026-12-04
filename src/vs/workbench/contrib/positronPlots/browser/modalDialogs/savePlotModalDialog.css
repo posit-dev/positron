@@ -1,125 +1,66 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2024 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2024-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.plot-preview-input {
-	height: 100%;
-	grid-template-rows: 1fr 1fr 2fr 1fr 4px 9fr;
-	grid-template-areas:
-		"browse"
-		"file"
-		"plot-input"
-		"use-intrinsic-size"
-		"preview-progress"
-		"preview";
-	grid-gap: 10px;
-	display: grid;
-}
-
-.plot-preview-input .use-intrinsic-size {
-	grid-area: use-intrinsic-size;
-}
-
-.plot-preview-input .plot-input {
-	grid-area: plot-input;
-	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	grid-template-areas:
-		"input input input"
-		"error error error";
-}
-
-.plot-input input {
-	grid-area: input;
-}
-
-.plot-preview-input .file {
-	display: flex;
-	flex-direction: row;
-	column-gap: 10px;
-	align-items: flex-end;
-}
-
-.plot-preview-input .file button {
-	margin-top: 4px;
-}
-
-.plot-input div.error {
-	padding-top: 4px;
-	grid-column: 1 / span 3;
-	display: flex;
-	flex-direction: column;
-	color: var(--vscode-errorForeground);
-}
-
-.plot-preview-input .labeled-text-input {
-	width: auto;
-}
-
-.plot-preview-input .plot-input .labeled-text-input input {
-	width: 100px;
-}
-
-.plot-preview-input .file .labeled-text-input input {
-	width: 200px;
-}
-
-.plot-preview-input .preview-progress {
-	grid-area: preview-progress;
-	display: flex;
-}
-
-.plot-preview-container {
-	height: 100%;
-	columns: 2;
+.save-plot-content {
 	display: flex;
 	flex-direction: column;
 	row-gap: 10px;
 }
 
-img.plot-preview {
-	max-height: 100%;
-	max-width: 100%;
-	position: relative;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
-	border-style: solid;
-	border-color: var(--vscode-positronModalDialog-contrastBackground);
-	border-width: thin;
-}
-
-.plot-save-dialog-action-bar {
+.save-plot-content .save-plot-file {
 	display: flex;
-	position: absolute;
-	justify-content: space-between;
-	bottom: 0;
-	left: 0;
-	right: 0;
-	height: 64px;
-	gap: 10px;
-	margin: 0 16px;
+	flex-direction: row;
+	column-gap: 16px;
+	align-items: flex-end;
 }
 
-.plot-preview-image-container {
-	overflow: hidden;
-	padding: 2px;
-	grid-area: preview;
+.save-plot-content .save-plot-file .labeled-text-input {
+	width: auto;
 }
 
-.plot-save-dialog-action-bar .left,
-.plot-save-dialog-action-bar .right {
+.save-plot-content .save-plot-file .labeled-text-input input {
+	/* Width, the gap, and Height below, so Format lines up with Resolution. */
+	width: 216px;
+}
+
+.save-plot-content .save-plot-file .drop-down-list-box {
+	min-width: 72px;
+	margin-top: 4px;
+}
+
+.save-plot-content .save-plot-error {
 	display: flex;
-	gap: 10px;
-	margin-top: 15px;
+	flex-direction: column;
+	color: var(--vscode-errorForeground);
 }
 
-.positron-modal-dialog-box .top-separator {
-	border-top: 1px solid var(--vscode-positronModalDialog-separator);
+.save-plot-content .save-plot-pdf-page {
+	display: flex;
+	flex-direction: row;
+	column-gap: 16px;
+	align-items: flex-end;
 }
 
-.positron-modal-dialog-box .plot-save-dialog-action-bar .action-bar-button {
-	width: 80px;
-	height: 32px;
+.save-plot-content .save-plot-pdf-page .drop-down-list-box {
+	margin-top: 4px;
+}
+
+.save-plot-content .save-plot-pdf-page .drop-down-list-box .title {
+	/* Room between the widest preset name and the chevron. */
+	padding-right: 64px;
+}
+
+.save-plot-content .save-plot-pdf-orientation {
+	display: flex;
+	flex-direction: column;
+	row-gap: 4px;
+	/* Lines the radio buttons up with the middle of the Size drop-down beside them. */
+	padding-bottom: 4px;
+}
+
+.save-plot-content .save-plot-pdf-orientation .radio-group {
+	flex-direction: row;
+	column-gap: 16px;
 }

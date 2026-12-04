@@ -4,9 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { URI } from '../../../../../base/common/uri.js';
+import { IPositronConnectionsService } from '../../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
+import { TestRuntimeClientInstance } from '../../../../services/languageRuntime/test/common/testRuntimeClientInstance.js';
 import { TestLanguageRuntimeSession } from '../../../../services/runtimeSession/test/common/testLanguageRuntimeSession.js';
 import { TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { CellExecutionState, DEFAULT_EXECUTION_CONFIG, ExecutionOutputEvent, ICellFragmentProgress, ICellOutput } from '../../common/quartoExecutionTypes.js';
@@ -14,10 +16,13 @@ import { Range } from '../../../../../editor/common/core/range.js';
 import type { IInputBoundary } from '../../../../../editor/common/languages.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { IModelService } from '../../../../../editor/common/services/model.js';
+import { ITextModel } from '../../../../../editor/common/model.js';
+import { ICodeLocation } from '../../../../services/positronConsole/common/codeLocation.js';
+import { IConsoleCodeAttribution } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createModelServices } from '../../../../../editor/test/common/testTextModel.js';
 import { RuntimeOnlineState, RuntimeOutputKind, LanguageRuntimeSessionLocation, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionMode, ILanguageRuntimeMetadata, RuntimeErrorBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionWillStartEvent, RuntimeClientType, RuntimeStartMode } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { QuartoExecutionManager, shouldSkipFirstCommandFinished } from '../../browser/quartoExecutionManager.js';
 import { PromptInputState, IPromptInputModel } from '../../../../../platform/terminal/common/capabilities/commandDetection/promptInputModel.js';
 import { IQuartoKernelManager } from '../../browser/quartoKernelManager.js';
@@ -28,13 +33,13 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEphemeralStateService } from '../../../../../platform/ephemeralState/common/ephemeralState.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
-import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { ITerminalService } from '../../../terminal/browser/terminal.js';
 import { IMissingPackagesPreflightService } from '../../../positronMissingPackages/browser/missingPackagesPreflightService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { QUARTO_INLINE_OUTPUT_SPLIT_STATEMENTS_KEY } from '../../common/positronQuartoConfig.js';
 
@@ -73,6 +78,13 @@ describe('shouldSkipFirstCommandFinished', () => {
 	});
 });
 
+/** Session connection codes, as Positron records them; set per test. */
+const sessionConnectionCodes = new Map<string, string>();
+const connectionsService = stubInterface<IPositronConnectionsService>({
+	getSessionConnectionCode: (sessionId: string) => sessionConnectionCodes.get(sessionId),
+	onDidChangeSessionConnectionCode: Event.None,
+});
+
 describe('QuartoExecutionManager', () => {
 	const ctx = createLightTestContainer().build();
 	const logService = new NullLogService();
@@ -108,7 +120,7 @@ describe('QuartoExecutionManager', () => {
 		const mockEphemeralStateService = new MockEphemeralStateService();
 		const mockWorkspaceContextService = new MockWorkspaceContextService();
 		mockConsoleService = new RecordingConsoleService();
-		mockRuntimeSessionService = new MockRuntimeSessionService();
+		mockRuntimeSessionService = ctx.disposables.add(new MockRuntimeSessionService());
 		configurationService = new TestConfigurationService();
 		const mockTerminalService = new MockTerminalService();
 		const modelDisposables = ctx.disposables.add(new DisposableStore());
@@ -138,7 +150,8 @@ describe('QuartoExecutionManager', () => {
 			stubInterface<IMissingPackagesPreflightService>({
 				confirmBeforeRun: () => Promise.resolve(true),
 			}),
-			createTestRuntimeStartupService(['python', 'r']),
+			createTestRuntimeStartupService(['python', 'r', 'ggsql']),
+			connectionsService,
 		);
 		ctx.disposables.add(executionManager);
 	});
@@ -209,6 +222,421 @@ describe('QuartoExecutionManager', () => {
 				state: RuntimeOnlineState.Idle,
 			});
 			await executionPromise;
+		});
+	});
+
+	describe('Code location', () => {
+		// Ark accepts a code location only when the range spans one line per
+		// newline in the code and the end character is the last line's length
+		// in UTF-8 bytes (relative to the start on a one-line range). It drops
+		// any other location, so each expected range below satisfies that.
+
+		function rCell(id: string, codeStartLine: number, codeEndLine: number): QuartoCodeCell {
+			return {
+				id,
+				index: 0,
+				language: 'r',
+				startLine: codeStartLine - 1,
+				endLine: codeEndLine + 1,
+				codeStartLine,
+				codeEndLine,
+				label: undefined,
+				options: '',
+				contentHash: id,
+			};
+		}
+
+		/** Use a real text model with the given lines for the document. */
+		function useDocument(cells: QuartoCodeCell[], documentLines: string[], primaryLanguage = 'r'): void {
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel(cells, documentLines, primaryLanguage));
+			mockEditorService.textModel = ctx.disposables.add(modelService.createModel(documentLines.join('\n'), null));
+		}
+
+		function sentCode(code: string, attribution: IConsoleCodeAttribution | undefined): { code: string; range: ICodeLocation['range'] | undefined } {
+			const location: ICodeLocation | undefined = attribution?.metadata?.codeLocation;
+			return { code, range: location?.range };
+		}
+
+		/** Runs `run`, finishing each kernel execution, and returns what was sent. */
+		async function executeOnKernel(run: () => Promise<void>, executions = 1) {
+			const executeSpy = vi.spyOn(mockSession, 'execute');
+			const promise = run();
+			for (let i = 0; i < executions; i++) {
+				const executionId = await mockKernelManager.waitForExecution();
+				mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
+				mockSession.setRuntimeState(RuntimeState.Ready);
+			}
+			await promise;
+			return executeSpy.mock.calls.map(([code, , , , attribution]) => sentCode(code, attribution));
+		}
+
+		it('sends the end of the last line for a whole cell, in UTF-8 bytes', async () => {
+			const cell = rCell('location-whole-cell', 2, 4);
+			useDocument([cell], ['```{r}', '#| echo: false', 'x <- 1', 'y <- "é"', '```']);
+
+			const sent = await executeOnKernel(() => executionManager.executeCell(URI.file('/location-whole-cell.qmd'), cell));
+
+			expect(sent).toEqual([{
+				code: 'x <- 1\ny <- "é"',
+				range: { start: { line: 2, character: 0 }, end: { line: 3, character: 9 } },
+			}]);
+		});
+
+		it('sends a valid range for a one-line cell', async () => {
+			const cell = rCell('location-one-line', 2, 2);
+			useDocument([cell], ['```{r}', 'plot(1:10)', '```']);
+
+			const sent = await executeOnKernel(() => executionManager.executeCell(URI.file('/location-one-line.qmd'), cell));
+
+			expect(sent).toEqual([{
+				code: 'plot(1:10)',
+				range: { start: { line: 1, character: 0 }, end: { line: 1, character: 10 } },
+			}]);
+		});
+
+		it('keeps the start column of a selection that starts mid-line', async () => {
+			const cell = rCell('location-selection', 2, 3);
+			useDocument([cell], ['```{r}', 'é <- f(a, b)', 'g(é)', '```']);
+
+			// Select from `f(` on the first line to the end of the second line.
+			const sent = await executeOnKernel(() => executionManager.executeInlineCells(
+				URI.file('/location-selection.qmd'), [new Range(2, 6, 3, 5)]));
+
+			expect(sent).toEqual([{
+				code: 'f(a, b)\ng(é)',
+				range: { start: { line: 1, character: 6 }, end: { line: 2, character: 5 } },
+			}]);
+		});
+
+		it('clamps a range that runs past the end of the document', async () => {
+			// The cell still claims line 3, but the document now ends at line 2,
+			// as when lines are deleted while the cell is queued.
+			const cell = rCell('location-stale', 2, 3);
+			useDocument([cell], ['```{r}', 'x <- 1']);
+
+			const sent = await executeOnKernel(() => executionManager.executeInlineCells(
+				URI.file('/location-stale.qmd'), [new Range(2, 1, 3, 1)]));
+
+			expect(sent).toEqual([{
+				code: 'x <- 1',
+				range: { start: { line: 1, character: 0 }, end: { line: 1, character: 6 } },
+			}]);
+		});
+
+		it('sends each statement its own range when a cell is split', async () => {
+			const cell = rCell('location-split', 2, 5);
+			useDocument([cell], ['```{r}', 'values <- list(', '  1', ')', 'values[[1]]', '```']);
+			ctx.disposables.add(languageFeaturesService.inputBoundaryProvider.register(
+				{ language: 'r', scheme: 'inmemory', pattern: '**/quarto-input-boundaries/*' },
+				{
+					provideInputBoundaries: () => [
+						{ kind: 'complete', range: { start: 0, end: 3 } },
+						{ kind: 'complete', range: { start: 3, end: 4 } },
+					],
+				}
+			));
+
+			const sent = await executeOnKernel(() => executionManager.executeCell(URI.file('/location-split.qmd'), cell), 2);
+
+			expect(sent).toEqual([
+				{
+					code: 'values <- list(\n  1\n)',
+					range: { start: { line: 1, character: 0 }, end: { line: 3, character: 1 } },
+				},
+				{
+					code: 'values[[1]]',
+					range: { start: { line: 4, character: 0 }, end: { line: 4, character: 11 } },
+				},
+			]);
+		});
+
+		it('sends the statement range for a single statement between blank lines', async () => {
+			const cell = rCell('location-single-statement', 2, 4);
+			useDocument([cell], ['```{r}', '', 'plot(1:10)', '', '```']);
+			ctx.disposables.add(languageFeaturesService.inputBoundaryProvider.register(
+				{ language: 'r', scheme: 'inmemory', pattern: '**/quarto-input-boundaries/*' },
+				{
+					provideInputBoundaries: () => [
+						{ kind: 'whitespace', range: { start: 0, end: 1 } },
+						{ kind: 'complete', range: { start: 1, end: 2 } },
+						{ kind: 'whitespace', range: { start: 2, end: 3 } },
+					],
+				}
+			));
+
+			const sent = await executeOnKernel(() => executionManager.executeCell(URI.file('/location-single-statement.qmd'), cell));
+
+			expect(sent).toEqual([{
+				code: 'plot(1:10)',
+				range: { start: { line: 2, character: 0 }, end: { line: 2, character: 10 } },
+			}]);
+		});
+
+		it('sends a valid range for a cell run through the console', async () => {
+			const cell = rCell('location-console', 2, 3);
+			useDocument([cell], ['```{r}', 'x <- 1', 'print(x)', '```'], 'python');
+			mockRuntimeSessionService.setConsoleSessionForLanguage('r', mockSession);
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			const promise = executionManager.executeCell(URI.file('/location-console.qmd'), cell);
+			const executionId = await mockConsoleService.waitForExecution();
+			mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
+			await promise;
+
+			const sent = consoleSpy.mock.calls.map(([, , code, attribution]) => sentCode(code, attribution));
+			expect(sent).toEqual([{
+				code: 'x <- 1\nprint(x)',
+				range: { start: { line: 1, character: 0 }, end: { line: 2, character: 8 } },
+			}]);
+		});
+
+		it('leaves the session to the console service when the language\'s console session has exited', async () => {
+			const cell = rCell('location-console-exited', 2, 3);
+			const documentUri = URI.file('/location-console-exited.qmd');
+			useDocument([cell], ['```{r}', 'x <- 1', 'print(x)', '```'], 'python');
+			const exited = ctx.disposables.add(new TestLanguageRuntimeSession(createSessionMetadata('exited-r'), TestLanguageRuntimeMetadata));
+			exited.setRuntimeState(RuntimeState.Exited);
+			mockRuntimeSessionService.setConsoleSessionForLanguage('r', exited);
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			// No session starts in the mocks to end the run, so it is cancelled.
+			const cts = ctx.disposables.add(new CancellationTokenSource());
+			const promise = executionManager.executeCell(documentUri, cell, cts.token);
+			await mockConsoleService.waitForExecution();
+			cts.cancel();
+			await promise.catch(() => undefined);
+
+			// the session ID: none, so that the console service starts or picks a live one
+			expect(consoleSpy.mock.calls.map(call => call[1])).toEqual([undefined]);
+		});
+	});
+
+	describe('connectPreamble', () => {
+		const lines = [
+			'```{sql}', '-- @connect: duckdb://a.db', 'SELECT 1;', 'SELECT 2;', '```',   // 1-5
+			'```{sql}', 'SELECT 3', '```',                                              // 6-8
+		];
+		function cell(id: string, index: number, start: number, end: number): QuartoCodeCell {
+			return { id, index, language: 'sql', startLine: start, endLine: end, codeStartLine: start + 1, codeEndLine: end - 1, label: undefined, options: '', contentHash: id };
+		}
+
+		it('names the cell\'s database ahead of code that does not, unless the session is already on it', async () => {
+			const documentUri = URI.file('/test-connect-preamble.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], lines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return lines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			sessionConnectionCodes.set('on-a', '-- @connect: duckdb://a.db');
+
+			expect([
+				await executionManager.connectPreamble(documentUri, 3, 'SELECT 1;', undefined),
+				await executionManager.connectPreamble(documentUri, 7, 'SELECT 3', 'fresh'),
+				await executionManager.connectPreamble(documentUri, 7, 'SELECT 3', 'on-a'),
+				await executionManager.connectPreamble(documentUri, 2, '-- @connect: duckdb://a.db\nSELECT 1;', undefined),
+			]).toEqual(['-- @connect: duckdb://a.db\n', '-- @connect: duckdb://a.db\n', '', '']);
+		});
+
+		it('gives the console a cell\'s code without its option lines, and with the @connect it needs', async () => {
+			const optionLines = [
+				'```{ggsql}', '#| label: q', '-- @connect: duckdb://a.db', 'SELECT 1;', '```',   // 1-5
+				'```{python}', '#| label: p', 'x = 1', '```',                                    // 6-9
+			];
+			const ggsql: QuartoCodeCell = { ...cell('a', 0, 1, 5), language: 'ggsql' };
+			const python: QuartoCodeCell = { ...cell('p', 1, 6, 9), language: 'python' };
+			const documentUri = URI.file('/test-console-code.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([ggsql, python], optionLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return optionLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+
+			expect([
+				// the whole cell selected: the options go, and its own @connect stays first
+				await executionManager.consoleCode(documentUri, 2, '#| label: q\n-- @connect: duckdb://a.db\nSELECT 1;', undefined),
+				// a statement below the @connect: the cell's @connect goes ahead of it
+				await executionManager.consoleCode(documentUri, 4, 'SELECT 1;', undefined),
+				// a cell that doesn't run in ggsql is sent as it is
+				await executionManager.consoleCode(documentUri, 7, '#| label: p\nx = 1', undefined),
+			]).toEqual([
+				'-- @connect: duckdb://a.db\nSELECT 1;',
+				'-- @connect: duckdb://a.db\nSELECT 1;',
+				'#| label: p\nx = 1',
+			]);
+		});
+
+		it('finds a cell the Quarto extension runs by its code, to give it the @connect it inherits', async () => {
+			const documentUri = URI.file('/test-console-cell.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], lines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return lines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+
+			expect([
+				// the second cell, which inherits the first one's database
+				await executionManager.consoleCode(documentUri, undefined, 'SELECT 3\n', undefined),
+				// code that is no cell's runs as it is
+				await executionManager.consoleCode(documentUri, undefined, 'SELECT 4', undefined),
+			]).toEqual([
+				'-- @connect: duckdb://a.db\nSELECT 3\n',
+				'SELECT 4',
+			]);
+		});
+
+		it('reads the cells as they are after an edit that is not yet parsed', async () => {
+			const edited = [...lines.slice(0, 7), 'SELECT 4', '```'];   // a line added to the second cell
+			const documentUri = URI.file('/test-connect-unparsed.qmd');
+			const model = new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], edited);
+			model.pendingCells = [cell('a', 0, 1, 5), cell('b', 1, 6, 9)];
+			mockDocumentModelService.setMockModel(model);
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return edited.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+
+			// line 8 is past the second cell's code as last parsed
+			expect(await executionManager.consoleCode(documentUri, 8, 'SELECT 4', undefined))
+				.toBe('-- @connect: duckdb://a.db\nSELECT 4');
+		});
+
+		it('returns CRLF code that needs nothing added as it came', async () => {
+			const documentUri = URI.file('/test-console-crlf.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('a', 0, 1, 5), cell('b', 1, 6, 8)], lines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return lines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const code = '-- @connect: duckdb://a.db\r\nSELECT 1;';
+
+			expect(await executionManager.consoleCode(documentUri, 2, code, undefined)).toBe(code);
+		});
+
+		it('sends a cell\'s database once to a session it has seen start, and resets one that names none', async () => {
+			const resetLines = [
+				'```{sql}', 'SELECT 0', '```',                                                // 1-3
+				'```{sql}', '-- @connect: duckdb://a.db', 'CREATE TEMP TABLE t AS SELECT 1;', 'SELECT * FROM t;', '```', // 4-8
+			];
+			const documentUri = URI.file('/test-connect-once.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('z', 0, 1, 3), cell('a', 1, 4, 8)], resetLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return resetLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const ggsql = ctx.disposables.add(new TestLanguageRuntimeSession(createSessionMetadata('ggsql-session'), { ...TestLanguageRuntimeMetadata, languageId: 'ggsql' }));
+			mockRuntimeSessionService.willStartSession.fire({ session: ggsql, startMode: RuntimeStartMode.Starting, activate: false, hasConsole: true });
+			const startupComm = ctx.disposables.add(new TestRuntimeClientInstance('startup', RuntimeClientType.Connection));
+			ggsql.receiveClientCreatedMessage(startupComm, { data: { code: '-- @connect: duckdb://memory' } });
+
+			expect([
+				// two statements run in quick succession, before ggsql reports the first move
+				await executionManager.consoleCode(documentUri, 6, 'CREATE TEMP TABLE t AS SELECT 1;', 'ggsql-session'),
+				await executionManager.consoleCode(documentUri, 7, 'SELECT * FROM t;', 'ggsql-session'),
+				// a cell before any @connect runs against the database the session started on
+				await executionManager.consoleCode(documentUri, 2, 'SELECT 0', 'ggsql-session'),
+			]).toEqual([
+				'-- @connect: duckdb://a.db\nCREATE TEMP TABLE t AS SELECT 1;',
+				'SELECT * FROM t;',
+				'-- @connect: duckdb://memory\nSELECT 0',
+			]);
+		});
+
+		it('resets a restarted session to ggsql\'s default database for a cell that names none', async () => {
+			const restartLines = [
+				'```{sql}', 'SELECT current_database() AS db;', '```',                // 1-3
+				'```{sql}', '-- @connect: sqlite://out/bikeshare.sqlite', 'SELECT 1;', '```', // 4-7
+			];
+			const documentUri = URI.file('/test-connect-restart.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell('z', 0, 1, 3), cell('s', 1, 4, 7)], restartLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return restartLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+			const ggsql = ctx.disposables.add(new TestLanguageRuntimeSession(createSessionMetadata('ggsql-restart'), { ...TestLanguageRuntimeMetadata, languageId: 'ggsql' }));
+			mockRuntimeSessionService.willStartSession.fire({ session: ggsql, startMode: RuntimeStartMode.Starting, activate: false, hasConsole: true });
+			ggsql.setRuntimeState(RuntimeState.Exited);
+			// The new kernel's startup comm opens before Positron listens for
+			// comms, and is never listed for a restart, so nothing reports it.
+			const sqlite = await executionManager.consoleCode(documentUri, 5, '-- @connect: sqlite://out/bikeshare.sqlite\nSELECT 1;', 'ggsql-restart');
+			ggsql.receiveInputMessage({ parent_id: 'sqlite', code: sqlite });
+			const moveComm = ctx.disposables.add(new TestRuntimeClientInstance('move', RuntimeClientType.Connection));
+			ggsql.receiveClientCreatedMessage(moveComm, { data: { code: '-- @connect: sqlite://out/bikeshare.sqlite' } });
+
+			expect(await executionManager.consoleCode(documentUri, 2, 'SELECT current_database() AS db;', 'ggsql-restart'))
+				.toBe('-- @connect: duckdb://memory\nSELECT current_database() AS db;');
+		});
+
+		it('passes over an earlier cell with eval: false, which a render never runs', async () => {
+			const evalLines = [
+				'```{sql}', '-- @connect: duckdb://a.db', 'SELECT 1;', '```',                       // 1-4
+				'```{sql}', '--| eval: false  # draft only', '-- @connect: duckdb://scratch.db', 'SELECT 2;', '```', // 5-9
+				'```{sql}', 'SELECT 3', '```',                                                    // 10-12
+			];
+			const documentUri = URI.file('/test-connect-eval-false.qmd');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel(
+				[cell('a', 0, 1, 4), cell('s', 1, 5, 9), cell('b', 2, 10, 12)], evalLines));
+			mockEditorService.getValueInRangeCallback = (range: unknown) => {
+				const r = range as { startLineNumber: number; endLineNumber: number };
+				return evalLines.slice(r.startLineNumber - 1, r.endLineNumber).join('\n');
+			};
+
+			expect([
+				// a later cell inherits from the cell before the skipped one
+				await executionManager.connectPreamble(documentUri, 11, 'SELECT 3', undefined),
+				// the eval: false cell, run by hand, still runs against its own database
+				await executionManager.connectPreamble(documentUri, 8, 'SELECT 2;', undefined),
+			]).toEqual(['-- @connect: duckdb://a.db\n', '-- @connect: duckdb://scratch.db\n']);
+		});
+	});
+
+	describe('SQL cells', () => {
+		function sqlCell(id: string): QuartoCodeCell {
+			return {
+				id,
+				index: 0,
+				language: 'sql',
+				startLine: 1,
+				endLine: 3,
+				codeStartLine: 2,
+				codeEndLine: 2,
+				label: undefined,
+				options: '',
+				contentHash: id,
+			};
+		}
+
+		it('runs a {sql} cell in the ggsql console, and finishes when ggsql goes idle', async () => {
+			const documentUri = URI.file('/test-sql-cell.qmd');
+			const cell = sqlCell('sql-cell');
+			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel([cell], ['```{sql}', 'SELECT 1', '```']));
+			mockEditorService.getValueInRangeCallback = () => 'SELECT 1';
+			mockRuntimeSessionService.setConsoleSessionForLanguage('ggsql', mockSession);
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			const executionPromise = executionManager.executeCell(documentUri, cell);
+			const executionId = await mockConsoleService.waitForExecution();
+			mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
+			await executionPromise;
+
+			// Sent whole even if incomplete, so the runtime reports it rather than the
+			// console holding it for more input and the cell never finishing.
+			expect([consoleSpy.mock.calls[0][0], consoleSpy.mock.calls[0][5]]).toEqual(['ggsql', true]);
+			expect(executionManager.getExecutionState(cell.id)).toBe(CellExecutionState.Completed);
+		});
+
+		it('leaves a {sql} cell to knitr in a document knitr renders, without failing it', async () => {
+			const documentUri = URI.file('/test-sql-knitr.qmd');
+			const cell = sqlCell('sql-knitr');
+			const model = new MockQuartoDocumentModel([cell], ['```{sql}', 'SELECT 1', '```'], 'r');
+			model.knitrEngine = true;
+			mockDocumentModelService.setMockModel(model);
+			mockEditorService.getValueInRangeCallback = () => 'SELECT 1';
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			await executionManager.executeCell(documentUri, cell);
+
+			expect(consoleSpy).not.toHaveBeenCalled();
+			expect(executionManager.getExecutionState(cell.id)).toBe(CellExecutionState.Idle);
 		});
 	});
 
@@ -318,6 +746,136 @@ describe('QuartoExecutionManager', () => {
 			expect(consoleSpy).not.toHaveBeenCalled();
 			expect(executionManager.getExecutionState(mermaidCell.id)).toBe(CellExecutionState.Idle);
 			expect(executionManager.getExecutionState(pythonCell.id)).toBe(CellExecutionState.Completed);
+		});
+	});
+
+	describe('Rcpp cells', () => {
+		// knitr's Rcpp engine compiles an {Rcpp} cell in R with Rcpp::sourceCpp(),
+		// so Positron runs it the same way, in R's session.
+
+		function rcppCell(id: string, codeStartLine: number, codeEndLine: number, index = 0): QuartoCodeCell {
+			return {
+				id,
+				index,
+				language: 'Rcpp',
+				startLine: codeStartLine - 1,
+				endLine: codeEndLine + 1,
+				codeStartLine,
+				codeEndLine,
+				label: undefined,
+				options: '',
+				contentHash: id,
+			};
+		}
+
+		const documentLines = [
+			'```{Rcpp}',
+			'//| label: one',
+			'#include <Rcpp.h>',
+			'// [[Rcpp::export]]',
+			'int one() { return 1; }',
+			'```',
+		];
+		const compiled = 'Rcpp::sourceCpp(code = r"--(#include <Rcpp.h>\n// [[Rcpp::export]]\nint one() { return 1; })--")';
+
+		/** Use a real text model with the given lines for the document, which knitr renders unless `knitrEngine` is false. */
+		function useDocument(cells: QuartoCodeCell[], lines: string[], primaryLanguage: string, knitrEngine = true): void {
+			const model = new MockQuartoDocumentModel(cells, lines, primaryLanguage);
+			model.knitrEngine = knitrEngine;
+			mockDocumentModelService.setMockModel(model);
+			mockEditorService.textModel = ctx.disposables.add(modelService.createModel(lines.join('\n'), null));
+		}
+
+		/** Runs `run`, finishing each kernel execution, and returns the code sent. */
+		async function executeOnKernel(run: () => Promise<void>, executions = 1): Promise<string[]> {
+			const executeSpy = vi.spyOn(mockSession, 'execute');
+			const promise = run();
+			for (let i = 0; i < executions; i++) {
+				const executionId = await mockKernelManager.waitForExecution();
+				mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
+				mockSession.setRuntimeState(RuntimeState.Ready);
+			}
+			await promise;
+			return executeSpy.mock.calls.map(([code]) => code);
+		}
+
+		it('compiles the cell with Rcpp::sourceCpp() in the R kernel', async () => {
+			const cell = rcppCell('rcpp-kernel', 2, 5);
+			useDocument([cell], documentLines, 'r');
+			const languages: string[] = [];
+			ctx.disposables.add(executionManager.onDidExecuteCode(event => languages.push(event.languageId)));
+			const executeSpy = vi.spyOn(mockSession, 'execute');
+
+			const sent = await executeOnKernel(() => executionManager.executeCell(URI.file('/rcpp-kernel.qmd'), cell));
+
+			expect(sent).toEqual([compiled]);
+			expect(languages).toEqual(['r']);
+			// The compiled code isn't the cell's text, so it has no code location
+			// (Ark rejects one that doesn't match the code), but keeps its cell.
+			const attribution = executeSpy.mock.calls[0][4];
+			expect(attribution?.metadata).not.toHaveProperty('codeLocation');
+			expect(attribution?.metadata?.cell?.uri).toBe(cell.id);
+		});
+
+		it('runs the whole cell when a line in it is run', async () => {
+			const cell = rcppCell('rcpp-line', 2, 5);
+			useDocument([cell], documentLines, 'r');
+
+			// Run the `int one()` line, as Execute Code does with no selection.
+			const sent = await executeOnKernel(() => executionManager.executeInlineCells(
+				URI.file('/rcpp-line.qmd'), [new Range(5, 1, 5, 24)]));
+
+			expect(sent).toEqual([compiled]);
+		});
+
+		it('compiles the cell in the R console when R is not the primary language', async () => {
+			const cell = rcppCell('rcpp-console', 2, 5);
+			useDocument([cell], documentLines, 'python');
+			mockRuntimeSessionService.setConsoleSessionForLanguage('r', mockSession);
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			const promise = executionManager.executeCell(URI.file('/rcpp-console.qmd'), cell);
+			const executionId = await mockConsoleService.waitForExecution();
+			mockSession.receiveStateMessage({ parent_id: executionId, state: RuntimeOnlineState.Idle });
+			await promise;
+
+			expect(consoleSpy.mock.calls.map(([language, , code]) => ({ language, code })))
+				.toEqual([{ language: 'r', code: compiled }]);
+			expect(consoleSpy.mock.calls[0][3]?.metadata).not.toHaveProperty('codeLocation');
+		});
+
+		it('runs Rcpp cells in a multi-cell run, skipping one with //| eval: false', async () => {
+			const lines = [
+				...documentLines,
+				'```{Rcpp}',
+				'//| eval: false',
+				'int two() { return 2; }',
+				'```',
+			];
+			const first = rcppCell('rcpp-run-all-1', 2, 5);
+			const second = rcppCell('rcpp-run-all-2', 8, 9, 1);
+			useDocument([first, second], lines, 'r');
+
+			const sent = await executeOnKernel(() => executionManager.executeCells(
+				URI.file('/rcpp-run-all.qmd'), [first, second]));
+
+			expect(sent).toEqual([compiled]);
+			expect(executionManager.getExecutionState(first.id)).toBe(CellExecutionState.Completed);
+			expect(executionManager.getExecutionState(second.id)).toBe(CellExecutionState.Idle);
+		});
+
+		it('leaves an {Rcpp} cell alone in a document knitr does not render, without failing it', async () => {
+			// e.g. `engine: jupyter` with an R kernel: render never compiles the cell
+			const cell = rcppCell('rcpp-jupyter', 2, 5);
+			useDocument([cell], documentLines, 'r', false);
+			const executeSpy = vi.spyOn(mockSession, 'execute');
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			await executionManager.executeCell(URI.file('/rcpp-jupyter.qmd'), cell);
+
+			expect(executeSpy).not.toHaveBeenCalled();
+			expect(consoleSpy).not.toHaveBeenCalled();
+			expect(executionManager.getExecutionState(cell.id)).toBe(CellExecutionState.Idle);
 		});
 	});
 
@@ -1650,7 +2208,7 @@ describe('QuartoExecutionManager', () => {
 				configurationService,
 				logService,
 				new TestPositronConsoleService(),
-				asRuntimeSessionService(new MockRuntimeSessionService()),
+				asRuntimeSessionService(ctx.disposables.add(new MockRuntimeSessionService())),
 				asTerminalService(new MockTerminalService()),
 				modelService,
 				languageService,
@@ -1659,6 +2217,7 @@ describe('QuartoExecutionManager', () => {
 					confirmBeforeRun: () => Promise.resolve(true),
 				}),
 				createTestRuntimeStartupService(['python', 'r']),
+				connectionsService,
 			);
 			ctx.disposables.add(executionManagerWithMock);
 
@@ -1754,7 +2313,7 @@ describe('QuartoExecutionManager', () => {
 				configurationService,
 				logService,
 				new TestPositronConsoleService(),
-				asRuntimeSessionService(new MockRuntimeSessionService()),
+				asRuntimeSessionService(ctx.disposables.add(new MockRuntimeSessionService())),
 				asTerminalService(new MockTerminalService()),
 				modelService,
 				languageService,
@@ -1763,6 +2322,7 @@ describe('QuartoExecutionManager', () => {
 					confirmBeforeRun: () => Promise.resolve(true),
 				}),
 				createTestRuntimeStartupService(['python', 'r']),
+				connectionsService,
 			);
 			ctx.disposables.add(localExecutionManager);
 
@@ -2107,6 +2667,7 @@ class MockDocumentModelService {
 		return {
 			primaryLanguage: 'python',
 			cells: [] as QuartoCodeCell[],
+			synchronize(): void { },
 			getCellById(id: string): QuartoCodeCell | undefined {
 				return {
 					id,
@@ -2142,6 +2703,7 @@ class MockQuartoDocumentModel {
 	private _cells: Map<string, QuartoCodeCell> = new Map();
 	private _documentLines: string[] = [];
 	readonly primaryLanguage: string;
+	knitrEngine: boolean | undefined = undefined;
 
 	get cells(): QuartoCodeCell[] {
 		return Array.from(this._cells.values());
@@ -2153,6 +2715,16 @@ class MockQuartoDocumentModel {
 			this._cells.set(cell.id, cell);
 		}
 		this._documentLines = documentLines;
+	}
+
+	/** Cells a pending re-parse will find, which `synchronize` puts in place. */
+	pendingCells: QuartoCodeCell[] | undefined;
+
+	synchronize(): void {
+		if (this.pendingCells) {
+			this._cells = new Map(this.pendingCells.map(cell => [cell.id, cell]));
+			this.pendingCells = undefined;
+		}
 	}
 
 	getCellById(id: string): QuartoCodeCell | undefined {
@@ -2173,6 +2745,8 @@ class MockQuartoDocumentModel {
 
 class MockEditorService {
 	getValueInRangeCallback?: (range: unknown) => string;
+	/** A real text model to resolve instead of the stub, when set. */
+	textModel?: ITextModel;
 
 	findEditors(_resource: unknown): unknown[] {
 		const self = this;
@@ -2180,10 +2754,11 @@ class MockEditorService {
 			groupId: MOCK_EDITOR_GROUP_ID,
 			editor: {
 				resolve: async () => ({
-					textEditorModel: {
+					textEditorModel: self.textModel ?? {
 						getValue: () => 'test code',
 						getLineContent: (_line: number) => 'test code',
 						getLineMaxColumn: (_line: number) => 100,
+						validateRange: (range: unknown) => range,
 						getValueInRange: (range: unknown) => {
 							if (self.getValueInRangeCallback) {
 								return self.getValueInRangeCallback(range);
@@ -2262,8 +2837,9 @@ function asWorkspaceContextService(mock: MockWorkspaceContextService): IWorkspac
 	});
 }
 
-class MockRuntimeSessionService {
+class MockRuntimeSessionService extends Disposable {
 	private readonly _consoleSessions = new Map<string, ILanguageRuntimeSession>();
+	readonly willStartSession = this._register(new Emitter<IRuntimeSessionWillStartEvent>());
 
 	getSession(_sessionId: string): ILanguageRuntimeSession | undefined {
 		return undefined;
@@ -2284,6 +2860,9 @@ function asRuntimeSessionService(mock: MockRuntimeSessionService): IRuntimeSessi
 		// Production subscribes to onDidStartRuntime but never fires it from
 		// the test side; Event.None is the documented no-op event.
 		onDidStartRuntime: Event.None,
+		activeSessions: [],
+		onWillStartSession: mock.willStartSession.event,
+		onDidDeleteRuntimeSession: Event.None,
 	});
 }
 
