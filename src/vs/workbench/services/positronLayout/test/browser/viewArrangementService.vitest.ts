@@ -217,4 +217,59 @@ describe('PositronViewArrangementService', () => {
 			'views variables -> workbench.views.service.generated.0',
 		]);
 	});
+
+	it('captures a user-made view group by its views only', async () => {
+		const service = createService();
+		await service.apply({
+			version: 1,
+			areas: {
+				sidebar: [{ containerId: 'explorer', views: ['files'] }, { views: ['outline'] }],
+				panel: [{ containerId: 'console', views: ['consoleView'] }, { containerId: 'terminal', views: ['terminalView'] }],
+				auxiliarybar: [{ containerId: 'session', views: ['variables', 'connections'] }],
+			},
+		});
+
+		expect(service.capture().areas.sidebar).toEqual([{ containerId: 'explorer', views: ['files'] }, { views: ['outline'] }]);
+	});
+
+	it('starts a second apply only after the first finishes', async () => {
+		const service = createService();
+		const toRightColumn: ViewArrangement = {
+			version: 1,
+			areas: {
+				sidebar: [{ containerId: 'explorer', views: ['files', 'outline'] }],
+				panel: [{ containerId: 'terminal', views: ['terminalView'] }],
+				auxiliarybar: [{ containerId: 'session', views: ['variables', 'connections'] }, { containerId: 'console', views: ['consoleView'] }],
+			},
+		};
+		const toPanel: ViewArrangement = {
+			...toRightColumn,
+			areas: { ...toRightColumn.areas, panel: [{ containerId: 'console', views: ['consoleView'] }, { containerId: 'terminal', views: ['terminalView'] }], auxiliarybar: [{ containerId: 'session', views: ['variables', 'connections'] }] },
+		};
+
+		await Promise.all([service.apply(toRightColumn), service.apply(toPanel)]);
+
+		expect(fake.moves).toEqual([
+			`container console -> ${ViewContainerLocation.AuxiliaryBar}`,
+			`container console -> ${ViewContainerLocation.Panel}`,
+		]);
+	});
+
+	it('stops at a step that throws, and passes the error to the caller', async () => {
+		const storage = ctx.get(IStorageService);
+		// Step 3 would write this key, since the order differs.
+		storage.store('workbench.panel.pinnedPanels', JSON.stringify([{ id: 'terminal' }, { id: 'console' }]), StorageScope.PROFILE, StorageTarget.USER);
+		const store = vi.spyOn(storage, 'store');
+		fake.moveViewsToContainer = () => { throw new Error('boom'); };
+
+		await expect(createService().apply({
+			version: 1,
+			areas: {
+				sidebar: [{ containerId: 'explorer', views: ['files', 'outline', 'variables'] }],
+				panel: [{ containerId: 'console', views: ['consoleView'] }, { containerId: 'terminal', views: ['terminalView'] }],
+				auxiliarybar: [{ containerId: 'session', views: ['connections'] }],
+			},
+		})).rejects.toThrow('boom');
+		expect(store).not.toHaveBeenCalled();
+	});
 });

@@ -3,9 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Sequencer } from '../../../../base/common/async.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { getCompositeBarOrder, setCompositeBarOrder } from '../../../browser/parts/positronCompositeBarOrder.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
@@ -52,7 +52,11 @@ export interface IPositronViewArrangementService {
 	 * first fitted to what is registered, so missing ids are skipped. Steps
 	 * run in order: view groups to areas, views to view groups, icon and tab
 	 * order, then view order inside each view group. If a step throws, the
-	 * steps before it stay applied.
+	 * steps before it stay applied, and the error reaches the caller. A call
+	 * waits for the one before it to finish.
+	 *
+	 * With work modes on, run it inside `positronAllowMoves`, or the moves do
+	 * nothing.
 	 */
 	apply(arrangement: ViewArrangement): Promise<void>;
 }
@@ -61,8 +65,10 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 
 	declare readonly _serviceBrand: undefined;
 
+	/** Runs `apply` calls one at a time. */
+	private readonly _applySequencer = new Sequencer();
+
 	constructor(
-		@ILogService private readonly _logService: ILogService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 		@IViewsService private readonly _viewsService: IViewsService,
@@ -107,7 +113,11 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 		return { version: 1, areas };
 	}
 
-	async apply(saved: ViewArrangement): Promise<void> {
+	apply(saved: ViewArrangement): Promise<void> {
+		return this._applySequencer.queue(() => this.applyNow(saved));
+	}
+
+	private async applyNow(saved: ViewArrangement): Promise<void> {
 		const arrangement = reconcileArrangement(saved, this.getRegistry());
 
 		this.moveContainersToAreas(arrangement);
@@ -197,19 +207,15 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 	private orderViews(container: ViewContainer, order: readonly string[]): void {
 		const model = this._viewDescriptorService.getViewContainerModel(container);
 		const wanted = order.filter(id => model.allViewDescriptors.some(view => view.id === id));
-		try {
-			const openContainer = this._viewsService.getActiveViewPaneContainerWithId(container.id);
-			if (openContainer instanceof ViewPaneContainer) {
-				wanted.filter(id => openContainer.getView(id)).forEach((id, index) => openContainer.movePaneToIndex(id, index));
+		const openContainer = this._viewsService.getActiveViewPaneContainerWithId(container.id);
+		if (openContainer instanceof ViewPaneContainer) {
+			wanted.filter(id => openContainer.getView(id)).forEach((id, index) => openContainer.movePaneToIndex(id, index));
+		}
+		for (let index = 0; index < wanted.length; index++) {
+			const current = model.allViewDescriptors;
+			if (current[index].id !== wanted[index]) {
+				model.move(wanted[index], current[index].id);
 			}
-			for (let index = 0; index < wanted.length; index++) {
-				const current = model.allViewDescriptors;
-				if (current[index].id !== wanted[index]) {
-					model.move(wanted[index], current[index].id);
-				}
-			}
-		} catch (error) {
-			this._logService.error(`[view arrangement] Could not order the views in ${container.id}.`, error);
 		}
 	}
 }
