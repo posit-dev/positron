@@ -13,7 +13,9 @@
 ## Global Constraints
 
 - Two repos, two PRs. **Part A** is posit-dev/positron-builds. **Part B** is posit-dev/positron. Part A merges first: a workflow dispatch that names an input the target does not declare fails.
-- Start only after posit-dev/positron#17664 and posit-dev/positron-builds#1558 merge. Rebase this branch on main first. `environment()` in `lib.mjs` changes signature in #17664.
+- Both branches are stacked on the T2 branches (`midleman/explore-databricks` in each repo, merged in on 2026-12-04). Do not open a PR before posit-dev/positron#17664 and posit-dev/positron-builds#1558 merge; then merge main in. No rebase and no force-push.
+- Worktrees: positron `/Users/marieidleman/orca/workspaces/positron/explore-windows-gate`, builds `/Users/marieidleman/orca/workspaces/positron-builds-explore-windows-gate`. Do not push either branch.
+- The positron worktree has no root `node_modules`, so the commit hook cannot run. Commit with `--no-verify`; hygiene is checked once at the end from another worktree.
 - The gate fails open. A missing or unclear Windows answer means Linux. A gate that fails or writes no file means a Linux run.
 - One model call for both gate questions.
 - An upstream merge keeps today's path: no model call, no Windows answer, Linux.
@@ -35,7 +37,7 @@
 
 ## Part A: posit-dev/positron-builds
 
-Branch `midleman/explore-windows-gate` cut from main, in a new worktree.
+Branch `midleman/explore-windows-gate`, in the builds worktree named in Global Constraints.
 
 ### Task A1: Accept the gate's choice in `explore-pr.yml` and `explore-gate.yml`
 
