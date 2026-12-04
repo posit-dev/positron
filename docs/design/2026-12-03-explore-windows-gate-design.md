@@ -100,9 +100,13 @@ The `dispatch` job starts one `explore-pr.yml` run with `os` set. In positron-bu
 
 A Windows run that the gate picked tests the whole PR. The gate's note goes to the agent as a priority, not as a limit: test the Windows-specific code first, then the other changes. A Windows PR must not get less testing than other PRs.
 
+The note does not use the `focus` input of `explore-pr.yml`. A focus limits the agent to the named area. The note needs a new input, and the agent's instructions must say "test this first", not "test only this".
+
 A Windows run that a person forced without a focus tests the whole PR and has no note, because the gate did not run.
 
-If the gate declines, no run starts, and the declined note is the same as today.
+If the gate declines, no run starts. The `report` job edits the "off exploring" comment into the declined note, as today, so the PR gets one comment for one request.
+
+If `explore-gate.yml` fails or writes no answer, the run goes to Linux, as an unclear Windows answer does. The comment gets its `· Linux` label as usual.
 
 ### A request while a run is going
 
@@ -132,6 +136,7 @@ Each run has one comment, as today. The comment now names the OS after the commi
 ## Left to the builder
 
 - The names of the new gate outputs and JSON fields, and how the gate prompt asks the second question. One model call for both questions is better than two, because the gate runs on every PR.
+- The name of the new `explore-pr.yml` input that carries the gate's note, and the wording that tells the agent to test that code first.
 - How the "run is going" check learns the OS of a run, for example a hidden marker in the comment.
 - The exact wording of the bot's answer to a command that names two OSes.
 - Where the shared platform table file lives, as long as both readers can reach it in their checkouts.
@@ -146,12 +151,13 @@ These are my calls, not decisions that Marie made. She can change each one.
 - The gate gives one TESTABLE verdict for the PR. It judges against the Linux environment description (`environment('linux')` in `lib.mjs`). The one exception is code that runs only on Windows, which is TESTABLE with Windows yes (rule 6). After T2, both descriptions list Postgres and Databricks, so the two rarely disagree.
 - A diff with only tests, docs or CI files is still declined when the gate runs.
 - A plain `/explore` is skipped when a run is going on either OS. The other choice is to run the gate and skip only if it picks the OS that is already going.
+- The list of the 5 correct yes answers in "Success" is my reading of the backtest results against the six rules. The first backtest did not record which 5 it counted. By the same reading, #17465 and #17536 are the wrong yes answers outside version bumps.
 
 ## Success
 
 The backtest data (the 67 PRs, the draft prompt, the script and the results) is in `docs/design/2026-12-03-explore-windows-backtest/`.
 
-- I run the fixed Windows question over the 67 PRs. It must answer yes for the 5 correct ones, for #17421, and for #17532 and #17439, which change code that runs only on Windows. It must answer no for the version-bump noise. Outside version bumps, it can give at most 2 wrong yes answers.
+- I run the fixed Windows question over the 67 PRs. The draft question answered yes for 8 of them. The fixed question must keep the 5 correct ones: #17516, #17510, #17487, #17448 and #17401. It must also answer yes for #17421, and for #17532 and #17439, which change code that runs only on Windows. It must answer no for #17543, a bump of an extension that is the same on every OS. Outside version bumps, it can give at most 2 wrong yes answers.
 - A plain `/explore` on a PR that the gate flags produces one Windows run and one comment with `· Windows`.
 - A plain `/explore` on a PR that the gate does not flag produces one Linux run and one comment with `· Linux`.
 - A `/explore linux` comment while that Windows run is going produces a second run and a second comment with `· Linux`.
