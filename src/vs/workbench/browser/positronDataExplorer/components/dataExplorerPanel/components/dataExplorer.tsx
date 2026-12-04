@@ -336,15 +336,27 @@ export const DataExplorer = () => {
 			setColumnsCollapsed(true);
 		}
 
-		// Observe the width of the data explorer. This also works in a floating window.
+	}, [services.configurationService, context.instance]);
+
+	// Observe the width of the data explorer. With the adaptive layout on, this also works in a
+	// floating window. With it off, this uses the main window's ResizeObserver, as before.
+	useLayoutEffect(() => {
+		// The observer is replaced when the setting changes. Measure now, in case the width changed
+		// while the old observer could not see it.
+		if (adaptiveLayout) {
+			const currentWidth = dataExplorerRef.current.offsetWidth;
+			setWidth(currentWidth);
+			setMeasuredWidthClass(previous => getWidthClass(currentWidth, previous));
+		}
+
 		const widthObserver = observeElementWidth(dataExplorerRef.current, newWidth => {
 			setWidth(newWidth);
 			setMeasuredWidthClass(previous => getWidthClass(newWidth, previous));
-		});
+		}, adaptiveLayout);
 
 		// Return the cleanup function that will stop observing the width.
 		return () => widthObserver.dispose();
-	}, [services.configurationService, context.instance]);
+	}, [adaptiveLayout]);
 
 	// Tell the instance which width class shows, so the editor can set its context key.
 	useEffect(() => {
