@@ -100,6 +100,12 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	 */
 	private _initialLoadFailed = false;
 
+	/**
+	 * Gets the indexes of the columns in view in another view of the summary, such as the column
+	 * summary cards, or undefined while the summary grid itself shows.
+	 */
+	private _visibleColumnIndexesProvider: (() => number[]) | undefined;
+
 	//#endregion Private Properties
 
 	//#region Constructor
@@ -277,21 +283,9 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	 * @returns A Promise<void> that resolves when the operation is complete.
 	 */
 	override async fetchData(invalidateCache?: boolean) {
-		const rowDescriptor = this.firstRow;
-		if (rowDescriptor) {
-			// Get the layout indices for visible data.
-			const columnIndices = this._rowLayoutManager.getLayoutIndexes(this.verticalScrollOffset, this.layoutHeight, OVERSCAN_FACTOR);
-
-			// Only update the cache if layout indices array is not empty.
-			// This avoids accidentally clearing the cache during UI state
-			// transitions (like resizing) which cause layout indices to be
-			// temporarily empty.
-			if (columnIndices.length > 0 || invalidateCache) {
-				await this._tableSummaryCache.update({
-					invalidateCache: !!invalidateCache,
-					columnIndices,
-				});
-			}
+		const columnIndices = this.visibleColumnIndexes();
+		if (columnIndices) {
+			await this.fetchColumnProfiles(columnIndices, invalidateCache);
 		}
 	}
 
@@ -521,16 +515,66 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	}
 
 	/**
+	 * Loads the column schemas and column profiles for the specified columns.
+	 * @param columnIndices The indexes of the columns.
+	 * @param invalidateCache A value which indicates whether to invalidate the cache.
+	 * @returns A Promise<void> that resolves when the operation is complete.
+	 */
+	async fetchColumnProfiles(columnIndices: number[], invalidateCache?: boolean): Promise<void> {
+		// Only update the cache if the column indices array is not empty. This avoids accidentally
+		// clearing the cache during UI state transitions (like resizing) which cause the column
+		// indices to be temporarily empty.
+		if (columnIndices.length > 0 || invalidateCache) {
+			await this._tableSummaryCache.update({
+				invalidateCache: !!invalidateCache,
+				columnIndices,
+			});
+		}
+	}
+
+	/**
+	 * Sets where the indexes of the columns in view come from while another view of the summary,
+	 * such as the column summary cards, shows instead of the summary grid. Data updates and
+	 * retries then load profiles for the columns in that view.
+	 * @param provider A function that returns the indexes of the columns in view, or undefined to
+	 * go back to the rows in view in the summary grid.
+	 */
+	setVisibleColumnIndexesProvider(provider: (() => number[]) | undefined) {
+		this._visibleColumnIndexesProvider = provider;
+	}
+
+	/**
+	 * Gets the number of columns the summary lists, after its search.
+	 */
+	get summaryColumnCount() {
+		return this._rowLayoutManager.entryCount;
+	}
+
+	/**
+	 * Gets the indexes of the columns at a range of positions in the summary's order, which follows
+	 * its search, its sort, and its pinned columns.
+	 * @param startingPosition The starting position, inclusive.
+	 * @param endingPosition The ending position, inclusive.
+	 * @returns The column indexes, or an empty array if the positions are not valid.
+	 */
+	columnIndexesAtPositions(startingPosition: number, endingPosition: number): number[] {
+		return this._rowLayoutManager.mapPositionsToIndexes(startingPosition, endingPosition) ?? [];
+	}
+
+	/**
+	 * Gets the position of a column in the summary's order.
+	 * @param columnIndex The column index.
+	 * @returns The position, or undefined if the summary does not list the column.
+	 */
+	positionOfColumnIndex(columnIndex: number): number | undefined {
+		return this._rowLayoutManager.mapIndexToPosition(columnIndex);
+	}
+
+	/**
 	 * Retries the column profiles for the columns currently in view after a failure.
 	 */
 	async retryColumnProfiles(): Promise<void> {
-		await this._tableSummaryCache.retryColumnProfiles(
-			this._rowLayoutManager.getLayoutIndexes(
-				this.verticalScrollOffset,
-				this.layoutHeight,
-				OVERSCAN_FACTOR
-			)
-		);
+		await this._tableSummaryCache.retryColumnProfiles(this.visibleColumnIndexes() ?? []);
 
 		// Catch up on what moved while the retry ran. Scrolling and resizing hold off their own
 		// profile pass for the length of a retry rather than cancelling it, so the columns the
@@ -728,6 +772,21 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	//#endregion Public Methods
 
 	//#region Private Methods
+
+	/**
+	 * Gets the indexes of the columns in view: from the view that shows instead of the summary
+	 * grid, if there is one, and otherwise from the rows in view in the summary grid.
+	 * @returns The column indexes, or undefined if the summary grid has no rows to show.
+	 */
+	private visibleColumnIndexes(): number[] | undefined {
+		if (this._visibleColumnIndexesProvider) {
+			return this._visibleColumnIndexesProvider();
+		}
+		if (!this.firstRow) {
+			return undefined;
+		}
+		return this._rowLayoutManager.getLayoutIndexes(this.verticalScrollOffset, this.layoutHeight, OVERSCAN_FACTOR);
+	}
 
 	/**
 	 * Helper function to determine if there is a search or sort option applied.

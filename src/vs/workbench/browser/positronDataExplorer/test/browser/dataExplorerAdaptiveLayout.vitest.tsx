@@ -13,7 +13,7 @@ import { TestConfigurationService } from '../../../../../platform/configuration/
 import { DataExplorer } from '../../components/dataExplorerPanel/components/dataExplorer.js';
 import { PositronDataExplorerContextProvider } from '../../positronDataExplorerContext.js';
 import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, USE_DATA_EXPLORER_SUMMARY_COLLAPSED_KEY } from '../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
-import { createFakeDataExplorerBackend, createTestDataExplorerInstance, FakeLayout, stubLayout } from '../vitest/dataExplorerTestHelpers.js';
+import { createFakeDataExplorerBackend, createTestDataExplorerInstance, FakeLayout, stubLayout } from '../../../../services/positronDataExplorer/test/vitest/dataExplorerTestHelpers.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 
 // The real PositronDynamicActionBar lays its actions out by measuring text in a canvas, which

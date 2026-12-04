@@ -4,10 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
-import { PositronDataExplorerInstance } from '../../../../services/positronDataExplorer/browser/positronDataExplorerInstance.js';
-import { getFormatOptions, getTableSchema } from '../../../../services/positronDataExplorer/common/positronDataExplorerMocks.js';
-import { DataExplorerClientInstance, DataExplorerClientStatus } from '../../../../services/languageRuntime/common/languageRuntimeDataExplorerClient.js';
-import { BackendState, ColumnProfileRequest, ColumnProfileResult, ColumnSelection, SchemaUpdateEvent, SupportStatus, TableData } from '../../../../services/languageRuntime/common/positronDataExplorerComm.js';
+import { PositronDataExplorerInstance } from '../../browser/positronDataExplorerInstance.js';
+import { getFormatOptions, getTableSchema } from '../../common/positronDataExplorerMocks.js';
+import { DataExplorerClientInstance, DataExplorerClientStatus } from '../../../languageRuntime/common/languageRuntimeDataExplorerClient.js';
+import { BackendState, ColumnProfileRequest, ColumnProfileResult, ColumnSelection, SchemaUpdateEvent, SupportStatus, TableData } from '../../../languageRuntime/common/positronDataExplorerComm.js';
 
 /**
  * A fake backend for a Data Explorer, with the column profile requests it received.
