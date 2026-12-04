@@ -172,7 +172,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		// With work modes on, the activity bar is hidden, so the header and
 		// footer areas are free. The mode list and Setup go there.
 		if (isWorkModesEnabled()) {
-			const areas = this._register(this.instantiationService.createInstance(WorkModesSidebarAreas));
+			const areas = this._register(this.instantiationService.createInstance(WorkModesSidebarAreas, this.contentArea));
 			this.positronWorkModesAreas = areas;
 			parent.classList.add(WORK_MODES_SIDEBAR_CLASS);
 			this.setHeaderArea(areas.header);

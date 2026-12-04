@@ -24,7 +24,7 @@ import { IEditorService } from '../../../editor/common/editorService.js';
 import { IExtensionService } from '../../../extensions/common/extensions.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
-import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService } from '../../browser/workModeService.js';
+import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService, SIDEBAR_WIDENED_STORAGE_KEY } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
@@ -40,6 +40,9 @@ describe('PositronWorkModeService', () => {
 	let workbenchState: WorkbenchState;
 	let storage: Map<string, string>;
 	let storageWrites: string[];
+	let profileStorage: Map<string, string>;
+	let sidebarWidth: number;
+	let setSize: Mock<(part: Parts, size: { width: number; height: number }) => void>;
 	let editorCount: number;
 	let layoutRestored: DeferredPromise<void>;
 	let extensionsRegistered: DeferredPromise<boolean>;
@@ -60,6 +63,9 @@ describe('PositronWorkModeService', () => {
 		workbenchState = WorkbenchState.FOLDER;
 		storage = new Map();
 		storageWrites = [];
+		profileStorage = new Map();
+		sidebarWidth = 300;
+		setSize = vi.fn();
 		editorCount = 0;
 		layoutRestored = new DeferredPromise();
 		extensionsRegistered = new DeferredPromise();
@@ -101,10 +107,15 @@ describe('PositronWorkModeService', () => {
 		});
 		inst.stub(IStorageService, {
 			get: ((key: string, scope: StorageScope) => scope === StorageScope.WORKSPACE ? storage.get(key) : undefined) as IStorageService['get'],
-			store: (key: string, value: string, scope: StorageScope, _target: StorageTarget) => {
+			getBoolean: ((key: string, scope: StorageScope, fallback: boolean) => scope === StorageScope.PROFILE && profileStorage.has(key) ? profileStorage.get(key) === 'true' : fallback) as IStorageService['getBoolean'],
+			store: (key: string, value: string | boolean, scope: StorageScope, _target: StorageTarget) => {
+				if (scope === StorageScope.PROFILE && key === SIDEBAR_WIDENED_STORAGE_KEY) {
+					profileStorage.set(key, String(value));
+					return;
+				}
 				storageWrites.push(key);
 				if (scope === StorageScope.WORKSPACE) {
-					storage.set(key, value);
+					storage.set(key, String(value));
 				}
 			},
 			remove: (key: string) => {
@@ -117,6 +128,8 @@ describe('PositronWorkModeService', () => {
 			setPartHidden,
 			onDidChangePartVisibility: partVisibilityEmitter.event,
 			getContainer: (() => rightColumnElement) as IWorkbenchLayoutService['getContainer'],
+			getSize: () => ({ width: sidebarWidth, height: 800 }),
+			setSize,
 		});
 		inst.stub(IWorkspaceContextService, { getWorkbenchState: () => workbenchState });
 	});
@@ -213,6 +226,30 @@ describe('PositronWorkModeService', () => {
 			extensionsRegistered.complete(true);
 			await timeout(0);
 			expect(executeCommand).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('left column width', () => {
+		it('widens a narrow left column to 260px once per profile', async () => {
+			sidebarWidth = 170;
+			await createService();
+			const firstRun = setSize.mock.calls.slice();
+			setSize.mockClear();
+			layoutRestored = new DeferredPromise();
+			extensionsRegistered = new DeferredPromise();
+			await createService();
+
+			expect({ firstRun, secondRun: setSize.mock.calls }).toEqual({
+				firstRun: [[Parts.SIDEBAR_PART, { width: 260, height: 800 }]],
+				secondRun: [],
+			});
+		});
+
+		it('leaves a left column that is already wide enough', async () => {
+			sidebarWidth = 290;
+			await createService();
+
+			expect(setSize).not.toHaveBeenCalled();
 		});
 	});
 

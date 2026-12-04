@@ -4,9 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './workModesSidebar.css';
-import { $ } from '../../../../../base/browser/dom.js';
+import { $, append } from '../../../../../base/browser/dom.js';
+import { PositronReactRenderer } from '../../../../../base/browser/positronReactRenderer.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { IPositronWorkModeService } from '../../../../services/positronWorkModes/common/workModes.js';
+import { WORK_MODES_CONTENT_ID, WorkModeList, workModeListHeight, workModeTabId } from './workModeList.js';
+import { PositronWorkModesSidebarListFocusContext } from './workModesSidebarKeyboard.js';
 
 /** The class the side bar gets while work modes are on. The CSS hangs off it. */
 export const WORK_MODES_SIDEBAR_CLASS = 'positron-work-modes';
@@ -35,6 +40,37 @@ export class WorkModesSidebarAreas extends Disposable {
 	/** Fires when the header or footer height changes. The side bar lays out again. */
 	readonly onDidChangeHeight = this._onDidChangeHeight.event;
 
+	/**
+	 * @param contentArea The side bar's content element. While work modes are
+	 * on, it is the panel the mode list controls.
+	 */
+	constructor(
+		contentArea: HTMLElement | undefined,
+		@IContextKeyService contextKeyService: IContextKeyService,
+		@IPositronWorkModeService private readonly _workModeService: IPositronWorkModeService,
+	) {
+		super();
+
+		// The mode list.
+		const modeListContainer = append(this.header, $('.positron-work-mode-list-container'));
+		const modeListContextKeyService = this._register(contextKeyService.createScoped(modeListContainer));
+		PositronWorkModesSidebarListFocusContext.bindTo(modeListContextKeyService).set(true);
+		this._register(new PositronReactRenderer(modeListContainer)).render(
+			<WorkModeList workModeService={this._workModeService} />
+		);
+
+		// The content is the panel of the current mode's tab.
+		if (contentArea) {
+			contentArea.id = WORK_MODES_CONTENT_ID;
+			contentArea.setAttribute('role', 'tabpanel');
+			const labelContent = () => contentArea.setAttribute('aria-labelledby', workModeTabId(this._workModeService.current));
+			labelContent();
+			this._register(this._workModeService.onDidChangeMode(labelContent));
+		}
+
+		this.updateHeights();
+	}
+
 	get headerHeight(): number {
 		return this._headerHeight;
 	}
@@ -43,8 +79,13 @@ export class WorkModesSidebarAreas extends Disposable {
 		return this._footerHeight;
 	}
 
+	/** Works out the header and footer heights from their row counts. */
+	private updateHeights(): void {
+		this.setHeights(workModeListHeight(this._workModeService.modes.length), 0);
+	}
+
 	/** Sets the header and footer heights, in pixels. */
-	protected setHeights(headerHeight: number, footerHeight: number): void {
+	private setHeights(headerHeight: number, footerHeight: number): void {
 		if (headerHeight === this._headerHeight && footerHeight === this._footerHeight) {
 			return;
 		}

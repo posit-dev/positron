@@ -1,0 +1,60 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The sizes here are in workModeList.tsx too, which computes the header height from them. */
+.positron-work-mode-list {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	margin: 8px;
+	padding: 4px;
+	border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
+	border-radius: 6px;
+}
+
+.positron-work-mode-list .positron-work-mode-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: 28px;
+	min-width: 0;
+	margin: 0;
+	padding: 0 8px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.positron-work-mode-list .positron-work-mode-row:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-work-mode-list .positron-work-mode-row:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+/* The current mode: the selected toggle colors, and bold text so color is not the only cue. */
+.positron-work-mode-list .positron-work-mode-row.selected {
+	background-color: var(--vscode-inputOption-activeBackground);
+	border-color: var(--vscode-inputOption-activeBorder, var(--vscode-contrastActiveBorder, transparent));
+	color: var(--vscode-inputOption-activeForeground, inherit);
+	font-weight: 600;
+}
+
+.positron-work-mode-list .positron-work-mode-icon {
+	flex-shrink: 0;
+}
+
+.positron-work-mode-list .positron-work-mode-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
