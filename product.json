@@ -99,10 +99,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2026.11.6",
+			"version": "0.0.0-test",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "2fb457c63d579c357c37840f5ddd8f83aa5dde2315f016f0296283dbdd5a1b65",
+			"sha256": "3ad4061f2f3fcb5482ac46d2da1f196649d43cb0a28351acfd4fadbbe2d268e0",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
