@@ -717,6 +717,14 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
 });
 
+test('environment offers fill --env only to a branch whose helper has it', () => {
+	assert.match(environment('win32'), /ui\.sh fill NAME --env VAR/);
+	const old = environment('win32', { fillEnv: false });
+	assert.doesNotMatch(old, /--env VAR/);
+	assert.match(old, /MSYS_NO_PATHCONV=1/);
+	assert.doesNotMatch(environment('linux', { fillEnv: false }), /--env VAR|MSYS_NO_PATHCONV/);
+});
+
 test('missingEnvWarning names only the listed variables the job leaves unset', () => {
 	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
 	assert.equal(missingEnvWarning('win32', all), null);

@@ -96,6 +96,10 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 
 `;
 
+// The agent runs the branch's own helpers, which may predate `fill --env`.
+const UI_SH = join(REPO_ROOT, '.claude/skills/drive-positron/scripts/ui.sh');
+const FILL_ENV = existsSync(UI_SH) && /--env VAR/.test(readFileSync(UI_SH, 'utf8'));
+
 const CI_TAIL = `
 
 ---
@@ -108,7 +112,7 @@ ${CI_OVERRIDES_LIST}
 
 ## What this run has
 
-${environment(process.platform)}
+${environment(process.platform, { fillEnv: FILL_ENV })}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 

@@ -279,7 +279,7 @@ export function describeChange({ git, base, head }) {
  * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
  * The gate rules for the Linux run, so it reads ENVIRONMENT.
  */
-export function environment(platform) {
+export function environment(platform, { fillEnv = true } = {}) {
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
@@ -302,7 +302,12 @@ export function environment(platform) {
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT` with the SQL warehouse at HTTP path `$DATABRICKS_HTTP_PATH`.',
 			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`, Databricks `$DATABRICKS_PAT` with `$DATABRICKS_WORKSPACE`.',
 		]),
-		'- To type one of these values into a form field, use `ui.sh fill NAME --env VAR`. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.',
+		// A branch older than `ui.sh fill --env` rejects the flag (#17625).
+		...(fillEnv
+			? ['- To type one of these values into a form field, use `ui.sh fill NAME --env VAR`. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.']
+			: windows
+				? ['- To type one of these values into a form field, put `MSYS_NO_PATHCONV=1` before the command. Otherwise Git Bash rewrites a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, into a `C:/Program Files/Git/...` path.']
+				: []),
 		'',
 		'Not available, and not installable in this run:',
 		'- Positron Web or server mode (no license), and any browser other than the Electron app.',
