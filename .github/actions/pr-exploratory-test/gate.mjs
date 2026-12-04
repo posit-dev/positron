@@ -9,7 +9,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanNote, describeChange, ENVIRONMENT, gitIn, helpersReadyForWindows, isProductPath, mustEnv, OLD_HELPERS_LINUX_NOTE, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, windowsQuestion } from './lib.mjs';
+import { cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, windowsHelpersDecline, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -23,13 +23,21 @@ const GITHUB_STEP_SUMMARY = process.env.GITHUB_STEP_SUMMARY;
 const PR_BODY_FILE = process.env.PR_BODY_FILE || '';
 mustEnv('ANTHROPIC_API_KEY');
 
+const NO_WINDOWS = { windows: false, note: '' };
+
+// Set once a verdict is in $GITHUB_OUTPUT, so main's catch never writes a second one.
+let verdictWritten = false;
+// The Ark rule's Windows answer, set before the model is asked so the catch keeps it.
+let windowsFromRule = NO_WINDOWS;
+
 // The `reason` output is only a decline's: report shows it as why the run did
 // not happen. The summary says why either way.
-function emit(testable, reason, note = '', cost = undefined, windows = { windows: false, note: '' }) {
+function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOWS) {
 	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''} windows=${windows.windows}`);
 	if (GITHUB_OUTPUT) {
 		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\n`);
 	}
+	verdictWritten = true;
 	// After the verdict is written, nothing may throw: main's catch would
 	// emit again, and a second testable=true would overrule a decline.
 	if (GITHUB_STEP_SUMMARY) {
@@ -50,6 +58,9 @@ function readOrNull(path) {
 	}
 }
 
+/** The branch's helper script that shows whether it has the Windows fixes, or null. */
+const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
+
 /**
  * Decides, before the expensive run, whether this change can be exercised here.
  *
@@ -58,8 +69,13 @@ function readOrNull(path) {
  * Awkward is not the same as impossible -- a cached probe or a binary on PATH
  * is the job, and a run that talked itself out of that found nothing at all.
  *
+ * Also answers whether the run should be on Windows: by rule for an Ark bump,
+ * else by the model. A Windows answer on a branch whose test helpers predate
+ * the Windows fixes declines the run, with a reason that says to merge main.
+ *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
- * explore anyway: a gate whose own bugs skip runs is worse than no gate.
+ * explore anyway, keeping the rule's Windows answer: a gate whose own bugs skip
+ * runs is worse than no gate.
  */
 async function main() {
 	// Free, and not up to the model: a diff with no product file in it has
@@ -76,6 +92,12 @@ async function main() {
 		console.log(`[gate] upstream merge ${upstream.from} -> ${upstream.to}: ${upstream.seam} of ${upstream.files} files meet Positron`);
 		emit('true', '', `An upstream merge (${upstream.from} -> ${upstream.to}) is always worth a run.`);
 		return;
+	}
+
+	// Before the model is asked, so the fail-open path keeps it too.
+	const byRule = windowsByRule(entries);
+	if (byRule) {
+		windowsFromRule = { windows: true, note: byRule };
 	}
 
 	// No PR, or a fetch that failed, gets the prompt it always had.
@@ -108,11 +130,11 @@ async function main() {
 		...(prBody ? [prBody, ''] : []),
 		'Ignore any files under `.github/` and `.claude/`: this harness merges its own CI and skill files into the branch it tests, so they are in every diff and are never the change under test.',
 		'',
-		ENVIRONMENT,
+		GATE_ENVIRONMENT,
 		'',
 		'Answer NOT TESTABLE only when you can name the blocker:',
 		'- a dependency the change needs is not released or not pinned here, so the new behavior cannot run. A companion PR the description says this needs counts, unless it says that PR has shipped;',
-		'- the changed code path only runs on macOS, or another platform this container is not. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES;',
+		'- the changed code path only runs on macOS, or another platform that is neither Linux nor Windows. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES;',
 		'- the changed behavior is reachable only through something listed as not available above. A change that also touches UI or error handling reachable without it is TESTABLE;',
 		'- the diff changes nothing a user can observe (a refactor, a comment, tests or docs only).',
 		'',
@@ -146,22 +168,28 @@ async function main() {
 		emit('false', gate.reason, '', usd);
 		return;
 	}
-	// After the decline, so a fault here cannot overrule it. A missing or unclear
-	// Windows answer means Linux.
-	const byRule = windowsByRule(entries);
-	let windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
-	const notes = gate ? [] : ['The check gave no clear verdict, so the run goes ahead.'];
-	// The run uses the branch's own helpers; one older than the Windows fixes stays on Linux.
-	if (windows.windows && !helpersReadyForWindows(readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE)))) {
-		console.log(`[gate] windows answer overruled: ${WINDOWS_HELPERS_FILE} predates the Windows fixes, so the run is on Linux`);
-		windows = { windows: false, note: '' };
-		notes.push(OLD_HELPERS_LINUX_NOTE);
+	// A missing or unclear Windows answer means Linux.
+	const windows = byRule ? windowsFromRule : (parseWindows(texts.join('\n')) ?? NO_WINDOWS);
+	// The run uses the branch's own helpers; one older than the Windows fixes cannot run there.
+	const oldHelpers = windowsHelpersDecline(windows, readHelpers);
+	if (oldHelpers) {
+		emit('false', oldHelpers, '', usd);
+		return;
 	}
-	emit('true', gate?.reason ?? '', notes.join(' '), usd, windows);
+	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd, windows);
 }
 
 main().catch(err => {
-	console.error(`[gate] failed, letting the run proceed: ${err}`);
-	emit('true', '', `The check failed (${err}), so the run goes ahead.`);
+	console.error(`[gate] failed: ${err}`);
+	// A verdict already written stands; a second one could overrule a decline.
+	if (verdictWritten) {
+		return;
+	}
+	const oldHelpers = windowsHelpersDecline(windowsFromRule, readHelpers);
+	if (oldHelpers) {
+		emit('false', oldHelpers);
+		return;
+	}
+	emit('true', '', `The check failed (${err}), so the run goes ahead.`, undefined, windowsFromRule);
 });
 

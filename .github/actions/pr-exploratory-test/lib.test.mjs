@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, helpersReadyForWindows, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -135,8 +135,6 @@ test('renderGateSummary says why a run was declined or passed', () => {
 		'**Worthiness check declined**, explore was not started.\n\nonly CI files change _($0.04)_\n');
 	assert.equal(renderGateSummary(true, '', 'The check failed (boom), so the run goes ahead.', undefined),
 		'**Worthiness check passed**, explore will run.\n\nThe check failed (boom), so the run goes ahead.\n');
-	assert.equal(renderGateSummary(true, 'the console prompt changes', 'Runs on Linux.', undefined),
-		'**Worthiness check passed**, explore will run.\n\nthe console prompt changes Runs on Linux.\n');
 });
 
 test('parseGate returns null when it cannot tell, so the run proceeds', () => {
@@ -731,7 +729,7 @@ test('renderPrComment on a positron-builds failure names the repo and the privat
 });
 
 test('renderPrComment outdated falls back to the shared reason constant', () => {
-	assert.match(renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA }), new RegExp(`Not run: ${OUTDATED_HELPERS_REASON.replace(/[.]/g, '\\.')}`));
+	assert.ok(renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA }).includes(`Not run: ${OUTDATED_HELPERS_REASON}`));
 });
 
 test('the artifact text names the positron-builds run once', () => {
@@ -744,9 +742,18 @@ test('the artifact text names the positron-builds run once', () => {
 test('environment describes a Windows run as Windows, and the gate keeps the Linux text', () => {
 	const windows = environment('win32');
 	assert.match(windows.split('Not available')[0], /on Windows x64/);
-	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
-	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
+	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
+});
+
+test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
+	const osLine = text => text.split('Not available')[1].split('\n').filter(l => /macOS/.test(l));
+	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(ENVIRONMENT), osLine(GATE_ENVIRONMENT)], [
+		['- Windows and macOS.'], ['- Linux and macOS.'], ['- Windows and macOS.'], ['- macOS.'],
+	]);
+	assert.doesNotMatch(GATE_ENVIRONMENT, /Windows and macOS/);
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /on Windows x64 when the change behaves differently on Windows/);
+	assert.doesNotMatch(environment('linux') + environment('win32'), /when the change behaves differently on Windows/);
 });
 
 test('environment offers fill --env only to a branch whose helper has it', () => {
@@ -774,11 +781,26 @@ test('windowsByRule answers yes for a native submodule bump only', () => {
 	assert.strictEqual(windowsByRule([{ path: 'extensions/positron-r/src/ark.ts' }]), '');
 });
 
-test('helpersReadyForWindows wants the fill --env usage line, and reads a missing file as too old', () => {
+test('windowsHelpersDecline declines Windows on old or missing helpers, and keeps the run when the check fails', () => {
 	const usage = '#   fill NAME --env VAR   the same, with the value of $VAR, read by the helper:\n';
-	assert.deepStrictEqual(
-		[usage, '#   fill NAME VALUE\n', null, ''].map(helpersReadyForWindows),
-		[true, false, false, false]);
+	const yes = { windows: true, note: 'the `isWindows` branch in a.ts' };
+	const logged = [];
+	const log = line => logged.push(line);
+	const reason = 'This change behaves differently on Windows, but this branch\'s test helpers are older than the Windows fixes. Merge main into the branch and comment /explore again.';
+	assert.deepStrictEqual([
+		windowsHelpersDecline(yes, () => usage, log),
+		windowsHelpersDecline(yes, () => '#   fill NAME VALUE\n', log),
+		windowsHelpersDecline(yes, () => null, log),
+		windowsHelpersDecline(yes, () => '', log),
+		windowsHelpersDecline({ windows: false, note: '' }, () => null, log),
+		windowsHelpersDecline(yes, () => { throw new Error('boom'); }, log),
+		windowsHelpersDecline(undefined, () => null, log),
+		logged.length,
+	], [
+		'', reason, reason, reason, '', '', '', 1,
+	]);
+	// The model's note never reaches the reason, which the PR comment shows.
+	assert.doesNotMatch(reason, /isWindows/);
 });
 
 test('cleanNote gives one capped line', () => {

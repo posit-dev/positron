@@ -234,18 +234,28 @@ export function windowsByRule(entries) {
 /** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
 export const WINDOWS_HELPERS_FILE = '.claude/skills/drive-positron/scripts/ui.sh';
 
-/**
- * Whether the branch's test helpers are new enough for a Windows run, given the
- * text of `WINDOWS_HELPERS_FILE` (null when it could not be read). The `fill
- * --env` usage line came with the Windows fixes in #17664, and run.mjs already
- * keys on it. A missing file means a branch older still, so it is not enough.
- */
-export function helpersReadyForWindows(text) {
-	return typeof text === 'string' && /--env VAR/.test(text);
-}
+/** The decline when the gate's answer is Windows but the branch's helpers are too old for a Windows run. */
+const OLD_HELPERS_WINDOWS_REASON = 'This change behaves differently on Windows, but this branch\'s test helpers are older than the Windows fixes. Merge main into the branch and comment /explore again.';
 
-/** Why a change that behaves differently on Windows still runs on Linux. */
-export const OLD_HELPERS_LINUX_NOTE = 'This change behaves differently on Windows, but this branch\'s test helpers predate the Windows fixes, so the run is on Linux. Merge main into the branch to run it on Windows.';
+/**
+ * The gate's decline reason when `windows` says Windows but the branch's
+ * helpers predate the Windows fixes, else ''. `readHelpers` returns the text of
+ * `WINDOWS_HELPERS_FILE`, or null when it cannot be read: a missing file, or one
+ * without the `fill --env` usage line that came with #17664, is too old. An
+ * error in the check itself is logged and keeps the run: a gate bug must not skip one.
+ */
+export function windowsHelpersDecline(windows, readHelpers, log = console.error) {
+	try {
+		if (!windows?.windows) {
+			return '';
+		}
+		const text = readHelpers();
+		return typeof text === 'string' && text.includes('--env VAR') ? '' : OLD_HELPERS_WINDOWS_REASON;
+	} catch (err) {
+		log(`[gate] could not check the branch's helpers, so the Windows answer stands: ${err}`);
+		return '';
+	}
+}
 
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
 export function cleanNote(note) {
@@ -364,12 +374,14 @@ export function describeChange({ git, base, head }) {
  * licenses, provider keys); without this list the gate waves through changes
  * only reachable there and the explorer files the missing service as a bug.
  * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
- * The gate rules for the Linux run, so it reads ENVIRONMENT.
+ * `eitherOs` is the gate's: it rules before the OS is chosen, so it reads the
+ * Linux text with Windows offered as the other machine (GATE_ENVIRONMENT).
  */
-export function environment(platform, { fillEnv = true, missing = [] } = {}) {
+export function environment(platform, { fillEnv = true, missing = [], eitherOs = false } = {}) {
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows. The Windows machine has the same languages and services.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
@@ -407,7 +419,7 @@ export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 			: '- Redshift (private network) and any database not listed above.',
 		'- Posit AI and Bedrock as Assistant model providers (no sign-in for either). Posit Assistant itself is available, as above.',
 		'- GitHub sign-in, and so GitHub Copilot: the run has no GitHub account to sign in with.',
-		windows ? '- Linux and macOS.' : '- Windows and macOS.',
+		eitherOs ? '- macOS.' : windows ? '- Linux and macOS.' : '- Windows and macOS.',
 		'- Extensions only on Microsoft\'s Marketplace, such as Pylance: Positron installs from the Open VSX mirror instead.',
 		'',
 		// #17356: an agent's PR said ggsql was unavailable where it worked, and the judge took that to mean this run.
@@ -416,6 +428,9 @@ export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 }
 
 export const ENVIRONMENT = environment('linux', { fillEnv: false });
+
+/** What the gate is told: the Linux run, with Windows as the other machine it can choose. */
+export const GATE_ENVIRONMENT = environment('linux', { fillEnv: false, eitherOs: true });
 
 /**
  * The name of each `$VAR` environment() promises that `env` leaves unset or empty.
@@ -478,11 +493,11 @@ export function renderSummaryTarget(branch, repo, number, focus, timeLimit) {
 
 /**
  * The worthiness check's verdict for its job summary, so the run page says why
- * explore did or did not start. `reason` is the model's line; `note` follows it,
- * or stands in when there is none, as when the check fails open.
+ * explore did or did not start. `reason` is the model's line; `note` stands in
+ * when there is none, as when the check fails open.
  */
 export function renderGateSummary(testable, reason, note, cost) {
-	const why = [reason, note].map(s => String(s ?? '').trim()).filter(Boolean).join(' ');
+	const why = String(reason || note || '').trim();
 	const detail = [why, cost ? `_($${cost})_` : ''].filter(Boolean).join(' ');
 	return [
 		testable ? '**Worthiness check passed**, explore will run.' : '**Worthiness check declined**, explore was not started.',
