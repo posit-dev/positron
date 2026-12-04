@@ -19,7 +19,7 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -96,6 +96,10 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 
 `;
 
+// The agent runs the branch's own helpers, which may predate `fill --env`.
+const UI_SH = join(REPO_ROOT, '.claude/skills/drive-positron/scripts/ui.sh');
+const FILL_ENV = existsSync(UI_SH) && /--env VAR/.test(readFileSync(UI_SH, 'utf8'));
+
 const CI_TAIL = `
 
 ---
@@ -108,7 +112,7 @@ ${CI_OVERRIDES_LIST}
 
 ## What this run has
 
-${environment(process.platform)}
+${environment(process.platform, { fillEnv: FILL_ENV, missing: missingVariables(process.platform, process.env) })}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 
@@ -165,6 +169,10 @@ async function runAgent(step) {
 }
 
 async function main() {
+	const envWarning = missingEnvWarning(process.platform, process.env);
+	if (envWarning) {
+		console.log(envWarning);
+	}
 	// The build of main the workflow downloaded while the PR built, or null when
 	// it has none; the explorer replays each finding on it, which decides Origin.
 	// Without main's commit in the checkout, every `needs` lookup would fail and

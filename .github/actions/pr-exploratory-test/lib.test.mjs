@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -571,6 +571,10 @@ test('ENVIRONMENT says a PR description\'s environment is not this run\'s', () =
 	assert.match(ENVIRONMENT, /about where its author worked, not about this run/);
 });
 
+test('ENVIRONMENT, the gate\'s list, leaves out how to fill a field', () => {
+	assert.doesNotMatch(ENVIRONMENT, /form field/);
+});
+
 test('ENVIRONMENT lists GitHub and Copilot sign-in as unavailable', () => {
 	const unavailable = ENVIRONMENT.split('Not available')[1];
 	assert.match(unavailable, /GitHub sign-in, and so GitHub Copilot/);
@@ -715,4 +719,24 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
 	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
+});
+
+test('environment offers fill --env only to a branch whose helper has it', () => {
+	assert.match(environment('win32'), /ui\.sh fill NAME --env VAR/);
+	const old = environment('win32', { fillEnv: false });
+	assert.doesNotMatch(old, /--env VAR/);
+	assert.match(old, /MSYS_NO_PATHCONV=1/);
+	assert.doesNotMatch(environment('linux', { fillEnv: false }), /--env VAR|MSYS_NO_PATHCONV/);
+});
+
+test('missingEnvWarning names only the listed variables the job leaves unset', () => {
+	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
+	assert.equal(missingEnvWarning('win32', all), null);
+	const warning = missingEnvWarning('win32', { ...all, DATABRICKS_HTTP_PATH: '', DATABRICKS_PAT: undefined });
+	assert.deepEqual(warning.match(/: (?<names>[A-Z_, ]+)\./).groups.names.split(', ').sort(), ['DATABRICKS_HTTP_PATH', 'DATABRICKS_PAT']);
+});
+
+test('environment tells the agent which listed variables are not set, and says nothing when all are', () => {
+	assert.match(environment('win32', { missing: ['DATABRICKS_PAT'] }), /- Not set in this run: `\$DATABRICKS_PAT`\./);
+	assert.doesNotMatch(environment('win32'), /Not set in this run/);
 });
