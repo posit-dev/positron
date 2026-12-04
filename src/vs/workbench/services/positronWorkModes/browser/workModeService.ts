@@ -24,8 +24,8 @@ import { IExtensionService } from '../../extensions/common/extensions.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import { IPositronViewArrangementService } from '../../positronLayout/browser/viewArrangementService.js';
-import { arrangementsEqual, buildWorkModesArrangement, parseArrangement, ViewArrangement } from '../../positronLayout/common/viewArrangement.js';
-import { POSITRON_PLOTS_CONTAINER_ID } from '../../positronPlots/common/positronPlots.js';
+import { arrangementsEqual, buildWorkModesArrangement, mergeViewGroupInto, parseArrangement, ViewArrangement } from '../../positronLayout/common/viewArrangement.js';
+import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID } from '../../positronPlots/common/positronPlots.js';
 import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
@@ -222,7 +222,11 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 				// not the user's own, so it is not saved.
 				const captured = this._arrangementService.capture();
 				if (!arrangementsEqual(captured, fixed, registry)) {
-					this._storageService.store(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(captured), StorageScope.PROFILE, StorageTarget.MACHINE);
+					// The capture runs with Plots in its own view group, which
+					// exists only with work modes on. With them off, Plots is
+					// the last view in Session, so save it there.
+					const toSave = mergeViewGroupInto(captured, POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID);
+					this._storageService.store(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(toSave), StorageScope.PROFILE, StorageTarget.MACHINE);
 				}
 			}
 			await this._viewDescriptorService.positronAllowMoves(() => this._arrangementService.apply(fixed));

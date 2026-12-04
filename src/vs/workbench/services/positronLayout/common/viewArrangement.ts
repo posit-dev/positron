@@ -215,6 +215,25 @@ export function arrangementsEqual(a: ViewArrangement, b: ViewArrangement, regist
 }
 
 /**
+ * Moves the views of one view group to the end of another, and drops the
+ * first group. Returns the arrangement unchanged if either group is missing.
+ */
+export function mergeViewGroupInto(arrangement: ViewArrangement, fromContainerId: string, intoContainerId: string): ViewArrangement {
+	const from = AREA_IDS.flatMap(area => arrangement.areas[area]).find(group => group.containerId === fromContainerId);
+	const intoExists = AREA_IDS.some(area => arrangement.areas[area].some(group => group.containerId === intoContainerId));
+	if (!from || !intoExists) {
+		return arrangement;
+	}
+	const areas: Record<AreaId, GroupArrangement[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	for (const area of AREA_IDS) {
+		areas[area] = arrangement.areas[area]
+			.filter(group => group !== from)
+			.map(group => group.containerId === intoContainerId ? { ...group, views: [...group.views, ...from.views] } : group);
+	}
+	return { version: 1, areas };
+}
+
+/**
  * Reads a saved arrangement. Returns undefined for a value that is missing,
  * is not JSON, or has another version.
  */

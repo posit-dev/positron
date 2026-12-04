@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { arrangementsEqual, ArrangementRegistry, buildDefaultArrangement, buildWorkModesArrangement, parseArrangement, reconcileArrangement, ViewArrangement } from '../../common/viewArrangement.js';
+import { arrangementsEqual, ArrangementRegistry, buildDefaultArrangement, buildWorkModesArrangement, mergeViewGroupInto, parseArrangement, reconcileArrangement, ViewArrangement } from '../../common/viewArrangement.js';
 
 const registry: ArrangementRegistry = {
 	containers: [
@@ -212,6 +212,28 @@ describe('buildWorkModesArrangement', () => {
 			views: [...registry.views, { id: 'plotsView', defaultContainerId: 'plots' }],
 		};
 		expect(buildWorkModesArrangement(withPlots, 'plots').areas.auxiliarybar.map(group => group.containerId)).toEqual(['plots', 'session', 'console', 'terminal']);
+	});
+});
+
+describe('mergeViewGroupInto', () => {
+	const withPlots: ViewArrangement = {
+		version: 1,
+		areas: {
+			sidebar: defaults.areas.sidebar,
+			panel: [],
+			auxiliarybar: [{ containerId: 'plots', views: ['plotsView'] }, { containerId: 'session', views: ['variables'] }, ...defaults.areas.panel],
+		},
+	};
+
+	it('moves the views to the end of the other group and drops the first group', () => {
+		expect(mergeViewGroupInto(withPlots, 'plots', 'session').areas.auxiliarybar).toEqual([
+			{ containerId: 'session', views: ['variables', 'plotsView'] },
+			...defaults.areas.panel,
+		]);
+	});
+
+	it.each([['plots', 'missing'], ['missing', 'session']])('returns the arrangement unchanged when a group is missing (%s into %s)', (from, into) => {
+		expect(mergeViewGroupInto(withPlots, from, into)).toBe(withPlots);
 	});
 });
 

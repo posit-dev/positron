@@ -27,6 +27,7 @@ import { IPaneCompositePartService } from '../../../panecomposite/browser/paneco
 import { IPositronViewArrangementService } from '../../../positronLayout/browser/viewArrangementService.js';
 import { ArrangementRegistry, ViewArrangement } from '../../../positronLayout/common/viewArrangement.js';
 import { DidChangeUserDataProfileEvent, IUserDataProfileService } from '../../../userDataProfile/common/userDataProfile.js';
+import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID } from '../../../positronPlots/common/positronPlots.js';
 import { CURRENT_WORK_MODE_STORAGE_KEY, PANEL_WAS_OPEN_STORAGE_KEY, PositronWorkModeService, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
@@ -562,6 +563,21 @@ describe('PositronWorkModeService', () => {
 
 			expect(placementEvents).toEqual([`save ${PREVIOUS_ARRANGEMENT_STORAGE_KEY} MACHINE`, 'apply fixed with lock lifted']);
 			expect(JSON.parse(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)!)).toEqual(userArrangement);
+		});
+
+		it('saves Plots inside Session, where it registers with work modes off', async () => {
+			windowArrangement = {
+				version: 1,
+				areas: {
+					...userArrangement.areas,
+					auxiliarybar: [{ containerId: POSITRON_PLOTS_CONTAINER_ID, views: ['plots'] }, { containerId: POSITRON_SESSION_CONTAINER_ID, views: ['variables'] }],
+				},
+			};
+			await createService();
+
+			expect(JSON.parse(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)!).areas.auxiliarybar).toEqual([
+				{ containerId: POSITRON_SESSION_CONTAINER_ID, views: ['variables', 'plots'] },
+			]);
 		});
 
 		it('waits for extensions to register before placing views', async () => {
