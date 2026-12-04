@@ -25,6 +25,8 @@ export const DATA_EXPLORER_SEARCH_MAX_CELLS_KEY =
 	'dataExplorer.search.maxCells';
 export const DATA_EXPLORER_FILE_READERS_KEY =
 	'dataExplorer.fileReaders';
+export const DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY =
+	'dataExplorer.adaptiveLayout';
 
 /** File extension keys of `dataExplorer.fileReaders`: lower case, no dot. */
 const FILE_READER_EXTENSION_PATTERN = '^[a-z0-9_]+$';
@@ -106,6 +108,21 @@ configurationRegistry.registerConfiguration({ // for summary layout
 			markdownDescription: localize(
 				'positron.dataExplorerSummaryLayout',
 				'Select the position of the Data Explorer Summary Panel (left or right).'
+			),
+		},
+	},
+});
+configurationRegistry.registerConfiguration({ // for the adaptive layout
+	...positronConfigurationNodeBase,
+	scope: ConfigurationScope.MACHINE_OVERRIDABLE,
+	properties: {
+		[DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY]: {
+			type: 'boolean',
+			default: false,
+			tags: ['experimental'],
+			markdownDescription: localize(
+				'positron.dataExplorerAdaptiveLayout',
+				'Controls whether the Data Explorer picks its layout from its own width. When narrow, it shows only the column summary, with a button to show the data. At medium widths, it shows column summary cards above the data. When wide, it shows the summary beside the data, as set by `#dataExplorer.summaryLayout#`. Changes apply to open Data Explorers right away.'
 			),
 		},
 	},
