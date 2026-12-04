@@ -108,7 +108,7 @@ Today a `/explore` with no focus is skipped when a run is already going on the s
 - A plain `/explore` while a Linux run is going is skipped when the gate of that run decided about Windows. If that run came from `/explore linux`, no gate decided about Windows: the plain `/explore` runs the gate and starts a Windows run if the gate says yes. It does not start a second Linux run.
 - If every requested OS is already running, the bot answers "already running", as today.
 
-The comment records, for each OS, a machine-readable marker that the check reads: the OS, the positron-builds run ID, and how the OS was chosen (by the gate or by the person). For example: `<!-- explore-run os=windows run_id=123 chosen=person -->`. The check uses the run ID to ask the Actions API whether that run is still going. A request with a focus is never a repeat, as today.
+The comment records, for each OS, a machine-readable marker that the check reads: the OS, the positron-builds run ID, and how the OS was chosen (by the gate or by the person). For example: `<!-- explore-run os=windows run_id=123 chosen=person -->`. The check uses the run ID to ask the positron-builds Actions API whether that run is still going. It does not use the run ID of the positron workflow. A request with a focus is never a repeat, as today.
 
 ### The result comment
 
@@ -126,7 +126,7 @@ Windows · pending              View run →
 - A line that is still running says "pending" and links to its run.
 - When the run ends, the line shows the counts and "View report", as today.
 - If the run fails or times out, its line says so and links to the run. The other line stays as it is.
-- The runs can end in any order. GitHub replaces the whole comment body on each edit, so two `report` jobs that edit at the same moment can lose a line. Each `report` job must read the latest body, change only its own line, write the body, then read it again. If its line is not there, or the other line went back to an older state, it repeats these steps, up to a fixed number of tries.
+- The runs can end in any order. GitHub replaces the whole comment body on each edit, so two `report` jobs that edit at the same moment can lose a line. A read-and-check loop cannot fully stop this: a job can check its line, exit, and then lose it to a later write from the other job. So the `report` jobs for one comment share a GitHub Actions concurrency group (keyed by the comment ID, without cancel-in-progress). The second job waits until the first one ends, then reads the latest body and changes only its own line. Every job that edits the comment uses this group, including the one that adds the "Windows · pending" line. A group holds only one waiting job, and with two OSes that is enough.
 - A Windows-only run shows only the Windows line.
 - The Windows focus shows on the Windows report page, not in the comment.
 
