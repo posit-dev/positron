@@ -12,6 +12,9 @@ import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDe
 import { ViewDescriptorService } from '../../browser/viewDescriptorService.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setWorkModesEnabled } from '../../../positronWorkModes/common/workModesStartup.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { WORK_MODES_ENABLED_KEY } from '../../../positronWorkModes/common/workModesConfiguration.js';
 
 const ViewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
 const ViewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
@@ -49,6 +52,11 @@ describe('ViewDescriptorService move lock with work modes', () => {
 		ViewContainersRegistry.deregisterViewContainer(sidebarContainer);
 		ViewContainersRegistry.deregisterViewContainer(panelContainer);
 	});
+
+	/** Sets the setting as the user would, which a running window reads live. */
+	function setSetting(value: boolean): Promise<void> {
+		return (ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(WORK_MODES_ENABLED_KEY, value);
+	}
 
 	function createService(workModes: boolean): ViewDescriptorService {
 		setWorkModesEnabled(workModes);
@@ -144,10 +152,26 @@ describe('ViewDescriptorService move lock with work modes', () => {
 	it.each([
 		[true, StorageTarget.MACHINE],
 		[false, StorageTarget.USER],
-	])('saves placement with work modes %s under target %s, so Settings Sync skips it while on', (workModes, target) => {
+	])('saves placement with work modes %s under target %s, so Settings Sync skips it while on', async (workModes, target) => {
+		await setSetting(workModes);
 		const service = createService(workModes);
 		service.positronAllowMoves(() => service.moveViewContainerToLocation(panelContainer, ViewContainerLocation.AuxiliaryBar));
 
 		expect(ctx.get(IStorageService).keys(StorageScope.PROFILE, target)).toContain(VIEWS_CUSTOMIZATIONS);
+	});
+
+	it('saves nothing from a window still on once the setting is off, so it cannot overwrite a placement another window restored', async () => {
+		await setSetting(true);
+		const windowOn = createService(true);
+
+		// The user turns the setting off, and a window that starts now restores their placement.
+		await setSetting(false);
+		const restored = JSON.stringify({ viewContainerLocations: {}, viewLocations: {}, viewContainerBadgeEnablementStates: {} });
+		ctx.get(IStorageService).store(VIEWS_CUSTOMIZATIONS, restored, StorageScope.PROFILE, StorageTarget.USER);
+
+		windowOn.positronAllowMoves(() => windowOn.moveViewContainerToLocation(panelContainer, ViewContainerLocation.AuxiliaryBar));
+
+		expect(windowOn.getViewContainerLocation(panelContainer)).toBe(ViewContainerLocation.AuxiliaryBar);
+		expect(ctx.get(IStorageService).get(VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE)).toBe(restored);
 	});
 });

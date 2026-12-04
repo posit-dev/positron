@@ -32,6 +32,8 @@ import { IPaneCompositePartService } from '../../panecomposite/browser/panecompo
 import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { CustomPositronLayoutDescription } from '../../positronLayout/common/positronCustomViews.js';
 import { isWorkModesEnabled } from '../../positronWorkModes/common/workModesStartup.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { WORK_MODES_ENABLED_KEY } from '../../positronWorkModes/common/workModesConfiguration.js';
 
 // A list of views we don't want shown in the UI. This will be for situations where we reimplement
 // the logic that the view would show in our own custom views or other parts of the UI. The matching
@@ -95,6 +97,7 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		@IWorkbenchEnvironmentService environmentService: IWorkbenchEnvironmentService,
 		// --- Start Positron ---
 		@IPaneCompositePartService private readonly paneCompositePartService: IPaneCompositePartService,
+		@IConfigurationService private readonly configurationService: IConfigurationService,
 		// --- End Positron ---
 	) {
 		super();
@@ -390,7 +393,7 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		// --- Start Positron ---
 		// Work modes give each view one fixed place. Only the work mode
 		// service moves views, through positronAllowMoves.
-		if (isWorkModesEnabled() && this.positronMovesAllowed === 0) {
+		if (this.positronWorkModes && this.positronMovesAllowed === 0) {
 			return false;
 		}
 		// --- End Positron ---
@@ -398,6 +401,9 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	// --- Start Positron ---
+	/** Whether work modes were on when this window started. */
+	private readonly positronWorkModes = isWorkModesEnabled();
+
 	private positronMovesAllowed = 0;
 
 	positronAllowMoves<T>(callback: () => T): T {
@@ -648,7 +654,7 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		// --- Start Positron ---
 		// A window with work modes on keeps its fixed placement, so it ignores
 		// placement changes saved by other windows on the profile.
-		if (isWorkModesEnabled()) {
+		if (this.positronWorkModes) {
 			return;
 		}
 		// --- End Positron ---
@@ -941,8 +947,16 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		// While work modes are on, keep the fixed placement on this machine.
 		// Settings Sync copies USER values to the user's other machines, which
 		// have no saved placement to restore from.
+		//
+		// Once the user turns the setting off, a window still running with
+		// work modes on saves nothing. A window that starts with the setting
+		// off restores the user's own placement, and this window's fixed
+		// placement must not overwrite it.
 		// this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, StorageTarget.USER);
-		this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, isWorkModesEnabled() ? StorageTarget.MACHINE : StorageTarget.USER);
+		if (this.positronWorkModes && this.configurationService.getValue<boolean>(WORK_MODES_ENABLED_KEY) !== true) {
+			return;
+		}
+		this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, this.positronWorkModes ? StorageTarget.MACHINE : StorageTarget.USER);
 		// --- End Positron ---
 	}
 
