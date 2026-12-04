@@ -194,6 +194,32 @@ export function parseGate(text) {
 }
 
 /**
+ * Parses the gate agent's Windows answer line.
+ *
+ * Expects `WINDOWS: YES - <note>` or `WINDOWS: NO`. Returns null when the line
+ * is absent, unclear, or a YES with no note; callers then keep the default OS.
+ */
+export function parseWindows(text) {
+	if (typeof text !== 'string') {
+		return null;
+	}
+	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith('WINDOWS:'));
+	if (!line) {
+		return null;
+	}
+	const rest = line.slice(line.indexOf(':') + 1).trim();
+	if (/^NO\b/i.test(rest)) {
+		return { windows: false, note: '' };
+	}
+	if (/^YES\b/i.test(rest)) {
+		const note = rest.replace(/^YES\s*[-:]?\s*/i, '').trim();
+		// A YES with no stated reason is an excuse, not a decision.
+		return note ? { windows: true, note } : null;
+	}
+	return null;
+}
+
+/**
  * Whether a path can change what a user sees. Tests, docs and this harness's
  * own files cannot, so a diff made only of them is declined before the model
  * is asked: the model has been known to wave a test-only diff through.

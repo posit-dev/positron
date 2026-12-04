@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -141,6 +141,14 @@ test('parseGate returns null when it cannot tell, so the run proceeds', () => {
 	assert.equal(parseGate('no gate line'), null);
 	assert.equal(parseGate('GATE: maybe?'), null);
 	assert.equal(parseGate(null), null);
+});
+
+test('parseWindows reads yes with its note, and no', () => {
+	assert.deepStrictEqual(parseWindows('GATE: TESTABLE - x\nWINDOWS: YES - `updateService.win32.ts` branches on install type'), { windows: true, note: '`updateService.win32.ts` branches on install type' });
+	assert.deepStrictEqual(parseWindows('windows: no - a shared path'), { windows: false, note: '' });
+});
+test('parseWindows gives null for a missing line, a bare yes, or text that is not a string', () => {
+	assert.deepStrictEqual([parseWindows('GATE: TESTABLE - x'), parseWindows('WINDOWS: YES'), parseWindows('WINDOWS: MAYBE'), parseWindows(undefined)], [null, null, null, null]);
 });
 
 test('renderCostFooter renders passes in the order they ran, then a total', () => {
