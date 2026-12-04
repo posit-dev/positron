@@ -1,0 +1,17 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * part.css gives the header and footer a fixed 35px row that hides overflow.
+ * With work modes on, the side bar sets their heights itself, and stacks
+ * their content in a column.
+ */
+.monaco-workbench .part.sidebar.positron-work-modes > .header-or-footer {
+	flex-direction: column;
+	flex-shrink: 0;
+	width: 100%;
+	/* The side bar sets the height inline, from row counts. */
+	height: auto;
+}
