@@ -27,9 +27,8 @@ import { IPaneCompositePartService } from '../../../panecomposite/browser/paneco
 import { IPositronViewArrangementService } from '../../../positronLayout/browser/viewArrangementService.js';
 import { ArrangementRegistry, ViewArrangement } from '../../../positronLayout/common/viewArrangement.js';
 import { DidChangeUserDataProfileEvent, IUserDataProfileService } from '../../../userDataProfile/common/userDataProfile.js';
-import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService } from '../../browser/workModeService.js';
+import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
-import { PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../common/workModesPlacement.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
 const { mockStatus } = vi.hoisted(() => ({ mockStatus: vi.fn() }));
@@ -609,6 +608,16 @@ describe('PositronWorkModeService', () => {
 			await switchProfile(new Map([[PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(userArrangement)]]));
 
 			expect(placementEvents).toEqual(['apply saved', `remove ${PREVIOUS_ARRANGEMENT_STORAGE_KEY}`]);
+		});
+
+		it('ignores and logs a saved placement it cannot read, and saves a new one', async () => {
+			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify({ version: 2, areas: {} }));
+			const warn = vi.spyOn(ctx.get(ILogService), 'warn');
+
+			await createService();
+
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(placementEvents).toEqual([`save ${PREVIOUS_ARRANGEMENT_STORAGE_KEY} MACHINE`, 'apply fixed with lock lifted']);
 		});
 
 		it('logs and keeps the saved placement when the restore fails', async () => {

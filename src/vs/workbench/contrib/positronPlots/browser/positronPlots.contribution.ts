@@ -15,7 +15,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { PositronPlotsViewPane } from './positronPlotsView.js';
 import { PositronPlotsService } from './positronPlotsService.js';
-import { IPositronPlotsService, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
+import { IPositronPlotsService, POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
 import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
@@ -64,8 +64,7 @@ const PLOTS_VIEW_DESCRIPTORS: IViewDescriptor[] = [
 	}
 ];
 
-/** The id of the view group that holds only Plots, used while work modes are on. */
-export const POSITRON_PLOTS_CONTAINER_ID = 'workbench.panel.positronPlotsContainer';
+export { POSITRON_PLOTS_CONTAINER_ID };
 
 /**
  * Registers the Plots view. With work modes on, Plots gets its own view group

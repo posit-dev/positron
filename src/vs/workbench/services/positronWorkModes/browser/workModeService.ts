@@ -24,14 +24,20 @@ import { IExtensionService } from '../../extensions/common/extensions.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import { IPositronViewArrangementService } from '../../positronLayout/browser/viewArrangementService.js';
-import { arrangementsEqual, parseArrangement, reconcileArrangement } from '../../positronLayout/common/viewArrangement.js';
+import { arrangementsEqual, buildWorkModesArrangement, parseArrangement, ViewArrangement } from '../../positronLayout/common/viewArrangement.js';
+import { POSITRON_PLOTS_CONTAINER_ID } from '../../positronPlots/common/positronPlots.js';
 import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
-import { buildWorkModesArrangement, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../common/workModesPlacement.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 
 /** The mode this folder or workspace was in last. */
 export const CURRENT_WORK_MODE_STORAGE_KEY = 'positron.workModes.current';
+
+/**
+ * Where the window's views were before work modes first placed them.
+ * Restored at the first startup with work modes off.
+ */
+export const PREVIOUS_ARRANGEMENT_STORAGE_KEY = 'positron.workModes.previousArrangement';
 
 /**
  * Owns the current work mode of this window. With work modes off, it only
@@ -197,13 +203,13 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	private async placeViews(): Promise<void> {
 		try {
 			const registry = this._arrangementService.getRegistry();
-			const fixed = buildWorkModesArrangement(registry);
-			if (!parseArrangement(this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE))) {
+			const fixed = buildWorkModesArrangement(registry, POSITRON_PLOTS_CONTAINER_ID);
+			if (!this.readPreviousArrangement()) {
 				// Another window that started at the same time may have placed
 				// the views already. Then the capture is the fixed placement,
 				// not the user's own, so it is not saved.
-				const captured = reconcileArrangement(this._arrangementService.capture(), registry);
-				if (!arrangementsEqual(captured, fixed)) {
+				const captured = this._arrangementService.capture();
+				if (!arrangementsEqual(captured, fixed, registry)) {
 					this._storageService.store(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(captured), StorageScope.PROFILE, StorageTarget.MACHINE);
 				}
 			}
@@ -220,7 +226,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	}
 
 	private async restorePreviousArrangement(): Promise<void> {
-		const previous = parseArrangement(this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE));
+		const previous = this.readPreviousArrangement();
 		if (!previous) {
 			return;
 		}
@@ -230,6 +236,16 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		} catch (error) {
 			this._logService.error('[work modes] Could not restore the view placement from before work modes.', error);
 		}
+	}
+
+	/** Reads the saved placement. A value that cannot be read is logged and ignored. */
+	private readPreviousArrangement(): ViewArrangement | undefined {
+		const value = this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE);
+		const arrangement = parseArrangement(value);
+		if (value && !arrangement) {
+			this._logService.warn('[work modes] Ignoring a saved view placement that cannot be read.');
+		}
+		return arrangement;
 	}
 
 	/**
