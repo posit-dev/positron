@@ -566,4 +566,5 @@ import './services/positronMemoryUsage/common/positronMemoryUsage.contribution.j
 import './services/positronFileTransfer/browser/positronFileTransferService.js';
 import './services/positronWorkModes/browser/workModes.contribution.js';
 import './services/positronTabFilter/common/positronTabFilterService.js';
+import './contrib/positronRightColumn/browser/rightColumn.contribution.js';
 // --- End Positron ---

@@ -1,0 +1,278 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Sequencer } from '../../../../base/common/async.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
+import { IViewDescriptorService, ViewContainerLocation } from '../../../common/views.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
+import { IPositronPlotsService, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
+import { IPositronTabFilterService } from '../../../services/positronTabFilter/common/positronTabFilter.js';
+import { getWorkMode, IPositronWorkModeService } from '../../../services/positronWorkModes/common/workModes.js';
+import { IViewsService } from '../../../services/views/common/viewsService.js';
+import { POSITRON_CONSOLE_HAS_INSTANCES } from '../../positronConsole/browser/positronConsoleContextKeys.js';
+import { POSITRON_HELP_HAS_CONTENT } from '../../positronHelp/browser/positronHelpContextKeys.js';
+import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
+import { POSITRON_PLOTS_HAS_PLOTS } from '../../positronPlots/browser/positronPlotsContextKeys.js';
+import { POSITRON_VIEWER_HAS_CONTENT } from '../../positronPreview/browser/positronPreviewActions.js';
+import { IPositronPreviewService } from '../../positronPreview/browser/positronPreviewSevice.js';
+import { POSITRON_VARIABLES_HAS_SESSION } from '../../positronVariables/browser/positronVariablesContextKeys.js';
+import { IAllowedViewGroup, nextFrontViewGroup, nextShownSet, ShownSetEvent } from '../common/rightColumnShownSet.js';
+
+const PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
+const VIEWER_VIEW_ID = 'workbench.panel.positronPreview';
+const HELP_VIEW_ID = 'workbench.panel.positronHelp';
+
+/** The context key that says whether a view has something to show, by view id. */
+const CONTENT_KEYS: ReadonlyMap<string, string> = new Map([
+	[PLOTS_VIEW_ID, POSITRON_PLOTS_HAS_PLOTS.key],
+	[VIEWER_VIEW_ID, POSITRON_VIEWER_HAS_CONTENT.key],
+	[HELP_VIEW_ID, POSITRON_HELP_HAS_CONTENT.key],
+	['workbench.panel.positronConsole', POSITRON_CONSOLE_HAS_INSTANCES.key],
+	['workbench.panel.positronVariables', POSITRON_VARIABLES_HAS_SESSION.key],
+]);
+
+export const IPositronRightColumnService = createDecorator<IPositronRightColumnService>('positronRightColumnService');
+
+/**
+ * Decides which tabs show in the right column while work modes are on, and
+ * keeps the column open only while it has a tab to show.
+ */
+export interface IPositronRightColumnService {
+	readonly _serviceBrand: undefined;
+
+	/** The view groups whose tabs show, in tab order. */
+	readonly shown: readonly string[];
+}
+
+/** How to move focus when the tab in front hides. */
+type FrontFocus = 'nextTab' | 'editor';
+
+/** Keeps the right column's shown tabs in step with the mode and the views' content. */
+export class PositronRightColumnService extends Disposable implements IPositronRightColumnService {
+	declare readonly _serviceBrand: undefined;
+
+	/** The mode's allowed view groups that were in the right column when the mode was entered. */
+	private _resolvedAllowed: ReadonlySet<string> = new Set();
+
+	/** The view groups whose tabs show. The filter catches up after each sync. */
+	private _shown: ReadonlySet<string> = new Set();
+
+	/** Runs syncs one at a time, since each may wait for a view group to open. */
+	private readonly _syncSequencer = new Sequencer();
+
+	constructor(
+		@IContextKeyService private readonly _contextKeyService: IContextKeyService,
+		@IEditorService private readonly _editorService: IEditorService,
+		@ILogService private readonly _logService: ILogService,
+		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
+		@IPositronHelpService helpService: IPositronHelpService,
+		@IPositronPlotsService private readonly _plotsService: IPositronPlotsService,
+		@IPositronPreviewService previewService: IPositronPreviewService,
+		@IPositronTabFilterService private readonly _tabFilterService: IPositronTabFilterService,
+		@IPositronWorkModeService private readonly _workModeService: IPositronWorkModeService,
+		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
+		@IViewsService viewsService: IViewsService,
+		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
+	) {
+		super();
+
+		if (!this._tabFilterService.enabled) {
+			return;
+		}
+
+		// Build the set before the layout restores, so the restore can only
+		// open a view group the mode shows.
+		this.enterMode();
+
+		this._register(this._workModeService.onDidChangeMode(() => this.enterMode()));
+
+		this._register(viewsService.onDidChangeViewContainerVisibility(({ id, visible, location }) => {
+			if (visible && location === ViewContainerLocation.AuxiliaryBar) {
+				this.apply({ type: 'opened', id });
+			}
+		}));
+
+		const contentKeys = new Set(CONTENT_KEYS.values());
+		this._register(this._contextKeyService.onDidChangeContext(e => {
+			if (e.affectsSome(contentKeys)) {
+				this.onDidChangeContentKeys(keys => e.affectsSome(keys));
+			}
+		}));
+
+		// A new plot, help topic, or preview shows its tab in any mode. The
+		// content key alone misses a second plot, since it is already true.
+		this._register(this._plotsService.onDidEmitPlot(() => {
+			if (this._plotsService.displayLocation === PlotsDisplayLocation.MainWindow) {
+				this.applyNewContent(PLOTS_VIEW_ID);
+			}
+		}));
+		this._register(helpService.onDidChangeCurrentHelpEntry(entry => {
+			if (entry) {
+				this.applyNewContent(HELP_VIEW_ID);
+			}
+		}));
+		this._register(previewService.onDidChangeActivePreviewWebview(() => {
+			if (previewService.activePreviewWebview) {
+				this.applyNewContent(VIEWER_VIEW_ID);
+			}
+		}));
+
+		// A view group can register or move into the right column after the
+		// mode was entered, like Terminal. Show it if the mode allows it.
+		this._register(this._viewDescriptorService.onDidChangeViewContainers(() => this.addLateViewGroups()));
+		this._register(this._viewDescriptorService.onDidChangeContainerLocation(() => this.addLateViewGroups()));
+	}
+
+	get shown(): readonly string[] {
+		return this.inTabOrder(this._shown);
+	}
+
+	/** Replaces the set with what the current mode allows. */
+	private enterMode(): void {
+		const allowed = this.allowedViewGroups();
+		this._resolvedAllowed = new Set(allowed.map(({ id }) => id));
+		this.apply({ type: 'enterMode', allowed }, 'editor');
+	}
+
+	/** Adds allowed view groups that reached the right column after the mode was entered. */
+	private addLateViewGroups(): void {
+		const allowed = this.allowedViewGroups();
+		const late = allowed.filter(({ id }) => !this._resolvedAllowed.has(id));
+		this._resolvedAllowed = new Set(allowed.map(({ id }) => id));
+		for (const { id, hasContent } of late) {
+			if (hasContent !== false) {
+				this.apply({ type: 'contentAdded', id, allowed: true });
+			}
+		}
+	}
+
+	/** Handles content keys that changed. A key that turns false removes its tab unless it is in front. */
+	private onDidChangeContentKeys(affects: (keys: ReadonlySet<string>) => boolean): void {
+		const allowed = new Set(this.allowedViewGroups().map(({ id }) => id));
+		const front = this.frontViewGroup();
+		for (const [viewId, key] of CONTENT_KEYS) {
+			if (!affects(new Set([key]))) {
+				continue;
+			}
+			const id = this.viewGroupOf(viewId);
+			if (!id) {
+				continue;
+			}
+			if (this._contextKeyService.getContextKeyValue<boolean>(key) === true) {
+				this.apply({ type: 'contentAdded', id, allowed: allowed.has(id) });
+			} else {
+				this.apply({ type: 'contentRemoved', id, inFront: id === front });
+			}
+		}
+	}
+
+	private applyNewContent(viewId: string): void {
+		const id = this.viewGroupOf(viewId);
+		if (id) {
+			this.apply({ type: 'newContent', id });
+		}
+	}
+
+	/** Updates the set, then brings the right column in step with it. */
+	private apply(event: ShownSetEvent, frontFocus: FrontFocus = 'editor'): Promise<void> {
+		const next = nextShownSet(this._shown, event);
+		if (next === this._shown) {
+			return Promise.resolve();
+		}
+		this._shown = next;
+		return this.sync(frontFocus);
+	}
+
+	/**
+	 * Brings the right column in step with the set. If the tab in front is
+	 * leaving the set, opens the next tab first. Hiding the front tab first
+	 * would let the tab row open a view group of its own choosing.
+	 */
+	private sync(frontFocus: FrontFocus = 'editor'): Promise<void> {
+		return this._syncSequencer.queue(async () => {
+			const shown = this.inTabOrder(this._shown);
+			const front = this.frontViewGroup();
+			if (front && !this._shown.has(front)) {
+				const hadFocus = this._layoutService.hasFocus(Parts.AUXILIARYBAR_PART);
+				const nextFront = nextFrontViewGroup(front, this.inTabOrder(new Set([...this._shown, front])));
+				const opened = nextFront && await this.openViewGroup(nextFront, hadFocus && frontFocus === 'nextTab');
+				if (!opened) {
+					this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
+				}
+				if (hadFocus && (!opened || frontFocus === 'editor')) {
+					this.focusEditorOrSidebar();
+				}
+			}
+			this._tabFilterService.setShown(shown);
+		});
+	}
+
+	/** Opens a right column view group. Returns false if it is gone. */
+	private async openViewGroup(id: string, focus: boolean): Promise<boolean> {
+		try {
+			const opened = await this._paneCompositePartService.openPaneComposite(id, ViewContainerLocation.AuxiliaryBar, focus);
+			if (opened) {
+				return true;
+			}
+		} catch (error) {
+			this._logService.error(`[work modes] Could not open the view group ${id}.`, error);
+		}
+		this._shown = nextShownSet(this._shown, { type: 'hidden', id });
+		return false;
+	}
+
+	/** The view groups the current mode allows, with whether each has content. */
+	private allowedViewGroups(): IAllowedViewGroup[] {
+		const allowed: IAllowedViewGroup[] = [];
+		for (const viewId of getWorkMode(this._workModeService.current).rightColumnViews) {
+			const id = this.viewGroupOf(viewId);
+			if (!id) {
+				continue;
+			}
+			const key = CONTENT_KEYS.get(viewId);
+			allowed.push({ id, hasContent: key ? this._contextKeyService.getContextKeyValue<boolean>(key) === true : undefined });
+		}
+		return allowed;
+	}
+
+	/** The right column view group that holds a view, if the view is in the right column. */
+	private viewGroupOf(viewId: string): string | undefined {
+		const viewContainer = this._viewDescriptorService.getViewContainerByViewId(viewId);
+		if (!viewContainer || this._viewDescriptorService.getViewContainerLocation(viewContainer) !== ViewContainerLocation.AuxiliaryBar) {
+			return undefined;
+		}
+		return viewContainer.id;
+	}
+
+	/** The view group in front of the right column, if the column is open. */
+	private frontViewGroup(): string | undefined {
+		return this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)?.getId();
+	}
+
+	/** Sorts view group ids in the right column's tab order. Ids not in the column come last. */
+	private inTabOrder(ids: ReadonlySet<string>): string[] {
+		const order = this._viewDescriptorService.getViewContainersByLocation(ViewContainerLocation.AuxiliaryBar).map(({ id }) => id);
+		const rank = (id: string) => {
+			const index = order.indexOf(id);
+			return index === -1 ? order.length : index;
+		};
+		return [...ids].sort((a, b) => rank(a) - rank(b));
+	}
+
+	/** Focuses the active editor, or else the left column's view. */
+	private focusEditorOrSidebar(): void {
+		const activeEditor = this._editorService.activeEditorPane;
+		if (activeEditor) {
+			activeEditor.focus();
+			return;
+		}
+		this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
+	}
+}
