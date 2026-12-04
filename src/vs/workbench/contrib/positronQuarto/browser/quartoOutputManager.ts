@@ -28,7 +28,7 @@ import { IPositronPreviewService } from '../../positronPreview/browser/positronP
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
 import { QuartoCodeCell } from '../common/quartoTypes.js';
 import { parseCellId } from './quartoDocumentModel.js';
-import { IQuartoExecutionManager, ICellOutput, ICellOutputItem, CellExecutionState, IQuartoOutputCacheService } from '../common/quartoExecutionTypes.js';
+import { IQuartoExecutionManager, ICellOutput, ICellOutputItem, CellExecutionState, IQuartoOutputCacheService, ICachedCellOutput, isPushableCell } from '../common/quartoExecutionTypes.js';
 import { IQuartoErroredCell } from '../../positronAssistant/common/errorAction.js';
 import { ICellAssociation, reconcileCellAssociations } from '../common/quartoCellReconciliation.js';
 import { QUARTO_INLINE_OUTPUT_ENABLED, POSITRON_QUARTO_INLINE_OUTPUT_MAX_LINES_KEY, QUARTO_INLINE_OUTPUT_MAX_LINES_KEY, QUARTO_INLINE_OUTPUT_AUTO_SCROLL_KEY, affectsQuartoConfig, getQuartoConfigValue, isQuartoDocument, usingQuartoInlineOutputAutoScroll } from '../common/positronQuartoConfig.js';
@@ -258,6 +258,10 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 	// Track whether we've attempted to load cached outputs for this document.
 	// This prevents infinite loops when listening for model changes.
 	private _cachedOutputsLoaded = false;
+	// The restore of cached outputs that started when this document was bound, so a push can wait for it
+	private _initialRestore: Promise<void> | undefined;
+	// Counts the documents this widget has bound, so a restore that outlives a tab switch can tell
+	private _documentGeneration = 0;
 
 	// Cells whose re-execution has started but not yet produced a replacement
 	// output. The previously cached output is kept until the first new output
@@ -410,6 +414,8 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			// Reset initialization flags so we can re-initialize for the new document
 			this._outputHandlingInitialized = false;
 			this._cachedOutputsLoaded = false;
+			this._initialRestore = undefined;
+			this._documentGeneration++;
 
 			// Re-check if this is a Quarto document and initialize if so
 			if (this._featureEnabled && this._isQuartoDocument() && !this._isInDiffEditor()) {
@@ -447,8 +453,8 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			this._previousCells = this._documentModelService.getModel(initialModel).cells;
 		}
 
-		// Load cached outputs
-		this._loadCachedOutputs();
+		// Load cached outputs. A push waits on this (see `pushCells`).
+		this._initialRestore = this._loadCachedOutputs();
 
 		// Listen for kernel state changes to update session on view zones
 		// Use _outputHandlingDisposables so subscriptions are cleared on model change
@@ -707,6 +713,160 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 	}
 
 	/**
+	 * Whether this editor can show inline output for its document: the feature is on, the document is
+	 * Quarto or R Markdown, and the editor is not a side of a diff editor. The contribution exists on
+	 * every code editor, so its presence alone says nothing.
+	 */
+	canShowOutputs(): boolean {
+		return this._featureEnabled && this._isQuartoDocument() && !this._isInDiffEditor();
+	}
+
+	/**
+	 * Replace the outputs of every cell whose content hash matches one of `cells`, drawing them in
+	 * the open editor and saving them to the cache. A pushed cell with no match (its code has changed
+	 * since the outputs were produced) is skipped. This is the live path of
+	 * `positron.notebooks.loadOutputsFromFile`.
+	 *
+	 * A push can arrive just after the document opened, so this first waits for the initial cache
+	 * restore (which appends outputs and would otherwise land on top of the pushed ones) and for the
+	 * document to parse (cells cannot be matched before that).
+	 *
+	 * @returns The counts, or `undefined` when the editor stopped showing the document while this
+	 * waited. The editor widget is reused across tabs, so the caller then treats the document as one
+	 * that no editor shows.
+	 */
+	async pushCells(cells: readonly ICachedCellOutput[]): Promise<{ matched: number; skipped: number } | undefined> {
+		const documentUri = this._documentUri;
+		if (!documentUri || !this._editor.getModel() || !this.canShowOutputs()) {
+			return undefined;
+		}
+		// Wait for the newest restore: after a tab goes away and back, the first one is stale and a
+		// second one is in flight.
+		let restore: Promise<void> | undefined;
+		do {
+			restore = this._initialRestore;
+			await restore;
+		} while (restore !== this._initialRestore);
+		const quartoModel = this._documentModelService.getModel(this._editor.getModel()!);
+		if (!quartoModel.isParsed) {
+			await quartoModel.whenParsed();
+		}
+		const model = this._editor.getModel();
+		if (this._store.isDisposed || !model || !this._documentUri || !isEqual(this._documentUri, documentUri) || !isEqual(model.uri, documentUri)) {
+			return undefined;
+		}
+		let matched = 0;
+		let skipped = 0;
+		for (const pushed of cells) {
+			const idx = parseInt(pushed.cellId, 10);
+			const cell = quartoModel.findCellByContentHash(pushed.contentHash, isNaN(idx) ? undefined : idx);
+			if (!cell) {
+				skipped++;
+				continue;
+			}
+			// A run that has started owns its cell. Clearing the cell now would drop its view zone, and
+			// the run's first output would then wipe the pushed outputs from the cache.
+			const runState = this._executionInfoByCell.get(cell.id)?.state;
+			if (runState === CellExecutionState.Running || runState === CellExecutionState.Queued || this._cellsAwaitingRecomputeOutput.has(cell.id)) {
+				skipped++;
+				continue;
+			}
+			// A cell that already shows exactly these outputs for this code is left alone: clearing
+			// and redrawing it would resize its view zone and re-lay out the editor for nothing
+			// (a live preview pushes every cell on each run).
+			if (this._cellShowsOutputs(cell.id, cell.contentHash, pushed.outputs)) {
+				matched++;
+				continue;
+			}
+			this._clearCellOutputs(cell.id);
+			this._contentHashByCellId.set(cell.id, cell.contentHash);
+			const source = model.getValueInRange(new Range(
+				cell.codeStartLine, 1, cell.codeEndLine, model.getLineMaxColumn(cell.codeEndLine)));
+			for (const output of pushed.outputs) {
+				const outputs = this._outputsByCell.get(cell.id) ?? [];
+				outputs.push(output);
+				this._outputsByCell.set(cell.id, outputs);
+				let viewZone = this._viewZones.get(cell.id);
+				if (!viewZone) {
+					viewZone = this._createViewZone(cell.id);
+					if (viewZone) {
+						this._viewZones.set(cell.id, viewZone);
+					}
+				}
+				viewZone?.addOutput(output);
+				this._cacheService.saveOutput(documentUri, cell.id, cell.contentHash, cell.label, output, source);
+			}
+			matched++;
+		}
+		return { matched, skipped };
+	}
+
+	/**
+	 * Merge pushed outputs into the stash this editor keeps for a document it switched away from.
+	 *
+	 * Restoring a document that has a stash reads only the stash, never the cache, so a push that
+	 * updated only the cache would stay hidden, and the stash could later show stale outputs next to
+	 * the pushed ones. A pushed cell replaces the outputs of the stashed cell with the same id, or
+	 * with the same content hash and index. A cell with the same code at another index is a different
+	 * cell and keeps its outputs. A pushed cell with no match is inserted under its own id and hash,
+	 * since a cell that had no output before the switch has no stashed hash. A pushed cell with an
+	 * empty id or hash is counted as invalid and not applied.
+	 *
+	 * @returns The counts, or `undefined` when this editor holds no stash for the document.
+	 */
+	applyPushToStash(documentUri: URI, cells: readonly ICachedCellOutput[]): { replaced: number; inserted: number; invalid: number } | undefined {
+		const stash = this._stashedOutputsByUri.get(documentUri.toString());
+		if (!stash) {
+			return undefined;
+		}
+		let replaced = 0;
+		let inserted = 0;
+		let invalid = 0;
+		for (const pushed of cells) {
+			if (!isPushableCell(pushed)) {
+				invalid++;
+				continue;
+			}
+			const sameHash = [...stash.contentHashByCellId].filter(([, hash]) => hash === pushed.contentHash).map(([id]) => id);
+			const pushedIndex = parseInt(pushed.cellId, 10);
+			const target = sameHash.find(id => id === pushed.cellId)
+				?? (isNaN(pushedIndex) ? undefined : sameHash.find(id => parseInt(id, 10) === pushedIndex));
+			const cellId = target ?? pushed.cellId;
+			if (pushed.outputs.length > 0) {
+				stash.outputsByCell.set(cellId, [...pushed.outputs]);
+			} else {
+				stash.outputsByCell.delete(cellId);
+			}
+			stash.contentHashByCellId.set(cellId, pushed.contentHash);
+			if (target) {
+				replaced++;
+			} else {
+				inserted++;
+			}
+		}
+		if (invalid > 0) {
+			this._logService.warn(`[QuartoOutputContribution] ${invalid} pushed cell(s) have no cell id or content hash and were not applied to ${documentUri.toString()}`);
+		}
+		return { replaced, inserted, invalid };
+	}
+
+	/** Whether the cell is drawn with outputs equal to `outputs`, for the code it has now. */
+	private _cellShowsOutputs(cellId: string, contentHash: string, outputs: readonly unknown[]): boolean {
+		const current = this._outputsByCell.get(cellId);
+		if (!current || current.length === 0 || current.length !== outputs.length
+			|| this._contentHashByCellId.get(cellId) !== contentHash || !this._viewZones.has(cellId)) {
+			return false;
+		}
+		try {
+			// Each parse of a pushed file gives its outputs fresh random ids, so the id is not content.
+			const content = (o: unknown) => JSON.stringify(o, (key, value) => key === 'outputId' ? undefined : value);
+			return current.every((o, i) => content(o) === content(outputs[i]));
+		} catch {
+			return false;
+		}
+	}
+
+	/**
 	 * Clear all outputs for the document.
 	 */
 	clearAllOutputs(): void {
@@ -952,8 +1112,14 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			return;
 		}
 
+		// An await below can outlive a tab switch away and back. The URI is then the same again, but
+		// a newer restore is in flight, so this one must not draw.
+		const generation = this._documentGeneration;
 		try {
 			let cachedDoc = await this._cacheService.loadCache(this._documentUri);
+			if (generation !== this._documentGeneration) {
+				return;
+			}
 
 			const model = this._editor.getModel();
 			if (!model) {
@@ -967,7 +1133,7 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			if (!quartoModel.isParsed) {
 				this._logService.debug('[QuartoOutputContribution] Waiting for the document to be parsed before restoring cached outputs');
 				await quartoModel.whenParsed();
-				if (this._cachedOutputsLoaded || this._store.isDisposed) {
+				if (this._cachedOutputsLoaded || this._store.isDisposed || generation !== this._documentGeneration) {
 					return;
 				}
 			}
@@ -981,6 +1147,9 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 
 				const contentHashes = quartoModel.cells.map(c => c.contentHash);
 				cachedDoc = await this._cacheService.findCacheByContentHash(this._documentUri, contentHashes);
+				if (generation !== this._documentGeneration) {
+					return;
+				}
 
 				if (cachedDoc) {
 					this._logService.debug('[QuartoOutputContribution] Found cache by content hash match');

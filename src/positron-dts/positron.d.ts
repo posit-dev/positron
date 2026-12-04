@@ -5506,6 +5506,109 @@ declare module 'positron' {
 		 * @param cellIndices Optional array of cell indices to clear. If omitted, clears all cells.
 		 */
 		export function clearCellOutputs(notebookUri: string, cellIndices?: number[]): Thenable<void>;
+
+		/**
+		 * Where Positron keeps the outputs it persists for Quarto and R Markdown
+		 * documents, so that they reappear when a document is reopened.
+		 */
+		export interface OutputCache {
+			/**
+			 * The directory holding one `.ipynb` file (nbformat 4) per document.
+			 *
+			 * For an extension host on the same machine as the workbench, this is a
+			 * `file` URI. For a remote extension host, the directory is on the
+			 * workbench's machine, not the host's, so the scheme is not `file` and
+			 * the directory cannot be read by path. Check `uri.scheme` before using
+			 * `uri.fsPath`.
+			 */
+			readonly uri: vscode.Uri;
+
+			/**
+			 * Version of the cache layout, the same number as `metadata.quarto_cache_version`
+			 * in each file. Currently 1. Refuse a version you do not know instead of guessing
+			 * at the layout.
+			 */
+			readonly schema: number;
+		}
+
+		/**
+		 * Get where Positron keeps persisted notebook outputs.
+		 *
+		 * The directory is shared by all profiles and workspaces, so do not derive
+		 * it from an extension's own storage path. Positron writes a file about one
+		 * second after an output changes, and writes it in place, not atomically.
+		 * A reader that watches the directory can see a partly written file, so it
+		 * should retry when parsing fails.
+		 *
+		 * To hand an extension's own results back to Positron, use
+		 * {@link loadOutputsFromFile}.
+		 *
+		 * Resolves to `undefined` when this Positron has no output cache. That is
+		 * the only meaning of `undefined`.
+		 *
+		 * @returns A Thenable resolving to the cache location, or undefined.
+		 */
+		export function getOutputCache(): Thenable<OutputCache | undefined>;
+
+		/**
+		 * The result of {@link loadOutputsFromFile}.
+		 */
+		export interface LoadOutputsResult {
+			/** The number of cells whose outputs were applied. */
+			readonly matched: number;
+
+			/**
+			 * The number of cells in the file that were not applied. For a document that an editor
+			 * shows, this includes cells whose code has changed since the outputs were produced.
+			 * For any document, it includes cells that are not valid (an empty cell ID or content hash).
+			 */
+			readonly skipped: number;
+
+			/**
+			 * `true` when an open editor redrew the outputs. `false` when only the output cache
+			 * changed, so the outputs appear the next time an editor shows the document.
+			 */
+			readonly live: boolean;
+		}
+
+		/**
+		 * Load cell outputs from a file into a Quarto or R Markdown document.
+		 *
+		 * Use this to show results that an extension produced outside Positron, such as
+		 * the output of a preview that renders the document itself. To read the outputs
+		 * that Positron saves, use {@link getOutputCache}.
+		 *
+		 * The file is in Positron's output cache format: an `.ipynb` (nbformat 4) file, as described
+		 * by {@link OutputCache}, whose `metadata.quarto_cache_version` equals `schema` (currently 1).
+		 * Each cell carries a `quarto_content_hash` and a `quarto_cell_id` of the form
+		 * `{index}-{first 8 characters of the hash}-{label, or "unlabeled"}`. Each cell in the file
+		 * replaces the outputs of the document's cell with the same content hash. Cells that the file
+		 * does not mention keep their outputs, with one exception: cells with identical code share
+		 * one cache entry, so pushing one of them can replace the entry of another that the file
+		 * does not mention. The caller does not match cells or convert output types.
+		 *
+		 * This works whether or not an editor shows the document, and the caller does not choose:
+		 *
+		 * - When an editor shows the document, its outputs redraw. A cell whose code has changed
+		 *   (no cell has its content hash) is skipped, and so is a cell that is queued or running.
+		 *   If the document is shown in more than one editor, all of them redraw. An editor that has
+		 *   the document in a tab that is not showing shows the new outputs when the tab returns.
+		 *   An editor counts as showing the document only if it shows inline output for it: not a
+		 *   side of a diff editor, and not when inline output is turned off.
+		 * - Otherwise (the document is closed, or open in a tab that is not showing), the outputs are
+		 *   saved to the output cache and appear when an editor next shows the document. Cells are
+		 *   not checked against the document's text in this case, and a cell whose code has changed
+		 *   is dropped when the document loads.
+		 *
+		 * The output cache file is written before the promise resolves.
+		 *
+		 * @param notebookUri The URI of the document, as a string.
+		 * @param file The file to read. Any scheme the workbench can read works.
+		 * @returns A Thenable resolving to how many cells were applied and skipped.
+		 * Rejects when the document is not a Quarto or R Markdown document, or when the file cannot
+		 * be read, is not in the output cache format, or has another `quarto_cache_version`.
+		 */
+		export function loadOutputsFromFile(notebookUri: string, file: vscode.Uri): Thenable<LoadOutputsResult>;
 	}
 
 	/**

@@ -4,14 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
-import { MainPositronContext, MainThreadNotebookFeaturesShape, INotebookCellOutputDTO } from '../../common/positron/extHost.positron.protocol.js';
+import { MainPositronContext, MainThreadNotebookFeaturesShape, INotebookCellOutputDTO, IOutputCacheDTO, ILoadOutputsResultDTO } from '../../common/positron/extHost.positron.protocol.js';
 import { INotebookCellDTO, INotebookContextDTO, NotebookCellType } from '../../../common/positron/notebookAssistant.js';
 import { IPositronNotebookService } from '../../../contrib/positronNotebook/browser/positronNotebookService.js';
 import { IPositronNotebookInstance, NotebookOperationType } from '../../../contrib/positronNotebook/browser/IPositronNotebookInstance.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { getNotebookInstanceFromActiveEditorPane, getUnsupportedNotebookEditorMessage } from '../../../contrib/positronNotebook/browser/notebookUtils.js';
 import { getSelectedCells } from '../../../contrib/positronNotebook/browser/selectionMachine.js';
-import { URI } from '../../../../base/common/uri.js';
+import { URI, UriComponents } from '../../../../base/common/uri.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { CellEditType } from '../../../contrib/notebook/common/notebookCommon.js';
 import { cellToCellDtoForRestore } from '../../../contrib/positronNotebook/browser/cellClipboardUtils.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -24,6 +25,11 @@ import { POSITRON_NOTEBOOK_EDITOR_INPUT_ID } from '../../../contrib/positronNote
 import { addNotebookCell, collectCellOutputDTOs, deleteNotebookCells, mapCellToDTO, runNotebookCells, updateNotebookCellContent } from '../../../contrib/positronNotebook/browser/notebookAgentOperations.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { QuartoNotebook, QuartoNotebooks } from '../../../contrib/positronQuarto/browser/quartoNotebook.js';
+import { QuartoOutputContribution } from '../../../contrib/positronQuarto/browser/quartoOutputManager.js';
+import { CACHE_VERSION, ICachedCellOutput, IQuartoOutputCacheService, isPushableCell } from '../../../contrib/positronQuarto/common/quartoExecutionTypes.js';
+import { isQuartoOrRmdFile } from '../../../contrib/positronQuarto/common/positronQuartoConfig.js';
+import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
 
 /**
  * Main thread implementation of notebook features for extension host communication.
@@ -34,17 +40,181 @@ import { QuartoNotebook, QuartoNotebooks } from '../../../contrib/positronQuarto
 export class MainThreadNotebookFeatures implements MainThreadNotebookFeaturesShape {
 	private readonly _disposables = new DisposableStore();
 	private readonly _quartoNotebooks: QuartoNotebooks;
+	// The load in flight (or queued last) for each document, by URI string
+	private readonly _loadsByDocument = new Map<string, Promise<void>>();
 
 	constructor(
-		_extHostContext: IExtHostContext,
+		private readonly _extHostContext: IExtHostContext,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IPositronNotebookService private readonly _positronNotebookService: IPositronNotebookService,
 		@ILogService private readonly _logService: ILogService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IQuartoOutputCacheService private readonly _outputCacheService: IQuartoOutputCacheService,
+		@ICodeEditorService private readonly _codeEditorService: ICodeEditorService,
+		@IFileService private readonly _fileService: IFileService,
 	) {
 		this._quartoNotebooks = instantiationService.createInstance(QuartoNotebooks);
+	}
+
+	/**
+	 * Gets where the notebook output cache lives.
+	 * @returns The cache directory and its layout version.
+	 */
+	async $getOutputCache(): Promise<IOutputCacheDTO | undefined> {
+		return { uri: this._forExtensionHost(this._outputCacheService.cacheDirectory), schema: CACHE_VERSION };
+	}
+
+	/**
+	 * Loads cell outputs from a file in Positron's output cache format into a Quarto document.
+	 *
+	 * An editor that shows the document redraws (live). Otherwise the outputs are merged into the
+	 * output cache, and into the output stash of any editor that switched away from the document.
+	 * @param notebookUri The URI of the document as a string.
+	 * @param file The file to read.
+	 * @returns How many cells were applied and skipped, and whether an editor redrew.
+	 */
+	async $loadOutputsFromFile(notebookUri: string, file: UriComponents): Promise<ILoadOutputsResultDTO> {
+		// The cache file name is a hash of `uri.toString()`, so use the parsed form.
+		const documentUri = URI.parse(notebookUri);
+		const fileUri = URI.revive(file);
+
+		// Loads of one document run one at a time. Interleaved loads can write the cache file out of
+		// order, so it ends with an earlier push while the editor shows the later one.
+		const key = documentUri.toString();
+		const run = (this._loadsByDocument.get(key) ?? Promise.resolve())
+			.then(() => this._loadOutputsFromFile(documentUri, fileUri));
+		const settled = run.then(() => undefined, () => undefined);
+		this._loadsByDocument.set(key, settled);
+		try {
+			return await run;
+		} finally {
+			if (this._loadsByDocument.get(key) === settled) {
+				this._loadsByDocument.delete(key);
+			}
+		}
+	}
+
+	private async _loadOutputsFromFile(documentUri: URI, fileUri: URI): Promise<ILoadOutputsResultDTO> {
+		this._requireQuartoDocument(documentUri);
+
+		// Read first: a tab can change while the file is read, so look for the editor afterward.
+		const cells = await this._readOutputCacheFile(fileUri, documentUri);
+		const valid = cells.filter(isPushableCell);
+		const invalid = cells.length - valid.length;
+
+		const live = await this._pushLive(documentUri, valid);
+		if (live) {
+			return { matched: live.matched, skipped: live.skipped + invalid, live: true };
+		}
+
+		this._requireQuartoDocument(documentUri);
+		const { merged } = await this._outputCacheService.mergeCells(documentUri, valid);
+		this._mergeIntoStashes(documentUri, valid);
+
+		// The merge awaited, so an editor may have started showing the document in the meantime. If it
+		// restored from the cache before the merge wrote, it shows the old outputs, so push to it too.
+		const late = await this._pushLive(documentUri, valid);
+		if (late) {
+			return { matched: late.matched, skipped: late.skipped + invalid, live: true };
+		}
+		this._logService.info(`[loadOutputsFromFile] merged ${merged} cell(s) into the cache for ${documentUri.toString()}`);
+		return { matched: merged, skipped: invalid, live: false };
+	}
+
+	/**
+	 * Pushes cells to every editor that shows the document and has an output contribution, then
+	 * merges them into the stash of every editor. The same document can be visible in more than one
+	 * editor group, and each group must show the new outputs. An editor that left the document while
+	 * its push waited counts as not showing it.
+	 * @returns The counts, or undefined when no editor drew the outputs.
+	 */
+	private async _pushLive(documentUri: URI, cells: readonly ICachedCellOutput[]): Promise<{ matched: number; skipped: number } | undefined> {
+		let result: { matched: number; skipped: number } | undefined;
+		for (const contribution of this._findLiveContributions(documentUri)) {
+			const pushed = await contribution.pushCells(cells);
+			// Every editor shows the same document, so the counts agree. Keep the first.
+			result ??= pushed;
+		}
+		if (!result) {
+			return undefined;
+		}
+		await this._outputCacheService.flushCache(documentUri);
+		// Another editor group that switched away from this document keeps a stash of its outputs, and
+		// would restore them over the pushed ones.
+		this._mergeIntoStashes(documentUri, cells);
+		this._logService.info(`[loadOutputsFromFile] pushed ${result.matched} cell(s), ${result.skipped} skipped, to the open editor(s) for ${documentUri.toString()}`);
+		return result;
+	}
+
+	/** The output contributions of the code editors that show the document and can draw outputs. */
+	private _findLiveContributions(documentUri: URI): QuartoOutputContribution[] {
+		const uriString = documentUri.toString();
+		const found: QuartoOutputContribution[] = [];
+		for (const editor of this._codeEditorService.listCodeEditors()) {
+			if (editor.getModel()?.uri.toString() !== uriString) {
+				continue;
+			}
+			// The contribution exists on every code editor, so ask it whether it can show outputs: a
+			// side of a diff editor, an editor with inline output off, and an editor on another language
+			// all have one that cannot.
+			const contribution = editor.getContribution<QuartoOutputContribution>(QuartoOutputContribution.ID);
+			if (contribution?.canShowOutputs()) {
+				found.push(contribution);
+			}
+		}
+		return found;
+	}
+
+	/** Merges pushed cells into the stash of every code editor that holds one for the document. */
+	private _mergeIntoStashes(documentUri: URI, cells: readonly ICachedCellOutput[]): void {
+		for (const editor of this._codeEditorService.listCodeEditors()) {
+			editor.getContribution<QuartoOutputContribution>(QuartoOutputContribution.ID)?.applyPushToStash(documentUri, cells);
+		}
+	}
+
+	/**
+	 * Rejects a document that is neither a Quarto or R Markdown file nor shown by an editor that can
+	 * draw outputs (an untitled Quarto document has no extension). Without such an editor, the cache
+	 * path knows a document only by its name.
+	 */
+	private _requireQuartoDocument(documentUri: URI): void {
+		if (!isQuartoOrRmdFile(documentUri.path) && this._findLiveContributions(documentUri).length === 0) {
+			throw new Error(`${documentUri.toString()} is not a Quarto or R Markdown document (.qmd or .Rmd), so it has no outputs to load.`);
+		}
+	}
+
+	/** Reads and parses a file in Positron's output cache format. */
+	private async _readOutputCacheFile(fileUri: URI, documentUri: URI): Promise<ICachedCellOutput[]> {
+		let content: string;
+		try {
+			content = (await this._fileService.readFile(fileUri)).value.toString();
+		} catch (e) {
+			throw new Error(`Could not read ${fileUri.toString()}: ${e instanceof Error ? e.message : e}`);
+		}
+		let parsed;
+		try {
+			parsed = this._outputCacheService.parseIpynb(documentUri, content);
+		} catch (e) {
+			throw new Error(`Could not parse ${fileUri.toString()}: ${e instanceof Error ? e.message : e}`);
+		}
+		if (!parsed) {
+			throw new Error(`${fileUri.toString()} is not a Positron output cache file (expected nbformat 4 with quarto_cache_version metadata).`);
+		}
+		return parsed.cells;
+	}
+
+	/**
+	 * The workbench sees user data under the user-data scheme, which the file layer maps to the same
+	 * path under `file`. A local extension host runs on that filesystem, so it gets the `file` URI. A
+	 * remote one does not (the cache is on the client machine), so it keeps the user-data scheme and
+	 * the caller can tell that it cannot read the path.
+	 */
+	private _forExtensionHost(uri: URI): URI {
+		return uri.scheme === Schemas.vscodeUserData && !this._extHostContext.remoteAuthority
+			? uri.with({ scheme: Schemas.file })
+			: uri;
 	}
 
 	/**
