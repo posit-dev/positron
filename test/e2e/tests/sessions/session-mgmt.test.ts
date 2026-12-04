@@ -109,6 +109,12 @@ test.describe('Sessions: Management', {
 
 	test.describe('Hidden console tabs', () => {
 
+		test.beforeEach(async function ({ sessions }) {
+			// Earlier tests in this file leave sessions running, and the test expects exactly
+			// the two it starts.
+			await sessions.deleteAll();
+		});
+
 		test.afterEach(async function ({ settings }) {
 			// Other tests in this file read sessions from the tab list.
 			await settings.remove(['console.tabs.enabled']);
