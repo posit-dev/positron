@@ -19,10 +19,12 @@ test('parseCommand reads the time limit, the OS word and the focus', () => {
 		p(''), p('20m'), p('Windows'), p('win the picker'), p('20M LINUX'), p('window'),
 		p('window title updates'), p('windows linux'), p('linux win x'), p('the windows installer'),
 		p('win 20m'), p('linux 20m the picker'), p('20m win 30m'), p('linux window'), p('linux linux'), p('win windows x'),
+		p('window 20m'), p('window 20m later'),
 	], [
 		['', 'auto', false, ''], ['20m', 'auto', false, ''], ['', 'windows', false, ''], ['', 'windows', false, 'the picker'], ['20m', 'linux', false, ''], ['', 'windows', false, ''],
 		['', 'auto', false, 'window title updates'], ['', 'windows', true, ''], ['', 'linux', true, 'x'], ['', 'auto', false, 'the windows installer'],
 		['20m', 'windows', false, ''], ['20m', 'linux', false, 'the picker'], ['20m', 'windows', false, '30m'], ['', 'linux', true, ''], ['', 'linux', false, ''], ['', 'windows', false, 'x'],
+		['20m', 'windows', false, ''], ['', 'auto', false, 'window 20m later'],
 	]);
 });
 

@@ -9,7 +9,8 @@ const MAX_FOCUS = 500;
 
 /**
  * Parses the text after `/explore`: an optional time limit such as `20m`, an
- * optional OS word (`win`, `windows`, `linux`, and `window` as the last word),
+ * optional OS word (`win`, `windows`, `linux`, and `window` as the last word or
+ * before a time limit that ends the input),
  * then the focus text. The time limit may also follow the OS word. The same OS
  * named twice counts once; two different OSes set `twoOses`.
  * @param {string} rest
@@ -25,10 +26,11 @@ export function parseCommand(rest) {
 		}
 	};
 	takeTime();
-	// `window` counts only as the last word of the whole input.
-	const osOf = (word) => {
+	// `window` counts only as the last word, or followed by nothing but a time limit.
+	const windowAlone = () => words.length === 1 || (words.length === 2 && /^[0-9]+m$/i.test(words[1]));
+	const osOf = word => {
 		const w = word?.toLowerCase();
-		if (w === 'win' || w === 'windows' || (w === 'window' && words.length === 1)) {
+		if (w === 'win' || w === 'windows' || (w === 'window' && windowAlone())) {
 			return 'windows';
 		}
 		return w === 'linux' ? 'linux' : undefined;
