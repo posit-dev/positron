@@ -21,6 +21,8 @@ import {
 	unmergeAgentConfig,
 } from './McpAgents';
 import { AI_ENABLED_KEY, MCP_ENABLED_KEY, mcpFeatureEnabled } from './McpFrontend';
+import { MCP_TOKEN_ENV_VAR, MCP_URL_ENV_VAR, McpConnection } from './mcpConnection';
+import { connectionExports, connectionExportsLanguage, httpServerConfig, httpServerConfigFromEnvironment, stdioServerConfig } from './mcpManualSetup';
 import { summarizeError } from './util';
 
 /** Runs a command without a shell, rejecting on a non-zero exit. */
@@ -31,6 +33,12 @@ const MCP_DOCS_URL = 'https://positron.posit.co/mcp-server';
 
 /** Command that adds the server to a coding agent's configuration. */
 export const CONFIGURE_AGENT_COMMAND = 'positron.mcp.configureAgent';
+
+/** Command that shows how to connect an agent Positron does not configure. */
+export const SHOW_CONNECTION_DETAILS_COMMAND = 'positron.mcp.showConnectionDetails';
+
+/** Positron's command that shows how to connect an agent it does not configure. */
+const SHOW_CONNECTION_DIALOG_COMMAND = 'positron.mcp.showConnectionDialog';
 
 /** Remembers that the one-time offer to turn the feature on has been made. */
 const ENABLE_PROMPT_SHOWN_KEY = 'positron-supervisor.mcp.enablePromptShown';
@@ -83,12 +91,14 @@ interface InstallResult {
  *
  * @param context The extension context, which remembers what we configure.
  * @param launch The command line that starts the launcher, if it is installed.
+ * @param connection The live registration, if there is one.
  * @param agentId The harness to configure. Omitted when the user ran the
  *  command from the palette, in which case they are asked to pick one.
  */
 export async function configureAgent(
 	context: vscode.ExtensionContext,
 	launch: McpLaunch | undefined,
+	connection: McpConnection | undefined,
 	agentId?: string,
 ): Promise<void> {
 	if (!mcpFeatureEnabled()) {
@@ -96,12 +106,15 @@ export async function configureAgent(
 		return;
 	}
 	if (!launch) {
-		await vscode.window.showWarningMessage(vscode.l10n.t(
-			"Positron's MCP server is not ready yet. See the Kernel Supervisor output for details."));
+		await warnNotReady();
 		return;
 	}
 
 	const agent = agentId ? findMcpAgent(agentId) : await pickAgent();
+	if (agent === 'other') {
+		await showConnectionDetails(launch, connection);
+		return;
+	}
 	if (!agent) {
 		return;
 	}
@@ -647,22 +660,104 @@ function installExecutable(agent: McpAgent): string | undefined {
  * The ones we cannot find are still offered: a user who is about to install one
  * gets a configuration waiting for it, rather than a dead end.
  *
- * @returns The harness the user chose, or undefined when they dismissed it.
+ * @returns The harness the user chose, 'other' for one Positron cannot
+ *  configure, or undefined when they dismissed it.
  */
-async function pickAgent(): Promise<McpAgent | undefined> {
-	const items = MCP_AGENTS
+async function pickAgent(): Promise<McpAgent | 'other' | undefined> {
+	type Item = vscode.QuickPickItem & { agent?: McpAgent | 'other' };
+	const items: Item[] = MCP_AGENTS
 		.map(agent => ({
 			label: agent.label,
 			description: detectAgent(agent) ? vscode.l10n.t("Installed") : undefined,
 			agent,
 		}))
 		.sort((a, b) => Number(!!b.description) - Number(!!a.description));
+	items.push(
+		{ label: '', kind: vscode.QuickPickItemKind.Separator },
+		{
+			label: vscode.l10n.t("Other Agent..."),
+			description: vscode.l10n.t("Get the settings to configure it yourself"),
+			agent: 'other',
+		},
+	);
 
 	const choice = await vscode.window.showQuickPick(items, {
 		title: vscode.l10n.t("Add Positron to a Coding Agent"),
 		placeHolder: vscode.l10n.t("Select the agent to configure"),
 	});
 	return choice?.agent;
+}
+
+/**
+ * Shows what an agent Positron does not configure needs in order to connect, or explains why
+ * there is nothing to show yet.
+ *
+ * @param launch The command line that starts the bridge, if it is installed.
+ * @param connection The live registration, if there is one.
+ */
+export async function showConnectionDetails(
+	launch: McpLaunch | undefined,
+	connection: McpConnection | undefined,
+): Promise<void> {
+	if (!mcpFeatureEnabled()) {
+		await warnNotRunning();
+		return;
+	}
+	// The connection is reset while the supervisor restarts; the launch is not.
+	if (!launch || !connection) {
+		await warnNotReady();
+		return;
+	}
+	await showManualSetup(launch, connection);
+}
+
+/**
+ * Shows what an agent Positron cannot configure needs in order to connect, each as something to
+ * paste into its configuration.
+ *
+ * @param launch The command line that starts the bridge.
+ * @param connection The live registration.
+ */
+async function showManualSetup(launch: McpLaunch, connection: McpConnection): Promise<void> {
+	const tokenWarning = vscode.l10n.t(
+		"Treat the token like a password: it lets an agent run code in this workspace's sessions.");
+	const methods = [
+		{
+			label: vscode.l10n.t("Stdio (Recommended)"),
+			description: vscode.l10n.t(
+				"The agent starts Positron's MCP server as a command. Start the agent in this workspace's folder so the server finds this workspace."),
+			languageId: 'json',
+			code: stdioServerConfig(launch),
+		},
+		{
+			label: vscode.l10n.t("HTTP"),
+			description: vscode.l10n.t(
+				"The agent connects to Positron's MCP server, and sends the token in an 'Authorization: Bearer' header. This configuration reads the {0} and {1} environment variables, which Positron sets in its terminals. Works with agents that expand {2} references.",
+				MCP_URL_ENV_VAR,
+				MCP_TOKEN_ENV_VAR,
+				'${VAR}'),
+			languageId: 'json',
+			code: httpServerConfigFromEnvironment(),
+			alternative: {
+				label: vscode.l10n.t("Write the URL and token into the configuration"),
+				code: httpServerConfig(connection),
+				warning: tokenWarning,
+			},
+		},
+		{
+			label: vscode.l10n.t("Environment Variables"),
+			description: vscode.l10n.t(
+				"The URL and token Positron sets in its own terminals. Set them in a terminals outside Positron."),
+			languageId: connectionExportsLanguage(),
+			code: connectionExports(connection),
+			warning: tokenWarning,
+		},
+	];
+	try {
+		await vscode.commands.executeCommand(SHOW_CONNECTION_DIALOG_COMMAND, { methods, learnMoreUrl: MCP_DOCS_URL });
+	} catch (err) {
+		await vscode.window.showErrorMessage(summarizeError(err));
+	}
 }
 
 /** The harnesses Positron has written into, in the order they were configured. */
@@ -753,6 +848,12 @@ function resolveOnPath(executable: string): string | undefined {
 		}
 	}
 	return undefined;
+}
+
+/** Explains that the server has not finished starting. */
+async function warnNotReady(): Promise<void> {
+	await vscode.window.showWarningMessage(vscode.l10n.t(
+		"Positron's MCP server is not ready yet. See the Kernel Supervisor output for details."));
 }
 
 /** Explains that there is nothing to configure yet. */

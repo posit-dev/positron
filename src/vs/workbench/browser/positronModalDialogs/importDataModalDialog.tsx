@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // CSS.
+import './codePreviewDialog.css';
 import './importDataModalDialog.css';
 import '../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
@@ -327,12 +328,12 @@ export const ImportDataModalDialog = (props: ImportDataModalDialogProps) => {
 									The list is shown even for a lone importer, so the user can always see
 									which package is writing the code.
 								*/}
-								<div aria-label={packageLabel} className='importer-list positron-scrollbar' role='listbox'>
+								<div aria-label={packageLabel} className='importer-list code-preview-dialog-options positron-scrollbar' role='listbox'>
 									{props.importers.map((importer, index) =>
 										<Button
 											key={`${importer.languageId}-${importer.displayName}`}
 											ariaSelected={index === selectedIndex}
-											className={positronClassNames('importer-list-item', { 'selected': index === selectedIndex })}
+											className={positronClassNames('importer-list-item code-preview-dialog-option', { 'selected': index === selectedIndex })}
 											role='option'
 											onPressed={() => selectImporter(index)}
 										>
@@ -340,7 +341,7 @@ export const ImportDataModalDialog = (props: ImportDataModalDialogProps) => {
 										</Button>
 									)}
 								</div>
-								<div className='code positron-scrollbar'>
+								<div className='code code-preview-dialog-code positron-scrollbar'>
 									<EditableCodeEditor
 										// The editor seeds its content once on mount, so key on the code
 										// itself to remount whenever the generated code changes.
