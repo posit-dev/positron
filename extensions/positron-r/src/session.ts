@@ -386,7 +386,7 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		if (!this._kernel) {
 			this._kernel = await this.createKernel();
 		}
-		RSessionManager.instance.setLastBinpath(this._kernel.runtimeMetadata.runtimePath);
+		RSessionManager.instance.setLastSession(this);
 
 		// Register for console width changes, if we haven't already
 		if (!this._consoleWidthDisposable) {

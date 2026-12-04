@@ -8,9 +8,10 @@ import * as positron from 'positron';
 import * as fs from 'fs';
 import { posix, win32 } from 'path';
 import which from 'which';
-import { LOGGER } from './extension';
-import { RMetadataExtra } from './r-installation';
+import { LOGGER, supervisorApi } from './extension';
+import { PackagerMetadata, RMetadataExtra, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { EnvVar, RSession, getEnvVars } from './session';
+import { RSessionManager } from './session-manager';
 import { prepCliEnvVars } from './uri-handler';
 
 /**
@@ -136,21 +137,11 @@ export function isROnPath(binpath: string): boolean {
  */
 function applyMutationsToProcessEnv(
 	env: NodeJS.ProcessEnv,
-	mutations: readonly EnvVarMutation[]
+	mutations: readonly EnvVarMutation[],
+	platform: NodeJS.Platform = process.platform
 ): void {
-	// Windows environment variable names are case-insensitive, but a plain object
-	// copy of process.env is not: the copy can hold `Path` while a contribution
-	// names `PATH`. Writing the contributed spelling would hand the child both
-	// names, so map onto the spelling the environment already uses.
-	const actualNames = new Map<string, string>();
-	if (process.platform === 'win32') {
-		for (const name of Object.keys(env)) {
-			actualNames.set(name.toLowerCase(), name);
-		}
-	}
-
 	for (const mutation of mutations) {
-		const name = actualNames.get(mutation.name.toLowerCase()) ?? mutation.name;
+		const name = envVarName(env, mutation.name, platform);
 		switch (mutation.action) {
 			case 'replace':
 				env[name] = mutation.value;
@@ -168,6 +159,28 @@ function applyMutationsToProcessEnv(
 			}
 		}
 	}
+}
+
+/**
+ * The name under which an environment holds a variable.
+ *
+ * Windows environment variable names are case-insensitive, but a plain object
+ * copy of process.env is not: the copy can hold `Path` while a contribution
+ * names `PATH`. Writing the contributed spelling would hand the child both
+ * names, and reading it would find nothing, so use the spelling the
+ * environment already has.
+ *
+ * @param env The environment.
+ * @param name The variable's name, in any case.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The name the environment uses, or `name` if it has no such variable.
+ */
+function envVarName(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.Platform = process.platform): string {
+	if (platform !== 'win32' || env[name] !== undefined) {
+		return name;
+	}
+	const lower = name.toLowerCase();
+	return Object.keys(env).find(key => key.toLowerCase() === lower) ?? name;
 }
 
 function toEnvVarAction(type: vscode.EnvironmentVariableMutatorType): EnvVarAction | undefined {
@@ -253,21 +266,253 @@ export async function getForwardedSessionEnvVars(session?: RSession): Promise<En
 }
 
 /**
+ * How an R installation's environment is set up when its console starts,
+ * beyond what Positron sets for every R: the modules to load, the script to
+ * source, and the variables to set. The same shape as the setup parts of an
+ * interpreter definition.
+ */
+export interface REnvironmentSetup {
+	readonly modules?: string[];
+	readonly startupScript?: string;
+	readonly env?: Record<string, string>;
+}
+
+/**
+ * The environment setup that an R installation's packager metadata asks for.
+ * This matches what kernel-spec.ts does when the console starts: modules for
+ * an R discovered in a module (not on Windows or macOS), and the module,
+ * script, and library of an r-versions entry. Conda and Pixi are not covered.
+ *
+ * @param packagerMetadata The R installation's packager metadata, if any.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The setup, or undefined if there is nothing to set up.
+ */
+export function getPackagerEnvironmentSetup(
+	packagerMetadata: PackagerMetadata | undefined,
+	platform: NodeJS.Platform = process.platform
+): REnvironmentSetup | undefined {
+	if (!packagerMetadata) {
+		return undefined;
+	}
+	if (isModuleMetadata(packagerMetadata)) {
+		if (platform === 'win32' || platform === 'darwin' || packagerMetadata.modules.length === 0) {
+			return undefined;
+		}
+		return { modules: packagerMetadata.modules };
+	}
+	if (isRVersionsMetadata(packagerMetadata)) {
+		const { module, script, library } = packagerMetadata;
+		if (!module && !script && !library) {
+			return undefined;
+		}
+		return {
+			...(module ? { modules: [module] } : {}),
+			...(script ? { startupScript: script } : {}),
+			...(library ? { env: { R_LIBS: library } } : {}),
+		};
+	}
+	return undefined;
+}
+
+/**
+ * Turn complete variable values into changes to a base environment. A value
+ * that only adds to the start or end of the base value (as `module load` does
+ * to PATH) becomes a prepend or append of the added part, so the change
+ * layers onto other changes to the same variable. Mirrors getTerminalMutation
+ * in the supervisor, which treats definitions this way for kernels.
+ *
+ * @param values The complete values, by name.
+ * @param base The environment the values were computed from.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The changes.
+ */
+export function valuesToMutations(
+	values: Record<string, string>,
+	base: NodeJS.ProcessEnv,
+	platform: NodeJS.Platform = process.platform
+): EnvVarMutation[] {
+	return Object.entries(values).map(([name, value]): EnvVarMutation => {
+		const current = base[envVarName(base, name, platform)];
+		if (current && value !== current && value.endsWith(current)) {
+			return { name, value: value.slice(0, -current.length), action: 'prepend' };
+		}
+		if (current && value !== current && value.startsWith(current)) {
+			return { name, value: value.slice(current.length), action: 'append' };
+		}
+		return { name, value, action: 'replace' };
+	});
+}
+
+/**
+ * Where the environment of an R runtime comes from. See
+ * {@link getRuntimeEnvMutations}.
+ */
+export interface RuntimeEnvSources {
+	/**
+	 * Get the variables the runtime's interpreter definition sets, as complete
+	 * values.
+	 */
+	getDefinitionEnv(): Promise<Record<string, string>>;
+
+	/**
+	 * Get the variables an environment setup sets, as complete values.
+	 */
+	resolveSetup(setup: REnvironmentSetup): Promise<Record<string, string>>;
+}
+
+/**
+ * Get the environment variables that an R runtime's console gets from its
+ * environment modules, startup script, r-versions library, and interpreter
+ * definition, so that an R process Positron starts for that runtime can load
+ * the shared libraries (and find the tools and packages) they provide, as the
+ * console can.
+ *
+ * The console gets this environment when its kernel starts: from a startup
+ * command for an R discovered in a module or listed in r-versions, and from
+ * the supervisor for a runtime from the `interpreters.definitions` setting. A
+ * definition can be a variant of an R discovered in a module, in which case
+ * the console gets both. R tasks and the test runner start R some other way,
+ * so they need it applied explicitly. It is not a global environment
+ * contribution because it belongs to one runtime: applied to every process,
+ * it would also reach kernels for other languages and other R installations.
+ *
+ * @param metadata The runtime's metadata.
+ * @param sources Where to get the variables.
+ * @param base The environment the variables are resolved from. Defaults to
+ *   this process's environment.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The changes to make to `base`, the packager's setup first and the
+ *   definition's on top.
+ */
+export async function getRuntimeEnvMutations(
+	metadata: Pick<positron.LanguageRuntimeMetadata, 'interpreterDefinition' | 'extraRuntimeData'>,
+	sources: RuntimeEnvSources,
+	base: NodeJS.ProcessEnv = process.env,
+	platform: NodeJS.Platform = process.platform
+): Promise<EnvVarMutation[]> {
+	const mutations: EnvVarMutation[] = [];
+	const extra = metadata.extraRuntimeData as RMetadataExtra | undefined;
+	const setup = getPackagerEnvironmentSetup(extra?.packagerMetadata, platform);
+	if (setup) {
+		mutations.push(...valuesToMutations(await sources.resolveSetup(setup), base, platform));
+	}
+	// A definition's environment also covers its startup script and `env`.
+	if (metadata.interpreterDefinition) {
+		mutations.push(...valuesToMutations(await sources.getDefinitionEnv(), base, platform));
+	}
+	return mutations;
+}
+
+/**
+ * The values that variables end up with when mutations are applied to an
+ * environment.
+ *
+ * @param mutations The mutations.
+ * @param base The environment to apply them to.
+ * @param platform The platform. Defaults to the current platform.
+ * @returns The final value of each variable the mutations change, under the
+ *   name `base` uses for it.
+ */
+export function resolveMutatedValues(
+	mutations: readonly EnvVarMutation[],
+	base: NodeJS.ProcessEnv,
+	platform: NodeJS.Platform = process.platform
+): Record<string, string> {
+	const env = { ...base };
+	applyMutationsToProcessEnv(env, mutations, platform);
+	const values: Record<string, string> = {};
+	for (const mutation of mutations) {
+		const name = envVarName(env, mutation.name, platform);
+		values[name] = env[name] ?? '';
+	}
+	return values;
+}
+
+/**
+ * Packager environments resolved for R sessions, by session ID. Resolving one
+ * starts a shell that loads modules or sources a script, so it is done once
+ * per session. (The supervisor keeps definition environments itself.)
+ */
+const packagerEnvs = new Map<string, Promise<Record<string, string>>>();
+
+/**
+ * Get the environment variables that an R session's console gets from its
+ * modules, startup script, r-versions library, and interpreter definition.
+ * See {@link getRuntimeEnvMutations}.
+ *
+ * @param session The R session.
+ * @returns The changes to make to the environment of this process. None if
+ *   they cannot be determined; the failure is logged.
+ */
+async function getSessionEnvMutations(session: RSession): Promise<EnvVarMutation[]> {
+	const sessionId = session.metadata.sessionId;
+	try {
+		return await getRuntimeEnvMutations(session.runtimeMetadata, {
+			getDefinitionEnv: async () => (await supervisorApi()).getInterpreterDefinitionEnv(session),
+			resolveSetup: setup => {
+				let resolved = packagerEnvs.get(sessionId);
+				if (!resolved) {
+					resolved = supervisorApi().then(api => api.resolveEnvironmentSetup(setup));
+					packagerEnvs.set(sessionId, resolved);
+					// Try again next time rather than keep a failure.
+					resolved.catch(() => packagerEnvs.delete(sessionId));
+				}
+				return resolved;
+			},
+		});
+	} catch (err) {
+		LOGGER.warn(`Could not get the environment of R session ${sessionId}'s interpreter: ${err}`);
+		return [];
+	}
+}
+
+/**
+ * Get the environment variables that the R session's console gets from its
+ * modules, startup script, r-versions library, and interpreter definition, as
+ * final values, for R processes that Positron starts in a terminal, such as R
+ * tasks.
+ *
+ * @param session The R session. Defaults to the last started session.
+ * @returns The variables, by name.
+ */
+export async function getRuntimeEnvVars(
+	session: RSession | undefined = RSessionManager.instance.getLastSession()
+): Promise<Record<string, string>> {
+	if (!session) {
+		return {};
+	}
+	return resolveMutatedValues(await getSessionEnvMutations(session), process.env);
+}
+
+/**
  * Build the environment for an R process that Positron launches outside of a
  * terminal, such as the test explorer's test runner.
  *
  * A terminal (and therefore an R package task) gets the contributed environment
  * from core, and a kernel gets it from the supervisor. A directly spawned
  * process gets nothing, so we assemble the same layers here: the extension host
- * environment, the contributions, and the variables that come from the R
- * console session itself.
+ * environment, the contributions, the environment of the R runtime's modules,
+ * startup script, and interpreter definition, and the variables that come
+ * from the R console session itself.
  *
+ * @param session The R session whose R the process runs. Defaults to the last
+ *   started session.
  * @returns The environment to spawn with.
  */
-export async function buildRProcessEnv(): Promise<NodeJS.ProcessEnv> {
+export async function buildRProcessEnv(
+	session: RSession | undefined = RSessionManager.instance.getLastSession()
+): Promise<NodeJS.ProcessEnv> {
 	const env: NodeJS.ProcessEnv = { ...process.env };
 
 	applyMutationsToProcessEnv(env, await getContributedMutations());
+
+	// The interpreter's own environment goes on top of the contributions, as
+	// in the kernel: there, the supervisor applies a definition's variables
+	// after the contributions, and a startup command runs in the environment
+	// they produce.
+	if (session) {
+		applyMutationsToProcessEnv(env, await getSessionEnvMutations(session));
+	}
 
 	Object.assign(
 		env,

@@ -24,8 +24,8 @@ export class RSessionManager implements vscode.Disposable {
 	/// but we may improve on this in the future so it is good practice to track them.
 	private readonly _disposables: vscode.Disposable[] = [];
 
-	/// The last binpath that was used
-	private _lastBinpath = '';
+	/// The last session that was started
+	private _lastSession: RSession | undefined;
 
 	/// Fires when a console session is activated as the foreground R console.
 	private readonly _onDidActivateConsoleSession = new vscode.EventEmitter<RSession>();
@@ -245,12 +245,20 @@ export class RSessionManager implements vscode.Disposable {
 	}
 
 	/**
-	 * Sets the last observed R binary path.
+	 * Records the last started R session, whose R installation and
+	 * environment R tasks and the test runner use.
 	 *
-	 * @param path The path to the R binary
+	 * @param session The session that started
 	 */
-	setLastBinpath(path: string) {
-		this._lastBinpath = path;
+	setLastSession(session: RSession) {
+		this._lastSession = session;
+	}
+
+	/**
+	 * Returns the last started R session, if any.
+	 */
+	getLastSession(): RSession | undefined {
+		return this._lastSession;
 	}
 
 	/**
@@ -259,14 +267,14 @@ export class RSessionManager implements vscode.Disposable {
 	 * @returns Whether we have a last observed R binary path.
 	 */
 	hasLastBinpath(): boolean {
-		return this._lastBinpath !== '';
+		return this.getLastBinpath() !== '';
 	}
 
 	/**
 	 * Returns the last observed R binary path.
 	 */
 	getLastBinpath(): string {
-		return this._lastBinpath;
+		return this._lastSession?.runtimeMetadata.runtimePath ?? '';
 	}
 
 	public dispose(): void {
