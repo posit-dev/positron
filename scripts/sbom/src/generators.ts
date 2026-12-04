@@ -203,16 +203,27 @@ export async function generateRustSbom(project: Project): Promise<BOM> {
 										const mergedBom = createEmptyBom();
 										mergedBom.metadata.component.name = project.name;
 
+										// The members share most crates, and each member is the root of its own SBOM.
+										// Keep one entry for each bom-ref, and keep the members as components, so that
+										// each bom-ref is unique and each dependency ref has a component.
+										const componentRefs = new Set<string>();
+										const dependencyRefs = new Set<string>();
+
 										for (const bomFile of allBomFiles) {
 											const content = readFileSync(bomFile, 'utf-8');
-											const workspaceBom = JSON.parse(content);
+											const workspaceBom: BOM = JSON.parse(content);
 
-											// Add all components and dependencies
-											if (workspaceBom.components) {
-												mergedBom.components.push(...workspaceBom.components);
+											for (const component of [workspaceBom.metadata?.component, ...(workspaceBom.components ?? [])]) {
+												if (component && !componentRefs.has(component['bom-ref'])) {
+													componentRefs.add(component['bom-ref']);
+													mergedBom.components.push(component);
+												}
 											}
-											if (workspaceBom.dependencies) {
-												mergedBom.dependencies.push(...workspaceBom.dependencies);
+											for (const dependency of workspaceBom.dependencies ?? []) {
+												if (!dependencyRefs.has(dependency.ref)) {
+													dependencyRefs.add(dependency.ref);
+													mergedBom.dependencies.push(dependency);
+												}
 											}
 										}
 
