@@ -5,10 +5,15 @@
 
 import { Codicon } from '../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { ILocalizedString, localize, localize2 } from '../../../../nls.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { Registry } from '../../../../platform/registry/common/platform.js';
+import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
+import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -16,6 +21,8 @@ import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickin
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IPositronWorkModeService, PositronWorkModesEnabledContext, WORK_MODES, WorkModeDefinition, WorkModeId } from '../common/workModes.js';
 import '../common/workModesConfiguration.js';
+import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, WORK_MODES_VIEW_MOVES, WorkModesViewMove } from '../common/workModesViewGroups.js';
+import { isWorkModesEnabled } from '../common/workModesStartup.js';
 import { PositronWorkModeService } from './workModeService.js';
 
 registerSingleton(IPositronWorkModeService, PositronWorkModeService, InstantiationType.Delayed);
@@ -34,6 +41,70 @@ class PositronWorkModesStartupContribution implements IWorkbenchContribution {
 }
 
 registerWorkbenchContribution2(PositronWorkModesStartupContribution.ID, PositronWorkModesStartupContribution, WorkbenchPhase.BlockStartup);
+
+/** Registers a right column view group that holds one view moved out of Files. */
+function registerMovedViewGroup(id: string, title: ILocalizedString, icon: ThemeIcon, order: number): ViewContainer {
+	return Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry).registerViewContainer(
+		{
+			id,
+			title,
+			icon,
+			order,
+			ctorDescriptor: new SyncDescriptor(ViewPaneContainer, [id, { mergeViewWithContainerWhenSingleView: true }]),
+			storageId: id,
+			hideIfEmpty: true,
+		},
+		ViewContainerLocation.AuxiliaryBar,
+		{ doNotRegisterOpenCommand: true }
+	);
+}
+
+/**
+ * With work modes on, Outline and Timeline leave Files and get a right column
+ * view group each. The groups are registered, and the views moved into them,
+ * only while work modes are on. With them off, nothing changes, and the views
+ * stay in Files.
+ *
+ * The move changes where each view is registered, so it is the view's default
+ * place for this window. Work modes never save view locations, so the move is
+ * never saved either.
+ *
+ * This runs at startup rather than at file load, because whether work modes
+ * are on is known only after the settings service loads.
+ */
+export class PositronWorkModesViewGroupsContribution extends Disposable implements IWorkbenchContribution {
+	static readonly ID = 'workbench.contrib.positronWorkModesViewGroups';
+
+	constructor() {
+		super();
+		if (!isWorkModesEnabled()) {
+			return;
+		}
+		// The icons match the views' own icons.
+		const groups = new Map<string, ViewContainer>([
+			[POSITRON_OUTLINE_CONTAINER_ID, registerMovedViewGroup(POSITRON_OUTLINE_CONTAINER_ID, localize2('positron.workModes.outlineContainer', "Outline"), Codicon.symbolClass, 100)],
+			[POSITRON_TIMELINE_CONTAINER_ID, registerMovedViewGroup(POSITRON_TIMELINE_CONTAINER_ID, localize2('positron.workModes.timelineContainer', "Timeline"), Codicon.history, 101)],
+		]);
+
+		const viewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
+		const moveIfRegistered = (move: WorkModesViewMove) => {
+			const view = viewsRegistry.getView(move.viewId);
+			const group = groups.get(move.containerId);
+			if (view && group && viewsRegistry.getViewContainer(move.viewId) !== group) {
+				viewsRegistry.moveViews([view], group);
+			}
+		};
+		WORK_MODES_VIEW_MOVES.forEach(moveIfRegistered);
+
+		// A view that registers later is moved when it registers.
+		this._register(viewsRegistry.onViewsRegistered(added => {
+			const addedIds = new Set(added.flatMap(({ views }) => views.map(view => view.id)));
+			WORK_MODES_VIEW_MOVES.filter(move => addedIds.has(move.viewId)).forEach(moveIfRegistered);
+		}));
+	}
+}
+
+registerWorkbenchContribution2(PositronWorkModesViewGroupsContribution.ID, PositronWorkModesViewGroupsContribution, WorkbenchPhase.BlockStartup);
 
 /** The Command Palette category for work mode commands. */
 const WORK_MODE_CATEGORY = localize2('positron.workModes.category', "Mode");
