@@ -38,8 +38,15 @@ function barsFor(location: ViewContainerLocation) {
 		.filter(bar => bar !== undefined);
 }
 
+/** One icon or tab in an area's composite bar. */
+export interface CompositeBarEntry {
+	readonly id: string;
+	/** False when the user hid the icon or tab. */
+	readonly pinned: boolean;
+}
+
 /** Reads the saved pin state list for an area. Returns an empty list for a bad value. */
-function readPinned(storageService: IStorageService, location: ViewContainerLocation): { id: string }[] {
+function readPinned(storageService: IStorageService, location: ViewContainerLocation): { id: string; pinned?: boolean }[] {
 	try {
 		const parsed = JSON.parse(storageService.get(PINNED_KEY_BY_LOCATION[location], StorageScope.PROFILE, '[]'));
 		return Array.isArray(parsed) ? parsed : [];
@@ -48,30 +55,46 @@ function readPinned(storageService: IStorageService, location: ViewContainerLoca
 	}
 }
 
-/** The ids in an area's icon or tab order, as its composite bar shows them. */
-export function getCompositeBarOrder(storageService: IStorageService, location: ViewContainerLocation): string[] {
+/** The icons or tabs of an area, in the order its composite bar shows them. */
+export function getCompositeBarEntries(storageService: IStorageService, location: ViewContainerLocation): CompositeBarEntry[] {
 	const [bar] = barsFor(location);
 	if (bar) {
-		return bar.getCompositeBarItems().map(item => item.id);
+		return bar.getCompositeBarItems().map(item => ({ id: item.id, pinned: item.pinned }));
 	}
-	return readPinned(storageService, location).map(item => item.id);
+	return readPinned(storageService, location).map(item => ({ id: item.id, pinned: item.pinned !== false }));
 }
 
 /**
- * Puts an area's view groups in this order, keeping their pin state. It sets
+ * Puts an area's view groups in this order. An entry with `pinned` set also
+ * shows or hides its icon or tab; the others keep their pin state. It sets
  * the order on each live composite bar, and also writes it to the bars'
  * storage key. A bar that was never drawn does not save, and with the
  * activity bar hidden the side bar may have no bar at all. The storage write
  * covers both: a bar reads the key when it is created.
  */
-export function setCompositeBarOrder(storageService: IStorageService, location: ViewContainerLocation, ids: readonly string[]): void {
+export function setCompositeBarOrder(storageService: IStorageService, location: ViewContainerLocation, entries: readonly { id: string; pinned?: boolean }[]): void {
+	const ids = entries.map(entry => entry.id);
+	const pinnedById = new Map(entries.filter(entry => entry.pinned !== undefined).map(entry => [entry.id, entry.pinned!]));
+
 	for (const bar of barsFor(location)) {
 		bar.setOrder(ids);
+		for (const [id, pinned] of pinnedById) {
+			if (bar.isPinned(id) !== undefined && bar.isPinned(id) !== pinned) {
+				if (pinned) {
+					bar.pin(id);
+				} else {
+					bar.unpin(id);
+				}
+			}
+		}
 	}
 
-	const pinned = readPinned(storageService, location);
-	const reordered = reorderCompositeBarItems(pinned, ids);
-	if (reordered.some((item, index) => item !== pinned[index])) {
+	const saved = readPinned(storageService, location);
+	const reordered = reorderCompositeBarItems(saved, ids).map(item => {
+		const pinned = pinnedById.get(item.id);
+		return pinned === undefined || (item.pinned !== false) === pinned ? item : { ...item, pinned };
+	});
+	if (reordered.some((item, index) => item !== saved[index])) {
 		storageService.store(PINNED_KEY_BY_LOCATION[location], JSON.stringify(reordered), StorageScope.PROFILE, StorageTarget.USER);
 	}
 }

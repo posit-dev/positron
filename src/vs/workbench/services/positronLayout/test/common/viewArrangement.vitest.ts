@@ -90,6 +90,14 @@ describe('reconcileArrangement', () => {
 		});
 	});
 
+	it('keeps which icons or tabs are hidden', () => {
+		const saved: ViewArrangement = {
+			version: 1,
+			areas: { ...defaults.areas, panel: [{ containerId: 'console', views: ['consoleView'], hidden: true }, { containerId: 'terminal', views: ['terminalView'], hidden: false }] },
+		};
+		expect(reconcileArrangement(saved, registry).areas.panel).toEqual(saved.areas.panel);
+	});
+
 	it('keeps a user-made view group that still has views', () => {
 		const saved: ViewArrangement = {
 			version: 1,

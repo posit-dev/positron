@@ -150,9 +150,9 @@ describe('PositronViewArrangementService', () => {
 		expect(createService().capture()).toEqual({
 			version: 1,
 			areas: {
-				sidebar: [{ containerId: 'explorer', views: ['files', 'outline'] }],
-				panel: [{ containerId: 'terminal', views: ['terminalView'] }, { containerId: 'console', views: ['consoleView'] }],
-				auxiliarybar: [{ containerId: 'session', views: ['variables', 'connections'] }],
+				sidebar: [{ containerId: 'explorer', views: ['files', 'outline'], hidden: false }],
+				panel: [{ containerId: 'terminal', views: ['terminalView'], hidden: false }, { containerId: 'console', views: ['consoleView'], hidden: false }],
+				auxiliarybar: [{ containerId: 'session', views: ['variables', 'connections'], hidden: false }],
 			},
 		});
 	});
@@ -161,12 +161,12 @@ describe('PositronViewArrangementService', () => {
 		const target: ViewArrangement = {
 			version: 1,
 			areas: {
-				sidebar: [{ containerId: 'explorer', views: ['outline', 'files'] }],
+				sidebar: [{ containerId: 'explorer', views: ['outline', 'files'], hidden: false }],
 				panel: [],
 				auxiliarybar: [
-					{ containerId: 'session', views: ['connections', 'variables'] },
-					{ containerId: 'terminal', views: ['terminalView'] },
-					{ containerId: 'console', views: ['consoleView'] },
+					{ containerId: 'session', views: ['connections', 'variables'], hidden: false },
+					{ containerId: 'terminal', views: ['terminalView'], hidden: false },
+					{ containerId: 'console', views: ['consoleView'], hidden: false },
 				],
 			},
 		};
@@ -229,7 +229,24 @@ describe('PositronViewArrangementService', () => {
 			},
 		});
 
-		expect(service.capture().areas.sidebar).toEqual([{ containerId: 'explorer', views: ['files'] }, { views: ['outline'] }]);
+		expect(service.capture().areas.sidebar).toEqual([{ containerId: 'explorer', views: ['files'], hidden: false }, { views: ['outline'], hidden: false }]);
+	});
+
+	it('captures hidden tabs and hides them again on apply, after a move showed them', async () => {
+		const storage = ctx.get(IStorageService);
+		storage.store('workbench.panel.pinnedPanels', JSON.stringify([{ id: 'console', pinned: true }, { id: 'terminal', pinned: false }]), StorageScope.PROFILE, StorageTarget.USER);
+		const service = createService();
+		const before = service.capture();
+		expect(before.areas.panel.map(group => group.hidden)).toEqual([false, true]);
+
+		// Moving Terminal out of the panel and back shows its tab as new.
+		storage.store('workbench.panel.pinnedPanels', JSON.stringify([{ id: 'console', pinned: true }, { id: 'terminal', pinned: true }]), StorageScope.PROFILE, StorageTarget.USER);
+		await service.apply(before);
+
+		expect(JSON.parse(storage.get('workbench.panel.pinnedPanels', StorageScope.PROFILE)!)).toEqual([
+			{ id: 'console', pinned: true },
+			{ id: 'terminal', pinned: false },
+		]);
 	});
 
 	it('starts a second apply only after the first finishes', async () => {

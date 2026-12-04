@@ -7,7 +7,7 @@ import { Sequencer } from '../../../../base/common/async.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { getCompositeBarOrder, setCompositeBarOrder } from '../../../browser/parts/positronCompositeBarOrder.js';
+import { getCompositeBarEntries, setCompositeBarOrder } from '../../../browser/parts/positronCompositeBarOrder.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
 import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { IViewsService } from '../../views/common/viewsService.js';
@@ -51,7 +51,7 @@ export interface IPositronViewArrangementService {
 	 * Moves view groups and views to match an arrangement. The arrangement is
 	 * first fitted to what is registered, so missing ids are skipped. Steps
 	 * run in order: view groups to areas, views to view groups, icon and tab
-	 * order, then view order inside each view group. If a step throws, the
+	 * order with which ones are hidden, then view order inside each view group. If a step throws, the
 	 * steps before it stay applied, and the error reaches the caller. A call
 	 * waits for the one before it to finish.
 	 *
@@ -97,9 +97,9 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 		for (const area of AREA_IDS) {
 			const location = LOCATION_BY_AREA[area];
 			const containers = this._viewDescriptorService.getViewContainersByLocation(location);
-			const barOrder = getCompositeBarOrder(this._storageService, location);
+			const entries = getCompositeBarEntries(this._storageService, location);
 			const rank = (container: ViewContainer) => {
-				const index = barOrder.indexOf(container.id);
+				const index = entries.findIndex(entry => entry.id === container.id);
 				return index === -1 ? Number.MAX_VALUE : index;
 			};
 			areas[area] = [...containers]
@@ -107,6 +107,7 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 				.map(container => ({
 					containerId: isGeneratedContainer(container) ? undefined : container.id,
 					views: this._viewDescriptorService.getViewContainerModel(container).allViewDescriptors.map(view => view.id),
+					hidden: entries.find(entry => entry.id === container.id)?.pinned === false,
 				}))
 				.filter(group => group.containerId !== undefined || group.views.length > 0);
 		}
@@ -127,7 +128,10 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 		await Promise.resolve();
 
 		for (const area of AREA_IDS) {
-			setCompositeBarOrder(this._storageService, LOCATION_BY_AREA[area], resolved[area].map(({ container }) => container.id));
+			setCompositeBarOrder(this._storageService, LOCATION_BY_AREA[area], resolved[area].map(({ container, hidden }) => ({
+				id: container.id,
+				pinned: hidden === undefined ? undefined : !hidden,
+			})));
 		}
 		await Promise.resolve();
 
@@ -155,8 +159,8 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 	 * is created by moving its first view to the area, unless that view
 	 * already sits alone in a matching one.
 	 */
-	private moveViewsToContainers(arrangement: ViewArrangement): Record<AreaId, { container: ViewContainer; views: readonly string[] }[]> {
-		const resolved: Record<AreaId, { container: ViewContainer; views: readonly string[] }[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	private moveViewsToContainers(arrangement: ViewArrangement): Record<AreaId, { container: ViewContainer; views: readonly string[]; hidden?: boolean }[]> {
+		const resolved: Record<AreaId, { container: ViewContainer; views: readonly string[]; hidden?: boolean }[]> = { sidebar: [], panel: [], auxiliarybar: [] };
 		const usedGenerated = new Set<string>();
 		for (const area of AREA_IDS) {
 			const location = LOCATION_BY_AREA[area];
@@ -173,7 +177,7 @@ export class PositronViewArrangementService implements IPositronViewArrangementS
 						this._viewDescriptorService.moveViewsToContainer([view], container, undefined, 'positronViewArrangement');
 					}
 				}
-				resolved[area].push({ container, views: group.views });
+				resolved[area].push({ container, views: group.views, hidden: group.hidden });
 			}
 		}
 		return resolved;

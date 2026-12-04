@@ -10,7 +10,7 @@ import { ViewContainerLocation } from '../../../../common/views.js';
 import { Parts } from '../../../../services/layout/browser/layoutService.js';
 import { CompositeBar } from '../../compositeBar.js';
 import { PaneCompositeBar } from '../../paneCompositeBar.js';
-import { getCompositeBarOrder, setCompositeBarOrder } from '../../positronCompositeBarOrder.js';
+import { getCompositeBarEntries, setCompositeBarOrder } from '../../positronCompositeBarOrder.js';
 
 const SIDEBAR_KEY = 'workbench.activity.pinnedViewlets2';
 const RIGHT_COLUMN_KEY = 'workbench.auxiliarybar.pinnedPanels';
@@ -39,14 +39,14 @@ describe('composite bar order helper', () => {
 	it('writes the order to storage for an area with no bar, keeping pin state', () => {
 		storage.store(RIGHT_COLUMN_KEY, JSON.stringify([{ id: 'a', pinned: true }, { id: 'b', pinned: false }, { id: 'c', pinned: true }]), StorageScope.PROFILE, StorageTarget.USER);
 
-		setCompositeBarOrder(storage, ViewContainerLocation.AuxiliaryBar, ['c', 'b']);
+		setCompositeBarOrder(storage, ViewContainerLocation.AuxiliaryBar, [{ id: 'c' }, { id: 'b' }]);
 
 		expect(JSON.parse(storage.get(RIGHT_COLUMN_KEY, StorageScope.PROFILE)!)).toEqual([
 			{ id: 'c', pinned: true },
 			{ id: 'b', pinned: false },
 			{ id: 'a', pinned: true },
 		]);
-		expect(getCompositeBarOrder(storage, ViewContainerLocation.AuxiliaryBar)).toEqual(['c', 'b', 'a']);
+		expect(getCompositeBarEntries(storage, ViewContainerLocation.AuxiliaryBar).map(entry => entry.id)).toEqual(['c', 'b', 'a']);
 	});
 
 	it('sets the order on the activity bar and the side bar\'s own bar, and reads it from the first', () => {
@@ -55,11 +55,11 @@ describe('composite bar order helper', () => {
 		PaneCompositeBar.compositeBarByPart.set(Parts.ACTIVITYBAR_PART, activityBar.bar);
 		PaneCompositeBar.compositeBarByPart.set(Parts.SIDEBAR_PART, sidebarBar.bar);
 
-		setCompositeBarOrder(storage, ViewContainerLocation.Sidebar, ['y', 'x']);
+		setCompositeBarOrder(storage, ViewContainerLocation.Sidebar, [{ id: 'y' }, { id: 'x' }]);
 
 		expect(activityBar.setOrder).toHaveBeenCalledWith(['y', 'x']);
 		expect(sidebarBar.setOrder).toHaveBeenCalledWith(['y', 'x']);
-		expect(getCompositeBarOrder(storage, ViewContainerLocation.Sidebar)).toEqual(['x', 'y']);
+		expect(getCompositeBarEntries(storage, ViewContainerLocation.Sidebar).map(entry => entry.id)).toEqual(['x', 'y']);
 	});
 
 	it('does not write storage when the saved order already matches', () => {
@@ -67,8 +67,30 @@ describe('composite bar order helper', () => {
 		storage.store(SIDEBAR_KEY, saved, StorageScope.PROFILE, StorageTarget.USER);
 		const store = vi.spyOn(storage, 'store');
 
-		setCompositeBarOrder(storage, ViewContainerLocation.Sidebar, ['a']);
+		setCompositeBarOrder(storage, ViewContainerLocation.Sidebar, [{ id: 'a' }]);
 
 		expect(store).not.toHaveBeenCalled();
+	});
+
+	it('hides and shows icons or tabs when an entry says so, in the bars and in storage', () => {
+		storage.store(RIGHT_COLUMN_KEY, JSON.stringify([{ id: 'a', pinned: true }, { id: 'b', pinned: false }]), StorageScope.PROFILE, StorageTarget.USER);
+		const pinned = new Map([['a', true], ['b', false]]);
+		const bar = stubInterface<CompositeBar>({
+			setOrder: vi.fn(),
+			isPinned: (id: string) => pinned.get(id)!,
+			pin: async (id: string) => { pinned.set(id, true); },
+			unpin: (id: string) => { pinned.set(id, false); },
+		});
+		PaneCompositeBar.compositeBarByPart.set(Parts.AUXILIARYBAR_PART, bar);
+
+		setCompositeBarOrder(storage, ViewContainerLocation.AuxiliaryBar, [{ id: 'a', pinned: false }, { id: 'b', pinned: true }]);
+
+		expect(Object.fromEntries(pinned)).toEqual({ a: false, b: true });
+		expect(JSON.parse(storage.get(RIGHT_COLUMN_KEY, StorageScope.PROFILE)!)).toEqual([{ id: 'a', pinned: false }, { id: 'b', pinned: true }]);
+	});
+
+	it('reads hidden icons or tabs from storage when an area has no bar', () => {
+		storage.store(RIGHT_COLUMN_KEY, JSON.stringify([{ id: 'a', pinned: true }, { id: 'b', pinned: false }]), StorageScope.PROFILE, StorageTarget.USER);
+		expect(getCompositeBarEntries(storage, ViewContainerLocation.AuxiliaryBar)).toEqual([{ id: 'a', pinned: true }, { id: 'b', pinned: false }]);
 	});
 });

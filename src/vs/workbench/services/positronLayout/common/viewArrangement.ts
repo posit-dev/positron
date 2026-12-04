@@ -31,6 +31,11 @@ export interface GroupArrangement {
 	readonly containerId?: string;
 	/** The view ids in the group, in order. */
 	readonly views: readonly string[];
+	/**
+	 * Whether the user hid the group's icon or tab. Undefined leaves it as it
+	 * is. Moving a group to another area shows it again, so a restore needs it.
+	 */
+	readonly hidden?: boolean;
 }
 
 /** What is registered right now, as the arrangement functions need it. */
@@ -88,9 +93,10 @@ export function reconcileArrangement(saved: ViewArrangement, registry: Arrangeme
 	const seenContainers = new Set<string>();
 	const seenViews = new Set<string>();
 
-	const areas: Record<AreaId, { containerId?: string; views: string[] }[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	const areas: Record<AreaId, { containerId?: string; views: string[]; hidden?: boolean }[]> = { sidebar: [], panel: [], auxiliarybar: [] };
 	for (const area of AREA_IDS) {
 		for (const group of saved.areas?.[area] ?? []) {
+			const hidden = typeof group.hidden === 'boolean' ? { hidden: group.hidden } : {};
 			if (group.containerId !== undefined && (!registeredContainers.has(group.containerId) || seenContainers.has(group.containerId))) {
 				continue;
 			}
@@ -98,12 +104,12 @@ export function reconcileArrangement(saved: ViewArrangement, registry: Arrangeme
 			views.forEach(view => seenViews.add(view));
 			if (group.containerId === undefined) {
 				if (views.length > 0) {
-					areas[area].push({ views });
+					areas[area].push({ views, ...hidden });
 				}
 				continue;
 			}
 			seenContainers.add(group.containerId);
-			areas[area].push({ containerId: group.containerId, views });
+			areas[area].push({ containerId: group.containerId, views, ...hidden });
 		}
 	}
 
@@ -191,7 +197,8 @@ function onlyRegistered(arrangement: ViewArrangement, registry: ArrangementRegis
 
 /**
  * Whether two arrangements put every registered view group and view in the
- * same place and order. Ids that are not registered are ignored.
+ * same place and order. Ids that are not registered, and which icons or tabs
+ * are hidden, are ignored.
  */
 export function arrangementsEqual(a: ViewArrangement, b: ViewArrangement, registry: ArrangementRegistry): boolean {
 	const areasA = onlyRegistered(a, registry);
