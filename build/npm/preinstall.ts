@@ -10,6 +10,7 @@ import { isUpToDate, forceInstallMessage } from './installStateHash.ts';
 import { isCloudSandbox } from './cloudSandbox.ts';
 // --- Start Positron ---
 import { skipCoreInstall } from './dirs.ts';
+import { clearBuildInstallMarker, writeBuildInstallMarker } from './buildInstallMarker.ts';
 // --- End Positron ---
 
 if (!process.env['VSCODE_SKIP_NODE_VERSION_CHECK']) {
@@ -56,6 +57,11 @@ if (npmVersionMatch) {
 	}
 }
 
+// --- Start Positron ---
+// A marker left by an earlier run must not tell this run's postinstall that build/ is installed.
+clearBuildInstallMarker();
+// --- End Positron ---
+
 // Fast path: if nothing changed since last successful install, skip everything.
 // This makes `npm i` near-instant when dependencies haven't changed.
 if (!process.env['VSCODE_FORCE_INSTALL'] && isUpToDate()) {
@@ -78,6 +84,7 @@ installHeaders();
 // installBuildDependencies();
 if (!skipCoreInstall) {
 	installBuildDependencies();
+	writeBuildInstallMarker();
 }
 // --- End Positron ---
 
@@ -215,7 +222,7 @@ function installBuildDependencies() {
 	// its binding.gyp; the pinned Node 22 headers avoid that requirement. Resolving the target
 	// from build/.npmrc (instead of forcing process.versions.node) makes the pin take effect
 	// even though an Electron npm_config_target is inherited from the root .npmrc env.
-	// Keep in sync with the matching block in postinstall.ts.
+	// postinstall.ts builds build/ the same way when it runs without preinstall; keep the two in sync.
 	// refs https://github.com/tree-sitter/node-tree-sitter/issues/268
 	const buildTarget = getHeaderInfo(path.join(buildDir, '.npmrc'))?.target;
 	if (buildTarget) {
@@ -238,6 +245,19 @@ function installBuildDependencies() {
 	if (process.platform === 'darwin') {
 		env['npm_config_force_process_config'] = 'true';
 	}
+
+	// --- Start Positron ---
+	// postinstall.ts skips build/ after this install, so build it with the same compiler
+	// settings and pinned node-gyp that postinstall's install of build/ uses.
+	if (process.env['CC']) { env['CC'] = 'gcc'; }
+	if (process.env['CXX']) { env['CXX'] = 'g++'; }
+	if (process.env['CXXFLAGS']) { env['CXXFLAGS'] = ''; }
+	if (process.env['LDFLAGS']) { env['LDFLAGS'] = ''; }
+	const nodeGyp = path.join(import.meta.dirname, 'gyp', 'node_modules', '.bin', process.platform === 'win32' ? 'node-gyp.cmd' : 'node-gyp');
+	if (fs.existsSync(nodeGyp)) {
+		env['npm_config_node_gyp'] = nodeGyp;
+	}
+	// --- End Positron ---
 
 	console.log('Installing build dependencies...');
 	child_process.execSync(`${npm} ${process.env.npm_command || 'ci'}`, {

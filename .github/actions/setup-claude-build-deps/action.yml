@@ -32,7 +32,7 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends libkrb5-dev libxkbfile-dev pkg-config
 
-    # npm ci installs build/ through postinstall, so no separate `npm --prefix build ci`.
+    # npm ci installs build/ through preinstall, so no separate `npm --prefix build ci`.
     - name: Install core node dependencies
       if: steps.restore.outputs.cache-npm-core-hit != 'true'
       shell: bash
