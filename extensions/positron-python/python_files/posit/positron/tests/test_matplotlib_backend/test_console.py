@@ -450,13 +450,18 @@ def _pdf_media_box(pdf_bytes: bytes) -> list[float]:
 
 @pytest.mark.parametrize("figure_dpi", [None, 200])
 def test_mpl_render_pdf_in_inches(
-    shell: PositronShell, plots_service: PlotsService, figure_dpi: int | None
+    shell: PositronShell,
+    plots_service: PlotsService,
+    monkeypatch: pytest.MonkeyPatch,
+    figure_dpi: int | None,
 ) -> None:
     if figure_dpi is not None:
-        plt.rcParams["figure.dpi"] = figure_dpi
-    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0), 100)
+        monkeypatch.setitem(plt.rcParams, "figure.dpi", figure_dpi)
+    # No dpi here, so the figure takes `figure.dpi`
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
     shell.run_cell("plt.gca().plot([0, 1], [0, 1])").raise_error()
     plot_comm.messages.clear()
+    assert plt.gcf().dpi == (figure_dpi or 100)
 
     size = RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches)
     response = _do_render(plot_comm, size, 2.0, "pdf")
