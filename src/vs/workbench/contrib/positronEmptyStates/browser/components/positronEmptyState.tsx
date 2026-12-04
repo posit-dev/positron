@@ -7,11 +7,12 @@
 import './positronEmptyState.css';
 
 // React.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 // Other dependencies.
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { EmptyStateController } from '../emptyStateController.js';
+import { ChatEmptyState } from './chatEmptyState.js';
 import { CreateAppEmptyState } from './createAppEmptyState.js';
 import { ExploreDataEmptyState } from './exploreDataEmptyState.js';
 import { ReviewChangesEmptyState } from './reviewChangesEmptyState.js';
@@ -59,6 +60,8 @@ export const PositronEmptyState = ({ controller }: PositronEmptyStateProps) => {
 
 function renderMode(controller: EmptyStateController) {
 	switch (controller.mode) {
+		case 'chat':
+			return <ChatEmptyStateForController controller={controller} />;
 		case 'exploreData': {
 			const model = controller.exploreData;
 			return (
@@ -83,7 +86,21 @@ function renderMode(controller: EmptyStateController) {
 			);
 		case 'createApp':
 			return <CreateAppEmptyState onCreateApp={framework => controller.createApp.createApp(framework)} />;
-		default:
-			return null;
 	}
 }
+
+/** The Chat empty state, with handlers that keep their identity across renders. */
+const ChatEmptyStateForController = ({ controller }: PositronEmptyStateProps) => {
+	const model = controller.chat;
+	const onOpenAssistant = useCallback(() => model.openAssistant(), [model]);
+	const onShowAssistantExtension = useCallback(() => model.showAssistantExtension(), [model]);
+	const onTurnOn = useCallback(() => model.turnOn(), [model]);
+	return (
+		<ChatEmptyState
+			state={model.state}
+			onOpenAssistant={onOpenAssistant}
+			onShowAssistantExtension={onShowAssistantExtension}
+			onTurnOn={onTurnOn}
+		/>
+	);
+};

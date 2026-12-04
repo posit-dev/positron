@@ -8,6 +8,7 @@ import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEmptyStateProvider } from '../../../services/positronEmptyState/browser/positronEmptyStateService.js';
 import { IPositronWorkModeService, WorkModeId } from '../../../services/positronWorkModes/common/workModes.js';
+import { ChatModel } from './chatModel.js';
 import { CreateAppModel } from './createAppModel.js';
 import { ExploreDataModel } from './exploreDataModel.js';
 import { ReviewChangesModel } from './reviewChangesModel.js';
@@ -23,6 +24,7 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	readonly onDidChange: Event<void> = this._onDidChange.event;
 
+	readonly chat: ChatModel;
 	readonly exploreData: ExploreDataModel;
 	readonly reviewChanges: ReviewChangesModel;
 	readonly createApp: CreateAppModel;
@@ -34,12 +36,14 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 	) {
 		super();
 
+		this.chat = this._register(instantiationService.createInstance(ChatModel));
 		this.exploreData = this._register(instantiationService.createInstance(ExploreDataModel));
 		this.reviewChanges = this._register(instantiationService.createInstance(ReviewChangesModel));
 		this.createApp = instantiationService.createInstance(CreateAppModel);
 
 		const fire = () => this._onDidChange.fire();
 		this._register(this._workModeService.onDidChangeMode(fire));
+		this._register(this.chat.onDidChange(fire));
 		this._register(this.exploreData.onDidChange(fire));
 		this._register(this.reviewChanges.onDidChange(fire));
 	}
@@ -56,6 +60,10 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 
 	get hasEmptyState(): boolean {
 		switch (this.mode) {
+			case 'chat':
+				// The service shows the empty state only while no editor is
+				// open, so the Posit Assistant tab is closed.
+				return true;
 			case 'exploreData':
 				return this.exploreData.hasEmptyState;
 			case 'reviewChanges':
@@ -63,8 +71,6 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 			case 'createApp':
 				// The service shows the empty state only while no editor is open.
 				return true;
-			default:
-				return false;
 		}
 	}
 
