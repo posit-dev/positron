@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -387,8 +388,15 @@ test('renderPrComment turns a hostile Windows note into one bounded line of text
 		blocks: 4,
 		runs: ['actions/runs/1'],
 	});
-	const fenced = ['- item', '> quote', '1. one', '```js', '+ plus'].map(n => renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: n }).match(/\n\n(.*)\n\n<\/details>/)[1]);
-	assert.deepStrictEqual(fenced, ['\\- item', 'quote', '1\\. one', '\\```js', '\\+ plus']);
+	const notes = ['- item', '> quote', '1. item', '2) two', '```js', '+ plus', '**`win32`** branch', '*italic* x', '#hashtag', '___', '* * *', '---', 'Focus: the isWindows branch'];
+	const bodies = notes.map(n => renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: n }));
+	assert.deepStrictEqual({
+		notes: bodies.map(b => b.match(/\n\n(?<note>.*)\n\n<\/details>/).groups.note),
+		focused: bodies.some(b => b.includes('\nFocus: ')),
+	}, {
+		notes: ['\\- item', 'quote', '1\\. item', '2\\) two', '\\```js', '\\+ plus', '**`win32`** branch', '*italic* x', '#hashtag', '\\___', '\\* * *', '\\---', '\u200bFocus: the isWindows branch'],
+		focused: false,
+	});
 });
 
 test('buildTaskLine adds a priority as test-first, and a focus wins', () => {
@@ -647,16 +655,16 @@ test('renderPrBody is empty for no description, or one that is only template com
 	}
 });
 
-test('ENVIRONMENT says a PR description\'s environment is not this run\'s', () => {
-	assert.match(ENVIRONMENT, /about where its author worked, not about this run/);
+test('GATE_ENVIRONMENT says a PR description\'s environment is not this run\'s', () => {
+	assert.match(GATE_ENVIRONMENT, /about where its author worked, not about this run/);
 });
 
-test('ENVIRONMENT, the gate\'s list, leaves out how to fill a field', () => {
-	assert.doesNotMatch(ENVIRONMENT, /form field/);
+test('GATE_ENVIRONMENT, the gate\'s list, leaves out how to fill a field', () => {
+	assert.doesNotMatch(GATE_ENVIRONMENT, /form field/);
 });
 
-test('ENVIRONMENT lists GitHub and Copilot sign-in as unavailable', () => {
-	const unavailable = ENVIRONMENT.split('Not available')[1];
+test('GATE_ENVIRONMENT lists GitHub and Copilot sign-in as unavailable', () => {
+	const unavailable = GATE_ENVIRONMENT.split('Not available')[1];
 	assert.match(unavailable, /GitHub sign-in, and so GitHub Copilot/);
 });
 
@@ -806,7 +814,7 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
 	const osLine = text => text.split('Not available')[1].split('\n').filter(l => /macOS/.test(l));
-	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(ENVIRONMENT), osLine(GATE_ENVIRONMENT)], [
+	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(environment('linux', { fillEnv: false })), osLine(GATE_ENVIRONMENT)], [
 		['- Windows and macOS.'], ['- Linux and macOS.'], ['- Windows and macOS.'], ['- macOS.'],
 	]);
 	assert.doesNotMatch(GATE_ENVIRONMENT, /Windows and macOS/);
@@ -859,6 +867,12 @@ test('windowsHelpersDecline declines Windows on old or missing helpers, and keep
 	]);
 	// The model's note never reaches the reason, which the PR comment shows.
 	assert.doesNotMatch(reason, /isWindows/);
+});
+
+// Rewording the `fill --env` usage line in ui.sh would decline every Windows run.
+test('windowsHelpersDecline accepts this repo\'s own helpers', () => {
+	const text = readFileSync(new URL(`../../../${WINDOWS_HELPERS_FILE}`, import.meta.url), 'utf8');
+	assert.strictEqual(windowsHelpersDecline({ windows: true, note: '' }, () => text), '');
 });
 
 test('cleanNote gives one capped line', () => {

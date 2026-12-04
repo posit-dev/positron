@@ -48,12 +48,15 @@ function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOW
 	}
 }
 
-/** A file's text, or null when it cannot be read. */
+/** A file's text, or null when it or its folder is not there. Any other read error throws. */
 function readOrNull(path) {
 	try {
 		return readFileSync(path, 'utf8');
-	} catch {
-		return null;
+	} catch (err) {
+		if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
+			return null;
+		}
+		throw err;
 	}
 }
 

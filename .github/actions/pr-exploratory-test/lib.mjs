@@ -234,6 +234,9 @@ export function windowsByRule(entries) {
 /** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
 export const WINDOWS_HELPERS_FILE = '.claude/skills/drive-positron/scripts/ui.sh';
 
+/** Text in that file's `fill` usage line that shows the helpers have `fill --env` (#17664). */
+export const FILL_ENV_MARKER = '--env VAR';
+
 /** The decline when the gate's answer is Windows but the branch's helpers are too old for a Windows run. */
 const OLD_HELPERS_WINDOWS_REASON = 'This change behaves differently on Windows, but this branch\'s test helpers are older than the Windows fixes. Merge main into the branch and comment /explore again.';
 
@@ -250,7 +253,7 @@ export function windowsHelpersDecline(windows, readHelpers, log = console.error)
 			return '';
 		}
 		const text = readHelpers();
-		return typeof text === 'string' && text.includes('--env VAR') ? '' : OLD_HELPERS_WINDOWS_REASON;
+		return typeof text === 'string' && text.includes(FILL_ENV_MARKER) ? '' : OLD_HELPERS_WINDOWS_REASON;
 	} catch (err) {
 		log(`[gate] could not check the branch's helpers, so the Windows answer stands: ${err}`);
 		return '';
@@ -426,8 +429,6 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		'These lists describe this run. A PR description that says something was unavailable or could not be installed is about where its author worked, not about this run.',
 	].join('\n');
 }
-
-export const ENVIRONMENT = environment('linux', { fillEnv: false });
 
 /** What the gate is told: the Linux run, with Windows as the other machine it can choose. */
 export const GATE_ENVIRONMENT = environment('linux', { fillEnv: false, eitherOs: true });
@@ -707,15 +708,21 @@ function autoRunNote(hasReport) {
  * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
  * is not on Windows or there is no note. The note is model text from the PR's
  * own words, so it is cleaned as a decline reason is, then held to one bounded
- * line, and a leading heading, quote, list or fence marker is escaped, since
- * the note starts its own line in the block.
+ * line. The note starts its own line in the block, so a leading heading, quote,
+ * list, fence or thematic break is escaped, and a leading `Focus: ` is broken
+ * up so the workflow's repeat check does not read the comment as a focused run.
  */
 function whyWindows(os, note) {
 	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
 	if (!text) {
 		return '';
 	}
-	const safe = text.replace(/^(\d+)([.)])/, '$1\\$2').replace(/^(?:[#>+*-]|`{3,}|~{3,})/, '\\$&');
+	const safe = text
+		// A heading or list marker counts only before whitespace, so `**bold**` stays.
+		.replace(/^(?:#{1,6}(?=\s|$)|[+*-](?=\s|$)|>|`{3,}|~{3,}|(?<rule>[-*_])(?:\s*\k<rule>){2,}\s*$)/, '\\$&')
+		.replace(/^\d+(?=[.)](?:\s|$))/, '$&\\')
+		// test-exploratory.yml's busy_run reads a newline then `Focus: ` as a focused run.
+		.replace(/^(?=Focus: )/, '\u200b');
 	return `\n<details><summary>Why Windows?</summary>\n\n${safe}\n\n</details>`;
 }
 
