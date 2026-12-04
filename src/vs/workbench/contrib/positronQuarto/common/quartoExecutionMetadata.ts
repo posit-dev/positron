@@ -32,11 +32,9 @@ export function mergeExecutionMetadata(parts: {
 		...parts.cell,
 	};
 	for (const key of FIGURE_SIZE_KEYS) {
-		if (key in merged) {
-			const value = merged[key];
-			if (typeof value !== 'number' || !Number.isFinite(value)) {
-				delete merged[key];
-			}
+		const value = merged[key];
+		if (typeof value !== 'number' || !Number.isFinite(value)) {
+			delete merged[key];
 		}
 	}
 	return Object.keys(merged).length > 0 ? merged : undefined;

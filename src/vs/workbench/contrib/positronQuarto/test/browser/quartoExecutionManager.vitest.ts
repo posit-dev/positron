@@ -2363,6 +2363,29 @@ describe('QuartoExecutionManager', () => {
 			documentLines: string[],
 			cellRange: Range,
 			externalMetadata?: Record<string, unknown>[],
+			figureDefaults?: QuartoFigureDefaults,
+		) {
+			return captureMetadata(
+				documentLines,
+				(documentUri) => executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata),
+				model => { model.figureDefaults = figureDefaults; },
+			);
+		}
+
+		// The same, through executeCells (the Run Cell path), which runs the
+		// whole cell.
+		async function runCellsAndCaptureMetadata(documentLines: string[], figureDefaults?: QuartoFigureDefaults) {
+			return captureMetadata(
+				documentLines,
+				(documentUri, cell) => executionManager.executeCells(documentUri, [cell]),
+				model => { model.figureDefaults = figureDefaults; },
+			);
+		}
+
+		async function captureMetadata(
+			documentLines: string[],
+			run: (documentUri: URI, cell: QuartoCodeCell) => Promise<void>,
+			setUpModel: (model: MockQuartoDocumentModel) => void,
 		) {
 			const documentUri = URI.file('/test-cell-metadata.qmd');
 			const cell: QuartoCodeCell = {
@@ -2378,6 +2401,7 @@ describe('QuartoExecutionManager', () => {
 				contentHash: 'metadata123',
 			};
 			const mockModel = new MockQuartoDocumentModel([cell], documentLines);
+			setUpModel(mockModel);
 			mockDocumentModelService.setMockModel(mockModel);
 			mockEditorService.getValueInRangeCallback = (range: unknown) => {
 				const r = range as { startLineNumber: number; endLineNumber: number };
@@ -2386,7 +2410,7 @@ describe('QuartoExecutionManager', () => {
 
 			const executeSpy = vi.spyOn(mockSession, 'execute');
 
-			const executionPromise = executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata);
+			const executionPromise = run(documentUri, cell);
 			const executionId = await mockKernelManager.waitForExecution();
 			mockSession.receiveStateMessage({
 				parent_id: executionId,
@@ -2484,6 +2508,74 @@ describe('QuartoExecutionManager', () => {
 			expect(metadata).toBeDefined();
 			expect(metadata!['fig-width'], 'cell value should win').toBe(4);
 			expect(metadata!['output_pixel_ratio'], 'external-only key should pass through').toBe(2);
+		});
+
+		describe('front-matter figure defaults', () => {
+			const plainCell = ['```{python}', 'plot()', '```'];
+			const widthCell = ['```{python}', '#| fig-width: 3', 'plot()', '```'];
+
+			it('sends front-matter defaults with no cell options', async () => {
+				const metadata = await runCellAndCaptureMetadata(plainCell, new Range(2, 1, 2, 100), undefined, { 'fig-width': 6 });
+				expect(metadata).toEqual({ 'fig-width': 6 });
+			});
+
+			it('cell options beat front matter per dimension', async () => {
+				const metadata = await runCellAndCaptureMetadata(widthCell, new Range(2, 1, 3, 100), undefined, { 'fig-width': 6, 'fig-height': 4 });
+				expect(metadata).toEqual({ 'fig-width': 3, 'fig-height': 4 });
+			});
+
+			it('extension metadata beats front matter', async () => {
+				expect(await runCellAndCaptureMetadata(plainCell, new Range(2, 1, 2, 100), [{ 'fig-width': 5 }], { 'fig-width': 6 }))
+					.toEqual({ 'fig-width': 5 });
+			});
+
+			it('cell options beat extension metadata and front matter', async () => {
+				expect(await runCellAndCaptureMetadata(widthCell, new Range(2, 1, 3, 100), [{ 'fig-width': 5 }], { 'fig-width': 6 }))
+					.toEqual({ 'fig-width': 3 });
+			});
+
+			it('drops a non-number size passed by an extension', async () => {
+				const metadata = await runCellAndCaptureMetadata(plainCell, new Range(2, 1, 2, 100), [{ 'fig-width': '5' }], { 'fig-width': 6 });
+				expect(metadata).toBeUndefined();
+			});
+
+			it('drops a non-number cell size so the cell runs at the default', async () => {
+				const metadata = await runCellAndCaptureMetadata(['```{python}', '#| fig-width: 6in', 'plot()', '```'], new Range(2, 1, 3, 100));
+				expect(metadata).toBeUndefined();
+			});
+
+			it('without front matter, a cell size is sent as today', async () => {
+				expect(await runCellAndCaptureMetadata(widthCell, new Range(2, 1, 3, 100))).toEqual({ 'fig-width': 3 });
+			});
+
+			it('without front matter or cell options, nothing is sent as today', async () => {
+				expect(await runCellAndCaptureMetadata(plainCell, new Range(2, 1, 2, 100))).toBeUndefined();
+			});
+
+			it('executeCells also sends front-matter defaults', async () => {
+				expect(await runCellsAndCaptureMetadata(plainCell, { 'fig-width': 6 })).toEqual({ 'fig-width': 6 });
+			});
+
+			it('executeCells: cell options beat front matter per dimension', async () => {
+				expect(await runCellsAndCaptureMetadata(widthCell, { 'fig-width': 6, 'fig-height': 4 })).toEqual({ 'fig-width': 3, 'fig-height': 4 });
+			});
+
+			// The mock's synchronize() swaps in the figure defaults a pending
+			// re-parse would find, as for a front-matter edit run within 100 ms.
+			const pendingEdit = (model: MockQuartoDocumentModel) => {
+				model.figureDefaults = { 'fig-width': 6 };
+				model.pendingFigureDefaults = { 'fig-width': 3 };
+			};
+
+			it('executeInlineCells reads defaults after synchronize()', async () => {
+				expect(await captureMetadata(plainCell, (uri) => executionManager.executeInlineCells(uri, [new Range(2, 1, 2, 100)]), pendingEdit))
+					.toEqual({ 'fig-width': 3 });
+			});
+
+			it('executeCells reads defaults after synchronize()', async () => {
+				expect(await captureMetadata(plainCell, (uri, cell) => executionManager.executeCells(uri, [cell]), pendingEdit))
+					.toEqual({ 'fig-width': 3 });
+			});
 		});
 	});
 
@@ -2721,10 +2813,17 @@ class MockQuartoDocumentModel {
 	/** Cells a pending re-parse will find, which `synchronize` puts in place. */
 	pendingCells: QuartoCodeCell[] | undefined;
 
+	/** Figure defaults a pending re-parse will find, which `synchronize` puts in place. */
+	pendingFigureDefaults: QuartoFigureDefaults | undefined;
+
 	synchronize(): void {
 		if (this.pendingCells) {
 			this._cells = new Map(this.pendingCells.map(cell => [cell.id, cell]));
 			this.pendingCells = undefined;
+		}
+		if (this.pendingFigureDefaults) {
+			this.figureDefaults = this.pendingFigureDefaults;
+			this.pendingFigureDefaults = undefined;
 		}
 	}
 

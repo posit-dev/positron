@@ -57,6 +57,7 @@ import { PromptInputState, IPromptInputModel } from '../../../../platform/termin
 import { extractExecutableCode, parseCellExecutionOptions, QuartoCellExecutionOptions, DEFAULT_CELL_EXECUTION_OPTIONS } from '../common/quartoExecutionOptions.js';
 import { cellRuntimeLanguage, connectLine, getHostedCellLanguage, GGSQL_LANGUAGE, isRunnableCell, isShellLanguage, leadingConnectLine, liveConsoleSession, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { ggsqlCellConnects } from '../common/quartoGgsqlConnects.js';
+import { mergeExecutionMetadata } from '../common/quartoExecutionMetadata.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { GgsqlSessionDatabases } from './ggsqlSessionDatabases.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
@@ -484,7 +485,11 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 		// Get or create the Quarto document model
 		const documentModel = this._documentModelService.getModel(textModel);
+		// Read the cells and frontmatter as they are now, so an edit made just
+		// before running (e.g. to the figure defaults) applies to this run.
+		documentModel.synchronize();
 		const quartoCells = documentModel.cells;
+		const figureDefaults = documentModel.figureDefaults;
 
 		// Compute layout metadata from the active editor for output sizing.
 		const layoutMetadata = this._getEditorLayoutMetadata();
@@ -557,13 +562,14 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				);
 			}
 
-			// Merge metadata from layout, cell YAML options, and external sources.
-			// Cell YAML options take highest precedence, then external, then layout.
-			const cellMetadata = Object.keys(metadata).length > 0 ? metadata : undefined;
-			const externalMetadata = executionMetadata?.[rangeIdx];
-			const mergedMetadata = cellMetadata || externalMetadata || layoutMetadata
-				? { ...layoutMetadata, ...externalMetadata, ...cellMetadata }
-				: undefined;
+			// Merge metadata from layout, frontmatter figure defaults, external
+			// sources, and cell YAML options, in increasing precedence.
+			const mergedMetadata = mergeExecutionMetadata({
+				layout: layoutMetadata,
+				figureDefaults,
+				external: executionMetadata?.[rangeIdx],
+				cell: metadata,
+			});
 
 			executions.push({
 				cell: containingCell,
@@ -2238,6 +2244,9 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		}
 
 		const quartoModel = this._documentModelService.getModel(textModel);
+		// Read the cells and frontmatter as they are now, so an edit made just
+		// before running (e.g. to the figure defaults) applies to this run.
+		quartoModel.synchronize();
 		const currentCell = quartoModel.getCellById(cell.id);
 		if (!currentCell) {
 			this._logService.warn(`[QuartoExecutionManager] Cell ${cell.id} no longer exists in document`);
@@ -2274,12 +2283,12 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 		await this._persistQueueState(documentUri);
 
 		// Delegate to the unified range execution with parsed options.
-		// Cell YAML options take highest precedence over layout metadata.
-		const cellMetadata = Object.keys(metadata).length > 0 ? metadata : undefined;
-		const layoutMetadata = this._getEditorLayoutMetadata();
-		const executionMetadata = cellMetadata || layoutMetadata
-			? { ...layoutMetadata, ...cellMetadata }
-			: undefined;
+		// Cell YAML options beat frontmatter figure defaults, which beat layout.
+		const executionMetadata = mergeExecutionMetadata({
+			layout: this._getEditorLayoutMetadata(),
+			figureDefaults: quartoModel.figureDefaults,
+			cell: metadata,
+		});
 		const hadError = await this._executeRange(documentUri, currentCell, effectiveCodeRange, options, token, executionMetadata);
 		return { hadError, options };
 	}
