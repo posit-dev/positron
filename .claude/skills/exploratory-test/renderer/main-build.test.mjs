@@ -40,10 +40,11 @@ function fakeExtract(file, dir) {
 	chmodSync(join(bin, 'Positron'), 0o755);
 }
 
-test('platformFor maps the two supported platforms', () => {
+test('platformFor maps the three supported platforms', () => {
 	assert.equal(platformFor('darwin', 'arm64'), 'mac/arm64');
 	assert.equal(platformFor('linux', 'x64'), 'deb/x86_64');
-	assert.equal(platformFor('win32', 'x64'), null);
+	assert.equal(platformFor('win32', 'x64'), 'win/x86_64');
+	assert.equal(platformFor('win32', 'arm64'), null);
 });
 
 test('fetchDaily rejects a hash mismatch', () => withTmpDir('main-build-', async dir => {
@@ -102,6 +103,14 @@ test('mainBuildBrief gives the app arguments when the run knows them', () => {
 	const build = { version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'deb/x86_64', binary: '/b' };
 	assert.match(mainBuildBrief(build, { repo: '/r', base: 'a', appArgs: '--no-sandbox --log debug' }), /--app \/b --pass-env ANTHROPIC_API_KEY -- --no-sandbox --log debug`/);
 	assert.match(mainBuildBrief(build, { repo: '/r', base: 'a' }), /the same launcher flags and app arguments as your PR instance/);
+});
+
+test('mainBuildBrief gives Windows paths with forward slashes, which bash keeps', () => {
+	const build = { version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'win/x86_64', binary: 'D:\\a\\main\\Positron.exe' };
+	const brief = mainBuildBrief(build, { repo: 'D:\\a\\positron', base: 'a' });
+	assert.match(brief, /--app D:\/a\/main\/Positron\.exe`/);
+	assert.match(brief, /git -C D:\/a\/positron grep/);
+	assert.doesNotMatch(brief, /\\/);
 });
 
 test('ensureCommit is true for a commit the checkout has, and false for one it cannot fetch', () => withTmpDir('main-commit-', dir => {

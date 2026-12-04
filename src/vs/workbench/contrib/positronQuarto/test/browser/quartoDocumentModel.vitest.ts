@@ -236,6 +236,22 @@ x <- 1
 			expect(model.primaryLanguage).toBe(undefined);
 		});
 
+		it('runs a document of {sql} cells alone in ggsql, when ggsql is available', () => {
+			const content = ['```{sql}', 'SELECT 1', '```', ''].join('\n');
+
+			expect([
+				createModel(content, undefined, createTestRuntimeStartupService(['ggsql'])).primaryLanguage,
+				createModel(content, URI.file('/other.qmd')).primaryLanguage,
+			]).toEqual(['ggsql', undefined]);
+		});
+
+		it('leaves {sql} cells in a knitr document out of the primary language', () => {
+			const content = ['---', 'engine: knitr', '---', '', '```{sql}', 'SELECT 1', '```', ''].join('\n');
+			const model = createModel(content, undefined, createTestRuntimeStartupService(['ggsql']));
+
+			expect(model.primaryLanguage).toBe(undefined);
+		});
+
 		it('picks the language of a provided but undiscovered runtime', () => {
 			// Providers come from extension metadata, so the language is known
 			// before the extension activates and discovers any interpreter.
@@ -243,6 +259,28 @@ x <- 1
 			const model = createModel(content, undefined, createTestRuntimeStartupService(['julia']));
 
 			expect(model.primaryLanguage).toBe('julia');
+		});
+
+		it('takes the host language of an Rcpp cell, which runs in R, in a knitr document', () => {
+			// No extension provides Rcpp runtimes, but Rcpp cells compile in R,
+			// so a knitr document whose first cell is Rcpp gets an R kernel.
+			const cells = [
+				'```{Rcpp}',
+				'int one() { return 1; }',
+				'```',
+				'',
+				'```{python}',
+				'x = 1',
+				'```',
+				'',
+			];
+			const knitr = createModel(['---', 'engine: knitr', '---', '', ...cells].join('\n'));
+			// Elsewhere render never runs the Rcpp cell, so it doesn't pick the kernel.
+			const jupyter = createModel(cells.join('\n'));
+			// Quarto renders an R Markdown file with knitr whatever its frontmatter says.
+			const rmd = createModel(cells.join('\n'), URI.file('/test.Rmd'));
+
+			expect([knitr.primaryLanguage, jupyter.primaryLanguage, rmd.primaryLanguage, rmd.knitrEngine]).toEqual(['r', 'python', 'r', true]);
 		});
 
 		it('handles document without frontmatter', () => {

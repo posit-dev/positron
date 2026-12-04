@@ -276,30 +276,50 @@ export function describeChange({ git, base, head }) {
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
  * licenses, provider keys); without this list the gate waves through changes
  * only reachable there and the explorer files the missing service as a bug.
- * Keep it in step with test-exploratory.yml's explore job.
+ * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
+ * The gate rules for the Linux run, so it reads ENVIRONMENT.
  */
-export const ENVIRONMENT = [
-	'Available in this run:',
-	'- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
-	'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
-	'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
-	'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
-	'- A Postgres server at host `postgres`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
-	'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT`.',
-	'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`, Databricks `$DATABRICKS_PAT` with `$DATABRICKS_WORKSPACE`.',
-	'',
-	'Not available, and not installable in this run:',
-	'- Positron Web or server mode (no license), and any browser other than the Electron app.',
-	'- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
-	'- Redshift (private network) and any database not listed above.',
-	'- Posit AI and Bedrock as Assistant model providers (no sign-in for either). Posit Assistant itself is available, as above.',
-	'- GitHub sign-in, and so GitHub Copilot: the run has no GitHub account to sign in with.',
-	'- Windows and macOS.',
-	'- Extensions only on Microsoft\'s Marketplace, such as Pylance: Positron installs from the Open VSX mirror instead.',
-	'',
-	// #17356: an agent's PR said ggsql was unavailable where it worked, and the judge took that to mean this run.
-	'These lists describe this run. A PR description that says something was unavailable or could not be installed is about where its author worked, not about this run.',
-].join('\n');
+export function environment(platform) {
+	const windows = platform === 'win32';
+	return [
+		'Available in this run:',
+		...(windows ? [
+			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
+			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, the current R release, and the Pythons the runner image ships, including a conda base that Positron picks first. No venv is set up; make one if a scenario needs it.',
+		] : [
+			'- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
+			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
+		]),
+		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
+		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
+		...(windows ? [
+			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`.',
+			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`.',
+		] : [
+			'- A Postgres server at host `postgres`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
+			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT`.',
+			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`, Databricks `$DATABRICKS_PAT` with `$DATABRICKS_WORKSPACE`.',
+		]),
+		'',
+		'Not available, and not installable in this run:',
+		'- Positron Web or server mode (no license), and any browser other than the Electron app.',
+		windows
+			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
+			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
+		windows
+			? '- Postgres, Databricks, Redshift, and any database not listed above.'
+			: '- Redshift (private network) and any database not listed above.',
+		'- Posit AI and Bedrock as Assistant model providers (no sign-in for either). Posit Assistant itself is available, as above.',
+		'- GitHub sign-in, and so GitHub Copilot: the run has no GitHub account to sign in with.',
+		windows ? '- Linux and macOS.' : '- Windows and macOS.',
+		'- Extensions only on Microsoft\'s Marketplace, such as Pylance: Positron installs from the Open VSX mirror instead.',
+		'',
+		// #17356: an agent's PR said ggsql was unavailable where it worked, and the judge took that to mean this run.
+		'These lists describe this run. A PR description that says something was unavailable or could not be installed is about where its author worked, not about this run.',
+	].join('\n');
+}
+
+export const ENVIRONMENT = environment('linux');
 
 const PR_BODY_MAX = 4000;
 

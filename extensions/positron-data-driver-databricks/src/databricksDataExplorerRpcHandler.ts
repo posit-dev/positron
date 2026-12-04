@@ -39,6 +39,11 @@ export interface IDatabricksDataExplorerHost {
 	openTableView(datasetId: string, client: IDatabricksQueryClient, catalog: string, schemaName: string, tableName: string, kind: 'table' | 'view'): Promise<void>;
 	/** Builds and registers a single-column view of a table or view under the given dataset id. */
 	openColumnView(datasetId: string, client: IDatabricksQueryClient, catalog: string, schemaName: string, tableName: string, kind: 'table' | 'view', columnName: string): Promise<void>;
+	/**
+	 * Builds and registers a view of a query's result under the given dataset id. Used for metric
+	 * views, whose measures can only be read through an aggregate query.
+	 */
+	openQueryView(datasetId: string, client: IDatabricksQueryClient, query: string, displayName: string): Promise<void>;
 	/** Drops a dataset's view. */
 	closeTableView(datasetId: string): void;
 }
@@ -126,6 +131,23 @@ export class DatabricksDataExplorerRpcHandler implements vscode.Disposable, IDat
 				throw new Error(`Column '${columnName}' not found in '${schemaName}.${tableName}'`);
 			}
 			return new DatabricksTableView(client, ref, tableName, kind, [column], this._logger);
+		});
+	}
+
+	/**
+	 * Builds and registers a view of a query's result: a DatabricksTableView over the query as a
+	 * derived table, so sorting, filtering, and profiling wrap it the way they wrap a table. Its schema
+	 * comes from `DESCRIBE QUERY`, which reads the result's columns without running the query.
+	 */
+	async openQueryView(
+		datasetId: string,
+		client: IDatabricksQueryClient,
+		query: string,
+		displayName: string,
+	): Promise<void> {
+		await this._openView(datasetId, async () => {
+			const schema = await buildDatabricksQuerySchema(client, query);
+			return new DatabricksTableView(client, queryRef(query), displayName, 'view', schema, this._logger);
 		});
 	}
 
@@ -298,6 +320,30 @@ export async function buildDatabricksSchema(
 		column_type: column.dataType,
 		type_display: databricksDisplayType(column.dataType),
 	}));
+}
+
+/**
+ * Reads a query's result schema via `DESCRIBE QUERY`, which reports the same rows DESCRIBE TABLE does,
+ * without running the query.
+ */
+async function buildDatabricksQuerySchema(
+	client: IDatabricksQueryClient,
+	query: string,
+): Promise<DatabricksSchemaEntry[]> {
+	const rows = await client.runQuery(`DESCRIBE QUERY ${query}`);
+	return parseDescribeRows(rows).map(column => ({
+		column_name: column.name,
+		column_type: column.dataType,
+		type_display: databricksDisplayType(column.dataType),
+	}));
+}
+
+/**
+ * Wraps a query as a derived table, for the FROM clause of the table view's own queries. The alias
+ * gives the derived table a fixed name rather than one Databricks generates.
+ */
+function queryRef(query: string): string {
+	return `(${query}) AS \`q\``;
 }
 
 /** How a dataset's view is built, and how many times it has been rebuilt. */

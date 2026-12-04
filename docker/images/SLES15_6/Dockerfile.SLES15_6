@@ -6,12 +6,11 @@ FROM --platform=linux/${ARCH} registry.suse.com/suse/sle15:15.6
 ARG ARCH
 ARG TARGETPLATFORM=linux/${ARCH}
 
-# SUSE Connect registration - required for SLES
-ARG SUSE_CONNECT_REGCODE
-ARG SUSE_WORKSTATION_REGCODE
-
-# Install SUSEConnect if registration code is provided
-RUN if [ -n "${SUSE_CONNECT_REGCODE}" ]; then \
+# SUSE Connect registration - required for SLES. The codes are build secrets.
+RUN --mount=type=secret,id=suse_connect_regcode --mount=type=secret,id=suse_workstation_regcode \
+    SUSE_CONNECT_REGCODE="$(cat /run/secrets/suse_connect_regcode 2>/dev/null || true)"; \
+    SUSE_WORKSTATION_REGCODE="$(cat /run/secrets/suse_workstation_regcode 2>/dev/null || true)"; \
+    if [ -n "${SUSE_CONNECT_REGCODE}" ]; then \
         PATH=/usr/bin:/bin:$PATH zypper --non-interactive install -y SUSEConnect && \
         SUSEConnect -r ${SUSE_CONNECT_REGCODE} && \
         SUSEConnect -p sle-module-basesystem/15.6/$(uname -m) && \
@@ -53,9 +52,6 @@ RUN echo "Using architecture: ${ARCH}" && \
     echo "QUARTO_ARCH: ${QUARTO_ARCH}" && \
     echo "R_ARCH_SUFFIX: ${R_ARCH_SUFFIX}"
 
-# Arguments
-ARG TOKEN
-
 # Set environment variables
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
@@ -92,11 +88,13 @@ RUN git config --system core.sharedRepository group && \
     chmod 1777 /tmp
 
 # Positron License
-RUN set -eux; \
+# The token is a build secret. No -x until after the clone: the trace would print the token.
+RUN --mount=type=secret,id=github_token set -eu; \
     mkdir -p positron-license && \
     cd positron-license && \
-    git clone --depth 1 https://x-access-token:${TOKEN}@github.com/posit-dev/positron-license.git . && \
+    git clone --depth 1 "https://x-access-token:$(cat /run/secrets/github_token)@github.com/posit-dev/positron-license.git" . && \
     git remote set-url origin https://github.com/posit-dev/positron-license.git && \
+    set -x && \
     curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable && \
     cd pdol && \
     . "$HOME/.cargo/env" && \
@@ -273,11 +271,13 @@ RUN rig default 4.6.1 && \
 
 # Install the project dev deps to the same site library
 # Use source packages for ARM64 and a source-only repo to avoid broken platform artifacts
+# Arrow bundles its C++ deps: it otherwise finds conda's lz4 on PATH and fails to load
 RUN ARCH_NAME=$(uname -m) && \
     if [ "$ARCH_NAME" = "aarch64" ]; then \
         PKG_TYPE="source"; \
         R_REPO="https://packagemanager.posit.co/cran/${PPM_SNAPSHOT}"; \
         export USE_BUNDLED_LIBUV=1; \
+        export ARROW_DEPENDENCY_SOURCE=BUNDLED; \
     else \
         PKG_TYPE="both"; \
         R_REPO="https://packagemanager.posit.co/cran/__linux__/opensuse156/${PPM_SNAPSHOT}"; \
@@ -318,6 +318,14 @@ RUN mkdir -p ${HOME}/scratch && \
     sed -i "s|/opt/R/4.3.3|${HOME}/scratch/R-4.3.3|g" ${HOME}/scratch/R-4.3.3/lib/R/etc/Renviron && \
     chmod +x ${HOME}/scratch/R-4.3.3/bin/R && \
     rig system make-links
+
+# Deregister last: the registration writes SCC credentials into an earlier
+# layer, and they stay readable there. Deregistering makes them invalid.
+RUN if [ -f /etc/zypp/credentials.d/SCCcredentials ]; then \
+        SUSEConnect --de-register && \
+        rm -f /etc/zypp/credentials.d/* && \
+        PATH=/usr/bin:/bin:$PATH zypper clean -a; \
+    fi
 
 # Playwright/Electron/Positron
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \

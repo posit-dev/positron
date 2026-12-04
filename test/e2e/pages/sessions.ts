@@ -5,7 +5,7 @@
 
 import test, { expect, Locator, Page } from '@playwright/test';
 import { Code, QuickAccess, Console, ContextMenu, Modals } from '../infra';
-import { QuickInput } from './quickInput';
+import { OnlyDeprioritizedRowsError, QuickInput } from './quickInput';
 import { STARTUP_MESSAGING_SELECTOR, STARTUP_MESSAGING_TIMEOUT } from './utils/startupMessaging.js';
 
 // Lazy getters for environment variables - these will be evaluated when accessed, not at module load time
@@ -60,12 +60,15 @@ export class Sessions {
 
 	// Session management and UI elements
 	private get quickPick(): SessionQuickPick { return new SessionQuickPick(this.code, this); }
+	private readonly pythonVersionsWithEnvironment = new Set<string>();
+	private rescannedForPythonEnvironment = false;
 	get sessions() { return this.page.getByTestId(/console-(?!tab-)[a-zA-Z0-9-]+/); }
 	get sessionTabs() { return this.page.getByTestId(/console-tab/); }
 	get currentSessionTab() { return this.page.locator('.tab-button--active'); }
 	get sessionPicker() { return this.page.locator('[id="workbench.parts.positron-top-action-bar"]').locator('.action-bar-region-right').getByRole('button').first(); }
 	private get renameMenuItem() { return this.page.getByRole('menuitem', { name: 'Rename...' }); }
 	get deleteMenuItem() { return this.page.getByRole('menuitem', { name: 'Delete' }); }
+	get switchConsoleDropdown() { return this.page.getByRole('combobox', { name: 'Open Consoles.' }); }
 
 	// Session status indicators
 	private activeStatus = (session: Locator) => session.locator(ACTIVE_STATUS_ICON);
@@ -533,6 +536,8 @@ export class Sessions {
 			// Don't try to start a new runtime if one is currently starting up
 			await this.expectAllSessionsToBeReady();
 
+			let environmentDeadline: number | undefined;
+
 			// Retry the quick pick interaction to handle race conditions where the
 			// picker may not open or populate correctly on the first attempt.
 			await expect(async () => {
@@ -578,12 +583,32 @@ export class Sessions {
 					const rowText = sourced?.source
 						? [`${language} ${sourced.version}`, sourced.source]
 						: `${language} ${version}`;
+					// After a reload the picker can show a cached list that lacks the
+					// environments (#16455). Do not settle for a base install before a rescan.
+					const versionKey = version ?? '';
+					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator
+						&& (environmentDeadline === undefined
+							? this.pythonVersionsWithEnvironment.has(versionKey) || !this.rescannedForPythonEnvironment
+							: Date.now() < environmentDeadline);
 					await this.quickinput.selectQuickInputElementContaining(rowText, {
 						timeout: 2000,
 						ignoreCase: !!sourced?.source,
 						deprioritize: language === 'Python' ? DEPRIORITIZED_PYTHON_SOURCES : undefined,
+						requirePreferred,
 					});
+					if (requirePreferred) {
+						this.pythonVersionsWithEnvironment.add(versionKey);
+					}
 				} catch (e) {
+					if (e instanceof OnlyDeprioritizedRowsError) {
+						this.rescannedForPythonEnvironment = true;
+						if (environmentDeadline !== undefined) {
+							// The rescan takes several seconds to list the environments.
+							await this.quickinput.closeQuickInput().catch(() => { });
+							throw e;
+						}
+						environmentDeadline = Date.now() + 15_000;
+					}
 					// The interpreter can be missing from the quick pick on the first attempt:
 					// on remote hosts registration can lag the discovery-complete signal, and
 					// after a reload the startup service may serve the cached runtime list when
@@ -1300,6 +1325,71 @@ export class Sessions {
 	 */
 	async openStartNewSessionQuickPick(): Promise<void> {
 		await this.quickPick.openSessionQuickPickMenu(true);
+	}
+
+	/**
+	 * Action: Hide the console tab list with the Console: Hide Tabs command
+	 */
+	async hideConsoleTabs(): Promise<void> {
+		await this.quickaccess.runCommand('workbench.action.positronConsole.hideTabs');
+	}
+
+	/**
+	 * Action: Pick an item in the Switch Console dropdown: a console, by its session name, or
+	 * 'Show Tabs'.
+	 *
+	 * @param label - the text of the item to pick
+	 */
+	async selectInSwitchConsoleDropdown(label: string): Promise<void> {
+		await test.step(`Select in Switch Console dropdown: ${label}`, async () => {
+			await this.switchConsoleDropdown.selectOption({ label });
+		});
+	}
+
+	/**
+	 * Get: the session names the console tabs show, in tab order. A tab with no room for its
+	 * name shows an empty string, and a name with too little room is cut short.
+	 */
+	async getSessionTabNames(): Promise<string[]> {
+		return this.sessionTabs.locator('.session-name').allInnerTexts();
+	}
+
+	/**
+	 * Verify: the console tabs show these session names, in tab order
+	 *
+	 * @param names - the expected names, as getSessionTabNames returns them
+	 */
+	async expectSessionTabNamesToBe(names: string[]): Promise<void> {
+		await test.step(`Verify console tab names: ${names.join(', ')}`, async () => {
+			await expect(this.sessionTabs.locator('.session-name')).toHaveText(names);
+		});
+	}
+
+	/**
+	 * Verify: the console tab list is hidden and the Switch Console dropdown shows in its place
+	 */
+	async expectConsoleTabsToBeHidden(): Promise<void> {
+		await test.step('Verify console tabs are hidden and the Switch Console dropdown shows', async () => {
+			await expect(this.sessionTabs).toHaveCount(0);
+			await expect(this.switchConsoleDropdown).toBeVisible();
+		});
+	}
+
+	/**
+	 * Verify: the console tab list shows the given number of tabs with the given session's tab
+	 * selected, and the Switch Console dropdown is gone
+	 *
+	 * @param count - the expected number of console tabs
+	 * @param selectedSessionName - the name of the session whose tab should be selected
+	 */
+	async expectConsoleTabsToBeShown(count: number, selectedSessionName: string): Promise<void> {
+		await test.step(`Verify console tabs show ${count} tabs with ${selectedSessionName} selected`, async () => {
+			await expect(this.sessionTabs).toHaveCount(count);
+			// The tab's accessible name is the full session name. Its text can be cut short and
+			// also includes the resource monitor.
+			await expect(this.page.locator('.console-core').getByRole('tab', { name: selectedSessionName, exact: true, selected: true })).toBeVisible();
+			await expect(this.switchConsoleDropdown).toBeHidden();
+		});
 	}
 
 	/**

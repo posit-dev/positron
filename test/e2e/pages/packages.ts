@@ -266,10 +266,13 @@ export class Packages {
 		const installMenuItem = this.code.driver.currentPage.locator('.monaco-menu')
 			.getByRole('menuitem', { name: 'Install Package', exact: true });
 		await expect(async () => {
-			if (!await installMenuItem.isVisible()) {
-				await this.packagesViewMoreActionsButton.click();
+			// An open menu keeps the enabled state it had when it opened, so reopen it.
+			if (await installMenuItem.isVisible()) {
+				await this.code.driver.currentPage.keyboard.press('Escape');
+				await expect(installMenuItem).toBeHidden({ timeout: 2_000 });
 			}
-			await expect(installMenuItem).toBeEnabled({ timeout: 5_000 });
+			await this.packagesViewMoreActionsButton.click();
+			await expect(installMenuItem).toBeEnabled({ timeout: 1_000 });
 		}).toPass({ timeout: 90_000 });
 
 		// The item is enabled now, so a single attempt selects it. triggerAndClick dismisses

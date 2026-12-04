@@ -1,13 +1,19 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2024-2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2024-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
+
+// CSS.
+import './panZoomImage.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
 
 // Other dependencies.
-import { Scrollable } from '../../../../../base/browser/ui/positronComponents/scrollable/Scrollable.js';
+import * as DOM from '../../../../../base/browser/dom.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 import { PlotPoint } from '../../../../services/languageRuntime/common/positronUiComm.js';
 import { plotImageBox, plotPointFromClick } from '../../../../services/positronPlots/common/plotLocator.js';
 import { ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
@@ -25,115 +31,156 @@ interface PanZoomImageProps {
 }
 
 /**
- * A component to pan the image and set the image zoom (scale multiplier).
- * The component is composed of the image and scrollable controls. The controls are provided
- * by the DomScrollableElement class.
+ * Shows a plot image at a zoom level in an element that scrolls when the image is larger than
+ * the area. Dragging the image with the mouse pans it.
  * @param props A PanZoomImageProps that contains the component properties.
  * @returns The rendered component.
  */
 export const PanZoomImage = (props: PanZoomImageProps) => {
 	const [naturalWidth, setNaturalWidth] = React.useState<number>(props.width);
 	const [naturalHeight, setNaturalHeight] = React.useState<number>(props.height);
-	const [scrollableWidth, setScrollableWidth] = React.useState<number>(props.width);
-	const [scrollableHeight, setScrollableHeight] = React.useState<number>(props.height);
 	// The URI of the image the element has finished loading. Until the current URI loads, the
 	// element can still show the previous image.
 	const [loadedUri, setLoadedUri] = React.useState<string | undefined>(undefined);
-	const imageRef = React.useRef<HTMLImageElement>(null);
+	const [grabbing, setGrabbing] = React.useState<boolean>(false);
+	const scrollerRef = React.useRef<HTMLDivElement>(null);
+	// The mouse position at the last pan step, in client coordinates.
+	const lastPanPoint = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-	// updates the image size and position based on the zoom level
+	// In locator mode, clicks choose points, so the image does not pan.
+	const pannable = !props.onLocate;
+
+	// While the mouse button is held after a mouse down in the area, follow the mouse anywhere
+	// in the window and scroll by the distance it moved.
 	React.useEffect(() => {
-		if (!imageRef.current) {
+		const scroller = scrollerRef.current;
+		if (!grabbing || !scroller) {
 			return;
 		}
-		// scale by the zoom level
-		// if the zoom level is Fill, then the image should fill the container using css
-		const adjustedWidth = props.zoom === ZoomLevel.Fit ? naturalWidth : naturalWidth * props.zoom;
-		const adjustedHeight = props.zoom === ZoomLevel.Fit ? naturalHeight : naturalHeight * props.zoom;
+		const disposables = new DisposableStore();
+		const window = DOM.getWindow(scroller);
+		disposables.add(DOM.addDisposableListener(window, DOM.EventType.MOUSE_MOVE, (e: MouseEvent) => {
+			// The button can be released outside the window, where no mouse up arrives.
+			if ((e.buttons & 1) === 0) {
+				setGrabbing(false);
+				return;
+			}
+			scroller.scrollLeft -= e.clientX - lastPanPoint.current.x;
+			scroller.scrollTop -= e.clientY - lastPanPoint.current.y;
+			lastPanPoint.current = { x: e.clientX, y: e.clientY };
+		}));
+		disposables.add(DOM.addDisposableListener(window, DOM.EventType.MOUSE_UP, () => setGrabbing(false)));
+		return () => disposables.dispose();
+	}, [grabbing]);
 
-		if (props.zoom === ZoomLevel.Fit) {
-			imageRef.current.style.width = '100%';
-			imageRef.current.style.height = '100%';
-			imageRef.current.style.objectFit = 'contain';
-			setScrollableWidth(props.width);
-			setScrollableHeight(props.height);
-		} else {
-			imageRef.current.style.width = `${adjustedWidth}px`;
-			imageRef.current.style.height = `${adjustedHeight}px`;
-			setScrollableWidth(adjustedWidth);
-			setScrollableHeight(adjustedHeight);
+	// Stop panning when locator mode starts in the middle of a drag.
+	React.useEffect(() => {
+		if (!pannable) {
+			setGrabbing(false);
 		}
-
-		imageRef.current.style.position = 'relative';
-		if (adjustedWidth < props.width && adjustedHeight < props.height) {
-			imageRef.current.style.top = '50%';
-			imageRef.current.style.left = '50%';
-			imageRef.current.style.transform = 'translate(-50%, -50%)';
-		} else if (adjustedWidth < props.width) {
-			imageRef.current.style.top = '0';
-			imageRef.current.style.left = '50%';
-			imageRef.current.style.transform = 'translate(-50%, 0)';
-		} else if (adjustedHeight < props.height) {
-			imageRef.current.style.top = '50%';
-			imageRef.current.style.left = '0';
-			imageRef.current.style.transform = 'translate(0, -50%)';
-		} else {
-			imageRef.current.style.top = '0';
-			imageRef.current.style.left = '0';
-			imageRef.current.style.transform = 'none';
-		}
-	}, [naturalWidth, naturalHeight, props.width, props.height, props.zoom, props.imageUri]);
+	}, [pannable]);
 
 	// In locator mode, take clicks only once the current image has loaded, so a click on the
 	// previous image is not read against the new one.
 	const onLocate = loadedUri === props.imageUri ? props.onLocate : undefined;
 
-	// The markers sit in a layer over the image that scrolls with it.
-	const imageBox = props.locatorPoints?.length ?
-		plotImageBox({ width: props.width, height: props.height }, { width: naturalWidth, height: naturalHeight }, props.zoom) :
-		undefined;
+	// The size the image is drawn at. At Fit, it is the largest size that fits the area.
+	const imageBox = plotImageBox(
+		{ width: props.width, height: props.height },
+		{ width: naturalWidth, height: naturalHeight },
+		props.zoom
+	);
+
+	const scrollerClassName = pannable ?
+		(grabbing ? 'plot-pan-zoom positron-scrollbar grabbing' : 'plot-pan-zoom positron-scrollbar grab') :
+		'plot-pan-zoom positron-scrollbar';
 
 	return (
-		<Scrollable height={props.height} mousePan={!props.onLocate} scrollableHeight={scrollableHeight} scrollableWidth={scrollableWidth} width={props.width}>
-			<img ref={imageRef}
-				alt={props.description}
-				className='plot'
-				draggable={false}
-				src={props.imageUri}
-				style={onLocate ? { cursor: 'crosshair' } : undefined}
-				onClick={onLocate ? e => {
-					// Read the natural size from the element, which always matches the image it shows.
-					const img = e.currentTarget;
-					const point = plotPointFromClick(
-						img.getBoundingClientRect(),
-						{ width: img.naturalWidth, height: img.naturalHeight },
-						{ x: e.clientX, y: e.clientY },
-						props.zoom === ZoomLevel.Fit
-					);
-					if (point) {
-						onLocate(point);
+		// Dragging is a mouse-only shortcut for scrolling. The scroller cannot take keyboard focus,
+		// so a zoomed plot cannot be panned from the keyboard yet.
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
+		<div
+			ref={scrollerRef}
+			className={scrollerClassName}
+			data-testid='plot-scroller'
+			style={{ width: props.width, height: props.height }}
+			onMouseDown={pannable ? e => {
+				if (e.button !== 0) {
+					return;
+				}
+				// A press on one of the scroller's own scrollbars drags that scrollbar, not the image.
+				const scroller = e.currentTarget;
+				if (e.target === scroller) {
+					const rect = scroller.getBoundingClientRect();
+					if (e.clientX - rect.left >= scroller.clientWidth || e.clientY - rect.top >= scroller.clientHeight) {
+						return;
 					}
-				} : undefined}
-				onLoad={(el) => {
-					// ensures the zoom level is applied correctly when switching images
-					setNaturalWidth(el.currentTarget.naturalWidth);
-					setNaturalHeight(el.currentTarget.naturalHeight);
-					setLoadedUri(el.currentTarget.getAttribute('src') ?? undefined);
-				}}
-			/>
-			{imageBox && <div aria-hidden='true' className='plot-locator-points'>
-				{props.locatorPoints?.map((point, index) =>
-					<div
-						key={index}
-						className='plot-locator-point'
-						data-testid='plot-locator-point'
-						style={{
-							left: imageBox.left + point.x * imageBox.width,
-							top: imageBox.top + point.y * imageBox.height,
-						}}
-					/>
-				)}
-			</div>}
-		</Scrollable>
+				}
+				lastPanPoint.current = { x: e.clientX, y: e.clientY };
+				setGrabbing(true);
+			} : undefined}
+			onWheel={keepWheelFromWorkbench}
+		>
+			{/* The image box is centered while it is smaller than the area, and scrolls when it is larger. */}
+			<div
+				className='plot-image-box'
+				data-testid='plot-image-box'
+				style={{ width: imageBox.width, height: imageBox.height }}
+			>
+				<img
+					alt={props.description}
+					className='plot'
+					draggable={false}
+					src={props.imageUri}
+					style={onLocate ? { cursor: 'crosshair' } : undefined}
+					onClick={onLocate ? e => {
+						// Read the natural size from the element, which always matches the image it shows.
+						const img = e.currentTarget;
+						const point = plotPointFromClick(
+							img.getBoundingClientRect(),
+							{ width: img.naturalWidth, height: img.naturalHeight },
+							{ x: e.clientX, y: e.clientY },
+							props.zoom === ZoomLevel.Fit
+						);
+						if (point) {
+							onLocate(point);
+						}
+					} : undefined}
+					onLoad={e => {
+						// ensures the zoom level is applied correctly when switching images
+						setNaturalWidth(e.currentTarget.naturalWidth);
+						setNaturalHeight(e.currentTarget.naturalHeight);
+						setLoadedUri(e.currentTarget.getAttribute('src') ?? undefined);
+					}}
+				/>
+				{/* The markers sit over the image in the image box, so they pan with it. They are
+				SVG shapes because the part of a ring past the image edge does not make the
+				scroller scrollable, as an HTML element would. */}
+				{props.locatorPoints?.length ? <svg
+					aria-hidden='true'
+					className='plot-locator-points'
+					height={imageBox.height}
+					width={imageBox.width}
+				>
+					{props.locatorPoints.map((point, index) =>
+						<g key={index}>
+							<circle
+								className='plot-locator-point-halo'
+								cx={point.x * imageBox.width}
+								cy={point.y * imageBox.height}
+								r={5}
+							/>
+							<circle
+								className='plot-locator-point'
+								cx={point.x * imageBox.width}
+								cy={point.y * imageBox.height}
+								data-testid='plot-locator-point'
+								r={5}
+							/>
+						</g>
+					)}
+				</svg> : null}
+			</div>
+		</div>
 	);
 };

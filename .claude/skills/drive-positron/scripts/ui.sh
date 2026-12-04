@@ -31,7 +31,8 @@
 # Commands:
 #   read [VIEW...]        the view's accessibility tree, icon glyphs removed, cut
 #                         at 150 lines; several views at once come back as
-#                         "trees", by name
+#                         "trees", by name, and those not on screen in
+#                         "missing"; it fails only when none is on screen
 #   watch VIEW            sample the view's text every --every ms (default
 #                         100) for --for seconds (default 5) inside the page,
 #                         and return its distinct "states" in order: "at" (ms
@@ -82,7 +83,9 @@
 #   --session NAME  the @playwright/cli session attached to the instance (or $PW_SESSION)
 #   --in VIEW       look only in that view (as for read). A VIEW not on screen
 #                   fails with "views", the titles that are: a container with
-#                   one view is titled "Container: View" ("Extensions: Installed")
+#                   one view is titled "Container: View" ("Extensions: Installed").
+#                   Its error names the call that shows the view: a click on
+#                   its tab when one is on screen, not selected, else Open View
 #   --nth N         which of several matches, 1 = first
 #   --right         click: a right-click, for a context menu (then choose from
 #                   it with: ui.sh choose ... or read menu)

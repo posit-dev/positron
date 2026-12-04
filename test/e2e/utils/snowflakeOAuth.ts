@@ -6,7 +6,7 @@
 import { Browser, BrowserContext, chromium } from '@playwright/test';
 import { Logger } from '../infra/logger.js';
 import { BrowserLaunchShim } from './browserLaunchShim.js';
-import { completeOktaSignIn, OktaCredentials } from './oktaSignIn.js';
+import { completeOktaSignIn, OktaPasskeyCredentials } from './oktaSignIn.js';
 
 // The data connections Snowflake driver's External Browser sign-in.
 //
@@ -46,16 +46,14 @@ import { completeOktaSignIn, OktaCredentials } from './oktaSignIn.js';
  * @param shim The PATH shim capturing the SDK's browser launch.
  * @param trigger Starts the connect (expands the connection entry). Started, not awaited.
  * @param options.logger Where to report progress; callers pass `code.logger`.
- * @param options.credentials Which Okta account signs in. Defaults to the shared IDE service
- * account; the Snowflake suites pass the Positron service account, whose passkey second factor
- * cannot collide across parallel jobs the way a TOTP does.
+ * @param options.credentials Which Okta account signs in. Defaults to the Positron service account.
  * @param options.headless Whether to run the sign-in browser headless. Defaults to false, matching
  * the other IdP flows: these pages are not reliably renderable headless.
  */
 export async function completeSnowflakeSdkOAuth(
 	shim: BrowserLaunchShim,
 	trigger: () => Promise<void>,
-	options: { logger: Logger; credentials?: OktaCredentials; headless?: boolean }
+	options: { logger: Logger; credentials?: OktaPasskeyCredentials; headless?: boolean }
 ): Promise<void> {
 	const { logger, credentials, headless = false } = options;
 

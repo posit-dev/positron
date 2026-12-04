@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import React, { useEffect, useState } from 'react';
 
 // Other dependencies.
@@ -358,13 +359,13 @@ export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 		};
 
 		if (!error) {
-			return <div className='image-placeholder' style={style}>
+			return <div className='image-placeholder positron-scrollbar' style={style}>
 				<div className='image-placeholder-text'>Rendering plot</div>
 			</div>;
 		}
 
 		const text = renderErrorMessage(error);
-		return <div className='image-placeholder' style={style}>
+		return <div className='image-placeholder positron-scrollbar' style={style}>
 			<div className='image-placeholder-text'>{text}</div>
 			<Button
 				className='image-placeholder-link'
@@ -394,9 +395,8 @@ export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 			onMouseDown={locating ? () => wrapperRef.current?.focus() : undefined}
 		>
 			{showBanner && <PlotLocatorBanner onFinish={() => services.positronPlotsService.resolveLocator(undefined)} />}
-			<div ref={progressRef}></div>
-			{/* Scrollable moves its element out of React's tree, so give React a wrapper it can remove. */}
-			{uri && <div style={{ display: 'contents' }}>{renderedImage()}</div>}
+			<div ref={progressRef} className='plot-progress'></div>
+			{uri && renderedImage()}
 			{!uri && placeholderImage()}
 		</div>
 	);

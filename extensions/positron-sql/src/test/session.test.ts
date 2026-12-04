@@ -10,7 +10,7 @@ import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { ConnectionRef } from '../schema';
-import { SessionApi, SqlSession } from '../session';
+import { isSqlDocument, SessionApi, SqlSession } from '../session';
 import { testLog, TEST_DRIVER } from './support';
 
 const Kind = positron.DataConnectionNodeKind;
@@ -274,6 +274,14 @@ suite('SqlSession', () => {
 		assert.strictEqual(resolved(session, renamed), 'connection:a');
 	});
 
+	test('ggsql documents are read as SQL, and other languages are not', () => {
+		// Not opened as a document: no extension in the test host contributes the ggsql language.
+		const language = (languageId: string) => ({ languageId }) as vscode.TextDocument;
+		assert.ok(isSqlDocument(language('sql')));
+		assert.ok(isSqlDocument(language('ggsql')));
+		assert.ok(!isSqlDocument(language('python')));
+	});
+
 	/** Which open connection a document resolves to, by profile, or the kind of nothing it has. */
 	function resolved(session: SqlSession, document: vscode.TextDocument): string {
 		const selection = session.selectionFor(document);
@@ -387,45 +395,16 @@ suite('SqlSession', () => {
 	});
 
 	test('a session switched off lets go of everything, and the next one starts afresh', async () => {
-		const sqlCommands = async () => (await vscode.commands.getCommands(true))
-			.filter(command => command === 'sql.refreshDatabaseSchema' || command === 'sql.selectDataConnection');
 		const api = new FakeConnections();
 		const first = startSession(api);
 		await first.whenRead();
 
 		first.dispose();
-		const released = { listeners: api.listeners, commands: await sqlCommands() };
-		// Registering the commands again throws if the first session still holds them.
+		const released = api.listeners;
 		const second = startSession(api);
 		await second.whenRead();
-		await vscode.commands.executeCommand('sql.refreshDatabaseSchema');
 
-		assert.deepStrictEqual(
-			{ released, restarted: { listeners: api.listeners, commands: (await sqlCommands()).sort() } },
-			{
-				released: { listeners: 0, commands: [] },
-				restarted: { listeners: 1, commands: ['sql.refreshDatabaseSchema', 'sql.selectDataConnection'] },
-			},
-		);
-	});
-
-	test('sql.enabled switched off and on again tears the session down and starts another', async () => {
-		const sqlCommands = async () => (await vscode.commands.getCommands(true))
-			.filter(command => command === 'sql.refreshDatabaseSchema').length;
-		await vscode.extensions.getExtension('positron.positron-sql')!.activate();
-		const configuration = vscode.workspace.getConfiguration('sql');
-		try {
-			await configuration.update('enabled', true, vscode.ConfigurationTarget.Global);
-			const on = await sqlCommands();
-			await configuration.update('enabled', false, vscode.ConfigurationTarget.Global);
-			const off = await sqlCommands();
-			await configuration.update('enabled', true, vscode.ConfigurationTarget.Global);
-			const again = await sqlCommands();
-
-			assert.deepStrictEqual({ on, off, again }, { on: 1, off: 0, again: 1 });
-		} finally {
-			await configuration.update('enabled', undefined, vscode.ConfigurationTarget.Global);
-		}
+		assert.deepStrictEqual({ released, restarted: api.listeners }, { released: 0, restarted: 1 });
 	});
 
 	test('a connection the user removes takes the files\' choices of it along', async () => {

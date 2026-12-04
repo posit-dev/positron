@@ -174,11 +174,14 @@ const readView: PageFn<{ scopes: string[] }> = async (_page, a, lib) => {
 	}
 	const trees: Record<string, string> = {};
 	const missing: string[] = [];
+	const why: string[] = [];
 	for (const name of a.scopes) {
 		const sc = await lib.scope(name);
-		if ('loc' in sc && sc.loc) { trees[name] = await lib.snapshot(sc.loc); } else { missing.push(name); }
+		if ('loc' in sc && sc.loc) { trees[name] = await lib.snapshot(sc.loc); } else { missing.push(name); why.push(String(sc.error)); }
 	}
-	return { ok: Object.keys(trees).length > 0, trees, ...(missing.length ? { missing } : {}) };
+	const ok = Object.keys(trees).length > 0;
+	// None on screen fails as one view does: with each view's own sentence.
+	return { ok, trees, ...(missing.length ? { missing } : {}), ...(ok ? {} : { error: `none of these views is on screen: ${why.join(' | ')}` }) };
 };
 
 /**

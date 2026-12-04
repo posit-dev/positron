@@ -6,6 +6,7 @@
 // CSS.
 import './PositronNotebookComponent.css';
 import './positronNotebookScrollable.css';
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React from 'react';
@@ -156,7 +157,7 @@ export function PositronNotebookComponent() {
 					role='presentation'
 				/>
 			)}
-			<div ref={containerCallbackRef} className='positron-notebook-cells-container positron-notebook-scrollable' style={{ paddingBlockEnd: scrollBeyondLastLinePadding }}>
+			<div ref={containerCallbackRef} className='positron-notebook-cells-container positron-scrollbar' style={{ paddingBlockEnd: scrollBeyondLastLinePadding }}>
 				<SortableCellList
 					cells={notebookCells}
 					getSelectedCells={getSelectedCellsCallback}

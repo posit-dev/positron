@@ -19,12 +19,13 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, ENVIRONMENT, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
-const WORK_DIR = mustEnv('WORK_DIR');
-const REPO_ROOT = mustEnv('REPO_ROOT');
+// Forward slashes: the agent pastes these into bash, which eats Windows backslashes.
+const WORK_DIR = mustEnv('WORK_DIR').replaceAll('\\', '/');
+const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
@@ -68,15 +69,32 @@ mustEnv('ANTHROPIC_API_KEY');
 
 // Shots stay relative (`shots/<file>`): index.html and report.json are
 // published beside shots/, so they resolve without a base URL in the prompt.
-const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url));
+const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url)).replaceAll('\\', '/');
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
-	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The container is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
+	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
 	`**Keep the logs in \`${WORK_DIR}/logs/\`.** Follow the skill's Logs section for the pre-launched instance and any you launch. The pre-launched instance's run directory is the only one under \`/tmp/positron-dev-launch/\` when you start, so note it before you launch another. A finding whose log was deleted cannot be checked by the person reading the report.`,
 	'**Do not look the PR up.** Leave out the report\'s `header.pr`, which the workflow adds, and start the ledger\'s header line at `Branch:`.',
 	`**The renderer is \`${RENDER_PATH}\`**, with \`lint-json.mjs\` and \`report.schema.json\` beside it.`,
 ];
 const CI_OVERRIDES_LIST = CI_OVERRIDES.map((text, i) => `${i + 1}. ${text}`).join('\n');
+
+const COLD_START_LINUX = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
+
+\`\`\`bash
+COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
+\`\`\`
+
+`;
+const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. Positron can still find some tools without PATH, R and Python through the registry or their usual install folders, so make sure that the new instance reports the tool as missing before you test; if it does not, list the scenario as dropped. This example hides \`uv\`:
+
+\`\`\`bash
+COLD_PATH=$(echo "$PATH" | tr ':' '\\n' | grep -vxF "$(dirname "$(command -v uv)")" | paste -sd: -)
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir "$SEED_DIR" -- <app args>
+\`\`\`
+
+`;
 
 const CI_TAIL = `
 
@@ -84,13 +102,13 @@ const CI_TAIL = `
 
 # CI run
 
-You are running inside a GitHub Actions container. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
+You are running inside a GitHub Actions job. ${CI_OVERRIDES.length} override${CI_OVERRIDES.length === 1 ? '' : 's'} to the skill above:
 
 ${CI_OVERRIDES_LIST}
 
-## What this container has
+## What this run has
 
-${ENVIRONMENT}
+${environment(process.platform)}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 
@@ -112,14 +130,7 @@ sed 's#node build/lib/preLaunch.ts#true#' \\
 chmod +x /tmp/launch-cold.sh
 \`\`\`
 
-To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards:
-
-\`\`\`bash
-COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
-env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
-\`\`\`
-
-Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
+${process.platform === 'win32' ? COLD_START_WINDOWS : COLD_START_LINUX}Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
 
 The Python extension caches uv and conda detection for the extension host's lifetime, and reloading the window does not restart the extension host. A fresh instance is the only reliable way to make one of those tools read as absent.
 

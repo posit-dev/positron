@@ -15,6 +15,14 @@ inputs:
     description: "Maximum agent turns (cost guard)"
     required: false
     default: "25"
+  repository:
+    description: "Repository of the PR, as owner/name. Defaults to the repository the workflow runs in. Set it when the action runs in another repository: for example, posit-dev/positron when the action runs in posit-dev/positron-builds."
+    required: false
+    default: ""
+  post-comment:
+    description: "Post the verdict on the PR. With 'false', the caller posts comment.md from the uploaded artifact, and only when the action succeeded. A refused report is in comment.refused.md; do not post it."
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -56,9 +64,10 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        GITHUB_REPOSITORY: ${{ github.repository }}
+        PR_REPOSITORY: ${{ inputs.repository || github.repository }}
       run: |
-        node "${{ github.action_path }}/../../../.claude/skills/pr-test-checker/scripts/gather-pr-context.mjs" \
+        # A step's env cannot override GITHUB_REPOSITORY, so set it for this process.
+        GITHUB_REPOSITORY="$PR_REPOSITORY" node "${{ github.action_path }}/../../../.claude/skills/pr-test-checker/scripts/gather-pr-context.mjs" \
           "${{ inputs.pr-number }}" \
           "${{ steps.prep.outputs.work_dir }}/context.json"
         echo "::group::context.json (summary)"
@@ -85,37 +94,14 @@ runs:
       run: node analyze.mjs
 
     - name: Upsert PR comment
+      if: ${{ inputs.post-comment == 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        GITHUB_REPOSITORY: ${{ github.repository }}
+        PR_REPOSITORY: ${{ inputs.repository || github.repository }}
         PR_NUMBER: ${{ inputs.pr-number }}
-        WORK_DIR: ${{ steps.prep.outputs.work_dir }}
-      run: |
-        COMMENT_FILE="$WORK_DIR/comment.md"
-        if [ ! -s "$COMMENT_FILE" ]; then
-          echo "::error::comment.md is missing or empty -- analyzer must have failed."
-          exit 1
-        fi
-
-        MARKER="<!-- pr-test-checker -->"
-        # Find an existing comment with our marker AND authored by the bot.
-        # Filtering on author prevents a spoofed marker in a human comment
-        # from being picked up here (either as a PATCH target that 403s, or
-        # by hiding the bot's own comment from the upsert lookup).
-        EXISTING_ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
-          --jq "[.[] | select(.body | contains(\"$MARKER\")) | select(.user.login == \"github-actions[bot]\")][0].id // empty")
-
-        if [ -n "$EXISTING_ID" ]; then
-          echo "Updating existing comment $EXISTING_ID"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
-            -X PATCH \
-            -F body=@"$COMMENT_FILE"
-        else
-          echo "Creating new comment"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-            -F body=@"$COMMENT_FILE"
-        fi
+        COMMENT_FILE: ${{ steps.prep.outputs.work_dir }}/comment.md
+      run: GITHUB_REPOSITORY="$PR_REPOSITORY" bash "${{ github.action_path }}/upsert-comment.sh" "$PR_NUMBER" "$COMMENT_FILE"
 
     - name: Upload analyzer artifacts
       if: always()

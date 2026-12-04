@@ -15,7 +15,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
 const launch = join(dirname(fileURLToPath(import.meta.url)), '../scripts/launch.sh');
-const skip = process.platform === 'win32' ? '--app is not supported on Windows' : false;
+const skip = process.platform === 'win32' ? 'the stub binary is a shell script' : false;
 
 let tmp = '';
 let stub = '';

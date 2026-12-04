@@ -47,13 +47,21 @@ test.describe('Plots: R locator()', {
 		await plots.clickPlotAt(0.5, 0.5);
 		// R draws nothing until the call returns, so the plot marks the click itself.
 		await plots.expectLocatorMarkers(1);
+		// Half of the marker for a click at the image edge lies outside the image, and must not
+		// make the plot scrollable. At Fit zoom, the image fills the plot area in at least one
+		// direction, so one of these edges touches the edge of the area.
+		await plots.clickPlotAt(0.5, 0.995);
+		await plots.expectLocatorMarkers(2);
+		await plots.clickPlotAt(0.995, 0.5);
+		await plots.expectLocatorMarkers(3);
+		await plots.expectPlotNotScrollable();
 		await plots.finishLocator();
 		await plots.expectLocatorActive(false);
 		await plots.expectLocatorMarkers(0);
 		await console.waitForReady('>');
 
 		await console.executeCode('R', 'cat(sprintf("npoints-finish:%d", length(p$x)))', { maximizeConsole: false });
-		await console.waitForConsoleContents('npoints-finish:1');
+		await console.waitForConsoleContents('npoints-finish:3');
 	});
 
 	test('R - Esc ends locator', async function ({ app, r, page }) {

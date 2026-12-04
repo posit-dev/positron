@@ -6,7 +6,7 @@ name: "Release Screenshots (dispatch)"
 # this job dispatches a publish run there for the branch's first commit. It does
 # not wait for the run. A first commit off main fails positron-builds' ref
 # check; an approver then re-runs it by hand. The nightly and manual runs start in positron-builds.
-# The only secret here is the bot app key.
+# The only secret here is the dispatch app key.
 
 on:
   push:
@@ -28,8 +28,8 @@ jobs:
         id: token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write

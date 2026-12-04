@@ -8,8 +8,9 @@ import path = require('path');
 import archiver from 'archiver';
 import * as playwright from '@playwright/test';
 import { Application } from '../../infra';
-import { isArtifactEnabled } from '../../infra/artifactSwitches.js';
+import { isArtifactEnabled, isKeptForTest } from '../../infra/artifactSwitches.js';
 import { secretValues } from '../../infra/appEnv.js';
+import { WORKBENCH_OPENID_USER } from '../../pages/workbench/auth.page';
 import { scrubDirectory, scrubZip } from '../../infra/secretScrub.js';
 
 export interface AttachScreenshotsToReportOptions {
@@ -21,6 +22,8 @@ export interface AttachLogsToReportOptions {
 	suiteId: string;
 	logsPath: string;
 	testInfo: playwright.TestInfo;
+	/** Attach even for a test that passed on its first attempt. */
+	always?: boolean;
 }
 
 export interface TracingOptions {
@@ -83,12 +86,14 @@ export function AttachScreenshotsToReportFixture() {
 
 export function AttachLogsToReportFixture() {
 	return async (options: AttachLogsToReportOptions, use: (arg0: void) => Promise<void>) => {
-		const { suiteId, logsPath, testInfo } = options;
+		const { suiteId, logsPath, testInfo, always } = options;
 
 		await use();
 
 		if (!suiteId) { return; }
 		if (!isArtifactEnabled('E2E_ATTACH_LOGS')) { return; }
+		// The zip holds the whole spec's logs, so skip passing tests in CI.
+		if (!always && !isKeptForTest(testInfo)) { return; }
 
 		// The attachment is zipped now, before the worker-level scrub in the app fixture.
 		await scrubDirectory(logsPath, secretValues(process.env));
@@ -200,10 +205,10 @@ async function attachDockerLogsToReport(logsPath: string, testInfo: playwright.T
 	const tempLogsDir = path.join(logsPath, 'docker-logs');
 	const zipPath = path.join(logsPath, 'logs.zip');
 	// Most shards run the session as user1; the Azure shard runs it as the JIT
-	// user rstudio-ide-test, so its Positron logs live under that home instead.
+	// user positron.service, so its Positron logs live under that home instead.
 	const containerLogDirs = [
 		{ source: '/home/user1/.local/state/positron/logs', dest: tempLogsDir },
-		{ source: '/home/rstudio-ide-test/.local/state/positron/logs', dest: path.join(tempLogsDir, 'rstudio-ide-test') },
+		{ source: `/home/${WORKBENCH_OPENID_USER}/.local/state/positron/logs`, dest: path.join(tempLogsDir, WORKBENCH_OPENID_USER) },
 	];
 
 	try {

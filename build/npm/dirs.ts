@@ -202,4 +202,13 @@ if (POSITRON_EXTENSIONS_FILTER) {
 		dirs = dirs.filter(d => d === '' || d === 'build' || d.startsWith('build/'));
 	}
 }
+
+// POSITRON_SKIP_CORE_INSTALL=1: the npm-core cache was an exact hit, so install only the extensions.
+// build/rspack and build/vite aren't cached, but nothing on the extensions install needs them.
+export const skipCoreInstall = process.env.POSITRON_SKIP_CORE_INSTALL === '1';
+if (skipCoreInstall) {
+	// .vscode/extensions are in the stable cache, so the volatile filter doesn't need them either.
+	const keepVscodeExtensions = POSITRON_EXTENSIONS_FILTER !== 'volatile';
+	dirs = dirs.filter(d => d === 'extensions' || d.startsWith('extensions/') || (keepVscodeExtensions && d.startsWith('.vscode/extensions/')));
+}
 // --- End Positron ---
