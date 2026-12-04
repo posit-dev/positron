@@ -146,11 +146,59 @@ export function reconcileArrangement(saved: ViewArrangement, registry: Arrangeme
 	return { version: 1, areas };
 }
 
-/** Whether two arrangements put every view group and view in the same place and order. */
-export function arrangementsEqual(a: ViewArrangement, b: ViewArrangement): boolean {
+/**
+ * Builds the work modes placement. It starts from the default arrangement.
+ * Every view group whose default area is the bottom panel moves to the end
+ * of the right column, in its default order, so the panel is empty. The
+ * Plots view group stays in the right column. The left column keeps its
+ * defaults.
+ *
+ * The rule works on default areas, not on a list of ids, so a panel view
+ * group an extension adds later also lands in the right column.
+ */
+export function buildWorkModesArrangement(registry: ArrangementRegistry, plotsContainerId: string): ViewArrangement {
+	const defaults = buildDefaultArrangement(registry);
+	const isPlots = (group: GroupArrangement) => group.containerId === plotsContainerId;
+	return {
+		version: 1,
+		areas: {
+			sidebar: defaults.areas.sidebar.filter(group => !isPlots(group)),
+			panel: [],
+			auxiliarybar: [
+				...defaults.areas.auxiliarybar,
+				...defaults.areas.sidebar.filter(isPlots),
+				...defaults.areas.panel,
+			],
+		},
+	};
+}
+
+/** Drops ids that are not registered, and view groups the user made that end up with no views. */
+function onlyRegistered(arrangement: ViewArrangement, registry: ArrangementRegistry): Record<AreaId, GroupArrangement[]> {
+	const containers = new Set(registry.containers.map(container => container.id));
+	const views = new Set(registry.views.map(view => view.id));
+	const areas: Record<AreaId, GroupArrangement[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	for (const area of AREA_IDS) {
+		for (const group of arrangement.areas?.[area] ?? []) {
+			const groupViews = (group.views ?? []).filter(view => views.has(view));
+			if (group.containerId === undefined ? groupViews.length > 0 : containers.has(group.containerId)) {
+				areas[area].push({ containerId: group.containerId, views: groupViews });
+			}
+		}
+	}
+	return areas;
+}
+
+/**
+ * Whether two arrangements put every registered view group and view in the
+ * same place and order. Ids that are not registered are ignored.
+ */
+export function arrangementsEqual(a: ViewArrangement, b: ViewArrangement, registry: ArrangementRegistry): boolean {
+	const areasA = onlyRegistered(a, registry);
+	const areasB = onlyRegistered(b, registry);
 	return AREA_IDS.every(area => {
-		const groupsA = a.areas[area];
-		const groupsB = b.areas[area];
+		const groupsA = areasA[area];
+		const groupsB = areasB[area];
 		return groupsA.length === groupsB.length && groupsA.every((group, index) =>
 			group.containerId === groupsB[index].containerId
 			&& group.views.length === groupsB[index].views.length

@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { arrangementsEqual, ArrangementRegistry, buildDefaultArrangement, parseArrangement, reconcileArrangement, ViewArrangement } from '../../common/viewArrangement.js';
+import { arrangementsEqual, ArrangementRegistry, buildDefaultArrangement, buildWorkModesArrangement, parseArrangement, reconcileArrangement, ViewArrangement } from '../../common/viewArrangement.js';
 
 const registry: ArrangementRegistry = {
 	containers: [
@@ -141,7 +141,7 @@ describe('reconcileArrangement', () => {
 
 describe('arrangementsEqual', () => {
 	it('is true for the same places and order', () => {
-		expect(arrangementsEqual(defaults, buildDefaultArrangement(registry))).toBe(true);
+		expect(arrangementsEqual(defaults, buildDefaultArrangement(registry), registry)).toBe(true);
 	});
 
 	it('is false when two views swap', () => {
@@ -149,7 +149,7 @@ describe('arrangementsEqual', () => {
 			version: 1,
 			areas: { ...defaults.areas, sidebar: [{ containerId: 'explorer', views: ['outline', 'files'] }, defaults.areas.sidebar[1]] },
 		};
-		expect(arrangementsEqual(defaults, swapped)).toBe(false);
+		expect(arrangementsEqual(defaults, swapped, registry)).toBe(false);
 	});
 
 	it('is false when a view group moves to another area', () => {
@@ -157,7 +157,53 @@ describe('arrangementsEqual', () => {
 			version: 1,
 			areas: { ...defaults.areas, panel: [defaults.areas.panel[0]], auxiliarybar: [defaults.areas.auxiliarybar[0], defaults.areas.panel[1]] },
 		};
-		expect(arrangementsEqual(defaults, moved)).toBe(false);
+		expect(arrangementsEqual(defaults, moved, registry)).toBe(false);
+	});
+});
+
+describe('arrangementsEqual with ids that are not registered', () => {
+	it('ignores them', () => {
+		const withExtra: ViewArrangement = {
+			version: 1,
+			areas: {
+				...defaults.areas,
+				sidebar: [{ containerId: 'explorer', views: ['files', 'uninstalled', 'outline'] }, { containerId: 'gone', views: [] }, { views: ['uninstalled'] }, defaults.areas.sidebar[1]],
+			},
+		};
+		expect(arrangementsEqual(defaults, withExtra, registry)).toBe(true);
+	});
+});
+
+describe('buildWorkModesArrangement', () => {
+	it('moves every view group whose default area is the panel to the end of the right column', () => {
+		expect(buildWorkModesArrangement(registry, 'plots')).toEqual({
+			version: 1,
+			areas: {
+				sidebar: defaults.areas.sidebar,
+				panel: [],
+				auxiliarybar: [
+					{ containerId: 'session', views: ['variables'] },
+					{ containerId: 'console', views: ['consoleView'] },
+					{ containerId: 'terminal', views: ['terminalView'] },
+				],
+			},
+		});
+	});
+
+	it('puts a panel view group an extension adds later in the right column too', () => {
+		const withExtension: ArrangementRegistry = {
+			containers: [...registry.containers, { id: 'extensionPanel', defaultArea: 'panel', order: 2 }],
+			views: [...registry.views, { id: 'extensionView', defaultContainerId: 'extensionPanel' }],
+		};
+		expect(buildWorkModesArrangement(withExtension, 'plots').areas.auxiliarybar.map(group => group.containerId)).toEqual(['session', 'console', 'extensionPanel', 'terminal']);
+	});
+
+	it('keeps the Plots view group in the right column', () => {
+		const withPlots: ArrangementRegistry = {
+			containers: [...registry.containers, { id: 'plots', defaultArea: 'auxiliarybar', order: 2 }],
+			views: [...registry.views, { id: 'plotsView', defaultContainerId: 'plots' }],
+		};
+		expect(buildWorkModesArrangement(withPlots, 'plots').areas.auxiliarybar.map(group => group.containerId)).toEqual(['plots', 'session', 'console', 'terminal']);
 	});
 });
 
