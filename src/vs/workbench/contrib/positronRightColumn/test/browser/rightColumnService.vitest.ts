@@ -47,6 +47,9 @@ const KEYS = {
 	variables: 'positronVariables.hasSession',
 };
 
+const { mockStatus } = vi.hoisted(() => ({ mockStatus: vi.fn() }));
+vi.mock('../../../../../base/browser/ui/aria/aria.js', () => ({ status: mockStatus, alert: vi.fn() }));
+
 describe('PositronRightColumnService', () => {
 	const ctx = createLightTestContainer().build();
 
@@ -59,6 +62,7 @@ describe('PositronRightColumnService', () => {
 	let plotsLocation: PlotsDisplayLocation;
 	let focusEditor: Mock<() => void>;
 	let openPaneComposite: Mock<IPaneCompositePartService['openPaneComposite']>;
+	let lastActive: string;
 	const modeEmitter = new Emitter<WorkModeId>();
 	const contextEmitter = new Emitter<IContextKeyChangeEvent>();
 	const visibilityEmitter = new Emitter<{ id: string; visible: boolean; location: ViewContainerLocation }>();
@@ -75,6 +79,7 @@ describe('PositronRightColumnService', () => {
 		visibleParts = new Set([Parts.EDITOR_PART, Parts.AUXILIARYBAR_PART]);
 		plotsLocation = PlotsDisplayLocation.MainWindow;
 		focusEditor = vi.fn<() => void>();
+		lastActive = '';
 		openPaneComposite = vi.fn<IPaneCompositePartService['openPaneComposite']>(async (id, _location, focus) => {
 			front = id!;
 			visibleParts.add(Parts.AUXILIARYBAR_PART);
@@ -109,6 +114,7 @@ describe('PositronRightColumnService', () => {
 		inst.stub(IViewsService, { onDidChangeViewContainerVisibility: visibilityEmitter.event });
 		inst.stub(IPaneCompositePartService, {
 			openPaneComposite,
+			getLastActivePaneCompositeId: () => lastActive,
 			getActivePaneComposite: (location: ViewContainerLocation) => location === ViewContainerLocation.AuxiliaryBar && front && visibleParts.has(Parts.AUXILIARYBAR_PART)
 				? stubInterface<IPaneComposite>({ getId: () => front! })
 				: undefined,
@@ -184,10 +190,72 @@ describe('PositronRightColumnService', () => {
 		setKey('console', true);
 		await settle();
 		states.push(service.shown);
+		// The user closes the column, so Console is no longer in front.
+		visibleParts.delete(Parts.AUXILIARYBAR_PART);
 		setKey('console', false);
 		await settle();
 		states.push(service.shown);
 		expect(states).toEqual([[], ['console'], []]);
+	});
+
+	describe('opening and closing the column', () => {
+		it('closes a column that restored with no tab to show, without announcing it', async () => {
+			mode = 'reviewChanges';
+			await createService();
+			expect({ column: visibleParts.has(Parts.AUXILIARYBAR_PART), announced: mockStatus.mock.calls }).toEqual({ column: false, announced: [] });
+		});
+
+		it('opens the closed column without focus when a tab joins the set', async () => {
+			visibleParts.delete(Parts.AUXILIARYBAR_PART);
+			await createService();
+			setKey('console', true);
+			await settle();
+			expect({ column: visibleParts.has(Parts.AUXILIARYBAR_PART), front, focused: rightColumnFocused })
+				.toEqual({ column: true, front: 'console', focused: false });
+		});
+
+		it('keeps the front tab in front when a tab joins the open column', async () => {
+			keys.set(KEYS.plots, true);
+			await createService();
+			front = 'plots';
+			openPaneComposite.mockClear();
+			setKey('console', true);
+			await settle();
+			expect({ front, opens: openPaneComposite.mock.calls.length, filter: tabFilter.shown })
+				.toEqual({ front: 'plots', opens: 0, filter: ['plots', 'console'] });
+		});
+
+		it('closes the column and announces it when the set becomes empty', async () => {
+			keys.set(KEYS.console, true);
+			await createService();
+			front = 'console';
+			switchMode('reviewChanges');
+			await settle();
+			expect({ column: visibleParts.has(Parts.AUXILIARYBAR_PART), announced: mockStatus.mock.calls.map(([text]) => text) })
+				.toEqual({ column: false, announced: ['Right column closed'] });
+		});
+
+		it('opens the column on a mode switch, bringing back the tab last in front', async () => {
+			keys.set(KEYS.plots, true);
+			keys.set(KEYS.help, true);
+			mode = 'reviewChanges';
+			await createService();
+			lastActive = 'help';
+			switchMode('exploreData');
+			await settle();
+			expect({ column: visibleParts.has(Parts.AUXILIARYBAR_PART), front, focused: rightColumnFocused })
+				.toEqual({ column: true, front: 'help', focused: false });
+		});
+
+		it('closes the column again when something opens it with no tab to show', async () => {
+			mode = 'reviewChanges';
+			await createService();
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			partVisibilityEmitter.fire({ partId: Parts.AUXILIARYBAR_PART, visible: true });
+			await settle();
+			expect({ column: visibleParts.has(Parts.AUXILIARYBAR_PART), announced: mockStatus.mock.calls.map(([text]) => text) })
+				.toEqual({ column: false, announced: ['No views to show'] });
+		});
 	});
 
 	it('ignores content in a view the mode does not allow', async () => {

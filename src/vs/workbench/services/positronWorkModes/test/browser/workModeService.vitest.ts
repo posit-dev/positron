@@ -25,6 +25,7 @@ import { IExtensionService } from '../../../extensions/common/extensions.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
 import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService } from '../../browser/workModeService.js';
+import { IPositronTabFilterService } from '../../../positronTabFilter/common/positronTabFilter.js';
 import { WorkModeId } from '../../common/workModes.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
@@ -97,8 +98,8 @@ describe('PositronWorkModeService', () => {
 			getActivePaneComposite: (location: ViewContainerLocation) => stubInterface<IPaneComposite>({
 				focus: location === ViewContainerLocation.AuxiliaryBar ? focusRightColumnView : focusSidebarView,
 			}),
-			getVisiblePaneCompositeIds: () => rightColumnTabs,
 		});
+		inst.stub(IPositronTabFilterService, { get shown() { return rightColumnTabs; } });
 		inst.stub(IStorageService, {
 			get: ((key: string, scope: StorageScope) => scope === StorageScope.WORKSPACE ? storage.get(key) : undefined) as IStorageService['get'],
 			store: (key: string, value: string, scope: StorageScope, _target: StorageTarget) => {

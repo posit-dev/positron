@@ -23,6 +23,7 @@ import { IEditorService } from '../../editor/common/editorService.js';
 import { IExtensionService } from '../../extensions/common/extensions.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
+import { IPositronTabFilterService } from '../../positronTabFilter/common/positronTabFilter.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 
@@ -64,6 +65,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@ILogService private readonly _logService: ILogService,
 		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
+		@IPositronTabFilterService private readonly _tabFilterService: IPositronTabFilterService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
 		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
@@ -193,7 +195,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 			}
 			return;
 		}
-		if (this._paneCompositePartService.getVisiblePaneCompositeIds(ViewContainerLocation.AuxiliaryBar).length === 0) {
+		if (this._tabFilterService.shown.length === 0) {
 			status(localize('positron.workModes.noViewsToShow', "No views to show"));
 			return;
 		}

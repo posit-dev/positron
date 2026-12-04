@@ -3,8 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -13,7 +15,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { IPositronPlotsService, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
-import { IPositronTabFilterService } from '../../../services/positronTabFilter/common/positronTabFilter.js';
+import { IPositronTabFilterService, pickShownViewContainer } from '../../../services/positronTabFilter/common/positronTabFilter.js';
 import { getWorkMode, IPositronWorkModeService } from '../../../services/positronWorkModes/common/workModes.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { POSITRON_CONSOLE_HAS_INSTANCES } from '../../positronConsole/browser/positronConsoleContextKeys.js';
@@ -70,6 +72,9 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 
 	/** The view groups whose tabs show. The filter catches up after each sync. */
 	private _shown: ReadonlySet<string> = new Set();
+
+	/** Whether the layout has restored. Until then, the layout decides whether the column is open. */
+	private _restored = false;
 
 	/** Runs syncs one at a time, since each may wait for a view group to open. */
 	private readonly _syncSequencer = new Sequencer();
@@ -135,6 +140,35 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 		// mode was entered, like Terminal. Show it if the mode allows it.
 		this._register(this._viewDescriptorService.onDidChangeViewContainers(() => this.addLateViewGroups()));
 		this._register(this._viewDescriptorService.onDidChangeContainerLocation(() => this.addLateViewGroups()));
+
+		// Something opened the column with no tab to show, like the title bar
+		// toggle. Close it again.
+		this._register(this._layoutService.onDidChangePartVisibility(({ partId, visible }) => {
+			if (partId === Parts.AUXILIARYBAR_PART && visible && this._restored && this._shown.size === 0) {
+				queueMicrotask(() => {
+					if (this._shown.size === 0 && this.isColumnOpen()) {
+						this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
+						status(localize('positron.workModes.noViewsToShow', "No views to show"));
+					}
+				});
+			}
+		}));
+
+		this.whenRestored();
+	}
+
+	/**
+	 * Once the layout has restored, closes a column that restored with no tab
+	 * to show. From then on, a tab that joins the set opens the column.
+	 */
+	private async whenRestored(): Promise<void> {
+		await this._layoutService.whenRestored;
+		await this._syncSequencer.queue(async () => {
+			if (this._shown.size === 0 && this.isColumnOpen()) {
+				this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
+			}
+		});
+		this._restored = true;
 	}
 
 	get shown(): readonly string[] {
@@ -206,27 +240,62 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 	}
 
 	/**
-	 * Brings the right column in step with the set. If the tab in front is
-	 * leaving the set, opens the next tab first. Hiding the front tab first
-	 * would let the tab row open a view group of its own choosing.
+	 * Brings the right column in step with the set:
+	 * - If the tab in front is leaving the set, opens the next tab first.
+	 *   Hiding the front tab first would let the tab row open a view group of
+	 *   its own choosing.
+	 * - Shows and hides tabs to match the set.
+	 * - Opens the column, without focus, when a tab joins the set.
+	 * - Closes the column when the set is empty.
 	 */
 	private sync(frontFocus: FrontFocus = 'editor'): Promise<void> {
 		return this._syncSequencer.queue(async () => {
-			const shown = this.inTabOrder(this._shown);
+			const hadFocus = this._layoutService.hasFocus(Parts.AUXILIARYBAR_PART);
 			const front = this.frontViewGroup();
+			let closed = false;
 			if (front && !this._shown.has(front)) {
-				const hadFocus = this._layoutService.hasFocus(Parts.AUXILIARYBAR_PART);
 				const nextFront = nextFrontViewGroup(front, this.inTabOrder(new Set([...this._shown, front])));
 				const opened = nextFront && await this.openViewGroup(nextFront, hadFocus && frontFocus === 'nextTab');
 				if (!opened) {
-					this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
-				}
-				if (hadFocus && (!opened || frontFocus === 'editor')) {
+					this.closeColumn(hadFocus);
+					closed = true;
+				} else if (hadFocus && frontFocus === 'editor') {
 					this.focusEditorOrSidebar();
 				}
 			}
+
+			const before = this._tabFilterService.shown;
+			const shown = this.inTabOrder(this._shown);
 			this._tabFilterService.setShown(shown);
+
+			const added = shown.filter(id => !before.includes(id));
+			if (this._restored && !closed && added.length > 0 && !this.isColumnOpen()) {
+				// One new tab comes to front. After a mode switch, the tab that
+				// was last in front comes back if the mode shows it.
+				const candidate = added.length === 1 ? added[0] : this._paneCompositePartService.getLastActivePaneCompositeId(ViewContainerLocation.AuxiliaryBar);
+				const toOpen = pickShownViewContainer(candidate, shown);
+				if (toOpen) {
+					await this.openViewGroup(toOpen, false);
+				}
+			}
+
+			if (this._restored && this._shown.size === 0 && !closed && this.isColumnOpen()) {
+				this.closeColumn(hadFocus);
+			}
 		});
+	}
+
+	/** Closes the right column. If focus was in it, moves focus to the editor. */
+	private closeColumn(hadFocus: boolean): void {
+		this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
+		status(localize('positron.workModes.rightColumnClosed', "Right column closed"));
+		if (hadFocus) {
+			this.focusEditorOrSidebar();
+		}
+	}
+
+	private isColumnOpen(): boolean {
+		return this._layoutService.isVisible(Parts.AUXILIARYBAR_PART);
 	}
 
 	/** Opens a right column view group. Returns false if it is gone. */
