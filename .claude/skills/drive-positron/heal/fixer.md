@@ -64,8 +64,11 @@ says how a helper is built and checked.
     that fails without your fix: a failure case (`fail: true`, with a `check` on the error text)
     for bad input, a normal case for broken behavior. Add cases; do not edit existing ones. A
     finder fix that changes `scripts/` and adds no case is rejected. A smoke finding's case already
-    fails without the fix: add one only when it shows something that case does not. Write each
-    case on one line, like the ones around it, and keep it as plain as they are:
+    fails without the fix: add one only when it shows something that case does not. It must fail
+    from state smoke sets up itself, not state one run left behind (a badge, an open dialog, an
+    installed extension, the window size): a case on the Extensions tab's "1 requires restart"
+    badge passed without the fix on a clean machine. Write each case on one line, like the ones
+    around it, and keep it as plain as they are:
     - `run` returns the command and does nothing else. State the case needs first (no sessions
       open, a file open) goes in `before`, using a smoke helper that exists (`closeAllSessions`)
       or one new, documented function when none does.

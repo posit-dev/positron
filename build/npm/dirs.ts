@@ -61,8 +61,6 @@ export const workspaceMembers = [
 	'extensions/open-remote-wsl',
 	// --- End Positron ---
 	'extensions/configuration-editing',
-	'extensions/copilot',
-	'extensions/copilot/chat-lib',
 	'extensions/css-language-features',
 	'extensions/css-language-features/server',
 	'extensions/debug-auto-launch',

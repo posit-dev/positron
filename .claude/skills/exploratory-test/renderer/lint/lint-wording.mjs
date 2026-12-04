@@ -36,7 +36,7 @@ const SETTING_KEY = /`([a-z][\w-]*(?:\.[\w-]+)+)(?::[^`]*)?`/gi;
 const SETTING_WORDS = /\bsettings?\b|\bdefault\b|\b(?:true|false)\b|\bset to\b|`[^`]*: [^`]*`/i;
 const SETTING_EXTRA = /\bso (?:the|that|it)\b|\bReset Setting\b|\bgear menu\b|\bnot set in\b/i;
 const SETTINGS_FILE = /`files\/(?:[\w.-]+\/)*settings\.json`/;
-const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'i');
+const WHOLE_FILE_NAME = new RegExp(`^(?:${FILE_NAME.source})$`, 'iu');
 
 /** Whether a precondition is about a setting: a dotted key in backticks that is not a file, and words that say so. */
 function namesSetting(text) {

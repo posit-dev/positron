@@ -105,7 +105,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Known suite names (used for help text and validation)
-KNOWN_SUITES="api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication copilot css html json"
+KNOWN_SUITES="api-folder api-workspace colorize terminal-suggest typescript markdown emmet git git-base ipynb notebook-renderers configuration-editing github-authentication css html json"
 
 if $HELP; then
 	echo "Usage: $0 [options]"
@@ -451,14 +451,6 @@ suite_github_authentication() {
 	kill_app
 }
 
-suite_copilot() {
-	# --- Start Positron ---
-	# Retry a startup segfault (see run_extension_suite).
-	run_extension_suite pnpm run test-extension -l copilot "${GREP_ARGS[@]}"
-	# --- End Positron ---
-	kill_app
-}
-
 # --- Start Positron ---
 # Positron Extensions
 
@@ -600,7 +592,6 @@ should_run_suite ipynb && add_suite ipynb ipynb 5 "Ipynb tests" suite_ipynb
 should_run_suite notebook-renderers && add_suite notebook-renderers notebook-renderers 6 "Notebook Output tests" suite_notebook_renderers
 should_run_suite configuration-editing && add_suite configuration-editing configuration-editing 6 "Configuration editing tests" suite_configuration_editing
 should_run_suite github-authentication && add_suite github-authentication github-authentication 6 "GitHub Authentication tests" suite_github_authentication
-should_run_suite copilot && add_suite copilot copilot 5 "Copilot tests" suite_copilot
 # --- Start Positron ---
 # Positron Extensions. They run regardless of --suite, as before the suites were scheduled with
 # add_suite. Each is its own group; the estimated seconds are placeholders, not CI timings.

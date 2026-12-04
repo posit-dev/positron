@@ -433,10 +433,16 @@ task.task(compileNativeExtensionsBuildTask);
  * `build/azure-pipelines/copilot/builtin-steps.yml`), and the local builds with the other built-in
  * extensions.
  */
-export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', task.series(
-	util.rimraf('.build/extensions/copilot'),
-	task.define('bundle-copilot-extension-build', () => ext.packageCopilotExtensionStream().pipe(gulp.dest('.build')))
-));
+// --- Start Positron ---
+// Positron does not ship the Copilot Chat extension. Keep the task name defined
+// because release workflows (here and in positron-builds) call it by name, but
+// emit nothing so that the extension is never packaged.
+// export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', task.series(
+// 	util.rimraf('.build/extensions/copilot'),
+// 	task.define('bundle-copilot-extension-build', () => ext.packageCopilotExtensionStream().pipe(gulp.dest('.build')))
+// ));
+export const compileCopilotExtensionBuildTask = task.define('compile-copilot-extension-build', async () => { });
+// --- End Positron ---
 task.task(compileCopilotExtensionBuildTask);
 
 /**

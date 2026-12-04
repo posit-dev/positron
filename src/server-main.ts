@@ -622,6 +622,14 @@ async function startKernelSupervisor() {
 	// extension host is spawned (after server startup), so by publishing it only
 	// once the broker has the cached payload, a window that later connects always
 	// finds the details ready to read.
+	//
+	// This variable is a contract with code outside this repo. The Posit
+	// Workbench extension's session agent (rstudio/rstudio-workbench-vscode-ext)
+	// reads it, connects to the broker like a window does, and uses the
+	// connection details to poll kcserver for kernel activity so Workbench can
+	// apply its idle session timeout. Coordinate any change to the variable
+	// name or the payload with that extension; see
+	// https://github.com/rstudio/rstudio-workbench-vscode-ext/issues/536.
 	try {
 		await broker.ready(SUPERVISOR_HANDSHAKE_TIMEOUT_MS);
 		process.env['POSITRON_SUPERVISOR_HANDSHAKE_SOCKET'] = broker.socketPath;

@@ -33,6 +33,8 @@ export function isShellLanguage(language: string): boolean {
  * A cell language that no runtime runs, but whose cells run as code in another
  * language, as knitr's engines do. Such a cell runs as a whole, in the session
  * of its host language, because its code can't run statement by statement.
+ * Only knitr runs these cells when it renders a document, so they run only in
+ * a document that Quarto renders with knitr; see `isHostedCellOutsideKnitr`.
  */
 export interface IHostedCellLanguage {
 	/** The language whose runtime runs the cell, e.g. `r`. */
@@ -118,11 +120,19 @@ export interface ICellRuntimeContext {
 }
 
 /**
+ * Whether a cell's language is a hosted cell language that doesn't run in its
+ * document, because Quarto doesn't render the document with knitr.
+ */
+export function isHostedCellOutsideKnitr(cellLanguage: string, document: ICellRuntimeContext): boolean {
+	return getHostedCellLanguage(cellLanguage) !== undefined && !rendersWithKnitr(document);
+}
+
+/**
  * Whether Quarto renders the document with knitr: the engine its frontmatter
  * declares (`engine`, else a `knitr` or `jupyter` key) or, when it declares
  * none, whether it has any `{r}` cell. This is how Quarto picks the engine,
  * and how the Quarto extension's `isKnitrDocument` decides which cells it
- * can run, so the two agree on `{sql}` cells.
+ * can run, so the two agree on `{sql}` and `{Rcpp}` cells.
  */
 export function rendersWithKnitr(document: ICellRuntimeContext): boolean {
 	return document.knitrEngine
@@ -132,7 +142,8 @@ export function rendersWithKnitr(document: ICellRuntimeContext): boolean {
 /**
  * The language of the runtime that runs a cell, lower-cased: the cell's own
  * language, except for SQL and for a hosted cell language, which runs in its
- * host language (`r` for an `{Rcpp}` cell; see `cellRuntimeLanguage`).
+ * host language (`r` for an `{Rcpp}` cell; see `cellRuntimeLanguage`) in a
+ * document that knitr renders. Elsewhere nothing runs it, and it keeps its own.
  *
  * A `{sql}` cell runs in ggsql, as a `{ggsql}` cell does: ggsql is SQL with
  * a visualization clause on the end, and the only SQL runtime there is. Not
@@ -142,19 +153,26 @@ export function rendersWithKnitr(document: ICellRuntimeContext): boolean {
  */
 export function runtimeLanguageOf(cellLanguage: string, document: ICellRuntimeContext): string {
 	const language = cellLanguage.toLowerCase();
-	return language === 'sql' && !rendersWithKnitr(document) ? GGSQL_LANGUAGE : cellRuntimeLanguage(language);
+	if (language === 'sql' && !rendersWithKnitr(document)) {
+		return GGSQL_LANGUAGE;
+	}
+	return isHostedCellOutsideKnitr(language, document) ? language : cellRuntimeLanguage(language);
 }
 
 /**
  * Whether a cell can be run in its document: something runs its language, or
  * it is the document's primary language, whose kernel the run starts even when
- * no extension provides runtimes for it.
+ * no extension provides runtimes for it. A hosted cell language (e.g. Rcpp)
+ * runs only in a document that knitr renders, as it does at render.
  */
 export function isRunnableCell(
 	cellLanguage: string,
 	document: ICellRuntimeContext,
 	runtimeStartupService: IRuntimeStartupService,
 ): boolean {
+	if (isHostedCellOutsideKnitr(cellLanguage, document)) {
+		return false;
+	}
 	const language = runtimeLanguageOf(cellLanguage, document);
 	return isExecutableLanguage(language, runtimeStartupService)
 		|| language === document.primaryLanguage?.toLowerCase();

@@ -53,6 +53,7 @@ function createDriver(): IDataConnectionDriver {
 			mechanisms: [{ id: 'test-mechanism', label: 'Test Mechanism', description: '', parameters: [] }],
 		},
 		generateConnectionCode: vi.fn(async () => [{ id: 'dbi', label: 'DBI', code: 'con <- connect()\n' }]),
+		getSupportedLanguageIds: vi.fn(async () => ['r']),
 	});
 }
 

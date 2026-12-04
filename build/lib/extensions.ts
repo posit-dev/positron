@@ -1007,24 +1007,7 @@ export function packageCopilotExtensionStream(): Stream {
 	}
 
 	return minifyExtensionResources(
-		// --- Start Positron ---
-		// Stamp `buildType: 'prod'` in the packaged manifest. Upstream's
-		// extensions/copilot/.esbuild.mts has an applyPackageJsonPatch() that does
-		// this, but it is gated on VSCODE_QUALITY (their marketplace publishing
-		// flow) and Positron's release builders do not set that env var. Without
-		// the flip the shipped package.json keeps `buildType: 'dev'` from source,
-		// and the extension's runtime check
-		// `isProduction = (buildType !== 'dev')` (in
-		// src/platform/env/common/packagejson.ts) is false. That routes
-		// activation through configureDevPackages(), which require()s
-		// `source-map-support` and `dotenv` -- both devDependencies that are not
-		// present in the production node_modules of the packaged extension.
-		// fromLocal(extensionPath, false)
-		updateExtensionPackageJSON(fromLocal(extensionPath, false), (data: any) => {
-			data.buildType = 'prod';
-			return data;
-		})
-			// --- End Positron ---
+		fromLocal(extensionPath, false)
 			.pipe(rename(p => p.dirname = `extensions/copilot/${p.dirname}`))
 	).pipe(util2.setExecutableBit(['**/*.sh']));
 }

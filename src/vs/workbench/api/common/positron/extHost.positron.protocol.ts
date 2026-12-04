@@ -422,6 +422,7 @@ export interface ExtHostDataConnectionsShape {
 	$onDidChangeSessionConnectionCode(sessionId: string, code: string | undefined): void;
 	$driverConnect(driverId: string, mechanismId: string, params: DataConnectionParameterValuesDTO): Promise<number>;
 	$generateConnectionCode(driverId: string, mechanismId: string, languageId: string, params: DataConnectionParameterValuesDTO): Promise<IDataConnectionCodeVariantDTO[]>;
+	$getSupportedLanguageIds(driverId: string, mechanismId: string, params: DataConnectionParameterValuesDTO): Promise<string[]>;
 	$redactParameterValue(driverId: string, mechanismId: string, parameterId: string, value: string): Promise<string | undefined>;
 	$validateParameters(driverId: string, mechanismId: string, params: DataConnectionParameterValuesDTO): Promise<IDataConnectionParameterValidationDTO>;
 	$discoverConnections(driverId: string): Promise<IDiscoveredDataConnectionDTO[]>;

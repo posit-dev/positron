@@ -32,6 +32,9 @@ import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browse
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { POSITRON_CONSOLE_COPY, POSITRON_CONSOLE_PASTE, POSITRON_CONSOLE_SELECT_ALL } from '../positronConsoleIdentifiers.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { consoleRenameTitle } from '../../common/positronConsoleTabsCommands.js';
+import { LANGUAGE_RUNTIME_RENAME_SESSION_ID } from '../../../languageRuntime/browser/languageRuntimeActions.js';
 
 // ConsoleInstanceProps interface.
 interface ConsoleInstanceProps {
@@ -288,6 +291,21 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			enabled: true,
 			run: () => selectAllRuntimeItems()
 		});
+
+		// Notebook consoles are named after their notebook and can't be renamed.
+		const sessionId = props.positronConsoleInstance.sessionId;
+		if (props.positronConsoleInstance.sessionMetadata.sessionMode === LanguageRuntimeSessionMode.Console &&
+			services.runtimeSessionService.getSession(sessionId)) {
+			actions.push(new Separator());
+			actions.push({
+				id: LANGUAGE_RUNTIME_RENAME_SESSION_ID,
+				label: consoleRenameTitle,
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: () => services.commandService.executeCommand(LANGUAGE_RUNTIME_RENAME_SESSION_ID, sessionId)
+			});
+		}
 
 		// Show the context menu.
 		services.contextMenuService.showContextMenu({

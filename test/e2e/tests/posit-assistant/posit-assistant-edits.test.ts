@@ -29,6 +29,10 @@ test.describe('Posit Assistant: Edit Review', {
 		await app.workbench.quickaccess.runCommand('workbench.action.fullSizedSidebar');
 	});
 
+	test.afterAll(async function ({ app }) {
+		await app.workbench.positAssistant.setApprovalMode('auto').catch(() => { });
+	});
+
 	test.afterEach(async function ({ hotKeys }) {
 		await hotKeys.closeAllEditors();
 	});
@@ -44,6 +48,8 @@ test.describe('Posit Assistant: Edit Review', {
 		await assistant.waitForReady();
 		await assistant.startNewConversation();
 		await assistant.selectProviderModel(PROVIDER);
+		// Auto mode, the default, applies edits without marking them for review.
+		await assistant.setApprovalMode('normal');
 		await assistant.sendMessage(
 			`In the file ${fileName}, change the line \`x <- 1\` to \`x <- 100\` using your edit tool. Make no other changes and do not run any code.`,
 			false, { newConversation: false });

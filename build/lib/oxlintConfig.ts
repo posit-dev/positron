@@ -26,7 +26,10 @@ export interface ILintConfigBlock {
  */
 export const oxlintJsPlugins: Readonly<Record<string, string>> = {
 	'local': './.eslint-plugin-local/index.ts',
-	'copilot-local': './extensions/copilot/.eslintplugin/index.ts',
+	// --- Start Positron ---
+	// Positron removed extensions/copilot and its lint plugin; toOxlintConfig drops its rules.
+	// 'copilot-local': './extensions/copilot/.eslintplugin/index.ts',
+	// --- End Positron ---
 	'header': './.eslint-plugin-local/compat/header.ts',
 	'eslint-js': './.eslint-plugin-local/compat/eslintJs.ts',
 	'ts-eslint-js': './.eslint-plugin-local/compat/typescriptEslintJs.ts',
@@ -88,6 +91,13 @@ export function toOxlintConfig(eslintConfig: readonly ILintConfigBlock[]): Oxlin
 		const rules: DummyRuleMap = {};
 		for (const [rule, entry] of Object.entries(block.rules)) {
 			const plugin = pluginOf(rule);
+			// --- Start Positron ---
+			// Positron removed extensions/copilot and its lint plugin. The `copilot-local` rules only
+			// apply to files under extensions/copilot, so drop them rather than load a missing plugin.
+			if (plugin === 'copilot-local') {
+				continue;
+			}
+			// --- End Positron ---
 			if (plugin && !nativePlugins.has(plugin)) {
 				if (!Object.hasOwn(oxlintJsPlugins, plugin)) {
 					throw new Error(`oxlint cannot load the plugin of '${rule}': add the plugin to oxlintJsPlugins`);

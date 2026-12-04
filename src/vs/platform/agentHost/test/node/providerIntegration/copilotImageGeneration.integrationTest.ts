@@ -39,7 +39,11 @@ function offersImageTool(chat: IChatRequest): boolean {
 	return !!chat.tools?.some(tool => (tool.name ?? tool.function?.name) === 'image_generation');
 }
 
-suite('Agent Host Provider Integration — Copilot image generation', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot image generation', function () {
+suite.skip('Agent Host Provider Integration — Copilot image generation', function () {
+	// --- End Positron ---
 	this.timeout(120_000);
 	ensureNoDisposablesAreLeakedInTestSuite();
 

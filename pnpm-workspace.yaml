@@ -5,8 +5,11 @@ packages:
   - .vscode/extensions/vscode-pr-pinger
   - extensions
   - extensions/configuration-editing
-  - extensions/copilot
-  - extensions/copilot/chat-lib
+  # --- Start Positron ---
+  # Positron removed extensions/copilot (the Copilot Chat extension).
+  # - extensions/copilot
+  # - extensions/copilot/chat-lib
+  # --- End Positron ---
   - extensions/css-language-features
   - extensions/css-language-features/server
   - extensions/debug-auto-launch

@@ -143,7 +143,11 @@ async function recreateFile(path: string, contents: string): Promise<void> {
 
 const TEST_WATCH = true;
 
-suite('Agent Host Provider Integration — Copilot Customizations', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot Customizations', function () {
+suite.skip('Agent Host Provider Integration — Copilot Customizations', function () {
+	// --- End Positron ---
 
 	let server: IServerHandle;
 	let client: TestProtocolClient;

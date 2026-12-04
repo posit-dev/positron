@@ -19,12 +19,13 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, cleanNote, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
-const WORK_DIR = mustEnv('WORK_DIR');
-const REPO_ROOT = mustEnv('REPO_ROOT');
+// Forward slashes: the agent pastes these into bash, which eats Windows backslashes.
+const WORK_DIR = mustEnv('WORK_DIR').replaceAll('\\', '/');
+const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
@@ -33,6 +34,8 @@ const CDP_PORT = mustEnv('CDP_PORT');
 const MODEL = process.env.MODEL || 'opus';
 // What the person asked to test; empty tests the diff.
 const FOCUS = process.env.FOCUS || '';
+// Model-written by the gate, so cleaned to one capped line.
+const PRIORITY = cleanNote(process.env.PRIORITY || '');
 // Unset leaves each model at its own default effort.
 const EFFORT = process.env.EFFORT || '';
 const MAX_TURNS = parsePosIntEnv('MAX_TURNS', 200, process.env.MAX_TURNS);
@@ -68,7 +71,7 @@ mustEnv('ANTHROPIC_API_KEY');
 
 // Shots stay relative (`shots/<file>`): index.html and report.json are
 // published beside shots/, so they resolve without a base URL in the prompt.
-const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url));
+const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url)).replaceAll('\\', '/');
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
 	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
@@ -86,13 +89,18 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 \`\`\`
 
 `;
-const COLD_START_WINDOWS = `On Windows, \`launch.sh\` starts the app through WMI, because R sessions die at startup in a process the agent spawns directly. The app gets the machine's environment, not your shell's, so \`env PATH=...\` and \`--pass-env\` do not reach it. You cannot make a tool read as absent by editing PATH: list that scenario as dropped and name this as the reason.
+const COLD_START_WINDOWS = `To make a tool read as absent, drop its directory from PATH for the new process rather than moving the binary on disk -- nothing to restore afterwards. Positron can still find some tools without PATH, R and Python through the registry or their usual install folders, so make sure that the new instance reports the tool as missing before you test; if it does not, list the scenario as dropped. This example hides \`uv\`:
 
 \`\`\`bash
-/tmp/launch-cold.sh --repo "$PWD" --source-user-data-dir "$SEED_DIR" -- <app args>
+COLD_PATH=$(echo "$PATH" | tr ':' '\\n' | grep -vxF "$(dirname "$(command -v uv)")" | paste -sd: -)
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir "$SEED_DIR" -- <app args>
 \`\`\`
 
 `;
+
+// The agent runs the branch's own helpers, which may predate `fill --env`.
+const UI_SH = join(REPO_ROOT, WINDOWS_HELPERS_FILE);
+const FILL_ENV = existsSync(UI_SH) && readFileSync(UI_SH, 'utf8').includes(FILL_ENV_MARKER);
 
 const CI_TAIL = `
 
@@ -106,7 +114,7 @@ ${CI_OVERRIDES_LIST}
 
 ## What this run has
 
-${environment(process.platform)}
+${environment(process.platform, { fillEnv: FILL_ENV, missing: missingVariables(process.platform, process.env) })}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 
@@ -163,6 +171,10 @@ async function runAgent(step) {
 }
 
 async function main() {
+	const envWarning = missingEnvWarning(process.platform, process.env);
+	if (envWarning) {
+		console.log(envWarning);
+	}
 	// The build of main the workflow downloaded while the PR built, or null when
 	// it has none; the explorer replays each finding on it, which decides Origin.
 	// Without main's commit in the checkout, every `needs` lookup would fail and
@@ -213,7 +225,7 @@ async function main() {
 		'',
 		'## Your task',
 		'',
-		buildTaskLine(FOCUS, upstream),
+		buildTaskLine(FOCUS, upstream, PRIORITY),
 		'',
 		...(knownBrief ? [knownBrief, ''] : []),
 		// The app arguments the workflow launched the PR instance with, which a packaged build needs too (--no-sandbox as root).

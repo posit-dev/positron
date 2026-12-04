@@ -47,6 +47,12 @@ test('secretEnv takes credential-shaped names and the listed others, never short
 	assert.deepEqual(found.map(s => s.name), ['DATABRICKS_PAT', 'GITHUB_TOKEN', 'OPENAI_KEY', 'SNOWFLAKE_USER']);
 });
 
+test('secretEnv leaves out the warehouse path prefix the Databricks form shows as a placeholder', () => {
+	const [found] = secretEnv({ DATABRICKS_HTTP_PATH: '/sql/1.0/warehouses/0123abcd4567ef89' });
+	assert.equal(found.value, '0123abcd4567ef89');
+	assert.ok(!showsValue('HTTP Path /sql/1.0/warehouses/<warehouse-id>', found.value));
+});
+
 test('fold ignores case, whitespace and the lookalikes OCR swaps', () => {
 	assert.equal(fold('pL4vR8tNw3'), fold('pLAVRB tNWS'));
 	assert.equal(fold('O0 Il1|'), 'oollll');

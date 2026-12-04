@@ -72,8 +72,8 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 		// The maximum tab list width is 1/5 of the total available width
 		const MAXIMUM_CONSOLE_TAB_LIST_WIDTH = Math.trunc(props.width / 5);
 
-		if (positronConsoleContext.consoleSessionListCollapsed) {
-			setConsolePaneWidth(props.width);
+		// Keep the stored split while the tab list is hidden, so it comes back at its old width.
+		if (!positronConsoleContext.consoleTabListVisible) {
 			return;
 		}
 
@@ -98,7 +98,7 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 
 		// Track the console width to accurately resize in future
 		setConsoleWidth(props.width);
-	}, [consolePaneWidth, consoleTabListWidth, consoleWidth, props.width, positronConsoleContext.consoleSessionListCollapsed]);
+	}, [consolePaneWidth, consoleTabListWidth, consoleWidth, props.width, positronConsoleContext.consoleTabListVisible]);
 
 	/**
 	 * onBeginResize handler.
@@ -129,13 +129,19 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 		}
 	}
 
+	// The stored split is 0 until the width effect first sets it. Drawing the pane at 0 would
+	// remove the consoles and reset their input and scroll position (#6845).
+	const renderedConsolePaneWidth = positronConsoleContext.consoleTabListVisible && consolePaneWidth > 0 ?
+		consolePaneWidth :
+		props.width;
+
 	// Render.
 	return (
 		<div className={positronClassNames('console-core')}>
-			<div className='console-pane' style={{ width: consolePaneWidth }}>
-				<ActionBar {...props} showDeleteButton={positronConsoleContext.consoleSessionListCollapsed} />
+			<div className='console-pane' style={{ width: renderedConsolePaneWidth }}>
+				<ActionBar {...props} showDeleteButton={!positronConsoleContext.consoleTabListVisible} />
 				{/* #6845 - Only render console instances when the console pane width is greater than 0. */}
-				{consolePaneWidth > 0 &&
+				{renderedConsolePaneWidth > 0 &&
 					<div className='console-instances-container'>
 						{positronConsoleContext.positronConsoleInstances.map(positronConsoleInstance =>
 							<ConsoleInstance
@@ -144,19 +150,19 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 								height={adjustedHeight}
 								positronConsoleInstance={positronConsoleInstance}
 								reactComponentContainer={props.reactComponentContainer}
-								width={consolePaneWidth}
+								width={renderedConsolePaneWidth}
 							/>
 						)}
 					</div>
 				}
 			</div>
-			{consoleTabListWidth > 0 &&
+			{positronConsoleContext.consoleTabListVisible && consoleTabListWidth > 0 &&
 				<VerticalSplitter
 					onBeginResize={handleBeginResize}
 					onResize={handleResize}
 				/>
 			}
-			{!positronConsoleContext.consoleSessionListCollapsed && consoleTabListWidth > 0 &&
+			{positronConsoleContext.consoleTabListVisible && consoleTabListWidth > 0 &&
 				<ConsoleTabList height={props.height} width={consoleTabListWidth} />
 			}
 		</div>

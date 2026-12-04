@@ -18,7 +18,7 @@ import { IConfigurationChangeEvent } from '../../../../../platform/configuration
 import { ConsoleSessionStatusIcon } from './consoleSessionStatusIcon.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { IAction } from '../../../../../base/common/actions.js';
+import { IAction, Separator } from '../../../../../base/common/actions.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
@@ -28,6 +28,7 @@ import { getFittedSessionName, getSessionDisplayName } from '../../common/sessio
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
 import { ResourceUsageStats } from './resourceUsageStats.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
+import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
 /**
  * The minimum width required for the delete action to be displayed on the console tab.
@@ -275,12 +276,10 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	 * The mouse down handler for the parent element of the console tab
 	 * instance.  This handler is used to show the context menu when the user
 	 * right-clicks on a tab.
-	 *
-	 * Notebook consoles can't be renamed, so we currently do not show a context
-	 * menu for them.
 	 */
-	const handleMouseDown = positronConsoleInstance.sessionMetadata.sessionMode ===
-		LanguageRuntimeSessionMode.Notebook ? undefined :
+	const isNotebookConsole = positronConsoleInstance.sessionMetadata.sessionMode ===
+		LanguageRuntimeSessionMode.Notebook;
+	const handleMouseDown =
 		(e: MouseEvent<HTMLDivElement>) => {
 			// Prevent the default action and stop the event from propagating.
 			e.preventDefault();
@@ -292,6 +291,25 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 				// Get the hover out of the way of the menu.
 				hoverManager?.hideHover();
 				showContextMenu(e.clientX, e.clientY);
+			}
+		};
+
+	/**
+	 * Opens the context menu below the tab on Shift+F10 or the Menu key. The tab opens its menu on
+	 * mouse down, not on contextmenu, so these keys are handled here on every platform.
+	 */
+	const handleKeyDown =
+		(e: KeyboardEvent<HTMLDivElement>) => {
+			// Leave keys typed in the rename input to the input.
+			if (e.target !== e.currentTarget) {
+				return;
+			}
+			if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+				e.preventDefault();
+				e.stopPropagation();
+				hoverManager?.hideHover();
+				const rect = e.currentTarget.getBoundingClientRect();
+				showContextMenu(rect.left, rect.bottom);
 			}
 		};
 
@@ -316,15 +334,18 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 		// The actions that are built below.
 		const actions: IAction[] = [];
 
-		// Add the rename action
-		actions.push({
-			id: 'workbench.action.positronConsole.renameConsoleSession',
-			label: localize('positron.console.renameInstance', "Rename..."),
-			tooltip: '',
-			class: undefined,
-			enabled: true,
-			run: () => showRenameInputField()
-		});
+		// Notebook consoles are named after their notebook and can't be renamed.
+		if (!isNotebookConsole) {
+			// Add the rename action
+			actions.push({
+				id: 'workbench.action.positronConsole.renameConsoleSession',
+				label: localize('positron.console.renameInstance', "Rename..."),
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: () => showRenameInputField()
+			});
+		}
 
 		// Add the delete action
 		actions.push({
@@ -350,6 +371,18 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 					!showResourceMonitor
 				);
 			}
+		});
+
+		actions.push(new Separator());
+
+		// Add the hide tabs action
+		actions.push({
+			id: PositronConsoleTabsCommandId.HideTabs,
+			label: consoleHideTabsTitle,
+			tooltip: '',
+			class: undefined,
+			enabled: true,
+			run: () => services.commandService.executeCommand(PositronConsoleTabsCommandId.HideTabs, { focusConsole: true } satisfies IConsoleTabsCommandOptions)
 		});
 
 		// Show the context menu.
@@ -418,33 +451,8 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	const deleteSession = async () => {
 		// Prevent the button from being clicked multiple times
 		setDeleteDisabled(true);
-		let wasRegistered = false;
-		try {
-			if (services.runtimeSessionService.getSession(positronConsoleInstance.sessionId)) {
-				wasRegistered = true;
-				await services.runtimeSessionService.deleteSession(positronConsoleInstance.sessionId);
-			} else {
-				// If the session is not found, it may have been deleted already
-				// or is a provisional session. In this case, we can delete the
-				// session from the Positron Console service.
-				services.positronConsoleService.deletePositronConsoleSession(positronConsoleInstance.sessionId);
-			}
-		} catch (error) {
-			const message = error.message || JSON.stringify(error);
-
-			// `deleteSession()` removes the session before rethrowing if force-quit
-			// cannot stop its runtime.
-			if (wasRegistered && !services.runtimeSessionService.getSession(positronConsoleInstance.sessionId)) {
-				services.notificationService.warn(
-					localize('positronDeleteSessionRuntimeStillRunning', "Session deleted, but its runtime may still be running: {0}", message)
-				);
-				return;
-			}
-
-			// Show an error notification if the session could not be deleted.
-			services.notificationService.error(
-				localize('positronDeleteSessionError', "Failed to delete session: {0}", message)
-			);
+		const deleted = await services.positronConsoleService.deleteConsole(positronConsoleInstance.sessionId);
+		if (!deleted) {
 			// Re-enable the button if the session could not be deleted.
 			// If it is deleted, the component is destroyed and the
 			// button is no longer clickable anyway.
@@ -573,6 +581,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			role='tab'
 			tabIndex={isActiveTab ? 0 : -1}
 			onClick={handleClick}
+			onKeyDown={handleKeyDown}
 			onMouseDown={handleMouseDown}
 			onMouseEnter={handleMouseEnter}
 			onMouseLeave={handleMouseLeave}

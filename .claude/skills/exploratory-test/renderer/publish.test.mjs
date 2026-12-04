@@ -109,10 +109,10 @@ test('publishes a run with a listed log missing, as a run downloaded from the CD
 });
 
 test('redacts the credentials CI holds under names the pattern misses', () => {
-	const env = { SNOWFLAKE_USER: 'snow-user-4242', SNOWFLAKE_ACCOUNT: 'acct-9876.us-east-1', DATABRICKS_WORKSPACE: 'https://dbc-1234.cloud.databricks.com', MS_FOUNDRY_BASE_URL: 'foundry-5678.example.net' };
+	const env = { SNOWFLAKE_USER: 'snow-user-4242', SNOWFLAKE_ACCOUNT: 'acct-9876.us-east-1', DATABRICKS_WORKSPACE: 'https://dbc-1234.cloud.databricks.com', DATABRICKS_HTTP_PATH: '/sql/1.0/warehouses/0123abcd4567ef89', MS_FOUNDRY_BASE_URL: 'foundry-5678.example.net' };
 	const { r, out } = fixture({ env, write: { 'logs/db.log': `${Object.values(env).join('\n')}\n` } });
 	assert.equal(r.status, 0, r.stderr);
-	assert.equal(readFileSync(join(out, 'logs/db.log'), 'utf8'), '[REDACTED]\n'.repeat(4));
+	assert.equal(readFileSync(join(out, 'logs/db.log'), 'utf8'), '[REDACTED]\n'.repeat(5));
 	for (const name of Object.keys(env)) {
 		assert.match(r.stdout, new RegExp(`^Redacting ${name} from logs/db\\.log$`, 'm'));
 	}
