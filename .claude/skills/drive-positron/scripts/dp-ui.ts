@@ -336,6 +336,25 @@ function readout(out: Json): string {
 		.filter(Boolean).join('; ') || (out.changed === false ? 'nothing changed' : '');
 }
 
+/** `out` with the value of $name shown as "$name" in every string, also in a diff line cut short in the value. */
+export function hideValue(out: Json, value: string, name: string): Json {
+	const hide = (s: string): string => {
+		s = s.split(value).join(`$${name}`);
+		if (s.endsWith('...')) {
+			const body = s.slice(0, -3);
+			for (let i = Math.max(0, body.length - value.length + 1); i < body.length; i++) {
+				if (value.startsWith(body.slice(i))) { return `${body.slice(0, i)}$${name}...`; }
+			}
+		}
+		return s;
+	};
+	const walk = (v: unknown): unknown => typeof v === 'string' ? hide(v)
+		: Array.isArray(v) ? v.map(walk)
+			: v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+				: v;
+	return walk(out) as Json;
+}
+
 const target = (p: Parsed, role: string, name: string): Target =>
 	({ scope: String(p.flags.in ?? ''), role, name, partial: !!p.flags.partial, nth: count(p, 'nth', 0, 1, 'which match to take, 1 = first'), watch: String(p.flags.watch ?? '') });
 
@@ -344,6 +363,7 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 		const p = parse(argv, ['session', 'in', 'nth', 'wait', 'watch', 'for', 'every', 'env'], { click: 3, fill: 3, check: 3, choose: 4, watch: 2 }, ['partial', 'right', 'enter']);
 		if (p.flags.help || !p.rest[0]) { usage('ui.sh'); }
 		const [cmd, ...r] = p.rest;
+		if (p.flags.env !== undefined && cmd !== 'fill') { throw new Exit(2, { ok: false, error: '--env is for fill only' }); }
 		const wait = seconds(p, 'wait', 2) * 1000;
 		const need = (k: number, what: string) => { if (r.length < k) { throw new Exit(2, { ok: false, error: `give ${what}` }); } };
 		let out: Json;
@@ -371,7 +391,7 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 					if (out.ok || !/^no visible /.test(String(out.error))) { break; }
 				}
 				if (env) {
-					out = JSON.parse(JSON.stringify(out).split(JSON.stringify(text).slice(1, -1)).join(`$${env}`));
+					out = hideValue(out, text, env);
 					r[1] = `$${env}`;
 				}
 				break;

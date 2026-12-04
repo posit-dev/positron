@@ -327,7 +327,7 @@ export function environment(platform, { fillEnv = true } = {}) {
 	].join('\n');
 }
 
-export const ENVIRONMENT = environment('linux');
+export const ENVIRONMENT = environment('linux', { fillEnv: false });
 
 /**
  * A job-log warning naming each `$VAR` that environment() promises but `env`
