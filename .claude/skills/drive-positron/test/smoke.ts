@@ -200,6 +200,9 @@ const cases: Case[] = [
 	{ name: 'palette-run Show Explorer with analysis.R unsaved', run: ['palette-run.sh', 'View: Show Explorer'] },
 	{ name: 'palette-run Show Search deselects the badged Explorer tab', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click tab E --partial lists the deselected badged tab by name', run: ['ui.sh', 'click', 'tab', 'E', '--partial'], fail: true, check: o => includes(o.json!.matches, ') - 1 unsaved file') },
+	// By its plain name too: the badged name runs on past its keys ("Explorer (keys) - 1 unsaved file").
+	{ name: 'ui click tab Explorer reaches the deselected badged tab', run: ['ui.sh', 'click', 'tab', 'Explorer'], check: o => includes(o.json!.did, ') - 1 unsaved file') || includes(o.json!.diff, '- 1 unsaved file" [expanded] [selected]') || includes(o.json!.diff, '+ - heading "Explorer" [level=2]') },
+	{ name: 'palette-run Show Search deselects the badged Explorer tab again', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click a deselected activity bar tab by its badge name', run: () => ['ui.sh', 'click', 'tab', `Explorer (${process.platform === 'darwin' ? '\u21E7\u2318E' : 'Ctrl+Shift+E'}) - 1 unsaved file`], check: o => includes(o.json!.did, ') - 1 unsaved file') },
 	{ name: 'palette-run Revert File', run: ['palette-run.sh', 'File: Revert File'] },
 	// Language features in R, from Ark: completions, the hover, Go to Definition.
@@ -339,8 +342,6 @@ const cases: Case[] = [
 	{ name: 'tree missing row', run: ['tree.sh', '--view', 'Explorer', 'click', 'no-such-file.txt'], fail: true },
 	{ name: 'tree unknown command is a usage error, before the page', run: ['tree.sh', '--view', 'Explorer', 'expnad', 'cars.csv'], fail: true, check: o => (o.code !== 2 && `exit ${o.code}`) || includes(o.json?.error, '"expnad" is not a command') },
 	{ name: 'ui read Extensions with the Explorer shown names the tab click that shows it', run: ['ui.sh', 'read', 'Extensions'], fail: true, check: o => includes(o.json!.error, 'ui.sh click tab "Extensions" shows it') },
-	// The click that hint names: the tab's name runs on past its keys into a badge's ("- 1 requires restart").
-	{ name: 'ui click tab Extensions reaches the badged activity bar tab', run: ['ui.sh', 'click', 'tab', 'Extensions'], check: o => includes(o.json!.did, 'click tab "Extensions') },
 	{ name: 'ui read Extensions names the sidebar title it can read', before: showInstalledExtensions, run: ['ui.sh', 'read', 'Extensions'], fail: true, check: o => includes(o.json!.views, 'Extensions: Installed') },
 	{ name: 'palette-run Show Explorer (after Extensions)', run: ['palette-run.sh', 'View: Show Explorer'] },
 	{ name: 'open-file cars.csv', quick: true, run: ['open-file.sh', 'cars.csv'] },
