@@ -174,4 +174,13 @@ describe('ViewDescriptorService move lock with work modes', () => {
 		expect(windowOn.getViewContainerLocation(panelContainer)).toBe(ViewContainerLocation.AuxiliaryBar);
 		expect(ctx.get(IStorageService).get(VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE)).toBe(restored);
 	});
+
+	it('keeps Reset View Locations working with work modes off', () => {
+		const service = createService(false);
+		service.moveViewContainerToLocation(panelContainer, ViewContainerLocation.AuxiliaryBar);
+
+		service.reset();
+
+		expect(placement(service).containerLocation).toBe(ViewContainerLocation.Panel);
+	});
 });

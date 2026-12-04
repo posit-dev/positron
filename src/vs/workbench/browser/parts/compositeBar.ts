@@ -24,6 +24,7 @@ import { Gesture, EventType as TouchEventType, GestureEvent } from '../../../bas
 import { MutableDisposable } from '../../../base/common/lifecycle.js';
 // --- Start Positron ---
 import { reorderCompositeBarItems } from './positronCompositeBarReorder.js';
+import { isWorkModesEnabled } from '../../services/positronWorkModes/common/workModesStartup.js';
 // --- End Positron ---
 
 export interface ICompositeBarItem {
@@ -125,8 +126,9 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 
 			// --- Start Positron ---
 			// While views cannot move (work modes), a drop on the other column
-			// would do nothing, so do not show a drop marker for it.
-			if (!this.viewDescriptorService.canMoveViews()) {
+			// would do nothing, so do not show a drop marker for it. With work
+			// modes off, drops work as upstream has them.
+			if (isWorkModesEnabled() && !this.viewDescriptorService.canMoveViews()) {
 				return false;
 			}
 			// --- End Positron ---
@@ -144,7 +146,7 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 
 			// --- Start Positron ---
 			// ... while views cannot move (work modes)
-			if (!this.viewDescriptorService.canMoveViews()) {
+			if (isWorkModesEnabled() && !this.viewDescriptorService.canMoveViews()) {
 				return false;
 			}
 			// --- End Positron ---
