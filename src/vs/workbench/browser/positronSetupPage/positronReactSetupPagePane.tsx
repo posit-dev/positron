@@ -112,7 +112,10 @@ export abstract class PositronReactSetupPagePane extends EditorPane implements I
 		storageService: IStorageService,
 	) {
 		super(id, group, telemetryService, themeService, storageService);
+		// Focusable but out of the tab order, so focusing the tab always lands on the page, even when
+		// the page has nothing of its own to focus, such as an empty tree.
 		this._container = DOM.$(`.${className}`);
+		this._container.tabIndex = -1;
 	}
 
 	//#endregion Constructor
@@ -167,6 +170,9 @@ export abstract class PositronReactSetupPagePane extends EditorPane implements I
 
 	override focus(): void {
 		super.focus();
+		// The page takes focus first. The component then moves it inside, when it has somewhere to
+		// put it.
+		this._container.focus();
 		if (this._onFocusedEmitter.hasListeners()) {
 			this._onFocusedEmitter.fire();
 		} else {
