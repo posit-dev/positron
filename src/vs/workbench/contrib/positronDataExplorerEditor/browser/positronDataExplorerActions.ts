@@ -1824,8 +1824,8 @@ export class PositronDataExplorerViewDataFrameByVariableAction extends Action2 {
 }
 
 /**
- * Shows a summary layout toggle in the editor title bar as disabled, with a hover that says why,
- * while the Data Explorer is too narrow for the summary to sit beside the data grid.
+ * Shows a summary layout toggle in the editor's More Actions menu as disabled while the Data
+ * Explorer is too narrow for the summary to sit beside the data grid.
  */
 abstract class PositronDataExplorerDisabledSummaryLayoutAction extends Action2 {
 	constructor(id: string, title: string, icon: ThemeIcon, order: number) {
