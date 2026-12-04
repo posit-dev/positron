@@ -7,6 +7,7 @@ import test, { expect, Locator, Page } from '@playwright/test';
 import { Code, QuickAccess, Console, ContextMenu, Modals } from '../infra';
 import { OnlyDeprioritizedRowsError, QuickInput } from './quickInput';
 import { STARTUP_MESSAGING_SELECTOR, STARTUP_MESSAGING_TIMEOUT } from './utils/startupMessaging.js';
+import { BasePythonVersions } from '../utils/basePythonVersions';
 
 // Lazy getters for environment variables - these will be evaluated when accessed, not at module load time
 const getDesiredPython = () => process.env.POSITRON_PY_VER_SEL;
@@ -61,7 +62,7 @@ export class Sessions {
 	// Session management and UI elements
 	private get quickPick(): SessionQuickPick { return new SessionQuickPick(this.code, this); }
 	private readonly pythonVersionsWithEnvironment = new Set<string>();
-	private rescannedForPythonEnvironment = false;
+	private readonly basePythonVersions = new BasePythonVersions();
 	get sessions() { return this.page.getByTestId(/console-(?!tab-)[a-zA-Z0-9-]+/); }
 	get sessionTabs() { return this.page.getByTestId(/console-tab/); }
 	get currentSessionTab() { return this.page.locator('.tab-button--active'); }
@@ -94,6 +95,7 @@ export class Sessions {
 	 * @param options - Configuration options for session startup
 	 * @param options.triggerMode - How the session should be triggered: session-picker, quickaccess, hotkey, or console (default: hotkey)
 	 * @param options.reuse - Whether to reuse existing idle sessions if available (default: true)
+	 * @param options.acceptBaseInstall - Take a Python base install with no rescan for an environment; for a test that times the start (default: false)
 	 *
 	 * @example - start a single session
 	 * const pythonSession = await sessions.start('python');
@@ -111,11 +113,13 @@ export class Sessions {
 		options?: {
 			triggerMode?: SessionTrigger;
 			reuse?: boolean;
+			acceptBaseInstall?: boolean;
 		}
 	): Promise<T extends SessionRuntimes ? SessionMetaData : { [K in keyof T]: SessionMetaData }> {
 		const {
 			triggerMode = 'hotkey',
 			reuse = true,
+			acceptBaseInstall = false,
 		} = options || {};
 
 		// convert input to array for unified processing
@@ -130,6 +134,7 @@ export class Sessions {
 				...sessionTemplate,
 				waitForReady: true,
 				triggerMode,
+				acceptBaseInstall,
 				// Ensure we get fresh environment values
 				name: sessionTemplate.name, // This will call the getter again
 				version: sessionTemplate.version, // This will call the getter again
@@ -507,6 +512,7 @@ export class Sessions {
 	 * @param options.version - the specific version of runtime to select (e.g., "3.10.15").
 	 * @param options.triggerMode - the method used to trigger the selection: session-picker, quickaccess, hotkey.
 	 * @param options.waitForReady - whether to wait for the console to be ready after selecting the runtime.
+	 * @param options.acceptBaseInstall - take a Python base install with no rescan for an environment. For a test that times the start.
 	 */
 	async startAndSkipMetadata(options: {
 		language: 'Python' | 'R';
@@ -514,6 +520,7 @@ export class Sessions {
 		disambiguator?: string; // additional string to differentiate in picker
 		triggerMode?: 'session-picker' | 'quickaccess' | 'hotkey';
 		waitForReady?: boolean;
+		acceptBaseInstall?: boolean;
 	}): Promise<string> {
 
 		if (!getDesiredPython() || !getDesiredR()) {
@@ -586,9 +593,9 @@ export class Sessions {
 					// After a reload the picker can show a cached list that lacks the
 					// environments (#16455). Do not settle for a base install before a rescan.
 					const versionKey = version ?? '';
-					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator
+					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator && !options.acceptBaseInstall
 						&& (environmentDeadline === undefined
-							? this.pythonVersionsWithEnvironment.has(versionKey) || !this.rescannedForPythonEnvironment
+							? this.pythonVersionsWithEnvironment.has(versionKey) || !this.basePythonVersions.has(versionKey)
 							: Date.now() < environmentDeadline);
 					await this.quickinput.selectQuickInputElementContaining(rowText, {
 						timeout: 2000,
@@ -598,10 +605,12 @@ export class Sessions {
 					});
 					if (requirePreferred) {
 						this.pythonVersionsWithEnvironment.add(versionKey);
+					} else if (environmentDeadline !== undefined) {
+						// The rescan and the wait found no environment: later starts, in each worker, skip both.
+						this.basePythonVersions.add(versionKey);
 					}
 				} catch (e) {
 					if (e instanceof OnlyDeprioritizedRowsError) {
-						this.rescannedForPythonEnvironment = true;
 						if (environmentDeadline !== undefined) {
 							// The rescan takes several seconds to list the environments.
 							await this.quickinput.closeQuickInput().catch(() => { });
