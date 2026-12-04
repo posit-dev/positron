@@ -8,7 +8,7 @@ import { closeOpen, depsFromEnv, loadState, publish, saveState, type Deps, type 
 import { groupLanes, type Lane } from './lanes.ts';
 import { laneUrl, renderLane } from './render.ts';
 
-// With one poll each minute, the run can be unreadable for ten minutes.
+// Ten polls, one each minute; each failed poll also has the waits and timeouts of retryRead.
 export const READ_ERRORS_LIMIT = 10;
 const POLL_SECONDS = 60;
 

@@ -11,7 +11,16 @@ const API = 'https://api.github.com/repos/posit-dev';
 const BUILDS = `${API}/positron-builds`;
 const STATUSES = `${API}/positron/statuses`;
 
-/** Calls the API. Errors carry the status only: response bodies are not echoed. */
+/** A response that is not ok. It has the status only: response bodies are not echoed. */
+export class ApiError extends Error {
+	readonly status: number;
+	constructor(method: string, status: number) {
+		super(`GitHub API ${method} failed with status ${status}`);
+		this.status = status;
+	}
+}
+
+/** Calls the API. */
 async function call(token: string, method: string, url: string, body?: unknown): Promise<unknown> {
 	const res = await fetch(url, {
 		method,
@@ -25,20 +34,25 @@ async function call(token: string, method: string, url: string, body?: unknown):
 		signal: AbortSignal.timeout(30000),
 	});
 	if (!res.ok) {
-		throw new Error(`GitHub API ${method} failed with status ${res.status}`);
+		throw new ApiError(method, res.status);
 	}
 	return res.json();
 }
 
 /**
- * Sends a read again when it fails. GitHub gives a 502 for some seconds on a
- * run whose jobs change fast, and a read is safe to repeat.
+ * Sends a read again when it fails with a 5xx status, a network error or a
+ * timeout: GitHub can give a 502 for a short time, and a read is safe to
+ * repeat. A 4xx status (no access, not found, rate limit) is not sent again.
  */
 export async function retryRead<T>(read: () => Promise<T>, waits: number[] = [2000, 5000]): Promise<T> {
 	for (const wait of waits) {
 		try {
 			return await read();
-		} catch {
+		} catch (e) {
+			if (e instanceof ApiError && e.status < 500) {
+				throw e;
+			}
+			console.log(`Read failed, next attempt in ${wait / 1000} s: ${(e as Error).message}`);
 			await new Promise(r => setTimeout(r, wait));
 		}
 	}
