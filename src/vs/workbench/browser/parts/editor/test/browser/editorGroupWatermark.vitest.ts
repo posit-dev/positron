@@ -12,7 +12,7 @@ import { createTestContainer } from '../../../../../../test/vitest/positronTestC
 import { stubInterface } from '../../../../../../test/vitest/stubInterface.js';
 import { IPositronDocsService } from '../../../../../services/positronDocs/browser/positronDocsService.js';
 import { IEditorGroup } from '../../../../../services/editor/common/editorGroupsService.js';
-import { IEmptyStateWatermark, IPositronEmptyStateService } from '../../../../../services/positronEmptyState/browser/positronEmptyStateService.js';
+import { IEmptyStateWatermark, IPositronEmptyStateService, PositronEmptyStateService } from '../../../../../services/positronEmptyState/browser/positronEmptyStateService.js';
 import { EditorGroupWatermark } from '../../editorGroupWatermark.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 
@@ -175,5 +175,39 @@ describe('EditorGroupWatermark', () => {
 			expect(emptyState()).toHaveTextContent('');
 			expect(buttonLabels()).toEqual([]);
 		});
+	});
+});
+
+describe('EditorGroupWatermark with work modes off', () => {
+	const ctx = createTestContainer()
+		.withWorkbenchServices()
+		.stub(IPositronDocsService, stubInterface<IPositronDocsService>({
+			baseUrl: DOCS_BASE_URL,
+			getUrl: (path?: string) => path ? `${DOCS_BASE_URL}/${path}` : DOCS_BASE_URL,
+		}))
+		.build();
+
+	it('shows the hints and never turns on the empty state', async () => {
+		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+		await configurationService.setUserConfiguration(TIPS_ENABLED, true);
+		const emptyStateService = ctx.disposables.add(ctx.instantiationService.createInstance(PositronEmptyStateService));
+		ctx.instantiationService.stub(IPositronEmptyStateService, emptyStateService);
+		// Reading anything from the group throws, so the test fails if the
+		// service watches it.
+		const group = stubInterface<IEditorGroup>({});
+
+		const container = document.body.appendChild(document.createElement('div'));
+		ctx.disposables.add(toDisposable(() => container.remove()));
+		ctx.disposables.add(ctx.instantiationService.createInstance(EditorGroupWatermark, container, group));
+
+		// The watermark is a plain DOM class with no roles or names to query by.
+		// eslint-disable-next-line no-restricted-syntax -- see comment above
+		const wrapper = container.querySelector('.editor-group-watermark-wrapper');
+		// eslint-disable-next-line no-restricted-syntax -- see comment above
+		const buttonLabels = Array.from(container.querySelectorAll('.watermark-action')).map(button => button.textContent);
+		expect(buttonLabels).toEqual(['View Documentation', 'Release Notes']);
+		// eslint-disable-next-line no-restricted-syntax -- see comment above
+		expect(container.querySelector('.shortcuts .watermark-box')).toBeInTheDocument();
+		expect(wrapper).not.toHaveClass('positron-empty-state-active');
 	});
 });

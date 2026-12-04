@@ -49,6 +49,13 @@ describe('NewFolderFlowStateManager initial template', () => {
 		expect(state.folderTemplate).toBeUndefined();
 	});
 
+	it('starts with no template when none is given', () => {
+		const state = createState(undefined);
+
+		expect(state.initialFolderTemplate).toBeUndefined();
+		expect(state.folderTemplate).toBeUndefined();
+	});
+
 	it('ignores a template that is not available', async () => {
 		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
 		await configurationService.setUserConfiguration('interpreters.startupBehavior', LanguageStartupBehavior.Disabled);

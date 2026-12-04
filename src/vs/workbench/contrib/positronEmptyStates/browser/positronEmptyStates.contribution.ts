@@ -16,7 +16,7 @@ import { registerWorkModesStartupEditorDefault } from './startupEditorDefault.js
  * With work modes on, stops the Welcome tab from opening at startup by
  * default. Runs before the startup page decides what to open.
  */
-class PositronWorkModesStartupEditorContribution extends Disposable implements IWorkbenchContribution {
+export class PositronWorkModesStartupEditorContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronWorkModesStartupEditor';
 
 	constructor() {
