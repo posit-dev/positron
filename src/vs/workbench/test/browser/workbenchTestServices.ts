@@ -204,6 +204,8 @@ export { TestFileService, TestLifecycleService };
 // --- Start Positron ---
 import { PartViewInfo } from '../../services/positronLayout/browser/interfaces/positronLayoutService.js';
 import { CustomPositronLayoutDescription, KnownPositronLayoutParts } from '../../services/positronLayout/common/positronCustomViews.js';
+import { IPositronTabFilterService } from '../../services/positronTabFilter/common/positronTabFilter.js';
+import { PositronTabFilterService } from '../../services/positronTabFilter/common/positronTabFilterService.js';
 // --- End Positron ---
 export function createFileEditorInput(instantiationService: IInstantiationService, resource: URI): FileEditorInput {
 	return instantiationService.createInstance(FileEditorInput, resource, undefined, undefined, undefined, undefined, undefined, undefined);
@@ -400,6 +402,9 @@ export function workbenchInstantiationService(
 	instantiationService.stub(IMarkdownRendererService, instantiationService.createInstance(MarkdownRendererService));
 	instantiationService.stub(IChatWidgetService, instantiationService.createInstance(TestChatWidgetService));
 	instantiationService.stub(IDefaultAccountService, DefaultAccountService);
+	// --- Start Positron ---
+	instantiationService.stub(IPositronTabFilterService, disposables.add(new PositronTabFilterService()));
+	// --- End Positron ---
 
 	return instantiationService;
 }

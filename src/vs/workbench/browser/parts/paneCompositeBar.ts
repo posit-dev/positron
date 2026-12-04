@@ -31,6 +31,9 @@ import { GestureEvent } from '../../../base/browser/touch.js';
 import { IPaneCompositePart } from './paneCompositePart.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../services/views/common/viewsService.js';
+// --- Start Positron ---
+import { IPositronTabFilterService } from '../../services/positronTabFilter/common/positronTabFilter.js';
+// --- End Positron ---
 
 interface IPlaceholderViewContainer {
 	readonly id: string;
@@ -127,6 +130,9 @@ export class PaneCompositeBar extends Disposable {
 		@IContextKeyService protected readonly contextKeyService: IContextKeyService,
 		@IWorkbenchEnvironmentService private readonly environmentService: IWorkbenchEnvironmentService,
 		@IWorkbenchLayoutService protected readonly layoutService: IWorkbenchLayoutService,
+		// --- Start Positron ---
+		@IPositronTabFilterService private readonly positronTabFilterService: IPositronTabFilterService,
+		// --- End Positron ---
 	) {
 		super();
 
@@ -154,7 +160,24 @@ export class PaneCompositeBar extends Disposable {
 		// --- End Positron ---
 		this.onDidRegisterViewContainers(this.getViewContainers());
 		this.registerListeners();
+		// --- Start Positron ---
+		// Work modes decide which right column tabs show. Show or hide each tab
+		// when that list changes.
+		if (this.usesPositronTabFilter()) {
+			this._register(this.positronTabFilterService.onDidChange(() => {
+				for (const viewContainer of this.getViewContainers()) {
+					this.showOrHideViewContainer(viewContainer);
+				}
+			}));
+		}
+		// --- End Positron ---
 	}
+	// --- Start Positron ---
+	/** Whether work modes decide which tabs this bar shows. Only the right column's bar uses the filter. */
+	private usesPositronTabFilter(): boolean {
+		return this.part === Parts.AUXILIARYBAR_PART && this.positronTabFilterService.enabled;
+	}
+	// --- End Positron ---
 	// --- Start Positron ---
 	override dispose(): void {
 		super.dispose();
@@ -182,6 +205,9 @@ export class PaneCompositeBar extends Disposable {
 				return this.options.transformContextMenuActionsForComposite?.(actions, compositeId) ?? actions;
 			},
 			getDefaultCompositeId: () => this.viewDescriptorService.getDefaultViewContainer(this.location)?.id,
+			// --- Start Positron ---
+			positronShowAllVisible: this.usesPositronTabFilter(),
+			// --- End Positron ---
 			dndHandler: this.dndHandler,
 			compositeSize: this.options.compositeSize,
 			overflowActionSize: this.options.overflowActionSize,
@@ -473,6 +499,14 @@ export class PaneCompositeBar extends Disposable {
 	private shouldBeHidden(viewContainerOrId: string | ViewContainer, cachedViewContainer?: ICachedViewContainer): boolean {
 		const viewContainer = isString(viewContainerOrId) ? this.getViewContainer(viewContainerOrId) : viewContainerOrId;
 		const viewContainerId = isString(viewContainerOrId) ? viewContainerOrId : viewContainerOrId.id;
+
+		// --- Start Positron ---
+		// Work modes hide a right column tab even when its view group has
+		// active views, so this check comes before main's early returns.
+		if (this.usesPositronTabFilter() && this.positronTabFilterService.isHidden(viewContainerId)) {
+			return true;
+		}
+		// --- End Positron ---
 
 		if (viewContainer) {
 			if (viewContainer.hideIfEmpty) {

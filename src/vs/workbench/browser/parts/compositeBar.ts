@@ -178,6 +178,13 @@ export interface ICompositeBarOptions {
 
 	readonly openComposite: (compositeId: string, preserveFocus?: boolean) => Promise<IComposite | null>;
 	readonly getDefaultCompositeId: () => string | undefined;
+	// --- Start Positron ---
+	/**
+	 * Draw every visible composite, pinned or not. Work modes decide which
+	 * right column tabs are visible, so the saved pinned state must not hide one.
+	 */
+	readonly positronShowAllVisible?: boolean;
+	// --- End Positron ---
 }
 
 class CompositeBarDndCallbacks implements ICompositeDragAndDropObserverCallbacks {
@@ -560,6 +567,9 @@ export class CompositeBar extends Widget implements ICompositeBar {
 		let compositesToShow = this.model.visibleItems.filter(item =>
 			item.pinned
 			|| (this.model.activeItem && this.model.activeItem.id === item.id) /* Show the active composite even if it is not pinned */
+			// --- Start Positron ---
+			|| this.options.positronShowAllVisible
+			// --- End Positron ---
 		).map(item => item.id);
 
 		// Ensure we are not showing more composites than we have height for

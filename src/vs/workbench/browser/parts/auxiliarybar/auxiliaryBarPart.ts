@@ -299,6 +299,13 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	}
 
 	protected shouldShowCompositeBar(): boolean {
+		// --- Start Positron ---
+		// Work modes hide the activity bar, but the right column still needs
+		// its tabs, even when only one tab shows.
+		if (isWorkModesEnabled()) {
+			return true;
+		}
+		// --- End Positron ---
 		if (this.configuration.position === ActivityBarPosition.HIDDEN) {
 			return false;
 		}
