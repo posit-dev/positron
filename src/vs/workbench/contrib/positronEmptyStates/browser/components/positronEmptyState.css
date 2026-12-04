@@ -1,0 +1,75 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.positron-empty-state-root {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+.positron-empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	max-width: 640px;
+	text-align: center;
+	color: var(--vscode-foreground);
+}
+
+.positron-empty-state .positron-empty-state-heading {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 600;
+}
+
+.positron-empty-state .positron-empty-state-description {
+	margin: 0;
+	color: var(--vscode-descriptionForeground);
+}
+
+.positron-empty-state .positron-empty-state-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+
+.positron-empty-state .positron-empty-state-button {
+	padding: 4px 12px;
+	border: 1px solid var(--vscode-button-border, transparent);
+	border-radius: 4px;
+	color: var(--vscode-button-secondaryForeground);
+	background-color: var(--vscode-button-secondaryBackground);
+	font: inherit;
+	cursor: pointer;
+}
+
+.positron-empty-state .positron-empty-state-button:hover {
+	background-color: var(--vscode-button-secondaryHoverBackground);
+}
+
+.positron-empty-state .positron-empty-state-button.primary {
+	color: var(--vscode-button-foreground);
+	background-color: var(--vscode-button-background);
+}
+
+.positron-empty-state .positron-empty-state-button.primary:hover {
+	background-color: var(--vscode-button-hoverBackground);
+}
+
+.positron-empty-state .positron-empty-state-button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}
+
+/* The editor area is short: drop the description lines, then Recent. */
+.editor-group-container.max-height-478px .positron-empty-state .positron-empty-state-description {
+	display: none;
+}
+
+.editor-group-container.max-height-400px .positron-empty-state .positron-empty-state-recent {
+	display: none;
+}

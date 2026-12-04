@@ -1,0 +1,62 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Emitter, Event } from '../../../../base/common/event.js';
+import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IEmptyStateProvider } from '../../../services/positronEmptyState/browser/positronEmptyStateService.js';
+import { IPositronWorkModeService, WorkModeId } from '../../../services/positronWorkModes/common/workModes.js';
+import { ReviewChangesModel } from './reviewChangesModel.js';
+
+/** Draws the empty state into a container, for a controller. */
+export type EmptyStateRenderer = (container: HTMLElement, controller: EmptyStateController) => IDisposable;
+
+/**
+ * Decides whether the current work mode has an empty state to show, and holds
+ * the state each mode's empty state draws from.
+ */
+export class EmptyStateController extends Disposable implements IEmptyStateProvider {
+	private readonly _onDidChange = this._register(new Emitter<void>());
+	readonly onDidChange: Event<void> = this._onDidChange.event;
+
+	readonly reviewChanges: ReviewChangesModel;
+
+	constructor(
+		private readonly _renderer: EmptyStateRenderer,
+		@IPositronWorkModeService private readonly _workModeService: IPositronWorkModeService,
+		@IInstantiationService instantiationService: IInstantiationService,
+	) {
+		super();
+
+		this.reviewChanges = this._register(instantiationService.createInstance(ReviewChangesModel));
+
+		const fire = () => this._onDidChange.fire();
+		this._register(this._workModeService.onDidChangeMode(fire));
+		this._register(this.reviewChanges.onDidChange(fire));
+	}
+
+	/** The current work mode. */
+	get mode(): WorkModeId {
+		return this._workModeService.current;
+	}
+
+	/** Fires when the work mode changes. */
+	get onDidChangeMode(): Event<WorkModeId> {
+		return this._workModeService.onDidChangeMode;
+	}
+
+	get hasEmptyState(): boolean {
+		switch (this.mode) {
+			case 'reviewChanges':
+				return this.reviewChanges.state.kind === 'clean';
+			default:
+				return false;
+		}
+	}
+
+	mount(container: HTMLElement): IDisposable {
+		return this._renderer(container, this);
+	}
+}
