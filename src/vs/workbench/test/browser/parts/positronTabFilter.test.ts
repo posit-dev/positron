@@ -7,6 +7,8 @@ import assert from 'assert';
 import { $, append } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { ActionsOrientation } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import { IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { localize2 } from '../../../../nls.js';
@@ -15,6 +17,7 @@ import { ContextKeyService } from '../../../../platform/contextkey/browser/conte
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { TestConfigurationService } from '../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { TestInstantiationService } from '../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { AuxiliaryBarPart } from '../../../browser/parts/auxiliarybar/auxiliaryBarPart.js';
@@ -28,7 +31,7 @@ import { IPositronTabFilterService } from '../../../services/positronTabFilter/c
 import { PositronTabFilterService } from '../../../services/positronTabFilter/common/positronTabFilterService.js';
 import { setWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 import { ViewDescriptorService } from '../../../services/views/browser/viewDescriptorService.js';
-import { workbenchInstantiationService } from '../workbenchTestServices.js';
+import { TestContextMenuService, workbenchInstantiationService } from '../workbenchTestServices.js';
 
 const viewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
 const viewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
@@ -145,6 +148,36 @@ suite('Positron tab filter - right column composite bar', () => {
 				.map(label => label.textContent)
 				.filter(text => text === PLOTS || text === HELP);
 			assert.deepStrictEqual(drawn.sort(), [HELP, PLOTS]);
+		} finally {
+			element.remove();
+		}
+	});
+
+	test('keeps the upstream pin toggle and the tab row pin list while work modes are off', () => {
+		setWorkModesEnabled(false);
+		instantiationService.stub(IPositronTabFilterService, store.add(new PositronTabFilterService()));
+		let menuActions: readonly IAction[] = [];
+		instantiationService.stub(IContextMenuService, new class extends TestContextMenuService {
+			override showContextMenu(delegate: IContextMenuDelegate): void {
+				menuActions = delegate.getActions();
+			}
+		});
+		const element = append(mainWindow.document.body, $('.monaco-workbench .part.auxiliarybar'));
+		try {
+			const bar = createBar();
+			bar.create(element);
+			bar.layout(600, 35);
+			const plotsTab = Array.from(element.querySelectorAll<HTMLElement>('.action-item'))
+				.find(item => item.querySelector('.action-label')?.textContent === PLOTS)!;
+			plotsTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+			const tabMenu = menuActions.map(action => action.id).filter(id => id.includes('toggleComposite'));
+			const rowMenu = PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)!.getContextMenuActions()
+				.filter(action => action.id === PLOTS || action.id === HELP)
+				.map(({ id, checked }) => ({ id, checked }));
+			assert.deepStrictEqual({ tabMenu, rowMenu }, {
+				tabMenu: ['show.toggleCompositePinned', 'show.toggleCompositeBadge'],
+				rowMenu: [{ id: PLOTS, checked: true }, { id: HELP, checked: true }],
+			});
 		} finally {
 			element.remove();
 		}
