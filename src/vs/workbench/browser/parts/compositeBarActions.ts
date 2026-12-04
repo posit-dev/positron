@@ -30,6 +30,9 @@ import { ViewContainerLocation } from '../../common/views.js';
 import { IPaneCompositePartService } from '../../services/panecomposite/browser/panecomposite.js';
 import { createConfigureKeybindingAction } from '../../../platform/actions/common/menuService.js';
 import { HoverStyle } from '../../../base/browser/ui/hover/hover.js';
+// --- Start Positron ---
+import { isWorkModesEnabled } from '../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 
 export interface ICompositeBar {
 
@@ -641,7 +644,16 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 			actions.push(createConfigureKeybindingAction(this.commandService, this.keybindingService, this.compositeBarActionItem.keybindingId));
 		}
 
-		actions.push(this.toggleCompositePinnedAction, this.toggleCompositeBadgeAction);
+		// --- Start Positron ---
+		// Work modes decide which tabs show, and Hide View hides one. The
+		// pin toggle would unpin the tab for the whole profile instead.
+		// actions.push(this.toggleCompositePinnedAction, this.toggleCompositeBadgeAction);
+		if (isWorkModesEnabled()) {
+			actions.push(this.toggleCompositeBadgeAction);
+		} else {
+			actions.push(this.toggleCompositePinnedAction, this.toggleCompositeBadgeAction);
+		}
+		// --- End Positron ---
 
 		const compositeContextMenuActions = this.compositeContextMenuActionsProvider(this.compositeBarActionItem.id);
 		if (compositeContextMenuActions.length) {

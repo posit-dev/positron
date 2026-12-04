@@ -267,6 +267,60 @@ describe('PositronRightColumnService', () => {
 		expect({ shown: service.shown, column: visibleParts.has(Parts.AUXILIARYBAR_PART) }).toEqual({ shown: [], column: false });
 	});
 
+	describe('hideFrontView', () => {
+		beforeEach(() => {
+			keys.set(KEYS.plots, true);
+			keys.set(KEYS.help, true);
+			keys.set(KEYS.console, true);
+		});
+
+		it('brings the next tab to front with focus when focus was in the column', async () => {
+			const service = await createService();
+			front = 'help';
+			rightColumnFocused = true;
+			await service.hideFrontView();
+			expect({ shown: service.shown, filter: tabFilter.shown, front, focused: rightColumnFocused, editorFocused: focusEditor.mock.calls.length })
+				.toEqual({ shown: ['plots', 'console'], filter: ['plots', 'console'], front: 'console', focused: true, editorFocused: 0 });
+		});
+
+		it('leaves focus where it was when run from outside the column', async () => {
+			const service = await createService();
+			front = 'console';
+			await service.hideFrontView();
+			expect({ front, focused: rightColumnFocused, editorFocused: focusEditor.mock.calls.length })
+				.toEqual({ front: 'help', focused: false, editorFocused: 0 });
+		});
+
+		it('closes the column and focuses the editor after the last tab hides', async () => {
+			keys.clear();
+			keys.set(KEYS.plots, true);
+			const service = await createService();
+			front = 'plots';
+			rightColumnFocused = true;
+			await service.hideFrontView();
+			expect({ shown: service.shown, column: visibleParts.has(Parts.AUXILIARYBAR_PART), editorFocused: focusEditor.mock.calls.length })
+				.toEqual({ shown: [], column: false, editorFocused: 1 });
+		});
+
+		it('shows Plots again for the next plot after the X hid it', async () => {
+			const service = await createService();
+			front = 'plots';
+			await service.hideFrontView();
+			const afterHide = service.shown;
+			plotEmitter.fire(stubInterface<IPositronPlotClient>({}));
+			await settle();
+			expect({ afterHide, afterPlot: service.shown }).toEqual({ afterHide: ['help', 'console'], afterPlot: ['plots', 'help', 'console'] });
+		});
+
+		it('opens no other view group by itself', async () => {
+			const service = await createService();
+			front = 'help';
+			openPaneComposite.mockClear();
+			await service.hideFrontView();
+			expect(openPaneComposite.mock.calls.map(([id]) => id)).toEqual(['console']);
+		});
+	});
+
 	it('does nothing with work modes off', async () => {
 		tabFilter.dispose();
 		setWorkModesEnabled(false);

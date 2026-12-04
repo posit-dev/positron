@@ -705,6 +705,15 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	}
 
 	getContextMenuActions(e?: MouseEvent | GestureEvent): IAction[] {
+		// --- Start Positron ---
+		// Work modes decide which tabs show, so the tab row's menu does not
+		// list the tabs as pin checkboxes.
+		if (this.options.positronShowAllVisible) {
+			const actions: IAction[] = [];
+			this.options.fillExtraContextMenuActions(actions, e);
+			return actions;
+		}
+		// --- End Positron ---
 		const actions: IAction[] = this.model.visibleItems
 			.map(({ id, name, activityAction }) => {
 				const isPinned = this.isPinned(id);

@@ -49,6 +49,13 @@ export interface IPositronRightColumnService {
 
 	/** The view groups whose tabs show, in tab order. */
 	readonly shown: readonly string[];
+
+	/**
+	 * Hides the tab in front of the right column. The next shown tab comes to
+	 * front, or the column closes if none is left. If focus was in the column,
+	 * it moves to the next tab's view, else to the editor.
+	 */
+	hideFrontView(): Promise<void>;
 }
 
 /** How to move focus when the tab in front hides. */
@@ -132,6 +139,14 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 
 	get shown(): readonly string[] {
 		return this.inTabOrder(this._shown);
+	}
+
+	hideFrontView(): Promise<void> {
+		const front = this.frontViewGroup();
+		if (!this._tabFilterService.enabled || !front) {
+			return Promise.resolve();
+		}
+		return this.apply({ type: 'hidden', id: front }, 'nextTab');
 	}
 
 	/** Replaces the set with what the current mode allows. */
