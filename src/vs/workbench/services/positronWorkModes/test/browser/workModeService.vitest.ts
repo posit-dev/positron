@@ -251,6 +251,14 @@ describe('PositronWorkModeService', () => {
 
 			expect(setSize).not.toHaveBeenCalled();
 		});
+
+		it('with work modes off, leaves a narrow left column and saves nothing', async () => {
+			setWorkModesEnabled(false);
+			sidebarWidth = 170;
+			await createService();
+
+			expect({ setSize: setSize.mock.calls, widenedSaved: profileStorage.has(SIDEBAR_WIDENED_STORAGE_KEY) }).toEqual({ setSize: [], widenedSaved: false });
+		});
 	});
 
 	describe('setMode', () => {
