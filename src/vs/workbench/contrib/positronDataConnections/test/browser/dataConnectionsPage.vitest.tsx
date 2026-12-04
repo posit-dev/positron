@@ -7,7 +7,7 @@ import { IExtensionService } from '../../../../services/extensions/common/extens
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { DataConnectionsPage, DataConnectionsPageInput } from '../../browser/page/dataConnectionsPage.js';
+import { DataConnectionsPage, DataConnectionsPageInput, OpenDataConnectionsPageAction } from '../../browser/page/dataConnectionsPage.js';
 import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../browser/positronDataConnectionsConfiguration.js';
 
 describe('DataConnectionsPage', () => {
@@ -37,5 +37,31 @@ describe('DataConnectionsPage', () => {
 
 		expect({ matches: first.matches(second), resource: first.resource.toString(), name: first.getName() })
 			.toEqual({ matches: true, resource: 'positron-setup:/dataConnections', name: 'Data Connections' });
+	});
+
+	it('is in the Command Palette, and runs, only while both data connections and work modes are on', () => {
+		const { desc } = new OpenDataConnectionsPageAction();
+		const enabledWhen = (dataConnections: boolean, workModes: boolean) => {
+			const values = new Map<string, boolean>([['positronDataConnections.enabled', dataConnections], ['positronWorkModes.enabled', workModes]]);
+			return desc.precondition?.evaluate({ getValue: <T,>(key: string) => values.get(key) as T });
+		};
+
+		expect({
+			id: desc.id,
+			f1: desc.f1,
+			precondition: desc.precondition?.serialize(),
+			bothOn: enabledWhen(true, true),
+			dataConnectionsOff: enabledWhen(false, true),
+			workModesOff: enabledWhen(true, false),
+		}).toMatchInlineSnapshot(`
+			{
+			  "bothOn": true,
+			  "dataConnectionsOff": false,
+			  "f1": true,
+			  "id": "positron.dataConnections.openPage",
+			  "precondition": "positronDataConnections.enabled && positronWorkModes.enabled",
+			  "workModesOff": false,
+			}
+		`);
 	});
 });

@@ -17,6 +17,7 @@ import { ITelemetryService } from '../../../../../platform/telemetry/common/tele
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { EditorExtensions, IEditorFactoryRegistry } from '../../../../common/editor.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../../browser/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -26,6 +27,7 @@ import { PositronDataConnections } from '../positronDataConnections.js';
 import { PositronDataConnectionsEnabledContext, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../positronDataConnectionsConfiguration.js';
 import { openPositronSetupPage, PositronSetupPageInput, PositronSetupPageSerializer } from '../../../../browser/positronSetupPage/positronSetupPage.js';
 import { PositronReactSetupPagePane } from '../../../../browser/positronSetupPage/positronReactSetupPagePane.js';
+import { PositronWorkModesEnabledContext } from '../../../../services/positronWorkModes/common/workModesContextKeys.js';
 import { POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 
 /**
@@ -117,14 +119,14 @@ export class DataConnectionsPage extends PositronReactSetupPagePane {
  * The command that opens the Data Connections page, or brings it to front when it is open. The
  * Setup list in the left column runs it.
  */
-class OpenDataConnectionsPageAction extends Action2 {
+export class OpenDataConnectionsPageAction extends Action2 {
 	constructor() {
 		super({
 			id: POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID,
 			title: localize2('positron.dataConnections.openPage', "Open Data Connections"),
 			category: localize2('positron.dataConnections.category', 'Data Connections'),
 			f1: true,
-			precondition: PositronDataConnectionsEnabledContext,
+			precondition: ContextKeyExpr.and(PositronDataConnectionsEnabledContext, PositronWorkModesEnabledContext),
 		});
 	}
 
