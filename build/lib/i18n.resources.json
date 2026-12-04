@@ -235,6 +235,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/positronRightColumn",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/positronPackages",
 			"project": "vscode-workbench"
 		},
