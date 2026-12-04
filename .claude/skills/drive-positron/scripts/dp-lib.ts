@@ -22,10 +22,10 @@ import { makeLib, type Lib } from './page-lib.ts';
 import { css, names } from './selectors.ts';
 
 export type Json = { ok: boolean; [key: string]: unknown };
+export type PageFn<A> = (page: Page, args: A, lib: Lib) => Promise<Json>;
 
 /** True for what `--env` takes: the name of a variable that is set. A token can look like a name, so the environment decides. */
 export const isSetVariable = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !!process.env[name];
-export type PageFn<A> = (page: Page, args: A, lib: Lib) => Promise<Json>;
 
 // fileURLToPath, not URL.pathname: on Windows the pathname is /C:/..., which
 // path functions read as C:\C:\..., and it keeps a space as %20 everywhere.

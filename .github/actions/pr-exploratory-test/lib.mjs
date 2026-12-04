@@ -304,7 +304,7 @@ export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 		]),
 		// A branch older than `ui.sh fill --env` rejects the flag (#17625).
 		...(fillEnv
-			? [`- To type one of these values into a form field, use \`ui.sh fill NAME --env VAR\`, not a command that has the shell expand the value. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.${windows ? ' In any other command, put `MSYS_NO_PATHCONV=1` first: Git Bash rewrites a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, into a `C:/Program Files/Git/...` path.' : ''}`]
+			? [`- To type one of these values into a form field, use \`ui.sh fill NAME --env VAR\`, not a command that has the shell expand the value. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.${windows ? ' A command that has the shell expand a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, gets a `C:/Program Files/Git/...` path from Git Bash unless `MSYS_NO_PATHCONV=1` comes first.' : ''}`]
 			: windows
 				? ['- To type one of these values into a form field, put `MSYS_NO_PATHCONV=1` before the command. Otherwise Git Bash rewrites a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, into a `C:/Program Files/Git/...` path.']
 				: []),
