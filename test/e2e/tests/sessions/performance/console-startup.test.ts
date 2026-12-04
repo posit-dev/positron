@@ -22,6 +22,13 @@ test.describe('Sessions: Console Startup', {
 	tag: [tags.WIN, tags.SESSIONS, tags.PERFORMANCE]
 }, () => {
 
+	// The first Python start in a worker may rescan and wait up to 15s for an environment
+	// row (sessions.ts). Pay that once here so it stays out of the timed window.
+	test.beforeAll(async function ({ sessions }) {
+		await sessions.start('python', { reuse: false });
+		await sessions.deleteAll();
+	});
+
 	test.afterEach(async function ({ hotKeys, sessions }) {
 		await hotKeys.closeAllEditors();
 		await sessions.deleteAll();

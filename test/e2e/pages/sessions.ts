@@ -43,6 +43,14 @@ export const DEPRIORITIZED_PYTHON_SOURCES: (string | RegExp)[] = [
 	/^Python [^,]*, (\/|[A-Za-z]:\\)/,
 ];
 
+// What the environment rescan in startAndSkipMetadata learned. Module level, not per
+// Sessions, so it lasts the whole worker: each test file gets a new app, and per-app
+// state made every file pay the rescan and its 15s wait again.
+const pythonEnvironmentScan = {
+	rescanned: false,
+	versionsWithEnvironment: new Set<string>(),
+};
+
 // Quickpick labels - keep in sync with languageRuntimeActions.ts
 const INTERPRETER_SESSIONS_LABEL = 'Interpreter Sessions';
 const START_NEW_CONSOLE_SESSION_LABEL = 'Start New Console Session';
@@ -60,8 +68,6 @@ export class Sessions {
 
 	// Session management and UI elements
 	private get quickPick(): SessionQuickPick { return new SessionQuickPick(this.code, this); }
-	private readonly pythonVersionsWithEnvironment = new Set<string>();
-	private rescannedForPythonEnvironment = false;
 	get sessions() { return this.page.getByTestId(/console-(?!tab-)[a-zA-Z0-9-]+/); }
 	get sessionTabs() { return this.page.getByTestId(/console-tab/); }
 	get currentSessionTab() { return this.page.locator('.tab-button--active'); }
@@ -588,7 +594,7 @@ export class Sessions {
 					const versionKey = version ?? '';
 					const requirePreferred = language === 'Python' && !sourced?.source && !options.disambiguator
 						&& (environmentDeadline === undefined
-							? this.pythonVersionsWithEnvironment.has(versionKey) || !this.rescannedForPythonEnvironment
+							? pythonEnvironmentScan.versionsWithEnvironment.has(versionKey) || !pythonEnvironmentScan.rescanned
 							: Date.now() < environmentDeadline);
 					await this.quickinput.selectQuickInputElementContaining(rowText, {
 						timeout: 2000,
@@ -597,11 +603,11 @@ export class Sessions {
 						requirePreferred,
 					});
 					if (requirePreferred) {
-						this.pythonVersionsWithEnvironment.add(versionKey);
+						pythonEnvironmentScan.versionsWithEnvironment.add(versionKey);
 					}
 				} catch (e) {
 					if (e instanceof OnlyDeprioritizedRowsError) {
-						this.rescannedForPythonEnvironment = true;
+						pythonEnvironmentScan.rescanned = true;
 						if (environmentDeadline !== undefined) {
 							// The rescan takes several seconds to list the environments.
 							await this.quickinput.closeQuickInput().catch(() => { });
