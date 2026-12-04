@@ -7,7 +7,7 @@ import { getActiveElement, isAncestorOfActiveElement, isHTMLElement } from '../.
 import { mainWindow } from '../../../../base/browser/window.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -23,7 +23,11 @@ import { IEditorService } from '../../editor/common/editorService.js';
 import { IExtensionService } from '../../extensions/common/extensions.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
+import { IPositronViewArrangementService } from '../../positronLayout/browser/viewArrangementService.js';
+import { arrangementsEqual, parseArrangement, reconcileArrangement } from '../../positronLayout/common/viewArrangement.js';
+import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
+import { buildWorkModesArrangement, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../common/workModesPlacement.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 
 /** The mode this folder or workspace was in last. */
@@ -48,6 +52,9 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	/** Runs `onEnter` calls one at a time. */
 	private readonly _onEnterSequencer = new Sequencer();
 
+	/** Runs view placement and restores one at a time. */
+	private readonly _placementSequencer = new Sequencer();
+
 	/** Whether Chat could open Posit Assistant when the settings last changed. */
 	private _chatAvailable: boolean;
 
@@ -64,7 +71,9 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@ILogService private readonly _logService: ILogService,
 		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
+		@IPositronViewArrangementService private readonly _arrangementService: IPositronViewArrangementService,
 		@IStorageService private readonly _storageService: IStorageService,
+		@IUserDataProfileService userDataProfileService: IUserDataProfileService,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
 		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
@@ -76,7 +85,10 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		this._modeContextKey = PositronWorkModeContext.bindTo(contextKeyService);
 		this._chatAvailable = isChatAvailable(this._configurationService);
 
+		this._register(userDataProfileService.onDidChangeCurrentProfile(() => this.onDidChangeProfile()));
+
 		if (!this.enabled) {
+			this.restorePreviousArrangementAtStartup();
 			return;
 		}
 
@@ -168,6 +180,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		await this.setMode(this._current, { source: 'restore' });
 
 		await this._extensionService.whenInstalledExtensionsRegistered();
+		await this._placementSequencer.queue(() => this.placeViews());
 		this.watchForBottomPanelViewGroups();
 
 		// Skip it if the user already picked a mode, or editors restored.
@@ -175,6 +188,58 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 			return;
 		}
 		await this._onEnterSequencer.queue(() => this.runOnEnter(getWorkMode('chat')));
+	}
+
+	/**
+	 * Puts every view in its work modes place. The first time, it saves the
+	 * placement from before, so turning work modes off can bring it back.
+	 */
+	private async placeViews(): Promise<void> {
+		try {
+			const registry = this._arrangementService.getRegistry();
+			const fixed = buildWorkModesArrangement(registry);
+			if (!parseArrangement(this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE))) {
+				// Another window that started at the same time may have placed
+				// the views already. Then the capture is the fixed placement,
+				// not the user's own, so it is not saved.
+				const captured = reconcileArrangement(this._arrangementService.capture(), registry);
+				if (!arrangementsEqual(captured, fixed)) {
+					this._storageService.store(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(captured), StorageScope.PROFILE, StorageTarget.MACHINE);
+				}
+			}
+			await this._viewDescriptorService.positronAllowMoves(() => this._arrangementService.apply(fixed));
+		} catch (error) {
+			this._logService.error('[work modes] Could not place the views.', error);
+		}
+	}
+
+	/** With work modes off, brings back the placement saved at the first run, once. */
+	private async restorePreviousArrangementAtStartup(): Promise<void> {
+		await this._extensionService.whenInstalledExtensionsRegistered();
+		await this._placementSequencer.queue(() => this.restorePreviousArrangement());
+	}
+
+	private async restorePreviousArrangement(): Promise<void> {
+		const previous = parseArrangement(this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE));
+		if (!previous) {
+			return;
+		}
+		try {
+			await this._arrangementService.apply(previous);
+			this._storageService.remove(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE);
+		} catch (error) {
+			this._logService.error('[work modes] Could not restore the view placement from before work modes.', error);
+		}
+	}
+
+	/**
+	 * A profile switch changes the saved placement in place and restarts the
+	 * extension hosts. Once extensions register again, place the views for
+	 * the new profile, or restore its old placement with work modes off.
+	 */
+	private async onDidChangeProfile(): Promise<void> {
+		await Event.toPromise(this._extensionService.onDidRegisterExtensions, this._store);
+		await this._placementSequencer.queue(() => this.enabled ? this.placeViews() : this.restorePreviousArrangement());
 	}
 
 	/** Opens Posit Assistant when AI features turn on while Chat is current. */
@@ -253,7 +318,8 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	/** Moves a view group to the right column. */
 	private moveToRightColumn(container: ViewContainer): void {
 		try {
-			this._viewDescriptorService.moveViewContainerToLocation(container, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes');
+			this._viewDescriptorService.positronAllowMoves(() =>
+				this._viewDescriptorService.moveViewContainerToLocation(container, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'));
 		} catch (error) {
 			this._logService.error(`[work modes] Could not move ${container.id} to the right column.`, error);
 		}
