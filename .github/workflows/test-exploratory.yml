@@ -992,9 +992,9 @@ jobs:
           fi
           gh run cancel "$RUN_ID" -R posit-dev/positron-builds || echo "::warning::Could not cancel explore run $RUN_ID."
 
-      # A model timed out when its explore job did not succeed and ran for the
-      # whole job limit. The bot has no Checks access, so the timeout
-      # annotation cannot be read; the job's own times can.
+      # A model timed out when its explore or explore-windows job did not succeed
+      # and ran for that job's whole limit. The bot has no Checks access, so the
+      # timeout annotation cannot be read; the job's own times can.
       - name: Read the explore run
         id: run
         if: always() && steps.dispatch.outputs.run_id != ''
@@ -1002,8 +1002,10 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.final-token.outputs.token }}
           RUN_ID: ${{ steps.dispatch.outputs.run_id }}
-          # Must match the explore job's timeout-minutes in positron-builds' explore-pr.yml.
+          # Must match the explore and explore-windows jobs' timeout-minutes in
+          # positron-builds' explore-pr.yml.
           EXPLORE_TIMEOUT_MINUTES: 90
+          EXPLORE_WINDOWS_TIMEOUT_MINUTES: 120
         run: |
           set -euo pipefail
           run=$(gh api "repos/posit-dev/positron-builds/actions/runs/$RUN_ID")
@@ -1013,11 +1015,13 @@ jobs:
           gh api --paginate "repos/posit-dev/positron-builds/actions/runs/$RUN_ID/jobs?per_page=100" \
             --jq '.jobs[] | {id, name, conclusion, html_url, started_at, completed_at}' | jq -s . > "$JOBS"
           # A minute of slack: the reported times can land just under the limit.
-          timed_out=$(jq -c --argjson limit "$((EXPLORE_TIMEOUT_MINUTES * 60 - 60))" '[.[]
+          timed_out=$(jq -c --argjson linux "$((EXPLORE_TIMEOUT_MINUTES * 60 - 60))" \
+            --argjson windows "$((EXPLORE_WINDOWS_TIMEOUT_MINUTES * 60 - 60))" '[.[]
             | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped"
               and .started_at != null and .completed_at != null)
-            | select((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) >= $limit)
-            | .name | capture("^explore \\((?<m>[a-z]+)\\)$").m]' "$JOBS")
+            | (.name | capture("^explore(?<w>-windows)? \\((?<m>[a-z]+)\\)$")) as $job
+            | select((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) >= (if $job.w then $windows else $linux end))
+            | $job.m]' "$JOBS")
           echo "timed_out=$timed_out" >> "$GITHUB_OUTPUT"
 
       # A missing file means that model failed, so the download never stops the job.

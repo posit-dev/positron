@@ -675,6 +675,9 @@ export function turnCapWarning({ numTurns, maxTurns }) {
 /** The OS names the PR comment title shows, by the `os` input. */
 const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
 
+/** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
+const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
+
 const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
 
 /** Says a run nobody asked for was started on purpose, and once there is a report, asks how it did. */
@@ -696,7 +699,7 @@ function autoRunNote(hasReport) {
  * `reason` says why), `refused` (the gate would not check this run, for example
  * because the PR moved on; `reason` says why), `outdated` (the branch predates the tooling the run
  * needs, and `reason` says what to do), `cancelled`, `job-timeout` (the explore job hit
- * its limit), `scan-failed` (the secret scan blocked publishing; `scanUrl` links the
+ * its limit, which depends on `os`), `scan-failed` (the secret scan blocked publishing; `scanUrl` links the
  * scan job and nothing from the run is shown), or empty when the agent
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
@@ -726,7 +729,9 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 		return comment(['Cancelled before the agent produced a report.', run]);
 	}
 	if (state === 'job-timeout') {
-		return comment(['Stopped at the 90-minute job limit before the agent produced a report.', run]);
+		// Any OS but Windows is the default, Linux.
+		const limit = os === 'windows' ? JOB_LIMIT_MINUTES.windows : JOB_LIMIT_MINUTES.linux;
+		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run]);
 	}
 	if (state === 'scan-failed') {
 		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run]);

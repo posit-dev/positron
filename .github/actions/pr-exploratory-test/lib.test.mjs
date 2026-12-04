@@ -708,9 +708,13 @@ test('resolveDispatchOutcome keeps a published complete report over a later time
 	assert.deepEqual(resolveDispatchOutcome({ ...base, result: { ...result, outcome: 'partial' }, runConclusion: 'cancelled', timedOutModels: new Set(['m']) }), { state: 'job-timeout', reportUrl: '' });
 });
 
-test('renderPrComment on a job timeout names the 90-minute limit', () => {
-	const body = renderPrComment({ state: 'job-timeout', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA });
-	assert.match(body, /Stopped at the 90-minute job limit before the agent produced a report\./);
+test('renderPrComment on a job timeout names the limit of the OS the run used', () => {
+	const line = os => renderPrComment({ state: 'job-timeout', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, os }).split('\n').find(l => l.startsWith('Stopped'));
+	assert.deepStrictEqual(['linux', 'windows', ''].map(line), [
+		'Stopped at the 90-minute job limit before the agent produced a report.',
+		'Stopped at the 120-minute job limit before the agent produced a report.',
+		'Stopped at the 90-minute job limit before the agent produced a report.',
+	]);
 });
 
 test('renderPrComment on a failed scan links the scan job and shows nothing from the run', () => {
