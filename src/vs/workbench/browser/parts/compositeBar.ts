@@ -22,6 +22,9 @@ import { IComposite } from '../../common/composite.js';
 import { CompositeDragAndDropData, CompositeDragAndDropObserver, IDraggedCompositeData, ICompositeDragAndDrop, Before2D, toggleDropEffect, ICompositeDragAndDropObserverCallbacks } from '../dnd.js';
 import { Gesture, EventType as TouchEventType, GestureEvent } from '../../../base/browser/touch.js';
 import { MutableDisposable } from '../../../base/common/lifecycle.js';
+// --- Start Positron ---
+import { reorderCompositeBarItems } from './positronCompositeBarReorder.js';
+// --- End Positron ---
 
 export interface ICompositeBarItem {
 
@@ -270,6 +273,19 @@ export class CompositeBar extends Widget implements ICompositeBar {
 		this.model.setItems(items);
 		this.updateCompositeSwitcher(true);
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Puts the named composites in this order, keeping each one's pinned and
+	 * visible state. Unlike `move`, it does not pin anything. Unlike
+	 * `setCompositeBarItems`, it fires `onDidChange`, so the order is saved.
+	 * A bar that has not been drawn yet only updates its model.
+	 */
+	setOrder(ids: readonly string[]): void {
+		this.model.positronReorder(ids);
+		this.updateCompositeSwitcher();
+	}
+	// --- End Positron ---
 
 	getPinnedComposites(): ICompositeBarItem[] {
 		return this.model.pinnedItems;
@@ -719,6 +735,12 @@ class CompositeBarModel {
 	get visibleItems(): ICompositeBarModelItem[] {
 		return this.items.filter(item => item.visible);
 	}
+
+	// --- Start Positron ---
+	positronReorder(ids: readonly string[]): void {
+		this._items = reorderCompositeBarItems(this._items, ids);
+	}
+	// --- End Positron ---
 
 	get pinnedItems(): ICompositeBarModelItem[] {
 		return this.items.filter(item => item.visible && item.pinned);

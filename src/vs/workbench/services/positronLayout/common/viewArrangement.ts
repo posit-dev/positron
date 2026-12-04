@@ -1,0 +1,179 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/** The three areas that hold view groups. */
+export type AreaId = 'sidebar' | 'panel' | 'auxiliarybar';
+
+/** The areas, in the order an arrangement lists them. */
+export const AREA_IDS: readonly AreaId[] = ['sidebar', 'panel', 'auxiliarybar'];
+
+/**
+ * Where every view group and view sits in a window: which view groups are in
+ * each area, in icon or tab order, and which views are in each view group, in
+ * order. A plain object, so it can be saved, compared, and applied.
+ *
+ * It does not record which areas are open, their sizes, or collapsed views.
+ */
+export interface ViewArrangement {
+	readonly version: 1;
+	readonly areas: Readonly<Record<AreaId, readonly GroupArrangement[]>>;
+}
+
+/** One view group in an arrangement. */
+export interface GroupArrangement {
+	/**
+	 * A registered view group id. Undefined for a view group the user made by
+	 * dragging a view to an empty spot. VS Code gives those a new id each time
+	 * it creates one, so only their views are saved.
+	 */
+	readonly containerId?: string;
+	/** The view ids in the group, in order. */
+	readonly views: readonly string[];
+}
+
+/** What is registered right now, as the arrangement functions need it. */
+export interface ArrangementRegistry {
+	/** Registered view groups, not counting ones the user made by dragging. */
+	readonly containers: readonly {
+		readonly id: string;
+		readonly defaultArea: AreaId;
+		/** The registered sort order. Groups without one sort last. */
+		readonly order?: number;
+	}[];
+	/** Registered views, each with the view group it registered into. */
+	readonly views: readonly {
+		readonly id: string;
+		readonly defaultContainerId: string;
+	}[];
+}
+
+function compareContainers(a: { id: string; order?: number }, b: { id: string; order?: number }): number {
+	const orderA = a.order ?? Number.MAX_VALUE;
+	const orderB = b.order ?? Number.MAX_VALUE;
+	return orderA !== orderB ? orderA - orderB : a.id.localeCompare(b.id);
+}
+
+/**
+ * Builds the arrangement where every view group is in its registered area,
+ * sorted by its registered order, and every view is in the view group it
+ * registered into.
+ */
+export function buildDefaultArrangement(registry: ArrangementRegistry): ViewArrangement {
+	const areas: Record<AreaId, GroupArrangement[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	const sorted = [...registry.containers].sort(compareContainers);
+	for (const container of sorted) {
+		areas[container.defaultArea].push({
+			containerId: container.id,
+			views: registry.views.filter(view => view.defaultContainerId === container.id).map(view => view.id),
+		});
+	}
+	return { version: 1, areas };
+}
+
+/**
+ * Fits a saved arrangement to what is registered now:
+ *
+ * - drops view group and view ids that are not registered, and view groups
+ *   the user made that end up with no views
+ * - keeps only the first place of an id that appears twice
+ * - adds registered view groups the arrangement does not mention, at their
+ *   default place, and registered views it does not mention, at the end of
+ *   their default view group
+ */
+export function reconcileArrangement(saved: ViewArrangement, registry: ArrangementRegistry): ViewArrangement {
+	const registeredContainers = new Set(registry.containers.map(container => container.id));
+	const registeredViews = new Set(registry.views.map(view => view.id));
+	const seenContainers = new Set<string>();
+	const seenViews = new Set<string>();
+
+	const areas: Record<AreaId, { containerId?: string; views: string[] }[]> = { sidebar: [], panel: [], auxiliarybar: [] };
+	for (const area of AREA_IDS) {
+		for (const group of saved.areas?.[area] ?? []) {
+			if (group.containerId !== undefined && (!registeredContainers.has(group.containerId) || seenContainers.has(group.containerId))) {
+				continue;
+			}
+			const views = (group.views ?? []).filter(view => registeredViews.has(view) && !seenViews.has(view));
+			views.forEach(view => seenViews.add(view));
+			if (group.containerId === undefined) {
+				if (views.length > 0) {
+					areas[area].push({ views });
+				}
+				continue;
+			}
+			seenContainers.add(group.containerId);
+			areas[area].push({ containerId: group.containerId, views });
+		}
+	}
+
+	// Add missing view groups at their default place: after the last group in
+	// the same area that comes earlier in the default order.
+	const defaults = buildDefaultArrangement(registry);
+	for (const area of AREA_IDS) {
+		const defaultIds = defaults.areas[area].map(group => group.containerId!);
+		defaultIds.forEach((containerId, defaultIndex) => {
+			if (seenContainers.has(containerId)) {
+				return;
+			}
+			let insertAt = 0;
+			areas[area].forEach((group, index) => {
+				const groupDefaultIndex = group.containerId === undefined ? -1 : defaultIds.indexOf(group.containerId);
+				if (groupDefaultIndex !== -1 && groupDefaultIndex < defaultIndex) {
+					insertAt = index + 1;
+				}
+			});
+			areas[area].splice(insertAt, 0, { containerId, views: [] });
+			seenContainers.add(containerId);
+		});
+	}
+
+	// Add missing views to the end of their default view group.
+	for (const view of registry.views) {
+		if (seenViews.has(view.id)) {
+			continue;
+		}
+		for (const area of AREA_IDS) {
+			const group = areas[area].find(group => group.containerId === view.defaultContainerId);
+			if (group) {
+				group.views.push(view.id);
+				seenViews.add(view.id);
+				break;
+			}
+		}
+	}
+
+	return { version: 1, areas };
+}
+
+/** Whether two arrangements put every view group and view in the same place and order. */
+export function arrangementsEqual(a: ViewArrangement, b: ViewArrangement): boolean {
+	return AREA_IDS.every(area => {
+		const groupsA = a.areas[area];
+		const groupsB = b.areas[area];
+		return groupsA.length === groupsB.length && groupsA.every((group, index) =>
+			group.containerId === groupsB[index].containerId
+			&& group.views.length === groupsB[index].views.length
+			&& group.views.every((view, viewIndex) => view === groupsB[index].views[viewIndex])
+		);
+	});
+}
+
+/**
+ * Reads a saved arrangement. Returns undefined for a value that is missing,
+ * is not JSON, or has another version.
+ */
+export function parseArrangement(value: string | undefined): ViewArrangement | undefined {
+	if (!value) {
+		return undefined;
+	}
+	try {
+		const parsed = JSON.parse(value) as Partial<ViewArrangement> | null;
+		if (parsed?.version !== 1 || typeof parsed.areas !== 'object' || parsed.areas === null) {
+			return undefined;
+		}
+		return parsed as ViewArrangement;
+	} catch {
+		return undefined;
+	}
+}
