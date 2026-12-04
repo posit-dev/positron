@@ -7,10 +7,13 @@ import { localize } from '../../../../nls.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 import { IPositronHelpService } from './positronHelpService.js';
 
 /**
  * Whether the Help view has a help topic to show.
+ *
+ * Set only while work modes are on.
  */
 export const POSITRON_HELP_HAS_CONTENT = new RawContextKey<boolean>(
 	'positronHelp.hasContent',
@@ -29,6 +32,10 @@ export class PositronHelpContextKeysContribution extends Disposable implements I
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super();
+		// The key exists only while work modes are on.
+		if (!isWorkModesEnabled()) {
+			return;
+		}
 		const hasContent = POSITRON_HELP_HAS_CONTENT.bindTo(contextKeyService);
 		const update = () => hasContent.set(!!positronHelpService.currentHelpEntry);
 		update();

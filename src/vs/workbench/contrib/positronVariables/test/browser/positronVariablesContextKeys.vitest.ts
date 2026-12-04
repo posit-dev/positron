@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyValue, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -17,10 +18,12 @@ describe('PositronVariablesContextKeysContribution', () => {
 	const onDidChangeForegroundSession = new Emitter<ILanguageRuntimeSession | undefined>();
 	const session = stubInterface<ILanguageRuntimeSession>();
 
-	const contextKeyService = new MockContextKeyService();
+	let contextKeyService: MockContextKeyService;
 
 	const ctx = createLightTestContainer()
-		.stub(IContextKeyService, contextKeyService)
+		.stub(IContextKeyService, {
+			createKey: <T extends ContextKeyValue>(key: string, defaultValue: T | undefined) => contextKeyService.createKey(key, defaultValue),
+		})
 		.stub(IRuntimeSessionService, {
 			get foregroundSession() { return foregroundSession; },
 			onDidChangeForegroundSession: onDidChangeForegroundSession.event,
@@ -28,7 +31,13 @@ describe('PositronVariablesContextKeysContribution', () => {
 		.build();
 
 	beforeEach(() => {
+		contextKeyService = new MockContextKeyService();
+		setWorkModesEnabled(true);
 		foregroundSession = undefined;
+	});
+
+	afterEach(() => {
+		setWorkModesEnabled(false);
 	});
 
 	function create(): void {
@@ -59,5 +68,14 @@ describe('PositronVariablesContextKeysContribution', () => {
 		foregroundSession = undefined;
 		onDidChangeForegroundSession.fire(undefined);
 		expect(hasSession()).toBe(false);
+	});
+
+	it('does nothing while work modes are off', () => {
+		setWorkModesEnabled(false);
+		foregroundSession = session;
+		create();
+		onDidChangeForegroundSession.fire(session);
+		expect(hasSession()).toBeUndefined();
+		expect(onDidChangeForegroundSession.hasListeners()).toBe(false);
 	});
 });

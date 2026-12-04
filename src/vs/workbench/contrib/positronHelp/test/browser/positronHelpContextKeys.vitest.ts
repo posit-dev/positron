@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyValue, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IHelpEntry } from '../../browser/helpEntry.js';
@@ -18,10 +19,12 @@ describe('PositronHelpContextKeysContribution', () => {
 	const onDidChangeCurrentHelpEntry = new Emitter<IHelpEntry | undefined>();
 	const helpEntry = stubInterface<IHelpEntry>();
 
-	const contextKeyService = new MockContextKeyService();
+	let contextKeyService: MockContextKeyService;
 
 	const ctx = createLightTestContainer()
-		.stub(IContextKeyService, contextKeyService)
+		.stub(IContextKeyService, {
+			createKey: <T extends ContextKeyValue>(key: string, defaultValue: T | undefined) => contextKeyService.createKey(key, defaultValue),
+		})
 		.stub(IPositronHelpService, {
 			get currentHelpEntry() { return currentHelpEntry; },
 			onDidChangeCurrentHelpEntry: onDidChangeCurrentHelpEntry.event,
@@ -29,7 +32,13 @@ describe('PositronHelpContextKeysContribution', () => {
 		.build();
 
 	beforeEach(() => {
+		contextKeyService = new MockContextKeyService();
+		setWorkModesEnabled(true);
 		currentHelpEntry = undefined;
+	});
+
+	afterEach(() => {
+		setWorkModesEnabled(false);
 	});
 
 	function create(): void {
@@ -60,5 +69,14 @@ describe('PositronHelpContextKeysContribution', () => {
 		currentHelpEntry = undefined;
 		onDidChangeCurrentHelpEntry.fire(undefined);
 		expect(hasContent()).toBe(false);
+	});
+
+	it('does nothing while work modes are off', () => {
+		setWorkModesEnabled(false);
+		currentHelpEntry = helpEntry;
+		create();
+		onDidChangeCurrentHelpEntry.fire(helpEntry);
+		expect(hasContent()).toBeUndefined();
+		expect(onDidChangeCurrentHelpEntry.hasListeners()).toBe(false);
 	});
 });

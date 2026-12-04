@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyValue, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronConsoleInstance, IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -18,10 +19,12 @@ describe('PositronConsoleContextKeysContribution', () => {
 	const onDidDeletePositronConsoleInstance = new Emitter<IPositronConsoleInstance>();
 	const instance = stubInterface<IPositronConsoleInstance>();
 
-	const contextKeyService = new MockContextKeyService();
+	let contextKeyService: MockContextKeyService;
 
 	const ctx = createLightTestContainer()
-		.stub(IContextKeyService, contextKeyService)
+		.stub(IContextKeyService, {
+			createKey: <T extends ContextKeyValue>(key: string, defaultValue: T | undefined) => contextKeyService.createKey(key, defaultValue),
+		})
 		.stub(IPositronConsoleService, {
 			get positronConsoleInstances() { return instances; },
 			onDidStartPositronConsoleInstance: onDidStartPositronConsoleInstance.event,
@@ -30,7 +33,13 @@ describe('PositronConsoleContextKeysContribution', () => {
 		.build();
 
 	beforeEach(() => {
+		contextKeyService = new MockContextKeyService();
+		setWorkModesEnabled(true);
 		instances = [];
+	});
+
+	afterEach(() => {
+		setWorkModesEnabled(false);
 	});
 
 	function create(): void {
@@ -61,5 +70,15 @@ describe('PositronConsoleContextKeysContribution', () => {
 		instances = [];
 		onDidDeletePositronConsoleInstance.fire(instance);
 		expect(hasInstances()).toBe(false);
+	});
+
+	it('does nothing while work modes are off', () => {
+		setWorkModesEnabled(false);
+		instances = [instance];
+		create();
+		onDidStartPositronConsoleInstance.fire(instance);
+		onDidDeletePositronConsoleInstance.fire(instance);
+		expect(hasInstances()).toBeUndefined();
+		expect([onDidStartPositronConsoleInstance.hasListeners(), onDidDeletePositronConsoleInstance.hasListeners()]).toEqual([false, false]);
 	});
 });

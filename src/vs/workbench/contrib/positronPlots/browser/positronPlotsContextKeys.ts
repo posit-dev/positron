@@ -7,10 +7,13 @@ import { localize } from '../../../../nls.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 import { IPositronPlotsService, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
 
 /**
  * Whether the Plots view has a plot to show. False while plots are shown in a separate window.
+ *
+ * Set only while work modes are on.
  */
 export const POSITRON_PLOTS_HAS_PLOTS = new RawContextKey<boolean>(
 	'positronPlots.hasPlots',
@@ -29,6 +32,10 @@ export class PositronPlotsContextKeysContribution extends Disposable implements 
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super();
+		// The key exists only while work modes are on.
+		if (!isWorkModesEnabled()) {
+			return;
+		}
 		const hasPlots = POSITRON_PLOTS_HAS_PLOTS.bindTo(contextKeyService);
 		const update = () => {
 			hasPlots.set(

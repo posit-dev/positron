@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyValue, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronPlotClient, IPositronPlotsService, PlotsDisplayLocation } from '../../../../services/positronPlots/common/positronPlots.js';
@@ -21,10 +22,12 @@ describe('PositronPlotsContextKeysContribution', () => {
 	const onDidChangeDisplayLocation = new Emitter<PlotsDisplayLocation>();
 	const plot = stubInterface<IPositronPlotClient>({ id: 'plot-1' });
 
-	const contextKeyService = new MockContextKeyService();
+	let contextKeyService: MockContextKeyService;
 
 	const ctx = createLightTestContainer()
-		.stub(IContextKeyService, contextKeyService)
+		.stub(IContextKeyService, {
+			createKey: <T extends ContextKeyValue>(key: string, defaultValue: T | undefined) => contextKeyService.createKey(key, defaultValue),
+		})
 		.stub(IPositronPlotsService, {
 			get positronPlotInstances() { return plots; },
 			get displayLocation() { return displayLocation; },
@@ -36,8 +39,14 @@ describe('PositronPlotsContextKeysContribution', () => {
 		.build();
 
 	beforeEach(() => {
+		contextKeyService = new MockContextKeyService();
+		setWorkModesEnabled(true);
 		plots = [];
 		displayLocation = PlotsDisplayLocation.MainWindow;
+	});
+
+	afterEach(() => {
+		setWorkModesEnabled(false);
 	});
 
 	function create(): void {
@@ -88,5 +97,17 @@ describe('PositronPlotsContextKeysContribution', () => {
 		displayLocation = PlotsDisplayLocation.MainWindow;
 		onDidChangeDisplayLocation.fire(displayLocation);
 		expect(hasPlots()).toBe(true);
+	});
+
+	it('does nothing while work modes are off', () => {
+		setWorkModesEnabled(false);
+		plots = [plot];
+		create();
+		onDidEmitPlot.fire(plot);
+		onDidRemovePlot.fire(plot.id);
+		onDidReplacePlots.fire(plots);
+		onDidChangeDisplayLocation.fire(displayLocation);
+		expect(hasPlots()).toBeUndefined();
+		expect([onDidEmitPlot.hasListeners(), onDidRemovePlot.hasListeners(), onDidReplacePlots.hasListeners(), onDidChangeDisplayLocation.hasListeners()]).toEqual([false, false, false, false]);
 	});
 });
