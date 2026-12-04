@@ -778,9 +778,11 @@ describe('QuartoExecutionManager', () => {
 		];
 		const compiled = 'Rcpp::sourceCpp(code = r"--(#include <Rcpp.h>\n// [[Rcpp::export]]\nint one() { return 1; })--")';
 
-		/** Use a real text model with the given lines for the document. */
-		function useDocument(cells: QuartoCodeCell[], lines: string[], primaryLanguage: string): void {
-			mockDocumentModelService.setMockModel(new MockQuartoDocumentModel(cells, lines, primaryLanguage));
+		/** Use a real text model with the given lines for the document, which knitr renders unless `knitrEngine` is false. */
+		function useDocument(cells: QuartoCodeCell[], lines: string[], primaryLanguage: string, knitrEngine = true): void {
+			const model = new MockQuartoDocumentModel(cells, lines, primaryLanguage);
+			model.knitrEngine = knitrEngine;
+			mockDocumentModelService.setMockModel(model);
 			mockEditorService.textModel = ctx.disposables.add(modelService.createModel(lines.join('\n'), null));
 		}
 
@@ -860,6 +862,20 @@ describe('QuartoExecutionManager', () => {
 			expect(sent).toEqual([compiled]);
 			expect(executionManager.getExecutionState(first.id)).toBe(CellExecutionState.Completed);
 			expect(executionManager.getExecutionState(second.id)).toBe(CellExecutionState.Idle);
+		});
+
+		it('leaves an {Rcpp} cell alone in a document knitr does not render, without failing it', async () => {
+			// e.g. `engine: jupyter` with an R kernel: render never compiles the cell
+			const cell = rcppCell('rcpp-jupyter', 2, 5);
+			useDocument([cell], documentLines, 'r', false);
+			const executeSpy = vi.spyOn(mockSession, 'execute');
+			const consoleSpy = vi.spyOn(mockConsoleService, 'executeCode');
+
+			await executionManager.executeCell(URI.file('/rcpp-jupyter.qmd'), cell);
+
+			expect(executeSpy).not.toHaveBeenCalled();
+			expect(consoleSpy).not.toHaveBeenCalled();
+			expect(executionManager.getExecutionState(cell.id)).toBe(CellExecutionState.Idle);
 		});
 	});
 

@@ -5,6 +5,7 @@
 
 // CSS.
 import './positronDynamicModalDialog.css';
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -335,7 +336,7 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 					button at all from trying to navigate.
 				*/}
 				<form className='positron-dynamic-modal-dialog-form' onSubmit={event => event.preventDefault()}>
-					<div className='content-area' style={{
+					<div className='content-area positron-scrollbar' style={{
 						minHeight: props.contentMinHeight,
 						maxHeight: props.contentMaxHeight,
 					}}>

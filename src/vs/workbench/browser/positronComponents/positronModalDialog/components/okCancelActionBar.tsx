@@ -18,6 +18,7 @@ import { PlatformNativeDialogActionBar } from './platformNativeDialogActionBar.j
  * OKCancelActionBarProps interface.
  * @param okButtonTitle The title of the OK button.
  * @param cancelButtonTitle The title of the Cancel button.
+ * @param okAriaDisabled Whether the OK button is disabled but stays focusable, such as while busy.
  * @param preActions The pre-actions to render before the OK and cancel buttons.
  * @param onAccept The function to call when the OK button is clicked.
  * @param onCancel The function to call when the Cancel button is clicked.
@@ -26,6 +27,7 @@ interface OKCancelActionBarProps {
 	okButtonTitle?: string;
 	cancelButtonTitle?: string;
 	okDisabled?: boolean;
+	okAriaDisabled?: boolean;
 	preActions?: () => ReactElement;
 	onAccept: () => void;
 	onCancel: () => void;
@@ -39,7 +41,7 @@ interface OKCancelActionBarProps {
 export const OKCancelActionBar = (props: OKCancelActionBarProps) => {
 	const preActions = props.preActions ? props.preActions() : null;
 	const okButton = (
-		<Button className='action-bar-button default' disabled={props.okDisabled} onPressed={props.onAccept}>
+		<Button ariaDisabled={props.okAriaDisabled} className='action-bar-button default' disabled={props.okDisabled} onPressed={props.onAccept}>
 			{props.okButtonTitle ?? localize('positronOK', "OK")}
 		</Button>
 	);

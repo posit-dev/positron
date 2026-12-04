@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Other dependencies.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import * as DOM from '../../../../../base/browser/dom.js';
 import { localize } from '../../../../../nls.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
@@ -63,7 +64,7 @@ export class DataConnectionNodeDetailsEditor extends EditorPane {
 
 		// Create the container. It is focusable, but out of the tab order, so that focusing the
 		// editor lands on the page rather than nowhere.
-		this._container = DOM.$('.data-connection-node-details-editor-container');
+		this._container = DOM.$('.data-connection-node-details-editor-container.positron-scrollbar');
 		this._container.tabIndex = -1;
 	}
 

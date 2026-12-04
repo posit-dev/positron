@@ -1,0 +1,36 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * Thin, theme-colored scrollbars for an element the browser scrolls (overflow: auto).
+ * Add the positron-scrollbar class to the scrolling element itself. To change the 8px
+ * size, set --_positron-scrollbar-size on that element or an ancestor.
+ */
+.positron-scrollbar::-webkit-scrollbar {
+	width: var(--_positron-scrollbar-size, 8px);
+	height: var(--_positron-scrollbar-size, 8px);
+}
+
+.positron-scrollbar::-webkit-scrollbar-track {
+	background: var(--vscode-scrollbar-background, transparent);
+}
+
+.positron-scrollbar::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+.positron-scrollbar::-webkit-scrollbar-thumb {
+	min-width: 20px;
+	min-height: 20px;
+	background-color: var(--vscode-scrollbarSlider-background);
+}
+
+.positron-scrollbar::-webkit-scrollbar-thumb:hover {
+	background-color: var(--vscode-scrollbarSlider-hoverBackground);
+}
+
+.positron-scrollbar::-webkit-scrollbar-thumb:active {
+	background-color: var(--vscode-scrollbarSlider-activeBackground);
+}

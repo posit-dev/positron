@@ -1,0 +1,32 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.plot-pan-zoom {
+	display: flex;
+	overflow: auto;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.plot-pan-zoom.grab {
+	cursor: grab;
+}
+
+.plot-pan-zoom.grabbing {
+	cursor: grabbing;
+}
+
+/* Auto margins center the box while it is smaller than the scroller and drop to 0 when it is larger, so all of it can be scrolled to. */
+.plot-pan-zoom .plot-image-box {
+	position: relative;
+	flex: none;
+	margin: auto;
+}
+
+.plot-pan-zoom .plot-image-box img.plot {
+	display: block;
+	width: 100%;
+	height: 100%;
+}

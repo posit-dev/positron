@@ -1864,23 +1864,24 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				resolve();
 			};
 
-			this._socket.ws.onerror = (err: any) => {
-				this.log(`Websocket error: ${JSON.stringify(err)}`, vscode.LogLevel.Error);
+			this._socket.ws.onerror = (err) => {
+				const errorText = summarizeError(err.error);
+				this.log(`Websocket error: ${errorText}`, vscode.LogLevel.Error);
 				if (this._connected.isOpen()) {
 					// If the error happened after the connection was established,
-					// something bad happened. Close the connected barrier and
+					// the connection was lost. Close the connected barrier and
 					// show an error.
 					this.closeConnectedBarrier();
-					vscode.window.showErrorMessage(`Error connecting to ${this.dynState.sessionName} (${this.metadata.sessionId}): ${JSON.stringify(err)}`);
+					vscode.window.showErrorMessage(vscode.l10n.t('Lost connection to {0} ({1}): {2}', this.dynState.sessionName, this.metadata.sessionId, errorText));
 				} else {
 					// The connection never established; reject the promise and
 					// let the caller handle it.
-					reject(err);
+					reject(err.error);
 				}
 			};
 
-			this._socket.ws.onclose = (evt: any) => {
-				this.log(`Websocket closed with kernel in status ${this._runtimeState}: ${JSON.stringify(evt)}`, vscode.LogLevel.Info);
+			this._socket.ws.onclose = (evt) => {
+				this.log(`Websocket closed with kernel in status ${this._runtimeState} (code ${evt.code}${evt.reason ? `: ${evt.reason}` : ''})`, vscode.LogLevel.Info);
 
 				// Only fire the disconnected event if we are eligible to
 				// reconnect

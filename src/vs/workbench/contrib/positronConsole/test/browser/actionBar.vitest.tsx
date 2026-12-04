@@ -10,6 +10,11 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 
+/**
+ * The right actions from the action bar's latest render, with their overflow menu items.
+ */
+const renderedActions = vi.hoisted(() => ({ rightActions: [] as DynamicActionBarAction[] }));
+
 // The real PositronDynamicActionBar lays its actions out by measured width,
 // which is 0 in jsdom, so it renders nothing. Render the action components
 // directly instead so the buttons are present.
@@ -17,13 +22,14 @@ vi.mock('../../../../../platform/positronActionBar/browser/positronDynamicAction
 	const actual = await importOriginal<typeof import('../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js')>();
 	return {
 		...actual,
-		PositronDynamicActionBar: ({ leftActions, rightActions }: { leftActions: DynamicActionBarAction[]; rightActions: DynamicActionBarAction[] }) => (
-			<div>
+		PositronDynamicActionBar: ({ leftActions, rightActions }: { leftActions: DynamicActionBarAction[]; rightActions: DynamicActionBarAction[] }) => {
+			renderedActions.rightActions = rightActions;
+			return <div>
 				{[...leftActions, ...rightActions].map((action, i) => (
 					<div key={i}>{typeof action.component === 'function' ? action.component() : action.component}</div>
 				))}
-			</div>
-		),
+			</div>;
+		},
 	};
 });
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
@@ -44,7 +50,8 @@ describe('ActionBar', () => {
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
-	const container = stubInterface<IReactComponentContainer>();
+	const takeFocus = vi.fn();
+	const container = stubInterface<IReactComponentContainer>({ takeFocus });
 
 	// Disposes emitters created for busy sessions.
 	const disposables = new DisposableStore();
@@ -169,5 +176,100 @@ describe('ActionBar', () => {
 		// Switch back to the still-busy console: the interrupt button must return.
 		act(() => consoleService.setActivePositronConsoleSession('busy'));
 		expect(screen.getByRole('button', { name: /Interrupt/ })).toBeInTheDocument();
+	});
+
+	it('focuses the Console view after the delete button deletes a console, but not after a cancel', async () => {
+		addIdleConsoleInstance('delete-focus');
+		const deleteConsole = vi.spyOn(ctx.reactServices.positronConsoleService, 'deleteConsole')
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(true);
+
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar showDeleteButton reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+		const user = userEvent.setup();
+		const deleteButton = screen.getByRole('button', { name: 'Delete Session' });
+
+		// The user cancels deleting a busy session.
+		await user.click(deleteButton);
+		await waitFor(() => expect(deleteConsole).toHaveBeenCalledTimes(1));
+		const focusRequestsAfterCancel = takeFocus.mock.calls.length;
+
+		await user.click(deleteButton);
+		await waitFor(() => expect(deleteConsole).toHaveBeenCalledTimes(2));
+
+		await waitFor(() => expect({ focusRequestsAfterCancel, focusRequestsAfterDelete: takeFocus.mock.calls.length })
+			.toEqual({ focusRequestsAfterCancel: 0, focusRequestsAfterDelete: 1 }));
+		expect(deleteConsole).toHaveBeenCalledWith('delete-focus');
+	});
+
+	it('disables Restart and Delete in the overflow menu whenever their buttons are disabled', () => {
+		const sessionMetadata: IRuntimeSessionMetadata = {
+			sessionId: 'starting',
+			sessionMode: LanguageRuntimeSessionMode.Console,
+			notebookUri: undefined,
+			createdTimestamp: 0,
+			startReason: 'test',
+			owner: 'user',
+		};
+		const runtimeMetadata = stubInterface<ILanguageRuntimeMetadata>({
+			languageName: 'Python',
+			languageId: 'python',
+			base64EncodedIconSvg: undefined,
+		});
+		const instance = new TestPositronConsoleInstance('starting', 'Python', sessionMetadata, runtimeMetadata);
+		const runtimeStateEmitter = disposables.add(new Emitter<RuntimeState>());
+		instance.attachRuntimeSession(stubInterface<ILanguageRuntimeSession>({
+			sessionId: 'starting',
+			getRuntimeState: () => RuntimeState.Idle,
+			onDidChangeRuntimeState: runtimeStateEmitter.event,
+			onDidReceiveRuntimeClientEvent: Event.None,
+			dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ busy: false, currentWorkingDirectory: '' }),
+		}), SessionAttachMode.Connected);
+		instance.setState(PositronConsoleState.Ready);
+		(ctx.get(IPositronConsoleService) as TestPositronConsoleService).addTestConsoleInstance(instance);
+
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar showDeleteButton reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+		/**
+		 * Reports which buttons and overflow menu items are disabled.
+		 */
+		const disabledControls = () => {
+			const overflowMenuItemDisabled = (commandId: string) => renderedActions.rightActions
+				.find(action => action.overflowContextMenuItem?.commandId === commandId)
+				?.overflowContextMenuItem?.disabled ?? false;
+			return {
+				restartButton: screen.getByRole('button', { name: /Restart/ }).matches(':disabled'),
+				restartMenuItem: overflowMenuItemDisabled('positron.restartRuntime'),
+				deleteButton: screen.getByRole('button', { name: 'Delete Session' }).matches(':disabled'),
+				deleteMenuItem: overflowMenuItemDisabled('positron.trashSession'),
+			};
+		};
+		const whileIdle = disabledControls();
+
+		// While the runtime starts, the console can neither shut down nor start.
+		act(() => runtimeStateEmitter.fire(RuntimeState.Starting));
+
+		expect({ whileIdle, whileStarting: disabledControls() }).toMatchInlineSnapshot(`
+			{
+			  "whileIdle": {
+			    "deleteButton": false,
+			    "deleteMenuItem": false,
+			    "restartButton": false,
+			    "restartMenuItem": false,
+			  },
+			  "whileStarting": {
+			    "deleteButton": true,
+			    "deleteMenuItem": true,
+			    "restartButton": true,
+			    "restartMenuItem": true,
+			  },
+			}
+		`);
 	});
 });

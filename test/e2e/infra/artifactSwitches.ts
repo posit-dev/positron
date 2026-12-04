@@ -17,3 +17,17 @@ export function isArtifactEnabled(name: ArtifactSwitch, env: NodeJS.ProcessEnv =
 	if (value === 'off') { return false; }
 	return !env.CI;
 }
+
+export interface TestAttempt {
+	status?: string;
+	expectedStatus: string;
+	retry: number;
+}
+
+/**
+ * Whether a per-test artifact is kept: always locally, and in CI only for a test
+ * that failed or is a retry.
+ */
+export function isKeptForTest(attempt: TestAttempt, env: NodeJS.ProcessEnv = process.env): boolean {
+	return !env.CI || attempt.status !== attempt.expectedStatus || attempt.retry > 0;
+}

@@ -5,6 +5,7 @@
 
 // CSS.
 import './pathDisplay.css';
+import '../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useState } from 'react';
@@ -36,7 +37,7 @@ export function PathDisplay({ pathService, pathComponents, maxLength = 255 }: Ne
 			});
 	}, [pathComponents, pathService.path, maxLength]);
 
-	return <code className='formatted-path-display'>
+	return <code className='formatted-path-display positron-scrollbar'>
 		{formattedPath}
 	</code>;
 }

@@ -21,13 +21,8 @@ suite('sql.runStatement', () => {
 	let shownMessages: string[];
 
 	suiteSetup(async () => {
-		// The command is registered once the extension is active and `sql.enabled` is on.
+		// The command is registered once the extension is active, `sql.enabled` being on by default.
 		await vscode.extensions.getExtension('positron.positron-sql')!.activate();
-		await vscode.workspace.getConfiguration('sql').update('enabled', true, vscode.ConfigurationTarget.Global);
-	});
-
-	suiteTeardown(async () => {
-		await vscode.workspace.getConfiguration('sql').update('enabled', undefined, vscode.ConfigurationTarget.Global);
 	});
 
 	setup(() => {
@@ -54,6 +49,24 @@ suite('sql.runStatement', () => {
 			// The second press asked again, rather than returning early on the first's guard.
 			{ first: true, second: true, notifications: 2 },
 		);
+	});
+
+	test('sql.enabled switched off and back on: the command does nothing while off, then reaches the new session', async () => {
+		// The command is registered once, at activation, and outlives the session it passes to.
+		await vscode.window.showTextDocument(await sqlDocument('SELECT 1;'));
+		const configuration = vscode.workspace.getConfiguration('sql');
+		try {
+			await configuration.update('enabled', false, vscode.ConfigurationTarget.Global);
+			const offSettled = await settlesWithin(vscode.commands.executeCommand('sql.runStatement'));
+			const off = { settled: offSettled, notifications: shownMessages.length };
+			await configuration.update('enabled', undefined, vscode.ConfigurationTarget.Global);
+			const onSettled = await settlesWithin(vscode.commands.executeCommand('sql.runStatement'));
+			const on = { settled: onSettled, notifications: shownMessages.length };
+
+			assert.deepStrictEqual({ off, on }, { off: { settled: true, notifications: 0 }, on: { settled: true, notifications: 1 } });
+		} finally {
+			await configuration.update('enabled', undefined, vscode.ConfigurationTarget.Global);
+		}
 	});
 
 	for (const command of ['sql.runStatementWithoutAdvancing', 'sql.runToCurrentLine', 'sql.runFromCurrentLine']) {

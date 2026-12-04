@@ -40,9 +40,15 @@ export interface PostgreSQLFieldConfig {
 	host?: string;
 	port?: number;
 	user?: string;
-	password?: string;
+	// A function is called for every new client, so a short-lived access token (Microsoft Entra ID
+	// on Azure Database for PostgreSQL) is fetched fresh for each connect and reconnect.
+	password?: string | (() => Promise<string>);
 	database?: string;
 	ssl?: boolean;
+	// When set with `ssl`, the server certificate is verified against the trusted CAs and the host
+	// name (libpq's sslmode "verify-full"). Required when the password is a bearer token that must
+	// not reach anyone but the real server.
+	sslVerify?: boolean;
 	// Paths to the PEM files for client-certificate authentication. When any is set, SSL is enabled
 	// regardless of `ssl`, and the server certificate is verified only when `sslRootCert` is supplied.
 	sslRootCert?: string;
@@ -64,18 +70,24 @@ export type PostgreSQLConnectionConfig =
  * Builds the `ssl` option for the pg Client from the discrete connection fields. Returns false when
  * SSL is off, a permissive object when SSL is requested without certificates, and a full TLS option
  * set (reading the certificate files into memory) for client-certificate authentication. The server
- * certificate is verified only when a CA certificate is supplied.
+ * certificate is verified when a CA certificate is supplied or `sslVerify` is set. Without a CA file,
+ * verification uses the trusted CAs, which the extension host extends with the operating system's.
  */
 function buildSslConfig(config: PostgreSQLFieldConfig): boolean | ConnectionOptions {
 	if (config.sslRootCert || config.sslCert || config.sslKey) {
 		return {
-			rejectUnauthorized: Boolean(config.sslRootCert),
+			rejectUnauthorized: Boolean(config.sslRootCert) || config.sslVerify === true,
 			ca: config.sslRootCert ? readFileSync(config.sslRootCert) : undefined,
 			cert: config.sslCert ? readFileSync(config.sslCert) : undefined,
 			key: config.sslKey ? readFileSync(config.sslKey) : undefined,
 		};
 	}
-	return config.ssl ? { rejectUnauthorized: false } : false;
+	if (!config.ssl) {
+		return false;
+	}
+	// pg sets the TLS server name to the host (unless it is an IP address), so Node checks the
+	// certificate against the host the user named.
+	return { rejectUnauthorized: config.sslVerify === true };
 }
 
 /**

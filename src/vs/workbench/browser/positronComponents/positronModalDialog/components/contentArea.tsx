@@ -5,6 +5,7 @@
 
 // CSS.
 import './contentArea.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren } from 'react';
@@ -15,7 +16,7 @@ import { PropsWithChildren } from 'react';
 export const ContentArea = (props: PropsWithChildren) => {
 	// Render.
 	return (
-		<div className='content-area'>
+		<div className='content-area positron-scrollbar'>
 			{props.children}
 		</div>
 	);

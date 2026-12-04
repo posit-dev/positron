@@ -2369,6 +2369,19 @@ export default defineConfig(
 						'@testing-library/react',
 					]
 				},
+				{
+					// Vitest helpers shared by one contrib's tests; excluded from the main build.
+					'target': 'src/vs/workbench/contrib/*/test/vitest/**',
+					'restrictions': [
+						'vs/base/**',
+						'vs/platform/**',
+						'vs/editor/**',
+						'vs/workbench/**',
+						'vs/test/vitest/**',
+						'@testing-library/react',
+						'@testing-library/user-event',
+					]
+				},
 				// --- End Positron ---
 				{
 					'target': 'src/vs/nls.ts',

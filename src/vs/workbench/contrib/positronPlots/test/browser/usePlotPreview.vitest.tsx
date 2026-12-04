@@ -9,7 +9,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { usePlotPreview } from '../../browser/modalDialogs/usePlotPreview.js';
-import { FakeRender, plot } from './fakeRender.js';
+import { FakeRender, plot } from '../vitest/plotDialogTestUtils.js';
 
 describe('usePlotPreview', () => {
 	let closeEmitter: Emitter<void>;
@@ -22,7 +22,7 @@ describe('usePlotPreview', () => {
 		client = stubInterface<PlotClientInstance>({
 			onDidClose: closeEmitter.event,
 			renderOnce: vi.fn(() => {
-				const r = new FakeRender(vi.fn());
+				const r = new FakeRender();
 				renders.push(r);
 				return r;
 			}),
@@ -162,5 +162,42 @@ describe('usePlotPreview', () => {
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(result.current.status).toBe('idle');
 		expect(result.current.failed).toBe(false);
+	});
+
+	it('draws at the intrinsic size for a request with no size', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 2));
+		act(() => result.current.request(undefined));
+		expect(client.renderOnce).toHaveBeenCalledWith(undefined, 2);
+		await finish(0, 640, 480);
+		expect(result.current.shownSize).toBeUndefined();
+	});
+
+	it('does not redraw a repeated no-size request', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		expect(result.current.shownSize).toBeNull();
+		act(() => result.current.request(undefined));
+		await finish(0, 640, 480);
+		act(() => result.current.request(undefined));
+		expect(renders).toHaveLength(1);
+		expect(result.current.status).toBe('idle');
+
+		// The same pixels at a typed size are a different request.
+		act(() => result.current.request({ width: 640, height: 480 }));
+		expect(renders).toHaveLength(2);
+	});
+
+	it('replaces a pending no-size draw with a sized one', () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request(undefined));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		expect(renders[0].cancel).toHaveBeenCalledOnce();
+		expect(renders).toHaveLength(2);
+	});
+
+	it('reports the requested size of the shown preview', async () => {
+		const { result } = renderHook(() => usePlotPreview(client, 1));
+		act(() => result.current.request({ width: 200, height: 100 }));
+		await finish(0, 200, 100);
+		expect(result.current.shownSize).toEqual({ width: 200, height: 100 });
 	});
 });

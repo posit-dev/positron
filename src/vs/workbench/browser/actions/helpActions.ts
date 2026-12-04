@@ -461,6 +461,27 @@ registerAction2(class extends Action2 {
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
+			id: 'positron.help.survey',
+			title: localize2('positron.help.survey', 'Take the Positron Survey'),
+			category: Categories.Help,
+			f1: true,
+			menu: {
+				id: MenuId.MenubarHelpMenu,
+				group: '2_positron',
+				order: 2
+			}
+		});
+	}
+
+	run(accessor: ServicesAccessor): void {
+		const openerService = accessor.get(IOpenerService);
+		openerService.open(URI.parse('https://survey.positron.posit.co?src=ide'));
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
 			id: 'workbench.action.openPositronNewsletterSignup',
 			title: localize2('openPositronNewsletterSignup', 'Sign Up for Positron Updates'),
 			category: Categories.Help,
@@ -468,7 +489,7 @@ registerAction2(class extends Action2 {
 			menu: {
 				id: MenuId.MenubarHelpMenu,
 				group: '2_positron',
-				order: 2
+				order: 3
 			}
 		});
 	}
@@ -489,7 +510,7 @@ registerAction2(class extends Action2 {
 			menu: {
 				id: MenuId.MenubarHelpMenu,
 				group: '2_positron',
-				order: 3
+				order: 4
 			}
 		});
 	}
@@ -497,6 +518,27 @@ registerAction2(class extends Action2 {
 	run(accessor: ServicesAccessor): void {
 		const openerService = accessor.get(IOpenerService);
 		openerService.open(URI.parse('https://posit.co/resources/cheatsheets/'));
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'positron.help.positAcademy',
+			title: localize2('positron.help.positAcademy', 'Positron Courses on Posit Academy'),
+			category: Categories.Help,
+			f1: true,
+			menu: {
+				id: MenuId.MenubarHelpMenu,
+				group: '2_positron',
+				order: 5
+			}
+		});
+	}
+
+	run(accessor: ServicesAccessor): void {
+		const openerService = accessor.get(IOpenerService);
+		openerService.open(URI.parse('https://pos.it/positron-academy'));
 	}
 });
 // --- End Positron ---

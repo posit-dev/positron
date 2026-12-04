@@ -197,15 +197,10 @@ looks like a quiet day. The wiki's Intake Rotation page is the source of truth f
 tickets live; if this query ever returns zero, check the board link there before
 believing it.
 
-Then one straggler check, since a ticket escalated to the shared board without the
-`Positron` label never moves over:
-
-```
-project = IDEESC AND statusCategory != Done AND summary ~ "Positron" ORDER BY updated DESC
-```
-
-Anything it finds is not ours to work in place. Report it in one line so Support can
-move it to `PSTRNESC`.
+Do not go looking for Positron tickets on the shared `IDEESC` board. Plenty of open
+tickets there mention Positron in the title, but most are Workbench-side problems that
+another team is working. A ticket that needs the Positron team lands on `PSTRNESC` when
+it is assigned to us, so `PSTRNESC` is the whole of intake's Jira scope.
 
 Use `cloudId: positpbc.atlassian.net`. **Request narrow `fields` and do not request
 `description`** -- these tickets carry enormous Zendesk-relay descriptions, thousands of
@@ -236,8 +231,12 @@ court, and Support will transition it back.
 Report the `With Support` and `Hold` counts as one line of context, not as worklist
 entries.
 
-Useful when drilling in: the transition that replies to Support is named
-**`Notify Zendesk Support`**, and it lands the ticket back in `With Support`.
+Useful when drilling in: replying to Support takes **two steps**, and the second is easy to miss.
+
+1. Write the reply in the **"Zendesk Support"** tab (from the "More" dropdown), not the plain comment field. A plain comment is internal: Support generally does not see it.
+2. Move the ticket to `With Support`, using the `With Support` or `Notify Zendesk Support` transition. **Support does not get the reply until the ticket moves.**
+
+`Notify Zendesk Support` has no screen, so it cannot carry the reply text itself (verified Dec 2026). Never run the transition alone and treat that as having answered.
 
 ### Rank and present
 
@@ -254,6 +253,8 @@ One ranked list, not three. Order:
 Everything waiting on somebody else -- `waiting-on-user` issues, `With Support` and
 `Hold` tickets -- is summarized in a single line, not ranked. If nothing lands in the
 list above, say the day is quiet instead of padding it with items that cannot move.
+
+The team aims to respond to new issues, discussions, and tickets within about a business day. Mark any item that has gone longer than that without a first response, so it stands out within its bucket.
 
 Keep it to one line of context per item plus a proposed disposition. The worklist is
 for deciding what to work, not for reading everything.
@@ -277,6 +278,14 @@ For one item:
      `references/upstream-and-assistant.md` matters, naive multi-word search there
      silently returns nothing
    - all three assistant repos, for anything AI-related
+   - the [Positron docs](https://positron.posit.co), when the report may be a how-to
+     question or documented behavior
+   - for Workbench-flavored reports, the
+     [Workbench Admin Guide](https://docs.posit.co/ide/server-pro/admin/positron_sessions/)
+     and [User Guide](https://docs.posit.co/ide/server-pro/user/positron/getting-started/)
+   - Slack: `#positron-dev`, `#positron`, `#positron-community-questions`, `#workbench`,
+     `#workbench-dev`. Use the Slack connector if it is available. If it is not, suggest
+     terms for the person to search.
 4. **Repro** if it is a candidate: propose the recipe from `references/repro.md`, get a
    yes, then run it. Be precise about which build tier the result came from.
 5. **Draft the response** using `references/voice.md`. Explain the mechanism, ask
@@ -318,6 +327,8 @@ confident-sounding disposition.
 Rotation is Mon-Fri. If an item bleeds into the following week, the convention is to
 keep following it yourself until it reaches triage. If that is not possible, hand it off
 explicitly to the next person -- do not just leave it in the queue.
+
+On the first sweep of the week, remind the person to set the `#positron-support-escalations` Slack channel to notify on "All new posts". At the end of the week, remind them to set it back to "Just mentions".
 
 State is derived from GitHub on every run: labels, comment authors, and timestamps are
 the source of truth. There is no local state file to go stale. That also means anything

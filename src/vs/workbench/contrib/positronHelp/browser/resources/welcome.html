@@ -41,6 +41,27 @@
 			padding: 0;
 			margin: 0;
 		}
+
+		.survey-banner {
+			/* Keeps the banner text from widening the column past the logo. */
+			contain: inline-size;
+			display: flex;
+			flex-direction: column;
+			gap: 0.5em;
+			margin-bottom: 1.5em;
+			padding: 0.75em 1em;
+			border: 1px solid var(--vscode-contrastBorder, var(--vscode-editorWidget-border));
+			border-radius: 6px;
+			background-color: var(--vscode-editorWidget-background);
+		}
+
+		.survey-banner p {
+			margin: 0;
+		}
+
+		.survey-banner-title {
+			font-weight: 600;
+		}
 	</style>
 </head>
 
@@ -49,12 +70,19 @@
 		<div>
 			<img alt="Positron Logo" class="logo" />
 
+			<aside class="survey-banner" aria-labelledby="survey-banner-title">
+				<p id="survey-banner-title" class="survey-banner-title">Help shape Positron</p>
+				<p>Tell us how it's going in
+				<a href="https://survey.positron.posit.co?src=ide">our short survey</a>.</p>
+			</aside>
+
 			<div>
 				<ul>
 					<li><a href="__positronDocsUrl__">Positron Documentation</a></li>
 					<!-- Absolute URL on purpose: the tutorials are excluded from the self-hosted
 					Workbench docs bundle, so this cannot follow the configured docs base URL. -->
 					<li><a href="https://positron.posit.co/tutorials.html">Positron Tutorials</a></li>
+					<li><a href="https://pos.it/positron-academy">Positron Courses on Posit Academy</a></li>
 					<li><a href="https://github.com/posit-dev/positron/discussions">Positron Community Forum</a></li>
 					<li><a href="command:workbench.action.openIssueReporter">Report a Bug in Positron</a></li>
 					<li><a href="https://posit.co/positron-updates-signup/">Sign Up for Positron Updates</a></li>

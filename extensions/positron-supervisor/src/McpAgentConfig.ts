@@ -512,10 +512,10 @@ async function installViaCli(
 			"Open a folder before adding Positron to {0}, which keeps a configuration per directory.",
 			agent.label));
 	}
-	const executable = resolveOnPath(install.executable);
+	const executable = installExecutable(agent);
 	if (!executable) {
 		throw new Error(vscode.l10n.t(
-			"Could not find {0} on the path. Install it, then run this command again.",
+			"Could not find the {0} CLI. Install it, then run this command again.",
 			install.executable));
 	}
 
@@ -622,9 +622,23 @@ async function runAgentCli(executable: string, run: AgentCliRun): Promise<void> 
 	await execFileAsync(command.command, command.args, { cwd: run.directory });
 }
 
-/** The harness's CLI, when its row installs through one and it is on the path. */
+/**
+ * The harness's CLI, when its row installs through one: the one on the path,
+ * or else the copy its extension ships.
+ */
 function installExecutable(agent: McpAgent): string | undefined {
-	return agent.install.kind === 'cli' ? resolveOnPath(agent.install.executable) : undefined;
+	if (agent.install.kind !== 'cli') {
+		return undefined;
+	}
+	const onPath = resolveOnPath(agent.install.executable);
+	const { bundled } = agent.install;
+	const extension = agent.detect.extensionId && vscode.extensions.getExtension(agent.detect.extensionId);
+	if (onPath || !bundled || !extension) {
+		return onPath;
+	}
+	return bundled
+		.map(relative => path.join(extension.extensionPath, relative))
+		.find(candidate => fs.existsSync(candidate));
 }
 
 /**

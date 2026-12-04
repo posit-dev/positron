@@ -1,0 +1,50 @@
+name: "PR: DMG Build Command"
+
+# The macOS DMG build for a PR runs in posit-dev/positron-builds. A `/dmg`
+# comment gets a reply with the command that starts it. This workflow runs no
+# PR code and uses no secret.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  reply:
+    name: Reply with the build command
+    runs-on: ubuntu-latest
+    if: |
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/dmg') &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'COLLABORATOR')
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post the command
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          head_repo=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.repo.full_name')
+          if [ "$head_repo" != "$REPO" ]; then
+            body="The macOS DMG build does not support PRs from forks."
+          else
+            body=$(cat <<EOF
+          To build a macOS DMG for this PR, run this command (needs access to posit-dev/positron-builds):
+
+          \`\`\`bash
+          gh workflow run pr-build-dmg.yml -R posit-dev/positron-builds --ref pr-lane -f pr_number=$PR
+          \`\`\`
+
+          Or start **PR: Build macOS DMG** from the [Actions page](https://github.com/posit-dev/positron-builds/actions/workflows/pr-build-dmg.yml): select the branch \`pr-lane\` in "Use workflow from". A run from \`main\` is refused. The build takes about one hour and posts the result on this PR.
+          EOF
+          )
+          fi
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$body" --jq '.html_url'

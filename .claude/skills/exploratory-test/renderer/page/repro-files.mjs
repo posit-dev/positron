@@ -10,7 +10,7 @@
 // working when only the HTML is forwarded; `files/<path>` is the fallback.
 
 import { copyScript } from './page-common.mjs';
-import { basename, escapeHtml, escapeRegExp, unescapeHtml } from '../shared/text.mjs';
+import { escapeHtml, escapeRegExp, fileName, pathHref, unescapeHtml } from '../shared/text.mjs';
 
 // The viewer shows this many lines; Download has the rest.
 export const PREVIEW_LINES = 400;
@@ -31,18 +31,21 @@ const TYPE = {
 // The fence language for the agent prompt, where it differs from the extension.
 const FENCE = { py: 'python', r: 'r', rmd: 'rmd', sh: 'bash', yml: 'yaml', jl: 'julia', ipynb: 'json', txt: '' };
 
+// A name's letters in any language: \w alone reads `données.csv` as `es.csv`.
+export const NAME_CHAR = '\\p{L}\\p{M}\\p{N}_';
+
 /**
  * A file a precondition or step can name: a basename or a relative path ending
  * in a data or source extension. Setting keys such as `positron.r.x` are not
  * one, since a word follows the extension.
  */
-export const FILE_NAME = /(?<![\w/.:@-])((?:[\w-]+\/)*[\w-][\w.-]*\.(?:qmd|rmd|ipynb|py|r|jl|sql|csv|tsv|jsonl?|toml|ya?ml|md|txt|parquet|feather|arrow|sqlite|db|duckdb|xlsx?|rds|rdata|sh))(?!\w|\.\w)/gi;
+export const FILE_NAME = new RegExp(`(?<![${NAME_CHAR}/.:@-])((?:[${NAME_CHAR}-]+/)*[${NAME_CHAR}-][${NAME_CHAR}.-]*\\.(?:qmd|rmd|ipynb|py|r|jl|sql|csv|tsv|jsonl?|toml|ya?ml|md|txt|parquet|feather|arrow|sqlite|db|duckdb|xlsx?|rds|rdata|sh))(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'giu');
 
 /**
  * A saved file named in prose by its `files/` path. Its extension may hold a
  * hyphen (`mr.code-workspace`); a path with no extension is not matched.
  */
-export const FILES_PATH = /(?<![\w/.-])(files\/[\w./-]*\.\w+(?:-\w+)*)(?![\w/-]|\.\w)/g;
+export const FILES_PATH = new RegExp(`(?<![${NAME_CHAR}/.-])(files/[${NAME_CHAR}./-]*\\.[${NAME_CHAR}]+(?:-[${NAME_CHAR}]+)*)(?![${NAME_CHAR}/-]|\\.[${NAME_CHAR}])`, 'gu');
 
 function extOf(path) {
 	const m = /\.([^./]+)$/.exec(path);
@@ -166,7 +169,7 @@ export function resolveFiles(entries, readFile) {
 		// `rel` is where the file goes in the workspace; `dir` is its folder there, if any.
 		const rel = e.path.replace(/^files\//, '');
 		const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
-		const base = { ...e, name: basename(e.path), rel, dir, id: makeId(e.path, taken), ext, type: TYPE[ext] ?? (ext ? ext.toUpperCase() : 'File') };
+		const base = { ...e, name: fileName(e.path), rel, dir, id: makeId(e.path, taken), ext, type: TYPE[ext] ?? (ext ? ext.toUpperCase() : 'File') };
 		if (!bytes) {
 			return { ...base, kind: 'missing' };
 		}
@@ -196,7 +199,7 @@ export function findFile(files, ref) {
 	const bare = r.replace(/^files\//, '');
 	// A ledger entry has a path and no name, so take the name from the path:
 	// a file saved under a mirrored folder is still found by its file name.
-	const byName = files.filter(f => (f.name ?? basename(f.path)) === basename(bare));
+	const byName = fileName(bare) ? files.filter(f => (f.name ?? fileName(f.path)) === fileName(bare)) : [];
 	return files.find(f => f.path === r || f.path === `files/${bare}`)
 		?? (byName.length === 1 ? byName[0] : null);
 }
@@ -204,7 +207,7 @@ export function findFile(files, ref) {
 /** Every entry a piece of markdown names, by its path or file name, in list order. */
 export function filesNamedIn(files, markdown) {
 	const text = String(markdown ?? '');
-	return files.filter(f => [f.path, f.name ?? basename(f.path)].some(n => new RegExp(`(?<![\\w/.-])${escapeRegExp(n)}(?!\\w|\\.\\w)`).test(text)));
+	return files.filter(f => [f.path, f.name ?? fileName(f.path)].some(n => new RegExp(`(?<![${NAME_CHAR}/.-])${escapeRegExp(n)}(?![${NAME_CHAR}]|\\.[${NAME_CHAR}])`, 'u').test(text)));
 }
 
 function metaText(f) {
@@ -239,7 +242,7 @@ export function linkFilePaths(html, files) {
 		return skip ? part : part.replace(FILES_PATH, (whole, path) => {
 			const f = findFile(files, path);
 			return f && f.kind !== 'missing'
-				? `<a class="fn-view" href="${escapeHtml(f.path)}" data-file="${f.id}">view ${escapeHtml(shownName(f))}</a>`
+				? `<a class="fn-view" href="${escapeHtml(pathHref(f.path))}" data-file="${f.id}">view ${escapeHtml(shownName(f))}</a>`
 				: whole;
 		});
 	}).join('');
@@ -264,7 +267,7 @@ function fileChip(f, { path = false } = {}) {
 	if (f.kind === 'missing') {
 		return `<code>${label}</code>`;
 	}
-	return `<a class="fn" href="${escapeHtml(f.path)}" data-file="${f.id}" title="Open ${escapeHtml(f.rel)}">${label}</a>`;
+	return `<a class="fn" href="${escapeHtml(pathHref(f.path))}" data-file="${f.id}" title="Open ${escapeHtml(f.rel)}">${label}</a>`;
 }
 
 /**
@@ -278,15 +281,30 @@ export function linkFiles(html, files) {
 	}
 	return String(html ?? '')
 		.replace(/<a href="(files\/[^"]+)"[^>]*>[\s\S]*?<\/a>/g, (whole, href) => {
-			const f = findFile(files, unescapeHtml(href));
+			const f = fileAtHref(files, unescapeHtml(href));
 			return f ? fileChip(f) : whole;
 		})
 		.replace(/<code>([^<]+)<\/code>/g, (whole, name) => {
-			// Only a span that is a name and nothing else; a listed file of any type.
+			// Only a span that is a listed file's whole name or path, of any type,
+			// not a command that ends in one such as `%run -i ./slow.py`.
 			const t = unescapeHtml(name).trim();
-			const f = /^[\w./-]+$/.test(t) ? findFile(files, t) : null;
-			return f ? fileChip(f) : whole;
+			const f = findFile(files, t);
+			const ok = f && (`/${f.path}`.endsWith(`/${t.replace(/^\.\//, '')}`) || !/\s/.test(t.slice(0, -fileName(t).length)));
+			return ok ? fileChip(f) : whole;
 		});
+}
+
+/** The file a link opens, as written or percent-decoded: a name with # or ? in it first, then without each anchor or query, such as #L3. */
+function fileAtHref(files, href) {
+	let decoded = href;
+	try { decoded = decodeURIComponent(href); } catch { }
+	for (const start of new Set([href, decoded])) {
+		for (let h = start, prev; h !== prev; prev = h, h = h.replace(/[?#][^?#/]*$/, '')) {
+			const f = findFile(files, h);
+			if (f) { return f; }
+		}
+	}
+	return null;
 }
 
 const ICON = {
@@ -347,7 +365,7 @@ export function renderFileViewers(files) {
 			? `<button type="button" class="fv-b f-copy" data-src="src-${f.id}">${ICON.copy}<span>Copy</span></button>`
 			: '';
 		const embedded = f.kind === 'text' && f.text !== null;
-		const download = `<a class="fv-b f-dl" href="${escapeHtml(f.path)}" download="${escapeHtml(f.name)}"${embedded ? ` data-src="src-${f.id}"` : ''}>${ICON.download}<span>Download</span></a>`;
+		const download = `<a class="fv-b f-dl" href="${escapeHtml(pathHref(f.path))}" download="${escapeHtml(f.name)}"${embedded ? ` data-src="src-${f.id}"` : ''}>${ICON.download}<span>Download</span></a>`;
 		let body;
 		if (f.notebook) {
 			body = renderCells(f.notebook);

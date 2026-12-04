@@ -5,6 +5,7 @@
 
 // CSS.
 import './historyBrowserPopup.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import React, { useEffect } from 'react';
@@ -77,7 +78,7 @@ export const HistoryBrowserPopup = (props: HistoryBrowserPopupProps) => {
 
 	const noMatch = nls.localize('positronConsoleHistoryMatchesEmpty', "No matching history items");
 
-	return <div ref={popupRef} className='suggest-widget history-browser-popup'
+	return <div ref={popupRef} className='suggest-widget history-browser-popup positron-scrollbar'
 		style={{ bottom: props.bottomPx, left: props.leftPx }}>
 		{props.items.length === 0 && <div className='no-results'>{noMatch}</div>}
 		{props.items.length > 0 &&
