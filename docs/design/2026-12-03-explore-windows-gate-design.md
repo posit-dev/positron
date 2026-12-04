@@ -153,6 +153,19 @@ These are my calls, not decisions that Marie made. She can change each one.
 - A plain `/explore` is skipped when a run is going on either OS. The other choice is to run the gate and skip only if it picks the OS that is already going.
 - The list of the 5 correct yes answers in "Success" is my reading of the backtest results against the six rules. The first backtest did not record which 5 it counted. By the same reading, #17465 and #17536 are the wrong yes answers outside version bumps.
 
+## Backtest of the built gate (2026-12-04)
+
+I ran the built `gate.mjs` over the 67 PRs. Three of them ran twice. The data is in `results-fixed.json` and the script is `run-gate.mjs`, both in the backtest folder.
+
+- All 8 PRs that must get yes got yes. #17439 got yes in 1 of its 2 runs.
+- #17543 got no.
+- 4 other PRs got yes: #17536 (it also bumps Kallichore, so my reading above was wrong), #17466 (an Ark bump), #17505 and #17399 (each has an explicit platform branch). I count none of them as wrong.
+- The gate picked Windows for 12 of the 67 PRs, which is 18%.
+- The gate declined 15 of the 67 PRs as not testable before it asked the Windows question.
+- The 70 runs cost $8.30, which is $0.12 for each run.
+- The gate's rule for old test helpers was not part of this measure. All these PRs are older than the helpers, so the rule sends each of them to Linux.
+
+
 ## Success
 
 The backtest data (the 67 PRs, the draft prompt, the script and the results) is in `docs/design/2026-12-03-explore-windows-backtest/`.
