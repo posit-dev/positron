@@ -89,6 +89,20 @@ def _detect_plotting_library() -> str:
     return "matplotlib"
 
 
+def _figure_has_content(figure: Figure) -> bool:
+    """Whether anything is drawn on the figure, besides its background."""
+    return bool(
+        figure.axes
+        or figure.artists
+        or figure.lines
+        or figure.patches
+        or figure.texts
+        or figure.images
+        or figure.legends
+        or figure.subfigs
+    )
+
+
 def _detach_figures(*, library_kinds: frozenset[str] | None = None) -> None:
     """
     Detach Positron figures from matplotlib's global registry.
@@ -306,7 +320,16 @@ class FigureManagerPositron(FigureManagerBase):
         # pane if it's not shown inside the Output; see `show` and `_detach_library_figures`.
         self._plot: Plot | None = None
         if kind not in _NO_PLOT_KINDS and not is_capturing():
-            self._plot = self._create_plot()
+            self._plot = self._open_plot()
+
+    def _open_plot(self) -> Plot:
+        """Open the plot, pre-rendered only if the figure has content."""
+        if _figure_has_content(self.canvas.figure):
+            return self._create_plot(pre_render=True)
+        plot = self._create_plot(pre_render=False)
+        # The frontend can't render until the cell ends, so let draws during the cell update it.
+        self.canvas.mark_drawn()
+        return plot
 
     def _on_close(self) -> None:
         """
@@ -337,7 +360,7 @@ class FigureManagerPositron(FigureManagerBase):
             self._show_static()
         elif self._plot is None:
             # Opening the plot triggers a render from the frontend.
-            self._plot = self._create_plot()
+            self._plot = self._open_plot()
         else:
             self._plot.show()
 
@@ -479,6 +502,12 @@ class FigureCanvasPositron(FigureCanvasAgg):
                 else:
                     logger.debug("Canvas: hash changed, requesting an update")
                     self.manager.update()
+
+    def mark_drawn(self) -> None:
+        """Remember the canvas as it is now, so a later draw sends an update only if it changed."""
+        self.draw(is_rendering=True)
+        self._previous_hash = self._hash_buffer_rgba()
+        self._first_render_completed = True
 
     def render(self, size: PlotSize | None, pixel_ratio: float, format_: str) -> bytes:
         # Set the device pixel ratio to the requested value.
