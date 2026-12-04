@@ -352,10 +352,10 @@ test('renderPrComment on a refused run says why', () => {
 });
 
 test('renderPrComment on an outdated branch says why and what to do', () => {
-	const reason = 'this branch predates the drive-positron helper update that exploratory runs need. Rebase it onto main and comment /explore again.';
+	const reason = 'this branch predates the drive-positron helper update that exploratory runs need. Merge main into it (or rebase it onto main) and comment /explore again.';
 	const body = renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, reason });
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nNot run: ${reason}\n[View run \u2192](${RUN_URL})\n`);
-	assert.match(renderPrComment({ state: 'outdated', runUrl: RUN_URL, headSha: SHA }), /^Not run: .*Rebase it onto main/m);
+	assert.match(renderPrComment({ state: 'outdated', runUrl: RUN_URL, headSha: SHA }), /^Not run: .*Merge main into it \(or rebase it onto main\)/m);
 });
 
 test('renderPrComment names the focus, so two runs on one head can be told apart', () => {

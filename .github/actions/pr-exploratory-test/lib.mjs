@@ -555,7 +555,7 @@ export function renderStepSummary(report, baseUrl, demoted = []) {
 }
 
 /** The exact reason the helpers check gives; the comment shows it when no `reason` is passed. */
-export const OUTDATED_HELPERS_REASON = 'this branch predates the drive-positron helper update that exploratory runs need. Rebase it onto main and comment /explore again.';
+export const OUTDATED_HELPERS_REASON = 'this branch predates the drive-positron helper update that exploratory runs need. Merge main into it (or rebase it onto main) and comment /explore again.';
 
 /** Points at the run artifact; a positron-builds run says only org members can open it. */
 function artifactLine(runUrl, buildsRun) {
