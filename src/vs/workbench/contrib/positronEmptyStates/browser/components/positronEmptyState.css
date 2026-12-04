@@ -14,7 +14,7 @@
 	flex-direction: column;
 	align-items: center;
 	gap: 12px;
-	max-width: 640px;
+	max-width: 880px;
 	text-align: center;
 	color: var(--vscode-foreground);
 }
@@ -146,6 +146,11 @@
 
 .positron-empty-state .positron-empty-state-recent-folder:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
+}
+
+.positron-empty-state .positron-empty-state-recent-name {
+	flex-shrink: 0;
+	white-space: nowrap;
 }
 
 .positron-empty-state .positron-empty-state-recent-path {
