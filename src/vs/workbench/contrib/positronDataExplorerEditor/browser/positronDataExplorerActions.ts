@@ -28,8 +28,9 @@ import { IPositronDataExplorerEditor } from './positronDataExplorerEditor.js';
 import { IPositronDataExplorerService, PositronDataExplorerLayout } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerService.js';
 import { IPositronObjectExplorerService } from '../../../services/positronObjectExplorer/browser/interfaces/positronObjectExplorerService.js';
 import { PositronDataExplorerEditorInput } from './positronDataExplorerEditorInput.js';
-import { POSITRON_DATA_EXPLORER_HAS_IMPORTER, POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR, POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING, POSITRON_DATA_EXPLORER_IS_CONVERT_TO_CODE_ENABLED, POSITRON_DATA_EXPLORER_IS_FILE_BACKED, POSITRON_DATA_EXPLORER_IS_ROW_FILTERING, POSITRON_DATA_EXPLORER_IS_SEARCHING, POSITRON_DATA_EXPLORER_SUPPORTS_SEARCH, POSITRON_DATA_EXPLORER_IS_PLAINTEXT, POSITRON_DATA_EXPLORER_IS_XLSX, POSITRON_DATA_EXPLORER_LAYOUT, POSITRON_DATA_EXPLORER_IS_FOCUSED, POSITRON_DATA_EXPLORER_IS_REFRESHING, POSITRON_DATA_EXPLORER_SUPPORTS_REFRESH } from './positronDataExplorerContextKeys.js';
+import { POSITRON_DATA_EXPLORER_HAS_IMPORTER, POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR, POSITRON_DATA_EXPLORER_IS_COLUMN_SORTING, POSITRON_DATA_EXPLORER_IS_CONVERT_TO_CODE_ENABLED, POSITRON_DATA_EXPLORER_IS_FILE_BACKED, POSITRON_DATA_EXPLORER_IS_ROW_FILTERING, POSITRON_DATA_EXPLORER_IS_SEARCHING, POSITRON_DATA_EXPLORER_SUPPORTS_SEARCH, POSITRON_DATA_EXPLORER_IS_PLAINTEXT, POSITRON_DATA_EXPLORER_IS_XLSX, POSITRON_DATA_EXPLORER_LAYOUT, POSITRON_DATA_EXPLORER_IS_FOCUSED, POSITRON_DATA_EXPLORER_IS_REFRESHING, POSITRON_DATA_EXPLORER_SUPPORTS_REFRESH, POSITRON_DATA_EXPLORER_IS_WIDE, POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN, POSITRON_DATA_EXPLORER_SUMMARY_CARDS_FOCUSED } from './positronDataExplorerContextKeys.js';
 import { Codicon } from '../../../../base/common/codicons.js';
+import { ThemeIcon } from '../../../../base/common/themables.js';
 import { PositronDataExplorerUri } from '../../../services/positronDataExplorer/common/positronDataExplorerUri.js';
 import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
@@ -39,7 +40,7 @@ import { IWorkbenchEnvironmentService } from '../../../services/environment/comm
 import { showConvertToCodeModalDialog } from '../../../browser/positronModalDialogs/convertToCodeModalDialog.js';
 import { showFileOptionsModalDialog } from '../../../browser/positronModalDialogs/fileOptionsModalDialog.js';
 import { IPositronDataImporterRegistry } from '../../../services/positronDataExplorer/common/positronDataImporterRegistry.js';
-import { IPositronDataExplorerInstance } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
+import { IPositronDataExplorerInstance, SummaryCardFocusMove } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
 import { CodeSyntaxName } from '../../../services/languageRuntime/common/positronDataExplorerComm.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { IImportDataServices, importDataResourceArgument, openFileAndShowImportDataDialog, showImportDataDialogForFile, showImportDataDialogForInstance } from './positronDataExplorerImportData.js';
@@ -89,7 +90,30 @@ export const enum PositronDataExplorerCommandId {
 	ViewDataFrameByVariableAction = 'workbench.action.positronDataExplorer.viewDataFrameByVariable',
 	FocusSearchAction = 'workbench.action.positronDataExplorer.focusSearch',
 	ClearSearchAction = 'workbench.action.positronDataExplorer.clearSearch',
+	FocusNextSummaryCardAction = 'workbench.action.positronDataExplorer.focusNextSummaryCard',
+	FocusPreviousSummaryCardAction = 'workbench.action.positronDataExplorer.focusPreviousSummaryCard',
+	FocusFirstSummaryCardAction = 'workbench.action.positronDataExplorer.focusFirstSummaryCard',
+	FocusLastSummaryCardAction = 'workbench.action.positronDataExplorer.focusLastSummaryCard',
 }
+
+/**
+ * A ContextKeyExpression that is true when the active Data Explorer can move or collapse its
+ * summary. The adaptive layout's narrow and medium layouts have no summary beside the data grid,
+ * so the layout commands do nothing there. The user's choice is kept, and applies again in wide.
+ */
+const SUMMARY_LAYOUT_PRECONDITION = ContextKeyExpr.and(
+	POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+	POSITRON_DATA_EXPLORER_IS_WIDE
+);
+
+/**
+ * A ContextKeyExpression that is true when the active Data Explorer shows its data grid. The
+ * adaptive layout's narrow layout hides it while the summary shows.
+ */
+const DATA_GRID_PRECONDITION = ContextKeyExpr.and(
+	POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+	POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN
+);
 
 /**
  * Gets the IPositronDataExplorerEditor for the specified editor pane.
@@ -341,7 +365,7 @@ class PositronDataExplorerCollapseSummaryAction extends Action2 {
 			},
 			category,
 			f1: true,
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+			precondition: SUMMARY_LAYOUT_PRECONDITION,
 			metadata: {
 				description: localize('positron.dataExplorer.collapseSummary.description', "Collapse the column summary panel in the active Data Explorer."),
 				agentCompatible: true,
@@ -424,7 +448,7 @@ class PositronDataExplorerExpandSummaryAction extends Action2 {
 			},
 			category,
 			f1: true,
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+			precondition: SUMMARY_LAYOUT_PRECONDITION,
 			metadata: {
 				description: localize('positron.dataExplorer.expandSummary.description', "Expand the column summary panel in the active Data Explorer."),
 				agentCompatible: true,
@@ -510,7 +534,7 @@ class PositronDataExplorerSummaryOnLeftAction extends Action2 {
 			},
 			category,
 			f1: true,
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+			precondition: SUMMARY_LAYOUT_PRECONDITION,
 			icon: Codicon.positronDataExplorerSummaryOnLeft,
 			toggled: ContextKeyExpr.and(
 				POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
@@ -521,7 +545,7 @@ class PositronDataExplorerSummaryOnLeftAction extends Action2 {
 			menu: [
 				{
 					id: MenuId.EditorTitle,
-					when: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+					when: SUMMARY_LAYOUT_PRECONDITION,
 					group: '1_data_explorer',
 					order: 1
 				},
@@ -606,7 +630,7 @@ class PositronDataExplorerSummaryOnRightAction extends Action2 {
 			},
 			category,
 			f1: true,
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+			precondition: SUMMARY_LAYOUT_PRECONDITION,
 			icon: Codicon.positronDataExplorerSummaryOnRight,
 			toggled: ContextKeyExpr.and(
 				POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
@@ -617,7 +641,7 @@ class PositronDataExplorerSummaryOnRightAction extends Action2 {
 			menu: [
 				{
 					id: MenuId.EditorTitle,
-					when: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+					when: SUMMARY_LAYOUT_PRECONDITION,
 					group: '1_data_explorer',
 					order: 2
 				},
@@ -1441,7 +1465,7 @@ class PositronDataExplorerShowColumnContextMenuAction extends Action2 {
 				weight: KeybindingWeight.EditorContrib,
 				primary: KeyMod.WinCtrl | KeyMod.Shift | KeyCode.F10,
 			},
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR
+			precondition: DATA_GRID_PRECONDITION
 		});
 	}
 
@@ -1499,7 +1523,7 @@ class PositronDataExplorerShowRowContextMenuAction extends Action2 {
 				weight: KeybindingWeight.EditorContrib,
 				primary: KeyMod.Alt | KeyMod.Shift | KeyCode.F10,
 			},
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR
+			precondition: DATA_GRID_PRECONDITION
 		});
 	}
 
@@ -1557,7 +1581,7 @@ class PositronDataExplorerShowCellContextMenuAction extends Action2 {
 				weight: KeybindingWeight.EditorContrib,
 				primary: KeyMod.Shift | KeyCode.F10,
 			},
-			precondition: POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR
+			precondition: DATA_GRID_PRECONDITION
 		});
 	}
 
@@ -1800,6 +1824,147 @@ export class PositronDataExplorerViewDataFrameByVariableAction extends Action2 {
 }
 
 /**
+ * Shows a summary layout toggle in the editor title bar as disabled, with a hover that says why,
+ * while the Data Explorer is too narrow for the summary to sit beside the data grid.
+ */
+abstract class PositronDataExplorerDisabledSummaryLayoutAction extends Action2 {
+	constructor(id: string, title: string, icon: ThemeIcon, order: number) {
+		super({
+			id,
+			title: { value: title, original: title },
+			tooltip: localize('positron.dataExplorer.needsWiderDataExplorer', "Needs a wider Data Explorer"),
+			category,
+			f1: false,
+			precondition: ContextKeyExpr.false(),
+			icon,
+			menu: [
+				{
+					id: MenuId.EditorTitle,
+					when: ContextKeyExpr.and(
+						POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR,
+						POSITRON_DATA_EXPLORER_IS_WIDE.negate()
+					),
+					group: '1_data_explorer',
+					order
+				},
+			]
+		});
+	}
+
+	run(): void {
+		// The action is never enabled.
+	}
+}
+
+/**
+ * The disabled Summary on Left toggle.
+ */
+class PositronDataExplorerDisabledSummaryOnLeftAction extends PositronDataExplorerDisabledSummaryLayoutAction {
+	constructor() {
+		super(
+			`${PositronDataExplorerCommandId.SummaryOnLeftAction}.disabled`,
+			localize('positronDataExplorer.summaryOnLeft', 'Summary on Left'),
+			Codicon.positronDataExplorerSummaryOnLeft,
+			1
+		);
+	}
+}
+
+/**
+ * The disabled Summary on Right toggle.
+ */
+class PositronDataExplorerDisabledSummaryOnRightAction extends PositronDataExplorerDisabledSummaryLayoutAction {
+	constructor() {
+		super(
+			`${PositronDataExplorerCommandId.SummaryOnRightAction}.disabled`,
+			localize('positronDataExplorer.summaryOnRight', 'Summary on Right'),
+			Codicon.positronDataExplorerSummaryOnRight,
+			2
+		);
+	}
+}
+
+/**
+ * Moves focus between the column summary cards of the adaptive layout's medium layout.
+ */
+abstract class PositronDataExplorerMoveSummaryCardFocusAction extends Action2 {
+	constructor(id: string, title: ILocalizedString, keyCode: KeyCode, private readonly _move: SummaryCardFocusMove) {
+		super({
+			id,
+			title,
+			category,
+			f1: false,
+			precondition: ContextKeyExpr.and(POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR, POSITRON_DATA_EXPLORER_SUMMARY_CARDS_FOCUSED),
+			keybinding: {
+				weight: KeybindingWeight.WorkbenchContrib,
+				primary: keyCode,
+				when: ContextKeyExpr.and(POSITRON_DATA_EXPLORER_IS_ACTIVE_EDITOR, POSITRON_DATA_EXPLORER_SUMMARY_CARDS_FOCUSED)
+			}
+		});
+	}
+
+	async run(accessor: ServicesAccessor): Promise<void> {
+		(await getPositronDataExplorerInstance(accessor))?.moveSummaryCardFocus(this._move);
+	}
+}
+
+/**
+ * Focuses the next column summary card.
+ */
+export class PositronDataExplorerFocusNextSummaryCardAction extends PositronDataExplorerMoveSummaryCardFocusAction {
+	constructor() {
+		super(
+			PositronDataExplorerCommandId.FocusNextSummaryCardAction,
+			localize2('positron.dataExplorer.focusNextSummaryCard', "Focus Next Column Summary Card"),
+			KeyCode.RightArrow,
+			'next'
+		);
+	}
+}
+
+/**
+ * Focuses the previous column summary card.
+ */
+export class PositronDataExplorerFocusPreviousSummaryCardAction extends PositronDataExplorerMoveSummaryCardFocusAction {
+	constructor() {
+		super(
+			PositronDataExplorerCommandId.FocusPreviousSummaryCardAction,
+			localize2('positron.dataExplorer.focusPreviousSummaryCard', "Focus Previous Column Summary Card"),
+			KeyCode.LeftArrow,
+			'previous'
+		);
+	}
+}
+
+/**
+ * Focuses the first column summary card.
+ */
+export class PositronDataExplorerFocusFirstSummaryCardAction extends PositronDataExplorerMoveSummaryCardFocusAction {
+	constructor() {
+		super(
+			PositronDataExplorerCommandId.FocusFirstSummaryCardAction,
+			localize2('positron.dataExplorer.focusFirstSummaryCard', "Focus First Column Summary Card"),
+			KeyCode.Home,
+			'first'
+		);
+	}
+}
+
+/**
+ * Focuses the last column summary card.
+ */
+export class PositronDataExplorerFocusLastSummaryCardAction extends PositronDataExplorerMoveSummaryCardFocusAction {
+	constructor() {
+		super(
+			PositronDataExplorerCommandId.FocusLastSummaryCardAction,
+			localize2('positron.dataExplorer.focusLastSummaryCard', "Focus Last Column Summary Card"),
+			KeyCode.End,
+			'last'
+		);
+	}
+}
+
+/**
  * Registers Positron data explorer actions.
  */
 export function registerPositronDataExplorerActions() {
@@ -1825,4 +1990,10 @@ export function registerPositronDataExplorerActions() {
 	registerAction2(PositronDataExplorerViewDataFrameByVariableAction);
 	registerAction2(PositronDataExplorerFocusSearchAction);
 	registerAction2(PositronDataExplorerClearSearchAction);
+	registerAction2(PositronDataExplorerDisabledSummaryOnLeftAction);
+	registerAction2(PositronDataExplorerDisabledSummaryOnRightAction);
+	registerAction2(PositronDataExplorerFocusNextSummaryCardAction);
+	registerAction2(PositronDataExplorerFocusPreviousSummaryCardAction);
+	registerAction2(PositronDataExplorerFocusFirstSummaryCardAction);
+	registerAction2(PositronDataExplorerFocusLastSummaryCardAction);
 }
