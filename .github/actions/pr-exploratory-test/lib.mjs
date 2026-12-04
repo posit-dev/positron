@@ -231,6 +231,22 @@ export function windowsByRule(entries) {
 	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
 }
 
+/** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
+export const WINDOWS_HELPERS_FILE = '.claude/skills/drive-positron/scripts/ui.sh';
+
+/**
+ * Whether the branch's test helpers are new enough for a Windows run, given the
+ * text of `WINDOWS_HELPERS_FILE` (null when it could not be read). The `fill
+ * --env` usage line came with the Windows fixes in #17664, and run.mjs already
+ * keys on it. A missing file means a branch older still, so it is not enough.
+ */
+export function helpersReadyForWindows(text) {
+	return typeof text === 'string' && /--env VAR/.test(text);
+}
+
+/** Why a change that behaves differently on Windows still runs on Linux. */
+export const OLD_HELPERS_LINUX_NOTE = 'This change behaves differently on Windows, but this branch\'s test helpers predate the Windows fixes, so the run is on Linux. Merge main into the branch to run it on Windows.';
+
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
 export function cleanNote(note) {
 	return String(note).replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -462,11 +478,11 @@ export function renderSummaryTarget(branch, repo, number, focus, timeLimit) {
 
 /**
  * The worthiness check's verdict for its job summary, so the run page says why
- * explore did or did not start. `reason` is the model's line; `note` stands in
- * when there is none, as when the check fails open.
+ * explore did or did not start. `reason` is the model's line; `note` follows it,
+ * or stands in when there is none, as when the check fails open.
  */
 export function renderGateSummary(testable, reason, note, cost) {
-	const why = String(reason || note || '').trim();
+	const why = [reason, note].map(s => String(s ?? '').trim()).filter(Boolean).join(' ');
 	const detail = [why, cost ? `_($${cost})_` : ''].filter(Boolean).join(' ');
 	return [
 		testable ? '**Worthiness check passed**, explore will run.' : '**Worthiness check declined**, explore was not started.',

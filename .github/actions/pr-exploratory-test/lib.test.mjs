@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, helpersReadyForWindows, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -135,6 +135,8 @@ test('renderGateSummary says why a run was declined or passed', () => {
 		'**Worthiness check declined**, explore was not started.\n\nonly CI files change _($0.04)_\n');
 	assert.equal(renderGateSummary(true, '', 'The check failed (boom), so the run goes ahead.', undefined),
 		'**Worthiness check passed**, explore will run.\n\nThe check failed (boom), so the run goes ahead.\n');
+	assert.equal(renderGateSummary(true, 'the console prompt changes', 'Runs on Linux.', undefined),
+		'**Worthiness check passed**, explore will run.\n\nthe console prompt changes Runs on Linux.\n');
 });
 
 test('parseGate returns null when it cannot tell, so the run proceeds', () => {
@@ -766,6 +768,13 @@ test('environment tells the agent which listed variables are not set, and says n
 test('windowsByRule answers yes for a native submodule bump only', () => {
 	assert.match(windowsByRule([{ path: 'extensions/positron-r/ark' }, { path: 'README.md' }]), /positron-r\/ark/);
 	assert.strictEqual(windowsByRule([{ path: 'extensions/positron-r/src/ark.ts' }]), '');
+});
+
+test('helpersReadyForWindows wants the fill --env usage line, and reads a missing file as too old', () => {
+	const usage = '#   fill NAME --env VAR   the same, with the value of $VAR, read by the helper:\n';
+	assert.deepStrictEqual(
+		[usage, '#   fill NAME VALUE\n', null, ''].map(helpersReadyForWindows),
+		[true, false, false, false]);
 });
 
 test('cleanNote gives one capped line', () => {

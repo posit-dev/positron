@@ -8,7 +8,8 @@
 // decline should not pay for any of it.
 
 import { appendFileSync, readFileSync } from 'node:fs';
-import { cleanNote, describeChange, ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, windowsByRule, windowsQuestion } from './lib.mjs';
+import { join } from 'node:path';
+import { cleanNote, describeChange, ENVIRONMENT, gitIn, helpersReadyForWindows, isProductPath, mustEnv, OLD_HELPERS_LINUX_NOTE, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -37,6 +38,15 @@ function emit(testable, reason, note = '', cost = undefined, windows = { windows
 		} catch (err) {
 			console.error(`[gate] could not write the step summary: ${err}`);
 		}
+	}
+}
+
+/** A file's text, or null when it cannot be read. */
+function readOrNull(path) {
+	try {
+		return readFileSync(path, 'utf8');
+	} catch {
+		return null;
 	}
 }
 
@@ -139,8 +149,15 @@ async function main() {
 	// After the decline, so a fault here cannot overrule it. A missing or unclear
 	// Windows answer means Linux.
 	const byRule = windowsByRule(entries);
-	const windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
-	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd, windows);
+	let windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
+	const notes = gate ? [] : ['The check gave no clear verdict, so the run goes ahead.'];
+	// The run uses the branch's own helpers; one older than the Windows fixes stays on Linux.
+	if (windows.windows && !helpersReadyForWindows(readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE)))) {
+		console.log(`[gate] windows answer overruled: ${WINDOWS_HELPERS_FILE} predates the Windows fixes, so the run is on Linux`);
+		windows = { windows: false, note: '' };
+		notes.push(OLD_HELPERS_LINUX_NOTE);
+	}
+	emit('true', gate?.reason ?? '', notes.join(' '), usd, windows);
 }
 
 main().catch(err => {
