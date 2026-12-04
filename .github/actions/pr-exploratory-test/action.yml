@@ -55,6 +55,14 @@ inputs:
     description: "Explore and summary modes: what the person asked to test. Replaces the diff as the target; empty tests the diff."
     required: false
     default: ""
+  priority:
+    description: "Explore mode: a note on what behaves differently on this OS, to test first. Ignored when focus is set."
+    required: false
+    default: ""
+  os:
+    description: "Comment mode: the OS of the run (windows or linux), named in the comment title. Empty names none."
+    required: false
+    default: ""
   effort:
     description: "Effort level for the explore pass (low, medium, high, xhigh, max). Empty uses the model's default."
     required: false
@@ -216,6 +224,8 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
+        PRIORITY: ${{ inputs.priority }}
+        OS: ${{ inputs.os }}
         EFFORT: ${{ inputs.effort }}
         MAX_TURNS: ${{ inputs.max-turns }}
         TIME_LIMIT: ${{ inputs.time-limit }}

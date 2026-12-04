@@ -656,6 +656,9 @@ export function turnCapWarning({ numTurns, maxTurns }) {
 	return `::warning title=Exploratory run near the turn cap::Used ${numTurns} of ${maxTurns} turns. A run that reaches the cap can end without a report.`;
 }
 
+/** The OS names the PR comment title shows, by the `os` input. */
+const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
+
 const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
 
 /** Says a run nobody asked for was started on purpose, and once there is a report, asks how it did. */
@@ -670,6 +673,8 @@ function autoRunNote(hasReport) {
  * The body of the PR comment: a title with the head it tested, the finding
  * tally, and a link to the report or run. A push after `/explore` makes the result stale,
  * and the SHA is how a reader tells. `focus` tells apart runs on the same head.
+ * `os` (`windows` or `linux`) is named after the SHA; any other value, and the
+ * `declined` state, show none.
  *
  * `state` is a runOutcome value, `running`, `declined` (the gate said no, and
  * `reason` says why), `refused` (the gate would not check this run, for example
@@ -680,8 +685,9 @@ function autoRunNote(hasReport) {
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
-	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}`;
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
+	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
+	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
 	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
@@ -739,12 +745,24 @@ export function failedStep(jobs) {
 /**
  * The brief's opening instruction. With no focus the target is the diff; a
  * focus is what the person asked to test, so it replaces the diff as the
- * target and the diff stays in the brief as context.
+ * target and the diff stays in the brief as context. A `priority` (the gate's
+ * note on what behaves differently on this OS) with no focus keeps the diff as
+ * the target and asks for that to be tested first; a focus wins over it.
  */
-export function buildTaskLine(focus, upstream = null) {
+export function buildTaskLine(focus, upstream = null, priority = '') {
 	const asked = String(focus ?? '').trim();
+	const first = String(priority ?? '').trim();
 	if (!asked && upstream) {
 		return `This branch merges upstream Code OSS ${upstream.from} to ${upstream.to}. Upstream's own changes were tested upstream; your target is Positron on top of them. Read the Positron blocks and Positron files listed above to see what Positron builds on the changed code, then explore those Positron features (and Positron UI built on upstream parts the merge rewrote) as a user, and report genuine problems. Upstream behavior Positron does not alter is out of scope.`;
+	}
+	if (!asked && first) {
+		return [
+			'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.',
+			'',
+			'Test this first, because it behaves differently on this OS, then test the other changes:',
+			'',
+			...first.split('\n').map(l => `> ${l}`.trimEnd()),
+		].join('\n');
 	}
 	if (!asked) {
 		return 'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.';

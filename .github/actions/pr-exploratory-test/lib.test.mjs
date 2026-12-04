@@ -327,6 +327,18 @@ test('renderPrComment running state names the head and links the run', () => {
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nOff exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n`);
 });
 
+test('renderPrComment names the OS after the commit', () => {
+	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
+	assert.deepStrictEqual([title('windows'), title('linux'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe', '9d5a9fe']);
+	assert.ok(!renderPrComment({ state: 'declined', headSha: '9d5a9fe0000', os: 'windows', reason: 'docs only' }).includes('Windows'));
+});
+
+test('buildTaskLine adds a priority as test-first, and a focus wins', () => {
+	const line = buildTaskLine('', null, '`updateService.win32.ts` branches on install type');
+	assert.ok(line.includes('Read the diff') && line.includes('Test this first') && line.includes('> `updateService.win32.ts`'));
+	assert.ok(!buildTaskLine('the picker', null, 'note').includes('Test this first'));
+});
+
 test('renderPrComment on a cancelled run says it was cancelled', () => {
 	const body = renderPrComment({ state: 'cancelled', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA });
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nCancelled before the agent produced a report.\n[View run \u2192](${RUN_URL})\n`);
