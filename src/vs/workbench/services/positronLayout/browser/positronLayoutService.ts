@@ -9,9 +9,10 @@ import { CustomPositronLayoutDescription } from '../common/positronCustomViews.j
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IViewDescriptorService } from '../../../common/views.js';
 import { IWorkbenchLayoutService } from '../../layout/browser/layoutService.js';
+import { isWorkModesEnabled } from '../../positronWorkModes/common/workModesStartup.js';
 
 
-class PositronLayoutService extends Disposable implements IPositronLayoutService {
+export class PositronLayoutService extends Disposable implements IPositronLayoutService {
 
 	declare readonly _serviceBrand: undefined;
 
@@ -27,6 +28,12 @@ class PositronLayoutService extends Disposable implements IPositronLayoutService
 	}
 
 	setLayout(layout: CustomPositronLayoutDescription) {
+		// Work modes give each view one fixed place, and a layout would move
+		// views. Every layout goes through here, including the ones run by
+		// executeCommand, which does not check preconditions.
+		if (isWorkModesEnabled()) {
+			return;
+		}
 		this._viewDescriptorService.loadCustomViewDescriptor(layout);
 		// Run the layout service action after the view descriptor has been loaded.
 		// This is needed so that the changing of the contents of the parts doesn't
