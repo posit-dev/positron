@@ -500,7 +500,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			// Replace {log_file} with the log file path. Not all kernels
 			// have this argument.
 			if (arg === '{log_file}') {
-				fs.writeFile(logFile, '', async () => {
+				fs.writeFile(logFile, '', { mode: 0o600 }, async () => {
 					await this.streamLogFile(logFile);
 				});
 				return logFile;
@@ -508,7 +508,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 			// Same as `log_file` but for profiling logs
 			if (profileFile && arg === '{profile_file}') {
-				fs.writeFile(profileFile, '', async () => {
+				fs.writeFile(profileFile, '', { mode: 0o600 }, async () => {
 					await this.streamProfileFile(profileFile);
 				});
 				return profileFile;
@@ -1329,18 +1329,27 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			throw new Error(`Failed to aquire connection info for session ${this.metadata.sessionId}: ${summarizeError(err)}`);
 		}
 
+		// Keep the kernel's files where only the current user can read them:
+		// mkdtemp creates the directory with mode 0700 on POSIX, and on Windows
+		// the per-user temp folder's ACLs apply. Restarts reuse the directory,
+		// recreating it if something (e.g. a tmp reaper) has removed it.
+		const kerneldir = this._kernelLogFile ?
+			path.dirname(this._kernelLogFile) :
+			await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kernel-'));
+		await fs.promises.mkdir(kerneldir, { recursive: true, mode: 0o700 });
+
 		// Ensure we have a log file
 		if (!this._kernelLogFile) {
-			const logFile = path.join(os.tmpdir(), `kernel-${this.metadata.sessionId}.log`);
+			const logFile = path.join(kerneldir, 'kernel.log');
 			this._kernelLogFile = logFile;
-			fs.writeFile(logFile, '', async () => {
+			fs.writeFile(logFile, '', { mode: 0o600 }, async () => {
 				await this.streamLogFile(logFile);
 			});
 		}
 
 		// Write the connection file to disk
-		const connectionFile = path.join(os.tmpdir(), `connection-${this.metadata.sessionId}.json`);
-		fs.writeFileSync(connectionFile, JSON.stringify(connectionInfo));
+		const connectionFile = path.join(kerneldir, 'connection.json');
+		await fs.promises.writeFile(connectionFile, JSON.stringify(connectionInfo), { mode: 0o600 });
 		const session: JupyterSession = {
 			state: {
 				sessionId: this.metadata.sessionId,
@@ -1855,23 +1864,24 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				resolve();
 			};
 
-			this._socket.ws.onerror = (err: any) => {
-				this.log(`Websocket error: ${JSON.stringify(err)}`, vscode.LogLevel.Error);
+			this._socket.ws.onerror = (err) => {
+				const errorText = summarizeError(err.error);
+				this.log(`Websocket error: ${errorText}`, vscode.LogLevel.Error);
 				if (this._connected.isOpen()) {
 					// If the error happened after the connection was established,
-					// something bad happened. Close the connected barrier and
+					// the connection was lost. Close the connected barrier and
 					// show an error.
 					this.closeConnectedBarrier();
-					vscode.window.showErrorMessage(`Error connecting to ${this.dynState.sessionName} (${this.metadata.sessionId}): ${JSON.stringify(err)}`);
+					vscode.window.showErrorMessage(vscode.l10n.t('Lost connection to {0} ({1}): {2}', this.dynState.sessionName, this.metadata.sessionId, errorText));
 				} else {
 					// The connection never established; reject the promise and
 					// let the caller handle it.
-					reject(err);
+					reject(err.error);
 				}
 			};
 
-			this._socket.ws.onclose = (evt: any) => {
-				this.log(`Websocket closed with kernel in status ${this._runtimeState}: ${JSON.stringify(evt)}`, vscode.LogLevel.Info);
+			this._socket.ws.onclose = (evt) => {
+				this.log(`Websocket closed with kernel in status ${this._runtimeState} (code ${evt.code}${evt.reason ? `: ${evt.reason}` : ''})`, vscode.LogLevel.Info);
 
 				// Only fire the disconnected event if we are eligible to
 				// reconnect

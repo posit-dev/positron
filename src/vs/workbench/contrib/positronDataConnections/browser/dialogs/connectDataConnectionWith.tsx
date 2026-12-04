@@ -5,6 +5,7 @@
 
 // CSS.
 import './connectDataConnectionWith.css';
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
@@ -379,7 +380,7 @@ export const ConnectDataConnectionWith = (props: PropsWithChildren<ConnectDataCo
 						</div>
 					</div>
 					{showVariantSelector &&
-						<div aria-label={variantGroupLabel} className='variant-list' role='listbox'>
+						<div aria-label={variantGroupLabel} className='variant-list positron-scrollbar' role='listbox'>
 							{variants.map(variant =>
 								<Button
 									key={variant.id}
@@ -393,7 +394,7 @@ export const ConnectDataConnectionWith = (props: PropsWithChildren<ConnectDataCo
 							)}
 						</div>
 					}
-					<div className='code'>
+					<div className='code positron-scrollbar'>
 						<EditableCodeEditor
 							// The editor seeds its content once on mount, so key on the code itself to
 							// remount whenever the displayed code changes -- switching variants or

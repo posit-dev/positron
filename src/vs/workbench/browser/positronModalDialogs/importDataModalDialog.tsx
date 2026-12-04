@@ -5,6 +5,7 @@
 
 // CSS.
 import './importDataModalDialog.css';
+import '../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { useEffect, useRef, useState } from 'react';
@@ -326,7 +327,7 @@ export const ImportDataModalDialog = (props: ImportDataModalDialogProps) => {
 									The list is shown even for a lone importer, so the user can always see
 									which package is writing the code.
 								*/}
-								<div aria-label={packageLabel} className='importer-list' role='listbox'>
+								<div aria-label={packageLabel} className='importer-list positron-scrollbar' role='listbox'>
 									{props.importers.map((importer, index) =>
 										<Button
 											key={`${importer.languageId}-${importer.displayName}`}
@@ -339,7 +340,7 @@ export const ImportDataModalDialog = (props: ImportDataModalDialogProps) => {
 										</Button>
 									)}
 								</div>
-								<div className='code'>
+								<div className='code positron-scrollbar'>
 									<EditableCodeEditor
 										// The editor seeds its content once on mount, so key on the code
 										// itself to remount whenever the generated code changes.

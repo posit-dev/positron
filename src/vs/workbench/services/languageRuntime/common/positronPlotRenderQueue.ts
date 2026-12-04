@@ -9,7 +9,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPlotSize } from '../../positronPlots/common/sizingPolicy.js';
 import { ILanguageRuntimeSession } from '../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from './languageRuntimeService.js';
-import { PlotRenderFormat, PositronPlotComm, IntrinsicSize, PlotMetadata } from './positronPlotComm.js';
+import { PlotRenderFormat, PlotUnit, PositronPlotComm, IntrinsicSize, PlotMetadata } from './positronPlotComm.js';
 import { padBase64 } from './utils.js';
 
 /**
@@ -62,11 +62,17 @@ export interface PlotOperationRequest {
 	 */
 	size?: IPlotSize;
 
+	/** For render operations: the unit of `size` */
+	unit?: PlotUnit;
+
 	/** For render operations: the pixel ratio of the device for which the plot was rendered */
 	pixel_ratio?: number;
 
 	/** For render operations: the format of the plot */
 	format?: PlotRenderFormat;
+
+	/** For render operations: whether the render is a one-off that no plot view displays */
+	preview?: boolean;
 }
 
 /**
@@ -78,6 +84,9 @@ export interface RenderRequest {
 	 * intrinsic size, if known.
 	 */
 	size?: IPlotSize;
+
+	/** The unit of `size`: logical pixels (the default) or inches, which only vector formats accept */
+	unit?: PlotUnit;
 
 	/** The pixel ratio of the device for which the plot was rendered */
 	pixel_ratio: number;
@@ -308,8 +317,10 @@ export class PositronPlotRenderQueue extends Disposable {
 		const operationRequest: PlotOperationRequest = {
 			type: OperationType.Render,
 			size: deferredRender.renderRequest.size,
+			unit: deferredRender.renderRequest.unit,
 			pixel_ratio: deferredRender.renderRequest.pixel_ratio,
-			format: deferredRender.renderRequest.format
+			format: deferredRender.renderRequest.format,
+			preview: deferredRender.preview
 		};
 
 		const deferredOperation = this.queueOperation(operationRequest, comm);
@@ -338,8 +349,10 @@ export class PositronPlotRenderQueue extends Disposable {
 		const deferredOperation = this.queueOperation({
 			type: OperationType.Render,
 			size: request.size,
+			unit: request.unit,
 			pixel_ratio: request.pixel_ratio,
-			format: request.format
+			format: request.format,
+			preview: true
 		}, comm);
 		this._oneTimeOperations.add(deferredOperation);
 
@@ -497,9 +510,11 @@ export class PositronPlotRenderQueue extends Disposable {
 
 		if (operationRequest.type === OperationType.Render) {
 			// Handle render operation
-			queuedOperation.comm.render(operationRequest.size,
+			const unit = operationRequest.unit ?? PlotUnit.Pixels;
+			queuedOperation.comm.render(operationRequest.size && { ...operationRequest.size, unit },
 				operationRequest.pixel_ratio!,
-				operationRequest.format!).then((response) => {
+				operationRequest.format!,
+				operationRequest.preview).then((response) => {
 					// The render was successful; record the render time
 					const finishedTime = Date.now();
 					const renderTimeMs = finishedTime - startedTime;

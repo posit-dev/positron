@@ -397,9 +397,14 @@ export const ActionBar = (props: ActionBarProps) => {
 			return;
 		}
 
-		await services.runtimeSessionService.deleteSession(
+		const deleted = await services.positronConsoleService.deleteConsole(
 			positronConsoleContext.activePositronConsoleInstance.sessionId
 		);
+
+		// Keep focus off the page when the delete button goes away with the console.
+		if (deleted) {
+			props.reactComponentContainer.takeFocus();
+		}
 	};
 
 	// Open in editor event handler.
@@ -464,15 +469,15 @@ export const ActionBar = (props: ActionBarProps) => {
 		});
 	}
 
-	// Resource monitor. Only relevant when there is a single console (when the
-	// session list, which has its own monitor, is hidden), we have resource
-	// data, and the session has not exited. When the setting is enabled the
+	// Resource monitor. Only relevant when the console tab list, which has its
+	// own monitor on each tab, is hidden, we have resource data, and the
+	// session has not exited. When the setting is enabled the
 	// monitor is shown; it grows into the available space and shrinks its
 	// content as the action bar narrows. When the setting is disabled the
 	// monitor is omitted, but the empty space it would occupy still offers a
 	// right-click menu to bring it back (see onEmptySpaceContextMenu below).
 	const resourceMonitorRelevant =
-		positronConsoleContext.consoleSessionListCollapsed &&
+		!positronConsoleContext.consoleTabListVisible &&
 		resourceUsageHistory.length > 0 &&
 		consoleState !== PositronConsoleState.Exited;
 	const showResourceMonitorAction = resourceMonitorRelevant && showResourceMonitor;
@@ -485,6 +490,10 @@ export const ActionBar = (props: ActionBarProps) => {
 		});
 	}
 
+	// Each action's button and its overflow menu item share one value.
+	const restartDisabled = !canShutdown || restarting;
+	const deleteDisabled = !(canShutdown || canStart);
+
 	// Restart action.
 	rightActions.push({
 		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
@@ -494,7 +503,7 @@ export const ActionBar = (props: ActionBarProps) => {
 				align='right'
 				ariaLabel={positronRestartSession}
 				dataTestId='restart-session'
-				disabled={!canShutdown || restarting}
+				disabled={restartDisabled}
 				icon={ThemeIcon.fromId('refresh')}
 				tooltip={(positronRestartSession)}
 				onPressed={restartConsoleHandler}
@@ -502,6 +511,7 @@ export const ActionBar = (props: ActionBarProps) => {
 		),
 		overflowContextMenuItem: {
 			commandId: 'positron.restartRuntime',
+			disabled: restartDisabled,
 			icon: 'refresh',
 			label: positronRestartSession,
 			onSelected: restartConsoleHandler
@@ -518,7 +528,7 @@ export const ActionBar = (props: ActionBarProps) => {
 					align='right'
 					ariaLabel={positronDeleteSession}
 					dataTestId='trash-session'
-					disabled={!(canShutdown || canStart)}
+					disabled={deleteDisabled}
 					icon={ThemeIcon.fromId('trash')}
 					tooltip={positronDeleteSession}
 					onPressed={deleteSessionHandler}
@@ -526,6 +536,7 @@ export const ActionBar = (props: ActionBarProps) => {
 			),
 			overflowContextMenuItem: {
 				commandId: 'positron.trashSession',
+				disabled: deleteDisabled,
 				icon: 'trash',
 				label: positronDeleteSession,
 				onSelected: deleteSessionHandler

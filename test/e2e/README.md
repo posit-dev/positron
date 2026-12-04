@@ -315,7 +315,7 @@ gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main 
 
 When a run is complete, you can debug any test failures that occurred using the HTML report. It has error info, test steps and screenshot(s). The report is the `playwright-report-<project>` artifact on the run in `positron-builds`, and it is kept for 3 days. For the merge lane, the report is also on the report server at `https://positron-reports.tail00da2.ts.net`, which you can open only from the Posit tailnet.
 
-Traces, log attachments and crash dumps are on by default locally. In CI, the PR lane and the merge lane keep traces for failed and retried tests, and log attachments and crash dumps are off. To override either way, set `E2E_TRACES`, `E2E_ATTACH_LOGS` or `E2E_ATTACH_CRASH_DUMPS` to `on` or `off`. Before anything is uploaded, CI scans the artifacts for secret values and skips the upload if it finds any.
+Traces, log attachments and crash dumps are on by default locally. In CI, a lane that turns on traces keeps them for failed and retried tests. Log attachments follow the same rule in a lane that turns them on, and crash dumps are off. To override either way, set `E2E_TRACES`, `E2E_ATTACH_LOGS` or `E2E_ATTACH_CRASH_DUMPS` to `on` or `off`. Before anything is uploaded, CI scans the artifacts for secret values and skips the upload if it finds any.
 
 > [!TIP]
 > To reproduce and debug a CI failure locally using the actual CI image, see [`.devcontainer/ci-arm/README.md`](../../.devcontainer/ci-arm/README.md).

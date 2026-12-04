@@ -57,7 +57,12 @@
 #                    old line ("inserted", "at": the lines it now fills)
 #   save             Cmd/Ctrl+S, and wait until the tab has no unsaved edits
 #   run              Cmd/Ctrl+Enter (run the line or selection in the
-#                    console), and fail when no console showed it within 3 s
+#                    console), and fail when no console showed it within 3 s.
+#                    In a .qmd with inline output the line runs in the
+#                    document's kernel instead, and a change in a cell's run
+#                    state counts ("shown": console, quarto cell; qmd.sh read
+#                    reads the output). A starting console's banner, or any
+#                    cell in the file changing state, also counts as shown.
 #   suggest          trigger completions (Ctrl+Space) at the cursor and read
 #                    the list once it holds still: "rows" (each option's
 #                    name: label, detail, kind), "shown" (rows drawn), "total"

@@ -20,6 +20,12 @@
 	color: var(--vscode-icon-foreground);
 }
 
+/* A driver logo is an image rather than a glyph, so it is sized to the codicon's box. */
+.data-connection-entry-icon.driver-icon {
+	height: 16px;
+	object-fit: contain;
+}
+
 /* Gap before the label sits on the label, matching the node rows -- see dataConnectionNodeRow.css. */
 .data-connection-entry-text {
 	flex: 1;

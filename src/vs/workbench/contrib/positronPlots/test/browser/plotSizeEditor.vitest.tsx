@@ -10,7 +10,7 @@ import { userEvent, UserEvent } from '@testing-library/user-event';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { BUSY_SHOW_DELAY_MS, PlotSizeEditor, PlotSizeEditorHandle, PlotSizeEditorProps } from '../../browser/modalDialogs/plotSizeEditor.js';
-import { TYPED_SIZE_DELAY_MS } from '../../browser/modalDialogs/plotSizeLimits.js';
+import { PlotSizeUnit, TYPED_SIZE_DELAY_MS } from '../../browser/modalDialogs/plotSizeLimits.js';
 
 const { ariaStatus } = vi.hoisted(() => ({ ariaStatus: vi.fn<(msg: string) => void>() }));
 vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => ({
@@ -20,6 +20,7 @@ vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => (
 
 const WAITING = 'Waiting for the console to finish...';
 const PREVIEW = 'data:image/png;base64,AA==';
+const FIXED = { width: 6, height: 4, unit: 'in', pixels: { width: 576, height: 384 } };
 
 // Frame sizes below come from fitting a typed size into the larger of the last
 // drag area and 600 x 400, e.g. 2200 x 200 into 600 wide is 600 x 55.
@@ -157,6 +158,30 @@ describe('PlotSizeEditor', () => {
 
 		expect(heightBox()).toHaveValue(400);
 		expect(onCommit).toHaveBeenLastCalledWith({ width: 800, height: 400 }, 'typed');
+	});
+
+	it('keeps the ratio when typing a height', async () => {
+		const { user } = renderEditor({ keepRatio: true });
+
+		await retype(user, heightBox(), '100');
+
+		expect(widthBox()).toHaveValue(200);
+	});
+
+	it('leaves the other box alone while one is cleared', async () => {
+		const { user } = renderEditor({ keepRatio: true });
+
+		await user.clear(widthBox());
+
+		expect(heightBox()).toHaveValue(200);
+	});
+
+	it('cannot turn keep-ratio on while a box is empty', async () => {
+		const { user } = renderEditor();
+
+		await user.clear(widthBox());
+
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
 	});
 
 	it('shows an error and keeps the number when the linked box goes out of range', async () => {
@@ -525,5 +550,124 @@ describe('PlotSizeEditor', () => {
 		} finally {
 			style.remove();
 		}
+	});
+
+	it('holds the size while locked: read-only boxes, no drag or keep-ratio change', async () => {
+		const { user, onCommit } = renderEditor({ keepRatio: true, locked: true });
+
+		await user.type(widthBox(), '9');
+		handle().focus();
+		await user.keyboard('{ArrowRight}');
+		advance(TYPED_SIZE_DELAY_MS);
+
+		expect(widthBox()).toHaveAttribute('readonly');
+		expect(heightBox()).toHaveAttribute('readonly');
+		expect(widthBox()).toHaveValue(400);
+		// The handle stays focusable, so a keyboard user does not lose focus when it locks.
+		expect(handle()).toHaveAttribute('aria-disabled', 'true');
+		expect(handle()).toBeEnabled();
+		expect(handle()).toHaveFocus();
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	it('shows a fixed size read-only in its unit, with keep-ratio checked but off, and no handle', () => {
+		const { onCommit } = renderEditor({ keepRatio: false, fixed: FIXED });
+
+		expect(screen.getByRole('textbox', { name: 'Width' })).toHaveAttribute('readonly');
+		expect(screen.getByRole('textbox', { name: 'Width' })).toHaveValue('6 in');
+		expect(screen.getByRole('textbox', { name: 'Height' })).toHaveAttribute('readonly');
+		expect(screen.getByRole('textbox', { name: 'Height' })).toHaveValue('4 in');
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeDisabled();
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio' })).toBeChecked();
+		expect(screen.queryByRole('button', { name: 'Resize plot' })).not.toBeInTheDocument();
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])('restores the committed size and keep-ratio %s when the size is no longer fixed', keepRatio => {
+		const { rerender, onValidityChange } = renderEditor({ keepRatio, fixed: FIXED });
+		rerender({ fixed: undefined });
+
+		expect(screen.getByRole('checkbox', { name: 'Maintain aspect ratio', checked: keepRatio })).toBeEnabled();
+		expect(widthBox()).toBeEnabled();
+		expect(widthBox()).toHaveValue(400);
+		expect(heightBox()).toHaveValue(200);
+		expect(handle()).toBeInTheDocument();
+		expect(onValidityChange).not.toHaveBeenCalledWith(false);
+	});
+
+	it('draws the frame at the fixed size, not the last committed one', async () => {
+		const { user, rerender } = renderEditor();
+		await commitTyped(user, widthBox(), '100');
+		rerender({ fixed: FIXED });
+
+		expect(screen.getByTestId('plot-size-frame')).toHaveStyle({ width: '576px', height: '384px' });
+	});
+
+	it('drops a pending typed commit when the size becomes fixed', async () => {
+		const { user, rerender, onCommit } = renderEditor();
+		await retype(user, widthBox(), '500');
+		rerender({ fixed: FIXED });
+		advance(TYPED_SIZE_DELAY_MS);
+
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	describe('in a unit', () => {
+		// Hundredths of an inch, from 1 to 100 in.
+		const INCHES: PlotSizeUnit = { stepsPerUnit: 100, label: 'in', min: 100, max: 10000 };
+
+		function renderInInches(overrides: Partial<PlotSizeEditorProps> = {}) {
+			const ref = createRef<PlotSizeEditorHandle>();
+			const rendered = renderEditor({ unit: INCHES, maxSize: INCHES.max, initialSize: { width: 1100, height: 850 }, ref, ...overrides });
+			const setSize = (width: number, height: number) => act(() => ref.current!.setSize({ width, height }));
+			return { ...rendered, setSize };
+		}
+
+		it('shows sizes in the unit and commits typed decimals as steps', async () => {
+			const { user, onCommit } = renderInInches();
+			expect(widthBox()).toHaveValue(11);
+			expect(heightBox()).toHaveValue(8.5);
+			expect(screen.getByText('in')).toBeInTheDocument();
+
+			await commitTyped(user, widthBox(), '8.27');
+
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 827, height: 850 }, 'typed');
+		});
+
+		it('names the unit in a range error', async () => {
+			const { user } = renderInInches();
+
+			await retype(user, widthBox(), '0.5');
+
+			expect(screen.getByText('Enter at least 1 in.')).toBeInTheDocument();
+		});
+
+		it('keeps the ratio in steps while typing', async () => {
+			const { user } = renderInInches({ keepRatio: true });
+
+			await retype(user, widthBox(), '5.5');
+
+			expect(heightBox()).toHaveValue(4.25);
+		});
+
+		it('shows and commits a size the host sets, as set', async () => {
+			const { onCommit, setSize } = renderInInches();
+
+			setSize(850, 1100);
+
+			expect(widthBox()).toHaveValue(8.5);
+			expect(heightBox()).toHaveValue(11);
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 850, height: 1100 }, 'set');
+		});
+
+		it('keeps the ratio of a size the host sets', async () => {
+			const { user, setSize } = renderInInches({ keepRatio: true });
+
+			setSize(850, 1100);
+			await retype(user, widthBox(), '4.25');
+
+			expect(heightBox()).toHaveValue(5.5);
+		});
 	});
 });

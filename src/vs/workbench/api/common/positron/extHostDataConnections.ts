@@ -396,6 +396,27 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 	}
 
 	/**
+	 * Calls the extension's driver.getSupportedLanguageIds() for the languages one connection can
+	 * generate code for. Keeps only the driver's supported languages, in the driver's order. Returns
+	 * every supported language when the driver does not narrow them, and none when it is gone.
+	 * @param driverId The unique identifier of the driver.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	async $getSupportedLanguageIds(driverId: string, mechanismId: string, params: Record<string, string | number | boolean>): Promise<string[]> {
+		const driver = this._drivers.get(driverId);
+		if (!driver) {
+			return [];
+		}
+		if (!driver.getSupportedLanguageIds) {
+			return [...driver.supportedLanguageIds];
+		}
+
+		const languageIds = new Set(await driver.getSupportedLanguageIds(mechanismId, params));
+		return driver.supportedLanguageIds.filter(languageId => languageIds.has(languageId));
+	}
+
+	/**
 	 * Calls the extension's driver.redactParameterValue() to produce a display-safe form of a stored
 	 * secret value. The cleartext value stays in the ext host; only the redacted result is returned to
 	 * the main thread. Returns undefined when the driver does not implement redaction.
@@ -622,6 +643,7 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 			})),
 			supportedLanguageIds: driver.supportedLanguageIds,
 			validatesParameters: typeof driver.validateParameters === 'function',
+			narrowsLanguageIds: typeof driver.getSupportedLanguageIds === 'function',
 		};
 	}
 

@@ -3,6 +3,8 @@ set -euo pipefail
 #
 # wait-for-runs.sh <interval_seconds> <run_id> [run_id...]
 #
+# The runs are in posit-dev/positron-builds, where the build workflows are.
+#
 # Blocks until AT LEAST ONE of the given runs reaches status=completed, then
 # prints one line per *completed* run as:
 #
@@ -23,7 +25,7 @@ IDS=("$@")
 while true; do
   done_lines=""
   for id in "${IDS[@]}"; do
-    line="$(gh run view "$id" --json status,conclusion \
+    line="$(gh run view "$id" -R posit-dev/positron-builds --json status,conclusion \
               -q '.status + " " + (.conclusion // "")' 2>/dev/null || echo "unknown ")"
     status="${line%% *}"
     conclusion="${line#* }"

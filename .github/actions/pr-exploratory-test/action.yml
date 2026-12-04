@@ -40,7 +40,7 @@ inputs:
     required: false
     default: ""
   base-ref:
-    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names"
+    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names. Gate mode: old helpers decline a Windows answer only for a PR into main"
     required: false
     default: ""
   head-sha:
@@ -53,6 +53,18 @@ inputs:
     default: "opus"
   focus:
     description: "Explore and summary modes: what the person asked to test. Replaces the diff as the target; empty tests the diff."
+    required: false
+    default: ""
+  priority:
+    description: "Explore mode: a note on what behaves differently on this OS, to test first. Ignored when focus is set."
+    required: false
+    default: ""
+  os:
+    description: "Comment mode: the OS of the run (windows or linux), named in the comment title. Empty names none."
+    required: false
+    default: ""
+  os-note:
+    description: "Comment mode: the gate's reason for picking Windows, shown collapsed in the comment on a Windows run. Empty shows none."
     required: false
     default: ""
   effort:
@@ -143,6 +155,12 @@ outputs:
   cost:
     description: "Gate mode: the gate's cost in USD"
     value: ${{ steps.agent.outputs.cost }}
+  windows:
+    description: "Gate mode: true when the changed code behaves differently on Windows"
+    value: ${{ steps.agent.outputs.windows }}
+  windows_note:
+    description: "Gate mode: the code that behaves differently on Windows, on one line"
+    value: ${{ steps.agent.outputs.windows_note }}
 runs:
   using: composite
   steps:
@@ -178,11 +196,20 @@ runs:
       if: inputs.mode != 'comment' && inputs.mode != 'summary'
       # Workaround for an Agent SDK bug that resolves the musl-variant binary
       # before the glibc one on Linux runners (claude-agent-sdk-typescript#296).
+      # Also keeps every OS on the same CLI version, so `opus` names the same model.
       shell: bash
       run: |
-        npm install -g @anthropic-ai/claude-code
-        echo "CLAUDE_CODE_PATH=$(which claude)" >> "$GITHUB_ENV"
-        claude --version
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # The postinstall swaps in the native binary; `which claude` is npm's
+          # shell shim, which the SDK cannot launch.
+          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
+          cli="$(cygpath -m "$(npm root -g)")/@anthropic-ai/claude-code/bin/claude.exe"
+        else
+          npm install -g @anthropic-ai/claude-code
+          cli="$(which claude)"
+        fi
+        echo "CLAUDE_CODE_PATH=$cli" >> "$GITHUB_ENV"
+        "$cli" --version
 
     - name: Run the Agent SDK
       id: agent
@@ -201,6 +228,9 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
+        PRIORITY: ${{ inputs.priority }}
+        EXPLORE_OS: ${{ inputs.os }}
+        EXPLORE_OS_NOTE: ${{ inputs.os-note }}
         EFFORT: ${{ inputs.effort }}
         MAX_TURNS: ${{ inputs.max-turns }}
         TIME_LIMIT: ${{ inputs.time-limit }}

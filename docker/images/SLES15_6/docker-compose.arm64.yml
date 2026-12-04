@@ -38,10 +38,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.SLES15_6
+      secrets:
+        - github_token
+        - suse_connect_regcode
+        - suse_workstation_regcode
       args:
-        TOKEN: ${GITHUB_TOKEN}
-        SUSE_CONNECT_REGCODE: ${SUSE_CONNECT_REGCODE}
-        SUSE_WORKSTATION_REGCODE: ${SUSE_WORKSTATION_REGCODE}
         ARCH: arm64
         CPU_ARCH: aarch64
         NODE_ARCH: arm64
@@ -75,3 +76,11 @@ services:
 
 volumes:
   postgres-data:
+
+secrets:
+  github_token:
+    environment: GITHUB_TOKEN
+  suse_connect_regcode:
+    environment: SUSE_CONNECT_REGCODE
+  suse_workstation_regcode:
+    environment: SUSE_WORKSTATION_REGCODE

@@ -4,22 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { act, screen } from '@testing-library/react';
-import { userEvent, UserEvent } from '@testing-library/user-event';
-import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
-import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
+import { userEvent } from '@testing-library/user-event';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
-import { Emitter } from '../../../../../base/common/event.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
-import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
-import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IntrinsicSize, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
-import { ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
+import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
-import { FakeRender, rendered } from './fakeRender.js';
+import { heightInput, pick, rendered, resolutionButton, retype, setupPlotDialog, widthInput } from '../vitest/plotDialogTestUtils.js';
 
 describe('Copy Plot dialog', () => {
 	const notifyError = vi.fn();
@@ -28,42 +22,13 @@ describe('Copy Plot dialog', () => {
 		.stub(INotificationService, { error: notifyError })
 		.build();
 
-	// The dialog renders through its own PositronModalReactRenderer; this only sets up the services.
-	setupRTLRenderer(() => ctx.reactServices);
-
-	let closeEmitter: Emitter<void>;
-	let renders: FakeRender[];
-
-	beforeEach(() => {
-		closeEmitter = new Emitter<void>();
-		// PositronModalReactRenderer reads the services singleton to find its container.
-		PositronReactServices.services = ctx.reactServices;
-		renders = [];
-	});
-
-	afterEach(() => {
-		PositronModalReactRenderer.disposeAll();
-		closeEmitter.dispose();
-	});
-
-	function createClient(lastRenderSize: IPlotSize | undefined, intrinsicSize?: IntrinsicSize) {
-		const renderOnce = vi.fn((_size: IPlotSize, _pixelRatio: number) => {
-			const render = new FakeRender(vi.fn());
-			renders.push(render);
-			return render;
-		});
-		const client = stubInterface<PlotClientInstance>({
-			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language: 'r', zoom_level: ZoomLevel.Fit },
-			lastRender: lastRenderSize ? rendered(lastRenderSize, 'last') : undefined,
-			intrinsicSize,
-			renderOnce,
-			onDidClose: closeEmitter.event,
-		});
-		return { client, renderOnce };
-	}
+	const { state, createClient } = setupPlotDialog(() => ctx.reactServices);
 
 	async function open(options: { lastRenderSize?: IPlotSize; intrinsicSize?: IntrinsicSize; resolution?: number } = {}) {
-		const { client, renderOnce } = createClient('lastRenderSize' in options ? options.lastRenderSize : { width: 700, height: 500 }, options.intrinsicSize);
+		const { client, renderOnce } = createClient({
+			lastRenderSize: 'lastRenderSize' in options ? options.lastRenderSize : { width: 700, height: 500 },
+			intrinsicSize: options.intrinsicSize,
+		});
 		const onCopy = vi.fn(async (_uri: string) => { });
 		const onResolutionChange = vi.fn();
 		showCopyPlotModalDialog({ plotClient: client, keepRatio: false, onKeepRatioChange: vi.fn(), resolution: options.resolution, onResolutionChange, onCopy });
@@ -73,20 +38,6 @@ describe('Copy Plot dialog', () => {
 	}
 
 	const copyButton = () => screen.getByRole('button', { name: 'Copy' });
-	const widthInput = () => screen.getByRole('spinbutton', { name: 'Width' });
-	const heightInput = () => screen.getByRole('spinbutton', { name: 'Height' });
-	const resolutionButton = () => screen.getByRole('button', { name: 'Resolution' });
-
-	async function retype(user: UserEvent, input: HTMLElement, text: string) {
-		await user.clear(input);
-		await user.type(input, text);
-	}
-
-	async function pickResolution(user: UserEvent, entry: string) {
-		await user.click(resolutionButton());
-		await user.click(await screen.findByRole('button', { name: entry }));
-	}
-
 	it('opens at the last render size without drawing', async () => {
 		const { renderOnce } = await open();
 		expect(widthInput()).toHaveValue(700);
@@ -107,14 +58,20 @@ describe('Copy Plot dialog', () => {
 		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1);
 	});
 
-	it.each([
-		['a last render below the minimum', { lastRenderSize: { width: 50, height: 400 } }],
-		['an intrinsic size above the maximum', { lastRenderSize: undefined, intrinsicSize: { width: 200, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } }],
-		['a last render above the cap at 2x', { lastRenderSize: { width: 6000, height: 4000 }, resolution: 2 }],
-	])('opens at 640 x 480 for %s', async (_name, options) => {
-		await open(options);
+	it('opens at 640 x 480 for a last render below the minimum', async () => {
+		await open({ lastRenderSize: { width: 50, height: 400 } });
 		expect(widthInput()).toHaveValue(640);
 		expect(heightInput()).toHaveValue(480);
+		expect(copyButton()).toBeEnabled();
+	});
+
+	it.each([
+		['an intrinsic size above the maximum', { lastRenderSize: undefined, intrinsicSize: { width: 200, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } }, 10000, 200],
+		['a last render above the cap at 2x', { lastRenderSize: { width: 6000, height: 4000 }, resolution: 2 }, 5000, 3333],
+	])('opens scaled down to fit, keeping the shape, for %s', async (_name, options, width, height) => {
+		await open(options);
+		expect(widthInput()).toHaveValue(width);
+		expect(heightInput()).toHaveValue(height);
 		expect(copyButton()).toBeEnabled();
 	});
 
@@ -127,7 +84,7 @@ describe('Copy Plot dialog', () => {
 			const { renderOnce, onResolutionChange, user } = await open();
 			expect(resolutionButton()).toHaveTextContent('2x');
 			await user.click(copyButton());
-			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2);
+			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png);
 			expect(onResolutionChange).not.toHaveBeenCalled();
 			expect(resolutionButton()).toBeDisabled();
 		});
@@ -135,15 +92,15 @@ describe('Copy Plot dialog', () => {
 		it('a new resolution redraws the preview, and Copy reuses that redraw', async () => {
 			const { renderOnce, onCopy, onResolutionChange, user } = await open();
 			await retype(user, widthInput(), '800{Enter}');
-			await act(async () => renders[0].result.complete({ ...rendered({ width: 800, height: 500 }, 'preview-2x'), pixel_ratio: 2 }));
+			await act(async () => state.renders[0].result.complete({ ...rendered({ width: 800, height: 500 }, 'preview-2x'), pixel_ratio: 2 }));
 
-			await pickResolution(user, '1x');
+			await pick(user, 'Resolution', '1x');
 			expect(onResolutionChange).toHaveBeenCalledWith(1);
 			await user.click(copyButton());
 
 			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
-			expect(renders).toHaveLength(2);
-			const previewRedraw = renders[1];
+			expect(state.renders).toHaveLength(2);
+			const previewRedraw = state.renders[1];
 			await act(async () => previewRedraw.result.complete(rendered({ width: 800, height: 500 }, 'redraw-1x')));
 			await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('redraw-1x'));
 		});
@@ -151,12 +108,12 @@ describe('Copy Plot dialog', () => {
 		it('a new resolution redraws a size that failed at the old one', async () => {
 			const { renderOnce, user } = await open();
 			await retype(user, widthInput(), '800{Enter}');
-			await act(async () => renders[0].result.error(new Error('too big')));
+			await act(async () => state.renders[0].result.error(new Error('too big')));
 			await vi.waitFor(() => expect(copyButton()).toBeDisabled());
 
-			await pickResolution(user, '1x');
+			await pick(user, 'Resolution', '1x');
 			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
-			await act(async () => renders[1].result.complete(rendered({ width: 800, height: 500 }, 'preview-1x')));
+			await act(async () => state.renders[1].result.complete(rendered({ width: 800, height: 500 }, 'preview-1x')));
 			await vi.waitFor(() => expect(copyButton()).toBeEnabled());
 		});
 	});
@@ -165,7 +122,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 		await retype(user, widthInput(), '800{Enter}');
 		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 500 }, 1);
-		await act(async () => renders[0].result.complete(rendered({ width: 800, height: 500 }, 'preview')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 800, height: 500 }, 'preview')));
 
 		await user.click(copyButton());
 
@@ -179,7 +136,7 @@ describe('Copy Plot dialog', () => {
 		await retype(user, widthInput(), '800{Enter}');
 
 		await user.click(copyButton());
-		await act(async () => renders[0].result.complete(rendered({ width: 800, height: 500 }, 'in-flight')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 800, height: 500 }, 'in-flight')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('in-flight'));
 		expect(renderOnce).toHaveBeenCalledOnce();
@@ -194,8 +151,8 @@ describe('Copy Plot dialog', () => {
 		await user.click(copyButton());
 
 		expect(renderOnce).toHaveBeenCalledOnce();
-		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1);
-		await act(async () => renders[0].result.complete(rendered({ width: 500, height: 400 }, 'typed')));
+		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1, PlotRenderFormat.Png);
+		await act(async () => state.renders[0].result.complete(rendered({ width: 500, height: 400 }, 'typed')));
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('typed'));
 	});
 
@@ -203,8 +160,8 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 
 		await user.click(copyButton());
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1);
-		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png);
+		await act(async () => state.renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('drawn'));
 		expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
@@ -214,7 +171,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 
 		await user.click(copyButton());
-		await act(async () => renders[0].result.error(new Error('kernel went away')));
+		await act(async () => state.renders[0].result.error(new Error('kernel went away')));
 
 		// The runtime's error (often a backtrace) stays out of the toast.
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error copying plot: The plot could not be drawn at 700 x 500.'));
@@ -229,7 +186,7 @@ describe('Copy Plot dialog', () => {
 		onCopy.mockRejectedValueOnce(new Error('clipboard denied'));
 
 		await user.click(copyButton());
-		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error copying plot: clipboard denied'));
 		expect(copyButton()).toBeEnabled();
@@ -240,7 +197,7 @@ describe('Copy Plot dialog', () => {
 		await user.click(copyButton());
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-		expect(renders[0].cancel).toHaveBeenCalled();
+		expect(state.renders[0].cancel).toHaveBeenCalled();
 		expect(onCopy).not.toHaveBeenCalled();
 	});
 
@@ -249,7 +206,7 @@ describe('Copy Plot dialog', () => {
 		await retype(user, widthInput(), '800{Enter}');
 
 		await user.click(copyButton());
-		await act(async () => renders[0].result.error(new Error('too big')));
+		await act(async () => state.renders[0].result.error(new Error('too big')));
 
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalled());
 		expect(renderOnce).toHaveBeenCalledOnce();
@@ -259,8 +216,8 @@ describe('Copy Plot dialog', () => {
 		const { onCopy, user } = await open();
 
 		await user.click(copyButton());
-		act(() => closeEmitter.fire());
-		await act(async () => renders[0].result.error(new CancellationError()));
+		act(() => state.closeEmitter.fire());
+		await act(async () => state.renders[0].result.error(new CancellationError()));
 
 		await vi.waitFor(() => expect(copyButton()).toBeDisabled());
 		expect(notifyError).not.toHaveBeenCalled();
@@ -271,7 +228,7 @@ describe('Copy Plot dialog', () => {
 		const { onCopy, user } = await open();
 
 		await user.click(copyButton());
-		await act(async () => renders[0].result.error(new CancellationError()));
+		await act(async () => state.renders[0].result.error(new CancellationError()));
 
 		await vi.waitFor(() => expect(notifyError).toHaveBeenCalledWith('Error copying plot: The plot was not drawn because the draw was cancelled.'));
 		expect(onCopy).not.toHaveBeenCalled();
@@ -301,7 +258,7 @@ describe('Copy Plot dialog', () => {
 		await user.keyboard('{ArrowRight}{Enter}');
 
 		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 710, height: 500 }, 1));
-		await act(async () => renders[0].result.complete(rendered({ width: 710, height: 500 }, 'resized')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 710, height: 500 }, 'resized')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('resized'));
 		expect(renderOnce).toHaveBeenCalledOnce();
@@ -322,9 +279,9 @@ describe('Copy Plot dialog', () => {
 		// Not a button, so the dialog's own Enter handler copies rather than a button's.
 		await user.click(screen.getByRole('img', { name: 'Plot preview' }));
 		await user.keyboard('{Enter}');
-		await act(async () => renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
+		await act(async () => state.renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledOnce());
-		expect(renders).toHaveLength(1);
+		expect(state.renders).toHaveLength(1);
 	});
 });

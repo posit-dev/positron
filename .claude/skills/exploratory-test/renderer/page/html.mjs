@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileProcess, isPositronLog } from '../shared/ledger.mjs';
-import { basename, escapeHtml, isNewTestFile, readJson } from '../shared/text.mjs';
+import { basename, escapeHtml, isNewTestFile, pathHref, readJson } from '../shared/text.mjs';
 import { REPORT_CSS, FONT_HREF } from './report-css.mjs';
 import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.mjs';
 import { resolveFiles, linkFiles, linkFilePaths, renderFileViewers, renderTestFilesPart, FILE_SCRIPT } from './repro-files.mjs';
@@ -860,7 +860,7 @@ function sourceHref(path, sha, line) {
 	if (!p || !/^[0-9a-f]{7,40}$/i.test(sha ?? '') || /^([a-z][a-z0-9+.-]*:|\/|~|\.\.)/i.test(p) || /(^|\/)(site-packages|node_modules)\//.test(p)) {
 		return null;
 	}
-	return `${REPO_URL}/blob/${sha}/${p.split('/').map(encodeURIComponent).join('/')}${line ? `#L${line}` : ''}`;
+	return `${REPO_URL}/blob/${sha}/${pathHref(p)}${line ? `#L${line}` : ''}`;
 }
 
 /** A path shown by its file name, linked when it can be, with the full path on hover. */

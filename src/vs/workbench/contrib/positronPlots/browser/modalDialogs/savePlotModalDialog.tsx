@@ -7,33 +7,34 @@
 import './savePlotModalDialog.css';
 
 // React.
-import React from 'react';
+import { useRef, useState } from 'react';
 
 // Other dependencies.
+import * as DOM from '../../../../../base/browser/dom.js';
 import { localize } from '../../../../../nls.js';
-import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { ProgressBar } from '../../../../../base/browser/ui/positronComponents/progressBar.js';
+import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
+import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { LabeledTextInput } from '../../../../browser/positronComponents/positronModalDialog/components/labeledTextInput.js';
 import { LabeledFolderInput } from '../../../../browser/positronComponents/positronModalDialog/components/labeledFolderInput.js';
 import { ContentArea } from '../../../../browser/positronComponents/positronModalDialog/components/contentArea.js';
-import { PlatformNativeDialogActionBar } from '../../../../browser/positronComponents/positronModalDialog/components/platformNativeDialogActionBar.js';
+import { OKCancelActionBar } from '../../../../browser/positronComponents/positronModalDialog/components/okCancelActionBar.js';
 import { PositronModalDialog } from '../../../../browser/positronComponents/positronModalDialog/positronModalDialog.js';
-import { FileFilter } from 'electron';
 import { DropDownListBox } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBox.js';
 import { DropDownListBoxItem } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBoxItem.js';
-import { IntrinsicSize } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { Checkbox } from '../../../../browser/positronComponents/positronModalDialog/components/checkbox.js';
 import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
-import { Button } from '../../../../../base/browser/ui/positronComponents/button/button.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
-import { IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
-import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
-import { intrinsicSizeInPixels, linkedHeight, linkedWidth, ratioOf } from './aspectRatioLock.js';
+import { PlotSizeCommitSource, PlotSizeEditor } from './plotSizeEditor.js';
+import { kernelPixelsPerInch, orientationOf, PDF_MAX_INCHES, PDF_MIN_INCHES, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, resolvePdfSize } from './pdfPageSize.js';
+import { PdfPageInputs } from './pdfPageInputs.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
-import * as DOM from '../../../../../base/browser/dom.js';
+import { PlotSizeDialogUnit, usePlotSizeDialog } from './usePlotSizeDialog.js';
+import { intrinsicSizeInPixels } from './aspectRatioLock.js';
+import { BASE_DPI, PlotSizeUnit } from './plotSizeLimits.js';
+import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 
 export interface SavePlotOptions {
 	uri: string;
@@ -47,57 +48,40 @@ export interface SavePlotOptions {
 	 * on, so remembering it would carry a 1x save on a 1x monitor over to a 2x screen.
 	 */
 	resolutionPicked?: boolean;
+	/** The PDF page size the plot was saved at; undefined for other formats. */
+	pdfSize?: PdfSizeChoice;
 }
 
-const SAVE_PLOT_MODAL_DIALOG_WIDTH = 500;
-const SAVE_PLOT_MODAL_DIALOG_HEIGHT = 600;
-export const BASE_DPI = 100; // matplotlib default DPI, used to show an intrinsic size in inches as pixels
+export interface SavePlotDialogOptions {
+	/** The Plots pane's sizing policy; the Intrinsic policy starts with "Use intrinsic size" checked. */
+	sizingPolicy: IPositronPlotSizingPolicy;
+	plotClient: PlotClientInstance;
+	/** Whether "Maintain aspect ratio" starts checked. */
+	keepRatio: boolean;
+	onKeepRatioChange: (keepRatio: boolean) => void;
+	/** Writes the drawn image to the chosen path. */
+	onSave: (options: SavePlotOptions) => Promise<void>;
+	/** The pre-filled directory. */
+	suggestedPath?: URI;
+	/** The pre-selected format. */
+	suggestedFormat?: PlotRenderFormat;
+	/** The pre-selected resolution for raster formats, if it is still offered. */
+	suggestedResolution?: number;
+	/** The pre-selected PDF page size. */
+	suggestedPdfSize?: PdfSizeChoice;
+	/** The element to show the dialog in; defaults to the active window's. */
+	container?: HTMLElement;
+}
 
-/**
- * Show the save plot modal dialog for dynamic plots.
- * @param selectedSizingPolicy the selected sizing policy for the plot
- * @param plotClient the dynamic plot client to render previews and the final image
- * @param savePlotCallback the action to take when the dialog closes
- * @param suggestedPath the pre-filled save path
- * @param suggestedFormat the pre-selected format
- * @param suggestedResolution the pre-selected resolution for raster formats, if it is still offered
- */
-export const showSavePlotModalDialog = (
-	selectedSizingPolicy: IPositronPlotSizingPolicy,
-	plotClient: PlotClientInstance,
-	savePlotCallback: (options: SavePlotOptions) => void,
-	suggestedPath?: URI,
-	suggestedFormat?: PlotRenderFormat,
-	suggestedResolution?: number,
-) => {
-	// Create the renderer.
-	const renderer = new PositronModalReactRenderer();
-
-	renderer.render(
-		<SavePlotModalDialog
-			enableIntrinsicSize={selectedSizingPolicy instanceof PlotSizingPolicyIntrinsic && !!plotClient.intrinsicSize}
-			plotClient={plotClient}
-			plotIntrinsicSize={plotClient.intrinsicSize}
-			plotSize={plotClient.lastRender?.size}
-			renderer={renderer}
-			savePlotCallback={savePlotCallback}
-			suggestedFormat={suggestedFormat}
-			suggestedPath={suggestedPath}
-			suggestedResolution={suggestedResolution}
-		/>
-	);
+/** Shows the Save Plot dialog, which saves a dynamic plot at a size the user picks. */
+export const showSavePlotModalDialog = (options: SavePlotDialogOptions) => {
+	const renderer = new PositronModalReactRenderer({ container: options.container });
+	renderer.render(<SavePlotModalDialog options={options} renderer={renderer} />);
 };
 
 interface SavePlotModalDialogProps {
+	options: SavePlotDialogOptions;
 	renderer: PositronModalReactRenderer;
-	enableIntrinsicSize: boolean;
-	plotSize: IPlotSize | undefined;
-	plotIntrinsicSize: IntrinsicSize | undefined;
-	plotClient: PlotClientInstance;
-	savePlotCallback: (options: SavePlotOptions) => void;
-	suggestedPath?: URI;
-	suggestedFormat?: PlotRenderFormat;
-	suggestedResolution?: number;
 }
 
 interface DirectoryState {
@@ -106,84 +90,207 @@ interface DirectoryState {
 	errorMessage?: string;
 }
 
-const SavePlotModalDialog = (props: SavePlotModalDialogProps) => {
-	const [directory, setDirectory] = React.useState<DirectoryState>({ value: props.suggestedPath ?? URI.file(''), valid: true });
-	const [name, setName] = React.useState({ value: props.plotClient.metadata.name ?? props.plotClient.metadata.suggested_file_name ?? 'plot', valid: true });
-	const [format, setFormat] = React.useState(props.suggestedFormat ?? PlotRenderFormat.Png);
-	const [enableIntrinsicSize, setEnableIntrinsicSize] = React.useState(props.enableIntrinsicSize);
-	// The plot's last render size, or its intrinsic size when it has not rendered at a size,
-	// as it hasn't under the Intrinsic sizing policy.
-	const [initialSize] = React.useState(() => props.plotSize ??
-		(props.plotIntrinsicSize ? intrinsicSizeInPixels(props.plotIntrinsicSize, BASE_DPI) : undefined));
-	const [width, setWidth] = React.useState({ value: initialSize?.width ?? 100, valid: true });
-	const [height, setHeight] = React.useState({ value: initialSize?.height ?? 100, valid: true });
+/**
+ * Room for the rows Save adds around the size editor, at the 12px macOS font: Directory (47px),
+ * Name/Format (49px), the intrinsic checkbox (18px), three 10px gaps, and 6px spare. The error
+ * rows are not counted; the dialog measures its real height once shown.
+ */
+const EXTRA_ROWS_HEIGHT = 150;
+
+/**
+ * Room for the PDF page row (Size and Orientation): a labeled drop-down as tall as Format (49px)
+ * and a 10px gap. It is kept free whatever the format, so choosing PDF doesn't push the dialog
+ * out of the window.
+ */
+const PDF_PAGE_ROW_HEIGHT = 59;
+
+/** Hundredths of an inch: a PDF page's width and height are typed to two decimal places. */
+const STEPS_PER_INCH = 100;
+
+/** The PDF page sizes the size editor accepts, from 1 to 100 inches a side. */
+const INCH_UNIT: PlotSizeUnit = {
+	stepsPerUnit: STEPS_PER_INCH,
+	label: localize('positron.savePlotModalDialog.inches', "in"),
+	min: PDF_MIN_INCHES * STEPS_PER_INCH,
+	max: PDF_MAX_INCHES * STEPS_PER_INCH,
+};
+
+const toSteps = (inches: IPlotSize): IPlotSize => ({
+	width: Math.round(inches.width * STEPS_PER_INCH),
+	height: Math.round(inches.height * STEPS_PER_INCH),
+});
+
+const toInches = (steps: IPlotSize): IPlotSize => ({
+	width: steps.width / STEPS_PER_INCH,
+	height: steps.height / STEPS_PER_INCH,
+});
+
+/**
+ * A PDF page has no size on screen for its preview to be scaled down from, so it gets no note.
+ * Whether its preview fits only reflects how the page compares with the preview area at open.
+ */
+const noScaledNote = () => undefined;
+
+const FORMATS = [PlotRenderFormat.Png, PlotRenderFormat.Jpeg, PlotRenderFormat.Svg, PlotRenderFormat.Pdf, PlotRenderFormat.Tiff];
+
+const savedScaledNote = (size: IPlotSize, resolution: number) => resolution === 1
+	? localize('positron.savePlotModalDialog.scaledNote', "Preview scaled down to fit. The plot will be saved at {0} x {1}.", size.width, size.height)
+	: localize('positron.savePlotModalDialog.scaledNoteResolution', "Preview scaled down to fit. The plot will be saved at {0} x {1} ({2}x resolution).", size.width, size.height, resolution);
+
+const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) => {
+	const { plotClient } = options;
+	const services = renderer.services;
+	const [directory, setDirectory] = useState<DirectoryState>(() => ({ value: options.suggestedPath ?? URI.file(''), valid: true }));
+	const [name, setName] = useState(() => ({ value: plotClient.metadata.name ?? plotClient.metadata.suggested_file_name ?? 'plot', valid: true }));
+	const [format, setFormat] = useState(options.suggestedFormat ?? PlotRenderFormat.Png);
+	const [intrinsicSize] = useState(() => plotClient.intrinsicSize);
+	const [useIntrinsic, setUseIntrinsic] = useState(() => options.sizingPolicy instanceof PlotSizingPolicyIntrinsic && !!intrinsicSize);
 	// The resolutions offered for raster formats, and the one chosen. The default is never less
 	// sharp than the Plots pane, which renders at the screen's pixel density.
-	const [resolutions] = React.useState(() => normalizeSaveResolutions(
-		props.renderer.services.configurationService.getValue(SaveResolutionsConfigKey)));
-	const [resolution, setResolution] = React.useState(() => defaultSaveResolution(
-		resolutions, DOM.getActiveWindow().devicePixelRatio, props.suggestedResolution));
+	const [resolutions] = useState(() => normalizeSaveResolutions(
+		services.configurationService.getValue(SaveResolutionsConfigKey)));
+	const [resolution, setResolution] = useState(() => defaultSaveResolution(
+		resolutions, DOM.getWindow(renderer.container).devicePixelRatio, options.suggestedResolution));
 	// Whether the user picked a resolution, rather than keeping the default.
-	const [resolutionPicked, setResolutionPicked] = React.useState(false);
-	// The aspect ratio (width / height) kept while editing the size, or undefined when unlocked.
-	// Locked by default when the plot has a known size to take the ratio from.
-	const [lockedRatio, setLockedRatio] = React.useState<number | undefined>(
-		() => initialSize ? ratioOf(initialSize.width, initialSize.height) : undefined
-	);
-	const [uri, setUri] = React.useState('');
-	const [rendering, setRendering] = React.useState(false);
-	const inputRef = React.useRef<HTMLInputElement>(null!);
-
-	const filterEntries: FileFilter[] = [];
-	for (const filter in PlotRenderFormat) {
-		filterEntries.push({ extensions: [filter.toLowerCase()], name: filter.toUpperCase() });
-	}
-
-	React.useEffect(() => {
-		setUri(props.plotClient.lastRender?.uri ?? '');
-	}, [props.plotClient.lastRender?.uri]);
-
-	const validateInput = React.useCallback((): boolean => {
-		return directory.valid && width.valid && height.valid && name.valid;
-	}, [directory, width, height, name]);
-
-	React.useEffect(() => {
-		validateInput();
-	}, [validateInput]);
-
-	const updateWidth = (widthString: string): void => {
-		const newWidth = parseInt(widthString);
-		const valid = newWidth > 0 && !isNaN(newWidth);
-		setWidth({ value: newWidth, valid });
-		if (lockedRatio !== undefined && valid) {
-			setHeight({ value: linkedHeight(newWidth, lockedRatio), valid: true });
+	const [resolutionPicked, setResolutionPicked] = useState(false);
+	// The PDF page: the Plot Pane preset converts the pane's pixels at the plot kernel's own pixels
+	// per inch, which is also what the PNG preview of a page is drawn at.
+	const [pixelsPerInch] = useState(() => kernelPixelsPerInch(plotClient.metadata.language));
+	const [paneInches] = useState(() => plotPaneInches(plotClient.lastRender?.size, intrinsicSize, pixelsPerInch));
+	const [pdfChoice, setPdfChoice] = useState<PdfSizeChoice>(() => {
+		const suggested = options.suggestedPdfSize;
+		// The Plot Pane preset follows the current pane, so a remembered orientation is ignored.
+		if (!suggested || suggested.preset === 'plotPane') {
+			return { preset: 'plotPane', orientation: orientationOf(paneInches.width, paneInches.height, 'landscape') };
 		}
+		return suggested;
+	});
+	// The latest page, set together with the state. Save reads it: Save first commits a size still
+	// being typed, which changes the page after this render's callbacks were made.
+	const pdfChoiceRef = useRef(pdfChoice);
+	const updatePdfChoice = (choice: PdfSizeChoice) => {
+		pdfChoiceRef.current = choice;
+		setPdfChoice(choice);
 	};
+	const pdfSize = resolvePdfSize(pdfChoice, paneInches);
+	const isPdf = format === PlotRenderFormat.Pdf;
+	const inputRef = useRef<HTMLInputElement>(null!);
+	// Set while a save is under way, so a second press cannot prompt or save twice.
+	const savingRef = useRef(false);
 
-	const updateHeight = (heightString: string): void => {
-		const newHeight = parseInt(heightString);
-		const valid = newHeight > 0 && !isNaN(newHeight);
-		setHeight({ value: newHeight, valid });
-		if (lockedRatio !== undefined && valid) {
-			setWidth({ value: linkedWidth(newHeight, lockedRatio), valid: true });
+	// Vector formats draw at 1: a larger pixel ratio would enlarge the page, not sharpen it.
+	const drawResolution = isRasterFormat(format) ? resolution : 1;
+
+	const saveHandler = async () => {
+		if (savingRef.current || dialog.disabled || !directory.valid || !name.valid) {
+			return;
 		}
-	};
-
-	// The ratio a new lock would capture from the current size, if both fields are valid.
-	const currentRatio = width.valid && height.valid ? ratioOf(width.value, height.value) : undefined;
-
-	const maintainAspectRatio = (checked: boolean): void => {
-		setLockedRatio(checked ? currentRatio : undefined);
-	};
-
-	const updatePath = (path: URI) => {
+		savingRef.current = true;
 		try {
-			props.renderer.services.fileService.exists(path).then(exists => {
-				setDirectory({
-					value: path,
-					valid: exists,
-					errorMessage: exists ? undefined : localize('positron.savePlotModalDialog.pathDoesNotExist', "Path does not exist.")
-				});
+			await save();
+		} finally {
+			savingRef.current = false;
+		}
+	};
+
+	const save = async () => {
+		const filePath = URI.joinPath(directory.value, `${name.value}.${format}`);
+		if (await services.fileService.exists(filePath)) {
+			const confirmed = await new Promise<boolean>(resolve => {
+				const prompt = services.positronModalDialogsService.showModalDialogPrompt(
+					localize('positron.savePlotModalDialog.fileExists', "The file already exists"),
+					localize('positron.savePlotModalDialog.fileExistsMessage', "The file already exists. Do you want to overwrite it?"),
+					localize('positron.savePlotModalDialog.overwrite', "Overwrite"),
+					localize('positron.savePlotModalDialog.cancel', "Cancel"),
+				);
+				prompt.onChoice(choice => resolve(choice));
+			});
+			if (!confirmed) {
+				return;
+			}
+		}
+		await dialog.run(format, async uri => options.onSave({
+			uri,
+			path: filePath,
+			format,
+			resolution: isRasterFormat(format) ? resolution : undefined,
+			resolutionPicked,
+			// A PDF saved at its intrinsic size has no page size to remember.
+			pdfSize: isPdf && !useIntrinsic ? pdfChoiceRef.current : undefined,
+		}));
+	};
+
+	// A PDF is sized in inches. The page is drawn in inches, and its preview is a PNG drawn at the
+	// kernel's pixels per inch, which the kernel lays out as the same page.
+	const pdfUnit: PlotSizeDialogUnit | undefined = isPdf ? {
+		editor: INCH_UNIT,
+		previewPixelsPerUnit: pixelsPerInch,
+		drawUnit: PlotUnit.Inches,
+		initialSize: toSteps(pdfSize),
+	} : undefined;
+
+	// Typing or dragging a page size makes it a custom size.
+	const commitHandler = (steps: IPlotSize, source: PlotSizeCommitSource) => {
+		if (!isPdf || source === 'set') {
+			return;
+		}
+		const inches = toInches(steps);
+		updatePdfChoice({
+			preset: 'custom',
+			orientation: orientationOf(inches.width, inches.height, pdfChoiceRef.current.orientation),
+			width: inches.width,
+			height: inches.height,
+		});
+	};
+
+	const dialog = usePlotSizeDialog({
+		plotClient,
+		renderer,
+		resolution: drawResolution,
+		intrinsic: useIntrinsic,
+		extraHeight: EXTRA_ROWS_HEIGHT + PDF_PAGE_ROW_HEIGHT,
+		logLabel: 'Save Plot',
+		errorMessage: message => localize('positron.savePlotModalDialog.errorSavingPlot', "Error saving plot: {0}", message),
+		onAccept: () => void saveHandler(),
+		unit: pdfUnit,
+		onCommit: commitHandler,
+	});
+
+	/** Chooses a page and shows its size in the size editor. */
+	const choosePdfPage = (choice: PdfSizeChoice) => {
+		updatePdfChoice(choice);
+		dialog.editorRef.current?.setSize(toSteps(resolvePdfSize(choice, paneInches)));
+	};
+
+	const pdfPresetChangedHandler = (preset: PdfPreset) => {
+		if (preset === 'custom') {
+			// Custom starts from the page shown, so picking it changes nothing until a size is typed.
+			choosePdfPage({ preset, orientation: pdfChoice.orientation, width: pdfSize.width, height: pdfSize.height });
+		} else if (preset === 'plotPane') {
+			// The pane's own shape, as at open.
+			choosePdfPage({ preset, orientation: orientationOf(paneInches.width, paneInches.height, pdfChoice.orientation) });
+		} else {
+			choosePdfPage({ preset, orientation: pdfChoice.orientation });
+		}
+	};
+
+	const pdfOrientationChangedHandler = (orientation: PdfOrientation) => {
+		if (orientation === pdfChoice.orientation) {
+			return;
+		}
+		// A custom page turns by swapping its sides; a preset is laid out in the new orientation.
+		choosePdfPage(pdfChoice.preset === 'custom'
+			? { preset: 'custom', orientation, width: pdfSize.height, height: pdfSize.width }
+			: { preset: pdfChoice.preset, orientation });
+	};
+
+	const updatePath = async (path: URI) => {
+		try {
+			const exists = await services.fileService.exists(path);
+			setDirectory({
+				value: path,
+				valid: exists,
+				errorMessage: exists ? undefined : localize('positron.savePlotModalDialog.pathDoesNotExist', "Path does not exist.")
 			});
 		} catch (error) {
 			setDirectory({ value: URI.file(''), valid: false, errorMessage: error.message });
@@ -191,7 +298,7 @@ const SavePlotModalDialog = (props: SavePlotModalDialogProps) => {
 	};
 
 	const browseHandler = async () => {
-		const uri = await props.renderer.services.fileDialogService.showOpenDialog({
+		const uri = await services.fileDialogService.showOpenDialog({
 			title: localize('positron.savePlotModalDialog.title', "Save Plot"),
 			defaultUri: directory.value,
 			openLabel: localize('positron.savePlotModalDialog.select', "Select"),
@@ -201,296 +308,118 @@ const SavePlotModalDialog = (props: SavePlotModalDialogProps) => {
 		});
 
 		if (uri && uri.length > 0) {
-			updatePath(uri[0]);
+			await updatePath(uri[0]);
 		}
 	};
 
-	const acceptHandler = async () => {
-		if (validateInput()) {
-			const filePath = URI.joinPath(directory.value, `${name.value}.${format}`);
-			const fileExists = await props.renderer.services.fileService.exists(filePath);
-			if (fileExists) {
-				const confirmation = await new Promise<boolean>((resolve) => {
-					const dialog = props.renderer.services.positronModalDialogsService.showModalDialogPrompt(
-						localize('positron.savePlotModalDialog.fileExists', "The file already exists"),
-						localize('positron.savePlotModalDialog.fileExistsMessage', "The file already exists. Do you want to overwrite it?"),
-						localize('positron.savePlotModalDialog.overwrite', "Overwrite"),
-						localize('positron.savePlotModalDialog.cancel', "Cancel"),
-					);
-					dialog.onChoice((choice) => {
-						resolve(choice);
-					});
-				});
-				if (!confirmation) {
-					return;
-				}
-			}
-			setRendering(true);
-
-			generatePreview(format)
-				.then(async (plotResult) => {
-					props.savePlotCallback({
-						uri: plotResult.uri,
-						path: filePath,
-						format,
-						resolution: isRasterFormat(format) ? resolution : undefined,
-						resolutionPicked,
-					});
-				})
-				.catch((error) => {
-					props.renderer.services.notificationService.error(localize('positron.savePlotModalDialog.errorSavingPlot', "Error saving plot: {0}", JSON.stringify(error)));
-				})
-				.finally(() => {
-					setRendering(false);
-					props.renderer.dispose();
-				});
-		}
-	};
-
-	const cancelHandler = () => {
-		props.renderer.dispose();
-	};
-
-	const updatePreview = async () => {
-		if (!validateInput() || rendering) {
-			return;
-		}
-		setRendering(true);
-		try {
-			// The preview is always a PNG; render it at the resolution the chosen format will be saved at.
-			const plotResult = await generatePreview(PlotRenderFormat.Png, isRasterFormat(format) ? resolution : 1);
-			setUri(plotResult.uri);
-		} catch (error) {
-			props.renderer.services.logService.error('Error rendering plot:', error);
-		} finally {
-			setRendering(false);
-		}
-	};
-
-	const generatePreview = async (
-		format: PlotRenderFormat,
-		pixelRatio = isRasterFormat(format) ? resolution : 1,
-	): Promise<IRenderedPlot> => {
-		let size: IPlotSize | undefined;
-		if (!enableIntrinsicSize) {
-			if (!width.value || !height.value) {
-				throw new Error('Width and height must be defined for plots that do not support intrinsic size.');
-			}
-			size = { height: height.value, width: width.value };
-		}
-		// Render at exactly the requested size. The Plots pane's sizing policy
-		// governs the pane, not an export the user sized explicitly. Vector formats
-		// always render at 1: a larger pixel ratio would enlarge the page, not sharpen it.
-		return props.plotClient.render(size, pixelRatio, format, true);
-	};
-
-	let intrinsicWidth = '';
-	let intrinsicHeight = '';
-	if (enableIntrinsicSize && props.plotIntrinsicSize) {
-		intrinsicWidth = localize(
-			'positron.savePlotModalDialog.width.intrinsicSize',
-			"{0}{1}",
-			props.plotIntrinsicSize.width,
-			formatPlotUnit(props.plotIntrinsicSize.unit),
-		);
-		intrinsicHeight = localize(
-			'positron.savePlotModalDialog.height.intrinsicSize',
-			"{0}{1}",
-			props.plotIntrinsicSize.height,
-			formatPlotUnit(props.plotIntrinsicSize.unit),
-		);
-	}
-
-	const okButton = (
-		<Button className='action-bar-button default' onPressed={acceptHandler}>
-			{localize('positron.savePlotModalDialog.save', "Save")}
-		</Button>
-	);
-	const cancelButton = (
-		<Button className='action-bar-button' onPressed={cancelHandler}>
-			{localize('positronCancel', "Cancel")}
-		</Button>
-	);
+	const cancelHandler = () => renderer.dispose();
 
 	return (
 		<PositronModalDialog
-			height={SAVE_PLOT_MODAL_DIALOG_HEIGHT}
-			renderer={props.renderer}
+			enterHandledByCaller
+			keepPosition
+			height={dialog.dialogHeight}
+			renderer={renderer}
 			title={localize('positron.savePlotModalDialog.title', "Save Plot")}
-			width={SAVE_PLOT_MODAL_DIALOG_WIDTH}
-			onCancel={cancelHandler}>
+			width={dialog.dialogWidth}
+			onCancel={cancelHandler}
+		>
 			<ContentArea>
-				<div className='plot-preview-container'>
-					<div className='plot-preview-input'>
-						<div className='browse'>
-							<LabeledFolderInput
-								error={!directory.valid}
-								inputRef={inputRef}
-								label={localize(
-									'positron.savePlotModalDialog.directory',
-									"Directory"
-								)}
-								readOnlyInput={false}
-								value={pathUriToLabel(directory.value, props.renderer.services.labelService)}
-								onBrowse={browseHandler}
-								onChange={async e => updatePath(
-									await combineLabelWithPathUri(
-										e.target.value,
-										directory.value,
-										props.renderer.services.pathService
-									)
-								)} />
-						</div>
-						<div className='file'>
-							<LabeledTextInput
-								error={!name.valid}
-								label={localize(
-									'positron.savePlotModalDialog.name',
-									"Name"
-								)}
-								value={name.value}
-								onChange={e => setName({ value: e.target.value, valid: !!e.target.value })}
+				<div ref={dialog.contentRef} className='save-plot-content'>
+					<LabeledFolderInput
+						browseDisabled={dialog.busy}
+						error={!directory.valid}
+						errorMsg={directory.errorMessage}
+						inputRef={inputRef}
+						label={localize('positron.savePlotModalDialog.directory', "Directory")}
+						readOnlyInput={dialog.busy}
+						value={pathUriToLabel(directory.value, services.labelService)}
+						onBrowse={browseHandler}
+						onChange={async e => updatePath(
+							await combineLabelWithPathUri(e.target.value, directory.value, services.pathService)
+						)}
+					/>
+					<div className='save-plot-file'>
+						<LabeledTextInput
+							error={!name.valid}
+							label={localize('positron.savePlotModalDialog.name', "Name")}
+							readOnly={dialog.busy}
+							value={name.value}
+							onChange={e => setName({ value: e.target.value, valid: !!e.target.value })}
+						/>
+						<label>{localize('positron.savePlotModalDialog.format', "Format")}
+							<DropDownListBox
+								disabled={dialog.busy}
+								entries={FORMATS.map(f => new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({
+									identifier: f,
+									title: f.toUpperCase(),
+									value: f,
+								}))}
+								selectedIdentifier={format}
+								title={localize('positron.savePlotModalDialog.format', "Format")}
+								onSelectionChanged={item => setFormat(item.options.identifier)}
 							/>
-							<div>
-								<label>{localize('positron.savePlotModalDialog.format', "Format")}
-									<DropDownListBox
-										entries={[
-											new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({ identifier: PlotRenderFormat.Png, title: PlotRenderFormat.Png.toUpperCase(), value: PlotRenderFormat.Png }),
-											new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({ identifier: PlotRenderFormat.Jpeg, title: PlotRenderFormat.Jpeg.toUpperCase(), value: PlotRenderFormat.Jpeg }),
-											new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({ identifier: PlotRenderFormat.Svg, title: PlotRenderFormat.Svg.toUpperCase(), value: PlotRenderFormat.Svg }),
-											new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({ identifier: PlotRenderFormat.Pdf, title: PlotRenderFormat.Pdf.toUpperCase(), value: PlotRenderFormat.Pdf }),
-											new DropDownListBoxItem<PlotRenderFormat, PlotRenderFormat>({ identifier: PlotRenderFormat.Tiff, title: PlotRenderFormat.Tiff.toUpperCase(), value: PlotRenderFormat.Tiff }),
-										]}
-										selectedIdentifier={format}
-										title={localize(
-											'positron.savePlotModalDialog.format',
-											"Format"
-										)}
-										onSelectionChanged={(ext) => { setFormat(ext.options.identifier); }} />
-								</label>
-							</div>
-						</div>
-						<div className='plot-input'>
-							{enableIntrinsicSize ? <>
-								<LabeledTextInput
-									disabled={true}
-									label={localize(
-										'positron.savePlotModalDialog.width',
-										"Width"
-									)}
-									type={'text'}
-									value={intrinsicWidth}
-								/>
-								<LabeledTextInput
-									disabled={true}
-									label={localize(
-										'positron.savePlotModalDialog.height',
-										"Height"
-									)}
-									type={'text'}
-									value={intrinsicHeight}
-								/>
-							</> : <>
-								<LabeledTextInput
-									error={!width.valid}
-									label={localize(
-										'positron.savePlotModalDialog.width',
-										"Width"
-									)}
-									min={1}
-									type={'number'}
-									value={width.value}
-									onChange={e => updateWidth(e.target.value)}
-								/>
-								<LabeledTextInput
-									error={!height.valid}
-									label={localize(
-										'positron.savePlotModalDialog.height',
-										"Height"
-									)}
-									min={1}
-									type={'number'}
-									value={height.value}
-									onChange={e => updateHeight(e.target.value)}
-								/>
-							</>}
-							{isRasterFormat(format) && <div className='resolution'>
-								<label>{localize('positron.savePlotModalDialog.resolution', "Resolution")}
-									<DropDownListBox
-										entries={resolutions.map(r => new DropDownListBoxItem<number, number>({
-											identifier: r,
-											title: localize('positron.savePlotModalDialog.resolutionMultiplier', "{0}x", r),
-											value: r,
-										}))}
-										selectedIdentifier={resolution}
-										title={localize('positron.savePlotModalDialog.resolution', "Resolution")}
-										onSelectionChanged={item => {
-											setResolution(item.options.identifier);
-											setResolutionPicked(true);
-										}} />
-								</label>
-							</div>}
-							<div className='error'>
-								<div>
-									{!directory.valid && localize(
-										'positron.savePlotModalDialog.invalidPathError',
-										"Invalid path: {0}", directory.errorMessage
-									)}
-								</div>
-								<div>
-									{(!width.valid || !height.valid) && localize(
-										'positron.savePlotModalDialog.dimensionError',
-										"Width and height must be greater than 0."
-									)}
-								</div>
-								<div>
-									{!name.valid && localize(
-										'positron.savePlotModalDialog.invalidNameError',
-										"Plot name cannot be empty."
-									)}
-								</div>
-							</div>
-						</div>
-						<div className='size-options'>
-							<Checkbox
-								disabled={enableIntrinsicSize || (lockedRatio === undefined && currentRatio === undefined)}
-								initialChecked={lockedRatio !== undefined}
-								label={localize(
-									'positron.savePlotModalDialog.maintainAspectRatio',
-									"Maintain aspect ratio"
-								)}
-								onChanged={maintainAspectRatio} />
-							{props.plotIntrinsicSize ? <Checkbox
-								initialChecked={enableIntrinsicSize}
-								label={localize(
-									'positron.savePlotModalDialog.useIntrinsicSize',
-									"Use intrinsic size"
-								)}
-								onChanged={checked => setEnableIntrinsicSize(checked)} /> : null}
-						</div>
-						<div className='preview-progress'>
-							{rendering && <ProgressBar />}
-						</div>
-						<div className='plot-preview-image-container preview'>
-							{(uri &&
-								<img alt={props.plotClient.metadata.code} className='plot-preview' src={uri} />)
-							}
-						</div>
+						</label>
 					</div>
+					{!name.valid && <div className='save-plot-error'>{localize(
+						'positron.savePlotModalDialog.invalidNameError',
+						"Plot name cannot be empty."
+					)}</div>}
+					{isPdf && <PdfPageInputs
+						disabled={dialog.busy || useIntrinsic}
+						orientation={pdfChoice.orientation}
+						preset={pdfChoice.preset}
+						onOrientationChanged={pdfOrientationChangedHandler}
+						onPresetChanged={pdfPresetChangedHandler}
+					/>}
+					<PlotSizeEditor
+						// Pixels and inches are separate sizes, so switching to or from PDF starts the editor over.
+						key={isPdf ? 'inches' : 'pixels'}
+						{...dialog.editorProps}
+						extraOptions={intrinsicSize && <Checkbox
+							disabled={dialog.busy}
+							initialChecked={useIntrinsic}
+							label={localize('positron.savePlotModalDialog.useIntrinsicSize', "Use intrinsic size")}
+							onChanged={checked => setUseIntrinsic(checked)}
+						/>}
+						fixed={useIntrinsic && intrinsicSize ? {
+							width: intrinsicSize.width,
+							height: intrinsicSize.height,
+							unit: formatPlotUnit(intrinsicSize.unit),
+							pixels: intrinsicSizeInPixels(intrinsicSize, BASE_DPI),
+						} : undefined}
+						keepRatio={options.keepRatio}
+						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}
+						resolution={drawResolution}
+						scaledNote={isPdf ? noScaledNote : savedScaledNote}
+						onKeepRatioChange={options.onKeepRatioChange}
+					>
+						{isRasterFormat(format) && <label className='plot-size-extra'>{localize('positron.savePlotModalDialog.resolution', "Resolution")}
+							<DropDownListBox
+								disabled={dialog.busy}
+								entries={resolutions.map(r => new DropDownListBoxItem<number, number>({
+									identifier: r,
+									title: localize('positron.savePlotModalDialog.resolutionMultiplier', "{0}x", r),
+									value: r,
+								}))}
+								selectedIdentifier={resolution}
+								title={localize('positron.savePlotModalDialog.resolution', "Resolution")}
+								onSelectionChanged={item => {
+									setResolution(item.options.identifier);
+									setResolutionPicked(true);
+								}}
+							/>
+						</label>}
+					</PlotSizeEditor>
 				</div>
 			</ContentArea>
-
-			<div className='plot-save-dialog-action-bar top-separator'>
-				<div className='left'>
-					<Button className='action-bar-button' onPressed={updatePreview}>
-						{localize('positron.savePlotModalDialog.updatePreview', "Preview")}
-					</Button>
-				</div>
-				<div className='right'>
-					<PlatformNativeDialogActionBar primaryButton={okButton} secondaryButton={cancelButton} />
-				</div>
-			</div>
-
+			<OKCancelActionBar
+				okAriaDisabled={dialog.busy}
+				okButtonTitle={localize('positron.savePlotModalDialog.save', "Save")}
+				okDisabled={dialog.blocked || !directory.valid || !name.valid}
+				onAccept={() => void saveHandler()}
+				onCancel={cancelHandler}
+			/>
 		</PositronModalDialog>
 	);
 };

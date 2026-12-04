@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2023-2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2023-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
@@ -46,14 +46,18 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IPositronWebviewPreloadService } from '../../../services/positronWebviewPreloads/browser/positronWebviewPreloadService.js';
 import { PlotSizingPolicyIntrinsic } from '../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
+import { ILabelService } from '../../../../platform/label/common/label.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
+import { getRemoteName } from '../../../../platform/remote/common/remoteHosts.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { WebviewPlotClient } from './webviewPlotClient.js';
 import { ACTIVE_GROUP, AUX_WINDOW_GROUP, IEditorService, SIDE_GROUP } from '../../../services/editor/common/editorService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { PositronPlotCommProxy } from '../../../services/languageRuntime/common/positronPlotCommProxy.js';
-import { PlotResult } from '../../../services/languageRuntime/common/positronPlotComm.js';
+import { PlotResult, PlotRenderSettings as PlotRenderCommSettings } from '../../../services/languageRuntime/common/positronPlotComm.js';
 import { DynamicPlotInstance } from './components/dynamicPlotInstance.js';
 import { plotOriginFromCodeLocation } from './plotUtils.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -90,6 +94,9 @@ const WebviewPlotInactiveTimeout = 120_000;
 /** Interval in milliseconds at which inactive webview plots are checked. */
 const WebviewPlotInactiveInterval = 1_000;
 
+/** The desktop-only command that shows a file in the OS file manager. */
+const RevealInOSCommandId = 'revealFileInOS';
+
 /** The key used to store the cached plot thumbnail descriptors */
 const CachedPlotThumbnailDescriptorsKey = 'positron.plots.cachedPlotThumbnailDescriptors';
 
@@ -99,6 +106,8 @@ const SizingPolicyStorageKey = 'positron.plots.sizingPolicy';
 /** The key used to store the custom plot size */
 const CustomPlotSizeStorageKey = 'positron.plots.customPlotSize';
 
+/** Whether the Save Plot dialog keeps the aspect ratio. */
+export const SaveKeepAspectRatioStorageKey = 'positronPlots.saveKeepAspectRatio';
 /** Whether the Copy Plot dialog keeps the aspect ratio. */
 export const CopyKeepAspectRatioStorageKey = 'positronPlots.copyKeepAspectRatio';
 export const CopyResolutionStorageKey = 'positronPlots.copyResolution';
@@ -270,6 +279,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	/** Creates the Positron plots service instance */
 	constructor(
 		@IClipboardService private _clipboardService: IClipboardService,
+		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IEditorService private readonly _editorService: IEditorService,
@@ -277,6 +287,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		@IExtensionService private readonly _extensionService: IExtensionService,
 		@IFileDialogService private readonly _fileDialogService: IFileDialogService,
 		@IFileService private readonly _fileService: IFileService,
+		@ILabelService private readonly _labelService: ILabelService,
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IOpenerService private _openerService: IOpenerService,
@@ -560,13 +571,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			}, WebviewPlotInactiveInterval));
 
 		// Initialise current render settings state. These defaults will be changed
-		// at the first render of the plots pane.
+		// at the first render of the plots pane. Plots pre-rendered before then stay
+		// at these settings until the runtime is idle, so match the screen's density.
 		this._plotsRenderSettings = observableValue<PlotRenderSettings>('plots-render-settings', {
 			size: {
 				width: 640,
 				height: 400,
 			},
-			pixel_ratio: 1,
+			pixel_ratio: DOM.getActiveWindow().devicePixelRatio,
 			format: PlotRenderFormat.Png,
 		});
 		this.onDidChangePlotsRenderSettings = Event.fromObservable(this._plotsRenderSettings);
@@ -717,6 +729,37 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		const defaultPolicyId = this._configurationService.getValue<string>(DefaultSizingPolicyConfigKey) ?? 'auto';
 		const policy = this._sizingPolicies.find(policy => policy.id === defaultPolicyId);
 		return policy ?? this._sizingPolicies.find(policy => policy.id === 'auto')!;
+	}
+
+	/**
+	 * Gets the sizing policy a new plot from a language starts with.
+	 *
+	 * @param languageId The language of the runtime that made the plot.
+	 */
+	private getDefaultSizingPolicyForLanguage(languageId: string | undefined): IPositronPlotSizingPolicy {
+		const policy = this.getDefaultSizingPolicy();
+		// Python plots know their own size (e.g. a matplotlib figsize), so Auto means Intrinsic.
+		if (languageId === 'python' && policy.id === PlotSizingPolicyAuto.ID) {
+			return this._intrinsicSizingPolicy;
+		}
+		return policy;
+	}
+
+	/**
+	 * Gets the settings a runtime should pre-render its new plots at. The size comes from
+	 * the selected plot's sizing policy, so it can differ from what a new plot's view asks for.
+	 *
+	 * @param languageId The language of the runtime.
+	 */
+	private getRenderSettingsForNewPlots(languageId: string): PlotRenderCommSettings {
+		const settings = this.getPlotsRenderSettings();
+		// Omit the size for plots drawn at their intrinsic size. Only Python's kernel
+		// accepts settings without a size; Ark still requires one.
+		if (languageId === 'python' &&
+			this.getDefaultSizingPolicyForLanguage(languageId) instanceof PlotSizingPolicyIntrinsic) {
+			return { pixel_ratio: settings.pixel_ratio, format: settings.format };
+		}
+		return settings;
 	}
 
 	/**
@@ -1100,7 +1143,6 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 					id: clientId,
 					session_id: session.sessionId,
 					code,
-					pre_render: data?.pre_render,
 					suggested_file_name: createSuggestedFileNameForPlot(this._storageService),
 					language: session.runtimeMetadata.languageId,
 					zoom_level: ZoomLevel.Fit,
@@ -1108,7 +1150,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 				// Register the plot client
 				const commProxy = this.createCommProxy(event.client, metadata);
-				const plotClient = this.createRuntimePlotClient(commProxy, metadata);
+				const plotClient = this.createRuntimePlotClient(
+					commProxy, metadata, PlotClientLocation.View, data?.pre_render);
 				// Fetch metadata from the backend to populate kind, name, execution_id, and code
 				this.fetchAndUpdateMetadata(commProxy, metadata, plotClient);
 				this.registerPlotClient(plotClient, true);
@@ -1226,14 +1269,24 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		// extension-side middleware in the future, see
 		// https://github.com/posit-dev/positron/issues/4997.
 		if (session.runtimeMetadata.uiSubscriptions?.includes(UiRuntimeNotifications.DidChangePlotsRenderSettings)) {
+			const languageId = session.runtimeMetadata.languageId;
 			this._register(this._runtimeSessionService.watchUiClient(session.sessionId, (uiClient) => {
-				// Send initial settings immediately
-				uiClient.didChangePlotsRenderSettings(this.getPlotsRenderSettings());
+				const send = () => uiClient.didChangePlotsRenderSettings(
+					this.getRenderSettingsForNewPlots(languageId));
 
-				// Forward future settings updates
-				return this.onDidChangePlotsRenderSettings(settings => {
-					uiClient.didChangePlotsRenderSettings(settings);
-				});
+				// Send initial settings immediately
+				send();
+
+				// Forward future settings updates, including a new default sizing
+				// policy, which changes whether new plots have a size of their own.
+				const disposables = new DisposableStore();
+				disposables.add(this.onDidChangePlotsRenderSettings(send));
+				disposables.add(this._configurationService.onDidChangeConfiguration(evt => {
+					if (evt.affectsConfiguration(DefaultSizingPolicyConfigKey)) {
+						send();
+					}
+				}));
+				return disposables;
 			}));
 		}
 	}
@@ -1321,14 +1374,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 	/**
 	 * Save the metadata to storage so that we can restore it when
-	 * the plot is reconnected.
+	 * the plot is reconnected. The pre-render is left out; it's only good until the plot changes.
 	 *
 	 * @param metadata the plot metadata
 	 */
 	private storePlotMetadata(metadata: IPositronPlotMetadata) {
 		this._storageService.store(
 			this.generateStorageKey(metadata.session_id, metadata.id, metadata.location),
-			JSON.stringify(metadata),
+			JSON.stringify({ ...metadata, pre_render: undefined }),
 			StorageScope.WORKSPACE,
 			StorageTarget.MACHINE
 		);
@@ -1355,12 +1408,20 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		// object)
 		const disp = this._register(plotClient);
 
-		// Remove the plot from our list when it is closed
+		// Remove the plot from our list when it is closed. removePlot and
+		// removeAllPlots take the plot out of the list before disposing it, so
+		// this only finds the plot when its comm closed on its own (e.g. the
+		// kernel closed it), and then nothing else has told subscribers.
 		plotClient.register({
 			dispose: () => {
 				const index = this._plots.indexOf(plotClient);
 				if (index >= 0) {
 					this._plots.splice(index, 1);
+					// Same order as removePlot: select a neighbour, then notify.
+					if (this._selectedPlotId === plotClient.id) {
+						this.selectFallbackPlot(index);
+					}
+					this._onDidRemovePlot.fire(plotClient.id);
 				}
 
 				// Clear the plot's metadata from storage
@@ -1527,20 +1588,49 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			this.unregisterPlotClient(plot);
 		}
 
-		// If this plot was selected, select the first plot in the list
+		// If this plot was selected, select a neighbour
 		if (this._selectedPlotId === id) {
-			if (this._plots.length > 0) {
-				// There are still some plots; select the first one
-				this._onDidSelectPlot.fire(this._plots[0].id);
-			}
-			else {
-				// There are no plots; clear the selected plot ID
-				this._selectedPlotId = undefined;
-			}
+			this.selectFallbackPlot(index);
 		}
 
 		// Fire the event notifying subscribers
 		this._onDidRemovePlot.fire(id);
+	}
+
+	/**
+	 * Selects a neighbour of the selected plot after it was removed from
+	 * `index`: the plot that moved into its slot, as if the user had pressed
+	 * Next, or else the one before it, as if they had pressed Previous. Plots
+	 * that are about to close are skipped. Clears the selection if no plot is
+	 * left.
+	 */
+	private selectFallbackPlot(index: number): void {
+		const plot = this._plots.find((plot, i) => i >= index && !this.isClosing(plot))
+			?? this._plots.findLast((plot, i) => i < index && !this.isClosing(plot));
+		if (plot) {
+			this._onDidSelectPlot.fire(plot.id);
+		} else {
+			// Tell subscribers nothing is selected, as removeAllPlots does, then
+			// clear the ID that the select listener just set to ''.
+			this._onDidSelectPlot.fire('');
+			this._selectedPlotId = undefined;
+		}
+	}
+
+	/**
+	 * Whether a plot is about to close: it is backed by a comm and its
+	 * session is restarting or exiting. A session closes its plots' comms one
+	 * at a time as it shuts down, so selecting one of them would only move the
+	 * selection again when it closes.
+	 */
+	private isClosing(plot: IPositronPlotClient): boolean {
+		if (!(plot instanceof PlotClientInstance)) {
+			return false;
+		}
+		const state = this._runtimeSessionService.getSession(plot.metadata.session_id)?.getRuntimeState();
+		return state === RuntimeState.Restarting
+			|| state === RuntimeState.Exiting
+			|| state === RuntimeState.Exited;
 	}
 
 	removeEditorPlot(id: string): void {
@@ -1637,15 +1727,18 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			await this.showSavePlotDialog(plotClient.uri, plotClient.metadata.suggested_file_name);
 		} else if (plotClient instanceof PlotClientInstance) {
 			// if it's a dynamic plot, present options dialog
-			const { directory, format, resolution } = await this.getSuggestedSaveLocation();
-			showSavePlotModalDialog(
-				this._selectedSizingPolicy,
+			const { directory, format, resolution, pdfSize } = await this.getSuggestedSaveLocation();
+			showSavePlotModalDialog({
+				sizingPolicy: this._selectedSizingPolicy,
 				plotClient,
-				this.savePlotAs,
-				directory,
-				format,
-				resolution
-			);
+				keepRatio: this._storageService.getBoolean(SaveKeepAspectRatioStorageKey, StorageScope.PROFILE, true),
+				onKeepRatioChange: keepRatio => this._storageService.store(SaveKeepAspectRatioStorageKey, keepRatio, StorageScope.PROFILE, StorageTarget.USER),
+				onSave: this.savePlotAs,
+				suggestedPath: directory,
+				suggestedFormat: format,
+				suggestedResolution: resolution,
+				suggestedPdfSize: pdfSize,
+			});
 		}
 		// webview plots can't be saved
 	}
@@ -1654,24 +1747,44 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		return this._saveMemory.get(await this._fileDialogService.defaultFilePath());
 	}
 
+	/** Writes the plot, throwing on failure so the caller can report it and keep its dialog open. */
 	private savePlotAs = async (options: SavePlotOptions) => {
 		const htmlFileSystemProvider = this._fileService.getProvider(options.path.scheme) as HTMLFileSystemProvider;
 		// Decode both base64 and URL-encoded image data.
 		const decoded = decodeImageDataUrl(options.uri);
-
 		if (!decoded) {
-			return;
+			throw new Error(localize('positronPlotsService.savePlotError.unreadable', 'The plot image could not be read.'));
 		}
-
+		await htmlFileSystemProvider.writeFile(options.path, decoded.data.buffer, { create: true, overwrite: true, unlock: true, atomic: false });
 		try {
-			await htmlFileSystemProvider.writeFile(options.path, decoded.data.buffer, { create: true, overwrite: true, unlock: true, atomic: false });
+			// Only remember a resolution the user picked; a default comes from the current screen.
+			await this._saveMemory.remember(dirname(options.path), {
+				format: options.format,
+				resolution: options.resolutionPicked ? options.resolution : undefined,
+				pdfSize: options.pdfSize,
+			});
 		} catch (error) {
-			this._notificationService.error(localize('positronPlotsService.savePlotError.unknown', 'Error saving plot: {0}', error.message));
-			return;
+			// The file is saved; failing to remember its folder is not a save failure.
+			this._logService.warn(`Could not remember the plot save location: ${error}`);
 		}
-		// Only remember a resolution the user picked; a default comes from the current screen.
-		await this._saveMemory.remember(dirname(options.path), options.format, options.resolutionPicked ? options.resolution : undefined);
+		const message = localize('positronPlotsService.plotSaved', 'Plot saved to {0}.', this._labelService.getUriLabel(options.path));
+		if (this.canRevealInOS(options.path)) {
+			const label = isWindows ? localize('positronPlotsService.revealInWindows', 'Reveal in File Explorer')
+				: isMacintosh ? localize('positronPlotsService.revealInMac', 'Reveal in Finder')
+					: localize('positronPlotsService.openContainer', 'Open Containing Folder');
+			this._notificationService.prompt(Severity.Info, message, [{ label, run: () => this._commandService.executeCommand(RevealInOSCommandId, options.path).catch(e => this._logService.error(`Failed to reveal saved plot: ${e}`)) }]);
+		} else {
+			this._notificationService.info(message);
+		}
 	};
+
+	/** Whether the OS file manager can show `uri`: desktop only, for a local or WSL file. */
+	private canRevealInOS(uri: URI) {
+		if (!CommandsRegistry.getCommand(RevealInOSCommandId)) {
+			return false;
+		}
+		return uri.scheme === Schemas.file || (uri.scheme === Schemas.vscodeRemote && getRemoteName(uri.authority) === 'wsl');
+	}
 
 	async showSavePlotDialog(uri: string, suggestedFileName?: string) {
 		const parsed = parseImageDataUrl(uri);
@@ -1696,7 +1809,11 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 				],
 		});
 		if (result) {
-			await this.savePlotAs({ path: result, uri });
+			try {
+				await this.savePlotAs({ path: result, uri });
+			} catch (error) {
+				this._notificationService.error(localize('positronPlotsService.savePlotError.unknown', 'Error saving plot: {0}', error.message));
+			}
 		}
 	}
 
@@ -1861,7 +1978,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	 * @param executionId The ID of the execution that produced the plot, if known.
 	 */
 	private registerNewPlotClient(client: IPositronPlotClient, raisePane: boolean = true, executionId?: string) {
-		this._plots.unshift(client);
+		this._plots.push(client);
 		this._onDidEmitPlot.fire(client);
 		this._onDidSelectPlot.fire(client.id);
 		this._register(client);
@@ -2130,14 +2247,23 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		return commProxy;
 	}
 
-	private createRuntimePlotClient(comm: PositronPlotCommProxy, metadata: IPositronPlotMetadata, location: PlotClientLocation = PlotClientLocation.View) {
+	/**
+	 * Creates a plot client for a plot comm.
+	 *
+	 * @param comm The plot's comm.
+	 * @param metadata The plot's metadata.
+	 * @param location Where the plot is shown.
+	 * @param preRender The runtime's pre-render from comm_open. Only a new plot has one;
+	 *   one saved in metadata (stored, or copied for an editor) can predate later changes.
+	 */
+	private createRuntimePlotClient(
+		comm: PositronPlotCommProxy,
+		metadata: IPositronPlotMetadata,
+		location: PlotClientLocation = PlotClientLocation.View,
+		preRender?: PlotResult,
+	) {
 		// Get the default sizing policy from configuration
-		let defaultSizingPolicy = this.getDefaultSizingPolicy();
-
-		// for Python plots, use intrinsic sizing policy as default if configured policy is auto
-		if (metadata.language === 'python' && defaultSizingPolicy.id === 'auto') {
-			defaultSizingPolicy = this._intrinsicSizingPolicy;
-		}
+		const defaultSizingPolicy = this.getDefaultSizingPolicyForLanguage(metadata.language);
 
 		// Use existing sizing policy if specified, otherwise use the default
 		const sizingPolicy = findStoredSizingPolicy(metadata.sizing_policy, this._sizingPolicies) ?? defaultSizingPolicy;
@@ -2146,7 +2272,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			id: sizingPolicy.id,
 			size: sizingPolicy instanceof PlotSizingPolicyCustom ? sizingPolicy.size : undefined
 		};
-		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location });
+		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location, pre_render: preRender });
 
 		// For non-Python plots, the intrinsic size is only known after querying
 		// the backend. R plots rendered through Quarto report an intrinsic size

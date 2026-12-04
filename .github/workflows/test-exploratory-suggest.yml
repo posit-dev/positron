@@ -95,8 +95,8 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ secrets.POSITRON_PROJECTS_CLIENT_ID }}
-          private-key: ${{ secrets.POSITRON_PROJECTS_PEM }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: posit-dev
 
       - name: Check the PR
@@ -111,7 +111,7 @@ jobs:
 
   # One model call, in posit-dev/positron-builds (explore-suggest.yml), which
   # holds the Anthropic key and judges with positron main's scripts. This job
-  # holds only the bot key: it dispatches the call, waits, and reads back the
+  # holds only the dispatch app key: it dispatches the call, waits, and reads back the
   # verdict. Fails closed: an error or an unclear answer is no suggestion.
   judge:
     name: judge
@@ -135,8 +135,8 @@ jobs:
         id: token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.POSITRON_BOT_APP_ID }}
-          private-key: ${{ secrets.POSITRON_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
@@ -147,9 +147,18 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          READ_TOKEN: ${{ github.token }}
         run: |
+          # A manual dispatch has no PR in its event: look the author up, else
+          # name who started it.
+          if [ -z "$AUTHOR" ]; then
+            AUTHOR=$(GH_TOKEN=$READ_TOKEN gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .user.login) ||
+              echo "::warning::Could not read the author of PR #$PR_NUMBER for the run name."
+            AUTHOR=${AUTHOR:-$GITHUB_ACTOR}
+          fi
           bash .github/actions/pr-exploratory-test/run-builds.sh \
-            explore-suggest.yml main "explore suggest #$PR_NUMBER ($POSITRON_RUN)" 900 "$RUNNER_TEMP/judge" explore-suggest \
+            explore-suggest.yml main "$AUTHOR · pr #$PR_NUMBER · suggest ($POSITRON_RUN)" 900 "$RUNNER_TEMP/judge" explore-suggest \
             -f "pr_number=$PR_NUMBER" -f "positron_run=$POSITRON_RUN"
 
       # post puts the reason in a PR comment, so it is held to one line.
@@ -217,6 +226,6 @@ jobs:
           AUTO_RUN: ${{ needs.precheck.outputs.auto }}
           HEAD_SHA: ${{ needs.precheck.outputs.head_sha }}
           # Always main: test-exploratory.yml refuses runs off main, since its
-          # dispatch job holds the positron-bot key.
+          # dispatch job holds the dispatch app key.
           DISPATCH_REF: ${{ github.event.repository.default_branch }}
         run: node suggest.ts post

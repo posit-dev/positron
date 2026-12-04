@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Other dependencies.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import * as DOM from '../../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IEditorOptions } from '../../../../../platform/editor/common/editor.js';
@@ -58,7 +59,7 @@ export class DatabaseFileEditor extends EditorPane {
 		// Create the container. It is focusable, but out of the tab order, so that focusing the
 		// editor lands on the page rather than nowhere, and the page's button is the first thing a
 		// Tab press reaches.
-		this._container = DOM.$('.database-file-editor-container');
+		this._container = DOM.$('.database-file-editor-container.positron-scrollbar');
 		this._container.tabIndex = -1;
 	}
 

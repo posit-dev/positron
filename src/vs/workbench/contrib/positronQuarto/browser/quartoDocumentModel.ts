@@ -6,13 +6,14 @@
 import { Barrier } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { extname } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IQuartoDocumentModel, QuartoCodeCell, QuartoCellChangeEvent, QuartoNodeType } from '../common/quartoTypes.js';
 import { kernelToLanguageId, parseQuarto } from '../common/quartoParser.js';
-import { hasRuntimeProvider } from '../common/quartoLanguages.js';
+import { GGSQL_LANGUAGE, cellRuntimeLanguage, hasRuntimeProvider, isHostedCellOutsideKnitr, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 
 /**
@@ -65,6 +66,7 @@ export function parseCellId(id: string): ParsedCellId {
 interface ParsedDocument {
 	cells: QuartoCodeCell[];
 	jupyterKernel: string | undefined;
+	knitrEngine: boolean | undefined;
 }
 
 /**
@@ -75,6 +77,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 	private _cells: QuartoCodeCell[] = [];
 	private _reportedLanguage: string | undefined;
 	private _jupyterKernel: string | undefined;
+	private _knitrEngine: boolean | undefined;
 	private _cellsById = new Map<string, QuartoCodeCell>();
 	private _parseTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -132,6 +135,10 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 
 	get jupyterKernel(): string | undefined {
 		return this._jupyterKernel;
+	}
+
+	get knitrEngine(): boolean | undefined {
+		return this._knitrEngine;
 	}
 
 	get cells(): readonly QuartoCodeCell[] {
@@ -276,6 +283,8 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 		}
 
 		this._jupyterKernel = parsed.jupyterKernel;
+		// Quarto renders an R Markdown file with knitr, whatever its frontmatter says.
+		this._knitrEngine = extname(this._textModel.uri).toLowerCase() === '.rmd' ? true : parsed.knitrEngine;
 
 		const primaryLanguage = this._derivePrimaryLanguage();
 		if (primaryLanguage !== this._reportedLanguage) {
@@ -320,7 +329,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 			cellIndex++;
 		}
 
-		return { cells, jupyterKernel: doc.frontmatter?.jupyterKernel };
+		return { cells, jupyterKernel: doc.frontmatter?.jupyterKernel, knitrEngine: doc.frontmatter?.knitrEngine };
 	}
 
 	/**
@@ -331,14 +340,22 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 	 * rather than leaving the primary language undefined (which would disable the
 	 * kernel picker and Run Cell). Languages with no runtimes, such as mermaid
 	 * diagrams, can't host a kernel; a document made only of those has no primary
-	 * language.
+	 * language. A cell in a hosted language counts as its host language (`r`
+	 * for `{Rcpp}`), so that it runs in the same session as the host language's
+	 * cells, which call the functions it defines; outside a knitr document, where
+	 * it doesn't run, it doesn't count.
 	 *
 	 * Derived on read, since the providers are known only once extensions have
 	 * been scanned, which can happen after the document is first parsed.
 	 */
 	private _derivePrimaryLanguage(): string | undefined {
 		return (this._jupyterKernel ? kernelToLanguageId(this._jupyterKernel) : undefined)
-			?? this._cells.find(
-				cell => hasRuntimeProvider(cell.language, this._runtimeStartupService))?.language;
+			?? this._cells
+				.filter(cell => !isHostedCellOutsideKnitr(cell.language, this))
+				.map(cell => cellRuntimeLanguage(cell.language))
+				.find(language => hasRuntimeProvider(language, this._runtimeStartupService))
+			// A document of `{sql}` cells alone runs them in ggsql; see `runtimeLanguageOf`.
+			?? (this._cells.some(cell => runtimeLanguageOf(cell.language, this) === GGSQL_LANGUAGE)
+				&& hasRuntimeProvider(GGSQL_LANGUAGE, this._runtimeStartupService) ? GGSQL_LANGUAGE : undefined);
 	}
 }

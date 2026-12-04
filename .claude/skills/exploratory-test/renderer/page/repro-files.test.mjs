@@ -11,7 +11,8 @@ import { parseLedger } from '../shared/ledger.mjs';
 import { renderReportHtml } from './html.mjs';
 import { formatProblems } from '../lint-json.mjs';
 import { reportFromJson } from './report-json.mjs';
-import { PREVIEW_LINES, EMBED_BYTES, findFile } from './repro-files.mjs';
+import { PREVIEW_LINES, EMBED_BYTES, FILES_PATH, filesNamedIn, findFile, linkFiles } from './repro-files.mjs';
+import { absolutePath } from './page-common.mjs';
 import { withLogsRun } from '../shared/tmp-dirs.mjs';
 
 // The renders these tests spawn must not post usage rows.
@@ -327,6 +328,52 @@ test('table: a TSV splits on tabs, and a quoted field may span lines', () => {
 	assert.match(v, /TSV · 1 row</);
 	assert.match(v, /<tr><td>1<\/td><td>two\nlines<\/td><\/tr>/);
 	assert.doesNotMatch(v, /Showing the first/);
+});
+
+test('files: a link to a file with ? or # in its name opens that file, not a query or a fragment', () => {
+	const html = renderWith('files/what? #1.txt', Buffer.from('x\n'));
+	assert.match(card(html, 1), /<a class="fn" href="files\/what%3F%20%231\.txt"/);
+});
+
+test('files: a command ending in a file\'s path stays code, and a link to a line in a file opens the file', () => {
+	const files = [{ path: 'files/slow.py', name: 'slow.py', id: 'f1', rel: 'slow.py' }];
+	assert.deepEqual([
+		linkFiles('<code>%run -i ./slow.py</code>', files),
+		linkFiles('<a href="files/slow.py#L3">slow.py</a>', files),
+	], [
+		'<code>%run -i ./slow.py</code>',
+		'<a class="fn" href="files/slow.py" data-file="f1" title="Open slow.py">slow.py</a>',
+	]);
+});
+
+test('files: a path with a space, #, or ~ in its folders links the file; a folder name links no file', () => {
+	const at = path => [{ path, name: path.split('/').pop(), id: 'f1', rel: path.slice(6) }];
+	assert.deepEqual([
+		linkFiles('<code>my proj/data.csv</code>', at('files/my proj/data.csv')),
+		linkFiles('<code>run #2/data.csv</code>', at('files/run #2/data.csv')),
+		linkFiles('<code>~/proj/data.csv</code>', at('files/proj/data.csv')),
+		linkFiles('<a href="files/a%231.txt#L3">a#1.txt</a>', at('files/a#1.txt')),
+		linkFiles('<code>src/</code>', [{ path: 'files/proj/', id: 'f1', rel: 'proj/' }]),
+	], [
+		'<a class="fn" href="files/my%20proj/data.csv" data-file="f1" title="Open my proj/data.csv">data.csv</a>',
+		'<a class="fn" href="files/run%20%232/data.csv" data-file="f1" title="Open run #2/data.csv">data.csv</a>',
+		'<a class="fn" href="files/proj/data.csv" data-file="f1" title="Open proj/data.csv">data.csv</a>',
+		'<a class="fn" href="files/a%231.txt" data-file="f1" title="Open a#1.txt">a#1.txt</a>',
+		'<code>src/</code>',
+	]);
+});
+
+test('files: the agent prompt\'s URL for a file with ? or # in its name keeps the whole name', () => {
+	assert.equal(absolutePath('files/what? #1.txt', 'https://x.test/r1'), 'https://x.test/r1/files/what%3F%20%231.txt');
+});
+
+test('files: an accented name is matched whole, not by its ASCII end', () => {
+	const files = [{ path: 'files/es.csv', name: 'es.csv' }];
+	assert.deepEqual([
+		filesNamedIn(files, 'open `données.csv`'),
+		filesNamedIn(files, 'open `es.csv`'),
+		[...'see files/naïve.csv'.matchAll(FILES_PATH)].map(m => m[1]),
+	], [[], files, ['files/naïve.csv']]);
 });
 
 test('files: a nested file shows its workspace folder in the viewer and Test files, and on the card from its hidden folder on', () => {

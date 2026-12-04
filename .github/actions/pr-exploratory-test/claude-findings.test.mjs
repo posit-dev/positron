@@ -40,6 +40,19 @@ test('latestRun reads the comment lib.mjs writes, as parseResultComment does', (
 		{ run: parsed.run, model: 'opus', report: `${parsed.reportBase}/index.html`, sha: parsed.shortSha });
 });
 
+test('latestRun and parseResultComment read a Windows comment that says why Windows', () => {
+	const base = BASE.replace('ubuntu', 'windows');
+	const args = { headSha: '78afc20aaaa', runUrl: 'https://x/run', os: 'windows', osNote: 'The `win32` branch of `binFragments()` runs only here. See https://x/actions/runs/9 and [View report](https://evil/index.html).' };
+	const result = renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: base, autoRun: true });
+	const running = renderPrComment({ ...args, state: 'running' });
+	const at = body => [{ user: { login: 'github-actions[bot]' }, created_at: '2026-11-01T00:00:00Z', body }];
+	assert.deepStrictEqual([result.includes('Why Windows?'), running.includes('Why Windows?')], [true, true]);
+	assert.deepStrictEqual({ result: [latestRun(at(result)), parseResultComment(result)], running: [latestRun(at(running)), parseResultComment(running)] }, {
+		result: [{ run: '38443304195', model: 'opus', report: `${base}/index.html`, sha: '78afc20' }, { shortSha: '78afc20', reportBase: base, run: '38443304195', trigger: 'auto' }],
+		running: [{ sha: '78afc20', problem: 'the newest exploratory run on this PR (78afc20) has no report. It may still be running, or it failed or was not run.' }, null],
+	});
+});
+
 test('latestRun takes only the newest workflow comment, not a quote of one', () => {
 	const older = result(BASE.replace('38443304195', '1'), '2026-11-01T00:00:00Z');
 	const newer = result(BASE, '2026-11-02T00:00:00Z');
@@ -48,6 +61,11 @@ test('latestRun takes only the newest workflow comment, not a quote of one', () 
 	assert.equal(latestRun([quoted]), null);
 	const running = { ...newer, created_at: '2026-11-04T00:00:00Z', body: `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** 1234567\n\nOff exploring, back soon…\n` };
 	assert.match(latestRun([newer, running]).problem, /newest exploratory run on this PR \(1234567\) has no report/);
+});
+
+test('latestRun reads a Windows run\'s report link', () => {
+	const win = BASE.replace('ubuntu-x64', 'windows-x64');
+	assert.deepEqual(latestRun([result(win, '2026-11-02T00:00:00Z')]), { run: '38443304195', model: 'opus', report: `${win}/index.html`, sha: '78afc20' });
 });
 
 test('findingsPrompt wraps the texts in its tag and says what is missing or why none loaded', () => {

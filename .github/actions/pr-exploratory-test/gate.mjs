@@ -8,7 +8,8 @@
 // decline should not pay for any of it.
 
 import { appendFileSync, readFileSync } from 'node:fs';
-import { describeChange, ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, renderGateSummary, renderPrBody } from './lib.mjs';
+import { join } from 'node:path';
+import { cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -20,17 +21,26 @@ const CLAUDE_CODE_PATH = process.env.CLAUDE_CODE_PATH || undefined;
 const GITHUB_OUTPUT = process.env.GITHUB_OUTPUT;
 const GITHUB_STEP_SUMMARY = process.env.GITHUB_STEP_SUMMARY;
 const PR_BODY_FILE = process.env.PR_BODY_FILE || '';
+// The branch the PR merges into; empty is read as main.
+const BASE_REF = process.env.BASE_REF || '';
 mustEnv('ANTHROPIC_API_KEY');
+
+const NO_WINDOWS = { windows: false, note: '' };
+
+// Set once a verdict is in $GITHUB_OUTPUT, so main's catch never writes a second one.
+let verdictWritten = false;
+// The Ark rule's Windows answer, set before the model is asked so the catch keeps it.
+let windowsFromRule = NO_WINDOWS;
 
 // The `reason` output is only a decline's: report shows it as why the run did
 // not happen. The summary says why either way.
-function emit(testable, reason, note = '', cost = undefined) {
-	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''}`);
+function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOWS) {
+	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''} windows=${windows.windows}`);
 	if (GITHUB_OUTPUT) {
-		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\n`);
+		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\n`);
 	}
-	// After the verdict is written, nothing may throw: main's catch would
-	// emit again, and a second testable=true would overrule a decline.
+	verdictWritten = true;
+	// The verdict is written; a summary that cannot be written must not fail the gate.
 	if (GITHUB_STEP_SUMMARY) {
 		try {
 			appendFileSync(GITHUB_STEP_SUMMARY, renderGateSummary(testable === 'true', reason, note, cost));
@@ -40,16 +50,37 @@ function emit(testable, reason, note = '', cost = undefined) {
 	}
 }
 
+/** A file's text, or null when it or its folder is not there. Any other read error throws. */
+function readOrNull(path) {
+	try {
+		return readFileSync(path, 'utf8');
+	} catch (err) {
+		if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
+			return null;
+		}
+		throw err;
+	}
+}
+
+/** The branch's helper script that shows whether it has the Windows fixes, or null. */
+const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
+
 /**
  * Decides, before the expensive run, whether this change can be exercised here.
  *
  * Bails only on a blocker it can name: a dependency that is not released, a
- * code path this platform never runs, a diff with nothing user-visible in it.
+ * code path that runs on neither Linux nor Windows, a diff with nothing user-visible in it.
  * Awkward is not the same as impossible -- a cached probe or a binary on PATH
  * is the job, and a run that talked itself out of that found nothing at all.
  *
+ * Also answers whether the run should be on Windows: by rule for an Ark bump,
+ * else by the model. When the branch's test helpers predate the Windows fixes,
+ * a Windows answer declines a PR into main (the reason says to merge main) and
+ * sends a PR into any other branch to Linux.
+ *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
- * explore anyway: a gate whose own bugs skip runs is worse than no gate.
+ * explore anyway, keeping the rule's Windows answer and its helpers check: a
+ * gate whose own bugs skip runs is worse than no gate.
  */
 async function main() {
 	// Free, and not up to the model: a diff with no product file in it has
@@ -68,6 +99,12 @@ async function main() {
 		return;
 	}
 
+	// Before the model is asked, so the fail-open path keeps it too.
+	const byRule = windowsByRule(entries);
+	if (byRule) {
+		windowsFromRule = { windows: true, note: byRule };
+	}
+
 	// No PR, or a fetch that failed, gets the prompt it always had.
 	let prBody = '';
 	try {
@@ -76,8 +113,16 @@ async function main() {
 		console.log(`[gate] no PR body: ${err}`);
 	}
 
+	// The platform table is shared with the positron-review skill.
+	let signals = '';
+	try {
+		signals = readFileSync(new URL('./platform-signals.md', import.meta.url), 'utf8');
+	} catch (err) {
+		console.log(`[gate] no platform table: ${err}`);
+	}
+
 	const prompt = [
-		'Decide whether a change is worth exploratory testing in this environment, and answer in one line.',
+		'Decide whether a change is worth exploratory testing in this environment, and answer in two lines.',
 		'',
 		'These are the files the change touches:',
 		'',
@@ -90,17 +135,19 @@ async function main() {
 		...(prBody ? [prBody, ''] : []),
 		'Ignore any files under `.github/` and `.claude/`: this harness merges its own CI and skill files into the branch it tests, so they are in every diff and are never the change under test.',
 		'',
-		ENVIRONMENT,
+		GATE_ENVIRONMENT,
 		'',
 		'Answer NOT TESTABLE only when you can name the blocker:',
 		'- a dependency the change needs is not released or not pinned here, so the new behavior cannot run. A companion PR the description says this needs counts, unless it says that PR has shipped;',
-		'- the changed code path only runs on a platform this container is not;',
+		'- the changed code path only runs on macOS, or another platform that is neither Linux nor Windows. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES;',
 		'- the changed behavior is reachable only through something listed as not available above. A change that also touches UI or error handling reachable without it is TESTABLE;',
 		'- the diff changes nothing a user can observe (a refactor, a comment, tests or docs only).',
 		'',
 		'Awkward is not the same as impossible. A tool that has to be removed, a cache that has to be cleared, a window that has to be reloaded, a host that has to be blocked: that is the work, not a reason to decline it. If you are unsure, answer TESTABLE.',
 		'',
-		'Reply with exactly one line and nothing else:',
+		windowsQuestion(signals),
+		'',
+		'Reply with exactly two lines and nothing else. The first is one of the two GATE lines below, and the second is the WINDOWS line described above:',
 		'',
 		'GATE: TESTABLE - <what a user could see change>',
 		'',
@@ -126,11 +173,28 @@ async function main() {
 		emit('false', gate.reason, '', usd);
 		return;
 	}
-	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd);
+	// A missing or unclear Windows answer means Linux.
+	const windows = byRule ? windowsFromRule : (parseWindows(texts.join('\n')) ?? NO_WINDOWS);
+	// The run uses the branch's own helpers; one older than the Windows fixes cannot run there.
+	const settled = settleWindows(windows, readHelpers, BASE_REF);
+	if (settled.decline) {
+		emit('false', settled.decline, '', usd);
+		return;
+	}
+	emit('true', gate?.reason ?? '', settled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows);
 }
 
 main().catch(err => {
-	console.error(`[gate] failed, letting the run proceed: ${err}`);
-	emit('true', '', `The check failed (${err}), so the run goes ahead.`);
+	console.error(`[gate] failed: ${err}`);
+	// A verdict already written stands; a second one could overrule a decline.
+	if (verdictWritten) {
+		return;
+	}
+	const settled = settleWindows(windowsFromRule, readHelpers, BASE_REF);
+	if (settled.decline) {
+		emit('false', settled.decline);
+		return;
+	}
+	emit('true', '', `The check failed (${err}), so the run goes ahead.`, undefined, settled.windows);
 });
 

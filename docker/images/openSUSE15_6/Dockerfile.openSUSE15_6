@@ -34,9 +34,6 @@ RUN echo "Using architecture: ${ARCH}" && \
     echo "QUARTO_ARCH: ${QUARTO_ARCH}" && \
     echo "R_ARCH_SUFFIX: ${R_ARCH_SUFFIX}"
 
-# Arguments
-ARG TOKEN
-
 # Set environment variables
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
@@ -247,11 +244,13 @@ RUN rig default 4.6.1 && \
 
 # Install the project dev deps to the same site library
 # Use source packages for ARM64 and a source-only repo to avoid broken platform artifacts
+# Arrow bundles its C++ deps: it otherwise finds conda's lz4 on PATH and fails to load
 RUN ARCH_NAME=$(uname -m) && \
     if [ "$ARCH_NAME" = "aarch64" ]; then \
         PKG_TYPE="source"; \
         R_REPO="https://packagemanager.posit.co/cran/${PPM_SNAPSHOT}"; \
         export USE_BUNDLED_LIBUV=1; \
+        export ARROW_DEPENDENCY_SOURCE=BUNDLED; \
     else \
         PKG_TYPE="both"; \
         R_REPO="https://packagemanager.posit.co/cran/__linux__/opensuse156/${PPM_SNAPSHOT}"; \
@@ -296,11 +295,13 @@ RUN mkdir -p ${HOME}/scratch && \
 ENV PATH="/root/.cargo/bin:${PATH}"
 
 # Positron License
-RUN set -eux; \
+# The token is a build secret. No -x until after the clone: the trace would print the token.
+RUN --mount=type=secret,id=github_token set -eu; \
     mkdir -p positron-license && \
     cd positron-license && \
-    git clone --depth 1 https://x-access-token:${TOKEN}@github.com/posit-dev/positron-license.git . && \
+    git clone --depth 1 "https://x-access-token:$(cat /run/secrets/github_token)@github.com/posit-dev/positron-license.git" . && \
     git remote set-url origin https://github.com/posit-dev/positron-license.git && \
+    set -x && \
     curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable && \
     cd pdol && \
     cargo build

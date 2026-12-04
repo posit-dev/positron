@@ -92,9 +92,9 @@
 			"params": [
 				{
 					"name": "size",
-					"description": "The requested size of the plot. If not provided, the plot will be rendered at its intrinsic size.",
+					"description": "The requested size of the plot, with its unit. If not provided, the plot will be rendered at its intrinsic size.",
 					"schema": {
-						"$ref": "#/components/schemas/plot_size"
+						"$ref": "#/components/schemas/render_size"
 					},
 					"required": false
 				},
@@ -111,6 +111,14 @@
 					"schema": {
 						"$ref": "#/components/schemas/plot_render_format"
 					}
+				},
+				{
+					"name": "preview",
+					"description": "Whether the render is a one-off that no plot view displays, such as for Save Plot or Copy Plot. The runtime should not pre-render the plot at a preview's settings. Defaults to false.",
+					"schema": {
+						"type": "boolean"
+					},
+					"required": false
 				}
 			],
 			"result": {
@@ -161,6 +169,28 @@
 					}
 				},
 				"required": ["height", "width"],
+				"rust": {
+					"copy": true
+				}
+			},
+			"render_size": {
+				"type": "object",
+				"description": "The requested size of a rendered plot, with its unit",
+				"properties": {
+					"width": {
+						"type": "number",
+						"description": "The width of the plot, in the given unit. Pixel sizes are integers."
+					},
+					"height": {
+						"type": "number",
+						"description": "The height of the plot, in the given unit. Pixel sizes are integers."
+					},
+					"unit": {
+						"description": "The unit of measurement of the plot's dimensions. Inches are valid only for vector formats (svg, pdf); the pixel_ratio does not scale an inch size.",
+						"$ref": "#/components/schemas/plot_unit"
+					}
+				},
+				"required": ["width", "height", "unit"],
 				"rust": {
 					"copy": true
 				}
@@ -220,7 +250,7 @@
 				"description": "The settings used to render the plot",
 				"properties": {
 					"size": {
-						"description": "Plot size to render the plot to",
+						"description": "Plot size to render the plot to. If not provided, the plot is rendered at its intrinsic size.",
 						"$ref": "#/components/schemas/plot_size"
 					},
 					"pixel_ratio": {
@@ -232,7 +262,7 @@
 						"$ref": "#/components/schemas/plot_render_format"
 					}
 				},
-				"required": ["size", "pixel_ratio", "format"],
+				"required": ["pixel_ratio", "format"],
 				"rust": {
 					"copy": true
 				}

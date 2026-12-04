@@ -205,15 +205,15 @@ describe('Plot locator mode', () => {
 	});
 
 	it('reserves space for the banner so the whole plot stays visible', () => {
-		const img = renderPlot();
-		// The image's parent is the Scrollable element, sized to the image area.
-		expect(img.parentElement).toHaveStyle({ height: `${HEIGHT}px` });
+		renderPlot();
+		// The scroller is sized to the image area.
+		expect(screen.getByTestId('plot-scroller')).toHaveStyle({ height: `${HEIGHT}px` });
 
 		startLocator();
-		expect(img.parentElement).toHaveStyle({ height: `${HEIGHT - PLOT_LOCATOR_BANNER_HEIGHT}px` });
+		expect(screen.getByTestId('plot-scroller')).toHaveStyle({ height: `${HEIGHT - PLOT_LOCATOR_BANNER_HEIGHT}px` });
 
 		act(() => plotsService.setActiveLocator(undefined));
-		expect(img.parentElement).toHaveStyle({ height: `${HEIGHT}px` });
+		expect(screen.getByTestId('plot-scroller')).toHaveStyle({ height: `${HEIGHT}px` });
 	});
 
 	it('shows no banner and keeps the full height when the banner is turned off', async () => {
@@ -223,7 +223,7 @@ describe('Plot locator mode', () => {
 		startLocator();
 
 		expect(screen.queryByRole('status')).not.toBeInTheDocument();
-		expect(img.parentElement).toHaveStyle({ height: `${HEIGHT}px` });
+		expect(screen.getByTestId('plot-scroller')).toHaveStyle({ height: `${HEIGHT}px` });
 
 		// Clicks still choose a point.
 		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
@@ -305,15 +305,15 @@ describe('Plot locator mode', () => {
 	}
 
 	it('marks the chosen points on the image and removes the markers with the points', () => {
-		// The bitmap is 200 x 200 in a 400 x 200 area at Fit zoom, so it starts 100 from the left.
+		// The bitmap is 200 x 200 in a 400 x 200 area at Fit zoom, so it is drawn at 200 x 200.
+		// The markers are placed relative to the drawn image.
 		const img = renderPlot();
 		loadImage(img, 200, 200);
 		choosePoints([{ x: 0.25, y: 0.5 }, { x: 1, y: 0 }]);
 
 		const markers = screen.getAllByTestId('plot-locator-point');
 		expect(markers).toHaveLength(2);
-		expect(markers[0]).toHaveStyle({ left: '150px', top: '100px' });
-		expect(markers[1]).toHaveStyle({ left: '300px', top: '0px' });
+		expect(markers.map(marker => [marker.getAttribute('cx'), marker.getAttribute('cy')])).toEqual([['50', '100'], ['200', '0']]);
 
 		act(() => plotsService.setLocatorPoints(undefined));
 		expect(screen.queryByTestId('plot-locator-point')).not.toBeInTheDocument();

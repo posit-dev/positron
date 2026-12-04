@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import type { Job } from './lanes.ts';
 import type { LaneOutput } from './render.ts';
 import type { Deps, State } from './statuses.ts';
-import { pollOnce } from './poll.ts';
+import { pollOnce, READ_ERRORS_LIMIT } from './poll.ts';
 
 const RUN = 'https://github.com/posit-dev/positron-builds/actions/runs/9';
 
@@ -101,15 +101,16 @@ test('returns done when the run completes', async () => {
 	assert.strictEqual(f.writes[0].out.conclusion, 'failure');
 });
 
-test('three read errors in a row close open lanes as unreadable and return conclusion failure', async () => {
+test('READ_ERRORS_LIMIT read errors in a row close open lanes as unreadable and return conclusion failure', async () => {
 	const f = fake([
 		{ jobs: [job('unit / vitest', 'in_progress')], run: running },
 		{ jobs: [], run: new Error('boom') },
 	]);
 	const state = fresh();
 	await pollOnce(f.deps, state);
-	assert.deepStrictEqual(await pollOnce(f.deps, state), { done: false, conclusion: null });
-	assert.deepStrictEqual(await pollOnce(f.deps, state), { done: false, conclusion: null });
+	for (let i = 1; i < READ_ERRORS_LIMIT; i++) {
+		assert.deepStrictEqual(await pollOnce(f.deps, state), { done: false, conclusion: null });
+	}
 	assert.deepStrictEqual(await pollOnce(f.deps, state), { done: true, conclusion: 'failure' });
 	assert.deepStrictEqual(f.writes.slice(1).map(w => [w.out.conclusion, w.out.title, w.url]), [['neutral', 'Could not read the test run', RUN]]);
 	assert.strictEqual(state.statuses['unit / vitest'].closed, true);

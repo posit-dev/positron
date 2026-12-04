@@ -18,7 +18,7 @@ export class ObjectExplorer {
 	constructor(private page: Page) {
 		this.container = this.page.locator('.positron-object-explorer-container .positron-object-explorer');
 		this.statusLabel = this.container.getByTestId('object-explorer-status-label');
-		this.searchBox = this.page.getByPlaceholder('Search names and values');
+		this.searchBox = this.page.getByTestId('object-explorer-search').getByRole('textbox');
 		this.closedNotice = this.container.getByRole('button', { name: 'Close Object Explorer' });
 		this.stickyRows = this.container.getByTestId('data-grid-sticky-rows');
 	}
