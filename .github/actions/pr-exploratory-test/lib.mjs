@@ -704,11 +704,29 @@ function autoRunNote(hasReport) {
 }
 
 /**
+ * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
+ * is not on Windows or there is no note. The note is model text from the PR's
+ * own words, so it is cleaned as a decline reason is, then held to one bounded
+ * line, and a leading heading, quote, list or fence marker is escaped, since
+ * the note starts its own line in the block.
+ */
+function whyWindows(os, note) {
+	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
+	if (!text) {
+		return '';
+	}
+	const safe = text.replace(/^(\d+)([.)])/, '$1\\$2').replace(/^(?:[#>+*-]|`{3,}|~{3,})/, '\\$&');
+	return `\n<details><summary>Why Windows?</summary>\n\n${safe}\n\n</details>`;
+}
+
+/**
  * The body of the PR comment: a title with the head it tested, the finding
  * tally, and a link to the report or run. A push after `/explore` makes the result stale,
  * and the SHA is how a reader tells. `focus` tells apart runs on the same head.
  * `os` (`windows` or `linux`) is named after the SHA; any other value, and the
- * `declined` state, show none.
+ * `declined` state, show none. `osNote` is the gate's reason for picking
+ * Windows, shown collapsed after the result on a Windows run that went ahead
+ * (not `declined`, `refused` or `outdated`); empty, or any other OS, shows none.
  *
  * `state` is a runOutcome value, `running`, `declined` (the gate said no, and
  * `reason` says why), `refused` (the gate would not check this run, for example
@@ -719,12 +737,14 @@ function autoRunNote(hasReport) {
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
+	// After the result, before the auto-run note, whose text the outcomes page reads.
+	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
+	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
 	if (state === 'running') {
 		return comment(['Off exploring, back soon\u2026', run]);
 	}

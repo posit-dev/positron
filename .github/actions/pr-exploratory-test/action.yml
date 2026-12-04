@@ -63,6 +63,10 @@ inputs:
     description: "Comment mode: the OS of the run (windows or linux), named in the comment title. Empty names none."
     required: false
     default: ""
+  os-note:
+    description: "Comment mode: the gate's reason for picking Windows, shown collapsed in the comment on a Windows run. Empty shows none."
+    required: false
+    default: ""
   effort:
     description: "Effort level for the explore pass (low, medium, high, xhigh, max). Empty uses the model's default."
     required: false
@@ -226,6 +230,7 @@ runs:
         FOCUS: ${{ inputs.focus }}
         PRIORITY: ${{ inputs.priority }}
         EXPLORE_OS: ${{ inputs.os }}
+        EXPLORE_OS_NOTE: ${{ inputs.os-note }}
         EFFORT: ${{ inputs.effort }}
         MAX_TURNS: ${{ inputs.max-turns }}
         TIME_LIMIT: ${{ inputs.time-limit }}

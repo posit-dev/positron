@@ -583,6 +583,9 @@ jobs:
       # true when the gate picked Windows; empty means Linux.
       windows: ${{ steps.verdict.outputs.windows }}
       windows_note: ${{ steps.verdict.outputs.windows_note }}
+      # The note only when the gate, not the person, picked Windows, as dispatch's
+      # os step decides; ack and report show it in the comment.
+      os_note: ${{ needs.resolve.outputs.os != 'linux' && needs.resolve.outputs.os != 'windows' && steps.verdict.outputs.windows_note || '' }}
     env:
       POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       LANE: explore-gate/${{ github.run_id }}-${{ github.run_attempt }}
@@ -747,6 +750,7 @@ jobs:
           github-token: ${{ github.token }}
           head-sha: ${{ needs.resolve.outputs.sha }}
           os: ${{ needs.resolve.outputs.os != 'auto' && needs.resolve.outputs.os || (needs.worthiness.outputs.windows == 'true' && 'windows' || 'linux') }}
+          os-note: ${{ needs.worthiness.outputs.os_note }}
 
   # Runs the exploration in posit-dev/positron-builds (explore-pr.yml), which
   # builds and runs the PR's code, scans the output and publishes the report.
@@ -1201,6 +1205,7 @@ jobs:
           head-sha: ${{ needs.resolve.outputs.sha }}
           # Empty when no run started, as for a decline: the title then names no OS.
           os: ${{ needs.dispatch.outputs.os }}
+          os-note: ${{ needs.worthiness.outputs.os_note }}
 
       # rocket only when the agent finished on its own, +1 when the gate
       # declined. A partial run (turn cap), a job timeout, a failed scan and a

@@ -148,6 +148,7 @@ async function main() {
 		reason: process.env.DECLINE_REASON || '',
 		focus: process.env.FOCUS || '',
 		os: process.env.EXPLORE_OS || '',
+		osNote: process.env.EXPLORE_OS_NOTE || '',
 		autoRun: process.env.AUTO_RUN === 'true',
 		failure,
 	});

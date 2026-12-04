@@ -333,6 +333,64 @@ test('renderPrComment names the OS after the commit', () => {
 	assert.ok(!renderPrComment({ state: 'declined', headSha: '9d5a9fe0000', os: 'windows', reason: 'docs only' }).includes('Windows'));
 });
 
+const WINDOWS_NOTE = 'The `win32` branch of `binFragments()` in `provider.ts` sets the order of the `R.exe` paths searched. Linux and macOS never run that branch.';
+const WHY_WINDOWS = `<details><summary>Why Windows?</summary>\n\n${WINDOWS_NOTE}\n\n</details>`;
+
+test('renderPrComment says why a run is on Windows, collapsed after the result, before the auto-run note', () => {
+	const head = `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234 \u00b7 Windows\n\n`;
+	const args = { runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: WINDOWS_NOTE };
+	assert.deepStrictEqual([
+		renderPrComment({ ...args, state: 'running' }),
+		renderPrComment({ ...args, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' }),
+		renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', autoRun: true }).replace(/\n> Started[^\n]*/, '\n> AUTO'),
+		renderPrComment({ ...args, state: '' }),
+	], [
+		`${head}Off exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
+		`${head}1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n`,
+		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n\n> AUTO\n`,
+		`${head}The run failed before the agent produced a report.\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
+	]);
+});
+
+test('renderPrComment says why Windows only for a Windows run that went ahead with a note', () => {
+	const has = args => renderPrComment({ runUrl: RUN_URL, headSha: SHA, state: 'complete', report: SUMMARY, ...args }).includes('Why Windows?');
+	assert.deepStrictEqual([
+		has({ os: 'windows', osNote: WINDOWS_NOTE }),
+		has({ os: 'windows', osNote: '' }),
+		has({ os: 'windows', osNote: '   ' }),
+		has({ os: 'linux', osNote: WINDOWS_NOTE }),
+		has({ os: '', osNote: WINDOWS_NOTE }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'declined', reason: 'docs only' }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'refused', reason: 'moved on' }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'outdated' }),
+	], [true, false, false, false, false, false, false, false]);
+});
+
+test('renderPrComment turns a hostile Windows note into one bounded line of text inside the block', () => {
+	const hostile = `# Heading\n\n@someone look <img src=x onerror=alert(1)></details><summary>x</summary><details open> https://github.com/o/r/actions/runs/999 see o/r#12\n${'a'.repeat(2000)}`;
+	const body = renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: hostile });
+	const note = body.split('<details><summary>Why Windows?</summary>\n\n')[1].split('\n\n</details>')[0];
+	assert.deepStrictEqual({
+		note: note.slice(0, 40),
+		oneLine: !note.includes('\n'),
+		length: note.length,
+		html: /[<>]/.test(note),
+		ping: /@\w/.test(note),
+		blocks: body.match(/<\/?(details|summary)\b/g).length,
+		runs: body.match(/actions\/runs\/\d+/g),
+	}, {
+		note: '\\# Heading @\u200bsomeone look x see number 1',
+		oneLine: true,
+		length: 501,
+		html: false,
+		ping: false,
+		blocks: 4,
+		runs: ['actions/runs/1'],
+	});
+	const fenced = ['- item', '> quote', '1. one', '```js', '+ plus'].map(n => renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: n }).match(/\n\n(.*)\n\n<\/details>/)[1]);
+	assert.deepStrictEqual(fenced, ['\\- item', 'quote', '1\\. one', '\\```js', '\\+ plus']);
+});
+
 test('buildTaskLine adds a priority as test-first, and a focus wins', () => {
 	const line = buildTaskLine('', null, '`updateService.win32.ts` branches on install type');
 	assert.ok(line.includes('Read the diff') && line.includes('Test this first') && line.includes('> `updateService.win32.ts`'));
