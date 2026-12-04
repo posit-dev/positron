@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Other dependencies.
-import { ILanguageRuntimeMetadata, LanguageStartupBehavior, RuntimeStartupPhase } from '../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, RuntimeStartupPhase } from '../../services/languageRuntime/common/languageRuntimeService.js';
 import { EnvironmentSetupType, NewFolderFlowStep, PythonEnvironmentProvider } from './interfaces/newFolderFlowEnums.js';
 import { PythonEnvironmentProviderInfo } from './utilities/pythonEnvironmentStepUtils.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -15,6 +15,7 @@ import { CondaPythonVersionInfo, EMPTY_CONDA_PYTHON_VERSION_INFO } from './utili
 import { UvPythonVersionInfo, EMPTY_UV_PYTHON_VERSION_INFO, EnsureUvResult } from './utilities/uvUtils.js';
 import { URI } from '../../../base/common/uri.js';
 import { PositronReactServices } from '../../../base/browser/positronReactServices.js';
+import { getAvailableFolderTemplates } from './utilities/folderTemplateUtils.js';
 
 /**
  * NewFolderFlowStateConfig interface.
@@ -24,6 +25,8 @@ export interface NewFolderFlowStateConfig {
 	readonly parentFolder: URI;
 	readonly initialStep: NewFolderFlowStep;
 	readonly steps?: NewFolderFlowStep[];
+	/** A template to select on the first step. The user can still pick another. */
+	readonly initialFolderTemplate?: FolderTemplate;
 }
 
 /**
@@ -74,6 +77,7 @@ export class NewFolderFlowStateManager
 	private _selectedRuntime: ILanguageRuntimeMetadata | undefined;
 	private _availableFolderTemplates: FolderTemplate[];
 	private _folderTemplate: FolderTemplate | undefined;
+	private readonly _initialFolderTemplate: FolderTemplate | undefined;
 	private _folderName: string;
 	private _folderNameFeedback: FlowFormattedTextItem | undefined;
 	private _parentFolder: URI;
@@ -126,7 +130,10 @@ export class NewFolderFlowStateManager
 		// Initialize the state.
 		this._services = PositronReactServices.services;
 		this._selectedRuntime = undefined;
-		this._availableFolderTemplates = this._getAvailableFolderTemplates();
+		this._availableFolderTemplates = getAvailableFolderTemplates(this._services.configurationService);
+		this._initialFolderTemplate = config.initialFolderTemplate && this._availableFolderTemplates.includes(config.initialFolderTemplate)
+			? config.initialFolderTemplate
+			: undefined;
 		this._folderTemplate = undefined;
 		this._folderName = '';
 		this._folderNameFeedback = undefined;
@@ -241,6 +248,15 @@ export class NewFolderFlowStateManager
 	 */
 	get availableFolderTemplates(): FolderTemplate[] {
 		return this._availableFolderTemplates;
+	}
+
+	/**
+	 * Gets the template to select on the first step, if the flow was started
+	 * with one that is available.
+	 * @returns The initial folder template.
+	 */
+	get initialFolderTemplate(): FolderTemplate | undefined {
+		return this._initialFolderTemplate;
 	}
 
 	/**
@@ -833,42 +849,6 @@ export class NewFolderFlowStateManager
 			this._selectedRuntime = this._interpreters[0];
 			return;
 		}
-	}
-
-	/**
-	 * Constructs and returns the list of available folder templates, with folder templates filtered
-	 * on the current configuration settings for interpreter startup behavior.
-	 * @returns The list of available folder templates.
-	 */
-	private _getAvailableFolderTemplates(): FolderTemplate[] {
-		const generalStartupBehavior = this.services.configurationService.getValue('interpreters.startupBehavior');
-		const pythonStartupBehavior = this.services.configurationService.getValue('interpreters.startupBehavior', { overrideIdentifier: LanguageIds.Python });
-		const rStartupBehavior = this.services.configurationService.getValue('interpreters.startupBehavior', { overrideIdentifier: LanguageIds.R });
-
-		return Object.values(FolderTemplate).filter((template) => {
-			// Always include the Empty Project template, as it does not require any interpreter startup.
-			if (template === FolderTemplate.EmptyProject) {
-				return true;
-			}
-
-			// If interpreter startup is disabled altogether, do not include any templates that require interpreter startup.
-			if (generalStartupBehavior === LanguageStartupBehavior.Disabled) {
-				return false;
-			}
-
-			// Include the Python and Jupyter templates only if the Python startup behavior is not disabled.
-			if (template === FolderTemplate.PythonProject || template === FolderTemplate.JupyterNotebook) {
-				return pythonStartupBehavior !== LanguageStartupBehavior.Disabled;
-			}
-
-			// Include the R template only if the R startup behavior is not disabled.
-			if (template === FolderTemplate.RProject) {
-				return rStartupBehavior !== LanguageStartupBehavior.Disabled;
-			}
-
-			// Otherwise, include the template!
-			return true;
-		});
 	}
 
 	/**
