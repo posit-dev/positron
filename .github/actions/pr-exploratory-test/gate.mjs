@@ -9,7 +9,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, windowsHelpersDecline, windowsQuestion } from './lib.mjs';
+import { cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -21,6 +21,8 @@ const CLAUDE_CODE_PATH = process.env.CLAUDE_CODE_PATH || undefined;
 const GITHUB_OUTPUT = process.env.GITHUB_OUTPUT;
 const GITHUB_STEP_SUMMARY = process.env.GITHUB_STEP_SUMMARY;
 const PR_BODY_FILE = process.env.PR_BODY_FILE || '';
+// The branch the PR merges into; empty is read as main.
+const BASE_REF = process.env.BASE_REF || '';
 mustEnv('ANTHROPIC_API_KEY');
 
 const NO_WINDOWS = { windows: false, note: '' };
@@ -173,12 +175,12 @@ async function main() {
 	// A missing or unclear Windows answer means Linux.
 	const windows = byRule ? windowsFromRule : (parseWindows(texts.join('\n')) ?? NO_WINDOWS);
 	// The run uses the branch's own helpers; one older than the Windows fixes cannot run there.
-	const oldHelpers = windowsHelpersDecline(windows, readHelpers);
-	if (oldHelpers) {
-		emit('false', oldHelpers, '', usd);
+	const settled = settleWindows(windows, readHelpers, BASE_REF);
+	if (settled.decline) {
+		emit('false', settled.decline, '', usd);
 		return;
 	}
-	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd, windows);
+	emit('true', gate?.reason ?? '', settled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows);
 }
 
 main().catch(err => {
@@ -187,11 +189,11 @@ main().catch(err => {
 	if (verdictWritten) {
 		return;
 	}
-	const oldHelpers = windowsHelpersDecline(windowsFromRule, readHelpers);
-	if (oldHelpers) {
-		emit('false', oldHelpers);
+	const settled = settleWindows(windowsFromRule, readHelpers, BASE_REF);
+	if (settled.decline) {
+		emit('false', settled.decline);
 		return;
 	}
-	emit('true', '', `The check failed (${err}), so the run goes ahead.`, undefined, windowsFromRule);
+	emit('true', '', `The check failed (${err}), so the run goes ahead.`, undefined, settled.windows);
 });
 

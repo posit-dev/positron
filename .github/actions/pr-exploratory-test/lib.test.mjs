@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -845,6 +845,15 @@ test('environment tells the agent which listed variables are not set, and says n
 test('windowsByRule answers yes for a native submodule bump only', () => {
 	assert.match(windowsByRule([{ path: 'extensions/positron-r/ark' }, { path: 'README.md' }]), /positron-r\/ark/);
 	assert.strictEqual(windowsByRule([{ path: 'extensions/positron-r/src/ark.ts' }]), '');
+});
+
+test('settleWindows declines old helpers only for a PR into main, and sends any other base to Linux', () => {
+	const yes = { windows: true, note: 'n' };
+	const old = () => '#   fill NAME VALUE\n';
+	const fresh = () => '#   fill NAME --env VAR\n';
+	const got = [settleWindows(yes, old, 'main'), settleWindows(yes, old, ''), settleWindows(yes, old, 'release/2026.11'), settleWindows(yes, fresh, 'release/2026.11')]
+		.map(s => [Boolean(s.decline), s.windows.windows, /targets release\/2026\.11, not main/.test(s.note)]);
+	assert.deepStrictEqual(got, [[true, true, false], [true, true, false], [false, false, true], [false, true, false]]);
 });
 
 test('windowsHelpersDecline declines Windows on old or missing helpers, and keeps the run when the check fails', () => {

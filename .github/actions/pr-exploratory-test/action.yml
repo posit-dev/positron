@@ -40,7 +40,7 @@ inputs:
     required: false
     default: ""
   base-ref:
-    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names"
+    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names. Gate mode: old helpers decline a Windows answer only for a PR into main"
     required: false
     default: ""
   head-sha:

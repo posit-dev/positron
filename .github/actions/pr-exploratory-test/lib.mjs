@@ -260,6 +260,23 @@ export function windowsHelpersDecline(windows, readHelpers, log = console.error)
 	}
 }
 
+/**
+ * What the gate does with its Windows answer once the branch's helpers are
+ * checked. Old helpers decline a PR into main, whose author can merge main; a
+ * PR into any other branch cannot, so it runs on Linux, with a `note` for the
+ * summary. `baseRef` empty means main.
+ */
+export function settleWindows(windows, readHelpers, baseRef = '', log = console.error) {
+	const reason = windowsHelpersDecline(windows, readHelpers, log);
+	if (!reason) {
+		return { decline: '', windows, note: '' };
+	}
+	if ((baseRef || 'main') === 'main') {
+		return { decline: reason, windows, note: '' };
+	}
+	return { decline: '', windows: { windows: false, note: '' }, note: `The change behaves differently on Windows, but this branch's test helpers are older than the Windows fixes and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
+}
+
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
 export function cleanNote(note) {
 	return String(note).replace(/\s+/g, ' ').trim().slice(0, 500);
