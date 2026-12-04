@@ -18,6 +18,7 @@ import { ACTIVE_GROUP, IEditorService, SIDE_GROUP } from '../../../../services/e
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { groupBesideSetupPage, openPositronSetupPage, PositronSetupPageInput, PositronSetupPageSerializer } from '../../positronSetupPage.js';
 import { PositronReactSetupPagePane } from '../../positronReactSetupPagePane.js';
 
@@ -98,11 +99,25 @@ describe('setup page input', () => {
 		}).toEqual({ resource: 'positron-setup:/testPage', matchesSamePage: true, matchesOtherPage: false });
 	});
 
-	it('restores after a reload as a fresh input of the page', () => {
-		const serializer = new PositronSetupPageSerializer(TestPageInput);
-		const restored = ctx.disposables.add(serializer.deserialize());
+	describe('after a reload', () => {
+		afterEach(() => setWorkModesEnabled(false));
 
-		expect({ canSerialize: serializer.canSerialize(), typeId: restored.typeId }).toEqual({ canSerialize: true, typeId: TYPE_ID });
+		it('restores as a fresh input of the page while work modes are on', () => {
+			setWorkModesEnabled(true);
+			const serializer = new PositronSetupPageSerializer(TestPageInput);
+			const restored = serializer.deserialize();
+			if (restored) {
+				ctx.disposables.add(restored);
+			}
+
+			expect({ canSerialize: serializer.canSerialize(), typeId: restored?.typeId }).toEqual({ canSerialize: true, typeId: TYPE_ID });
+		});
+
+		it('is not restored while work modes are off', () => {
+			const serializer = new PositronSetupPageSerializer(TestPageInput);
+
+			expect(serializer.deserialize()).toBeUndefined();
+		});
 	});
 });
 

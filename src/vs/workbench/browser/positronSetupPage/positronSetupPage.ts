@@ -7,6 +7,7 @@ import { URI } from '../../../base/common/uri.js';
 import { EditorInput } from '../../common/editor/editorInput.js';
 import { ACTIVE_GROUP, ACTIVE_GROUP_TYPE, IEditorService, SIDE_GROUP, SIDE_GROUP_TYPE } from '../../services/editor/common/editorService.js';
 import { EditorInputCapabilities, IEditorSerializer, IUntypedEditorInput } from '../../common/editor.js';
+import { isWorkModesEnabled } from '../../services/positronWorkModes/common/workModesStartup.js';
 
 /**
  * The URI scheme of setup pages. Each page has one fixed resource under it, so the editor service
@@ -96,7 +97,8 @@ export function groupBesideSetupPage(editorService: IEditorService, typeId: stri
 /**
  * PositronSetupPageSerializer class.
  * Restores an open setup page after a window reload. A page's input holds no state, so there is
- * nothing to write; restoring creates a fresh input of the page's type.
+ * nothing to write; restoring creates a fresh input of the page's type. Setup pages belong to work
+ * modes, so a page left open when work modes were turned off is not restored.
  */
 export class PositronSetupPageSerializer<T extends PositronSetupPageInput> implements IEditorSerializer {
 	/**
@@ -113,7 +115,7 @@ export class PositronSetupPageSerializer<T extends PositronSetupPageInput> imple
 		return '';
 	}
 
-	deserialize(): T {
-		return new this._ctor();
+	deserialize(): T | undefined {
+		return isWorkModesEnabled() ? new this._ctor() : undefined;
 	}
 }
