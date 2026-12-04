@@ -74,7 +74,7 @@ export { POSITRON_PLOTS_CONTAINER_ID };
  * This runs at startup rather than at file load, because whether work modes
  * are on is known only after the settings service loads.
  */
-class PositronPlotsViewRegistration implements IWorkbenchContribution {
+export class PositronPlotsViewRegistration implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronPlotsViewRegistration';
 
 	constructor() {
