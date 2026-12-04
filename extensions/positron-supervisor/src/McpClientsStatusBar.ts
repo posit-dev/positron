@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 
 import { McpClient } from './kcclient/api';
 import { CONFIGURE_AGENT_COMMAND } from './McpAgentConfig';
-import { COPY_MCP_DETAILS_COMMAND, MCP_STATUS_BAR_KEY } from './McpFrontend';
+import { MCP_STATUS_BAR_KEY } from './McpFrontend';
 import { agentLabel, agentQuickPickItem, describeClient } from './mcpClients';
 
 /** Command that lists the agents connected to this workspace. */
@@ -94,7 +94,7 @@ export class McpClientsStatusBar implements vscode.Disposable {
 }
 
 /**
- * Lists the connected agents, with the actions for adding another.
+ * Lists the connected agents, with the action for adding another.
  *
  * @param clients The connected clients.
  */
@@ -109,10 +109,6 @@ export async function showConnectedAgents(clients: readonly McpClient[]): Promis
 		{
 			label: `$(add) ${vscode.l10n.t("Add Positron to a Coding Agent...")}`,
 			command: CONFIGURE_AGENT_COMMAND,
-		},
-		{
-			label: `$(copy) ${vscode.l10n.t("Copy MCP Connection Details")}`,
-			command: COPY_MCP_DETAILS_COMMAND,
 		},
 	);
 

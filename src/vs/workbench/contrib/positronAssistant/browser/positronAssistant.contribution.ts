@@ -45,6 +45,9 @@ import './providerStatusCommand.js';
 // Register the `positronAssistant.getAiSettingKeys` command.
 import './aiSettingKeysCommand.js';
 
+// Register the `positron.mcp.showConnectionDialog` command.
+import './mcpConnectionDialogCommand.js';
+
 // Register the commit message generation feature.
 registerCommitMessageGeneration();
 

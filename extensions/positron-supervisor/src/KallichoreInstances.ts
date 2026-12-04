@@ -12,7 +12,7 @@ import { KallichoreServerState } from './ServerState.js';
 import { ActiveSession, DefaultApi, ServerConfiguration, ServerStatus, SessionList, SessionMode, Status } from './kcclient/api';
 import { summarizeAxiosError } from './util';
 import { KALLICHORE_STATE_KEY } from './KallichoreAdapterApi.js';
-import { COPY_MCP_DETAILS_COMMAND, McpFrontend } from './McpFrontend.js';
+import { McpFrontend } from './McpFrontend.js';
 import { agentQuickPickItem } from './mcpClients.js';
 
 /**
@@ -44,7 +44,7 @@ interface SupervisorQuickPickItem extends vscode.QuickPickItem {
 }
 
 interface SupervisorSessionQuickPickItem extends vscode.QuickPickItem {
-	action?: 'shutdown' | 'openWorkspace' | 'showLogs' | 'copyMcpDetails';
+	action?: 'shutdown' | 'openWorkspace' | 'showLogs';
 	session?: ActiveSession;
 	workspaceUri?: vscode.Uri;
 	sessionCount?: number;
@@ -256,14 +256,6 @@ export class KallichoreInstances {
 			action: 'showLogs'
 		});
 
-		if (result.status?.mcp?.active && isCurrentWindow) {
-			items.push({
-				label: `$(plug) ${vscode.l10n.t("Copy MCP Connection Details")}`,
-				detail: vscode.l10n.t("Copy the endpoint and token an external agent needs"),
-				action: 'copyMcpDetails'
-			});
-		}
-
 		items.push({
 			label: `$(trash) ${vscode.l10n.t("Shutdown")}`,
 			detail: vscode.l10n.t("Stop this supervisor and terminate all sessions"),
@@ -334,9 +326,6 @@ export class KallichoreInstances {
 				return;
 			case 'showLogs':
 				await this.handleShowLogsAction(result);
-				return;
-			case 'copyMcpDetails':
-				await vscode.commands.executeCommand(COPY_MCP_DETAILS_COMMAND);
 				return;
 			case 'openWorkspace':
 				if (selection.workspaceUri) {
