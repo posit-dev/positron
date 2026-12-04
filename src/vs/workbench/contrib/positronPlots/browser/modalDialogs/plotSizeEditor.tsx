@@ -85,8 +85,11 @@ export interface PlotSizeEditorProps {
 	fixed?: PlotSizeEditorFixedSize;
 	/** Holds the size while a save or copy waits: the boxes turn read-only, the handle and keep-ratio off. */
 	locked?: boolean;
-	/** The note shown when the preview is scaled down to fit; defaults to Copy's wording. */
-	scaledNote?: (size: IPlotSize, resolution: number) => string;
+	/**
+	 * The note shown when the preview is scaled down to fit; defaults to Copy's wording. Returning
+	 * undefined shows no note.
+	 */
+	scaledNote?: (size: IPlotSize, resolution: number) => string | undefined;
 	ref?: React.Ref<PlotSizeEditorHandle>;
 }
 
@@ -352,6 +355,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		: liveSize ? fitWithin(scaleBy(liveSize, liveScale), props.maxDragSize) : areaSize;
 	const frameSize = fitWithin(shownSize, shownArea);
 	const scaled = !liveSize && !sameSize(frameSize, lastCommitted);
+	const scaledNote = !fixed && scaled && valid
+		? (props.scaledNote ?? copyScaledNote)(lastCommitted, props.resolution ?? 1)
+		: undefined;
 
 	const onAreaSizeChangeRef = useRef(props.onAreaSizeChange);
 	useEffect(() => {
@@ -614,9 +620,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			</div>
 			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
 			{!errorNote && waitingNote && <div className='plot-size-waiting-note'>{waitingNote}</div>}
-			{!errorNote && !waitingNote && !fixed && scaled && valid && <div className='plot-size-scaled-note'>
-				{(props.scaledNote ?? copyScaledNote)(lastCommitted, props.resolution ?? 1)}
-			</div>}
+			{!errorNote && !waitingNote && scaledNote && <div className='plot-size-scaled-note'>{scaledNote}</div>}
 		</div>
 	);
 };

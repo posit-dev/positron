@@ -648,6 +648,17 @@ describe('Save Plot dialog PDF page', () => {
 		}));
 	});
 
+	// A page has no on-screen size to be scaled down from: the preview is always a picture of it.
+	it('never says the preview of a page is scaled', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf });
+
+		await pick(user, 'Size', 'Letter');
+
+		expect(widthInput()).toHaveValue(11);
+		expect(screen.queryByText(/Preview scaled/)).not.toBeInTheDocument();
+		await close(user);
+	});
+
 	// Save commits a size still being typed, so the page it remembers is that custom size.
 	it('remembers a custom page when Save is pressed while a size is being typed', async () => {
 		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf, keepRatio: false });

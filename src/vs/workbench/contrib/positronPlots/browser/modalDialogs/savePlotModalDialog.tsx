@@ -125,10 +125,11 @@ const toInches = (steps: IPlotSize): IPlotSize => ({
 	height: steps.height / STEPS_PER_INCH,
 });
 
-const pdfScaledNote = (steps: IPlotSize) => {
-	const inches = toInches(steps);
-	return localize('positron.savePlotModalDialog.scaledNotePdf', "Preview scaled to fit. The plot will be saved on a {0} x {1} in page.", inches.width, inches.height);
-};
+/**
+ * A PDF page has no size on screen for its preview to be scaled down from, so it gets no note.
+ * Whether its preview fits only reflects how the page compares with the preview area at open.
+ */
+const noScaledNote = () => undefined;
 
 const FORMATS = [PlotRenderFormat.Png, PlotRenderFormat.Jpeg, PlotRenderFormat.Svg, PlotRenderFormat.Pdf, PlotRenderFormat.Tiff];
 
@@ -390,7 +391,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						keepRatio={options.keepRatio}
 						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}
 						resolution={drawResolution}
-						scaledNote={isPdf ? pdfScaledNote : savedScaledNote}
+						scaledNote={isPdf ? noScaledNote : savedScaledNote}
 						onKeepRatioChange={options.onKeepRatioChange}
 					>
 						{isRasterFormat(format) && <label className='plot-size-extra'>{localize('positron.savePlotModalDialog.resolution', "Resolution")}
