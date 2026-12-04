@@ -250,7 +250,7 @@ suite('Workbench parts', () => {
 
 	// --- Start Positron ---
 	class SizedHeaderFooterPart extends MyPart2 {
-		constructor(headerHeight: () => number | undefined, footerHeight: () => number | undefined) {
+		constructor(headerHeight?: () => number | undefined, footerHeight?: () => number | undefined) {
 			super();
 			this.options = { hasTitle: true, headerHeight, footerHeight };
 		}
@@ -294,6 +294,20 @@ suite('Workbench parts', () => {
 			smallerFooter: { width: 100, height: 600 - 35 - 150 - 40 },
 			tooTall: new Dimension(100, 0),
 		});
+	});
+
+	test('Part Layout does not clamp the content when the header and footer heights are undefined', () => {
+		const layoutAt = (part: SizedHeaderFooterPart) => {
+			part.create(fixture);
+			part.testSetHeaderArea(document.createElement('div'));
+			part.testSetFooterArea(document.createElement('div'));
+			return part.testLayoutContents(100, 50).contentSize;
+		};
+		const withUndefinedHeights = layoutAt(disposables.add(new SizedHeaderFooterPart(() => undefined, () => undefined)));
+		const withoutOptions = layoutAt(disposables.add(new SizedHeaderFooterPart()));
+
+		assert.deepStrictEqual(withUndefinedHeights, withoutOptions);
+		assert.ok(withoutOptions.height < 0);
 	});
 	// --- End Positron ---
 

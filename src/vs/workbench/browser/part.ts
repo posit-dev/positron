@@ -295,7 +295,7 @@ class PartLayout {
 		// Give the content no height then, instead of a negative one.
 		// const contentSize = new Dimension(contentWidth, height - titleSize.height - headerSize.height - footerSize.height);
 		const contentHeight = height - titleSize.height - headerSize.height - footerSize.height;
-		const hasSizedArea = !!this.options.headerHeight || !!this.options.footerHeight;
+		const hasSizedArea = this.options.headerHeight?.() !== undefined || this.options.footerHeight?.() !== undefined;
 		const contentSize = new Dimension(contentWidth, hasSizedArea ? Math.max(0, contentHeight) : contentHeight);
 		// --- End Positron ---
 
