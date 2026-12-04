@@ -90,7 +90,7 @@ export interface ParsedCellOptions {
 /**
  * Recursively convert a YAML AST node to a plain JavaScript value.
  */
-function yamlNodeToValue(node: YamlNode): unknown {
+export function yamlNodeToValue(node: YamlNode): unknown {
 	switch (node.type) {
 		case 'scalar': {
 			const val = node.value;

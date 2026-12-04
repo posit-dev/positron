@@ -70,6 +70,16 @@ export interface QuartoRawBlock extends QuartoNode {
 /** Union type for all Quarto blocks. */
 export type QuartoBlock = QuartoCodeBlock | QuartoRawBlock;
 
+/**
+ * Document-level figure size defaults from the frontmatter, keyed by the
+ * execution metadata field names. Values are converted like cell options and
+ * may be non-numbers; the execution-metadata merge drops those.
+ */
+export interface QuartoFigureDefaults {
+	readonly 'fig-width'?: unknown;
+	readonly 'fig-height'?: unknown;
+}
+
 /** Document frontmatter metadata */
 export interface QuartoFrontmatter {
 	/** Raw frontmatter text including --- delimiters. */
@@ -83,6 +93,12 @@ export interface QuartoFrontmatter {
 	 * (false); undefined when it declares none.
 	 */
 	readonly knitrEngine?: boolean;
+
+	/**
+	 * Figure size defaults declared in the frontmatter; undefined when it
+	 * declares none or the YAML has errors.
+	 */
+	readonly figureDefaults?: QuartoFigureDefaults;
 
 	/** Source location spanning the frontmatter block. */
 	readonly location: QuartoSourceLocation;

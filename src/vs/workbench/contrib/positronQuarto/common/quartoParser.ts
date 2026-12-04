@@ -12,7 +12,9 @@ import {
 	QuartoRawBlock,
 	QuartoFrontmatter,
 	QuartoDocument,
+	QuartoFigureDefaults,
 } from './quartoTypes.js';
+import { yamlNodeToValue } from './quartoExecutionOptions.js';
 
 /** Matches YAML frontmatter block at the start of a document */
 const FRONTMATTER_REGEX = /^---\r?\n(?<content>[\s\S]*?)\r?\n---/;
@@ -73,14 +75,49 @@ function declaredKnitrEngine(root: YamlMapNode): boolean | undefined {
 	return undefined;
 }
 
+const FIGURE_DEFAULT_KEYS = ['fig-width', 'fig-height'] as const;
+
+/**
+ * Extracts the document's figure size defaults, resolving each dimension the
+ * way `quarto render` does: the first `format:` block (when `format` is a map
+ * and that block is a map) beats `execute:`, which beats the top level. A
+ * present value wins its level whatever it is; the execution-metadata merge
+ * decides whether it is usable.
+ */
+export function extractFigureDefaults(root: YamlMapNode): QuartoFigureDefaults | undefined {
+	const levels: YamlMapNode[] = [];
+	const format = getObjectProperty(root, 'format');
+	const firstFormat = format?.type === 'map' ? format.properties[0]?.value : undefined;
+	if (firstFormat?.type === 'map') {
+		levels.push(firstFormat);
+	}
+	const execute = getObjectProperty(root, 'execute');
+	if (execute?.type === 'map') {
+		levels.push(execute);
+	}
+	levels.push(root);
+
+	const result: Record<string, unknown> = {};
+	for (const key of FIGURE_DEFAULT_KEYS) {
+		for (const level of levels) {
+			const node = getObjectProperty(level, key);
+			if (node) {
+				result[key] = yamlNodeToValue(node);
+				break;
+			}
+		}
+	}
+	return Object.keys(result).length > 0 ? result : undefined;
+}
+
 /**
  * Parses YAML frontmatter and extracts the jupyter kernel specification and
  * the declared engine (see {@link declaredKnitrEngine}). Handles both simple
  * form (`jupyter: python3`) and complex form
  * (`jupyter: { kernelspec: { name: ir } }`).
  */
-function parseFrontmatter(frontmatterContent: string): { jupyterKernel?: string; knitrEngine?: boolean } {
-	const result: { jupyterKernel?: string; knitrEngine?: boolean } = {};
+function parseFrontmatter(frontmatterContent: string): { jupyterKernel?: string; knitrEngine?: boolean; figureDefaults?: QuartoFigureDefaults } {
+	const result: { jupyterKernel?: string; knitrEngine?: boolean; figureDefaults?: QuartoFigureDefaults } = {};
 
 	const errors: YamlParseError[] = [];
 	const root = parseYaml(frontmatterContent, errors);
@@ -95,6 +132,12 @@ function parseFrontmatter(frontmatterContent: string): { jupyterKernel?: string;
 	// would not.
 	if (errors.length === 0) {
 		result.knitrEngine = declaredKnitrEngine(root);
+	}
+	// This parser reports an empty value (`subtitle:`) as an error, though
+	// YAML reads it as null; so one empty key doesn't drop the figure
+	// defaults, and an empty `fig-width:` counts as present.
+	if (errors.every(e => e.code === 'missing-value')) {
+		result.figureDefaults = extractFigureDefaults(root);
 	}
 
 	const jupyter = getObjectProperty(root, 'jupyter');
@@ -158,11 +201,13 @@ export function parseQuarto(content: string, logService?: ILogService): QuartoDo
 		const frontmatterLineCount = rawContent.split(/\r?\n/).length;
 		let jupyterKernel: string | undefined;
 		let knitrEngine: boolean | undefined;
+		let figureDefaults: QuartoFigureDefaults | undefined;
 
 		try {
 			const parsed = parseFrontmatter(frontmatterMatch.groups.content);
 			jupyterKernel = parsed.jupyterKernel;
 			knitrEngine = parsed.knitrEngine;
+			figureDefaults = parsed.figureDefaults;
 		} catch (e) {
 			logService?.warn('Failed to parse Quarto frontmatter', e);
 		}
@@ -171,7 +216,7 @@ export function parseQuarto(content: string, logService?: ILogService): QuartoDo
 			begin: { line: 0 },
 			end: { line: frontmatterLineCount - 1 },
 		};
-		frontmatter = { rawContent, jupyterKernel, knitrEngine, location };
+		frontmatter = { rawContent, jupyterKernel, knitrEngine, figureDefaults, location };
 		lineIndex = frontmatterLineCount;
 	}
 

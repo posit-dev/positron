@@ -91,6 +91,26 @@ describe('parseQuartoDocument', () => {
 		});
 	});
 
+	describe('figure defaults', () => {
+		const fd = (yaml: string) => parseQuarto(`---\n${yaml}\n---\n`).frontmatter?.figureDefaults;
+
+		it('reads the top level', () => expect(fd('fig-width: 3\nfig-height: 2')).toEqual({ 'fig-width': 3, 'fig-height': 2 }));
+		it('execute beats top level', () => expect(fd('fig-width: 4\nexecute:\n  fig-width: 3')).toEqual({ 'fig-width': 3 }));
+		it('format block beats execute', () => expect(fd('execute:\n  fig-width: 3\nformat:\n  html:\n    fig-width: 6')).toEqual({ 'fig-width': 6 }));
+		it('format block beats top level', () => expect(fd('fig-width: 4\nformat:\n  html:\n    fig-width: 3')).toEqual({ 'fig-width': 3 }));
+		it('resolves each dimension on its own', () => expect(fd('fig-height: 4\nformat:\n  html:\n    fig-width: 8')).toEqual({ 'fig-width': 8, 'fig-height': 4 }));
+		it('reads only the first format', () => expect(fd('format:\n  pdf:\n    fig-width: 2\n  html:\n    fig-width: 9')).toEqual({ 'fig-width': 2 }));
+		it.each(['format: html', 'format:\n  html: default', 'format:\n  - html\n  - pdf'])('ignores non-map format %#', yaml =>
+			expect(fd(`fig-width: 5\n${yaml}`)).toEqual({ 'fig-width': 5 }));
+		it('converts like cell options', () => expect(fd('fig-width: "6"\nfig-height: 6.5')).toEqual({ 'fig-width': 6, 'fig-height': 6.5 }));
+		it('keeps non-numbers and zero for the merge to judge', () => expect(fd('fig-width: auto\nfig-height: 0')).toEqual({ 'fig-width': 'auto', 'fig-height': 0 }));
+		it('a present format value hides the top level', () => expect(fd('fig-width: 6\nformat:\n  html:\n    fig-width:')).toEqual({ 'fig-width': null }));
+		it('still reads defaults when jupyter is declared', () => expect(fd('jupyter: python3\nfig-width: 5')).toEqual({ 'fig-width': 5 }));
+		it('is undefined without the keys', () => expect(fd('title: x')).toBeUndefined());
+		it('an empty key elsewhere keeps the defaults', () => expect(fd('subtitle:\nfig-width: 5')).toEqual({ 'fig-width': 5 }));
+		it('is undefined when the YAML has errors', () => expect(fd('fig-width: 5\nfig-width: 6')).toBeUndefined());
+	});
+
 	describe('kernelToLanguageId', () => {
 		it('maps python3 to python', () => {
 			expect(kernelToLanguageId('python3')).toBe('python');
