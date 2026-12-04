@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 // Other dependencies.
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { EmptyStateController } from '../emptyStateController.js';
+import { CreateAppEmptyState } from './createAppEmptyState.js';
 import { ExploreDataEmptyState } from './exploreDataEmptyState.js';
 import { ReviewChangesEmptyState } from './reviewChangesEmptyState.js';
 
@@ -80,6 +81,8 @@ function renderMode(controller: EmptyStateController) {
 					onViewHistory={() => controller.reviewChanges.viewHistory()}
 				/>
 			);
+		case 'createApp':
+			return <CreateAppEmptyState onCreateApp={framework => controller.createApp.createApp(framework)} />;
 		default:
 			return null;
 	}

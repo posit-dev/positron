@@ -8,6 +8,7 @@ import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEmptyStateProvider } from '../../../services/positronEmptyState/browser/positronEmptyStateService.js';
 import { IPositronWorkModeService, WorkModeId } from '../../../services/positronWorkModes/common/workModes.js';
+import { CreateAppModel } from './createAppModel.js';
 import { ExploreDataModel } from './exploreDataModel.js';
 import { ReviewChangesModel } from './reviewChangesModel.js';
 
@@ -24,6 +25,7 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 
 	readonly exploreData: ExploreDataModel;
 	readonly reviewChanges: ReviewChangesModel;
+	readonly createApp: CreateAppModel;
 
 	constructor(
 		private readonly _renderer: EmptyStateRenderer,
@@ -34,6 +36,7 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 
 		this.exploreData = this._register(instantiationService.createInstance(ExploreDataModel));
 		this.reviewChanges = this._register(instantiationService.createInstance(ReviewChangesModel));
+		this.createApp = instantiationService.createInstance(CreateAppModel);
 
 		const fire = () => this._onDidChange.fire();
 		this._register(this._workModeService.onDidChangeMode(fire));
@@ -57,6 +60,9 @@ export class EmptyStateController extends Disposable implements IEmptyStateProvi
 				return this.exploreData.hasEmptyState;
 			case 'reviewChanges':
 				return this.reviewChanges.state.kind === 'clean';
+			case 'createApp':
+				// The service shows the empty state only while no editor is open.
+				return true;
 			default:
 				return false;
 		}
