@@ -6,17 +6,23 @@
 import { writeFileSync } from 'fs';
 import { resolve as resolvePath } from 'path';
 import { BOM, Component, Dependency } from './types';
-import { PROJECTS } from './projects';
+import { getProjects } from './projects';
 import {
 	createEmptyBom,
 	checkForSnyk,
 	checkForCargoCyclonedx,
 	getPositronVersion,
-	findRootComponent
+	findRootComponent,
+	mapWithLimit
 } from './utils';
 import { generateNpmSbom, generateRustSbom } from './generators';
 import { getBinaryDependencyProjects } from './binary-dependencies';
 import { getBootstrapExtensions } from './bootstrap-extensions';
+import { checkCoverage, isComplete } from './coverage';
+import { getVendoredComponents } from './vendored-components';
+
+// Each npm project is one request to the Snyk API.
+const MAX_PARALLEL_PROJECTS = 4;
 
 async function main() {
 	console.log('=== Positron SBOM Generator ===\n');
@@ -53,7 +59,8 @@ async function main() {
 	// Add bootstrap extensions from product.json
 	const bootstrapProjects = getBootstrapExtensions();
 
-	const allProjects = [...PROJECTS, ...binaryProjects, ...bootstrapProjects];
+	const repoProjects = [...getProjects(), ...binaryProjects];
+	const allProjects = [...repoProjects, ...bootstrapProjects];
 
 	console.log(`Generating SBOMs for ${allProjects.length} projects...\n`);
 	if (binaryProjects.length > 0) {
@@ -64,18 +71,16 @@ async function main() {
 	}
 	console.log('');
 
-	const projectBoms: BOM[] = await Promise.all(
-		allProjects.map((project) => {
-			if (project.type === 'npm') {
-				return generateNpmSbom(project);
-			} else if (project.type === 'rust') {
-				return generateRustSbom(project);
-			} else {
-				console.error(`Unknown project type: ${project.type}`);
-				return Promise.resolve(createEmptyBom());
-			}
-		})
-	);
+	const projectBoms: BOM[] = await mapWithLimit(allProjects, MAX_PARALLEL_PROJECTS, (project) => {
+		if (project.type === 'npm') {
+			return generateNpmSbom(project);
+		} else if (project.type === 'rust') {
+			return generateRustSbom(project);
+		} else {
+			console.error(`Unknown project type: ${project.type}`);
+			return Promise.resolve(createEmptyBom());
+		}
+	});
 
 	console.log('\n=== Merging SBOMs ===\n');
 
@@ -98,7 +103,7 @@ async function main() {
 		// Find the root component for this project
 		const rootComponent = findRootComponent(bom, project.name);
 		if (!rootComponent) {
-			console.warn(`  ⚠ No root component found for ${project.name}, skipping`);
+			console.warn(`  [WARN] No root component found for ${project.name}, skipping`);
 			continue;
 		}
 
@@ -143,9 +148,35 @@ async function main() {
 		depIndex++;
 	}
 
+	const vendoredComponents = getVendoredComponents();
+	for (const component of vendoredComponents) {
+		completeBom.components.push(component);
+		rootDependency.dependsOn.push(component['bom-ref']);
+	}
+	console.log(`Added ${vendoredComponents.length} components that install scripts download`);
+
 	// Write the complete SBOM to disk
 	const outputPath = resolvePath(__dirname, '../SBOM.json');
 	writeFileSync(outputPath, JSON.stringify(completeBom, null, 2));
+
+	// Bootstrap extensions are not checked: they are clones of other repositories,
+	// and an extension with no dependencies looks the same as one that failed.
+	const coverage = checkCoverage(repoProjects, projectBoms.slice(0, repoProjects.length));
+	const coveragePath = resolvePath(__dirname, '../SBOM-coverage.json');
+	writeFileSync(coveragePath, JSON.stringify(coverage, null, 2));
+
+	console.log('\n=== Coverage Check ===\n');
+	if (isComplete(coverage)) {
+		console.log(`[OK] The SBOM has each production package of the ${repoProjects.length} projects in this repository`);
+	} else {
+		for (const name of coverage.failedProjects) {
+			console.error(`[INCOMPLETE] No SBOM for project: ${name}`);
+		}
+		for (const [name, missing] of Object.entries(coverage.uncoveredPackages)) {
+			console.error(`[INCOMPLETE] ${name}: ${missing.length} packages of its lock file are not in the SBOM: ${missing.slice(0, 20).join(', ')}`);
+		}
+		console.error(`Detail: ${coveragePath}`);
+	}
 
 	console.log('\n=== SBOM Generation Complete ===\n');
 	console.log(`Output: ${outputPath}`);
