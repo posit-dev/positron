@@ -13,19 +13,16 @@ import { moveFocusInList } from '../../workModesSidebarKeyboard.js';
 describe('WorkModesSetupList', () => {
 	const rtl = setupRTLRenderer();
 
-	function renderList(options: { collapsed?: boolean; selectedRowId?: SetupRowId } = {}) {
-		const onToggleCollapsed = vi.fn();
+	function renderList(options: { selectedRowId?: SetupRowId } = {}) {
 		const onOpenRow = vi.fn();
 		rtl.render(
 			<WorkModesSetupList
-				collapsed={options.collapsed ?? false}
 				rows={SETUP_ROWS}
 				selectedRowId={options.selectedRowId}
 				onOpenRow={onOpenRow}
-				onToggleCollapsed={onToggleCollapsed}
 			/>
 		);
-		return { onToggleCollapsed, onOpenRow };
+		return { onOpenRow };
 	}
 
 	function rowStates() {
@@ -36,11 +33,13 @@ describe('WorkModesSetupList', () => {
 		}));
 	}
 
-	it('labels the list with its heading and makes the first row the only Tab stop', () => {
+	it('labels the list with plain text, with no control to collapse it, and makes the first row the only Tab stop', () => {
 		renderList();
 
-		expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-expanded', 'true');
 		expect(screen.getByRole('list', { name: 'Setup' })).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Setup' })).not.toBeInTheDocument();
+		expect(screen.getByText('Setup')).not.toHaveAttribute('tabindex');
+		expect(screen.getAllByRole('button')).toHaveLength(3);
 		expect(rowStates()).toEqual([
 			{ name: 'Data Connections', tabIndex: 0, current: null },
 			{ name: 'AI Providers', tabIndex: -1, current: null },
@@ -79,26 +78,19 @@ describe('WorkModesSetupList', () => {
 		expect(screen.getByRole('button', { name: 'Extensions' })).toHaveFocus();
 	});
 
-	it('hides the rows and reports collapsed when collapsed', async () => {
-		const user = userEvent.setup();
-		const { onToggleCollapsed } = renderList({ collapsed: true });
-
-		await user.click(screen.getByRole('button', { name: 'Setup' }));
-
-		expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-expanded', 'false');
-		expect(screen.queryByRole('list')).not.toBeInTheDocument();
-		expect(onToggleCollapsed).toHaveBeenCalledOnce();
+	it('computes its height from the rows, which are as tall as the mode rows', () => {
+		expect({
+			threeRows: setupListHeight(3),
+			noRows: setupListHeight(0),
+		}).toEqual({
+			threeRows: 4 + 22 + 3 * 28 + 4,
+			noRows: 0,
+		});
 	});
 
-	it('computes its height from the rows and the collapsed state', () => {
-		expect({
-			expanded: setupListHeight(3, false),
-			collapsed: setupListHeight(3, true),
-			noRows: setupListHeight(0, false),
-		}).toEqual({
-			expanded: 26 + 3 * 24 + 4,
-			collapsed: 26,
-			noRows: 26,
-		});
+	it('draws nothing when no row is visible', () => {
+		rtl.render(<WorkModesSetupList rows={[]} selectedRowId={undefined} onOpenRow={vi.fn()} />);
+
+		expect(screen.queryByText('Setup')).not.toBeInTheDocument();
 	});
 });
