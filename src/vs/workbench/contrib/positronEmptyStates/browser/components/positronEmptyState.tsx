@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 // Other dependencies.
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { EmptyStateController } from '../emptyStateController.js';
+import { ExploreDataEmptyState } from './exploreDataEmptyState.js';
 import { ReviewChangesEmptyState } from './reviewChangesEmptyState.js';
 
 interface PositronEmptyStateProps {
@@ -57,6 +58,20 @@ export const PositronEmptyState = ({ controller }: PositronEmptyStateProps) => {
 
 function renderMode(controller: EmptyStateController) {
 	switch (controller.mode) {
+		case 'exploreData': {
+			const model = controller.exploreData;
+			return (
+				<ExploreDataEmptyState
+					canClone={model.canClone}
+					recentFolders={model.recentFolders}
+					templates={model.templates}
+					onClone={() => model.cloneRepository()}
+					onNewFolder={template => model.newFolderFromTemplate(template)}
+					onOpenFolder={() => model.openFolder()}
+					onOpenRecent={uri => model.openRecentFolder(uri)}
+				/>
+			);
+		}
 		case 'reviewChanges':
 			return (
 				<ReviewChangesEmptyState

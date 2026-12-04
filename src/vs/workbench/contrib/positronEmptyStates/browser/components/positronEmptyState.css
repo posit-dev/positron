@@ -65,6 +65,96 @@
 	outline-offset: 2px;
 }
 
+/* Cards wrap to more rows when the editor area is narrow. */
+.positron-empty-state .positron-empty-state-cards {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 12px;
+}
+
+.positron-empty-state .positron-empty-state-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 180px;
+	padding: 12px;
+	border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
+	border-radius: 6px;
+	color: var(--vscode-foreground);
+	background-color: var(--vscode-editorWidget-background);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.positron-empty-state .positron-empty-state-card:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-empty-state .positron-empty-state-card:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}
+
+.positron-empty-state .positron-empty-state-card-title {
+	font-weight: 600;
+}
+
+.positron-empty-state .positron-empty-state-card-description {
+	color: var(--vscode-descriptionForeground);
+}
+
+.positron-empty-state .positron-empty-state-recent {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	width: 100%;
+	max-width: 400px;
+	text-align: start;
+}
+
+.positron-empty-state .positron-empty-state-subheading {
+	margin: 0 0 4px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.positron-empty-state .positron-empty-state-recent-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.positron-empty-state .positron-empty-state-recent-folder {
+	display: flex;
+	gap: 8px;
+	width: 100%;
+	padding: 2px 4px;
+	border: none;
+	border-radius: 4px;
+	color: var(--vscode-textLink-foreground);
+	background: none;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.positron-empty-state .positron-empty-state-recent-folder:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-empty-state .positron-empty-state-recent-folder:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+}
+
+.positron-empty-state .positron-empty-state-recent-path {
+	overflow: hidden;
+	color: var(--vscode-descriptionForeground);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* The editor area is short: drop the description lines, then Recent. */
 .editor-group-container.max-height-478px .positron-empty-state .positron-empty-state-description {
 	display: none;
