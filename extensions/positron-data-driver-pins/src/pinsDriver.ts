@@ -257,11 +257,27 @@ export function createPinsDriver(
 						throw new Error(vscode.l10n.t('Server URL is required'));
 					}
 					const serverUrl = normalizeServerUrl(params.serverUrl);
-					const session = await getPublisherSession(serverUrl, getSessionFn);
-					logger?.info(`Using the Posit Publisher sign-in "${session.account.label}" for ${serverUrl}`);
-					const auth = new PublisherSessionAuthenticator(serverUrl, session, getSessionFn);
-					const client = new ConnectClient(serverUrl, auth, fetchFn, logger);
-					return connectWithClient(client);
+					const connectWithSession = (session: vscode.AuthenticationSession) => {
+						logger?.info(`Using the Posit Publisher sign-in "${session.account.label}" for ${serverUrl}`);
+						const auth = new PublisherSessionAuthenticator(serverUrl, session, getSessionFn);
+						return connectWithClient(new ConnectClient(serverUrl, auth, fetchFn, logger));
+					};
+					const { session, signedIn } = await getPublisherSession(serverUrl, getSessionFn);
+					try {
+						return await connectWithSession(session);
+					} catch (err) {
+						// Publisher returns a stale session when it cannot refresh an OAuth token, and a
+						// revoked key stays in place until the user signs in again. So when Connect rejects
+						// an existing sign-in, ask Publisher to sign in again, which updates the credential
+						// in place. A sign-in that was just made is not retried, so the user is not asked
+						// twice; neither is a transient failure, which says nothing about the credential.
+						if (signedIn || !isAuthFailure(err)) {
+							throw err;
+						}
+						logger?.info('Connect rejected the Posit Publisher sign-in; asking Publisher to sign in again.');
+						const fresh = await getPublisherSession(serverUrl, getSessionFn, true);
+						return connectWithSession(fresh.session);
+					}
 				}
 				case TOKEN_MECHANISM_ID: {
 					if (!isNonEmptyString(params.serverUrl)) {

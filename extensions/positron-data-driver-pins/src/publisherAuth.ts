@@ -12,6 +12,9 @@ export const PUBLISHER_AUTH_PROVIDER_ID = 'posit-connect';
 /** The session scope Publisher sets when the access token is an OAuth token. */
 const AUTH_SCHEME_BEARER = 'auth-scheme:Bearer';
 
+/** The prefix of the scope that says how to send the access token. */
+const AUTH_SCHEME_PREFIX = 'auth-scheme:';
+
 /** The subset of `vscode.authentication.getSession` the authenticator uses; injectable for tests. */
 export type GetSessionFn = (
 	providerId: string,
@@ -25,6 +28,46 @@ export function sessionAuthHeader(session: vscode.AuthenticationSession): string
 	return `${scheme} ${session.accessToken}`;
 }
 
+/** Compares server URLs the way Publisher does: ignoring case and trailing slashes. */
+function sameServerUrl(a: string, b: string): boolean {
+	const canonical = (url: string) => url.trim().replace(/\/+$/, '').toLowerCase();
+	return canonical(a) === canonical(b);
+}
+
+/** The error shown when the installed Publisher cannot share a sign-in for a server. */
+function publisherTooOldError(): Error {
+	return new Error(vscode.l10n.t('This version of Posit Publisher cannot share its sign-in. Update the Posit Publisher extension, then connect again.'));
+}
+
+/**
+ * Checks that a session is one this driver can use for the server. Publisher versions before 2.13.36
+ * ignore the server scope and return sessions for every server, without an `auth-scheme:` scope; using
+ * one would send another server's key, or an empty one.
+ */
+function checkSession(serverUrl: string, session: vscode.AuthenticationSession): vscode.AuthenticationSession {
+	if (!session.scopes.some(s => s.startsWith(AUTH_SCHEME_PREFIX)) || !sameServerUrl(session.account.id, serverUrl)) {
+		throw publisherTooOldError();
+	}
+	return session;
+}
+
+/**
+ * Turns a rejection from the authentication API into a clear error when Publisher is missing or too
+ * old; returns other errors unchanged.
+ */
+function mapProviderError(err: unknown): unknown {
+	const detail = err instanceof Error ? err.message : String(err);
+	// VS Code rejects with this message when no extension has registered the provider.
+	if (/No authentication provider/i.test(detail)) {
+		return new Error(vscode.l10n.t('Posit Publisher is not available. Install or enable the Posit Publisher extension to sign in with it.'));
+	}
+	// Publisher versions before 2.13.36 cannot create a session for another extension.
+	if (detail === 'Not supported') {
+		return publisherTooOldError();
+	}
+	return err;
+}
+
 /**
  * Authenticates with a session from Posit Publisher's `posit-connect` authentication provider. The
  * session is an API key or an OAuth access token. Publisher refreshes an expiring OAuth token when a
@@ -36,7 +79,7 @@ export class PublisherSessionAuthenticator implements RequestAuthenticator {
 
 	/**
 	 * @param _serverUrl The normalized Connect server URL, passed to Publisher as a scope.
-	 * @param _session The session from the initial (interactive) request.
+	 * @param _session The session from the initial request.
 	 * @param _getSession Requests sessions; defaults to `vscode.authentication.getSession`.
 	 */
 	constructor(
@@ -47,11 +90,16 @@ export class PublisherSessionAuthenticator implements RequestAuthenticator {
 
 	/** Asks Publisher for the current session without prompting, which refreshes an expiring token. */
 	async prepare(): Promise<void> {
-		const session = await this._getSession(PUBLISHER_AUTH_PROVIDER_ID, [this._serverUrl], { silent: true });
-		if (!session) {
-			throw new Error(`No Posit Connect sign-in for ${this._serverUrl} was found in Posit Publisher. Connect again to sign in.`);
+		let session: vscode.AuthenticationSession | undefined;
+		try {
+			session = await this._getSession(PUBLISHER_AUTH_PROVIDER_ID, [this._serverUrl], { silent: true });
+		} catch (err) {
+			throw mapProviderError(err);
 		}
-		this._session = session;
+		if (!session) {
+			throw new Error(vscode.l10n.t('No Posit Connect sign-in for {0} was found in Posit Publisher. Connect again to sign in.', this._serverUrl));
+		}
+		this._session = checkSession(this._serverUrl, session);
 	}
 
 	headers(_method?: string, _path?: string, _bodyChecksum?: string): Record<string, string> {
@@ -59,28 +107,39 @@ export class PublisherSessionAuthenticator implements RequestAuthenticator {
 	}
 }
 
+/** A Publisher session, and whether the user just signed in to get it. */
+export interface PublisherSessionResult {
+	readonly session: vscode.AuthenticationSession;
+	/** True when the session came from an interactive sign-in, not an existing credential. */
+	readonly signedIn: boolean;
+}
+
 /**
  * Gets a Publisher session for a server: silently first, so reconnecting a saved connection does not
  * prompt, then interactively, which runs Publisher's sign-in flow when it has no credential for the
- * server. Rejects with a clear error when Publisher is missing or the user cancels.
+ * server. With `forceNew`, skips the silent lookup and asks Publisher to sign in again, which updates
+ * the existing credential in place. Rejects with a clear error when Publisher is missing or too old,
+ * or when the user cancels.
  */
-export async function getPublisherSession(serverUrl: string, getSession: GetSessionFn = vscode.authentication.getSession): Promise<vscode.AuthenticationSession> {
+export async function getPublisherSession(
+	serverUrl: string,
+	getSession: GetSessionFn = vscode.authentication.getSession,
+	forceNew = false,
+): Promise<PublisherSessionResult> {
 	try {
-		const existing = await getSession(PUBLISHER_AUTH_PROVIDER_ID, [serverUrl], { silent: true });
-		if (existing) {
-			return existing;
+		if (!forceNew) {
+			const existing = await getSession(PUBLISHER_AUTH_PROVIDER_ID, [serverUrl], { silent: true });
+			if (existing) {
+				return { session: checkSession(serverUrl, existing), signedIn: false };
+			}
 		}
-		const created = await getSession(PUBLISHER_AUTH_PROVIDER_ID, [serverUrl], { createIfNone: true });
+		const options: vscode.AuthenticationGetSessionOptions = forceNew ? { forceNewSession: true } : { createIfNone: true };
+		const created = await getSession(PUBLISHER_AUTH_PROVIDER_ID, [serverUrl], options);
 		if (!created) {
 			throw new Error(vscode.l10n.t('Sign in to {0} was canceled.', serverUrl));
 		}
-		return created;
+		return { session: checkSession(serverUrl, created), signedIn: true };
 	} catch (err) {
-		const detail = err instanceof Error ? err.message : String(err);
-		// VS Code rejects with this message when no extension has registered the provider.
-		if (/No authentication provider/i.test(detail)) {
-			throw new Error(vscode.l10n.t('Posit Publisher is not available. Install or enable the Posit Publisher extension to sign in with it.'));
-		}
-		throw err;
+		throw mapProviderError(err);
 	}
 }

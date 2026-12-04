@@ -335,6 +335,65 @@ suite('Pins Driver mechanisms', () => {
 		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Install or enable the Posit Publisher extension/);
 	});
 
+	/** Like recordingFetch, but Connect rejects requests that carry the given Authorization header. */
+	function rejectingFetch(seen: string[], rejected: string): typeof fetch {
+		const inner = recordingFetch(seen);
+		return (async (input: string | URL, init?: RequestInit): Promise<Response> => {
+			const response = await inner(input, init);
+			return (init?.headers as Record<string, string>).Authorization === rejected ? new Response('', { status: 401 }) : response;
+		}) as typeof fetch;
+	}
+
+	test('publisher connect signs in again when Connect rejects an existing session', async () => {
+		// Publisher hands back a stale session until it is asked for a new one.
+		let forced = false;
+		const seen: string[] = [];
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			fetch: rejectingFetch(seen, 'Bearer stale'),
+			getSession: async (_id, _scopes, options) => {
+				if (options.forceNewSession) {
+					forced = true;
+				}
+				return session(forced ? 'fresh' : 'stale', 'Bearer');
+			},
+		});
+		const connection = await driver.connect('publisher', { serverUrl: 'https://c.example.com' });
+		assert.strictEqual(await connection.isConnected(), true);
+		assert.deepStrictEqual(seen, ['Bearer stale', 'Bearer fresh', 'Bearer fresh']);
+	});
+
+	test('publisher connect does not sign in twice when a new sign-in is rejected', async () => {
+		const options: vscode.AuthenticationGetSessionOptions[] = [];
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			fetch: rejectingFetch([], 'Key new'),
+			getSession: async (_id, _scopes, o) => { options.push(o); return o.silent && options.length === 1 ? undefined : session('new', 'Key'); },
+		});
+		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /HTTP 401/);
+		assert.ok(!options.some(o => o.forceNewSession));
+	});
+
+	test('publisher connect rejects sessions from a Publisher that is too old to share them', async () => {
+		// Before 2.13.36, Publisher ignored the server scope, returned every server's credential, and
+		// set no auth-scheme scope.
+		const otherServer: vscode.AuthenticationSession = { ...session('other-key', 'Key'), account: { id: 'https://other.example.com', label: 'other' } };
+		const noScheme: vscode.AuthenticationSession = { ...session('a-key', 'Key'), scopes: ['Publisher'] };
+		for (const stale of [otherServer, noScheme]) {
+			const seen: string[] = [];
+			const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+				fetch: recordingFetch(seen),
+				getSession: async () => stale,
+			});
+			await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Update the Posit Publisher extension/);
+			assert.deepStrictEqual(seen, [], 'no request carries the wrong credential');
+		}
+
+		// That Publisher also cannot create a session for another extension.
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			getSession: async (_id, _scopes, o) => { if (o.createIfNone) { throw new Error('Not supported'); } return undefined; },
+		});
+		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Update the Posit Publisher extension/);
+	});
+
 	test('envvar code-gen emits only the environment-variable board open', async () => {
 		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache());
 		const r = await driver.generateConnectionCode!('envvar', 'r', {});
