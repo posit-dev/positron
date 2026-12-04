@@ -270,7 +270,7 @@ jobs:
               --jq '[.[] | select(.user.type == "Bot") | .body
                 | select(contains("<!-- exploratory-test -->") and (contains("\nFocus: ") | not))
                 | {run: (capture("actions/runs/(?<r>[0-9]+)").r | tonumber), sha: capture("Exploratory testing\\*\\* (?<s>[0-9a-f]{7})").s,
-                  os: ((capture("Exploratory testing\\*\\* [0-9a-f]{7} · (?<o>Windows|Linux)").o // "") | ascii_downcase)}]' \
+                  os: ((capture("Exploratory testing\\*\\* [0-9a-f]{7} \u00b7 (?<o>Windows|Linux)").o // "") | ascii_downcase)}]' \
               | jq -sc 'add // []')
             for status in queued in_progress; do
               gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/test-exploratory.yml/runs?status=${status}&per_page=100" \
