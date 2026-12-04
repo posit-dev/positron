@@ -105,10 +105,6 @@ export async function configureAgent(
 		await warnNotRunning();
 		return;
 	}
-	if (!launch) {
-		await warnNotReady();
-		return;
-	}
 
 	const agent = agentId ? findMcpAgent(agentId) : await pickAgent();
 	if (agent === 'other') {
@@ -116,6 +112,10 @@ export async function configureAgent(
 		return;
 	}
 	if (!agent) {
+		return;
+	}
+	if (!launch) {
+		await warnNotReady();
 		return;
 	}
 
@@ -703,8 +703,8 @@ export async function showConnectionDetails(
 		await warnNotRunning();
 		return;
 	}
-	// The connection is reset while the supervisor restarts; the launch is not.
-	if (!launch || !connection) {
+	// The connection is reset while the supervisor restarts.
+	if (!connection) {
 		await warnNotReady();
 		return;
 	}
@@ -715,20 +715,21 @@ export async function showConnectionDetails(
  * Shows what an agent Positron cannot configure needs in order to connect, each as something to
  * paste into its configuration.
  *
- * @param launch The command line that starts the bridge.
+ * @param launch The command line that starts the bridge, if it is installed. Without it, the
+ *  stdio method is left out and the others still work.
  * @param connection The live registration.
  */
-async function showManualSetup(launch: McpLaunch, connection: McpConnection): Promise<void> {
+async function showManualSetup(launch: McpLaunch | undefined, connection: McpConnection): Promise<void> {
 	const tokenWarning = vscode.l10n.t(
 		"Treat the token like a password: it lets an agent run code in this workspace's sessions.");
 	const methods = [
-		{
+		...(launch ? [{
 			label: vscode.l10n.t("Stdio (Recommended)"),
 			description: vscode.l10n.t(
 				"The agent starts Positron's MCP server as a command. Start the agent in this workspace's folder so the server finds this workspace."),
 			languageId: 'json',
 			code: stdioServerConfig(launch),
-		},
+		}] : []),
 		{
 			label: vscode.l10n.t("HTTP"),
 			description: vscode.l10n.t(
@@ -747,7 +748,7 @@ async function showManualSetup(launch: McpLaunch, connection: McpConnection): Pr
 		{
 			label: vscode.l10n.t("Environment Variables"),
 			description: vscode.l10n.t(
-				"The URL and token Positron sets in its own terminals. Set them in a terminals outside Positron."),
+				"The URL and token Positron sets in its own terminals. Set them in a terminal outside Positron."),
 			languageId: connectionExportsLanguage(),
 			code: connectionExports(connection),
 			warning: tokenWarning,
