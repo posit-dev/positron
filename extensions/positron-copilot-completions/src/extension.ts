@@ -21,8 +21,16 @@ import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
 import { CopilotInlineCompletionProvider } from './provider.js';
 import { createStatusTooltip, mergeQuota } from './quota.js';
 
-/** Internal: runs a command from the server's `didChangeStatus` on the server. */
-const RUN_SERVER_COMMAND = 'copilotCompletions.runServerCommand';
+/** Internal: opens the status bar item's menu. */
+const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
+
+/** Opens the Accounts menu's account list, where the user signs out of GitHub. */
+const MANAGE_ACCOUNTS_COMMAND = 'workbench.action.manageAccounts';
+
+/** An entry in the status bar item's menu. */
+interface MenuItem extends vscode.QuickPickItem {
+	run?: () => unknown;
+}
 
 /**
  * How long a fetched quota stays fresh. Refocusing the window after this
@@ -56,10 +64,15 @@ class CopilotCompletionsController implements vscode.Disposable {
 	/**
 	 * Set while the user has to sign in before suggestions work (no Accounts
 	 * session, or the language server reports it is signed out): the message
-	 * the status bar shows, linked to the sign-in command. Server status
+	 * the status bar shows, with Sign In first in its menu. Server status
 	 * updates don't replace it; only a new auth status does.
 	 */
 	private _signInPrompt: string | undefined;
+	/**
+	 * The GitHub user the running server is signed in as, once known. Empty
+	 * when the server reports signed in without naming the user.
+	 */
+	private _signedInUser: string | undefined;
 	/** The last server status shown, kept to redraw the status bar when the quota changes. */
 	private _status: DidChangeStatusParams | undefined;
 	/** The signed-in user's plan and quotas, once known. */
@@ -96,7 +109,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			vscode.commands.registerCommand('copilotCompletions.signOut', () => this.signOut()),
 			vscode.commands.registerCommand('copilotCompletions.restart', () => this.update(true)),
 			vscode.commands.registerCommand('copilotCompletions.showLog', () => this._log.show()),
-			vscode.commands.registerCommand(RUN_SERVER_COMMAND, (command: Command) => this.runServerCommand(command)),
+			vscode.commands.registerCommand(SHOW_MENU_COMMAND, () => this.showMenu()),
 			vscode.window.onDidChangeWindowState(state => {
 				if (state.focused && Date.now() - this._quotaFetchedAt > QUOTA_REFRESH_INTERVAL_MS) {
 					void this.refreshQuota();
@@ -177,6 +190,62 @@ class CopilotCompletionsController implements vscode.Disposable {
 		const status = await client.signOut();
 		this._log.info(`Signed out of the language server: ${JSON.stringify(status)}`);
 		this.applyAuthStatus(status);
+	}
+
+	/**
+	 * Show what the status bar item can do in the current state: sign in or
+	 * out, run the server's suggested action, restart, or show the log.
+	 */
+	private async showMenu(): Promise<void> {
+		const items: MenuItem[] = [];
+		const status = this._status;
+		if (this._signInPrompt) {
+			items.push({ label: `$(sign-in) ${vscode.l10n.t('Sign In')}`, run: () => this.signIn() });
+		} else if (status?.command) {
+			// The server's own action, such as "Learn More" on a quota error.
+			const command = status.command;
+			items.push({ label: command.title, run: () => this.runServerCommand(command) });
+		}
+		if (this._client && this._signedInUser !== undefined) {
+			if (getSignInMethod() === 'accounts') {
+				items.push({
+					label: `$(account) ${vscode.l10n.t('Manage GitHub Account...')}`,
+					detail: vscode.l10n.t('Sign out of GitHub from the Accounts menu'),
+					run: () => vscode.commands.executeCommand(MANAGE_ACCOUNTS_COMMAND),
+				});
+			} else {
+				items.push({ label: `$(sign-out) ${vscode.l10n.t('Sign Out')}`, run: () => this.signOut() });
+			}
+		}
+		if (items.length > 0) {
+			items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
+		}
+		items.push(
+			{ label: `$(debug-restart) ${vscode.l10n.t('Restart Language Server')}`, run: () => this.update(true) },
+			{ label: `$(output) ${vscode.l10n.t('Show Log')}`, run: () => this._log.show() },
+		);
+
+		const picked = await vscode.window.showQuickPick(items, {
+			title: vscode.l10n.t('GitHub Copilot Completions'),
+			placeHolder: this.describeState(),
+		});
+		await picked?.run?.();
+	}
+
+	/** One line on the current state, for the menu's placeholder. */
+	private describeState(): string | undefined {
+		if (this._signInPrompt) {
+			return this._signInPrompt;
+		}
+		const status = this._status;
+		// A warning or error from the server matters more than who is signed in.
+		if (status?.message && status.kind !== StatusKind.Normal) {
+			return status.message;
+		}
+		if (this._signedInUser) {
+			return vscode.l10n.t('Signed in to GitHub as {0}', this._signedInUser);
+		}
+		return status?.message || undefined;
 	}
 
 	private async runServerCommand(command: Command): Promise<void> {
@@ -278,6 +347,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._client = client;
 		this._authKey = authKey;
 		if (auth.kind === 'accounts') {
+			this._signedInUser = auth.credentials.user;
 			this.showStatus({ busy: false, kind: StatusKind.Normal, message: vscode.l10n.t('GitHub Copilot Completions: signed in as {0}', auth.credentials.user) });
 			void this.refreshQuota();
 		} else if (authStatus) {
@@ -290,11 +360,13 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._log.info(`Language server auth status: ${JSON.stringify(status)}`);
 		if (status.status === 'OK') {
 			this._signInPrompt = undefined;
+			this._signedInUser = status.user ?? '';
 			this.showStatus({ busy: false, kind: StatusKind.Normal, message: vscode.l10n.t('GitHub Copilot Completions: signed in as {0}', status.user ?? '') });
 			void this.refreshQuota();
 			return;
 		}
 		this._quota = undefined;
+		this._signedInUser = undefined;
 		if (status.status === 'NotAuthorized') {
 			this.promptSignIn(vscode.l10n.t('GitHub account {0} does not have access to GitHub Copilot', status.user ?? ''));
 		} else {
@@ -312,6 +384,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._client = undefined;
 		this._authKey = undefined;
 		this._signInPrompt = undefined;
+		this._signedInUser = undefined;
 		this._status = undefined;
 		this._quota = undefined;
 		if (client) {
@@ -339,15 +412,12 @@ class CopilotCompletionsController implements vscode.Disposable {
 			// way to sign in.
 			this._statusItem.text = status.busy ? '$(loading~spin)' : '$(copilot-warning)';
 			this._statusItem.tooltip = this._signInPrompt;
-			this._statusItem.command = 'copilotCompletions.signIn';
 		} else {
 			this._statusItem.text = status.busy ? '$(loading~spin)' : status.kind === StatusKind.Normal ? '$(copilot-dot)' : '$(copilot-warning)';
 			this._statusItem.tooltip = createStatusTooltip(status.message || vscode.l10n.t('GitHub Copilot Completions'), this._quota);
-			// Prefer the server's own action (e.g. "Learn More" on a quota error).
-			this._statusItem.command = status.command
-				? { command: RUN_SERVER_COMMAND, title: status.command.title, arguments: [status.command] }
-				: 'copilotCompletions.showLog';
 		}
+		// The menu offers sign-in, the server's own action, and sign-out.
+		this._statusItem.command = SHOW_MENU_COMMAND;
 		this._statusItem.show();
 	}
 
