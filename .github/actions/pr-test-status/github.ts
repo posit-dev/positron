@@ -59,7 +59,7 @@ export async function retryRead<T>(read: () => Promise<T>, waits: number[] = [20
 	return read();
 }
 
-// 100 jobs for each page gives a 502 on a run with many jobs; 50 does not.
+// 100 jobs for each page gives a 502 each time on a run with many jobs. 50 passes, with a 502 now and then.
 const JOBS_PAGE_SIZE = 50;
 
 /** A commit status has four states: anything that ended without passing or failing is `error`. */
