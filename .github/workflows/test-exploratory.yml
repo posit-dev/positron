@@ -324,6 +324,10 @@ jobs:
               exit 0
             fi
           fi
+          if [ -n "$focus" ]; then worthiness=focus
+          elif [ "$os" != auto ]; then worthiness=os
+          else worthiness=run
+          fi
           {
             echo "sha=$(jq -r '.head.sha' <<<"$pr")"
             echo "ref=$(jq -r '.head.ref' <<<"$pr")"
@@ -334,7 +338,7 @@ jobs:
             echo "time_limit=$time_limit"
             echo "os=$os"
             echo "focus=$focus"
-            echo "worthiness=$([ -n "$focus" ] && echo focus || { [ "$os" != auto ] && echo os || echo run; })"
+            echo "worthiness=$worthiness"
             echo "ok=true"
           } >> "$GITHUB_OUTPUT"
           echo "Membership gate: ok (time limit=${time_limit:-none}, os=$os, focus=${focus:-none})"

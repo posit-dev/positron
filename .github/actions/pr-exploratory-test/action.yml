@@ -225,7 +225,7 @@ runs:
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
         PRIORITY: ${{ inputs.priority }}
-        OS: ${{ inputs.os }}
+        EXPLORE_OS: ${{ inputs.os }}
         EFFORT: ${{ inputs.effort }}
         MAX_TURNS: ${{ inputs.max-turns }}
         TIME_LIMIT: ${{ inputs.time-limit }}

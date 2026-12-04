@@ -761,7 +761,7 @@ export function buildTaskLine(focus, upstream = null, priority = '') {
 			'',
 			'Test this first, because it behaves differently on this OS, then test the other changes:',
 			'',
-			...first.split('\n').map(l => `> ${l}`.trimEnd()),
+			`> ${first}`,
 		].join('\n');
 	}
 	if (!asked) {

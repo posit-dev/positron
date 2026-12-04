@@ -337,6 +337,8 @@ test('buildTaskLine adds a priority as test-first, and a focus wins', () => {
 	const line = buildTaskLine('', null, '`updateService.win32.ts` branches on install type');
 	assert.ok(line.includes('Read the diff') && line.includes('Test this first') && line.includes('> `updateService.win32.ts`'));
 	assert.ok(!buildTaskLine('the picker', null, 'note').includes('Test this first'));
+	const upstream = { from: '1.100', to: '1.101', files: 10, seam: 'files' };
+	assert.strictEqual(buildTaskLine('', upstream, 'note'), buildTaskLine('', upstream));
 });
 
 test('renderPrComment on a cancelled run says it was cancelled', () => {
