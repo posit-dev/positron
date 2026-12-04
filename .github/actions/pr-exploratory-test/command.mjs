@@ -10,33 +10,38 @@ const MAX_FOCUS = 500;
 /**
  * Parses the text after `/explore`: an optional time limit such as `20m`, an
  * optional OS word (`win`, `windows`, `linux`, and `window` as the last word),
- * then the focus text.
+ * then the focus text. The time limit may also follow the OS word. The same OS
+ * named twice counts once; two different OSes set `twoOses`.
  * @param {string} rest
  * @returns {{ timeLimit: string, os: 'auto' | 'linux' | 'windows', twoOses: boolean, focus: string }}
  */
 export function parseCommand(rest) {
 	// Collapse CR, LF and runs of spaces so the focus fits on one output line.
 	const words = String(rest ?? '').split(/\s+/).filter(Boolean);
-	const last = words.length - 1;
 	let timeLimit = '';
-	if (words.length > 0 && /^[0-9]+m$/i.test(words[0])) {
-		timeLimit = words.shift().toLowerCase();
-	}
+	const takeTime = () => {
+		if (!timeLimit && words.length > 0 && /^[0-9]+m$/i.test(words[0])) {
+			timeLimit = words.shift().toLowerCase();
+		}
+	};
+	takeTime();
 	// `window` counts only as the last word of the whole input.
-	const osOf = (word, index) => {
+	const osOf = (word) => {
 		const w = word?.toLowerCase();
-		if (w === 'win' || w === 'windows' || (w === 'window' && index === last)) {
+		if (w === 'win' || w === 'windows' || (w === 'window' && words.length === 1)) {
 			return 'windows';
 		}
 		return w === 'linux' ? 'linux' : undefined;
 	};
-	const offset = last + 1 - words.length;
-	const os = osOf(words[0], offset);
+	const os = osOf(words[0]);
 	let twoOses = false;
 	if (os) {
 		words.shift();
-		if (osOf(words[0], offset + 1)) {
-			twoOses = true;
+		takeTime();
+		const second = osOf(words[0]);
+		if (second) {
+			// The same OS named twice is one OS; a different one is a conflict.
+			twoOses = second !== os;
 			words.shift();
 		}
 	}

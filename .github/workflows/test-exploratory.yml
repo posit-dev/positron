@@ -659,6 +659,9 @@ jobs:
               { echo "windows=true"; echo "windows_note=$windows_note"; } >> "$GITHUB_OUTPUT"
             fi
             printf '**Worthiness check passed**, explore will run. [Details](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$windows" = "true" ]; then
+              printf 'Explore runs on Windows: %s\n' "$windows_note" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "testable=true" >> "$GITHUB_OUTPUT"
             echo "::warning::The worthiness check gave no verdict, so explore runs."

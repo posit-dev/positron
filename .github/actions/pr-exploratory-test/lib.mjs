@@ -219,15 +219,15 @@ export function parseWindows(text) {
 	return null;
 }
 
-/** Submodule paths that hold a native binary built separately for each OS. */
-export const NATIVE_SUBMODULES = ['extensions/positron-r/ark'];
+/** Submodule paths that hold the Ark binary, which is built separately for each OS. */
+const ARK_SUBMODULES = ['extensions/positron-r/ark'];
 
 /**
- * The Windows note when a changed path is a native submodule, else ''. A bump
+ * The Windows note when a changed path is an Ark submodule, else ''. A bump
  * of one is a new binary for Windows, so the model is not asked.
  */
 export function windowsByRule(entries) {
-	const hit = entries.find(e => NATIVE_SUBMODULES.includes(e.path));
+	const hit = entries.find(e => ARK_SUBMODULES.includes(e.path));
 	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
 }
 
