@@ -28,7 +28,7 @@ import { PromptInputState, IPromptInputModel } from '../../../../../platform/ter
 import { IQuartoKernelManager } from '../../browser/quartoKernelManager.js';
 import { createTestRuntimeStartupService } from './quartoTestRuntimeStartupService.js';
 import { IQuartoDocumentModelService } from '../../browser/quartoDocumentModelService.js';
-import { QuartoCodeCell } from '../../common/quartoTypes.js';
+import { QuartoCodeCell, QuartoFigureDefaults } from '../../common/quartoTypes.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEphemeralStateService } from '../../../../../platform/ephemeralState/common/ephemeralState.js';
@@ -2704,6 +2704,7 @@ class MockQuartoDocumentModel {
 	private _documentLines: string[] = [];
 	readonly primaryLanguage: string;
 	knitrEngine: boolean | undefined = undefined;
+	figureDefaults: QuartoFigureDefaults | undefined = undefined;
 
 	get cells(): QuartoCodeCell[] {
 		return Array.from(this._cells.values());

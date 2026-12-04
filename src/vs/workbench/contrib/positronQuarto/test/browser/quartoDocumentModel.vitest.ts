@@ -773,6 +773,28 @@ x = 1
 		});
 	});
 
+	describe('figureDefaults', () => {
+		it('exposes front-matter figure defaults', () => {
+			const model = createModel('---\nfig-width: 6\n---\n\n```{r}\nplot(1)\n```\n');
+			expect(model.figureDefaults).toEqual({ 'fig-width': 6 });
+		});
+
+		it('synchronize() picks up a front-matter edit immediately', () => {
+			const textModel = createTextModel('---\nfig-width: 6\n---\n', null, undefined, URI.file('/test.qmd'));
+			ctx.disposables.add(textModel);
+			const model = new QuartoDocumentModel(textModel, logService, runtimeStartupService);
+			ctx.disposables.add(model);
+
+			textModel.applyEdits([{
+				range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 13 },
+				text: 'fig-width: 3'
+			}]);
+			model.synchronize();
+
+			expect(model.figureDefaults).toEqual({ 'fig-width': 3 });
+		});
+	});
+
 });
 
 describe('parseCellId', () => {

@@ -11,7 +11,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { IQuartoDocumentModel, QuartoCodeCell, QuartoCellChangeEvent, QuartoNodeType } from '../common/quartoTypes.js';
+import { IQuartoDocumentModel, QuartoCodeCell, QuartoCellChangeEvent, QuartoFigureDefaults, QuartoNodeType } from '../common/quartoTypes.js';
 import { kernelToLanguageId, parseQuarto } from '../common/quartoParser.js';
 import { GGSQL_LANGUAGE, cellRuntimeLanguage, hasRuntimeProvider, isHostedCellOutsideKnitr, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
@@ -67,6 +67,7 @@ interface ParsedDocument {
 	cells: QuartoCodeCell[];
 	jupyterKernel: string | undefined;
 	knitrEngine: boolean | undefined;
+	figureDefaults: QuartoFigureDefaults | undefined;
 }
 
 /**
@@ -78,6 +79,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 	private _reportedLanguage: string | undefined;
 	private _jupyterKernel: string | undefined;
 	private _knitrEngine: boolean | undefined;
+	private _figureDefaults: QuartoFigureDefaults | undefined;
 	private _cellsById = new Map<string, QuartoCodeCell>();
 	private _parseTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -139,6 +141,10 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 
 	get knitrEngine(): boolean | undefined {
 		return this._knitrEngine;
+	}
+
+	get figureDefaults(): QuartoFigureDefaults | undefined {
+		return this._figureDefaults;
 	}
 
 	get cells(): readonly QuartoCodeCell[] {
@@ -285,6 +291,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 		this._jupyterKernel = parsed.jupyterKernel;
 		// Quarto renders an R Markdown file with knitr, whatever its frontmatter says.
 		this._knitrEngine = extname(this._textModel.uri).toLowerCase() === '.rmd' ? true : parsed.knitrEngine;
+		this._figureDefaults = parsed.figureDefaults;
 
 		const primaryLanguage = this._derivePrimaryLanguage();
 		if (primaryLanguage !== this._reportedLanguage) {
@@ -329,7 +336,7 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 			cellIndex++;
 		}
 
-		return { cells, jupyterKernel: doc.frontmatter?.jupyterKernel, knitrEngine: doc.frontmatter?.knitrEngine };
+		return { cells, jupyterKernel: doc.frontmatter?.jupyterKernel, knitrEngine: doc.frontmatter?.knitrEngine, figureDefaults: doc.frontmatter?.figureDefaults };
 	}
 
 	/**
