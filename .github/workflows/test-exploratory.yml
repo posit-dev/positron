@@ -862,7 +862,9 @@ jobs:
           fi
           args=(-f "positron_run=$POSITRON_RUN" -f "sha=$SHA" -f "base=$BASE_REF" -f "model=$MODEL"
             -f "focus=$FOCUS" -f "time_limit=$TIME_LIMIT" -f "main_replay=$MAIN_REPLAY" -f "harness_sha=$HARNESS_SHA"
-            -f "title=$title" -f "os=$OS" -f "priority=$PRIORITY")
+            -f "title=$title" -f "os=$OS")
+          # Sent only when set, so a positron-builds without the input still takes every other run.
+          if [ -n "$PRIORITY" ]; then args+=(-f "priority=$PRIORITY"); fi
           if [ -n "$PR" ]; then args+=(-f "pr_number=$PR"); else args+=(-f "branch=$REF"); fi
           # positron-builds runs a bot dispatch only from its own branch cut from
           # main, so a cache one run saves is never restored by another.
