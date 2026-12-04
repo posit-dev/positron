@@ -28,7 +28,7 @@ import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { PlotSizeCommitSource, PlotSizeEditor } from './plotSizeEditor.js';
-import { kernelPixelsPerInch, orientationOf, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, resolvePdfSize } from './pdfPageSize.js';
+import { kernelPixelsPerInch, orientationOf, PDF_MAX_INCHES, PDF_MIN_INCHES, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, resolvePdfSize } from './pdfPageSize.js';
 import { PdfPageInputs } from './pdfPageInputs.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { PlotSizeDialogUnit, usePlotSizeDialog } from './usePlotSizeDialog.js';
@@ -111,8 +111,8 @@ const STEPS_PER_INCH = 100;
 const INCH_UNIT: PlotSizeUnit = {
 	stepsPerUnit: STEPS_PER_INCH,
 	label: localize('positron.savePlotModalDialog.inches', "in"),
-	min: 1 * STEPS_PER_INCH,
-	max: 100 * STEPS_PER_INCH,
+	min: PDF_MIN_INCHES * STEPS_PER_INCH,
+	max: PDF_MAX_INCHES * STEPS_PER_INCH,
 };
 
 const toSteps = (inches: IPlotSize): IPlotSize => ({

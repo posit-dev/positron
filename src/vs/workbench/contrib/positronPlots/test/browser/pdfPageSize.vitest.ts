@@ -147,6 +147,22 @@ describe('pdfPageSize', () => {
 		it('falls back to 7 x 5 inches with no size', () => {
 			expect(plotPaneInches(undefined, undefined, 96)).toEqual({ width: 7, height: 5 });
 		});
+
+		// Pages are 1 to 100 inches a side, as pixel sizes have their own limits.
+		it('scales a page over 100 inches down to fit, keeping its shape', () => {
+			expect(plotPaneInches(undefined, { width: 200, height: 50, unit: PlotUnit.Inches, source: 'Test' }, 96))
+				.toEqual({ width: 100, height: 25 });
+		});
+
+		it('falls back to 7 x 5 inches for a page under 1 inch', () => {
+			expect(plotPaneInches(undefined, { width: 0.5, height: 0.4, unit: PlotUnit.Inches, source: 'Test' }, 96))
+				.toEqual({ width: 7, height: 5 });
+		});
+
+		it('falls back to 7 x 5 inches for a page still under 1 inch once it fits', () => {
+			expect(plotPaneInches(undefined, { width: 300, height: 2, unit: PlotUnit.Inches, source: 'Test' }, 96))
+				.toEqual({ width: 7, height: 5 });
+		});
 	});
 
 	describe('resolvePdfSize', () => {

@@ -75,6 +75,16 @@ export function kernelPixelsPerInch(language: string | undefined): number {
 const FALLBACK_PANE_INCHES: IPlotSize = { width: 7, height: 5 };
 
 /**
+ * The smallest side of a PDF page, in inches.
+ */
+export const PDF_MIN_INCHES = 1;
+
+/**
+ * The largest side of a PDF page, in inches.
+ */
+export const PDF_MAX_INCHES = 100;
+
+/**
  * Gets the portrait size of a named preset.
  * @param preset The named preset.
  * @returns The width and height in inches, with the height greater than the width.
@@ -129,9 +139,25 @@ export function roundInches(value: number): number {
  * @param intrinsic The plot's intrinsic size, if known.
  * @param pixelsPerInch The pixels per inch the plot's kernel draws at; see `kernelPixelsPerInch`.
  * @returns The pane size in inches, or the intrinsic size in inches, or the intrinsic size
- * in pixels converted to inches, or 7 x 5 inches when none of these is known.
+ * in pixels converted to inches, or 7 x 5 inches when none of these is known. A size over
+ * PDF_MAX_INCHES is scaled down to fit, keeping its shape; one still under PDF_MIN_INCHES
+ * falls back to 7 x 5 inches.
  */
 export function plotPaneInches(paneSize: IPlotSize | undefined, intrinsic: IntrinsicSize | undefined, pixelsPerInch: number): IPlotSize {
+	const inches = unlimitedPlotPaneInches(paneSize, intrinsic, pixelsPerInch);
+	if (!inches) {
+		return { ...FALLBACK_PANE_INCHES };
+	}
+	const scale = Math.min(1, PDF_MAX_INCHES / inches.width, PDF_MAX_INCHES / inches.height);
+	const fitted = { width: roundInches(inches.width * scale), height: roundInches(inches.height * scale) };
+	return fitted.width >= PDF_MIN_INCHES && fitted.height >= PDF_MIN_INCHES ? fitted : { ...FALLBACK_PANE_INCHES };
+}
+
+/**
+ * Gets the size of the Plot Pane preset in inches, before the page limits are applied.
+ * @returns The size in inches, or undefined when no size is known.
+ */
+function unlimitedPlotPaneInches(paneSize: IPlotSize | undefined, intrinsic: IntrinsicSize | undefined, pixelsPerInch: number): IPlotSize | undefined {
 	if (paneSize) {
 		return {
 			width: roundInches(paneSize.width / pixelsPerInch),
@@ -147,7 +173,7 @@ export function plotPaneInches(paneSize: IPlotSize | undefined, intrinsic: Intri
 			height: roundInches(intrinsic.height / pixelsPerInch),
 		};
 	}
-	return { ...FALLBACK_PANE_INCHES };
+	return undefined;
 }
 
 /**
