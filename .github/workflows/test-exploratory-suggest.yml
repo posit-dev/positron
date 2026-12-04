@@ -147,9 +147,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          # A manual dispatch has no PR in its event, so it names who started it.
+          AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
         run: |
           bash .github/actions/pr-exploratory-test/run-builds.sh \
-            explore-suggest.yml main "explore suggest #$PR_NUMBER ($POSITRON_RUN)" 900 "$RUNNER_TEMP/judge" explore-suggest \
+            explore-suggest.yml main "$AUTHOR · pr #$PR_NUMBER · suggest ($POSITRON_RUN)" 900 "$RUNNER_TEMP/judge" explore-suggest \
             -f "pr_number=$PR_NUMBER" -f "positron_run=$POSITRON_RUN"
 
       # post puts the reason in a PR comment, so it is held to one line.
