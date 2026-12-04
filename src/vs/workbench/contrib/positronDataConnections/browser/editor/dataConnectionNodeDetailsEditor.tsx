@@ -21,6 +21,8 @@ import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../../browser/e
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { IDataConnectionNodeDetailsDTO } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
+import { groupBesideSetupPage } from '../../../../browser/positronSetupPage/positronSetupPage.js';
+import { POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { DataConnectionNodeDetailsPage } from './dataConnectionNodeDetailsPage.js';
 import { DataConnectionNodeDetailsEditorInput, IDataConnectionNodeDetailsTarget } from './dataConnectionNodeDetailsEditorInput.js';
 
@@ -176,8 +178,13 @@ export async function openDataConnectionNodeDetails(
 		input = new DataConnectionNodeDetailsEditorInput(target, details);
 	}
 	// revealIfOpened: an existing tab may be in another editor group; show it there rather than
-	// open the same input a second time in the active group.
-	await editorService.openEditor(input, { pinned, preserveFocus: true, revealIfOpened: true });
+	// open the same input a second time in the active group. Opened from the Data Connections page,
+	// a new tab goes beside the page rather than over it.
+	await editorService.openEditor(
+		input,
+		{ pinned, preserveFocus: true, revealIfOpened: true },
+		groupBesideSetupPage(editorService, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID)
+	);
 }
 
 /**

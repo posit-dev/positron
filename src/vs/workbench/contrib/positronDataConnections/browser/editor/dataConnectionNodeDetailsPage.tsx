@@ -17,7 +17,6 @@ import { usePositronReactServicesContext } from '../../../../../base/browser/pos
 import { useBusyIndicator } from '../../../../../base/browser/positronReactHooks.js';
 import { FontInfo } from '../../../../../editor/common/config/fontInfo.js';
 import { FontConfigurationManager } from '../../../../browser/fontConfigurationManager.js';
-import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../positronDataConnectionsConfiguration.js';
 import { nodeReloadKey } from '../classes/dataConnectionNodeKey.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
 import { raceTimeout } from '../../../../../base/common/async.js';
@@ -308,13 +307,13 @@ interface DataConnectionNodeDetailsPageProps {
  * node again in the tree updates the open tab in place (keeping the selected tab).
  */
 export const DataConnectionNodeDetailsPage = ({ input }: DataConnectionNodeDetailsPageProps) => {
-	const { configurationService, notificationService, positronDataConnectionsService, viewsService } = usePositronReactServicesContext();
+	const { configurationService, notificationService, positronDataConnectionsService } = usePositronReactServicesContext();
 	const [details, setDetails] = useState(() => input.details);
 
 	// Shows a node in the Data Connections pane, given its path below the connection. The pane is
 	// opened without focus; the tree then takes it or not, as the request says.
 	const reveal = async (nodePath: readonly string[], options: { openDetails?: boolean; preserveFocus?: boolean }) => {
-		await viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+		await positronDataConnectionsService.showTree();
 		positronDataConnectionsService.revealConnection(input.target.profileId, { nodePath, ...options });
 	};
 
@@ -345,7 +344,7 @@ export const DataConnectionNodeDetailsPage = ({ input }: DataConnectionNodeDetai
 		setOpening(true);
 		try {
 			if (!positronDataConnectionsService.hasNodeOpener()) {
-				await viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+				await positronDataConnectionsService.showTree();
 			}
 			// Undefined when the wait ran out, with the open still under way.
 			const opened = await raceTimeout(

@@ -17,6 +17,23 @@ export const IPositronDataConnectionsService = createDecorator<IPositronDataConn
 // service can open its own view, matching POSITRON_CONNECTIONS_VIEW_ID in the older service.
 export const POSITRON_DATA_CONNECTIONS_VIEW_ID = 'workbench.panel.positronDataConnections';
 
+// Id of the command that opens the Data Connections page, the editor tab that holds the tree while
+// work modes are on. Lives here so the service can open the page without depending on the
+// contribution that registers it.
+export const POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID = 'positron.dataConnections.openPage';
+
+// Type id of the Data Connections page's editor input, so the service can tell whether the page is
+// open.
+export const POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID = 'workbench.input.positronDataConnectionsPage';
+
+/**
+ * Options for {@link IPositronDataConnectionsService.showTree}.
+ */
+export interface IDataConnectionShowTreeOptions {
+	// Whether to move keyboard focus to the tree.
+	readonly focus?: boolean;
+}
+
 /**
  * One level of a reveal path: what the pane calls the row, and which kind of row it is.
  *
@@ -128,8 +145,8 @@ export interface IPositronDataConnectionsService extends IDisposable {
 	 * openDetails, it then opens the node's details, when the node has any.
 	 *
 	 * Revealing the connection does not open the pane; a caller that needs the pane open does that
-	 * first (IViewsService.openView) and then calls this. Because the pane's tree is built as the
-	 * pane renders, which happens after openView resolves, the request is also recorded for a tree
+	 * first (showTree) and then calls this. Because the pane's tree is built as the
+	 * pane renders, which happens after showTree resolves, the request is also recorded for a tree
 	 * that appears in a moment -- see {@link takePendingRevealConnection} -- so a caller doesn't
 	 * have to race it.
 	 * @param profileId The id of the profile to show.
@@ -156,17 +173,38 @@ export interface IPositronDataConnectionsService extends IDisposable {
 	takePendingRevealConnection(): IDataConnectionRevealRequest | undefined;
 
 	/**
-	 * Registers the Data Connections pane's tree as the opener of nodes by their path, for as long as
-	 * the tree exists. A later registration replaces an earlier one.
+	 * Registers a Data Connections tree as the opener of nodes by their path, for as long as the tree
+	 * exists. There can be two trees: the side bar view's and the Data Connections page's. The most
+	 * recently registered tree that is still there handles reveals and opens nodes; when it goes
+	 * away, the one registered before it takes over.
 	 * @param opener The opener.
 	 * @returns A disposable that unregisters the opener.
 	 */
 	registerNodeOpener(opener: IDataConnectionNodeOpener): IDisposable;
 
 	/**
+	 * Whether a tree is the one that handles reveals: the most recently registered opener, or any
+	 * tree while none is registered yet.
+	 * @param opener The tree asking.
+	 */
+	isActiveNodeOpener(opener: IDataConnectionNodeOpener): boolean;
+
+	// Fires when a tree registers as a node opener or unregisters, so a tree that has just become
+	// the active one can pick up a reveal that is waiting.
+	readonly onDidChangeNodeOpeners: Event<void>;
+
+	/**
+	 * Shows the Data Connections tree. While work modes are on, opens the Data Connections page in
+	 * the editor area; otherwise opens the side bar view. Callers run this before revealConnection,
+	 * in place of opening the view themselves.
+	 * @param options Whether to move keyboard focus to the tree.
+	 */
+	showTree(options?: IDataConnectionShowTreeOptions): Promise<void>;
+
+	/**
 	 * Whether the pane's tree is there to open nodes by their path. The tree lives as long as its
 	 * pane does, whether or not the pane is showing, so there is none only when the pane hasn't been
-	 * opened in this window or was closed since. A caller opens it (IViewsService.openView) before
+	 * opened in this window or was closed since. A caller opens it (showTree) before
 	 * calling {@link openNodeInDataExplorer} in that case.
 	 */
 	hasNodeOpener(): boolean;

@@ -18,9 +18,11 @@ import { PositronDataExplorerUri } from '../../../positronDataExplorer/common/po
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IViewsService } from '../../../views/common/viewsService.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { setWorkModesEnabled } from '../../../positronWorkModes/common/workModesStartup.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 import { DataConnectionNodeKind, IDataConnectionDriver, IDataConnectionDriverMetadata, IDataConnectionHandle, IDataConnectionParameter, IDataConnectionProfile } from '../../common/interfaces/dataConnectionDriver.js';
-import { IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../common/interfaces/positronDataConnectionsService.js';
+import { IDataConnectionNodeOpener, IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../common/interfaces/positronDataConnectionsService.js';
 import { discoveredProfileId, PositronDataConnectionsService } from '../../browser/positronDataConnectionsService.js';
 
 function createProfile(id: string): IDataConnectionProfile {
@@ -106,6 +108,13 @@ describe('PositronDataConnectionsService', () => {
 	// refusal.
 	const openedViews: string[] = [];
 
+	// What the work modes path of showTree runs: the command that opens the Data Connections page.
+	// A test replaces it to model the page mounting its tree.
+	let executeCommand = vi.fn(async (_id: string, ..._args: unknown[]): Promise<unknown> => undefined);
+
+	// The editors open in the window, for showTree to tell whether the page is open already.
+	let openEditors: EditorInput[] = [];
+
 	// Whether the window has a folder open, which is what lets a profile be scoped to the
 	// workspace. A test sets EMPTY to model a window with no folder open.
 	let workbenchState = WorkbenchState.FOLDER;
@@ -120,7 +129,9 @@ describe('PositronDataConnectionsService', () => {
 				return null;
 			},
 		})
+		.stub(ICommandService, { executeCommand: (id: string, ...args: unknown[]) => executeCommand(id, ...args) })
 		.stub(IEditorService, {
+			get editors() { return openEditors; },
 			onDidCloseEditor: onDidCloseEditor.event,
 			findEditors: (resource: URI) => datasetIdForResource(resource) !== undefined
 				? [stubInterface<IEditorIdentifier>({ editor: stubInterface<EditorInput>({ resource }) })]
@@ -143,6 +154,8 @@ describe('PositronDataConnectionsService', () => {
 	beforeEach(() => {
 		openDatasetIds.clear();
 		openedViews.length = 0;
+		executeCommand = vi.fn(async (_id: string, ..._args: unknown[]): Promise<unknown> => undefined);
+		openEditors = [];
 		workbenchState = WorkbenchState.FOLDER;
 		storageService = new TestStorageService();
 		ctx.disposables.add(storageService);
@@ -1680,6 +1693,83 @@ describe('PositronDataConnectionsService', () => {
 				ctx.disposables.add(service.registerNodeOpener(opener));
 
 				expect({ opened, calls: opener.openInDataExplorer.mock.calls.length }).toEqual({ opened: false, calls: 0 });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	describe('which tree handles reveals', () => {
+		const opener = (): IDataConnectionNodeOpener => ({ openInDataExplorer: async () => { } });
+
+		it('lets any tree handle reveals while none is registered', () => {
+			expect(service.isActiveNodeOpener(opener())).toBe(true);
+		});
+
+		it('gives reveals to the tree registered last, and back to the earlier one when it goes', () => {
+			const sideBarTree = opener();
+			const pageTree = opener();
+			ctx.disposables.add(service.registerNodeOpener(sideBarTree));
+			const pageRegistration = service.registerNodeOpener(pageTree);
+			const whilePageOpen = { sideBar: service.isActiveNodeOpener(sideBarTree), page: service.isActiveNodeOpener(pageTree) };
+
+			pageRegistration.dispose();
+
+			expect({ whilePageOpen, afterPageClosed: { sideBar: service.isActiveNodeOpener(sideBarTree), page: service.isActiveNodeOpener(pageTree) } })
+				.toEqual({ whilePageOpen: { sideBar: false, page: true }, afterPageClosed: { sideBar: true, page: false } });
+		});
+
+		it('tells the trees when one registers or goes', () => {
+			let changes = 0;
+			ctx.disposables.add(service.onDidChangeNodeOpeners(() => changes++));
+
+			service.registerNodeOpener(opener()).dispose();
+
+			expect(changes).toBe(2);
+		});
+	});
+
+	describe('showing the tree', () => {
+		afterEach(() => setWorkModesEnabled(false));
+
+		it('opens the side bar view while work modes are off', async () => {
+			await service.showTree({ focus: true });
+
+			expect({ openedViews, commands: executeCommand.mock.calls }).toEqual({ openedViews: [POSITRON_DATA_CONNECTIONS_VIEW_ID], commands: [] });
+		});
+
+		it('opens the page while work modes are on, and waits for its tree before returning', async () => {
+			setWorkModesEnabled(true);
+			const pageTree: IDataConnectionNodeOpener = { openInDataExplorer: async () => { } };
+			// The page renders its tree a moment after the command returns.
+			executeCommand = vi.fn(async () => {
+				setTimeout(() => ctx.disposables.add(service.registerNodeOpener(pageTree)), 0);
+				return undefined;
+			});
+
+			await service.showTree();
+
+			expect({ openedViews, commands: executeCommand.mock.calls, pageTreeActive: service.isActiveNodeOpener(pageTree) }).toEqual({
+				openedViews: [],
+				commands: [[POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, { preserveFocus: true }]],
+				pageTreeActive: true,
+			});
+		});
+
+		it('does not wait for a tree when the page is open already', async () => {
+			setWorkModesEnabled(true);
+			openEditors = [stubInterface<EditorInput>({ typeId: POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID })];
+			vi.useFakeTimers();
+			try {
+				let settled = false;
+				const showing = service.showTree({ focus: true }).then(() => { settled = true; });
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect({ settled, commands: executeCommand.mock.calls }).toEqual({
+					settled: true,
+					commands: [[POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, { preserveFocus: false }]],
+				});
+				await showing;
 			} finally {
 				vi.useRealTimers();
 			}
