@@ -231,15 +231,26 @@ jobs:
             echo "::error::Could not read the /explore command."
             exit 1
           fi
-          time_limit="" os=auto two_oses="" focus=""
+          time_limit="" os="" two_oses="" focus=""
+          seen=""
           while IFS= read -r line; do
             case "$line" in
-              time_limit=*) time_limit=${line#time_limit=} ;;
-              os=*) os=${line#os=} ;;
-              two_oses=*) two_oses=${line#two_oses=} ;;
-              focus=*) focus=${line#focus=} ;;
+              time_limit=*) time_limit=${line#time_limit=}; seen+=t ;;
+              os=*) os=${line#os=}; seen+=o ;;
+              two_oses=*) two_oses=${line#two_oses=}; seen+=w ;;
+              focus=*) focus=${line#focus=}; seen+=f ;;
             esac
           done <<<"$parsed"
+          # Fail closed: each of the four lines exactly once, or no run starts.
+          case "$seen" in
+            [towf][towf][towf][towf]) ;;
+            *) seen=bad ;;
+          esac
+          if [ "$seen" = bad ] || [ "$(printf '%s' "$seen" | fold -w1 | sort -u | wc -l)" -ne 4 ] \
+            || ! [[ "$os" =~ ^(auto|linux|windows)$ ]]; then
+            echo "::error::Could not read the /explore command."
+            exit 1
+          fi
 
           # Active member: 200 {"state":"active"}. Non-member: 404, empty
           # stdout. Pending invite: "pending", which does not count.
@@ -405,7 +416,7 @@ jobs:
           esac
           focus=$(printf '%s' "$FOCUS" | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//')
           # An auto-run sends no OS, so it reads as auto.
-          case "$OS" in linux | windows) os=$OS ;; *) os=auto ;; esac
+          case "$(printf '%s' "$OS" | tr '[:upper:]' '[:lower:]')" in linux) os=linux ;; windows) os=windows ;; *) os=auto ;; esac
           if [ -n "$focus" ]; then worthiness=focus
           elif [ "$os" != auto ]; then worthiness=os
           elif [ "$WORTHINESS_CHECK" != "true" ]; then worthiness=off
