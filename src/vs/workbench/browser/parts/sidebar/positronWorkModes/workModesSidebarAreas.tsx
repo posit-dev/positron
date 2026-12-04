@@ -9,8 +9,10 @@ import { PositronReactRenderer } from '../../../../../base/browser/positronReact
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IPositronWorkModeService } from '../../../../services/positronWorkModes/common/workModes.js';
 import { WORK_MODES_CONTENT_ID, WorkModeList, workModeListHeight, workModeTabId } from './workModeList.js';
+import { FOOTER_ROW_HEIGHT, WorkModesFooterRow } from './workModesFooterRow.js';
 import { PositronWorkModesSidebarListFocusContext } from './workModesSidebarKeyboard.js';
 
 /** The class the side bar gets while work modes are on. The CSS hangs off it. */
@@ -47,6 +49,7 @@ export class WorkModesSidebarAreas extends Disposable {
 	constructor(
 		contentArea: HTMLElement | undefined,
 		@IContextKeyService contextKeyService: IContextKeyService,
+		@IInstantiationService instantiationService: IInstantiationService,
 		@IPositronWorkModeService private readonly _workModeService: IPositronWorkModeService,
 	) {
 		super();
@@ -58,6 +61,10 @@ export class WorkModesSidebarAreas extends Disposable {
 		this._register(new PositronReactRenderer(modeListContainer)).render(
 			<WorkModeList workModeService={this._workModeService} />
 		);
+
+		// The Manage and Accounts row, at the bottom of the footer.
+		const footerRow = this._register(instantiationService.createInstance(WorkModesFooterRow));
+		this.footer.appendChild(footerRow.element);
 
 		// The content is the panel of the current mode's tab.
 		if (contentArea) {
@@ -81,7 +88,7 @@ export class WorkModesSidebarAreas extends Disposable {
 
 	/** Works out the header and footer heights from their row counts. */
 	private updateHeights(): void {
-		this.setHeights(workModeListHeight(this._workModeService.modes.length), 0);
+		this.setHeights(workModeListHeight(this._workModeService.modes.length), FOOTER_ROW_HEIGHT);
 	}
 
 	/** Sets the header and footer heights, in pixels. */

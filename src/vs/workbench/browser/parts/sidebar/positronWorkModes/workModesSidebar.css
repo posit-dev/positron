@@ -15,3 +15,93 @@
 	/* The side bar sets the height inline, from row counts. */
 	height: auto;
 }
+
+/* The Manage and Accounts row. Its height is in workModesFooterRow.ts too. */
+.positron-work-modes-footer .positron-work-modes-footer-row {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	height: 35px;
+	margin-top: auto;
+	padding: 0 4px;
+	border-top: 1px solid var(--vscode-sideBarSectionHeader-border, transparent);
+	overflow: hidden;
+}
+
+.positron-work-modes-footer .positron-work-modes-menubar:empty {
+	display: none;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions {
+	flex: 1;
+	min-width: 0;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .actions-container {
+	gap: 2px;
+}
+
+/* Manage shows the profile name in full, so the two-letter badge is not needed. */
+.positron-work-modes-footer .positron-work-modes-manage .profile-badge {
+	display: none !important;
+}
+
+.positron-work-modes-footer .positron-work-modes-manage {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.positron-work-modes-footer .positron-work-modes-profile-name {
+	padding: 0 6px 0 2px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .action-item {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 28px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .action-item:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .action-item:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .action-label {
+	padding: 0 6px;
+	color: inherit;
+}
+
+/* Badges, like the update badge on Manage, sit on the top right of the icon. */
+.positron-work-modes-footer .positron-work-modes-global-actions .action-item .badge.compact {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 2;
+}
+
+.positron-work-modes-footer .positron-work-modes-global-actions .action-item .badge.compact .badge-content {
+	position: absolute;
+	top: 2px;
+	left: 16px;
+	box-sizing: border-box;
+	min-width: 12px;
+	height: 12px;
+	padding: 0 2px;
+	border-radius: 16px;
+	font-size: 9px;
+	font-weight: 600;
+	line-height: 12px;
+	text-align: center;
+}
