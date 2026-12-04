@@ -1,0 +1,404 @@
+[
+ {
+  "n": 17597,
+  "t": "ci: remove the Snyk workflows that moved to positron-builds",
+  "line": "WINDOWS: NO - The only non-`.github` change is a comment in `scripts/dependency-audit.sh` that says the audit workflow now lives in `positron-builds`. It changes no runtime behavior, and the rest of the diff is under `.github/`, which is ignored.",
+  "cost": 0.1944573
+ },
+ {
+  "n": 17593,
+  "t": "Remove the otpauth package",
+  "line": "WINDOWS: NO - The change only drops the unused `otpauth` TOTP package and its transitive `@noble/hashes` from `package.json`, `test/e2e/package.json` and the two lock files. It has no platform-specific code and nothing in the app uses it, so a Linux run covers it.",
+  "cost": 0.1935108
+ },
+ {
+  "n": 17592,
+  "t": "Expose agent attribution on CodeExecutionEvent",
+  "line": "WINDOWS: NO - The change only adds a pure `isAgentAttribution` check (metadata and source-enum comparisons) and a new `agent` field on the `CodeAttribution` type. It has no paths, process spawning, interpreter discovery, native binaries or platform branches, so Linux covers it.",
+  "cost": 0.20777650000000003
+ },
+ {
+  "n": 17588,
+  "t": "e2e: check Workbench sessions run the swapped-in Positron build",
+  "line": "WINDOWS: NO - The changes only affect the Linux Workbench Docker container (bash scripts that swap the Positron server build, and an e2e fixture that runs `docker exec ps/cat` against it). That is Workbench web and server behaviour, which the Windows desktop run can't reach and Linux already covers.",
+  "cost": 0.2163706
+ },
+ {
+  "n": 17576,
+  "t": "chore: update bootstrap extensions (quarto.quarto)",
+  "line": "WINDOWS: NO - the diff only bumps the quarto.quarto bootstrap extension's version and sha256 in product.json (a universal VSIX). It has no path, process, interpreter or platform-specific code in it, so a Linux run covers the install and activation.",
+  "cost": 0.1883434
+ },
+ {
+  "n": 17568,
+  "t": "CI images: pass the license token and the SUSE codes as BuildKit secrets",
+  "line": "WINDOWS: NO - The change only swaps Docker build args for BuildKit secrets in Linux CI image Dockerfiles and compose files (ubuntu, debian, rocky, SUSE), which the desktop app never runs, so Linux covers it.",
+  "cost": 0.21436330000000003
+ },
+ {
+  "n": 17567,
+  "t": "CI: install only missed extensions when the core npm cache hits",
+  "line": "WINDOWS: NO - The change only affects how CI installs npm dependencies (a cache-hit shortcut in `build/npm/*` and `scripts/install-npm-parallel.sh`). It does nothing inside the built app, and the agent can only reach that code by running the install step, not by using the running app.",
+  "cost": 0.22269599999999998
+ },
+ {
+  "n": 17566,
+  "t": "Assistant: Stop edit review from reporting undos the user did not make",
+  "line": "WINDOWS: NO - The change is pure in-memory line-diff logic in `editAttribution.ts` (string arrays and sets, no paths, processes, platform branches or native code), so Linux covers it.",
+  "cost": 0.2016316
+ },
+ {
+  "n": 17563,
+  "t": "Run Rcpp cells in Quarto documents in R",
+  "line": "WINDOWS: NO - The change adds Rcpp-in-R cell handling for Quarto documents (`quartoLanguages.ts`, `quartoExecutionManager.ts`, `quartoExecutionOptions.ts`). It builds an R `Rcpp::sourceCpp()` string, parses `//|` option lines, and registers a command. The code has no path building, process spawning, platform branches or interpreter discovery, so it behaves the same on Linux and Windows.",
+  "cost": 0.2382273
+ },
+ {
+  "n": 17559,
+  "t": "Pick up upstream fixes for CVE-2026-70094",
+  "line": "WINDOWS: NO - The change is a workspace-trust settings filter (`configurationModels.ts` and `configuration.ts` match dotted keys by string, with no path, process, or platform branches) plus a js-debug version bump in `product.json`, so Linux covers it.",
+  "cost": 0.2231503
+ },
+ {
+  "n": 17557,
+  "t": "Data Connections: let Assistant read object details",
+  "line": "WINDOWS: NO - The change adds a Data Connections agent command and Markdown summary builders for connection objects, plus Assistant skill docs. It is pure string formatting over connection/object data, with no path building, process spawning, interpreter discovery or platform branches (a grep of the diff found none), so Linux covers it.",
+  "cost": 0.19118539999999998
+ },
+ {
+  "n": 17556,
+  "t": "Data Connections: show the driver logo on each connection",
+  "line": "WINDOWS: NO - The change renders a base64 SVG driver logo as a `data:` URI `<img>` in the Data Connections row (`dataConnectionEntryRow.tsx`/`.css`) and drops a base64 decode in `runtimeDataConnectionDriver.ts`. It has no path, process, interpreter, native-binary or platform-branch code, so Linux covers it.",
+  "cost": 0.21477720000000003
+ },
+ {
+  "n": 17555,
+  "t": "Databricks: show metric views, object details, and a notice when a warehouse starts",
+  "line": "WINDOWS: NO - The change is Databricks data-driver code (metric views, catalog details, warehouse startup, SQL/RPC logic) with no path, process-spawn, interpreter, native-binary or `win32` branches, and the small core edits (`positron.d.ts`, `dataConnectionNodePreview.ts`, `dataConnectionDriver.ts`) are cross-platform UI and types, so Linux covers it.",
+  "cost": 0.1913595
+ },
+ {
+  "n": 17554,
+  "t": "Plots: copy a plot at a custom size",
+  "line": "WINDOWS: NO - The change is renderer-side plot Copy dialog and render-queue code (positronPlotsService.ts, copyPlotModalDialog.tsx, positronPlotRenderQueue.ts) with no path, process, interpreter, or platform branches, and the one-line `await navigator.clipboard.write` in clipboardService.ts is the browser clipboard service, not Electron's native one, so Linux covers it.",
+  "cost": 0.22748249999999998
+ },
+ {
+  "n": 17553,
+  "t": "Clarify that Quarto inline output runs each document in its own session",
+  "line": "WINDOWS: NO - The change only rewrites two settings description strings, with no path, process, interpreter or platform logic, so Linux covers it.",
+  "cost": 0.1902428
+ },
+ {
+  "n": 17543,
+  "t": "chore: update bootstrap extensions (posit.assistant)",
+  "line": "WINDOWS: YES - `product.json` bumps the bundled Posit Assistant extension from 1.13.1 to 1.14.0 with a new sha256. The extension is downloaded and installed at startup on every OS and may ship Windows-specific binaries or path and process handling. A user reaches it by opening the Assistant pane in the running Windows app, and the PR is already tagged `@:win`.",
+  "cost": 0.18710799999999997
+ },
+ {
+  "n": 17537,
+  "t": "e2e: Workbench managed-credentials test for AWS and Redshift",
+  "line": "WINDOWS: NO - The product-side changes are Linux-only Docker and shell scripts for the Workbench stack (`docker/environments/wb-local/*.sh`) and a comment edit in `scripts/lib/pr-tags-lib.sh`. None of them ship in the desktop app, and the rest of the diff is e2e test code, so Linux covers it.",
+  "cost": 0.1998593
+ },
+ {
+  "n": 17536,
+  "t": "Make supervisor logs less noisy and more private",
+  "line": "WINDOWS: YES - `KallichoreAdapterApi.ts` `removeOutputFiles()` runs `fs.promises.rm(..., {recursive, maxRetries})` on the per-session `kallichore-*` log dir at quit, where Windows file locks (EBUSY/EPERM) can block removal. The same file now creates that dir with `mkdtemp`, and `KallichoreSession.ts` does the same for the `kernel-*` dir plus `connection.json` and `kernel.log`, using the Windows `.bat` wrapper and the Windows kallichore 0.1.78 binary. An agent reaches all of this by starting R and Python consoles, restarting them, and quitting Positron to check the temp folder.",
+  "cost": 0.20470809999999998
+ },
+ {
+  "n": 17534,
+  "t": "Resolve bootstrap extension versions from the gallery check",
+  "line": "WINDOWS: NO - `scripts/update-extensions.sh` is a bash maintainer script that calls `check-bootstrap-extension-versions.ts` and p3m over curl and jq to pick the version to pin in product.json. The built desktop app never runs it, so the Windows agent can't reach it, and Linux covers any change in what ships.",
+  "cost": 0.21338529999999997
+ },
+ {
+  "n": 17532,
+  "t": "Run the positron-run-app and positron-supervisor ext-host tests in CI; fix a Windows PATH lookup",
+  "line": "WINDOWS: NO - The only product change is `KallichoreSession.ts`, where reading `process.env[name]` finds `Path` for `PATH` on Windows. It only matters when an interpreter definition's env script changes PATH. An agent driving the app has no ordinary way to set that up, and the remaining changes are CI scripts and tests.",
+  "cost": 0.2140706
+ },
+ {
+  "n": 17530,
+  "t": "chore: bump ai-lib to 425dc9e5a6",
+  "line": "WINDOWS: NO - This is an `ai-lib` submodule bump (model tables, Bedrock/Vertex fixes, header env-var expansion, log changes) plus `package-lock.json` bumps to `ai-sdk`, `google-auth-library` and `gaxios`, all cross-platform JS with no `win32` branch, path building, process spawning or native binaries, so Linux covers it.",
+  "cost": 0.2134435
+ },
+ {
+  "n": 17529,
+  "t": "Explain why the colorize ext-host tests are disabled",
+  "line": "WINDOWS: NO - The change only rewrites two comments (the disabled-colorize notes in `scripts/test-integration.sh` and `.bat`). No executable behavior changes, and the ext-host scripts are not reachable from the running app anyway, so Linux covers it.",
+  "cost": 0.1877136
+ },
+ {
+  "n": 17527,
+  "t": "Data Connections: clearer error for a freed node handle, and an e2e test for schema reads",
+  "line": "WINDOWS: NO - The change only reworks error handling for freed node handles in `extHostDataConnections.ts` and `runtimeConnectionHandle.ts`. It is in-memory map lookups and a localized message, with no paths, processes, interpreter discovery or platform branches, so Linux covers it.",
+  "cost": 0.19819950000000003
+ },
+ {
+  "n": 17516,
+  "t": "Windows zip: keep portable logs in the portable folder and fix the update check",
+  "line": "WINDOWS: YES - `buildUpdateFeedUrl`, `updateAvailable` and `_stageUpdateFromFeed` in `updateService.win32.ts` now branch on the Windows install type: a zip or unpacked build has no `target`, so it reads `releases.json` and only offers a download. The agent reaches this on a Windows build through the background update check and the \"Stage Pending Update\" command-palette command, whose Windows prompt text also changed in `update.contribution.ts`. This is Windows-only code that Linux has no update service to cover, so a Linux run can't reach it. The portable-logs change in `environmentService.ts` only applies when a `data` folder sits next to `Positron.exe`, so I didn't count it.",
+  "cost": 0.2185935
+ },
+ {
+  "n": 17514,
+  "t": "python: pre-render plots at the intrinsic size",
+  "line": "WINDOWS: NO - The change is plot pre-render sizing and a UI-subscription flag (plots.py, positronPlotsService.ts, languageRuntimePlotClient.ts, runtime.ts). It has no path, process, interpreter-discovery or platform-branch logic, so the Linux run covers it.",
+  "cost": 0.2174234
+ },
+ {
+  "n": 17512,
+  "t": "ci: add a script that bumps the ai-lib submodule",
+  "line": "WINDOWS: NO - `scripts/bump-ai-lib.sh` is a bash maintainer and CI script that bumps the ai-lib submodule pointer and refreshes lockfiles. It is not part of the shipped app, so the Windows desktop agent cannot reach it, and Linux covers it.",
+  "cost": 0.1951881
+ },
+ {
+  "n": 17510,
+  "t": "Fix Positron doc download on Windows for Posit Assistant",
+  "line": "WINDOWS: YES - `NodeDocsArchive.extract` in `src/vs/workbench/api/node/positron/extHostDocsNode.ts` now runs `pathNormalize` on the zip target, because the cache joins with `/` onto a backslash root and the extractor rejected every entry on Windows. It runs on desktop startup when AI is enabled, and the agent can check the Extension Host output filtered for `llm-docs` for an `installed` line and no \"corrupt archive\" warning.",
+  "cost": 0.192791
+ },
+ {
+  "n": 17506,
+  "t": "Fix Plots toolbar and navigation after removing a plot",
+  "line": "WINDOWS: NO - The change is plot-list ordering, selection fallback and React state in the Plots pane (`positronPlotsService.ts`, `positronPlotsState.tsx`). It has no path handling, process spawning, interpreter discovery or `isWindows` branch, so a Linux run covers it.",
+  "cost": 0.2068615
+ },
+ {
+  "n": 17505,
+  "t": "python: suggest `%gui tk` when tkinter is imported",
+  "line": "WINDOWS: NO - `_show_tk_hint` in `positron_ipkernel.py` is plain Python (a `sys.modules` check plus a print), and its only platform branch is Linux-specific (no `DISPLAY`), so Windows has no path of its own for the agent to test and the Linux run covers it.",
+  "cost": 0.19418069999999998
+ },
+ {
+  "n": 17499,
+  "t": "Make environment health check titles match their status",
+  "line": "WINDOWS: NO - The change only rewrites how Environment Setup health rows are titled and labelled, using the same code on every OS. The diff has no platform branch, path handling, process spawning, or interpreter discovery changes, and the `r-installation.ts` edit is only a comment, so the Linux run covers it.",
+  "cost": 0.2030379
+ },
+ {
+  "n": 17497,
+  "t": "Bundle File Navigator v0.1.0 for Workbench builds",
+  "line": "WINDOWS: NO - The change only adds a `reh-web-pwb` (Posit Workbench server-only) built-in extension entry to `product.json`, and the desktop build skips that type, so a Windows desktop build never contains it.",
+  "cost": 0.1890267
+ },
+ {
+  "n": 17496,
+  "t": "Implement plot attribution & navigation for Posit Assistant and other agents",
+  "line": "WINDOWS: NO - The change is cross-platform UI and string logic (plot \"created by agent\" credit, agent-name lookup, and a reveal command run through `commandService`). It has no path, process, interpreter, native-binary or `isWindows` branches, so a Linux run covers it.",
+  "cost": 0.22324249999999998
+ },
+ {
+  "n": 17487,
+  "t": "Update Kallichore",
+  "line": "WINDOWS: YES - `extensions/positron-supervisor/package.json` bumps the native `kallichore` supervisor binary from 0.1.75 to 0.1.77, which swaps the Windows `kallichore.exe` that runs every Python and R kernel, and the agent reaches it by starting Python and R sessions in the Windows app. I didn't read the two upstream kallichore PRs, and the commit message only calls them \"minor updates\".",
+  "cost": 0.18979030000000002
+ },
+ {
+  "n": 17485,
+  "t": "ci: remove the test workflows that moved to positron-builds",
+  "line": "WINDOWS: NO - The change is mostly CI workflow deletions and doc/comment edits, plus small script, docker and env-example tweaks that are not app code. The running Positron app has no Windows-specific code path in the diff for the agent to reach, so the Linux run covers it.",
+  "cost": 0.17274140000000002
+ },
+ {
+  "n": 17480,
+  "t": "Cleanup stale help proxies",
+  "line": "WINDOWS: NO - The change is Help-pane session cleanup in `positronHelpService.ts` (stopping proxy servers by URL origin, pruning history on session end), with no paths, process spawning, interpreter discovery, or platform branches, so Linux covers it.",
+  "cost": 0.2153022
+ },
+ {
+  "n": 17467,
+  "t": "chore: update bootstrap extensions (posit.assistant)",
+  "line": "WINDOWS: NO - the change only bumps the bundled posit.assistant extension version and sha256 in product.json (no Windows-specific code, paths, or process spawning in this repo), and Linux already covers the same extension download and install, which is cross-platform by construction.",
+  "cost": 0.1866024
+ },
+ {
+  "n": 17466,
+  "t": "Plots: Use Ark's \"too small\" error code instead of matching R's error text",
+  "line": "WINDOWS: NO - The TS change swaps R error-text matching for a `JsonRpcErrorCode.PlotTooSmall` code check (`dynamicPlotInstance.tsx`, `positronBaseComm.ts`), and the Ark bump is plot-device and figure-size logic. None of it involves paths, process spawning, interpreter discovery, or platform branches, so Linux covers it.",
+  "cost": 0.21703410000000004
+ },
+ {
+  "n": 17465,
+  "t": "Scroll horizontally with Shift+wheel on Windows and Linux",
+  "line": "WINDOWS: YES - `shiftWheelToHorizontal` in `src/vs/base/common/positronWheel.ts` has an `isMacintosh` platform branch that is the same on Linux, but the fix targets Windows. It is reached through the Data Explorer grid (`computeWheelScrollDeltas`), the notebook output action bar (`useWheelForwarding.ts`) and webview outputs (`webviewMessageCode`). A user reaches it by holding Shift and scrolling the wheel over a wide data frame, a notebook output or the console. Windows can be checked with Shift+wheel, so a second run there is worthwhile.",
+  "cost": 0.2250102
+ },
+ {
+  "n": 17463,
+  "t": "Console, Variables: scroll natively on web instead of rebuilding wheel scrolling",
+  "line": "WINDOWS: NO - The change only swaps a web-only wheel-scroll workaround (`isWeb` scrollBy in `consoleInstance.tsx` and `variablesInstance.tsx`) for a platform-neutral `stopPropagation` helper (`positronWorkbenchWheel.ts`). It has no paths, processes, interpreter discovery or Windows branch, and the Windows run cannot test web, so Linux covers it.",
+  "cost": 0.2038744
+ },
+ {
+  "n": 17462,
+  "t": "Use integrated browser for content in the Viewer",
+  "line": "WINDOWS: NO - The diff adds a Viewer/Preview browser-view bridge, action bar, and proxy HTML server. It has no platform branches, path building, process spawning, interpreter discovery, or native binaries, so Linux covers it.",
+  "cost": 0.2288364
+ },
+ {
+  "n": 17457,
+  "t": "Reload Window now picks up Assistant changes in dev launch",
+  "line": "WINDOWS: NO - The only change is VS Code dev-time task config (`.vscode/tasks.json`: a Posit Assistant watcher task that runs `npm run dev:positron` in a sibling checkout). It is developer tooling, not shipped app code, so a built Positron desktop app never reaches it and Linux covers it.",
+  "cost": 0.182691
+ },
+ {
+  "n": 17456,
+  "t": "python: start new matplotlib fig when code source changes",
+  "line": "WINDOWS: NO - The change is Python IPython hook logic that detaches matplotlib figures, plus a one-line `codeExecutionManager.ts` swap to `document.uri`. Neither builds or compares paths, spawns processes, or has a platform branch, and the URI strings it compares are cross-platform, so Linux covers it.",
+  "cost": 0.21477649999999998
+ },
+ {
+  "n": 17454,
+  "t": "Import Data: drop experimental tag from filters and sorts checkbox",
+  "line": "WINDOWS: NO - The change only drops \"(experimental)\" from one localized checkbox label in `importDataModalDialog.tsx` (plus the matching e2e locator), with no path, process, interpreter, or platform logic, so Linux covers it.",
+  "cost": 0.1895505
+ },
+ {
+  "n": 17448,
+  "t": "chore: update bootstrap extensions (charliermarsh.ruff,meta.pyrefly)",
+  "line": "WINDOWS: YES - product.json bumps the bootstrap extension pins for charliermarsh.ruff (2026.96.0 to 2026.98.0) and meta.pyrefly (1.4.0 to 1.5.0), which install per-platform native binaries (ruff.exe, pyrefly.exe) that only a Windows run exercises, and a user reaches them by opening a .py file and checking lint, format and type diagnostics.",
+  "cost": 0.1914426
+ },
+ {
+  "n": 17445,
+  "t": "Forward the original host on WebSocket connections to previewed apps",
+  "line": "WINDOWS: NO - `forwardOriginalHost` in `forwardedHost.ts` only copies one HTTP header onto WebSocket upgrades, with no paths, processes, or platform branch, and it matters only for the browser build (which the Windows desktop run can't test), so Linux covers it.",
+  "cost": 0.199216
+ },
+ {
+  "n": 17439,
+  "t": "Show a PATH hint when the kernel supervisor wrapper script does not start",
+  "line": "WINDOWS: NO - The only Windows-specific code is the `terminal.integrated.env.windows` and case-insensitive `Path` match in `serverOutput.ts`. It runs only after a startup failure that the agent can't cause by normal use. `supervisor-wrapper.sh` is bash-only and Windows uses the untouched `.bat`. The rest is cross-platform async `fs` calls, with no platform branch, so Linux covers it.",
+  "cost": 0.27063929999999997
+ },
+ {
+  "n": 17434,
+  "t": "ci images: move the openSUSE 15.6 image to GCC 13",
+  "line": "WINDOWS: NO - The change only swaps GCC 12 for GCC 13 in the openSUSE 15.6 Docker build image and its package lists, which Linux containers use and the Windows desktop app never touches.",
+  "cost": 0.1962768
+ },
+ {
+  "n": 17433,
+  "t": "python: only show matplotlib plots that haven't been shown",
+  "line": "WINDOWS: NO - The change is pure-Python matplotlib `plt.show()` logic (`console.py` `pyplot_show`) and in-memory plot registration (`plots.py`). It has no paths, process spawning, interpreter discovery, native binaries or platform branches, so Linux covers it.",
+  "cost": 0.1964076
+ },
+ {
+  "n": 17431,
+  "t": "Save Plot Dialog: Add user configurable \"Resolution\" property",
+  "line": "WINDOWS: NO - The change adds a Resolution dropdown to the Save Plot dialog (pixel-ratio choice, a `plots.saveResolutions` setting, and a remembered value). The code has no platform branches. The save folder is handled with URI and `dirname` APIs, and the existing path logic is unchanged, so Linux covers it.",
+  "cost": 0.22262749999999998
+ },
+ {
+  "n": 17427,
+  "t": "e2e: pick the environment type by keyboard so a tooltip can't block the click",
+  "line": "WINDOWS: NO - The only non-ignored code change is a Playwright e2e helper (`create-environment.ts`) that selects the environment type by keyboard, and it is test code. The other touched files are a docs example and skill files, so nothing in the shipped app changes and Linux covers it.",
+  "cost": 0.19035680000000002
+ },
+ {
+  "n": 17426,
+  "t": "Allow the resolve-esm.mjs test fixture in the JavaScript file list",
+  "line": "WINDOWS: NO - The change adds one filename to the ESLint allow-list for JavaScript files (`.eslint-allowed-javascript-files`). That list is only read by the lint check, and no running app code or Windows-specific behavior is involved.",
+  "cost": 0.1867269
+ },
+ {
+  "n": 17424,
+  "t": "fix: let Altair charts with container height fill the Plots pane",
+  "line": "WINDOWS: NO - The change adds CSS (`fillViewport.ts`) for Vega charts in the Plots pane, plus a `fillViewport` flag passed through the webview service. It has no path, process, interpreter or platform-branch code, and Linux covers it.",
+  "cost": 0.20280420000000002
+ },
+ {
+  "n": 17422,
+  "t": "chore: update bootstrap extensions (posit.shiny)",
+  "line": "WINDOWS: NO - the change only bumps the bundled posit.shiny extension to 1.5.1 (version and sha256 in `product.json`). It has no platform branch or Windows-specific code, so a Linux run covers it.",
+  "cost": 0.1850138
+ },
+ {
+  "n": 17421,
+  "t": "Bump Ark to latest main",
+  "line": "WINDOWS: NO - The change only moves the Ark submodule pointer. Per the commit message it adds `locator()` in the Plots pane, flushes pending plot changes before R waits for input, and fixes ALTREP references in the Variables pane. None of that is a Windows code path, and the Linux run covers it.",
+  "cost": 0.18759299999999998
+ },
+ {
+  "n": 17411,
+  "t": "remote ssh: don't show the previous host's name when a connection fails",
+  "line": "WINDOWS: NO - The change only builds two fixed label objects (`hostLabels.ts`, wired in `authResolver.ts`) with no platform branch or path handling, and it's reachable only through Remote SSH, which the Windows agent can't test.",
+  "cost": 0.19689750000000003
+ },
+ {
+  "n": 17408,
+  "t": "Don't offer test actions that can't be run",
+  "line": "WINDOWS: NO - The change is cross-platform UI logic in the test explorer: `canRun` profile checks in `testingDecorations.ts` and a context-key rebuild of the rerun button in `testingExplorerView.ts`. It has no path, process, interpreter, native-binary or `isWindows` branches, so Linux covers it.",
+  "cost": 0.2014131
+ },
+ {
+  "n": 17406,
+  "t": "Keep the console input prompt editor alive while waiting for input",
+  "line": "WINDOWS: NO - The change keeps the `readline()` and Y/n prompt's in-memory text model alive with a `createModelReference` in `consoleInputModel.ts` and `activityPrompt.tsx`; it has no path, process, interpreter or platform branch, so Linux covers it.",
+  "cost": 0.1967994
+ },
+ {
+  "n": 17405,
+  "t": "Support R's `locator()` and `identify()` in the Plots pane",
+  "line": "WINDOWS: NO - The change adds a plot-point picker (the `locate_plot_point` UI comm request, the plot locator state and banner, and click-to-fraction math). It uses no paths, process spawning, interpreter discovery, native binaries or platform branches, so Linux covers it.",
+  "cost": 0.2515269
+ },
+ {
+  "n": 17404,
+  "t": "Show a sessionless notebook or Quarto file as not started in the session picker",
+  "line": "WINDOWS: NO - The change is only in-memory display logic for the interpreter picker, using URI helpers (`isEqual`, `basename`) and no platform branches, paths or process spawning, so Linux covers it.",
+  "cost": 0.20883410000000002
+ },
+ {
+  "n": 17401,
+  "t": "SQL in Quarto: run {sql} and {ggsql} cells in ggsql, with @connect-aware editor features",
+  "line": "WINDOWS: YES - `normalizeConnect` and `baseDirectoryOf` in `extensions/positron-sql/src/connect.ts` handle `\\` vs `/`, drive-letter case, `fsPath`, and relative `duckdb://`/`sqlite://` paths, and session.ts compares connections with them; a user reaches this by opening a `.qmd` or ggsql file on Windows with a `-- @connect: duckdb://C:\\...` or relative path and running cells or checking completions.",
+  "cost": 0.23156690000000005
+ },
+ {
+  "n": 17399,
+  "t": "positron-pdf-server: extract the PDF.js viewer with yauzl and fail on errors",
+  "line": "WINDOWS: NO - The only Windows-sensitive change is `download-pdfjs.ts`, a build-time `postinstall` script that now unzips with yauzl instead of PowerShell `Expand-Archive`. It runs during `npm install` and the build, not in the running app, so the Windows agent can't reach it, and the app only reads the files it extracts.",
+  "cost": 0.2170119
+ },
+ {
+  "n": 17395,
+  "t": "Save Plot Dialog: Add \"Maintain aspect ratio\" option",
+  "line": "WINDOWS: NO - The change is a Save Plot dialog aspect-ratio lock, checkbox styling and a render call. These are pure TypeScript math and CSS with no path, process, interpreter, native-binary or platform branches, so Linux covers it.",
+  "cost": 0.21749359999999998
+ },
+ {
+  "n": 17387,
+  "t": "Only register Python test profiles when pytest or unittest is enabled",
+  "line": "WINDOWS: NO - The change in `controller.ts` only adds or removes the Python test run profiles, using `onDidChangeConfiguration`, `workspaceFolders` and the `pytestEnabled`/`unittestEnabled` settings, with no path, process, interpreter or platform branch, so Linux covers it.",
+  "cost": 0.1976828
+ },
+ {
+  "n": 17385,
+  "t": "Assistant: add option for `openUrl` to wait for page to load",
+  "line": "WINDOWS: NO - The only runtime changes are the `waitForLoad` option on the Open URL in Viewer command (`positronPreviewActions.ts`) and a page-load listener in the web Viewer wrapper (`previewOverlayWebview.ts`). Both use URI, event and iframe APIs with no path handling, process spawning or platform branch, so Linux covers them.",
+  "cost": 0.197955
+ },
+ {
+  "n": 17384,
+  "t": "Preemptively pull in upstream patch for `Cmd+C` in a webview",
+  "line": "WINDOWS: NO - The change is a CSP hash plus a focus/selection check in the webview's browser-side `pre/index.html`. It has no path, process, interpreter, native-binary or platform branches, so it behaves the same on Windows and Linux.",
+  "cost": 0.18918769999999996
+ },
+ {
+  "n": 17375,
+  "t": "Address a quartet of problems with navigation in the Viewer pane",
+  "line": "WINDOWS: NO - The change reworks how the Viewer pane tracks webview frames: Electron frame-navigation events, URL and frame matching, and an iframe swap. None of it has a platform branch, path building or process spawning, so the Linux run covers it.",
+  "cost": 0.24154070000000002
+ },
+ {
+  "n": 17369,
+  "t": "show the version on interpreter definition rows with no description",
+  "line": "WINDOWS: NO - The only non-test change is `createInterpreterVariant` in `interpreterDefinitions.ts`, which joins the base picker label and description with `' · '` for the picker row. It is pure string logic with no path, process, interpreter-discovery or platform branch, so the Linux run covers it.",
+  "cost": 0.19241740000000002
+ }
+]
