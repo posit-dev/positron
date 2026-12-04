@@ -236,6 +236,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 			return;
 		}
 
+		// --- Start Positron ---
+		// Setup collapses on its own when the window is too short for it.
+		this.positronWorkModesAreas?.layout(height);
+		// --- End Positron ---
 		super.layout(width, height, top, left);
 	}
 
