@@ -105,10 +105,10 @@ Today a `/explore` with no focus is skipped when a run is already going on the s
 - A request is skipped only for an OS that already has a run going on that commit.
 - `/explore windows` while a Linux-only run is going starts a Windows run. That Windows run adds its line to the comment that already exists, and it does not post a new comment.
 - A plain `/explore` while a Windows run is going starts the Linux run, plus Windows only if Windows is not already running.
-- A plain `/explore` while a Linux run is going is skipped. The gate of that run already decided about Windows.
+- A plain `/explore` while a Linux run is going is skipped when the gate of that run decided about Windows. If that run came from `/explore linux`, no gate decided about Windows: the plain `/explore` runs the gate and starts a Windows run if the gate says yes. It does not start a second Linux run.
 - If every requested OS is already running, the bot answers "already running", as today.
 
-The comment records which OSes it covers, so the check can read that back. A request with a focus is never a repeat, as today.
+The comment records, for each OS, a machine-readable marker that the check reads: the OS, the positron-builds run ID, and how the OS was chosen (by the gate or by the person). For example: `<!-- explore-run os=windows run_id=123 chosen=person -->`. The check uses the run ID to ask the Actions API whether that run is still going. A request with a focus is never a repeat, as today.
 
 ### The result comment
 
@@ -126,11 +126,11 @@ Windows · pending              View run →
 - A line that is still running says "pending" and links to its run.
 - When the run ends, the line shows the counts and "View report", as today.
 - If the run fails or times out, its line says so and links to the run. The other line stays as it is.
-- The runs can end in any order. Each `report` job changes only its own line, so one does not overwrite the other.
+- The runs can end in any order. GitHub replaces the whole comment body on each edit, so two `report` jobs that edit at the same moment can lose a line. Each `report` job must read the latest body, change only its own line, write the body, then read it again. If its line is not there, or the other line went back to an older state, it repeats these steps, up to a fixed number of tries.
 - A Windows-only run shows only the Windows line.
 - The Windows focus shows on the Windows report page, not in the comment.
 
-For a `/explore` comment, the "off exploring" comment is posted before the gate runs. If the gate adds Windows, the comment gets the "Windows · pending" line after the gate answers. For an auto-run, the comment is posted after the gate, so it can show both lines from the start.
+For a `/explore` comment, the "off exploring" comment is posted before the gate runs. If the gate adds Windows, the comment gets the "Windows · pending" line after the gate answers, and the Linux line gets its "Linux ·" label at the same time. A comment never shows one labeled line next to one unlabeled line. For an auto-run, the comment is posted after the gate, so it can show both lines from the start.
 
 Until Phase 2, a bug that shows on both OSes can appear in both reports. The Windows focus is narrow, so I expect this to be rare.
 
@@ -149,6 +149,7 @@ These are my calls, not decisions that Marie made. She can change each one.
 - The submodule rule is code, not a prompt rule. `gate.mjs` maps a change to a native binary's submodule path (for example `extensions/positron-r/ark`) to Windows yes before it asks the model. Only code makes the #17421 case certain. The other version-bump rules stay in the prompt.
 - The gate gets the requested OSes as a new input. When only Windows is requested, the gate judges TESTABLE against the Windows environment description (`environment('win32')` in `lib.mjs`), not the Linux one. After T2, both descriptions list Postgres and Databricks, so the two rarely disagree.
 - A diff with only tests, docs or CI files is still declined for every OS.
+- The gate gives one TESTABLE verdict for the whole PR. When Linux is requested, it judges against the Linux description. Code that runs only on Windows is TESTABLE with Windows yes (rule 6), and Linux still runs, because Linux always runs when the PR is testable. The gate declines the whole run only when no requested OS can test it.
 
 ## Success
 
