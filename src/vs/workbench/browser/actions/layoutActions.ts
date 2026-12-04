@@ -42,6 +42,7 @@ import { IEditorGroupsService } from '../../services/editor/common/editorGroupsS
 import { PositronToggleTopActionBarVisibilityAction } from '../parts/positronTopActionBar/positronTopActionBarActions.js';
 import { PositronTopActionBarVisibleContext } from '../../common/contextkeys.js';  // eslint-disable-line no-duplicate-imports
 import { positronCustomLayoutOptions } from '../../services/positronLayout/browser/positronCustomViews.js';
+import { PositronWorkModesDisabledContext } from '../../services/positronWorkModes/common/workModesContextKeys.js';
 // --- End Positron ---
 
 // Register Icons
@@ -799,6 +800,10 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.resetViewLocations',
 			title: localize2('resetViewLocations', "Reset View Locations"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes lock every view in place.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -818,6 +823,10 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.moveView',
 			title: localize2('moveView', "Move View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes lock every view in place.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -964,7 +973,11 @@ class MoveFocusedViewAction extends Action2 {
 			id: 'workbench.action.moveFocusedView',
 			title: localize2('moveFocusedView', "Move Focused View"),
 			category: Categories.View,
-			precondition: FocusedViewContext.notEqualsTo(''),
+			// --- Start Positron ---
+			// Work modes lock every view in place.
+			// precondition: FocusedViewContext.notEqualsTo(''),
+			precondition: ContextKeyExpr.and(FocusedViewContext.notEqualsTo(''), PositronWorkModesDisabledContext),
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -1124,7 +1137,11 @@ registerAction2(class extends Action2 {
 			title: localize2('resetFocusedViewLocation', "Reset Focused View Location"),
 			category: Categories.View,
 			f1: true,
-			precondition: FocusedViewContext.notEqualsTo('')
+			// --- Start Positron ---
+			// Work modes lock every view in place.
+			// precondition: FocusedViewContext.notEqualsTo('')
+			precondition: ContextKeyExpr.and(FocusedViewContext.notEqualsTo(''), PositronWorkModesDisabledContext)
+			// --- End Positron ---
 		});
 	}
 

@@ -123,6 +123,14 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 				return dragData.id !== targetCompositeId;
 			}
 
+			// --- Start Positron ---
+			// While views cannot move (work modes), a drop on the other column
+			// would do nothing, so do not show a drop marker for it.
+			if (!this.viewDescriptorService.canMoveViews()) {
+				return false;
+			}
+			// --- End Positron ---
+
 			return true;
 		} else {
 
@@ -133,6 +141,13 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 			if (!viewDescriptor?.canMoveView) {
 				return false;
 			}
+
+			// --- Start Positron ---
+			// ... while views cannot move (work modes)
+			if (!this.viewDescriptorService.canMoveViews()) {
+				return false;
+			}
+			// --- End Positron ---
 
 			// ... to create a view container
 			return true;

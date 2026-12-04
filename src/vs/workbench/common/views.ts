@@ -661,6 +661,13 @@ export interface IViewDescriptorService {
 	// --- Start Positron ---
 	loadCustomViewDescriptor(customViewDescriptor: CustomPositronLayoutDescription): void;
 	// dumpViewCustomizations(): CustomViewDescriptor;
+	/**
+	 * Runs a callback that moves views while work modes are on. Work modes
+	 * lock every view in place, so the move methods return early unless they
+	 * run inside this callback. If the callback returns a promise, moves stay
+	 * allowed until it settles. Only the work mode service calls this.
+	 */
+	positronAllowMoves<T>(callback: () => T): T;
 	// --- End Positron ---
 
 	canMoveViews(): boolean;
