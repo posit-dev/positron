@@ -653,7 +653,11 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 		\$bash = 'HOME','SHELL','TERM','SHLVL','PWD','OLDPWD','_','EXEPATH','PLINK_PROTOCOL','ORIGINAL_PATH','ORIGINAL_TEMP','ORIGINAL_TMP','MANPATH','INFOPATH','PKG_CONFIG_PATH','ACLOCAL_PATH','CONFIG_SITE'
 		\$registry = @(([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' | Where-Object { \$_ } | ForEach-Object { \$_.TrimEnd('\\') })
 		\$gitRoot = '$GIT_ROOT\\'
-		\$env:Path = (\$env:Path -split ';' | Where-Object { \$_ -and (-not \$_.StartsWith(\$gitRoot, 'OrdinalIgnoreCase') -or \$registry -contains \$_.TrimEnd('\\')) }) -join ';'
+		# Of a Git folder the registry lists, keep the last copy: Git Bash puts its own copies first.
+		\$parts = @(\$env:Path -split ';' | Where-Object { \$_ })
+		\$last = @{}
+		for (\$i = 0; \$i -lt \$parts.Count; \$i++) { \$last[\$parts[\$i].TrimEnd('\\')] = \$i }
+		\$env:Path = (0..(\$parts.Count - 1) | Where-Object { \$p = \$parts[\$_]; -not \$p.StartsWith(\$gitRoot, 'OrdinalIgnoreCase') -or ((\$registry -contains \$p.TrimEnd('\\')) -and \$last[\$p.TrimEnd('\\')] -eq \$_) } | ForEach-Object { \$parts[\$_] }) -join ';'
 		\$kept = @(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name -and \$bash -notcontains \$_.Name -and \$_.Name -notmatch '^(MSYS|MINGW_)' })
 		# Names only, for debugging; the values may be secrets.
 		\$kept.Name | Set-Content -LiteralPath '$ENV_NAMES_NATIVE'
