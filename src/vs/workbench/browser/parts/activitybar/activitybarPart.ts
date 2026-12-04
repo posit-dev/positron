@@ -33,6 +33,9 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { Action2, IMenuService, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
+// --- Start Positron ---
+import { PositronWorkModesDisabledContext } from '../../../services/positronWorkModes/common/workModesContextKeys.js';
+// --- End Positron ---
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { getContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IViewDescriptorService, ViewContainerLocation, ViewContainerLocationToString } from '../../../common/views.js';
@@ -658,6 +661,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('default', "Default"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.DEFAULT),
+			// --- Start Positron ---
+			// Work modes hide the activity bar, so moving it does nothing.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 1
@@ -684,6 +691,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('top', "Top"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.TOP),
+			// --- Start Positron ---
+			// Work modes hide the activity bar, so moving it does nothing.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 2
@@ -710,6 +721,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('bottom', "Bottom"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.BOTTOM),
+			// --- Start Positron ---
+			// Work modes hide the activity bar, so moving it does nothing.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 3
@@ -736,6 +751,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('hide', "Hidden"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.HIDDEN),
+			// --- Start Positron ---
+			// Work modes hide the activity bar, so moving it does nothing.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 4
@@ -799,6 +818,10 @@ registerAction2(
 				id: 'workbench.action.focusActivityBar',
 				title: localize2('focusActivityBar', 'Focus Activity Bar'),
 				category: Categories.View,
+				// --- Start Positron ---
+				// Work modes hide the activity bar.
+				precondition: PositronWorkModesDisabledContext,
+				// --- End Positron ---
 				f1: true
 			});
 		}

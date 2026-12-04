@@ -43,6 +43,8 @@ import { compositeBarStorageKey } from '../../../services/positronWorkModes/comm
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
 // --- Start Positron ---
+import { PositronWorkModesDisabledContext } from '../../../services/positronWorkModes/common/workModesContextKeys.js';
+
 // The minimum sidebar part width is 170. Export this as a constant so that we can use this same
 // width in layout.ts where we set the default size (see LayoutStateKeys.SIDEBAR_SIZE.defaultValue
 // in layout.ts).
@@ -360,6 +362,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 				super({
 					id: ToggleActivityBarVisibilityActionId,
 					title: localize2('toggleActivityBar', "Toggle Activity Bar Visibility"),
+					// --- Start Positron ---
+					// Work modes hide the activity bar.
+					precondition: PositronWorkModesDisabledContext,
+					// --- End Positron ---
 				});
 			}
 			run(): Promise<void> {
