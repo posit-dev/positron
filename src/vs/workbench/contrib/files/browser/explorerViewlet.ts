@@ -6,8 +6,7 @@
 import './media/explorerviewlet.css';
 import { localize, localize2 } from '../../../../nls.js';
 // --- Start Positron ---
-import { ILocalizedString } from '../../../../nls.js'; // eslint-disable-line no-duplicate-imports
-import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+import { workModesExplorerMnemonic, workModesExplorerTitle } from './positronExplorerTitle.js';
 // --- End Positron ---
 import { mark } from '../../../../base/common/performance.js';
 import { VIEWLET_ID, VIEW_ID, IFilesConfiguration, ExplorerViewletVisibleContext } from '../common/files.js';
@@ -258,15 +257,8 @@ const viewContainerRegistry = Registry.as<IViewContainersRegistry>(Extensions.Vi
 
 // --- Start Positron ---
 // With work modes on, the Explorer is called "Files" everywhere a user sees its
-// name: its title row, the Command Palette, and the View menu. These getters run
-// each time a title is read, after the startup flag is set, so registering the
-// view group at file load is fine.
-const explorerTitle = localize2('explore', "Explorer");
-const filesTitle = localize2('positron.workModes.files', "Files");
-const positronExplorerTitle: ILocalizedString = {
-	get value() { return isWorkModesEnabled() ? filesTitle.value : explorerTitle.value; },
-	get original() { return isWorkModesEnabled() ? filesTitle.original : explorerTitle.original; },
-};
+// name: its title row, the Command Palette, and the View menu.
+const positronExplorerTitle = workModesExplorerTitle(localize2('explore', "Explorer"), localize2('positron.workModes.files', "Files"));
 const explorerMnemonic = localize({ key: 'miViewExplorer', comment: ['&& denotes a mnemonic'] }, "&&Explorer");
 const filesMnemonic = localize({ key: 'positron.workModes.miViewFiles', comment: ['&& denotes a mnemonic'] }, "&&Files");
 // --- End Positron ---
@@ -292,7 +284,7 @@ export const VIEW_CONTAINER: ViewContainer = viewContainerRegistry.registerViewC
 		// title: localize2('explore', "Explorer"),
 		// mnemonicTitle: localize({ key: 'miViewExplorer', comment: ['&& denotes a mnemonic'] }, "&&Explorer"),
 		title: positronExplorerTitle,
-		get mnemonicTitle() { return isWorkModesEnabled() ? filesMnemonic : explorerMnemonic; },
+		get mnemonicTitle() { return workModesExplorerMnemonic(explorerMnemonic, filesMnemonic); },
 		// --- End Positron ---
 		keybindings: { primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyE },
 		order: 0
