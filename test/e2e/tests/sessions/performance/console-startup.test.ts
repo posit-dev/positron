@@ -22,13 +22,6 @@ test.describe('Sessions: Console Startup', {
 	tag: [tags.WIN, tags.SESSIONS, tags.PERFORMANCE]
 }, () => {
 
-	// The first Python start in a worker may rescan and wait up to 15s for an environment
-	// row (sessions.ts). Pay that once here so it stays out of the timed window.
-	test.beforeAll(async function ({ sessions }) {
-		await sessions.start('python', { reuse: false });
-		await sessions.deleteAll();
-	});
-
 	test.afterEach(async function ({ hotKeys, sessions }) {
 		await hotKeys.closeAllEditors();
 		await sessions.deleteAll();
@@ -38,6 +31,13 @@ test.describe('Sessions: Console Startup', {
 		test(`Console Start: ${lang}`, { tag: lang === 'Python' ? [tags.PYTHON] : [tags.ARK] }, async function ({ sessions, metric }) {
 			// `reuse: false` forces a fresh create path rather than piggybacking on an existing idle session.
 			let sessionName = '';
+
+			// The first Python start in a file may rescan and wait up to 15s for an environment
+			// row (sessions.ts, #17656). Pay that untimed so it stays out of the metric.
+			if (runtime === 'python') {
+				await sessions.start('python', { reuse: false });
+				await sessions.deleteAll();
+			}
 
 			const { duration_ms } = await metric.sessions.start(async () => {
 				const info = await sessions.start(runtime, { reuse: false });
