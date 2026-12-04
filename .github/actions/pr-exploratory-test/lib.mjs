@@ -330,7 +330,7 @@ export function environment(platform, { fillEnv = true } = {}) {
 export const ENVIRONMENT = environment('linux', { fillEnv: false });
 
 /**
- * A job-log warning naming each `$VAR` environment() promises that `env` lacks, or null.
+ * A job-log warning naming each `$VAR` environment() promises that `env` leaves unset or empty, or null.
  * The job env lives in positron-builds, so a dropped secret would otherwise read as a finding.
  */
 export function missingEnvWarning(platform, env) {
