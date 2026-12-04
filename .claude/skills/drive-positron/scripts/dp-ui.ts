@@ -341,7 +341,7 @@ const target = (p: Parsed, role: string, name: string): Target =>
 
 export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 	ui: argv => {
-		const p = parse(argv, ['session', 'in', 'nth', 'wait', 'watch', 'for', 'every'], { click: 3, fill: 3, check: 3, choose: 4, watch: 2 }, ['partial', 'right', 'enter']);
+		const p = parse(argv, ['session', 'in', 'nth', 'wait', 'watch', 'for', 'every', 'env'], { click: 3, fill: 3, check: 3, choose: 4, watch: 2 }, ['partial', 'right', 'enter']);
 		if (p.flags.help || !p.rest[0]) { usage('ui.sh'); }
 		const [cmd, ...r] = p.rest;
 		const wait = seconds(p, 'wait', 2) * 1000;
@@ -356,15 +356,26 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 				need(2, 'the role and the name, such as button "Save"');
 				out = inPage(p.session, action, { ...target(p, r[0], r[1]), right: !!p.flags.right, kind: 'click', text: '', want: '', wait });
 				break;
-			case 'fill':
-				need(2, 'the field name and the text');
+			case 'fill': {
+				// --env reads the value here, so it never passes through the shell
+				// (Git Bash rewrites a /path argument) or into the log.
+				const env = p.flags.env === undefined ? '' : String(p.flags.env);
+				if (env && r.length > 1) { throw new Exit(2, { ok: false, error: 'give the field name and --env VAR, not the text too' }); }
+				need(env ? 1 : 2, 'the field name and the text, or --env VAR');
+				const text = env ? process.env[env] ?? '' : r[1];
+				if (env && !text) { throw new Exit(1, { ok: false, error: `$${env} is not set or is empty; nothing was filled` }); }
 				// A field can be a textbox, a spinbutton (a number), or a combobox; take the first that matches.
 				out = { ok: false, error: `no field named "${r[0]}"` };
 				for (const role of ['textbox', 'spinbutton', 'combobox', 'searchbox']) {
-					out = inPage(p.session, action, { ...target(p, role, r[0]), kind: 'fill', text: r[1], want: '', wait });
+					out = inPage(p.session, action, { ...target(p, role, r[0]), kind: 'fill', text, want: '', wait });
 					if (out.ok || !/^no visible /.test(String(out.error))) { break; }
 				}
+				if (env) {
+					out = JSON.parse(JSON.stringify(out).split(JSON.stringify(text).slice(1, -1)).join(`$${env}`));
+					r[1] = `$${env}`;
+				}
 				break;
+			}
 			case 'check':
 				need(2, 'the checkbox name and on or off');
 				if (r[1] !== 'on' && r[1] !== 'off') { throw new Exit(2, { ok: false, error: 'on or off' }); }

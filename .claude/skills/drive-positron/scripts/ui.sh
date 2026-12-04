@@ -25,6 +25,7 @@
 #   scripts/ui.sh --session NAME choose button Fit 50% --in Plots # open a menu, choose an item
 #   scripts/ui.sh --session NAME pick 'R 4.5.1'                   # a row of the open quick pick
 #   scripts/ui.sh --session NAME fill Name red_plot --in dialog
+#   scripts/ui.sh --session NAME fill 'HTTP Path' --env DATABRICKS_HTTP_PATH --in dialog
 #   scripts/ui.sh --session NAME check 'Use intrinsic size' off --in dialog
 #   scripts/ui.sh --session NAME watch Console --for 8 > watch.json &  # then act, then wait
 #
@@ -48,6 +49,10 @@
 #                         click so too): a menu the click opens stays open
 #   fill NAME TEXT        a field by its name: textbox, spinbutton, combobox or
 #                         searchbox
+#   fill NAME --env VAR   the same, with the value of $VAR, read by the helper:
+#                         it never passes through the shell (Git Bash rewrites
+#                         a /path argument), and the log and the output show
+#                         $VAR, not the value
 #   check NAME on|off     a checkbox, by the check mark drawn; reports "checked"
 #                         after, and "renamed" when the click renamed it (a
 #                         breakpoint row gains ", Disabled Breakpoint"): the

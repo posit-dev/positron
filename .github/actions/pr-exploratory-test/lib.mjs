@@ -302,6 +302,7 @@ export function environment(platform) {
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT` with the SQL warehouse at HTTP path `$DATABRICKS_HTTP_PATH`.',
 			'- Assistant keys for other providers, not signed in: OpenAI `$OPENAI_KEY`, Microsoft Foundry `$MS_FOUNDRY_KEY` at `$MS_FOUNDRY_BASE_URL`, Snowflake Cortex `$SNOWFLAKE_API_KEY` with `$SNOWFLAKE_ACCOUNT`, Databricks `$DATABRICKS_PAT` with `$DATABRICKS_WORKSPACE`.',
 		]),
+		'- To type one of these values into a form field, use `ui.sh fill NAME --env VAR`. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.',
 		'',
 		'Not available, and not installable in this run:',
 		'- Positron Web or server mode (no license), and any browser other than the Electron app.',
