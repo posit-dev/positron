@@ -21,6 +21,7 @@ import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 
 import { ViewContainer, IViewContainersRegistry, ViewContainerLocation, Extensions as ViewContainerExtensions, IViewsRegistry } from '../../../common/views.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ListPackageDocs, LookupHelpTopic, ReadHelpTopic, ReadVignette, ShowHelpAtCursor } from './positronHelpActions.js';
+import { PositronHelpContextKeysContribution } from './positronHelpContextKeys.js';
 
 // The Positron help view icon.
 const positronHelpViewIcon = registerIcon('positron-help-view-icon', Codicon.positronHelpView, nls.localize('positronHelpViewIcon', 'View icon of the Positron help view.'));
@@ -116,3 +117,5 @@ class PositronHelpContribution extends Disposable implements IWorkbenchContribut
 // by `ShowHelpAtCursor` are registered "too late", i.e. after the core set of system keybindings
 // have been set https://github.com/posit-dev/positron/issues/2523.
 registerWorkbenchContribution2(PositronHelpContribution.ID, PositronHelpContribution, WorkbenchPhase.BlockStartup);
+
+registerWorkbenchContribution2(PositronHelpContextKeysContribution.ID, PositronHelpContextKeysContribution, WorkbenchPhase.AfterRestored);
