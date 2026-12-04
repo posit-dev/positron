@@ -74,8 +74,9 @@ const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
  * is the job, and a run that talked itself out of that found nothing at all.
  *
  * Also answers whether the run should be on Windows: by rule for an Ark bump,
- * else by the model. A Windows answer on a branch whose test helpers predate
- * the Windows fixes declines the run, with a reason that says to merge main.
+ * else by the model. When the branch's test helpers predate the Windows fixes,
+ * a Windows answer declines a PR into main (the reason says to merge main) and
+ * sends a PR into any other branch to Linux.
  *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
  * explore anyway, keeping the rule's Windows answer and its helpers check: a

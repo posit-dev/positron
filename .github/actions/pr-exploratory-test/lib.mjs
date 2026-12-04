@@ -724,10 +724,7 @@ function autoRunNote(hasReport) {
 /**
  * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
  * is not on Windows or there is no note. The note is model text from the PR's
- * own words, so it is cleaned as a decline reason is, then held to one bounded
- * line. The note starts its own line in the block, so a leading heading, quote,
- * list, fence or thematic break is escaped, and a leading `Focus: ` is broken
- * up so the workflow's repeat check does not read the comment as a focused run.
+ * own words, so it is cleaned as a decline reason is and held to one line.
  */
 function whyWindows(os, note) {
 	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
@@ -735,7 +732,7 @@ function whyWindows(os, note) {
 		return '';
 	}
 	const safe = text
-		// A heading or list marker counts only before whitespace, so `**bold**` stays.
+		// The note starts its own line. A heading or list marker counts only before whitespace, so `**bold**` stays.
 		.replace(/^(?:#{1,6}(?=\s|$)|[+*-](?=\s|$)|>|`{3,}|~{3,}|(?<rule>[-*_])(?:\s*\k<rule>){2,}\s*$)/, '\\$&')
 		.replace(/^\d+(?=[.)](?:\s|$))/, '$&\\')
 		// test-exploratory.yml's busy_run reads a newline then `Focus: ` as a focused run.
