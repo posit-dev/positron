@@ -16,7 +16,8 @@ import { PositronVariablesViewPane } from './positronVariablesView.js';
 import { PositronVariablesRefreshAction } from './positronVariablesActions.js';
 import { IPositronVariablesService } from '../../../services/positronVariables/common/interfaces/positronVariablesService.js';
 import { ICommandAndKeybindingRule, KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
-import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution } from '../../../common/contributions.js';
+import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { PositronVariablesContextKeysContribution } from './positronVariablesContextKeys.js';
 import { Extensions as ViewContainerExtensions, IViewDescriptorService, IViewsRegistry, ViewContainer } from '../../../common/views.js';
 import { POSITRON_VARIABLES_COLLAPSE, POSITRON_VARIABLES_COPY_AS_HTML, POSITRON_VARIABLES_COPY_AS_TEXT, POSITRON_VARIABLES_EXPAND } from './positronVariablesIdentifiers.js';
 import { POSITRON_SESSION_CONTAINER, positronSessionViewIcon } from '../../positronSession/browser/positronSessionContainer.js';
@@ -257,3 +258,5 @@ Registry.
 // 	 */
 // 	readonly fixedWidthFont?: boolean;
 // }
+
+registerWorkbenchContribution2(PositronVariablesContextKeysContribution.ID, PositronVariablesContextKeysContribution, WorkbenchPhase.AfterRestored);
