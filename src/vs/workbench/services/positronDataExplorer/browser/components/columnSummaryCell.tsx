@@ -33,6 +33,82 @@ const SPARKLINE_HEIGHT = 20;
 const SPARKLINE_X_AXIS_HEIGHT = 0.5;
 
 /**
+ * Formats the percentage of missing values in a column for display.
+ * @param nullPercent The percentage of missing values, or undefined if it is not known yet.
+ * @returns The formatted percentage, or undefined if it is not known yet.
+ */
+export function formatNullPercent(nullPercent: number | undefined): string | undefined {
+	if (nullPercent === undefined) {
+		return undefined;
+	} else if (nullPercent <= 0) {
+		return '0%';
+	} else if (nullPercent >= 100) {
+		return '100%';
+	} else if (nullPercent > 0 && nullPercent < 1) {
+		return '<1%';
+	} else {
+		// Round the percentage down to an integer to avoid cluttering the UI with decimal places.
+		return `${Math.floor(nullPercent)}%`;
+	}
+}
+
+/**
+ * Gets the codicon class for a column's data type.
+ * @param typeDisplay The column's display type.
+ * @returns The codicon class.
+ */
+export function dataTypeIconClass(typeDisplay: ColumnDisplayType): string {
+	switch (typeDisplay) {
+		// Number (including all numeric subtypes).
+		case ColumnDisplayType.Floating:
+		case ColumnDisplayType.Integer:
+		case ColumnDisplayType.Decimal:
+			return 'codicon-positron-data-type-number';
+
+		// Boolean.
+		case ColumnDisplayType.Boolean:
+			return 'codicon-positron-data-type-boolean';
+
+		// String.
+		case ColumnDisplayType.String:
+			return 'codicon-positron-data-type-string';
+
+		// Date.
+		case ColumnDisplayType.Date:
+			return 'codicon-positron-data-type-date';
+
+		// Datetime and interval.
+		case ColumnDisplayType.Datetime:
+		case ColumnDisplayType.Interval:
+			return 'codicon-positron-data-type-date-time';
+
+		// Time.
+		case ColumnDisplayType.Time:
+			return 'codicon-positron-data-type-time';
+
+		// Object.
+		case ColumnDisplayType.Object:
+			return 'codicon-positron-data-type-object';
+
+		// Array.
+		case ColumnDisplayType.Array:
+			return 'codicon-positron-data-type-array';
+
+		// Struct.
+		case ColumnDisplayType.Struct:
+			return 'codicon-positron-data-type-struct';
+
+		// Unknown.
+		case ColumnDisplayType.Unknown:
+			return 'codicon-positron-data-type-unknown';
+
+		// This shouldn't ever happen.
+		default:
+			return 'codicon-question';
+	}
+}
+
+/**
  * ColumnSummaryCellProps interface.
  */
 interface ColumnSummaryCellProps {
@@ -225,24 +301,7 @@ export const ColumnSummaryCell = (props: ColumnSummaryCellProps) => {
 		const containerRef = useRef<HTMLDivElement>(null);
 
 		// Helper function to format the null percentage we display in the UI.
-		const getDisplayNullPercent = () => {
-			if (nullPercent === undefined) {
-				return undefined;
-			} else if (nullPercent <= 0) {
-				return '0%';
-			} else if (nullPercent >= 100) {
-				return '100%';
-			} else if (nullPercent > 0 && nullPercent < 1) {
-				return '<1%';
-			} else {
-				/**
-				 * We round the percentage to the nearest integer
-				 * when displaying it in the UI to avoid cluttering
-				 * the UI with too many decimal places.
-				 */
-				return `${Math.floor(nullPercent)}%`;
-			}
-		};
+		const getDisplayNullPercent = () => formatNullPercent(nullPercent);
 
 		// Create tooltip text based on nullPercent
 		const getTooltipText = () => {
@@ -419,60 +478,7 @@ export const ColumnSummaryCell = (props: ColumnSummaryCellProps) => {
 	};
 
 	// Set the data type icon.
-	const dataTypeIcon = (() => {
-		// Determine the alignment based on type.
-		switch (props.columnSchema.type_display) {
-			// Number (including all numeric subtypes).
-			case ColumnDisplayType.Floating:
-			case ColumnDisplayType.Integer:
-			case ColumnDisplayType.Decimal:
-				return 'codicon-positron-data-type-number';
-
-			// Boolean.
-			case ColumnDisplayType.Boolean:
-				return 'codicon-positron-data-type-boolean';
-
-			// String.
-			case ColumnDisplayType.String:
-				return 'codicon-positron-data-type-string';
-
-			// Date.
-			case ColumnDisplayType.Date:
-				return 'codicon-positron-data-type-date';
-
-			// Datetime.
-			case ColumnDisplayType.Datetime:
-				return 'codicon-positron-data-type-date-time';
-
-			// Time.
-			case ColumnDisplayType.Time:
-				return 'codicon-positron-data-type-time';
-
-			// Time.
-			case ColumnDisplayType.Interval:
-				return 'codicon-positron-data-type-date-time';
-
-			// Object.
-			case ColumnDisplayType.Object:
-				return 'codicon-positron-data-type-object';
-
-			// Array.
-			case ColumnDisplayType.Array:
-				return 'codicon-positron-data-type-array';
-
-			// Struct.
-			case ColumnDisplayType.Struct:
-				return 'codicon-positron-data-type-struct';
-
-			// Unknown.
-			case ColumnDisplayType.Unknown:
-				return 'codicon-positron-data-type-unknown';
-
-			// This shouldn't ever happen.
-			default:
-				return 'codicon-question';
-		}
-	})();
+	const dataTypeIcon = dataTypeIconClass(props.columnSchema.type_display);
 
 	// Get the expanded state of the column.
 	const expanded = props.instance.isColumnExpanded(props.columnIndex);

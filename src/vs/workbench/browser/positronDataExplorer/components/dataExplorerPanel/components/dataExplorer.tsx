@@ -32,6 +32,7 @@ import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY } from '../../../../../services/posit
 import { DataExplorerWidthClass, getWidthClass } from '../../../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
 import { observeElementWidth } from '../utility/observeElementWidth.js';
 import { NarrowLayoutBar } from './narrowLayoutBar.js';
+import { ColumnSummaryCards } from './columnSummaryCards.js';
 import { DataExplorerPart, getFocusedPart, revealColumnAndFocus } from '../utility/dataExplorerFocus.js';
 
 /**
@@ -89,11 +90,8 @@ export const DataExplorer = () => {
 	// The width class the Data Explorer shows. With the adaptive layout off it is always wide.
 	// With it on, it is undefined until the first width is measured, so that no grid mounts at a
 	// layout it is about to leave.
-	// TODO: medium renders the wide layout until the column summary cards exist.
 	const adaptiveLayout = usePositronConfiguration<boolean>(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY) === true;
-	const widthClass: DataExplorerWidthClass | undefined = !adaptiveLayout ?
-		'wide' :
-		measuredWidthClass === 'medium' ? 'wide' : measuredWidthClass;
+	const widthClass: DataExplorerWidthClass | undefined = adaptiveLayout ? measuredWidthClass : 'wide';
 	const showsSummaryOnly = widthClass === 'narrow' && !narrowShowsData;
 
 	// The summary panel's notice row, which reports that the summaries could not be calculated and
@@ -635,6 +633,25 @@ export const DataExplorer = () => {
 		</div>
 	);
 
+	/**
+	 * Renders the medium layout: the column summary cards above the data grid.
+	 * @returns The rendered medium layout.
+	 */
+	const renderMediumLayout = () => (
+		<div className='medium-layout'>
+			{renderSummaryHeader()}
+			{!summaryLoading && <ColumnSummaryCards instance={context.instance} />}
+			<div
+				className='data-grid-container'
+				data-part='data'
+				data-testid='data-explorer-data'
+			>
+				<PositronDataGrid instance={context.instance.tableDataDataGridInstance} />
+				<NoSearchResults />
+			</div>
+		</div>
+	);
+
 	// Render.
 	return (
 		<div
@@ -644,6 +661,7 @@ export const DataExplorer = () => {
 				{ 'summary-on-left': widthClass === 'wide' && layout === PositronDataExplorerLayout.SummaryOnLeft },
 				{ 'summary-on-right': widthClass === 'wide' && layout === PositronDataExplorerLayout.SummaryOnRight },
 				{ 'width-class-narrow': widthClass === 'narrow' },
+				{ 'width-class-medium': widthClass === 'medium' },
 				{ 'summary-loading': summaryLoading },
 				{ 'summary-showing-notice': summaryNotice },
 				{ 'summary-collapsed': widthClass === 'wide' && columnsCollapsed }
@@ -654,6 +672,7 @@ export const DataExplorer = () => {
 			<div ref={sortIndexExemplarRef} className='sort-index-exemplar' />
 
 			{widthClass === 'narrow' && renderNarrowLayout()}
+			{widthClass === 'medium' && renderMediumLayout()}
 			{widthClass === 'wide' && renderWideLayout()}
 		</div >
 	);
