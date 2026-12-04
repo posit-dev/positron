@@ -9,7 +9,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { ILocalizedString, localize, localize2 } from '../../../../nls.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
@@ -21,7 +21,7 @@ import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickin
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IPositronWorkModeService, PositronWorkModesEnabledContext, WORK_MODES, WorkModeDefinition, WorkModeId } from '../common/workModes.js';
 import '../common/workModesConfiguration.js';
-import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, WORK_MODES_VIEW_MOVES, WorkModesViewMove } from '../common/workModesViewGroups.js';
+import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, SHOW_MOVED_VIEW_MENU_WHEN, WORK_MODES_VIEW_MOVES, WorkModesViewMove } from '../common/workModesViewGroups.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 import { PositronWorkModeService } from './workModeService.js';
 
@@ -105,6 +105,21 @@ export class PositronWorkModesViewGroupsContribution extends Disposable implemen
 }
 
 registerWorkbenchContribution2(PositronWorkModesViewGroupsContribution.ID, PositronWorkModesViewGroupsContribution, WorkbenchPhase.BlockStartup);
+
+// Show Outline and Show Timeline, at the top of the Files "..." menu. They run
+// the views' own focus commands, which open the view in the right column.
+MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
+	command: { id: 'outline.focus', title: localize2('positron.workModes.showOutline', "Show Outline") },
+	when: SHOW_MOVED_VIEW_MENU_WHEN,
+	group: '0_positronWorkModes',
+	order: 1,
+});
+MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
+	command: { id: 'timeline.focus', title: localize2('positron.workModes.showTimeline', "Show Timeline") },
+	when: SHOW_MOVED_VIEW_MENU_WHEN,
+	group: '0_positronWorkModes',
+	order: 2,
+});
 
 /** The Command Palette category for work mode commands. */
 const WORK_MODE_CATEGORY = localize2('positron.workModes.category', "Mode");
