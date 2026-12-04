@@ -216,6 +216,23 @@
 .monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .watermark-actions .watermark-action .watermark-action-icon {
 	font-size: 14px;
 }
+
+/* The work modes empty state. Hidden unless this watermark shows it. */
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .positron-empty-state-container {
+	display: none;
+}
+
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper.positron-empty-state-active .positron-empty-state-container {
+	display: block;
+	/* Opt out of the watermark column's width cap, as .watermark-actions does. */
+	width: max-content;
+	max-width: calc(100cqi - 32px);
+}
+
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper.positron-empty-state-active .letterpress,
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper.positron-empty-state-active .shortcuts {
+	display: none;
+}
 /* --- End Positron --- */
 
 .monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .shortcuts {

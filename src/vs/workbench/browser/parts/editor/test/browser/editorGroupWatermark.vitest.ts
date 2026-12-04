@@ -11,7 +11,10 @@ import { IOpenerService } from '../../../../../../platform/opener/common/opener.
 import { createTestContainer } from '../../../../../../test/vitest/positronTestContainer.js';
 import { stubInterface } from '../../../../../../test/vitest/stubInterface.js';
 import { IPositronDocsService } from '../../../../../services/positronDocs/browser/positronDocsService.js';
+import { IEditorGroup } from '../../../../../services/editor/common/editorGroupsService.js';
+import { IEmptyStateWatermark, IPositronEmptyStateService } from '../../../../../services/positronEmptyState/browser/positronEmptyStateService.js';
 import { EditorGroupWatermark } from '../../editorGroupWatermark.js';
+import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 
 const DOCS_BASE_URL = 'https://positron.posit.co/docs';
 const TIPS_ENABLED = 'workbench.tips.enabled';
@@ -20,6 +23,7 @@ const SHOW_RELEASE_NOTES_COMMAND = 'update.showCurrentReleaseNotes';
 describe('EditorGroupWatermark', () => {
 	const open = vi.fn(async (_resource: URI | string) => true);
 	const executeCommand = vi.fn(async (_id: string) => undefined);
+	let registeredWatermark: IEmptyStateWatermark | undefined;
 
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
@@ -31,14 +35,20 @@ describe('EditorGroupWatermark', () => {
 			baseUrl: DOCS_BASE_URL,
 			getUrl: (path?: string) => path ? `${DOCS_BASE_URL}/${path}` : DOCS_BASE_URL,
 		}))
+		.stub(IPositronEmptyStateService, stubInterface<IPositronEmptyStateService>({
+			registerWatermark: (watermark: IEmptyStateWatermark) => {
+				registeredWatermark = watermark;
+				return Disposable.None;
+			},
+		}))
 		.build();
 
-	function renderWatermark(tipsEnabled: boolean) {
+	function renderWatermark(tipsEnabled: boolean, group?: IEditorGroup) {
 		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
 		configurationService.setUserConfiguration(TIPS_ENABLED, tipsEnabled);
 
 		const container = document.createElement('div');
-		ctx.disposables.add(ctx.instantiationService.createInstance(EditorGroupWatermark, container));
+		ctx.disposables.add(ctx.instantiationService.createInstance(EditorGroupWatermark, container, group));
 
 		const setTipsEnabled = (enabled: boolean) => {
 			configurationService.setUserConfiguration(TIPS_ENABLED, enabled);
@@ -61,7 +71,10 @@ describe('EditorGroupWatermark', () => {
 			button.click();
 		};
 
-		return { setTipsEnabled, buttonLabels, clickButton };
+		// eslint-disable-next-line no-restricted-syntax -- see comment above
+		const emptyState = () => container.querySelector<HTMLElement>('.positron-empty-state-container');
+
+		return { setTipsEnabled, buttonLabels, clickButton, emptyState };
 	}
 
 	describe('action buttons', () => {
@@ -118,6 +131,47 @@ describe('EditorGroupWatermark', () => {
 
 			await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
 			expect(open.mock.calls[0][0].toString()).toBe(`${DOCS_BASE_URL}/release-notes.html`);
+		});
+	});
+
+	describe('work modes empty state', () => {
+		const group = stubInterface<IEditorGroup>({});
+		const mount = (container: HTMLElement) => {
+			container.textContent = 'Empty state';
+			return toDisposable(() => container.textContent = '');
+		};
+
+		it('registers with its group', () => {
+			registeredWatermark = undefined;
+			renderWatermark(true, group);
+
+			expect(registeredWatermark?.group).toBe(group);
+		});
+
+		it('does not register without a group', () => {
+			registeredWatermark = undefined;
+			renderWatermark(true);
+
+			expect(registeredWatermark).toBeUndefined();
+		});
+
+		it('draws the empty state and the buttons, even with tips off', () => {
+			const { buttonLabels, emptyState } = renderWatermark(false, group);
+
+			registeredWatermark!.setEmptyState(mount);
+
+			expect(emptyState()).toHaveTextContent('Empty state');
+			expect(buttonLabels()).toEqual(['View Documentation', 'Release Notes']);
+		});
+
+		it('goes back to the hints when the empty state is removed', () => {
+			const { buttonLabels, emptyState } = renderWatermark(false, group);
+
+			registeredWatermark!.setEmptyState(mount);
+			registeredWatermark!.setEmptyState(undefined);
+
+			expect(emptyState()).toHaveTextContent('');
+			expect(buttonLabels()).toEqual([]);
 		});
 	});
 });
