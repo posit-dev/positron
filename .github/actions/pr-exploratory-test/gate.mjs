@@ -8,7 +8,7 @@
 // decline should not pay for any of it.
 
 import { appendFileSync, readFileSync } from 'node:fs';
-import { describeChange, ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, renderGateSummary, renderPrBody } from './lib.mjs';
+import { cleanNote, describeChange, ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, windowsByRule, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -24,10 +24,10 @@ mustEnv('ANTHROPIC_API_KEY');
 
 // The `reason` output is only a decline's: report shows it as why the run did
 // not happen. The summary says why either way.
-function emit(testable, reason, note = '', cost = undefined) {
-	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''}`);
+function emit(testable, reason, note = '', cost = undefined, windows = { windows: false, note: '' }) {
+	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''} windows=${windows.windows}`);
 	if (GITHUB_OUTPUT) {
-		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\n`);
+		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\n`);
 	}
 	// After the verdict is written, nothing may throw: main's catch would
 	// emit again, and a second testable=true would overrule a decline.
@@ -76,8 +76,16 @@ async function main() {
 		console.log(`[gate] no PR body: ${err}`);
 	}
 
+	// The platform table is shared with the positron-review skill.
+	let signals = '';
+	try {
+		signals = readFileSync(new URL('./platform-signals.md', import.meta.url), 'utf8');
+	} catch (err) {
+		console.log(`[gate] no platform table: ${err}`);
+	}
+
 	const prompt = [
-		'Decide whether a change is worth exploratory testing in this environment, and answer in one line.',
+		'Decide whether a change is worth exploratory testing in this environment, and answer in two lines.',
 		'',
 		'These are the files the change touches:',
 		'',
@@ -94,13 +102,15 @@ async function main() {
 		'',
 		'Answer NOT TESTABLE only when you can name the blocker:',
 		'- a dependency the change needs is not released or not pinned here, so the new behavior cannot run. A companion PR the description says this needs counts, unless it says that PR has shipped;',
-		'- the changed code path only runs on a platform this container is not;',
+		'- the changed code path only runs on macOS, or another platform this container is not. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES;',
 		'- the changed behavior is reachable only through something listed as not available above. A change that also touches UI or error handling reachable without it is TESTABLE;',
 		'- the diff changes nothing a user can observe (a refactor, a comment, tests or docs only).',
 		'',
 		'Awkward is not the same as impossible. A tool that has to be removed, a cache that has to be cleared, a window that has to be reloaded, a host that has to be blocked: that is the work, not a reason to decline it. If you are unsure, answer TESTABLE.',
 		'',
-		'Reply with exactly one line and nothing else:',
+		windowsQuestion(signals),
+		'',
+		'Reply with exactly two lines and nothing else:',
 		'',
 		'GATE: TESTABLE - <what a user could see change>',
 		'',
@@ -122,11 +132,14 @@ async function main() {
 	const gate = parseGate(texts.join('\n'));
 	// Fails open: an unparseable answer, a missing line or a refusal to commit
 	// all mean explore anyway. A gate whose own bugs skip runs is worse than none.
+	// A missing or unclear Windows answer means Linux, and never changes the verdict.
+	const byRule = windowsByRule(entries);
+	const windows = byRule ? { windows: true, note: byRule } : (parseWindows(texts.join('\n')) ?? { windows: false, note: '' });
 	if (gate && !gate.testable) {
 		emit('false', gate.reason, '', usd);
 		return;
 	}
-	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd);
+	emit('true', gate?.reason ?? '', gate ? '' : 'The check gave no clear verdict, so the run goes ahead.', usd, windows);
 }
 
 main().catch(err => {

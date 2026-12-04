@@ -219,6 +219,51 @@ export function parseWindows(text) {
 	return null;
 }
 
+/** Submodule paths that hold a native binary built separately for each OS. */
+export const NATIVE_SUBMODULES = ['extensions/positron-r/ark'];
+
+/**
+ * The Windows note when a changed path is a native submodule, else ''. A bump
+ * of one is a new binary for Windows, so the model is not asked.
+ */
+export function windowsByRule(entries) {
+	const hit = entries.find(e => NATIVE_SUBMODULES.includes(e.path));
+	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
+}
+
+/** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
+export function cleanNote(note) {
+	return String(note).replace(/\s+/g, ' ').trim().slice(0, 500);
+}
+
+/**
+ * The prompt block that asks the gate its second question: does the changed
+ * code behave differently on Windows. `signals` is the platform table.
+ */
+export function windowsQuestion(signals) {
+	return [
+		'Then answer a second question: does the changed code behave differently on Windows than on Linux? Answer YES only for code that a Windows user would see behave differently. Whether you can reach that code here is not part of this question; the question above decides that.',
+		'',
+		'- A version bump of a native binary (Kallichore, Ark, PET, ruff, pyrefly) is YES, and so is a change to a submodule path that holds one, such as `extensions/positron-r/ark`. A bump of an extension that is the same on every OS is NO.',
+		'- A shared code path that Linux also runs is NO.',
+		'- "This may ship" is not evidence. Name the code that behaves differently, or answer NO.',
+		'- A PR tag written as `@:win` on a change that is not a version bump is a hint to look harder, not a rule. Version bumps carry that tag by default, so ignore it on a bump.',
+		'- Code that runs only on Windows is TESTABLE, with WINDOWS: YES. Do not decline it for running on another platform.',
+		'',
+		'Look for these signals, using only the rows of this table that name Windows, plus explicit `isWindows` and `win32` branches:',
+		'',
+		signals,
+		'',
+		'Write it on the second line of your reply, after the GATE line:',
+		'',
+		'WINDOWS: YES - <the code that behaves differently on Windows>',
+		'',
+		'or',
+		'',
+		'WINDOWS: NO',
+	].join('\n');
+}
+
 /**
  * Whether a path can change what a user sees. Tests, docs and this harness's
  * own files cannot, so a diff made only of them is declined before the model

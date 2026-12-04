@@ -143,6 +143,12 @@ outputs:
   cost:
     description: "Gate mode: the gate's cost in USD"
     value: ${{ steps.agent.outputs.cost }}
+  windows:
+    description: "Gate mode: true when the changed code behaves differently on Windows"
+    value: ${{ steps.agent.outputs.windows }}
+  windows_note:
+    description: "Gate mode: the code that behaves differently on Windows, on one line"
+    value: ${{ steps.agent.outputs.windows_note }}
 runs:
   using: composite
   steps:

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -747,4 +747,21 @@ test('missingEnvWarning names only the listed variables the job leaves unset', (
 test('environment tells the agent which listed variables are not set, and says nothing when all are', () => {
 	assert.match(environment('win32', { missing: ['DATABRICKS_PAT'] }), /- Not set in this run: `\$DATABRICKS_PAT`\./);
 	assert.doesNotMatch(environment('win32'), /Not set in this run/);
+});
+
+test('windowsByRule answers yes for a native submodule bump only', () => {
+	assert.match(windowsByRule([{ path: 'extensions/positron-r/ark' }, { path: 'README.md' }]), /positron-r\/ark/);
+	assert.strictEqual(windowsByRule([{ path: 'extensions/positron-r/src/ark.ts' }]), '');
+});
+
+test('cleanNote gives one capped line', () => {
+	assert.strictEqual(cleanNote('a\r\n\tb   c'), 'a b c');
+	assert.strictEqual(cleanNote('x'.repeat(2000)).length, 500);
+});
+
+test('windowsQuestion states the six rules and the answer format', () => {
+	const q = windowsQuestion('| signal | targets |');
+	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |']) {
+		assert.ok(q.includes(part), part);
+	}
 });
