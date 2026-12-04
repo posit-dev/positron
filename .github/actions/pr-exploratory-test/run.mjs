@@ -19,7 +19,7 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, cleanNote, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -34,6 +34,8 @@ const CDP_PORT = mustEnv('CDP_PORT');
 const MODEL = process.env.MODEL || 'opus';
 // What the person asked to test; empty tests the diff.
 const FOCUS = process.env.FOCUS || '';
+// Model-written by the gate, so cleaned to one capped line.
+const PRIORITY = cleanNote(process.env.PRIORITY || '');
 // Unset leaves each model at its own default effort.
 const EFFORT = process.env.EFFORT || '';
 const MAX_TURNS = parsePosIntEnv('MAX_TURNS', 200, process.env.MAX_TURNS);
@@ -97,8 +99,8 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 `;
 
 // The agent runs the branch's own helpers, which may predate `fill --env`.
-const UI_SH = join(REPO_ROOT, '.claude/skills/drive-positron/scripts/ui.sh');
-const FILL_ENV = existsSync(UI_SH) && /--env VAR/.test(readFileSync(UI_SH, 'utf8'));
+const UI_SH = join(REPO_ROOT, WINDOWS_HELPERS_FILE);
+const FILL_ENV = existsSync(UI_SH) && readFileSync(UI_SH, 'utf8').includes(FILL_ENV_MARKER);
 
 const CI_TAIL = `
 
@@ -223,7 +225,7 @@ async function main() {
 		'',
 		'## Your task',
 		'',
-		buildTaskLine(FOCUS, upstream),
+		buildTaskLine(FOCUS, upstream, PRIORITY),
 		'',
 		...(knownBrief ? [knownBrief, ''] : []),
 		// The app arguments the workflow launched the PR instance with, which a packaged build needs too (--no-sandbox as root).
