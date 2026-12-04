@@ -304,6 +304,10 @@ registerAction2(class extends SwitchCompositeViewAction {
 			id: 'workbench.action.previousPanelView',
 			title: localize2('previousPanelView', "Previous Panel View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes have no bottom panel.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: true
 		}, ViewContainerLocation.Panel, -1);
 	}
@@ -315,6 +319,10 @@ registerAction2(class extends SwitchCompositeViewAction {
 			id: 'workbench.action.nextPanelView',
 			title: localize2('nextPanelView', "Next Panel View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes have no bottom panel.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: true
 		}, ViewContainerLocation.Panel, 1);
 	}
@@ -568,6 +576,10 @@ class MovePanelToSidePanelAction extends MoveViewsBetweenPanelsAction {
 			id: MovePanelToSidePanelAction.ID,
 			title: localize2('movePanelToSecondarySideBar', "Move Panel Views To Secondary Side Bar"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes have no bottom panel.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: false
 		});
 	}
@@ -580,6 +592,10 @@ export class MovePanelToSecondarySideBarAction extends MoveViewsBetweenPanelsAct
 			id: MovePanelToSecondarySideBarAction.ID,
 			title: localize2('movePanelToSecondarySideBar', "Move Panel Views To Secondary Side Bar"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// Work modes have no bottom panel.
+			precondition: PositronWorkModesDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
