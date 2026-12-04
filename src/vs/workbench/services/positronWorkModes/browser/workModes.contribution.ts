@@ -5,9 +5,11 @@
 
 import { Codicon } from '../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
@@ -94,3 +96,28 @@ function registerModeAction(mode: WorkModeDefinition): void {
 for (const mode of WORK_MODES) {
 	registerModeAction(mode);
 }
+
+/**
+ * Cmd+J toggles the right column while work modes are on. Its weight is
+ * higher than Toggle Panel's, so it wins the key. The terminal also lists it
+ * among the commands the shell does not receive.
+ */
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'positron.workModes.toggleRightColumn',
+			title: localize2('positron.workModes.toggleRightColumn', "Toggle Right Column"),
+			f1: false,
+			precondition: PositronWorkModesEnabledContext,
+			keybinding: {
+				primary: KeyMod.CtrlCmd | KeyCode.KeyJ,
+				weight: KeybindingWeight.WorkbenchContrib + 1,
+				when: PositronWorkModesEnabledContext,
+			},
+		});
+	}
+
+	run(accessor: ServicesAccessor): void {
+		accessor.get(IPositronWorkModeService).toggleRightColumn();
+	}
+});

@@ -9,7 +9,6 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { ILocalizedString, localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { createDecorator, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { ASSISTANT_ENABLED_KEY, openPositAssistantEditorPanel } from '../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
@@ -126,14 +125,7 @@ export function workModeAnnouncement(mode: WorkModeDefinition): string {
 	return localize('positron.workModes.announce', "{0} mode", mode.label.value);
 }
 
-/** The current mode of this window. Set only while work modes are on. */
-export const PositronWorkModeContext = new RawContextKey<WorkModeId | undefined>('positronWorkMode', undefined, localize('positron.workModes.currentContext', "The current work mode of the window."));
-
-/**
- * Whether work modes are on in this window. Set once at startup from the
- * setting, so a `when` clause does not change until the window reloads.
- */
-export const PositronWorkModesEnabledContext = new RawContextKey<boolean>('positronWorkModes.enabled', false, localize('positron.workModes.enabledContext', "Whether work modes are on in this window."));
+export { PositronWorkModeContext, PositronWorkModesEnabledContext } from './workModesContextKeys.js';
 
 export const IPositronWorkModeService = createDecorator<IPositronWorkModeService>('positronWorkModeService');
 
@@ -162,4 +154,10 @@ export interface IPositronWorkModeService {
 	 * pick runs the mode's `onEnter`. Defaults to `user`.
 	 */
 	setMode(id: WorkModeId, options?: { source: 'user' | 'restore' }): Promise<void>;
+
+	/**
+	 * Closes the right column if it is open. Otherwise opens it, if it has a
+	 * tab to show, and focuses its view. Work modes bind Cmd+J to this.
+	 */
+	toggleRightColumn(): void;
 }

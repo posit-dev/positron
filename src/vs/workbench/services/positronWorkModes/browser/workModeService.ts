@@ -3,23 +3,25 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { getActiveElement, isAncestorOfActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { mainWindow } from '../../../../base/browser/window.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { ViewContainerLocation } from '../../../common/views.js';
+import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { ASSISTANT_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
 import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IExtensionService } from '../../extensions/common/extensions.js';
-import { IWorkbenchLayoutService } from '../../layout/browser/layoutService.js';
+import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
@@ -49,7 +51,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	/** Whether Chat could open Posit Assistant when the settings last changed. */
 	private _chatAvailable: boolean;
 
-	private readonly _modeContextKey: IContextKey<WorkModeId | undefined>;
+	private readonly _modeContextKey: IContextKey<string | undefined>;
 
 	private readonly _onDidChangeMode = this._register(new Emitter<WorkModeId>());
 	readonly onDidChangeMode = this._onDidChangeMode.event;
@@ -63,6 +65,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		@ILogService private readonly _logService: ILogService,
 		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
 		@IStorageService private readonly _storageService: IStorageService,
+		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
 		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
 	) {
@@ -147,11 +150,25 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	 */
 	private async restoreAtStartup(): Promise<void> {
 		await this._layoutService.whenRestored;
+
+		// The layout may have restored the panel, and Positron's panel maximize
+		// block may have hidden the editor area. Undo both.
+		this.hideBottomPanel();
+		if (!this._layoutService.isVisible(Parts.EDITOR_PART, mainWindow)) {
+			this._layoutService.setPartHidden(false, Parts.EDITOR_PART);
+		}
+		this._register(this._layoutService.onDidChangePartVisibility(e => {
+			if (e.partId === Parts.PANEL_PART && e.visible) {
+				this.onDidShowBottomPanel();
+			}
+		}));
+
 		const hadEditors = this._editorService.editors.length > 0;
 		const callNumber = this._setModeCount;
 		await this.setMode(this._current, { source: 'restore' });
 
 		await this._extensionService.whenInstalledExtensionsRegistered();
+		this.watchForBottomPanelViewGroups();
 
 		// Skip it if the user already picked a mode, or editors restored.
 		if (hadEditors || this._current !== 'chat' || this._setModeCount !== callNumber + 1) {
@@ -166,6 +183,79 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		this._chatAvailable = isChatAvailable(this._configurationService);
 		if (!wasAvailable && this._chatAvailable && this._current === 'chat') {
 			this._onEnterSequencer.queue(() => this.runOnEnter(getWorkMode('chat')));
+		}
+	}
+
+	/**
+	 * Opens the right column if it has a tab to show, or closes it. Bound to
+	 * Cmd+J in place of Toggle Panel, since work modes have no bottom panel.
+	 */
+	toggleRightColumn(): void {
+		if (this._layoutService.isVisible(Parts.AUXILIARYBAR_PART)) {
+			const container = this._layoutService.getContainer(mainWindow, Parts.AUXILIARYBAR_PART);
+			const hadFocus = !!container && isAncestorOfActiveElement(container);
+			this._layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART);
+			if (hadFocus) {
+				this.focusEditorOrSidebar();
+			}
+			return;
+		}
+		if (this._paneCompositePartService.getVisiblePaneCompositeIds(ViewContainerLocation.AuxiliaryBar).length === 0) {
+			status(localize('positron.workModes.noViewsToShow', "No views to show"));
+			return;
+		}
+		this._layoutService.setPartHidden(false, Parts.AUXILIARYBAR_PART);
+		this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)?.focus();
+	}
+
+	/** Hides the bottom panel if it is showing. */
+	private hideBottomPanel(): void {
+		if (this._layoutService.isVisible(Parts.PANEL_PART)) {
+			this._layoutService.setPartHidden(true, Parts.PANEL_PART);
+		}
+	}
+
+	/**
+	 * Something showed the bottom panel. Hide it again, and put focus back on
+	 * the element that had it, since hiding the panel moves focus to the editor.
+	 */
+	private onDidShowBottomPanel(): void {
+		const focusedBefore = getActiveElement();
+		// Hide it outside the layout's own show call.
+		queueMicrotask(() => {
+			this.hideBottomPanel();
+			if (isStillOnScreen(focusedBefore) && getActiveElement() !== focusedBefore) {
+				focusedBefore.focus();
+			}
+		});
+	}
+
+	/**
+	 * Moves view groups that land in the bottom panel after startup to the
+	 * right column. Comments registers on first use, and an extension the user
+	 * installs can add a panel view group.
+	 */
+	private watchForBottomPanelViewGroups(): void {
+		this._register(this._viewDescriptorService.onDidChangeViewContainers(({ added }) => {
+			for (const { container, location } of added) {
+				if (location === ViewContainerLocation.Panel) {
+					this.moveToRightColumn(container);
+				}
+			}
+		}));
+		this._register(this._viewDescriptorService.onDidChangeContainerLocation(({ viewContainer, to }) => {
+			if (to === ViewContainerLocation.Panel) {
+				this.moveToRightColumn(viewContainer);
+			}
+		}));
+	}
+
+	/** Moves a view group to the right column. */
+	private moveToRightColumn(container: ViewContainer): void {
+		try {
+			this._viewDescriptorService.moveViewContainerToLocation(container, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes');
+		} catch (error) {
+			this._logService.error(`[work modes] Could not move ${container.id} to the right column.`, error);
 		}
 	}
 
@@ -198,16 +288,17 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	 * moves it to the active editor, or else to the left column's view.
 	 */
 	private restoreFocus(focusedBefore: Element | null): void {
-		const stillOnScreen = isHTMLElement(focusedBefore)
-			&& focusedBefore !== focusedBefore.ownerDocument.body
-			&& focusedBefore.isConnected
-			&& (typeof focusedBefore.checkVisibility !== 'function' || focusedBefore.checkVisibility());
-		if (stillOnScreen) {
+		if (isStillOnScreen(focusedBefore)) {
 			if (getActiveElement() !== focusedBefore) {
 				focusedBefore.focus();
 			}
 			return;
 		}
+		this.focusEditorOrSidebar();
+	}
+
+	/** Focuses the active editor, or else the left column's view. */
+	private focusEditorOrSidebar(): void {
 		const activeEditor = this._editorService.activeEditorPane;
 		if (activeEditor) {
 			activeEditor.focus();
@@ -215,4 +306,12 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		}
 		this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
 	}
+}
+
+/** Whether an element can still take focus: it is in the page and visible. */
+function isStillOnScreen(element: Element | null): element is HTMLElement {
+	return isHTMLElement(element)
+		&& element !== element.ownerDocument.body
+		&& element.isConnected
+		&& (typeof element.checkVisibility !== 'function' || element.checkVisibility());
 }

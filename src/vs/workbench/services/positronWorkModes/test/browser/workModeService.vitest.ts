@@ -18,10 +18,11 @@ import type { Mock } from 'vitest';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPaneComposite } from '../../../../common/panecomposite.js';
-import { ViewContainerLocation } from '../../../../common/views.js';
+import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { IExtensionService } from '../../../extensions/common/extensions.js';
-import { IWorkbenchLayoutService } from '../../../layout/browser/layoutService.js';
+import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
 import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
@@ -46,6 +47,15 @@ describe('PositronWorkModeService', () => {
 	let executeCommand: Mock<(commandId: string) => Promise<undefined>>;
 	let openPaneComposite: Mock<IPaneCompositePartService['openPaneComposite']>;
 	let focusSidebarView: Mock<() => void>;
+	let focusRightColumnView: Mock<() => void>;
+	let visibleParts: Set<Parts>;
+	let rightColumnTabs: string[];
+	let setPartHidden: Mock<(hidden: boolean, part: Parts) => void>;
+	let moveViewContainerToLocation: Mock<(container: ViewContainer, location: ViewContainerLocation) => void>;
+	const partVisibilityEmitter = new Emitter<IPartVisibilityChangeEvent>();
+	const viewContainersEmitter = new Emitter<{ added: { container: ViewContainer; location: ViewContainerLocation }[]; removed: { container: ViewContainer; location: ViewContainerLocation }[] }>();
+	const containerLocationEmitter = new Emitter<{ viewContainer: ViewContainer; from: ViewContainerLocation; to: ViewContainerLocation }>();
+	const rightColumnElement = document.createElement('div');
 
 	beforeEach(() => {
 		setWorkModesEnabled(true);
@@ -59,6 +69,17 @@ describe('PositronWorkModeService', () => {
 		executeCommand = vi.fn(async (_commandId: string) => undefined);
 		openPaneComposite = vi.fn<IPaneCompositePartService['openPaneComposite']>(async () => stubInterface<IPaneComposite>({ focus: vi.fn() }));
 		focusSidebarView = vi.fn();
+		focusRightColumnView = vi.fn();
+		visibleParts = new Set([Parts.EDITOR_PART, Parts.SIDEBAR_PART]);
+		rightColumnTabs = ['workbench.panel.positronPlotsContainer'];
+		setPartHidden = vi.fn((hidden: boolean, part: Parts) => {
+			if (hidden) {
+				visibleParts.delete(part);
+			} else {
+				visibleParts.add(part);
+			}
+		});
+		moveViewContainerToLocation = vi.fn();
 
 		const inst = ctx.instantiationService;
 		inst.stub(IConfigurationService, configurationService);
@@ -75,13 +96,27 @@ describe('PositronWorkModeService', () => {
 		});
 		inst.stub(IPaneCompositePartService, {
 			openPaneComposite,
-			getActivePaneComposite: () => stubInterface<IPaneComposite>({ focus: focusSidebarView }),
+			getActivePaneComposite: (location: ViewContainerLocation) => stubInterface<IPaneComposite>({
+				focus: location === ViewContainerLocation.AuxiliaryBar ? focusRightColumnView : focusSidebarView,
+			}),
+			getVisiblePaneCompositeIds: () => rightColumnTabs,
 		});
 		inst.stub(IStorageService, {
 			get: ((key: string, scope: StorageScope) => scope === StorageScope.WORKSPACE ? storage.get(key) : undefined) as IStorageService['get'],
 			store: (key: string, value: string) => storage.set(key, value),
 		});
-		inst.stub(IWorkbenchLayoutService, { get whenRestored() { return layoutRestored.p; } });
+		inst.stub(IWorkbenchLayoutService, {
+			get whenRestored() { return layoutRestored.p; },
+			isVisible: ((part: Parts, _targetWindow?: Window) => visibleParts.has(part)) as IWorkbenchLayoutService['isVisible'],
+			setPartHidden,
+			onDidChangePartVisibility: partVisibilityEmitter.event,
+			getContainer: (() => rightColumnElement) as IWorkbenchLayoutService['getContainer'],
+		});
+		inst.stub(IViewDescriptorService, {
+			onDidChangeViewContainers: viewContainersEmitter.event,
+			onDidChangeContainerLocation: containerLocationEmitter.event,
+			moveViewContainerToLocation,
+		});
 		inst.stub(IWorkspaceContextService, { getWorkbenchState: () => workbenchState });
 	});
 
@@ -365,6 +400,81 @@ describe('PositronWorkModeService', () => {
 
 			expect(service.current).toBe('chat');
 			expect(executeCommand).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('no bottom panel', () => {
+		it('hides a restored panel and shows a hidden editor area before the mode applies', async () => {
+			visibleParts = new Set([Parts.PANEL_PART]);
+			await createService({ registerExtensions: false });
+			expect({
+				panel: visibleParts.has(Parts.PANEL_PART),
+				editor: visibleParts.has(Parts.EDITOR_PART),
+			}).toEqual({ panel: false, editor: true });
+		});
+
+		it('hides the panel again when something shows it, and puts focus back', async () => {
+			await createService();
+			const input = document.createElement('textarea');
+			document.body.appendChild(input);
+			input.focus();
+
+			visibleParts.add(Parts.PANEL_PART);
+			partVisibilityEmitter.fire({ partId: Parts.PANEL_PART, visible: true });
+			// Showing the panel moved focus away.
+			input.blur();
+			await timeout(0);
+
+			expect(visibleParts.has(Parts.PANEL_PART)).toBe(false);
+			expect(input).toHaveFocus();
+			input.remove();
+		});
+
+		it('moves a view group that registers into the panel after startup to the right column', async () => {
+			await createService();
+			const comments = stubInterface<ViewContainer>({ id: 'workbench.panel.comments' });
+
+			viewContainersEmitter.fire({ added: [{ container: comments, location: ViewContainerLocation.Panel }], removed: [] });
+			containerLocationEmitter.fire({ viewContainer: comments, from: ViewContainerLocation.AuxiliaryBar, to: ViewContainerLocation.Panel });
+			viewContainersEmitter.fire({ added: [{ container: comments, location: ViewContainerLocation.AuxiliaryBar }], removed: [] });
+
+			expect(moveViewContainerToLocation.mock.calls).toEqual([
+				[comments, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'],
+				[comments, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'],
+			]);
+		});
+	});
+
+	describe('toggleRightColumn', () => {
+		it('opens the right column and focuses its view', async () => {
+			const service = await createService();
+			service.toggleRightColumn();
+			expect(visibleParts.has(Parts.AUXILIARYBAR_PART)).toBe(true);
+			expect(focusRightColumnView).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not open an empty right column, and says so', async () => {
+			rightColumnTabs = [];
+			const service = await createService();
+			service.toggleRightColumn();
+			expect(visibleParts.has(Parts.AUXILIARYBAR_PART)).toBe(false);
+			expect(mockStatus).toHaveBeenCalledWith('No views to show');
+		});
+
+		it('closes the right column, and moves focus to the left column\'s view when focus was inside it', async () => {
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			const service = await createService();
+			const button = document.createElement('button');
+			rightColumnElement.appendChild(button);
+			document.body.appendChild(rightColumnElement);
+			button.focus();
+
+			service.toggleRightColumn();
+
+			expect(visibleParts.has(Parts.AUXILIARYBAR_PART)).toBe(false);
+			expect(focusSidebarView).toHaveBeenCalledTimes(1);
+			rightColumnElement.remove();
+			button.remove();
 		});
 	});
 
