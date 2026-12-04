@@ -10,7 +10,7 @@
 // view's accessibility tree, so a click that did nothing says so. ui.sh wraps
 // these.
 
-import { count, Exit, inPage, log, logRead, notACommand, parse, seconds, treeLine, usage, type Json, type PageFn, type Parsed } from './dp-lib.ts';
+import { count, Exit, inPage, isSetVariable, log, logRead, notACommand, parse, seconds, treeLine, usage, type Json, type PageFn, type Parsed } from './dp-lib.ts';
 
 interface Target { scope: string; role: string; name: string; partial: boolean; nth: number; watch: string; right?: boolean }
 
@@ -380,10 +380,11 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 				// --env reads the value here, so it never passes through the shell
 				// (Git Bash rewrites a /path argument) or into the log.
 				const env = p.flags.env === undefined ? '' : String(p.flags.env);
+				// Not repeated in the error: it may be a value, such as an expanded "$TOKEN".
+				if (p.flags.env !== undefined && !isSetVariable(env)) { throw new Exit(1, { ok: false, error: '--env takes the name of a variable that is set, not a value; nothing was filled' }); }
 				if (env && r.length > 1) { throw new Exit(2, { ok: false, error: 'give the field name and --env VAR, not the text too' }); }
 				need(env ? 1 : 2, 'the field name and the text, or --env VAR');
-				const text = env ? process.env[env] ?? '' : r[1];
-				if (env && !text) { throw new Exit(1, { ok: false, error: `$${env} is not set or is empty; nothing was filled` }); }
+				const text = env ? String(process.env[env]) : r[1];
 				// A field can be a textbox, a spinbutton (a number), or a combobox; take the first that matches.
 				out = { ok: false, error: `no field named "${r[0]}"` };
 				for (const role of ['textbox', 'spinbutton', 'combobox', 'searchbox']) {
@@ -391,6 +392,10 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 					if (out.ok || !/^no visible /.test(String(out.error))) { break; }
 				}
 				if (env) {
+					// A field that changes what it is given would show an altered copy of the value.
+					if (!out.ok && String(out.error).includes(' after filling "')) {
+						out = { ...out, error: `"${r[0]}" does not hold the value of $${env} after filling: the field changed it` };
+					}
 					out = hideValue(out, text, env);
 					r[1] = `$${env}`;
 				}

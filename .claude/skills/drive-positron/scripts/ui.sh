@@ -116,4 +116,17 @@
 # there or the action did not take, 2 on a usage error.
 
 # Implemented in dp-ui.ts.
+# Git Bash rewrites a /path value in the environment of the node it starts,
+# so keep the variable that --env names out of that conversion.
+for ((i = 1; i <= $#; i++)); do
+	NAME=""
+	case "${!i}" in
+		--env) j=$((i + 1)); NAME="${!j:-}" ;;
+		--env=*) NAME="${!i#--env=}" ;;
+	esac
+	if [[ "$NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+		export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}$NAME="
+	fi
+done
+
 exec node "$(dirname "${BASH_SOURCE[0]}")/dp.ts" ui "$@"

@@ -733,5 +733,10 @@ test('missingEnvWarning names only the listed variables the job leaves unset', (
 	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
 	assert.equal(missingEnvWarning('win32', all), null);
 	const warning = missingEnvWarning('win32', { ...all, DATABRICKS_HTTP_PATH: '', DATABRICKS_PAT: undefined });
-	assert.deepEqual(warning.match(/: ([A-Z_, ]+)\./)[1].split(', ').sort(), ['DATABRICKS_HTTP_PATH', 'DATABRICKS_PAT']);
+	assert.deepEqual(warning.match(/: (?<names>[A-Z_, ]+)\./).groups.names.split(', ').sort(), ['DATABRICKS_HTTP_PATH', 'DATABRICKS_PAT']);
+});
+
+test('environment tells the agent which listed variables are not set, and says nothing when all are', () => {
+	assert.match(environment('win32', { missing: ['DATABRICKS_PAT'] }), /- Not set in this run: `\$DATABRICKS_PAT`\./);
+	assert.doesNotMatch(environment('win32'), /Not set in this run/);
 });

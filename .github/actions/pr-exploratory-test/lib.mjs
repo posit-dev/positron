@@ -279,7 +279,7 @@ export function describeChange({ git, base, head }) {
  * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
  * The gate rules for the Linux run, so it reads ENVIRONMENT.
  */
-export function environment(platform, { fillEnv = true } = {}) {
+export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
@@ -304,10 +304,11 @@ export function environment(platform, { fillEnv = true } = {}) {
 		]),
 		// A branch older than `ui.sh fill --env` rejects the flag (#17625).
 		...(fillEnv
-			? ['- To type one of these values into a form field, use `ui.sh fill NAME --env VAR`. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.']
+			? [`- To type one of these values into a form field, use \`ui.sh fill NAME --env VAR\`, not a command that has the shell expand the value. The helper reads the value itself, so the shell cannot change it and the log shows only the variable name.${windows ? ' In any other command, put `MSYS_NO_PATHCONV=1` first: Git Bash rewrites a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, into a `C:/Program Files/Git/...` path.' : ''}`]
 			: windows
 				? ['- To type one of these values into a form field, put `MSYS_NO_PATHCONV=1` before the command. Otherwise Git Bash rewrites a value that starts with `/`, such as `$DATABRICKS_HTTP_PATH`, into a `C:/Program Files/Git/...` path.']
 				: []),
+		...(missing.length ? [`- Not set in this run: ${missing.map(n => `\`$${n}\``).join(', ')}. Treat anything that needs one as not available.`] : []),
 		'',
 		'Not available, and not installable in this run:',
 		'- Positron Web or server mode (no license), and any browser other than the Electron app.',
@@ -330,12 +331,17 @@ export function environment(platform, { fillEnv = true } = {}) {
 export const ENVIRONMENT = environment('linux', { fillEnv: false });
 
 /**
- * A job-log warning naming each `$VAR` environment() promises that `env` leaves unset or empty, or null.
+ * The name of each `$VAR` environment() promises that `env` leaves unset or empty.
  * The job env lives in positron-builds, so a dropped secret would otherwise read as a finding.
  */
-export function missingEnvWarning(platform, env) {
+export function missingVariables(platform, env) {
 	const names = [...new Set(environment(platform).match(/\$[A-Z][A-Z0-9_]*/g) ?? [])].map(n => n.slice(1));
-	const missing = names.filter(n => !env[n]);
+	return names.filter(n => !env[n]);
+}
+
+/** A job-log warning that names the missing variables, or null when all are set. */
+export function missingEnvWarning(platform, env) {
+	const missing = missingVariables(platform, env);
 	return missing.length
 		? `::warning title=Exploratory run missing variables::The agent is told these exist, but the job does not set them: ${missing.join(', ')}. Pass them in explore-pr.yml or drop them from environment() in lib.mjs.`
 		: null;

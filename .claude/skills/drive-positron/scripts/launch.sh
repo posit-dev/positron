@@ -654,7 +654,7 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 		\$registry = @(([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' | Where-Object { \$_ } | ForEach-Object { \$_.TrimEnd('\\') })
 		\$gitRoot = '$GIT_ROOT\\'
 		\$env:Path = (\$env:Path -split ';' | Where-Object { \$_ -and (-not \$_.StartsWith(\$gitRoot, 'OrdinalIgnoreCase') -or \$registry -contains \$_.TrimEnd('\\')) }) -join ';'
-		\$kept = @(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name -and \$bash -notcontains \$_.Name -and \$_.Name -notmatch '^(MSYSTEM|MINGW_)' })
+		\$kept = @(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name -and \$bash -notcontains \$_.Name -and \$_.Name -notmatch '^(MSYS|MINGW_)' })
 		# Names only, for debugging; the values may be secrets.
 		\$kept.Name | Set-Content -LiteralPath '$ENV_NAMES_NATIVE'
 		\$vars = [string[]]@(\$kept | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
