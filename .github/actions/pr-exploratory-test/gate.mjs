@@ -38,8 +38,7 @@ function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOW
 		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\n`);
 	}
 	verdictWritten = true;
-	// After the verdict is written, nothing may throw: main's catch would
-	// emit again, and a second testable=true would overrule a decline.
+	// The verdict is written; a summary that cannot be written must not fail the gate.
 	if (GITHUB_STEP_SUMMARY) {
 		try {
 			appendFileSync(GITHUB_STEP_SUMMARY, renderGateSummary(testable === 'true', reason, note, cost));
@@ -74,8 +73,8 @@ const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
  * the Windows fixes declines the run, with a reason that says to merge main.
  *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
- * explore anyway, keeping the rule's Windows answer: a gate whose own bugs skip
- * runs is worse than no gate.
+ * explore anyway, keeping the rule's Windows answer and its helpers check: a
+ * gate whose own bugs skip runs is worse than no gate.
  */
 async function main() {
 	// Free, and not up to the model: a diff with no product file in it has
