@@ -37,6 +37,7 @@ import { Part } from './part.js';
 import { clamp } from '../../base/common/numbers.js';
 import { IPositronTopActionBarService } from '../services/positronTopActionBar/browser/positronTopActionBarService.js';
 import { SIDEBAR_PART_MINIMUM_WIDTH } from './parts/sidebar/sidebarPart.js';
+import { IPositronTabFilterService } from '../services/positronTabFilter/common/positronTabFilter.js';
 // --- End Positron ---
 import { IStatusbarService } from '../services/statusbar/browser/statusbar.js';
 import { IFileService } from '../../platform/files/common/files.js';
@@ -349,6 +350,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 	private auxiliaryWindowService!: IAuxiliaryWindowService;
 	// --- Start Positron ---
 	private positronTopActionBarService!: IPositronTopActionBarService;
+	private positronTabFilterService!: IPositronTabFilterService;
 	// --- End Positron ---
 
 	private state!: ILayoutState;
@@ -389,6 +391,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		accessor.get(IBannerService);
 		// --- Start Positron ---
 		this.positronTopActionBarService = accessor.get(IPositronTopActionBarService);
+		this.positronTabFilterService = accessor.get(IPositronTabFilterService);
 		// --- End Positron ---
 
 		// Listeners
@@ -1311,7 +1314,15 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 			mark('code/willRestoreAuxiliaryBar');
 
-			await this.openViewContainer(ViewContainerLocation.AuxiliaryBar, this.state.initialization.views.containerToRestore.auxiliaryBar);
+			// --- Start Positron ---
+			// With work modes on, reopen the last view group only if the
+			// current mode shows its tab. Otherwise open a shown one, or none.
+			// await this.openViewContainer(ViewContainerLocation.AuxiliaryBar, this.state.initialization.views.containerToRestore.auxiliaryBar);
+			const auxiliaryBarContainerToRestore = this.positronTabFilterService.pickViewContainer(this.state.initialization.views.containerToRestore.auxiliaryBar);
+			if (auxiliaryBarContainerToRestore) {
+				await this.openViewContainer(ViewContainerLocation.AuxiliaryBar, auxiliaryBarContainerToRestore);
+			}
+			// --- End Positron ---
 
 			mark('code/didRestoreAuxiliaryBar');
 		})());
@@ -2603,6 +2614,12 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 					.getViewContainersByLocation(ViewContainerLocation.AuxiliaryBar)
 					.find(viewContainer => this.hasViews(viewContainer.id))?.id;
 			}
+
+			// --- Start Positron ---
+			// With work modes on, open only a view group whose tab the current
+			// mode shows. With none shown, the column opens empty.
+			viewletToOpen = this.positronTabFilterService.pickViewContainer(viewletToOpen);
+			// --- End Positron ---
 
 			if (viewletToOpen) {
 				this.openViewContainer(ViewContainerLocation.AuxiliaryBar, viewletToOpen, !skipLayout);
