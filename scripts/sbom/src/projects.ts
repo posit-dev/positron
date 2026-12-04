@@ -24,8 +24,9 @@ const CORE_PROJECTS: Project[] = [
 	{ name: 'Ark (R Kernel)', path: './extensions/positron-r/ark/crates/ark', type: 'rust' }
 ];
 
-// Test-only entries of excludedExtensions in build/lib/extensions.ts. The other
-// entries there are bundled into extensions that ship, so they stay in the SBOM.
+// Extensions that no release has: the test-only entries of excludedExtensions
+// in build/lib/extensions.ts. The other entries there are in a release by a
+// different route (the build bundles or packages them), so they are scanned.
 const NOT_SHIPPED_EXTENSIONS = new Set([
 	'vscode-api-tests',
 	'vscode-colorize-tests',

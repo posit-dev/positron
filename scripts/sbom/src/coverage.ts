@@ -21,14 +21,17 @@ interface LockEntry {
 }
 
 /**
- * What the SBOM does not have. An empty report means that the SBOM is complete
- * as far as this check can see.
+ * The result of the comparison of the SBOM with the lock files. It is written
+ * to SBOM-coverage.json, and release-generate-sbom.yml in positron-builds reads
+ * the three keys by name: change that workflow when a key changes here.
  */
 export interface CoverageReport {
-	/** Projects that gave no SBOM at all. */
+	/** Projects, and components that an install script downloads, that are not in the SBOM at all. */
 	failedProjects: string[];
-	/** For each project, the `name@version` of each production package that its SBOM does not have. */
+	/** For each project, the `name@version` of each production package that the SBOM does not have. */
 	uncoveredPackages: Record<string, string[]>;
+	/** For each project, the `name@version` of each package that the scanner left out and that came from the lock file. */
+	filledFromLock: Record<string, string[]>;
 }
 
 const NODE_MODULES = 'node_modules/';
@@ -43,8 +46,9 @@ function id(item: { name: string; version?: string }): string {
 }
 
 /**
- * The production packages in the package-lock.json of a project.
- * Optional and peer packages are left out, because not every install has them.
+ * The production packages in the package-lock.json of a project. Optional
+ * packages are included: one install has only those of its platform, but the
+ * releases ship each of them (the native DuckDB and Copilot packages).
  */
 function productionPackages(project: Project): LockPackage[] | undefined {
 	const lockPath = resolvePath(getRepoRoot(), project.path, 'package-lock.json');
@@ -58,7 +62,7 @@ function productionPackages(project: Project): LockPackage[] | undefined {
 		if (at === -1 || !entry.version) {
 			continue;
 		}
-		if (entry.dev || entry.devOptional || entry.optional || entry.peer || entry.link || entry.inBundle || entry.extraneous) {
+		if (entry.dev || entry.devOptional || entry.link || entry.extraneous) {
 			continue;
 		}
 		const item = { name: entry.name ?? key.slice(at + NODE_MODULES.length), version: entry.version };
@@ -103,7 +107,7 @@ export function addPackagesFromLock(project: Project, bom: BOM): string[] {
  * `boms` has one entry for each project, in the same order.
  */
 export function checkCoverage(projects: Project[], boms: BOM[]): CoverageReport {
-	const report: CoverageReport = { failedProjects: [], uncoveredPackages: {} };
+	const report: CoverageReport = { failedProjects: [], uncoveredPackages: {}, filledFromLock: {} };
 	projects.forEach((project, index) => {
 		const components = boms[index].components ?? [];
 		if (project.type !== 'npm') {

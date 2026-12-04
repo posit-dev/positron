@@ -12,13 +12,20 @@ function readPackageJson(extension: string) {
 	return JSON.parse(readFileSync(resolvePath(getRepoRoot(), 'extensions', extension, 'package.json'), 'utf-8'));
 }
 
+export interface VendoredComponents {
+	components: Component[];
+	/** Components whose version is no longer where this file reads it. */
+	missing: string[];
+}
+
 /**
  * Components that an install script downloads into an extension. No lock file
  * lists them as a production package, so no scanner finds them. Each version
  * comes from the same place that the install script reads.
  */
-export function getVendoredComponents(): Component[] {
+export function getVendoredComponents(): VendoredComponents {
 	const components: Component[] = [];
+	const missing: string[] = [];
 
 	// extensions/positron-duckdb/scripts/install-excel-extension.ts
 	const excelVersion: string | undefined = readPackageJson('positron-duckdb').positron?.binaryDependencies?.duckdbExcelExtension;
@@ -31,6 +38,8 @@ export function getVendoredComponents(): Component[] {
 			description: 'DuckDB excel extension (native), downloaded into extensions/positron-duckdb/resources',
 			externalReferences: [{ type: 'distribution', url: `https://extensions.duckdb.org/${excelVersion}/` }]
 		});
+	} else {
+		missing.push('duckdb-excel-extension');
 	}
 
 	// extensions/positron-pdf-server/scripts/download-pdfjs.ts
@@ -46,7 +55,9 @@ export function getVendoredComponents(): Component[] {
 			description: 'PDF.js viewer, downloaded into extensions/positron-pdf-server/pdfjs-dist',
 			externalReferences: [{ type: 'distribution', url: `https://github.com/mozilla/pdf.js/releases/tag/v${pdfjsVersion}` }]
 		});
+	} else {
+		missing.push('pdfjs-viewer');
 	}
 
-	return components;
+	return { components, missing };
 }

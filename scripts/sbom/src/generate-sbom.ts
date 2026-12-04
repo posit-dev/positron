@@ -83,9 +83,11 @@ async function main() {
 	});
 
 	console.log('\n=== Packages that the scanner left out ===\n');
+	const filledFromLock: Record<string, string[]> = {};
 	repoProjects.forEach((project, index) => {
 		const added = addPackagesFromLock(project, projectBoms[index]);
 		if (added.length > 0) {
+			filledFromLock[project.name] = added;
 			console.log(`[LOCK] ${project.name}: added ${added.length} packages from its lock file: ${added.join(', ')}`);
 		}
 	});
@@ -156,12 +158,12 @@ async function main() {
 		depIndex++;
 	}
 
-	const vendoredComponents = getVendoredComponents();
-	for (const component of vendoredComponents) {
+	const vendored = getVendoredComponents();
+	for (const component of vendored.components) {
 		completeBom.components.push(component);
 		rootDependency.dependsOn.push(component['bom-ref']);
 	}
-	console.log(`Added ${vendoredComponents.length} components that install scripts download`);
+	console.log(`Added ${vendored.components.length} components that install scripts download`);
 
 	// Write the complete SBOM to disk
 	const outputPath = resolvePath(__dirname, '../SBOM.json');
@@ -170,15 +172,21 @@ async function main() {
 	// Bootstrap extensions are not checked: they are clones of other repositories,
 	// and an extension with no dependencies looks the same as one that failed.
 	const coverage = checkCoverage(repoProjects, projectBoms.slice(0, repoProjects.length));
+	coverage.filledFromLock = filledFromLock;
+	coverage.failedProjects.push(...vendored.missing.map(name => `Downloaded component: ${name}`));
 	const coveragePath = resolvePath(__dirname, '../SBOM-coverage.json');
 	writeFileSync(coveragePath, JSON.stringify(coverage, null, 2));
 
 	console.log('\n=== Coverage Check ===\n');
 	if (isComplete(coverage)) {
 		console.log(`[OK] The SBOM has each production package of the ${repoProjects.length} projects in this repository`);
+		const filled = Object.values(filledFromLock).reduce((count, names) => count + names.length, 0);
+		if (filled > 0) {
+			console.log(`     ${filled} of them came from a lock file, not from the scanner (see filledFromLock in the report)`);
+		}
 	} else {
 		for (const name of coverage.failedProjects) {
-			console.error(`[INCOMPLETE] No SBOM for project: ${name}`);
+			console.error(`[INCOMPLETE] Not in the SBOM: ${name}`);
 		}
 		for (const [name, missing] of Object.entries(coverage.uncoveredPackages)) {
 			console.error(`[INCOMPLETE] ${name}: ${missing.length} packages of its lock file are not in the SBOM: ${missing.slice(0, 20).join(', ')}`);
