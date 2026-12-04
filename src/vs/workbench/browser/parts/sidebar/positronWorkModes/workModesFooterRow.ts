@@ -37,7 +37,7 @@ import { IAuthenticationService } from '../../../../services/authentication/comm
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { IUserDataProfileService } from '../../../../services/userDataProfile/common/userDataProfile.js';
-import { AccountsActivityActionViewItem, GlobalActivityActionViewItem, isAccountsActionVisible } from '../../globalCompositeBar.js';
+import { AccountsActivityActionViewItem, GlobalActivityActionViewItem } from '../../globalCompositeBar.js';
 import { CustomMenubarControl } from '../../titlebar/menubarControl.js';
 
 /** The height of the Manage and Accounts row, in pixels. Keep in sync with workModesSidebar.css. */
@@ -63,12 +63,22 @@ function badgeColors(options: IBaseActionViewItemOptions) {
 	};
 }
 
+/**
+ * Whether the footer row shows Accounts. A key of its own, so hiding Accounts
+ * here leaves the activity bar and title bar as they were.
+ */
+export const WORK_MODES_ACCOUNTS_VISIBILITY_KEY = 'positron.workModes.showAccounts';
+
+export function isWorkModesAccountsVisible(storageService: IStorageService): boolean {
+	return storageService.getBoolean(WORK_MODES_ACCOUNTS_VISIBILITY_KEY, StorageScope.PROFILE, true);
+}
+
 function setAccountsVisible(storageService: IStorageService, visible: boolean): void {
-	storageService.store(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, visible, StorageScope.PROFILE, StorageTarget.USER);
+	storageService.store(WORK_MODES_ACCOUNTS_VISIBILITY_KEY, visible, StorageScope.PROFILE, StorageTarget.USER);
 }
 
 /** The right-click menu of both buttons. Matches the one the title bar shows. */
-function contextMenuActions(storageService: IStorageService, isAccount: boolean): IAction[] {
+export function contextMenuActions(storageService: IStorageService, isAccount: boolean): IAction[] {
 	const actions: IAction[] = [];
 	if (isAccount) {
 		actions.push(toAction({ id: 'hideAccounts', label: localize('positron.workModes.hideAccounts', "Hide Accounts"), run: () => setAccountsVisible(storageService, false) }));
@@ -76,8 +86,8 @@ function contextMenuActions(storageService: IStorageService, isAccount: boolean)
 		actions.push(toAction({
 			id: 'toggle.hideAccounts',
 			label: localize('positron.workModes.accounts', "Accounts"),
-			checked: isAccountsActionVisible(storageService),
-			run: () => setAccountsVisible(storageService, !isAccountsActionVisible(storageService)),
+			checked: isWorkModesAccountsVisible(storageService),
+			run: () => setAccountsVisible(storageService, !isWorkModesAccountsVisible(storageService)),
 		}));
 	}
 	return actions;
@@ -228,13 +238,13 @@ export class WorkModesFooterRow extends Disposable {
 		this.updateActions();
 
 		// Hide Accounts writes this key. A profile switch changes its value too.
-		this._register(this._storageService.onDidChangeValue(StorageScope.PROFILE, AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, this._store)(() => this.updateActions()));
+		this._register(this._storageService.onDidChangeValue(StorageScope.PROFILE, WORK_MODES_ACCOUNTS_VISIBILITY_KEY, this._store)(() => this.updateActions()));
 		this._register(userDataProfileService.onDidChangeCurrentProfile(() => this.updateActions()));
 	}
 
 	/** Draws Manage, and Accounts unless the user hid it. */
 	private updateActions(): void {
-		const accountsVisible = isAccountsActionVisible(this._storageService);
+		const accountsVisible = isWorkModesAccountsVisible(this._storageService);
 		const shownIds = this._actionBar.viewItems.map(item => item.action?.id);
 		const wantedIds = accountsVisible ? [GLOBAL_ACTIVITY_ID, ACCOUNTS_ACTIVITY_ID] : [GLOBAL_ACTIVITY_ID];
 		if (shownIds.length === wantedIds.length && shownIds.every((id, index) => id === wantedIds[index])) {
