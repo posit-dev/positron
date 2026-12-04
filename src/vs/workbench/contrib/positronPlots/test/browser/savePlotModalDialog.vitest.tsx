@@ -648,6 +648,20 @@ describe('Save Plot dialog PDF page', () => {
 		}));
 	});
 
+	// Save commits a size still being typed, so the page it remembers is that custom size.
+	it('remembers a custom page when Save is pressed while a size is being typed', async () => {
+		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf, keepRatio: false });
+
+		await pick(user, 'Size', 'Letter');
+		await retype(user, widthInput(), '3.5');
+		await save(user, onSave);
+
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+			pdfSize: { preset: 'custom', orientation: 'portrait', width: 3.5, height: 8.5 },
+		}));
+	});
+
 	it('opens on a remembered page', async () => {
 		const { user } = await open({ format: PlotRenderFormat.Pdf, suggestedPdfSize: { preset: 'a4', orientation: 'portrait' } });
 

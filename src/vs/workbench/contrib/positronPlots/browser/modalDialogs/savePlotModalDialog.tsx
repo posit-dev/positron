@@ -164,6 +164,13 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		}
 		return suggested;
 	});
+	// The latest page, set together with the state. Save reads it: Save first commits a size still
+	// being typed, which changes the page after this render's callbacks were made.
+	const pdfChoiceRef = useRef(pdfChoice);
+	const updatePdfChoice = (choice: PdfSizeChoice) => {
+		pdfChoiceRef.current = choice;
+		setPdfChoice(choice);
+	};
 	const pdfSize = resolvePdfSize(pdfChoice, paneInches);
 	const isPdf = format === PlotRenderFormat.Pdf;
 	const inputRef = useRef<HTMLInputElement>(null!);
@@ -208,7 +215,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			resolution: isRasterFormat(format) ? resolution : undefined,
 			resolutionPicked,
 			// A PDF saved at its intrinsic size has no page size to remember.
-			pdfSize: isPdf && !useIntrinsic ? pdfChoice : undefined,
+			pdfSize: isPdf && !useIntrinsic ? pdfChoiceRef.current : undefined,
 		}));
 	};
 
@@ -227,9 +234,9 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			return;
 		}
 		const inches = toInches(steps);
-		setPdfChoice({
+		updatePdfChoice({
 			preset: 'custom',
-			orientation: orientationOf(inches.width, inches.height, pdfChoice.orientation),
+			orientation: orientationOf(inches.width, inches.height, pdfChoiceRef.current.orientation),
 			width: inches.width,
 			height: inches.height,
 		});
@@ -250,7 +257,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 
 	/** Chooses a page and shows its size in the size editor. */
 	const choosePdfPage = (choice: PdfSizeChoice) => {
-		setPdfChoice(choice);
+		updatePdfChoice(choice);
 		dialog.editorRef.current?.setSize(toSteps(resolvePdfSize(choice, paneInches)));
 	};
 
