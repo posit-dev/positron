@@ -43,8 +43,8 @@ const KEYS = {
 	plots: 'positronPlots.hasPlots',
 	viewer: 'positronViewer.hasContent',
 	help: 'positronHelp.hasContent',
-	console: 'positronConsole.hasInstances',
-	variables: 'positronVariables.hasSession',
+	console: 'positronConsoleInstanceCount',
+	variables: 'positronPackages.hasActiveSession',
 };
 
 const { mockStatus } = vi.hoisted(() => ({ mockStatus: vi.fn() }));
@@ -97,8 +97,16 @@ describe('PositronRightColumnService', () => {
 			get current() { return mode; },
 			onDidChangeMode: modeEmitter.event,
 		});
+		// `keys` says whether each view has content. Console's key is a count, and the
+		// Plots rule also reads where plots are shown.
+		const contextValue = (key: string) => {
+			if (key === KEYS.console) {
+				return keys.get(key) ? 1 : 0;
+			}
+			return key === 'positronPlotsLocation' ? plotsLocation : keys.get(key);
+		};
 		inst.stub(IContextKeyService, {
-			getContextKeyValue: ((key: string) => keys.get(key)) as IContextKeyService['getContextKeyValue'],
+			contextMatchesRules: rules => !rules || rules.evaluate({ getValue: <T>(key: string) => contextValue(key) as T }),
 			onDidChangeContext: contextEmitter.event,
 		});
 		inst.stub(IViewDescriptorService, {
@@ -287,11 +295,25 @@ describe('PositronRightColumnService', () => {
 		mode = 'reviewChanges';
 		const service = await createService();
 		plotEmitter.fire(stubInterface<IPositronPlotClient>({}));
-		helpEmitter.fire(stubInterface<IHelpEntry>({}));
+		helpEmitter.fire(stubInterface<IHelpEntry>({ targetUrl: 'http://localhost:1234/doc/plot.html' }));
 		helpEmitter.fire(undefined);
 		previewEmitter.fire('preview');
 		await settle();
 		expect(service.shown).toEqual(['plots', 'viewer', 'help']);
+	});
+
+	it('does not show Help for the welcome page Help loads at startup', async () => {
+		const service = await createService();
+		helpEmitter.fire(stubInterface<IHelpEntry>({ targetUrl: 'welcome.html' }));
+		await settle();
+		expect(service.shown).toEqual([]);
+	});
+
+	it('does not count plots shown in a separate window as Plots content', async () => {
+		plotsLocation = PlotsDisplayLocation.AuxiliaryWindow;
+		keys.set(KEYS.plots, true);
+		const service = await createService();
+		expect(service.shown).toEqual([]);
 	});
 
 	it('does not show Plots for a plot that goes to a separate window', async () => {

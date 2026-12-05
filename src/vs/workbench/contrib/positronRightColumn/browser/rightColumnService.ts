@@ -7,37 +7,37 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, ContextKeyExpression, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../common/views.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
-import { IPositronPlotsService, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
+import { IPositronPlotsService, PlotsDisplayLocation, POSITRON_PLOTS_LOCATION_CONTEXT } from '../../../services/positronPlots/common/positronPlots.js';
+import { PositronConsoleInstanceCountContext } from '../../../common/contextkeys.js';
 import { IPositronTabFilterService, pickShownViewContainer } from '../../../services/positronTabFilter/common/positronTabFilter.js';
 import { getWorkMode, IPositronWorkModeService } from '../../../services/positronWorkModes/common/workModes.js';
+import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
-import { POSITRON_CONSOLE_HAS_INSTANCES } from '../../positronConsole/browser/positronConsoleContextKeys.js';
-import { POSITRON_HELP_HAS_CONTENT } from '../../positronHelp/browser/positronHelpContextKeys.js';
 import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
-import { POSITRON_PLOTS_HAS_PLOTS } from '../../positronPlots/browser/positronPlotsContextKeys.js';
+import { isHelpTopic } from '../../positronWorkModes/browser/workModesContentKeys.js';
 import { POSITRON_VIEWER_HAS_CONTENT } from '../../positronPreview/browser/positronPreviewActions.js';
 import { IPositronPreviewService } from '../../positronPreview/browser/positronPreviewSevice.js';
-import { POSITRON_VARIABLES_HAS_SESSION } from '../../positronVariables/browser/positronVariablesContextKeys.js';
+import { POSITRON_PACKAGES_HAS_ACTIVE_SESSION } from '../../positronPackages/browser/positronPackagesContextKeys.js';
 import { IAllowedViewGroup, nextFrontViewGroup, nextShownSet, ShownSetEvent } from '../common/rightColumnShownSet.js';
 
 const PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
 const VIEWER_VIEW_ID = 'workbench.panel.positronPreview';
 const HELP_VIEW_ID = 'workbench.panel.positronHelp';
 
-/** The context key that says whether a view has something to show, by view id. */
-const CONTENT_KEYS: ReadonlyMap<string, string> = new Map([
-	[PLOTS_VIEW_ID, POSITRON_PLOTS_HAS_PLOTS.key],
-	[VIEWER_VIEW_ID, POSITRON_VIEWER_HAS_CONTENT.key],
-	[HELP_VIEW_ID, POSITRON_HELP_HAS_CONTENT.key],
-	['workbench.panel.positronConsole', POSITRON_CONSOLE_HAS_INSTANCES.key],
-	['workbench.panel.positronVariables', POSITRON_VARIABLES_HAS_SESSION.key],
+/** The rule that says whether a view has something to show, by view id. */
+const CONTENT_RULES: ReadonlyMap<string, ContextKeyExpression> = new Map([
+	[PLOTS_VIEW_ID, ContextKeyExpr.and(POSITRON_PLOTS_HAS_PLOTS, POSITRON_PLOTS_LOCATION_CONTEXT.isEqualTo(PlotsDisplayLocation.MainWindow))!],
+	[VIEWER_VIEW_ID, POSITRON_VIEWER_HAS_CONTENT],
+	[HELP_VIEW_ID, POSITRON_HELP_HAS_CONTENT],
+	['workbench.panel.positronConsole', ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)],
+	['workbench.panel.positronVariables', POSITRON_PACKAGES_HAS_ACTIVE_SESSION],
 ]);
 
 export const IPositronRightColumnService = createDecorator<IPositronRightColumnService>('positronRightColumnService');
@@ -111,7 +111,7 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 			}
 		}));
 
-		const contentKeys = new Set(CONTENT_KEYS.values());
+		const contentKeys = new Set([...CONTENT_RULES.values()].flatMap(rule => rule.keys()));
 		this._register(this._contextKeyService.onDidChangeContext(e => {
 			if (e.affectsSome(contentKeys)) {
 				this.onDidChangeContentKeys(keys => e.affectsSome(keys));
@@ -126,7 +126,7 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 			}
 		}));
 		this._register(helpService.onDidChangeCurrentHelpEntry(entry => {
-			if (entry) {
+			if (isHelpTopic(entry)) {
 				this.applyNewContent(HELP_VIEW_ID);
 			}
 		}));
@@ -202,19 +202,19 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 		}
 	}
 
-	/** Handles content keys that changed. A key that turns false removes its tab unless it is in front. */
+	/** Handles content keys that changed. A rule that turns false removes its tab unless it is in front. */
 	private onDidChangeContentKeys(affects: (keys: ReadonlySet<string>) => boolean): void {
 		const allowed = new Set(this.allowedViewGroups().map(({ id }) => id));
 		const front = this.frontViewGroup();
-		for (const [viewId, key] of CONTENT_KEYS) {
-			if (!affects(new Set([key]))) {
+		for (const [viewId, rule] of CONTENT_RULES) {
+			if (!affects(new Set(rule.keys()))) {
 				continue;
 			}
 			const id = this.viewGroupOf(viewId);
 			if (!id) {
 				continue;
 			}
-			if (this._contextKeyService.getContextKeyValue<boolean>(key) === true) {
+			if (this._contextKeyService.contextMatchesRules(rule)) {
 				this.apply({ type: 'contentAdded', id, allowed: allowed.has(id) });
 			} else {
 				this.apply({ type: 'contentRemoved', id, inFront: id === front });
@@ -320,8 +320,8 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 			if (!id) {
 				continue;
 			}
-			const key = CONTENT_KEYS.get(viewId);
-			allowed.push({ id, hasContent: key ? this._contextKeyService.getContextKeyValue<boolean>(key) === true : undefined });
+			const rule = CONTENT_RULES.get(viewId);
+			allowed.push({ id, hasContent: rule ? this._contextKeyService.contextMatchesRules(rule) : undefined });
 		}
 		return allowed;
 	}
