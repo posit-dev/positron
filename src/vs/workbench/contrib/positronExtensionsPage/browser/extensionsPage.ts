@@ -39,11 +39,10 @@ import { EditorExtensions, IEditorFactoryRegistry, IEditorOpenContext } from '..
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
-import { IEditorService, SIDE_GROUP } from '../../../services/editor/common/editorService.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { openPositronSetupPage, PositronSetupPageInput, PositronSetupPageSerializer } from '../../../browser/positronSetupPage/positronSetupPage.js';
 import { IExtension, IExtensionsViewState, IExtensionsWorkbenchService } from '../../extensions/common/extensions.js';
-import { ExtensionsInput } from '../../extensions/common/extensionsInput.js';
 import { Delegate, Renderer } from '../../extensions/browser/extensionsList.js';
 import { ExtensionAction, getContextMenuActions, ManageExtensionAction } from '../../extensions/browser/extensionsActions.js';
 import { ExtensionsPageModel, ExtensionsPageState } from './extensionsPageModel.js';
@@ -138,7 +137,6 @@ export class ExtensionsPage extends EditorPane {
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IExtensionsWorkbenchService private readonly _extensionsWorkbenchService: IExtensionsWorkbenchService,
-		@IEditorService private readonly _editorService: IEditorService,
 		@IContextMenuService private readonly _contextMenuService: IContextMenuService,
 		@IContextViewService private readonly _contextViewService: IContextViewService,
 		@IContextKeyService private readonly _contextKeyService: IContextKeyService,
@@ -274,11 +272,11 @@ export class ExtensionsPage extends EditorPane {
 	 */
 	private async _openExtension(extension: IExtension, options: IEditorOptions | undefined): Promise<void> {
 		const local = this._extensionsWorkbenchService.local.find(e => areSameExtensions(e.identifier, extension.identifier));
-		await this._editorService.openEditor(
-			new ExtensionsInput(local ?? extension),
-			{ pinned: options?.pinned, preserveFocus: options?.preserveFocus },
-			SIDE_GROUP
-		);
+		await this._extensionsWorkbenchService.open(local ?? extension, {
+			sideByside: true,
+			pinned: options?.pinned,
+			preserveFocus: options?.preserveFocus,
+		});
 	}
 
 	/**
