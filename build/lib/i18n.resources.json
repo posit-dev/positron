@@ -311,6 +311,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/positronEmptyStates",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/positronSettings",
 			"project": "vscode-workbench"
 		},

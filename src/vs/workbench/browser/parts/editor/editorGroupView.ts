@@ -219,7 +219,12 @@ export class EditorGroupView extends Themable implements IEditorGroupView {
 			this.createContainerContextMenu();
 
 			// Watermark & shortcuts
-			this._register(this.instantiationService.createInstance(EditorGroupWatermark, this.element));
+			// --- Start Positron ---
+			// Pass the group, so the work modes empty state can tell which
+			// group the watermark belongs to.
+			// this._register(this.instantiationService.createInstance(EditorGroupWatermark, this.element));
+			this._register(this.instantiationService.createInstance(EditorGroupWatermark, this.element, this));
+			// --- End Positron ---
 
 			// Progress bar
 			this.progressBar = this._register(new ProgressBar(this.element, defaultProgressBarStyles));

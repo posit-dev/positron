@@ -12,6 +12,7 @@ import { Action2, MenuId, registerAction2 } from '../../../platform/actions/comm
 import { EnterMultiRootWorkspaceSupportContext } from '../../common/contextkeys.js';
 import { showNewFolderFromGitModalDialog } from '../positronModalDialogs/newFolderFromGitModalDialog.js';
 import { showNewFolderFlowModalDialog } from '../positronNewFolderFlow/newFolderFlowModalDialog.js';
+import { isFolderTemplate } from '../positronNewFolderFlow/utilities/folderTemplateUtils.js';
 
 /**
  * The PositronNewFolderFromTemplateAction.
@@ -46,13 +47,15 @@ export class PositronNewFolderFromTemplateAction extends Action2 {
 	/**
 	 * Runs action.
 	 * @param accessor The services accessor.
+	 * @param folderTemplate A folder template to select on the first step, like
+	 * `Python Project`. The flow still starts on its first step.
 	 */
-	override async run(accessor: ServicesAccessor): Promise<void> {
+	override async run(accessor: ServicesAccessor, folderTemplate?: unknown): Promise<void> {
 		// TODO: see if we can pass in the result of ContextKeyExpr.deserialize('!config.git.enabled || git.missing')
 		// to the dialog so we can show a warning next to the git init checkbox if git is not configured.
 
 		// Show the new folder flow modal dialog.
-		await showNewFolderFlowModalDialog();
+		await showNewFolderFlowModalDialog(isFolderTemplate(folderTemplate) ? folderTemplate : undefined);
 	}
 }
 

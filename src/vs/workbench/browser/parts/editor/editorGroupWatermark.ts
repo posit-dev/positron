@@ -29,6 +29,11 @@ import { URI } from '../../../../base/common/uri.js';
 import { IPositronDocsService } from '../../../services/positronDocs/browser/positronDocsService.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+// eslint-disable-next-line no-duplicate-imports
+import { IDisposable } from '../../../../base/common/lifecycle.js';
+import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
+import { EmptyStateMount, IPositronEmptyStateService } from '../../../services/positronEmptyState/browser/positronEmptyStateService.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 // --- End Positron ---
 
 interface WatermarkEntry {
@@ -103,6 +108,13 @@ export class EditorGroupWatermark extends Disposable {
 	private readonly toolbarContainer: HTMLElement;
 	// --- Start Positron ---
 	private readonly watermarkActions: HTMLElement;
+	private readonly wrapper: HTMLElement;
+	private readonly emptyStateContainer: HTMLElement;
+	/** Draws the work modes empty state, while this watermark shows it. */
+	private emptyStateMount: EmptyStateMount | undefined;
+	/** The mount drawn now, so a render with the same mount keeps it and its focus. */
+	private drawnEmptyStateMount: EmptyStateMount | undefined;
+	private emptyStateDisposable: IDisposable | undefined;
 	// --- End Positron ---
 	private readonly transientDisposables = this._register(new DisposableStore());
 	private readonly keybindingLabels = this._register(new DisposableStore());
@@ -112,6 +124,11 @@ export class EditorGroupWatermark extends Disposable {
 
 	constructor(
 		container: HTMLElement,
+		// --- Start Positron ---
+		// The group this watermark belongs to. Undefined in tests that make a
+		// watermark on its own.
+		group: IEditorGroup | undefined,
+		// --- End Positron ---
 		@IKeybindingService private readonly keybindingService: IKeybindingService,
 		@IWorkspaceContextService private readonly contextService: IWorkspaceContextService,
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
@@ -122,6 +139,7 @@ export class EditorGroupWatermark extends Disposable {
 		@ICommandService private readonly commandService: ICommandService,
 		@IOpenerService private readonly openerService: IOpenerService,
 		@IPositronDocsService private readonly docsService: IPositronDocsService,
+		@IPositronEmptyStateService emptyStateService: IPositronEmptyStateService,
 		// --- End Positron ---
 	) {
 		super();
@@ -135,6 +153,7 @@ export class EditorGroupWatermark extends Disposable {
 				h('.watermark-container', [
 					h('.letterpress'),
 					// --- Start Positron ---
+					h('.positron-empty-state-container@emptyStateContainer'),
 					h('.watermark-actions@watermarkActions'),
 					// --- End Positron ---
 					h('.shortcuts@shortcuts'),
@@ -147,6 +166,20 @@ export class EditorGroupWatermark extends Disposable {
 		this.toolbarContainer = elements.toolbarContainer;
 		// --- Start Positron ---
 		this.watermarkActions = elements.watermarkActions;
+		this.wrapper = elements.root;
+		this.emptyStateContainer = elements.emptyStateContainer;
+		this._register({ dispose: () => this.clearEmptyState() });
+		// With work modes off, the service is never needed, and tests that
+		// build an editor part may not provide it.
+		if (group && isWorkModesEnabled()) {
+			this._register(emptyStateService.registerWatermark({
+				group,
+				setEmptyState: mount => {
+					this.emptyStateMount = mount;
+					this.render();
+				}
+			}));
+		}
 		// --- End Positron ---
 
 		this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, this.toolbarContainer, MenuId.EditorGroupWatermarkToolbar, {
@@ -218,6 +251,27 @@ export class EditorGroupWatermark extends Disposable {
 		}));
 	}
 
+	/** Removes the work modes empty state, if it is drawn. */
+	private clearEmptyState(): void {
+		this.emptyStateDisposable?.dispose();
+		this.emptyStateDisposable = undefined;
+		this.drawnEmptyStateMount = undefined;
+		this.wrapper.classList.remove('positron-empty-state-active');
+	}
+
+	/**
+	 * Draws the work modes empty state in place of the hints, along with the
+	 * documentation and release notes buttons. Runs whatever
+	 * `workbench.tips.enabled` says, because the empty state is how a mode
+	 * starts, not a tip.
+	 */
+	private renderEmptyState(mount: EmptyStateMount): void {
+		this.wrapper.classList.add('positron-empty-state-active');
+		this.drawnEmptyStateMount = mount;
+		this.emptyStateDisposable = mount(this.emptyStateContainer);
+		this.renderPositronActions();
+	}
+
 	private createActionButton(icon: ThemeIcon, label: string): HTMLElement {
 		const button = append(this.watermarkActions, $('button.watermark-action'));
 		append(button, $(`span.watermark-action-icon${ThemeIcon.asCSSSelector(icon)}`));
@@ -230,11 +284,27 @@ export class EditorGroupWatermark extends Disposable {
 	private render(): void {
 		this.enabled = this.configurationService.getValue<boolean>(EditorGroupWatermark.SETTINGS_KEY);
 
+		// --- Start Positron ---
+		// The empty state ignores the tips setting and the workbench state,
+		// so keep it as drawn rather than rebuild it and lose focus.
+		if (this.emptyStateMount && this.emptyStateMount === this.drawnEmptyStateMount) {
+			return;
+		}
+		// --- End Positron ---
+
 		clearNode(this.shortcuts);
 		// --- Start Positron ---
 		clearNode(this.watermarkActions);
 		// --- End Positron ---
 		this.transientDisposables.clear();
+
+		// --- Start Positron ---
+		this.clearEmptyState();
+		if (this.emptyStateMount) {
+			this.renderEmptyState(this.emptyStateMount);
+			return;
+		}
+		// --- End Positron ---
 
 		if (!this.enabled) {
 			return;
