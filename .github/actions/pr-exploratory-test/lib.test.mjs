@@ -328,6 +328,33 @@ test('renderPrComment running state names the head and links the run', () => {
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nOff exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n`);
 });
 
+const MERGED_BASE = 'a1b2c3d' + '0'.repeat(33);
+const DONE_ARGS = { state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA };
+
+test('renderPrComment names the base the PR was merged with, between the title and the tally', () => {
+	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /\n\nTested as merged with main at a1b2c3d\.\n\n/);
+	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'release/2026.12' }), /merged with release\/2026\.12 at a1b2c3d\./);
+	for (const state of ['partial', 'timed-out']) {
+		assert.match(renderPrComment({ ...DONE_ARGS, state, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /Tested as merged with main at a1b2c3d\./);
+	}
+	const focused = renderPrComment({ ...DONE_ARGS, focus: 'plots', mergedBaseSha: MERGED_BASE, baseRef: 'main' });
+	assert.match(focused, /Exploratory testing\*\* abc1234\n\nFocus: plots\n\nTested as merged with main at a1b2c3d\.\n\n1 major/);
+});
+
+test('renderPrComment falls back to "the base branch" for a ref it cannot show as text', () => {
+	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'x`y' }), /merged with the base branch at a1b2c3d\./);
+	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: '' }), /merged with the base branch at a1b2c3d\./);
+});
+
+test('renderPrComment names no base unless it is 40 lowercase hex characters, or without a report', () => {
+	for (const bad of ['', 'A'.repeat(40), 'a1b2c3d', `${MERGED_BASE}\n`, undefined]) {
+		assert.doesNotMatch(renderPrComment({ ...DONE_ARGS, mergedBaseSha: bad, baseRef: 'main' }), /Tested as merged/);
+	}
+	for (const state of ['running', 'declined', 'refused', 'outdated', 'cancelled', 'job-timeout', 'scan-failed', '']) {
+		assert.doesNotMatch(renderPrComment({ ...DONE_ARGS, state, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /Tested as merged/);
+	}
+});
+
 test('renderPrComment names the OS after the commit', () => {
 	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
 	assert.deepStrictEqual([title('windows'), title('linux'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe', '9d5a9fe']);
