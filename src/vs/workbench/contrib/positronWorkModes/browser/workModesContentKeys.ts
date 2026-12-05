@@ -11,6 +11,7 @@ import { IPositronConsoleService } from '../../../services/positronConsole/brows
 import { IPositronPlotsService } from '../../../services/positronPlots/common/positronPlots.js';
 import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+import { IHelpEntry } from '../../positronHelp/browser/helpEntry.js';
 import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
 import { IPositronPackagesService } from '../../positronPackages/browser/interfaces/positronPackagesService.js';
 
@@ -18,6 +19,13 @@ import { IPositronPackagesService } from '../../positronPackages/browser/interfa
  * The target URL of Help's bundled welcome page, from `PositronHelpService.showWelcomePage`.
  */
 export const HELP_WELCOME_TARGET_URL = 'welcome.html';
+
+/**
+ * Whether a help entry is a help topic. The welcome page, which Help shows when it starts, is not one.
+ */
+export function isHelpTopic(helpEntry: IHelpEntry | undefined): helpEntry is IHelpEntry {
+	return helpEntry !== undefined && helpEntry.targetUrl !== HELP_WELCOME_TARGET_URL;
+}
 
 /**
  * Keeps the keys that say whether Plots, Console, and Help have something to show in step with
@@ -57,11 +65,7 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		this._register(positronConsoleService.onDidDeletePositronConsoleInstance(updateConsole));
 
 		const hasContent = POSITRON_HELP_HAS_CONTENT.bindTo(contextKeyService);
-		// Help shows its bundled welcome page when it starts, so that page does not count as content.
-		const updateHelp = () => {
-			const entry = positronHelpService.currentHelpEntry;
-			hasContent.set(!!entry && entry.targetUrl !== HELP_WELCOME_TARGET_URL);
-		};
+		const updateHelp = () => hasContent.set(isHelpTopic(positronHelpService.currentHelpEntry));
 		updateHelp();
 		this._register(positronHelpService.onDidChangeCurrentHelpEntry(updateHelp));
 
