@@ -248,6 +248,69 @@ suite('Workbench parts', () => {
 		});
 	});
 
+	// --- Start Positron ---
+	class SizedHeaderFooterPart extends MyPart2 {
+		constructor(headerHeight?: () => number | undefined, footerHeight?: () => number | undefined) {
+			super();
+			this.options = { hasTitle: true, headerHeight, footerHeight };
+		}
+
+		lastLayout: { width: number; height: number } | undefined;
+
+		override layout(width: number, height: number, top = 0, left = 0): void {
+			Part.prototype.layout.call(this, width, height, top, left);
+			const { contentSize } = this.testLayoutContents(width, height);
+			this.lastLayout = { width: contentSize.width, height: contentSize.height };
+		}
+
+		testRelayout(): void {
+			this.positronRelayout();
+		}
+	}
+
+	test('Part Layout supports custom header and footer heights', () => {
+		let headerHeight = 150;
+		let footerHeight = 120;
+		const part = disposables.add(new SizedHeaderFooterPart(() => headerHeight, () => footerHeight));
+		part.create(fixture);
+		part.testSetHeaderArea(document.createElement('div'));
+		part.testSetFooterArea(document.createElement('div'));
+
+		part.layout(100, 600, 0, 0);
+		const first = part.lastLayout;
+		// A relayout passes the full size again, so the heights come off once.
+		part.testRelayout();
+		const second = part.lastLayout;
+		footerHeight = 40;
+		part.testRelayout();
+		const smallerFooter = part.lastLayout;
+		headerHeight = 400;
+		footerHeight = 400;
+		const tooTall = part.testLayoutContents(100, 600).contentSize;
+
+		assert.deepStrictEqual({ first, second, smallerFooter, tooTall }, {
+			first: { width: 100, height: 600 - 35 - 150 - 120 },
+			second: { width: 100, height: 600 - 35 - 150 - 120 },
+			smallerFooter: { width: 100, height: 600 - 35 - 150 - 40 },
+			tooTall: new Dimension(100, 0),
+		});
+	});
+
+	test('Part Layout does not clamp the content when the header and footer heights are undefined', () => {
+		const layoutAt = (part: SizedHeaderFooterPart) => {
+			part.create(fixture);
+			part.testSetHeaderArea(document.createElement('div'));
+			part.testSetFooterArea(document.createElement('div'));
+			return part.testLayoutContents(100, 50).contentSize;
+		};
+		const withUndefinedHeights = layoutAt(disposables.add(new SizedHeaderFooterPart(() => undefined, () => undefined)));
+		const withoutOptions = layoutAt(disposables.add(new SizedHeaderFooterPart()));
+
+		assert.deepStrictEqual(withUndefinedHeights, withoutOptions);
+		assert.ok(withoutOptions.height < 0);
+	});
+	// --- End Positron ---
+
 	test('Part Layout with Content only', function () {
 		const b = document.createElement('div');
 		mainWindow.document.getElementById(fixtureId)!.appendChild(b);

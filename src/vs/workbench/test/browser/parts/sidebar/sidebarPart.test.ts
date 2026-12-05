@@ -12,6 +12,9 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../../../commo
 import { SidebarPart } from '../../../../browser/parts/sidebar/sidebarPart.js';
 import { IWorkbenchLayoutService, Position } from '../../../../services/layout/browser/layoutService.js';
 import { TestLayoutService, workbenchInstantiationService } from '../../workbenchTestServices.js';
+// --- Start Positron ---
+import { isWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 
 class TestSidebarLayoutService extends TestLayoutService {
 	sideBarPosition = Position.LEFT;
@@ -32,6 +35,13 @@ class TestViewDescriptorService extends mock<IViewDescriptorService>() {
 	override getViewContainersByLocation(_location: ViewContainerLocation) {
 		return [];
 	}
+
+	// --- Start Positron ---
+	// Creating the part draws its title, which asks whether views can move.
+	override canMoveViews() {
+		return false;
+	}
+	// --- End Positron ---
 }
 
 suite('SidebarPart', () => {
@@ -72,4 +82,31 @@ suite('SidebarPart', () => {
 			[false, false],
 		]);
 	});
+
+	// --- Start Positron ---
+	test('adds no work modes areas when work modes are off', () => {
+		assert.strictEqual(isWorkModesEnabled(), false);
+		const instantiationService = workbenchInstantiationService(undefined, store);
+		instantiationService.stub(IWorkbenchLayoutService, new TestSidebarLayoutService());
+		instantiationService.stub(IViewDescriptorService, new TestViewDescriptorService());
+
+		const part = store.add(instantiationService.createInstance(SidebarPart));
+		const parent = document.createElement('div');
+		part.create(parent);
+		part.layout(300, 500, 0, 0);
+		const content = parent.querySelector<HTMLElement>('.content');
+
+		assert.deepStrictEqual({
+			workModesClass: parent.classList.contains('positron-work-modes'),
+			header: parent.querySelector('.header') !== null,
+			footer: parent.querySelector('.footer') !== null,
+			contentHeight: content?.style.height,
+		}, {
+			workModesClass: false,
+			header: false,
+			footer: false,
+			contentHeight: `${500 - 35}px`,
+		});
+	});
+	// --- End Positron ---
 });
