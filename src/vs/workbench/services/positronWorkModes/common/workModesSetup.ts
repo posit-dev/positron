@@ -8,6 +8,8 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { ILocalizedString, localize2 } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
+import { CONFIGURE_PROVIDERS_ACTION_ID } from '../../../contrib/positronAssistant/common/positronAssistantCommands.js';
+import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from '../../positronDataConnections/common/positronDataConnectionsConfiguration.js';
 
 /** The rows of the Setup list at the bottom of the left column. */
@@ -36,7 +38,7 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		id: 'dataConnections',
 		label: localize2('positron.workModes.setup.dataConnections', "Data Connections"),
 		icon: Codicon.database,
-		commandId: 'workbench.panel.positronDataConnections.focus',
+		commandId: `${POSITRON_DATA_CONNECTIONS_VIEW_ID}.focus`,
 		pageTypeId: 'workbench.input.positronDataConnectionsPage',
 	},
 	{
@@ -44,7 +46,7 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		label: localize2('positron.workModes.setup.aiProviders', "AI Providers"),
 		icon: Codicon.sparkle,
 		// Opens the existing providers dialog (decision Q7).
-		commandId: 'workbench.action.positronAssistant.configureProvidersFromAccounts',
+		commandId: CONFIGURE_PROVIDERS_ACTION_ID,
 	},
 	{
 		id: 'extensions',
