@@ -17,7 +17,9 @@ import { IExtensionService } from '../../../services/extensions/common/extension
 import { IDataConnectionInstance } from '../common/interfaces/dataConnectionInstance.js';
 import { PositronDataExplorerUri } from '../../positronDataExplorer/common/positronDataExplorerUri.js';
 import { IViewsService } from '../../views/common/viewsService.js';
-import { IDataConnectionNodeOpener, IDataConnectionRevealOptions, IDataConnectionNodeRevealRequest, IDataConnectionRevealRequest, IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../common/interfaces/positronDataConnectionsService.js';
+import { IDataConnectionNodeOpener, IDataConnectionRevealOptions, IDataConnectionNodeRevealRequest, IDataConnectionRevealRequest, IDataConnectionShowTreeOptions, IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../common/interfaces/positronDataConnectionsService.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { isWorkModesEnabled } from '../../positronWorkModes/common/workModesStartup.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -146,11 +148,16 @@ export class PositronDataConnectionsService extends Disposable implements IPosit
 	// tree to hear it; the tree takes this when it is built. Cleared by takePendingRevealConnection.
 	private _pendingRevealConnection?: IDataConnectionRevealRequest;
 
-	// The pane's tree, while there is one, which opens nodes in the Data Explorer by their path.
-	private _nodeOpener?: IDataConnectionNodeOpener;
+	// The trees that open nodes in the Data Explorer by their path, oldest first. The last one
+	// handles reveals: the Data Connections page's tree while the page is open, since it mounts after
+	// the side bar view's, and the side bar view's again once the page closes.
+	private readonly _nodeOpeners: IDataConnectionNodeOpener[] = [];
 
 	// Fires when a tree registers as the node opener.
 	private readonly _onDidRegisterNodeOpenerEmitter = this._register(new Emitter<void>());
+
+	// Fires when a tree registers as a node opener or unregisters.
+	private readonly _onDidChangeNodeOpenersEmitter = this._register(new Emitter<void>());
 
 	// Ephemeral profiles for the connections drivers report as already configured on this machine.
 	// Rebuilt whenever the registered drivers change and never persisted; see
@@ -201,6 +208,7 @@ export class PositronDataConnectionsService extends Disposable implements IPosit
 	 */
 	constructor(
 		@IExtensionService extensionService: IExtensionService,
+		@ICommandService private readonly _commandService: ICommandService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@ILogService private readonly _logService: ILogService,
 		@ISecretStorageService private readonly _secretStorageService: ISecretStorageService,
@@ -283,7 +291,7 @@ export class PositronDataConnectionsService extends Disposable implements IPosit
 		// Recorded before the view is opened, so a pane rendered by this very call finds the
 		// request waiting rather than missing the event that fires after it.
 		this._pendingReveal = request;
-		await this._viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+		await this.showTree();
 		this._onDidRequestRevealEmitter.fire(request);
 	}
 
@@ -344,21 +352,71 @@ export class PositronDataConnectionsService extends Disposable implements IPosit
 	 * @returns A disposable that unregisters the opener.
 	 */
 	registerNodeOpener(opener: IDataConnectionNodeOpener): IDisposable {
-		this._nodeOpener = opener;
+		this._nodeOpeners.push(opener);
 		this._onDidRegisterNodeOpenerEmitter.fire();
+		this._onDidChangeNodeOpenersEmitter.fire();
 		return toDisposable(() => {
-			if (this._nodeOpener === opener) {
-				this._nodeOpener = undefined;
+			const index = this._nodeOpeners.lastIndexOf(opener);
+			if (index !== -1) {
+				this._nodeOpeners.splice(index, 1);
+				this._onDidChangeNodeOpenersEmitter.fire();
 			}
 		});
 	}
+
+	/**
+	 * Whether a tree is the one that handles reveals. See
+	 * {@link IPositronDataConnectionsService.isActiveNodeOpener}.
+	 * @param opener The tree asking.
+	 */
+	isActiveNodeOpener(opener: IDataConnectionNodeOpener): boolean {
+		const active = this._activeNodeOpener;
+		return active === undefined || active === opener;
+	}
+
+	// Fires when a tree registers as a node opener or unregisters.
+	readonly onDidChangeNodeOpeners: Event<void> = this._onDidChangeNodeOpenersEmitter.event;
 
 	/**
 	 * Whether the pane's tree is there to open nodes by their path. See
 	 * {@link IPositronDataConnectionsService.hasNodeOpener}.
 	 */
 	hasNodeOpener(): boolean {
-		return this._nodeOpener !== undefined;
+		return this._activeNodeOpener !== undefined;
+	}
+
+	/**
+	 * Shows the Data Connections tree. See {@link IPositronDataConnectionsService.showTree}.
+	 * @param options Whether to move keyboard focus to the tree.
+	 */
+	async showTree(options?: IDataConnectionShowTreeOptions): Promise<void> {
+		const focus = options?.focus ?? false;
+		if (!isWorkModesEnabled()) {
+			await this._viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, focus);
+			return;
+		}
+
+		// A page opened just now builds its tree as it renders, a moment after the command returns.
+		// Until it registers, the side bar view's tree (when there is one) is still the active
+		// opener, and would take the reveal the caller is about to request. So wait for the page's
+		// tree, the way openNodeInDataExplorer waits for one.
+		const pageWasOpen = this._editorService.editors.some(editor => editor.typeId === POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID);
+		const registered = pageWasOpen ? undefined : Event.toPromise(this._onDidRegisterNodeOpenerEmitter.event);
+		try {
+			await this._commandService.executeCommand(POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, { preserveFocus: !focus });
+			if (registered) {
+				await raceTimeout(registered, NODE_OPENER_WAIT_MS);
+			}
+		} finally {
+			registered?.cancel();
+		}
+	}
+
+	/**
+	 * The tree that handles reveals and opens nodes: the most recently registered one still there.
+	 */
+	private get _activeNodeOpener(): IDataConnectionNodeOpener | undefined {
+		return this._nodeOpeners[this._nodeOpeners.length - 1];
 	}
 
 	/**
@@ -370,11 +428,11 @@ export class PositronDataConnectionsService extends Disposable implements IPosit
 	 * @returns Whether a tree was there to open the node.
 	 */
 	async openNodeInDataExplorer(profileId: string, nodePath: readonly string[], name: string): Promise<boolean> {
-		if (this._nodeOpener === undefined) {
+		if (this._activeNodeOpener === undefined) {
 			const registered = Event.toPromise(this._onDidRegisterNodeOpenerEmitter.event);
 			await raceTimeout(registered, NODE_OPENER_WAIT_MS, () => registered.cancel());
 		}
-		const opener = this._nodeOpener;
+		const opener = this._activeNodeOpener;
 		if (opener === undefined) {
 			return false;
 		}

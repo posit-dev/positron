@@ -37,7 +37,8 @@ import './positronEditReviewService.js';
 // Importing this module also registers the `ai.enabled` main switch for Positron's AI features.
 import { AI_ENABLED_KEY } from '../common/positronAIConfiguration.js';
 import { CONFIGURE_PROVIDERS_ACTION_ID, CONFIGURE_PROVIDERS_COMMAND } from '../common/positronAssistantCommands.js';
-import { ASSISTANT_EXTENSION_ID } from '../common/legacyCredentialCopy.js';
+import { showPositAssistantExtension } from './showPositAssistantExtension.js';
+import { IExtensionsWorkbenchService } from '../../extensions/common/extensions.js';
 
 // Register the migration from the deprecated
 // `positron.assistant.inlineCompletions.enable` setting to `github.copilot.enable`.
@@ -85,6 +86,7 @@ class PositronAssistantContribution extends Disposable implements IWorkbenchCont
 			override async run(accessor: ServicesAccessor): Promise<void> {
 				const commandService = accessor.get(ICommandService);
 				const notificationService = accessor.get(INotificationService);
+				const extensionsWorkbenchService = accessor.get(IExtensionsWorkbenchService);
 				try {
 					await commandService.executeCommand(CONFIGURE_PROVIDERS_COMMAND);
 				} catch (error) {
@@ -97,7 +99,7 @@ class PositronAssistantContribution extends Disposable implements IWorkbenchCont
 						localize('positron.configureProviders.needsAssistant', "Language model providers are configured in Posit Assistant. Install or enable Posit Assistant to configure them."),
 						[{
 							label: localize('positron.configureProviders.showAssistant', "Show Posit Assistant"),
-							run: () => commandService.executeCommand('workbench.extensions.action.showExtensionsWithIds', [ASSISTANT_EXTENSION_ID]),
+							run: () => showPositAssistantExtension(commandService, extensionsWorkbenchService, notificationService),
 						}],
 					);
 				}

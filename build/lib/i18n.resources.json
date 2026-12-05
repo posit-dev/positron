@@ -251,6 +251,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/positronExtensionsPage",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/positronOutputWebview",
 			"project": "vscode-workbench"
 		},
