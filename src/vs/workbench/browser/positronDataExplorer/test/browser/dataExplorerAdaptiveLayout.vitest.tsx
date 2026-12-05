@@ -15,6 +15,7 @@ import { PositronDataExplorerContextProvider } from '../../positronDataExplorerC
 import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, USE_DATA_EXPLORER_SUMMARY_COLLAPSED_KEY } from '../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
 import { createFakeDataExplorerBackend, createTestDataExplorerInstance, FakeLayout, stubLayout } from '../../../../services/positronDataExplorer/test/vitest/dataExplorerTestHelpers.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
+import { mainWindow } from '../../../../../base/browser/window.js';
 import { observeElementWidth } from '../../components/dataExplorerPanel/utility/observeElementWidth.js';
 
 // The real PositronDynamicActionBar lays its actions out by measuring text in a canvas, which
@@ -405,5 +406,32 @@ describe('DataExplorer adaptive layout', () => {
 
 		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, true);
 		expect(pollRequests()).toEqual([false, true]);
+	});
+
+	it('does not pull focus back from a webview when a resize changes the layout', async () => {
+		await renderAt(1200);
+		const summaryGrid = within(screen.getByTestId('data-explorer-summary')).getByRole('grid');
+		act(() => summaryGrid.focus());
+
+		// Move focus into an iframe the way Chrome does, with no related target on focusout.
+		const iframe = document.createElement('iframe');
+		iframe.title = 'webview';
+		document.body.appendChild(iframe);
+		const dropRelatedTargetFocusOut = (e: FocusEvent) => {
+			if (e.relatedTarget) {
+				e.stopImmediatePropagation();
+			}
+		};
+		mainWindow.addEventListener('focusout', dropRelatedTargetFocusOut, true);
+		act(() => {
+			iframe.focus();
+			summaryGrid.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+		});
+		mainWindow.removeEventListener('focusout', dropRelatedTargetFocusOut, true);
+		expect(iframe).toHaveFocus();
+
+		await resizeTo(700);
+		expect(iframe).toHaveFocus();
+		iframe.remove();
 	});
 });
