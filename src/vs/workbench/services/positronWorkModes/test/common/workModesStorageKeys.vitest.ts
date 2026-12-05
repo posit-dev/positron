@@ -19,14 +19,16 @@ describe('work modes storage keys', () => {
 			tabRow: compositeBarStorageKey('workbench.panel.pinnedPanels'),
 			panelHidden: layoutStorageKey('workbench.', 'panel.hidden'),
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),
+			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
 		}).toEqual({
 			tabRow: 'workbench.panel.pinnedPanels',
 			panelHidden: 'workbench.panel.hidden',
 			sideBarHidden: 'workbench.sideBar.hidden',
+			sideBarSize: 'workbench.sideBar.size',
 		});
 	});
 
-	it('uses work modes keys with work modes on, except for shared layout values', () => {
+	it('uses work modes keys with work modes on, so opening or resizing a column leaves the user\'s values alone', () => {
 		setWorkModesEnabled(true);
 		expect({
 			tabRow: compositeBarStorageKey('workbench.panel.pinnedPanels'),
@@ -36,14 +38,16 @@ describe('work modes storage keys', () => {
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),
 			rightColumnSize: layoutStorageKey('workbench.', 'auxiliaryBar.size'),
 			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
+			panelSize: layoutStorageKey('workbench.', 'panel.size'),
 		}).toEqual({
 			tabRow: 'workbench.positronWorkModes.panel.pinnedPanels',
 			rightColumnActiveTab: 'workbench.positronWorkModes.auxiliarybar.activepanelid',
 			panelHidden: 'workbench.positronWorkModes.panel.hidden',
 			rightColumnHidden: 'workbench.positronWorkModes.auxiliaryBar.hidden',
-			sideBarHidden: 'workbench.sideBar.hidden',
+			sideBarHidden: 'workbench.positronWorkModes.sideBar.hidden',
 			rightColumnSize: 'workbench.positronWorkModes.auxiliaryBar.size',
-			sideBarSize: 'workbench.sideBar.size',
+			sideBarSize: 'workbench.positronWorkModes.sideBar.size',
+			panelSize: 'workbench.panel.size',
 		});
 	});
 

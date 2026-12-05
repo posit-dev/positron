@@ -10,9 +10,8 @@ import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContaine
 import { ViewContainer, IViewContainersRegistry, ViewContainerLocation, Extensions as ViewContainerExtensions } from '../../../common/views.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
 import { Codicon } from '../../../../base/common/codicons.js';
-import { POSITRON_SESSION_CONTAINER_ID } from '../../../services/positronPlots/common/positronPlots.js';
 
-export const POSITRON_SESSION_VIEW_ID = POSITRON_SESSION_CONTAINER_ID;
+export const POSITRON_SESSION_VIEW_ID = 'workbench.panel.positronSession';
 
 // The Positron variables view icon.
 export const positronSessionViewIcon = registerIcon(

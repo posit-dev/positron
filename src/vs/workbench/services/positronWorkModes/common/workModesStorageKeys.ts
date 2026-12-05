@@ -28,11 +28,12 @@ export function compositeBarStorageKey(key: string): string {
 }
 
 /**
- * The layout model values that work modes change, by their name in the model.
- * The others, such as the left column's width and whether it is open, are
- * shared.
+ * The layout model values that work modes keep their own copy of, by their
+ * name in the model. The others, such as the panel's height, are shared.
  */
 export const WORK_MODES_LAYOUT_KEYS: ReadonlySet<string> = new Set([
+	'sideBar.hidden',
+	'sideBar.size',
 	'panel.hidden',
 	'panel.wasLastMaximized',
 	'editor.hidden',
