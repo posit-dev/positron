@@ -108,11 +108,10 @@ for (const mode of WORK_MODES) {
  * higher than Toggle Panel's, so it wins the key. The terminal also lists it
  * among the commands the shell does not receive.
  *
- * It is not `workbench.action.toggleAuxiliaryBar`, which opens an empty column
- * and leaves focus alone. This command says "No views to show" instead of
- * opening an empty column, focuses the column's view when it opens, and moves
- * focus out when it closes the column. The right column work changes what
- * "no views" means, based on the tabs each mode shows.
+ * It is not `workbench.action.toggleAuxiliaryBar`, which leaves focus alone.
+ * This command focuses the column's view when it opens, and moves focus out
+ * when it closes the column. If the column has no tab to show, the right
+ * column service closes it again and says "No views to show".
  */
 registerAction2(class extends Action2 {
 	constructor() {

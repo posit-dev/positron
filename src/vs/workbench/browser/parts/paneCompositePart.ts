@@ -40,6 +40,9 @@ import { IHoverService } from '../../../platform/hover/browser/hover.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { HiddenItemStrategy, MenuWorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
 import { DeferredPromise } from '../../../base/common/async.js';
+// --- Start Positron ---
+import { isWorkModesEnabled } from '../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 
 export enum CompositeBarPosition {
 	TOP,
@@ -257,7 +260,13 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 		this.emptyPaneMessageElement = $('.empty-pane-message-area');
 
 		const messageElement = $('.empty-pane-message');
-		messageElement.textContent = localize('pane.emptyMessage', "Drag a view here to display.");
+		// --- Start Positron ---
+		// Work modes lock view placement, so dragging is not an option there.
+		// messageElement.textContent = localize('pane.emptyMessage', "Drag a view here to display.");
+		messageElement.textContent = isWorkModesEnabled()
+			? localize('positron.workModes.emptyPane', "No views to show")
+			: localize('pane.emptyMessage', "Drag a view here to display.");
+		// --- End Positron ---
 
 		this.emptyPaneMessageElement.appendChild(messageElement);
 		parent.appendChild(this.emptyPaneMessageElement);

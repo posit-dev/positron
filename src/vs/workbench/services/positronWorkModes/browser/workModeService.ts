@@ -9,7 +9,6 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -180,7 +179,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	}
 
 	/**
-	 * Opens the right column if it has a tab to show, or closes it. Bound to
+	 * Opens the right column and focuses its view, or closes it. Bound to
 	 * Cmd+J in place of Toggle Panel, since work modes have no bottom panel.
 	 */
 	toggleRightColumn(): void {
@@ -193,12 +192,14 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 			}
 			return;
 		}
-		if (this._paneCompositePartService.getVisiblePaneCompositeIds(ViewContainerLocation.AuxiliaryBar).length === 0) {
-			status(localize('positron.workModes.noViewsToShow', "No views to show"));
-			return;
-		}
 		this._layoutService.setPartHidden(false, Parts.AUXILIARYBAR_PART);
-		this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)?.focus();
+		// The right column closes itself again when it has no tab to show.
+		// Focus its view only if it stayed open, so focus stays where it was.
+		queueMicrotask(() => {
+			if (this._layoutService.isVisible(Parts.AUXILIARYBAR_PART)) {
+				this._paneCompositePartService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)?.focus();
+			}
+		});
 	}
 
 	/** Hides the bottom panel if it is showing. */

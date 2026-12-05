@@ -15,6 +15,9 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../../common/v
 import { PanelPart } from '../../../browser/parts/panel/panelPart.js';
 import { IWorkbenchLayoutService, Parts, Position } from '../../../services/layout/browser/layoutService.js';
 import { TestLayoutService, workbenchInstantiationService } from '../workbenchTestServices.js';
+// --- Start Positron ---
+import { setWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 
 class TestPaneCompositeLayoutService extends TestLayoutService {
 
@@ -179,4 +182,21 @@ suite('Pane composite part layout', () => {
 			},
 		});
 	});
+
+	// --- Start Positron ---
+	test('shows the upstream empty message while work modes are off', () => {
+		setWorkModesEnabled(false);
+		const root = append(mainWindow.document.body, $('.monaco-workbench'));
+		store.add(toDisposable(() => root.remove()));
+		const container = append(root, $('.part.panel'));
+		const instantiationService = workbenchInstantiationService(undefined, store);
+		instantiationService.stub(IWorkbenchLayoutService, new TestPaneCompositeLayoutService(root));
+		instantiationService.stub(IViewDescriptorService, new TestViewDescriptorService());
+
+		const part = store.add(instantiationService.createInstance(TestPanelPart));
+		part.create(container);
+
+		assert.strictEqual(container.querySelector('.empty-pane-message')?.textContent, 'Drag a view here to display.');
+	});
+	// --- End Positron ---
 });

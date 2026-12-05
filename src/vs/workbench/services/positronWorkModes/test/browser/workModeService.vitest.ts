@@ -50,7 +50,6 @@ describe('PositronWorkModeService', () => {
 	let focusSidebarView: Mock<() => void>;
 	let focusRightColumnView: Mock<() => void>;
 	let visibleParts: Set<Parts>;
-	let rightColumnTabs: string[];
 	let setPartHidden: Mock<(hidden: boolean, part: Parts) => void>;
 	const partVisibilityEmitter = new Emitter<IPartVisibilityChangeEvent>();
 	const rightColumnElement = document.createElement('div');
@@ -70,7 +69,6 @@ describe('PositronWorkModeService', () => {
 		focusSidebarView = vi.fn();
 		focusRightColumnView = vi.fn();
 		visibleParts = new Set([Parts.EDITOR_PART, Parts.SIDEBAR_PART]);
-		rightColumnTabs = ['workbench.panel.positronPlotsContainer'];
 		setPartHidden = vi.fn((hidden: boolean, part: Parts) => {
 			if (hidden) {
 				visibleParts.delete(part);
@@ -97,7 +95,6 @@ describe('PositronWorkModeService', () => {
 			getActivePaneComposite: (location: ViewContainerLocation) => stubInterface<IPaneComposite>({
 				focus: location === ViewContainerLocation.AuxiliaryBar ? focusRightColumnView : focusSidebarView,
 			}),
-			getVisiblePaneCompositeIds: () => rightColumnTabs,
 		});
 		inst.stub(IStorageService, {
 			get: ((key: string, scope: StorageScope) => scope === StorageScope.WORKSPACE ? storage.get(key) : undefined) as IStorageService['get'],
@@ -427,16 +424,24 @@ describe('PositronWorkModeService', () => {
 		it('opens the right column and focuses its view', async () => {
 			const service = await createService();
 			service.toggleRightColumn();
+			await Promise.resolve();
 			expect(visibleParts.has(Parts.AUXILIARYBAR_PART)).toBe(true);
 			expect(focusRightColumnView).toHaveBeenCalledTimes(1);
 		});
 
-		it('does not open an empty right column, and says so', async () => {
-			rightColumnTabs = [];
+		it('leaves focus where it was when the right column has nothing to show', async () => {
+			// The right column service closes a column with no tab to show
+			// once the open finishes.
+			setPartHidden.mockImplementation((hidden: boolean, part: Parts) => {
+				if (!hidden && part === Parts.AUXILIARYBAR_PART) {
+					queueMicrotask(() => visibleParts.delete(part));
+				}
+			});
 			const service = await createService();
 			service.toggleRightColumn();
+			await Promise.resolve();
 			expect(visibleParts.has(Parts.AUXILIARYBAR_PART)).toBe(false);
-			expect(mockStatus).toHaveBeenCalledWith('No views to show');
+			expect(focusRightColumnView).not.toHaveBeenCalled();
 		});
 
 		it('closes the right column, and moves focus to the left column\'s view when focus was inside it', async () => {

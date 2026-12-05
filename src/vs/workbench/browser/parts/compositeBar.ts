@@ -178,6 +178,13 @@ export interface ICompositeBarOptions {
 
 	readonly openComposite: (compositeId: string, preserveFocus?: boolean) => Promise<IComposite | null>;
 	readonly getDefaultCompositeId: () => string | undefined;
+	// --- Start Positron ---
+	/**
+	 * Draw every visible composite, pinned or not. Work modes decide which
+	 * right column tabs are visible, so the saved pinned state must not hide one.
+	 */
+	readonly positronShowAllVisible?: boolean;
+	// --- End Positron ---
 }
 
 class CompositeBarDndCallbacks implements ICompositeDragAndDropObserverCallbacks {
@@ -560,6 +567,9 @@ export class CompositeBar extends Widget implements ICompositeBar {
 		let compositesToShow = this.model.visibleItems.filter(item =>
 			item.pinned
 			|| (this.model.activeItem && this.model.activeItem.id === item.id) /* Show the active composite even if it is not pinned */
+			// --- Start Positron ---
+			|| this.options.positronShowAllVisible
+			// --- End Positron ---
 		).map(item => item.id);
 
 		// Ensure we are not showing more composites than we have height for
@@ -695,6 +705,15 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	}
 
 	getContextMenuActions(e?: MouseEvent | GestureEvent): IAction[] {
+		// --- Start Positron ---
+		// Work modes decide which tabs show, so the tab row's menu does not
+		// list the tabs as pin checkboxes.
+		if (this.options.positronShowAllVisible) {
+			const actions: IAction[] = [];
+			this.options.fillExtraContextMenuActions(actions, e);
+			return actions;
+		}
+		// --- End Positron ---
 		const actions: IAction[] = this.model.visibleItems
 			.map(({ id, name, activityAction }) => {
 				const isPinned = this.isPinned(id);
