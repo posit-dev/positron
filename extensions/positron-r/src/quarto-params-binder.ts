@@ -22,6 +22,9 @@ export class QuartoParamsBinder implements vscode.Disposable {
 	/** The key of the params last loaded into the session. */
 	private _loadedKey: string | undefined;
 
+	/** Whether the user has been offered to install knitr in this session. */
+	private _offeredKnitr = false;
+
 	constructor(private readonly _session: RSession) {
 		this._disposables.push(
 			_session.onDidChangeRuntimeState(state => {
@@ -64,9 +67,42 @@ export class QuartoParamsBinder implements vscode.Disposable {
 			// R formats its errors with ANSI escapes, which notifications show as text.
 			const message = (err instanceof Error ? err.message : String(err)).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
 			LOGGER.warn(`Failed to load the params of ${uri.toString()}: ${message}`);
-			vscode.window.showWarningMessage(vscode.l10n.t(
-				"Failed to load the params in the front matter of {0}: {1}", path.basename(uri.path), message));
+			if (await this._session.packageVersion('knitr', null, true).catch(() => undefined) === null) {
+				await this._offerToInstallKnitr(path.basename(uri.path));
+			} else {
+				vscode.window.showWarningMessage(vscode.l10n.t(
+					"Failed to load the params in the front matter of {0}: {1}", path.basename(uri.path), message));
+			}
 		}
+	}
+
+	/**
+	 * Offer, once per session, to install knitr, then load the params.
+	 */
+	private async _offerToInstallKnitr(fileName: string): Promise<void> {
+		if (this._offeredKnitr) {
+			return;
+		}
+		this._offeredKnitr = true;
+
+		const install = vscode.l10n.t("Install knitr");
+		const choice = await vscode.window.showWarningMessage(
+			vscode.l10n.t("The knitr package is needed to load the params in the front matter of {0}.", fileName),
+			install);
+		if (choice !== install) {
+			return;
+		}
+
+		try {
+			await vscode.window.withProgress(
+				{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Installing knitr...") },
+				() => this._session.getPackageManager().installPackages([{ name: 'knitr' }]));
+		} catch (err) {
+			vscode.window.showErrorMessage(vscode.l10n.t("Failed to install knitr: {0}", err instanceof Error ? err.message : String(err)));
+			return;
+		}
+		this._loadedKey = undefined;
+		await this._load();
 	}
 
 	dispose(): void {
