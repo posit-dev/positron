@@ -11,7 +11,7 @@ import { NewFolderFlowContextProvider, useNewFolderFlowContext } from './newFold
 import { NewFolderFlowState } from './newFolderFlowState.js';
 import { NewFolderFlowStepContainer } from './newFolderFlowStepContainer.js';
 import { FlowDialogProvider } from './components/flowStep.js';
-import { NewFolderConfiguration } from '../../services/positronNewFolder/common/positronNewFolder.js';
+import { FolderTemplate, NewFolderConfiguration } from '../../services/positronNewFolder/common/positronNewFolder.js';
 import { NewFolderFlowStep } from './interfaces/newFolderFlowEnums.js';
 import { showChooseNewFolderWindowModalDialog } from './chooseNewFolderWindowModalDialog.js';
 import { URI } from '../../../base/common/uri.js';
@@ -25,13 +25,14 @@ import { resolveNewFolderParentPath } from '../utils/newFolderParentPath.js';
 /**
  * Shows the NewFolderFlowModalDialog.
  */
-export const showNewFolderFlowModalDialog = async (): Promise<void> => {
+export const showNewFolderFlowModalDialog = async (initialFolderTemplate?: FolderTemplate): Promise<void> => {
 	// Create the renderer.
 	const renderer = new PositronModalReactRenderer();
 
 	// Show the new folder flow modal dialog.
 	renderer.render(
 		<NewFolderFlowContextProvider
+			initialFolderTemplate={initialFolderTemplate}
 			initialStep={NewFolderFlowStep.FolderTemplateSelection}
 			parentFolder={await resolveNewFolderParentPath(renderer.services)}
 		>

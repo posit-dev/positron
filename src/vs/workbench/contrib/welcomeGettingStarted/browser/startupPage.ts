@@ -38,6 +38,7 @@ import { IChatEntitlementService } from '../../../services/chat/common/chatEntit
 
 // --- Start Positron ---
 import { IPositronNewFolderService } from '../../../services/positronNewFolder/common/positronNewFolder.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 // --- End Positron ---
 
 export const restoreWalkthroughsConfigurationKey = 'workbench.welcomePage.restorableWalkthroughs';
@@ -288,7 +289,8 @@ export class StartupPageRunnerContribution extends Disposable implements IWorkbe
 }
 
 // --- Start Positron ---
-function isStartupPageEnabled(configurationService: IConfigurationService, contextService: IWorkspaceContextService, environmentService: IWorkbenchEnvironmentService, positronNewFolderService: IPositronNewFolderService) {
+// Exported for tests.
+export function isStartupPageEnabled(configurationService: IConfigurationService, contextService: IWorkspaceContextService, environmentService: IWorkbenchEnvironmentService, positronNewFolderService: IPositronNewFolderService) {
 	// --- End Positron ---
 	if (environmentService.skipWelcome) {
 		return false;
@@ -300,7 +302,12 @@ function isStartupPageEnabled(configurationService: IConfigurationService, conte
 	}
 	// --- End Positron ---
 	const startupEditor = configurationService.inspect<string>(configurationKey);
-	if (!startupEditor.userValue && !startupEditor.workspaceValue) {
+	// --- Start Positron ---
+	// With work modes on, skip the old `workbench.welcome.enabled` key, so the
+	// work modes default of `none` applies and the mode empty states show.
+	// if (!startupEditor.userValue && !startupEditor.workspaceValue) {
+	if (!startupEditor.userValue && !startupEditor.workspaceValue && !isWorkModesEnabled()) {
+		// --- End Positron ---
 		const welcomeEnabled = configurationService.inspect(oldConfigurationKey);
 		if (welcomeEnabled.value !== undefined && welcomeEnabled.value !== null) {
 			return welcomeEnabled.value;

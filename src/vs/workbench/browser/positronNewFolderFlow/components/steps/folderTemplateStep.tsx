@@ -43,7 +43,10 @@ export const FolderTemplateStep = (props: PropsWithChildren<NewFolderFlowStepPro
 	const context = useNewFolderFlowContext();
 
 	// Hooks.
-	const [selectedTemplateType, setSelectedTemplateType] = useState(context.folderTemplate);
+	// Before the user picks a template, select the one the flow was started
+	// with. The folder name is still set up on Next, because the context has
+	// no template yet.
+	const [selectedTemplateType, setSelectedTemplateType] = useState(() => context.folderTemplate ?? context.initialFolderTemplate);
 
 	// Set the folder template type and initialize the default folder name if applicable,
 	// then navigate to the FolderNameLocation step.
