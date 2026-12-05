@@ -30,7 +30,7 @@ import { createBareFontInfoFromRawSettings } from '../../../../../../editor/comm
 import { usePositronConfiguration } from '../../../../../../base/browser/positronReactHooks.js';
 import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY } from '../../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
 import { DataExplorerWidthClass, getWidthClass } from '../../../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
-import { observeElementWidth } from '../utility/observeElementWidth.js';
+import { observeElementSize } from '../../../../positronDataGrid/utilities/observeElementSize.js';
 import { NarrowLayoutBar } from './narrowLayoutBar.js';
 import { ColumnSummaryCards } from './columnSummaryCards.js';
 import { DataExplorerPart, getFocusedPart, revealColumnAndFocus } from '../utility/dataExplorerFocus.js';
@@ -349,7 +349,7 @@ export const DataExplorer = () => {
 			setMeasuredWidthClass(previous => getWidthClass(currentWidth, previous));
 		}
 
-		const widthObserver = observeElementWidth(dataExplorerRef.current, newWidth => {
+		const widthObserver = observeElementSize(dataExplorerRef.current, newWidth => {
 			setWidth(newWidth);
 			setMeasuredWidthClass(previous => getWidthClass(newWidth, previous));
 		}, adaptiveLayout);
@@ -706,6 +706,7 @@ export const DataExplorer = () => {
 				{ 'summary-showing-notice': summaryNotice },
 				{ 'summary-collapsed': widthClass === 'wide' && columnsCollapsed }
 			)}
+			data-testid='data-explorer'
 		>
 			<div ref={columnNameExemplarRef} className='column-name-exemplar' />
 			<div ref={typeNameExemplarRef} className='type-name-exemplar' />

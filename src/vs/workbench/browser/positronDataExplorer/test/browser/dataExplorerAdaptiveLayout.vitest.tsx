@@ -16,14 +16,14 @@ import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, USE_DATA_EXPLORER_SUMMARY_COLLAPSED_
 import { createFakeDataExplorerBackend, createTestDataExplorerInstance, FakeLayout, stubLayout } from '../../../../services/positronDataExplorer/test/vitest/dataExplorerTestHelpers.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { observeElementWidth } from '../../components/dataExplorerPanel/utility/observeElementWidth.js';
+import { observeElementSize } from '../../../positronDataGrid/utilities/observeElementSize.js';
 
 // The real PositronDynamicActionBar lays its actions out by measuring text in a canvas, which
 // happy-dom does not have, so it renders nothing. Render the action components directly instead.
-// Wrap observeElementWidth, to see which way the Data Explorer asks it to observe the width.
-vi.mock('../../components/dataExplorerPanel/utility/observeElementWidth.js', async importOriginal => {
-	const actual = await importOriginal<typeof import('../../components/dataExplorerPanel/utility/observeElementWidth.js')>();
-	return { ...actual, observeElementWidth: vi.fn(actual.observeElementWidth) };
+// Wrap observeElementSize, to see which way the Data Explorer asks it to observe the width.
+vi.mock('../../../positronDataGrid/utilities/observeElementSize.js', async importOriginal => {
+	const actual = await importOriginal<typeof import('../../../positronDataGrid/utilities/observeElementSize.js')>();
+	return { ...actual, observeElementSize: vi.fn(actual.observeElementSize) };
 });
 
 vi.mock('../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js', async importOriginal => {
@@ -393,10 +393,14 @@ describe('DataExplorer adaptive layout', () => {
 	});
 
 	/**
-	 * Gets whether each call to observeElementWidth asked it to poll in a secondary window.
+	 * Gets whether each call to observeElementSize for the Data Explorer itself asked it to poll in
+	 * a secondary window.
 	 */
 	function pollRequests() {
-		return vi.mocked(observeElementWidth).mock.calls.map(call => call[2]);
+		const dataExplorer = screen.getByTestId('data-explorer');
+		return vi.mocked(observeElementSize).mock.calls
+			.filter(call => call[0] === dataExplorer)
+			.map(call => call[2]);
 	}
 
 	it('observes the width the way main does when the setting is off, and polls in floating windows once it is on', async () => {

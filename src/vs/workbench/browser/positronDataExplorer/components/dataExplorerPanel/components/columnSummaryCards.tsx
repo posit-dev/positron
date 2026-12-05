@@ -15,7 +15,7 @@ import { localize } from '../../../../../../nls.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { positronClassNames } from '../../../../../../base/common/positronUtilities.js';
 import { keepWheelFromWorkbench } from '../../../../positronWorkbenchWheel.js';
-import { observeElementWidth } from '../utility/observeElementWidth.js';
+import { observeElementSize } from '../../../../positronDataGrid/utilities/observeElementSize.js';
 import { ColumnSelectionState } from '../../../../positronDataGrid/classes/dataGridInstance.js';
 import { IPositronDataExplorerInstance } from '../../../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
 import { COLUMN_SUMMARY_CARD_GAP, COLUMN_SUMMARY_CARD_STRIDE, COLUMN_SUMMARY_CARD_WIDTH, TableSummaryDataGridInstance } from '../../../../../services/positronDataExplorer/browser/tableSummaryDataGridInstance.js';
@@ -215,7 +215,7 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 	// the width in a floating window too.
 	useLayoutEffect(() => {
 		summary.setCardsViewportWidth(scrollRef.current.offsetWidth);
-		const widthObserver = observeElementWidth(scrollRef.current, width => summary.setCardsViewportWidth(width), true);
+		const widthObserver = observeElementSize(scrollRef.current, width => summary.setCardsViewportWidth(width), true);
 		return () => widthObserver.dispose();
 	}, [summary]);
 
