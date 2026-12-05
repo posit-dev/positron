@@ -5,6 +5,11 @@
 
 import { ILocalizedString } from '../../../../../nls.js';
 import { MenuRegistry } from '../../../../../platform/actions/common/actions.js';
+import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { IPositronWorkModeService, WORK_MODES } from '../../common/workModes.js';
 import '../../browser/workModes.contribution.js';
 
 function text(value: string | ILocalizedString | undefined): string | undefined {
@@ -23,6 +28,23 @@ describe('work modes command names', () => {
 			'Mode: Explore Data',
 			'Mode: Review Changes',
 			'Mode: Switch To...',
+		]);
+	});
+
+	it('shows each mode\'s name in the Switch To list, with a check icon beside the current one', async () => {
+		const pick = vi.fn(async () => undefined);
+		const services = new Map<unknown, unknown>([
+			[IPositronWorkModeService, stubInterface<IPositronWorkModeService>({ modes: WORK_MODES, current: 'exploreData' })],
+			[IQuickInputService, stubInterface<IQuickInputService>({ pick })],
+		]);
+		const accessor = { get: (id: unknown) => services.get(id) } as ServicesAccessor;
+		await CommandsRegistry.getCommand('positron.workModes.switch')!.handler(accessor);
+		const items = (pick.mock.calls[0] as unknown[])[0] as IQuickPickItem[];
+		expect(items.map(item => ({ label: item.label, iconClass: item.iconClass, iconClasses: item.iconClasses }))).toEqual([
+			{ label: 'Chat with Agent', iconClass: 'codicon codicon-blank', iconClasses: undefined },
+			{ label: 'Explore Data', iconClass: 'codicon codicon-check', iconClasses: undefined },
+			{ label: 'Review Changes', iconClass: 'codicon codicon-blank', iconClasses: undefined },
+			{ label: 'Create App', iconClass: 'codicon codicon-blank', iconClasses: undefined },
 		]);
 	});
 });

@@ -61,7 +61,7 @@ registerAction2(class extends Action2 {
 		const items: (IQuickPickItem & { mode: WorkModeId })[] = workModeService.modes.map(mode => ({
 			mode: mode.id,
 			label: mode.label.value,
-			iconClasses: ThemeIcon.asClassNameArray(mode.id === workModeService.current ? Codicon.check : Codicon.blank),
+			iconClass: ThemeIcon.asClassName(mode.id === workModeService.current ? Codicon.check : Codicon.blank),
 			ariaLabel: mode.id === workModeService.current
 				? localize('positron.workModes.switch.currentItem', "{0}, current mode", mode.label.value)
 				: mode.label.value,
