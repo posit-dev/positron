@@ -7,6 +7,7 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { localize, localize2 } from '../../../../nls.js';
+import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -35,14 +36,14 @@ class PositronWorkModesStartupContribution implements IWorkbenchContribution {
 registerWorkbenchContribution2(PositronWorkModesStartupContribution.ID, PositronWorkModesStartupContribution, WorkbenchPhase.BlockStartup);
 
 /** The Command Palette category for work mode commands. */
-const WORK_MODE_CATEGORY = localize2('positron.workModes.category', "Work Mode");
+const WORK_MODE_CATEGORY = localize2('positron.workModes.category', "Mode");
 
 /** Opens a quick pick of the modes, with a check on the current one. */
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: 'positron.workModes.switch',
-			title: localize2('positron.workModes.switch', "Switch Mode..."),
+			title: localize2('positron.workModes.switch', "Switch To..."),
 			category: WORK_MODE_CATEGORY,
 			f1: true,
 			precondition: PositronWorkModesEnabledContext,
@@ -81,7 +82,7 @@ function registerModeAction(mode: WorkModeDefinition): void {
 		constructor() {
 			super({
 				id: `positron.workModes.${mode.id}`,
-				title: localize2('positron.workModes.modeCommand', "Switch to {0}", mode.label.value),
+				title: mode.label,
 				category: WORK_MODE_CATEGORY,
 				f1: true,
 				precondition: PositronWorkModesEnabledContext,
@@ -117,8 +118,8 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: 'positron.workModes.toggleRightColumn',
-			title: localize2('positron.workModes.toggleRightColumn', "Toggle Right Column"),
-			category: WORK_MODE_CATEGORY,
+			title: localize2('positron.workModes.toggleRightColumn', "Show or Hide Right Column"),
+			category: Categories.View,
 			f1: false,
 			precondition: PositronWorkModesEnabledContext,
 			keybinding: {
