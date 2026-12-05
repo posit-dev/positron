@@ -5,14 +5,14 @@
 
 import { Emitter } from '../../../../../base/common/event.js';
 import { ContextKeyValue, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { PositronConsoleInstanceCountContext } from '../../../../common/contextkeys.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronConsoleInstance, IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronPlotClient, IPositronPlotsService } from '../../../../services/positronPlots/common/positronPlots.js';
-import { POSITRON_CONSOLE_HAS_INSTANCES, POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS, POSITRON_VARIABLES_HAS_SESSION } from '../../../../services/positronWorkModes/common/workModesContentKeys.js';
+import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
-import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IHelpEntry } from '../../../positronHelp/browser/helpEntry.js';
 import { IPositronHelpService } from '../../../positronHelp/browser/positronHelpService.js';
 import { PositronWorkModesContentKeysContribution } from '../../browser/workModesContentKeys.js';
@@ -21,7 +21,6 @@ describe('PositronWorkModesContentKeysContribution', () => {
 	let plots: IPositronPlotClient[];
 	let consoles: IPositronConsoleInstance[];
 	let currentHelpEntry: IHelpEntry | undefined;
-	let foregroundSession: ILanguageRuntimeSession | undefined;
 	let contextKeyService: MockContextKeyService;
 
 	const onDidEmitPlot = new Emitter<IPositronPlotClient>();
@@ -30,7 +29,6 @@ describe('PositronWorkModesContentKeysContribution', () => {
 	const onDidStartPositronConsoleInstance = new Emitter<IPositronConsoleInstance>();
 	const onDidDeletePositronConsoleInstance = new Emitter<IPositronConsoleInstance>();
 	const onDidChangeCurrentHelpEntry = new Emitter<IHelpEntry | undefined>();
-	const onDidChangeForegroundSession = new Emitter<ILanguageRuntimeSession | undefined>();
 	const emitters = [
 		onDidEmitPlot,
 		onDidRemovePlot,
@@ -38,13 +36,11 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		onDidStartPositronConsoleInstance,
 		onDidDeletePositronConsoleInstance,
 		onDidChangeCurrentHelpEntry,
-		onDidChangeForegroundSession,
 	];
 
 	const plot = stubInterface<IPositronPlotClient>({ id: 'plot-1' });
 	const consoleInstance = stubInterface<IPositronConsoleInstance>();
 	const helpEntry = stubInterface<IHelpEntry>();
-	const session = stubInterface<ILanguageRuntimeSession>();
 
 	const ctx = createLightTestContainer()
 		.stub(IContextKeyService, {
@@ -65,10 +61,6 @@ describe('PositronWorkModesContentKeysContribution', () => {
 			get currentHelpEntry() { return currentHelpEntry; },
 			onDidChangeCurrentHelpEntry: onDidChangeCurrentHelpEntry.event,
 		})
-		.stub(IRuntimeSessionService, {
-			get foregroundSession() { return foregroundSession; },
-			onDidChangeForegroundSession: onDidChangeForegroundSession.event,
-		})
 		.build();
 
 	beforeEach(() => {
@@ -77,7 +69,6 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		plots = [];
 		consoles = [];
 		currentHelpEntry = undefined;
-		foregroundSession = undefined;
 	});
 
 	afterEach(() => {
@@ -91,24 +82,22 @@ describe('PositronWorkModesContentKeysContribution', () => {
 	function keys() {
 		return {
 			hasPlots: contextKeyService.getContextKeyValue(POSITRON_PLOTS_HAS_PLOTS.key),
-			hasInstances: contextKeyService.getContextKeyValue(POSITRON_CONSOLE_HAS_INSTANCES.key),
+			consoleInstanceCount: contextKeyService.getContextKeyValue(PositronConsoleInstanceCountContext.key),
 			hasContent: contextKeyService.getContextKeyValue(POSITRON_HELP_HAS_CONTENT.key),
-			hasSession: contextKeyService.getContextKeyValue(POSITRON_VARIABLES_HAS_SESSION.key),
 		};
 	}
 
 	it('sets every key to false when nothing has content', () => {
 		create();
-		expect(keys()).toEqual({ hasPlots: false, hasInstances: false, hasContent: false, hasSession: false });
+		expect(keys()).toEqual({ hasPlots: false, consoleInstanceCount: 0, hasContent: false });
 	});
 
 	it('reads content that exists before it starts', () => {
 		plots = [plot];
 		consoles = [consoleInstance];
 		currentHelpEntry = helpEntry;
-		foregroundSession = session;
 		create();
-		expect(keys()).toEqual({ hasPlots: true, hasInstances: true, hasContent: true, hasSession: true });
+		expect(keys()).toEqual({ hasPlots: true, consoleInstanceCount: 1, hasContent: true });
 	});
 
 	describe('positronPlots.hasPlots', () => {
@@ -132,16 +121,16 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		});
 	});
 
-	describe('positronConsole.hasInstances', () => {
-		it('turns true when a console starts and false when the last one is deleted', () => {
+	describe('positronConsoleInstanceCount', () => {
+		it('counts consoles as they start and are deleted', () => {
 			create();
 			consoles = [consoleInstance];
 			onDidStartPositronConsoleInstance.fire(consoleInstance);
-			expect(keys().hasInstances).toBe(true);
+			expect(keys().consoleInstanceCount).toBe(1);
 
 			consoles = [];
 			onDidDeletePositronConsoleInstance.fire(consoleInstance);
-			expect(keys().hasInstances).toBe(false);
+			expect(keys().consoleInstanceCount).toBe(0);
 		});
 	});
 
@@ -158,25 +147,12 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		});
 	});
 
-	describe('positronVariables.hasSession', () => {
-		it('follows the foreground session', () => {
-			create();
-			foregroundSession = session;
-			onDidChangeForegroundSession.fire(session);
-			expect(keys().hasSession).toBe(true);
-
-			foregroundSession = undefined;
-			onDidChangeForegroundSession.fire(undefined);
-			expect(keys().hasSession).toBe(false);
-		});
-	});
 
 	it('does nothing while work modes are off', () => {
 		setWorkModesEnabled(false);
 		plots = [plot];
 		consoles = [consoleInstance];
 		currentHelpEntry = helpEntry;
-		foregroundSession = session;
 		create();
 		onDidEmitPlot.fire(plot);
 		onDidRemovePlot.fire(plot.id);
@@ -184,8 +160,7 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		onDidStartPositronConsoleInstance.fire(consoleInstance);
 		onDidDeletePositronConsoleInstance.fire(consoleInstance);
 		onDidChangeCurrentHelpEntry.fire(helpEntry);
-		onDidChangeForegroundSession.fire(session);
-		expect(keys()).toEqual({ hasPlots: undefined, hasInstances: undefined, hasContent: undefined, hasSession: undefined });
+		expect(keys()).toEqual({ hasPlots: undefined, consoleInstanceCount: undefined, hasContent: undefined });
 		expect(emitters.map(emitter => emitter.hasListeners())).toEqual(emitters.map(() => false));
 	});
 });

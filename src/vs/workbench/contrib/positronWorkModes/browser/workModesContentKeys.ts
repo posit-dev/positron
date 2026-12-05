@@ -5,17 +5,20 @@
 
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { PositronConsoleInstanceCountContext } from '../../../common/contextkeys.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronPlotsService } from '../../../services/positronPlots/common/positronPlots.js';
-import { POSITRON_CONSOLE_HAS_INSTANCES, POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS, POSITRON_VARIABLES_HAS_SESSION } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
+import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
-import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
 
 /**
- * Keeps the keys that say whether Plots, Console, Help, and Variables have something to show
- * in step with their services. Does nothing while work modes are off.
+ * Keeps the keys that say whether Plots, Console, and Help have something to show in step with
+ * their services. Does nothing while work modes are off.
+ *
+ * `positronConsoleInstanceCount` already exists, but the Console view sets it, so it has no value
+ * until that view is created. This sets it for the whole window, so a hidden Console tab can read it.
  */
 export class PositronWorkModesContentKeysContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronWorkModesContentKeys';
@@ -24,7 +27,6 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		@IPositronPlotsService positronPlotsService: IPositronPlotsService,
 		@IPositronConsoleService positronConsoleService: IPositronConsoleService,
 		@IPositronHelpService positronHelpService: IPositronHelpService,
-		@IRuntimeSessionService runtimeSessionService: IRuntimeSessionService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super();
@@ -39,8 +41,8 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		this._register(positronPlotsService.onDidRemovePlot(updatePlots));
 		this._register(positronPlotsService.onDidReplacePlots(updatePlots));
 
-		const hasInstances = POSITRON_CONSOLE_HAS_INSTANCES.bindTo(contextKeyService);
-		const updateConsole = () => hasInstances.set(positronConsoleService.positronConsoleInstances.length > 0);
+		const consoleInstanceCount = PositronConsoleInstanceCountContext.bindTo(contextKeyService);
+		const updateConsole = () => consoleInstanceCount.set(positronConsoleService.positronConsoleInstances.length);
 		updateConsole();
 		this._register(positronConsoleService.onDidStartPositronConsoleInstance(updateConsole));
 		this._register(positronConsoleService.onDidDeletePositronConsoleInstance(updateConsole));
@@ -49,10 +51,5 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		const updateHelp = () => hasContent.set(!!positronHelpService.currentHelpEntry);
 		updateHelp();
 		this._register(positronHelpService.onDidChangeCurrentHelpEntry(updateHelp));
-
-		const hasSession = POSITRON_VARIABLES_HAS_SESSION.bindTo(contextKeyService);
-		const updateVariables = () => hasSession.set(!!runtimeSessionService.foregroundSession);
-		updateVariables();
-		this._register(runtimeSessionService.onDidChangeForegroundSession(updateVariables));
 	}
 }
