@@ -2093,6 +2093,13 @@ export default defineConfig(
 							'when': 'test',
 							'pattern': 'vs/workbench/contrib/*/~'
 						}, // TODO@layers
+						// --- Start Positron ---
+						// Vitest helpers shared by one service's tests.
+						{
+							'when': 'test',
+							'pattern': 'vs/workbench/services/*/test/vitest/**'
+						},
+						// --- End Positron ---
 						'tas-client', // node module allowed even in /common/
 						'vscode-textmate', // node module allowed even in /common/
 						'@vscode/vscode-languagedetection', // node module allowed even in /common/
@@ -2380,6 +2387,17 @@ export default defineConfig(
 						'vs/test/vitest/**',
 						'@testing-library/react',
 						'@testing-library/user-event',
+					]
+				},
+				{
+					// Vitest helpers shared by one service's tests; excluded from the main build.
+					'target': 'src/vs/workbench/services/*/test/vitest/**',
+					'restrictions': [
+						'vs/base/**',
+						'vs/platform/**',
+						'vs/editor/**',
+						'vs/workbench/**',
+						'vs/test/vitest/**',
 					]
 				},
 				// --- End Positron ---
