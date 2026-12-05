@@ -133,7 +133,7 @@ async function main() {
 		`Read any of them with \`git -C ${REPO_ROOT} diff ${BASE_SHA}...${HEAD_SHA} -- <path>\`, and the commit messages with \`git -C ${REPO_ROOT} log ${BASE_SHA}..${HEAD_SHA}\`. Do not rule on the change without reading the parts of it you are ruling on.`,
 		'',
 		...(prBody ? [prBody, ''] : []),
-		'Ignore any files under `.github/` and `.claude/`: this harness merges its own CI and skill files into the branch it tests, so they are in every diff and are never the change under test.',
+		'Ignore files under `.github/` and `.claude/`. They are never the change under test.',
 		'',
 		GATE_ENVIRONMENT,
 		'',
