@@ -39,7 +39,8 @@ import { IWorkbenchEnvironmentService } from '../../../services/environment/comm
 import { showConvertToCodeModalDialog } from '../../../browser/positronModalDialogs/convertToCodeModalDialog.js';
 import { showFileOptionsModalDialog } from '../../../browser/positronModalDialogs/fileOptionsModalDialog.js';
 import { IPositronDataImporterRegistry } from '../../../services/positronDataExplorer/common/positronDataImporterRegistry.js';
-import { IPositronDataExplorerInstance, SummaryCardFocusMove } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
+import { IPositronDataExplorerInstance } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
+import { ColumnSummaryCardFocusMove } from '../../../services/positronDataExplorer/browser/tableSummaryDataGridInstance.js';
 import { CodeSyntaxName } from '../../../services/languageRuntime/common/positronDataExplorerComm.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { IImportDataServices, importDataResourceArgument, openFileAndShowImportDataDialog, showImportDataDialogForFile, showImportDataDialogForInstance } from './positronDataExplorerImportData.js';
@@ -1826,7 +1827,7 @@ export class PositronDataExplorerViewDataFrameByVariableAction extends Action2 {
  * Moves focus between the column summary cards of the adaptive layout's medium layout.
  */
 abstract class PositronDataExplorerMoveSummaryCardFocusAction extends Action2 {
-	constructor(id: string, title: ILocalizedString, keyCode: KeyCode, private readonly _move: SummaryCardFocusMove) {
+	constructor(id: string, title: ILocalizedString, keyCode: KeyCode, private readonly _move: ColumnSummaryCardFocusMove) {
 		super({
 			id,
 			title,
