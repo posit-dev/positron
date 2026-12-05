@@ -81,7 +81,6 @@ suite('Positron tab filter - right column composite bar', () => {
 		instantiationService.stub(IActivityService, { onDidChangeActivity: Event.None, getViewContainerActivities: () => [] });
 		setWorkModesEnabled(true);
 		tabFilter = store.add(new PositronTabFilterService());
-		instantiationService.stub(IPositronTabFilterService, tabFilter);
 	});
 
 	teardown(() => {
@@ -92,7 +91,8 @@ suite('Positron tab filter - right column composite bar', () => {
 		setWorkModesEnabled(false);
 	});
 
-	function createBar(part: Parts = Parts.AUXILIARYBAR_PART): PaneCompositeBar {
+	/** Creates a bar. The right column's part passes the filter; other parts pass none. */
+	function createBar(filter: IPositronTabFilterService | null = tabFilter): PaneCompositeBar {
 		return store.add(instantiationService.createInstance(PaneCompositeBar, ViewContainerLocation.AuxiliaryBar, {
 			partContainerClass: 'auxiliarybar',
 			pinnedViewContainersKey: 'positronTabFilterTest.pinned',
@@ -107,7 +107,8 @@ suite('Positron tab filter - right column composite bar', () => {
 			activityHoverOptions: { position: () => 0 },
 			fillExtraContextMenuActions: () => { },
 			colors: () => ({ activeForegroundColor: undefined, inactiveForegroundColor: undefined, badgeBackground: undefined, badgeForeground: undefined, dragAndDropBorder: undefined }),
-		}, part, testPaneCompositePart));
+			positronTabFilter: filter ?? undefined,
+		}, Parts.AUXILIARYBAR_PART, testPaneCompositePart));
 	}
 
 	/** The view group ids the bar shows, out of the ones this suite registered. */
@@ -128,11 +129,9 @@ suite('Positron tab filter - right column composite bar', () => {
 	});
 
 	test('does not filter with work modes off, or outside the right column', () => {
+		const panelBar = createBar(null);
 		setWorkModesEnabled(false);
-		instantiationService.stub(IPositronTabFilterService, store.add(new PositronTabFilterService()));
-		const offBar = createBar();
-		instantiationService.stub(IPositronTabFilterService, tabFilter);
-		const panelBar = createBar(Parts.PANEL_PART);
+		const offBar = createBar(store.add(new PositronTabFilterService()));
 		assert.deepStrictEqual([visibleTestIds(offBar), visibleTestIds(panelBar)], [[PLOTS, HELP], [PLOTS, HELP]]);
 	});
 
@@ -155,7 +154,7 @@ suite('Positron tab filter - right column composite bar', () => {
 
 	test('keeps the upstream pin toggle and the tab row pin list while work modes are off', () => {
 		setWorkModesEnabled(false);
-		instantiationService.stub(IPositronTabFilterService, store.add(new PositronTabFilterService()));
+		const offFilter = store.add(new PositronTabFilterService());
 		let menuActions: readonly IAction[] = [];
 		instantiationService.stub(IContextMenuService, new class extends TestContextMenuService {
 			override showContextMenu(delegate: IContextMenuDelegate): void {
@@ -164,7 +163,7 @@ suite('Positron tab filter - right column composite bar', () => {
 		});
 		const element = append(mainWindow.document.body, $('.monaco-workbench .part.auxiliarybar'));
 		try {
-			const bar = createBar();
+			const bar = createBar(offFilter);
 			bar.create(element);
 			bar.layout(600, 35);
 			const plotsTab = Array.from(element.querySelectorAll<HTMLElement>('.action-item'))

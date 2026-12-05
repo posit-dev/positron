@@ -38,6 +38,7 @@ import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/t
 // --- Start Positron ---
 import { compositeBarStorageKey, getRightColumnStartingOrder } from '../../../services/positronWorkModes/common/workModesStorageKeys.js';
 import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+import { IPositronTabFilterService } from '../../../services/positronTabFilter/common/positronTabFilter.js';
 // --- End Positron ---
 
 interface IAuxiliaryBarPartConfiguration {
@@ -100,7 +101,11 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		@IExtensionService extensionService: IExtensionService,
 		@ICommandService private commandService: ICommandService,
 		@IMenuService menuService: IMenuService,
-		@IConfigurationService configurationService: IConfigurationService
+		// --- Start Positron ---
+		// @IConfigurationService configurationService: IConfigurationService
+		@IConfigurationService configurationService: IConfigurationService,
+		@IPositronTabFilterService private readonly positronTabFilterService: IPositronTabFilterService,
+		// --- End Positron ---
 	) {
 		super(
 			Parts.AUXILIARYBAR_PART,
@@ -233,6 +238,8 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			viewContainersWorkspaceStateKey: compositeBarStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
 			// The right column starts with no saved tabs while work modes are on.
 			positronDefaultOrder: isWorkModesEnabled() ? getRightColumnStartingOrder : undefined,
+			// Work modes decide which tabs the right column shows.
+			positronTabFilter: this.positronTabFilterService,
 			// --- End Positron ---
 			icon: !this.configuration.showLabels,
 			orientation: ActionsOrientation.HORIZONTAL,

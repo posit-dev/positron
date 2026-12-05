@@ -32,7 +32,7 @@ import { IPaneCompositePart } from './paneCompositePart.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../services/views/common/viewsService.js';
 // --- Start Positron ---
-import { IPositronTabFilterService } from '../../services/positronTabFilter/common/positronTabFilter.js';
+import type { IPositronTabFilterService } from '../../services/positronTabFilter/common/positronTabFilter.js';
 // --- End Positron ---
 
 interface IPlaceholderViewContainer {
@@ -93,6 +93,11 @@ export interface IPaneCompositeBarOptions {
 	 * applied once extensions register, without pinning anything.
 	 */
 	readonly positronDefaultOrder?: () => string[];
+	/**
+	 * The work modes tab filter. Only the right column's part passes it, so
+	 * windows without the filter service can still create a tab row.
+	 */
+	readonly positronTabFilter?: IPositronTabFilterService;
 	// --- End Positron ---
 }
 
@@ -130,9 +135,6 @@ export class PaneCompositeBar extends Disposable {
 		@IContextKeyService protected readonly contextKeyService: IContextKeyService,
 		@IWorkbenchEnvironmentService private readonly environmentService: IWorkbenchEnvironmentService,
 		@IWorkbenchLayoutService protected readonly layoutService: IWorkbenchLayoutService,
-		// --- Start Positron ---
-		@IPositronTabFilterService private readonly positronTabFilterService: IPositronTabFilterService,
-		// --- End Positron ---
 	) {
 		super();
 
@@ -163,8 +165,9 @@ export class PaneCompositeBar extends Disposable {
 		// --- Start Positron ---
 		// Work modes decide which right column tabs show. Show or hide each tab
 		// when that list changes.
-		if (this.usesPositronTabFilter()) {
-			this._register(this.positronTabFilterService.onDidChange(() => {
+		const positronTabFilter = this.options.positronTabFilter;
+		if (positronTabFilter?.enabled) {
+			this._register(positronTabFilter.onDidChange(() => {
 				for (const viewContainer of this.getViewContainers()) {
 					this.showOrHideViewContainer(viewContainer);
 				}
@@ -173,9 +176,9 @@ export class PaneCompositeBar extends Disposable {
 		// --- End Positron ---
 	}
 	// --- Start Positron ---
-	/** Whether work modes decide which tabs this bar shows. Only the right column's bar uses the filter. */
+	/** Whether work modes decide which tabs this bar shows. Only the right column's bar gets the filter. */
 	private usesPositronTabFilter(): boolean {
-		return this.part === Parts.AUXILIARYBAR_PART && this.positronTabFilterService.enabled;
+		return this.options.positronTabFilter?.enabled === true;
 	}
 	// --- End Positron ---
 	// --- Start Positron ---
@@ -503,7 +506,7 @@ export class PaneCompositeBar extends Disposable {
 		// --- Start Positron ---
 		// Work modes hide a right column tab even when its view group has
 		// active views, so this check comes before main's early returns.
-		if (this.usesPositronTabFilter() && this.positronTabFilterService.isHidden(viewContainerId)) {
+		if (this.options.positronTabFilter?.enabled && this.options.positronTabFilter.isHidden(viewContainerId)) {
 			return true;
 		}
 		// --- End Positron ---
