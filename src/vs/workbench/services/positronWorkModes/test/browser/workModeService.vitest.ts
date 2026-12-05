@@ -245,6 +245,22 @@ describe('PositronWorkModeService', () => {
 			});
 		});
 
+		it('waits for a startup with the left column open before widening it', async () => {
+			sidebarWidth = 170;
+			visibleParts.delete(Parts.SIDEBAR_PART);
+			await createService();
+			const closedRun = setSize.mock.calls.slice();
+			visibleParts.add(Parts.SIDEBAR_PART);
+			layoutRestored = new DeferredPromise();
+			extensionsRegistered = new DeferredPromise();
+			await createService();
+
+			expect({ closedRun, openRun: setSize.mock.calls }).toEqual({
+				closedRun: [],
+				openRun: [[Parts.SIDEBAR_PART, { width: 260, height: 800 }]],
+			});
+		});
+
 		it('leaves a left column that is already wide enough', async () => {
 			sidebarWidth = 290;
 			await createService();

@@ -181,15 +181,17 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	/**
 	 * A fresh profile starts the left column at 170px or less, too narrow for
 	 * the mode list. Widen it once per profile, and leave it to the user after.
+	 * A closed left column has no width to check, so the check waits for a
+	 * startup with it open.
 	 */
 	private widenSidebarOnFirstRun(): void {
 		if (this._storageService.getBoolean(SIDEBAR_WIDENED_STORAGE_KEY, StorageScope.PROFILE, false)) {
 			return;
 		}
-		this._storageService.store(SIDEBAR_WIDENED_STORAGE_KEY, true, StorageScope.PROFILE, StorageTarget.MACHINE);
 		if (!this._layoutService.isVisible(Parts.SIDEBAR_PART)) {
 			return;
 		}
+		this._storageService.store(SIDEBAR_WIDENED_STORAGE_KEY, true, StorageScope.PROFILE, StorageTarget.MACHINE);
 		const size = this._layoutService.getSize(Parts.SIDEBAR_PART);
 		if (size.width < WORK_MODES_SIDEBAR_WIDTH) {
 			this._layoutService.setSize(Parts.SIDEBAR_PART, { width: WORK_MODES_SIDEBAR_WIDTH, height: size.height });
