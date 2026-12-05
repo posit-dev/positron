@@ -428,6 +428,11 @@ configurationRegistry.registerConfiguration({
 				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
 				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
 			],
+			enumItemLabels: [
+				localize('positron.console.inlineSuggestions.historyAndFiles.label', "History and Files"),
+				localize('positron.console.inlineSuggestions.history.label', "History"),
+				localize('positron.console.inlineSuggestions.off.label', "Off"),
+			],
 			default: 'historyAndFiles',
 			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
 		},
