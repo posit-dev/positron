@@ -7,7 +7,7 @@ import { getActiveElement, isAncestorOfActiveElement, isHTMLElement } from '../.
 import { mainWindow } from '../../../../base/browser/window.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Sequencer } from '../../../../base/common/async.js';
-import { Emitter, Event } from '../../../../base/common/event.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -16,34 +16,18 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
+import { ViewContainerLocation } from '../../../common/views.js';
 import { ASSISTANT_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positAssistantEditorPanel.js';
 import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IExtensionService } from '../../extensions/common/extensions.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
-import { IPositronViewArrangementService } from '../../positronLayout/browser/viewArrangementService.js';
-import { arrangementsEqual, buildWorkModesArrangement, mergeViewGroupInto, parseArrangement, ViewArrangement } from '../../positronLayout/common/viewArrangement.js';
-import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID } from '../../positronPlots/common/positronPlots.js';
-import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { DEFAULT_WORK_MODE, getWorkMode, IPositronWorkModeService, isChatAvailable, PositronWorkModeContext, PositronWorkModesEnabledContext, resolveStartupMode, WORK_MODES, WorkModeDefinition, WorkModeId, workModeAnnouncement } from '../common/workModes.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 
 /** The mode this folder or workspace was in last. */
 export const CURRENT_WORK_MODE_STORAGE_KEY = 'positron.workModes.current';
-
-/**
- * Where the window's views were before work modes first placed them.
- * Restored at the first startup with work modes off.
- */
-export const PREVIOUS_ARRANGEMENT_STORAGE_KEY = 'positron.workModes.previousArrangement';
-
-/**
- * Whether this folder's bottom panel was open before work modes first hid it.
- * Restored at the first startup in the folder with work modes off.
- */
-export const PANEL_WAS_OPEN_STORAGE_KEY = 'positron.workModes.panelWasOpen';
 
 /**
  * Owns the current work mode of this window. With work modes off, it only
@@ -64,9 +48,6 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	/** Runs `onEnter` calls one at a time. */
 	private readonly _onEnterSequencer = new Sequencer();
 
-	/** Runs view placement and restores one at a time. */
-	private readonly _placementSequencer = new Sequencer();
-
 	/** Whether Chat could open Posit Assistant when the settings last changed. */
 	private _chatAvailable: boolean;
 
@@ -83,10 +64,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@ILogService private readonly _logService: ILogService,
 		@IPaneCompositePartService private readonly _paneCompositePartService: IPaneCompositePartService,
-		@IPositronViewArrangementService private readonly _arrangementService: IPositronViewArrangementService,
 		@IStorageService private readonly _storageService: IStorageService,
-		@IUserDataProfileService userDataProfileService: IUserDataProfileService,
-		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
 		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
 	) {
@@ -97,11 +75,7 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		this._modeContextKey = PositronWorkModeContext.bindTo(contextKeyService);
 		this._chatAvailable = isChatAvailable(this._configurationService);
 
-		this._register(userDataProfileService.onDidChangeCurrentProfile(() => this.onDidChangeProfile()));
-
 		if (!this.enabled) {
-			this.restoreBottomPanelAtStartup();
-			this.restorePreviousArrangementAtStartup();
 			return;
 		}
 
@@ -176,17 +150,8 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 	private async restoreAtStartup(): Promise<void> {
 		await this._layoutService.whenRestored;
 
-		// The layout may have restored the panel, and Positron's panel maximize
-		// block may have hidden the editor area. Undo both. The layout saves the
-		// panel's open state per folder, so note it first, to reopen the panel
-		// once work modes are off.
-		if (this._storageService.get(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE) === undefined) {
-			this._storageService.store(PANEL_WAS_OPEN_STORAGE_KEY, String(this._layoutService.isVisible(Parts.PANEL_PART)), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		}
-		this.hideBottomPanel();
-		if (!this._layoutService.isVisible(Parts.EDITOR_PART, mainWindow)) {
-			this._layoutService.setPartHidden(false, Parts.EDITOR_PART);
-		}
+		// The layout keeps work modes' own copy of whether the panel is open,
+		// which starts closed. Keep it closed when a command opens it.
 		this._register(this._layoutService.onDidChangePartVisibility(e => {
 			if (e.partId === Parts.PANEL_PART && e.visible) {
 				this.onDidShowBottomPanel();
@@ -196,95 +161,13 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 		const hadEditors = this._editorService.editors.length > 0;
 		const callNumber = this._setModeCount;
 		await this.setMode(this._current, { source: 'restore' });
-
 		await this._extensionService.whenInstalledExtensionsRegistered();
-		await this._placementSequencer.queue(() => this.placeViews());
-		this.watchForBottomPanelViewGroups();
 
 		// Skip it if the user already picked a mode, or editors restored.
 		if (hadEditors || this._current !== 'chat' || this._setModeCount !== callNumber + 1) {
 			return;
 		}
 		await this._onEnterSequencer.queue(() => this.runOnEnter(getWorkMode('chat')));
-	}
-
-	/**
-	 * Puts every view in its work modes place. The first time, it saves the
-	 * placement from before, so turning work modes off can bring it back.
-	 */
-	private async placeViews(): Promise<void> {
-		try {
-			const registry = this._arrangementService.getRegistry();
-			const fixed = buildWorkModesArrangement(registry, POSITRON_PLOTS_CONTAINER_ID);
-			if (!this.readPreviousArrangement()) {
-				// Another window that started at the same time may have placed
-				// the views already. Then the capture is the fixed placement,
-				// not the user's own, so it is not saved.
-				const captured = this._arrangementService.capture();
-				if (!arrangementsEqual(captured, fixed, registry)) {
-					// The capture runs with Plots in its own view group, which
-					// exists only with work modes on. With them off, Plots is
-					// the last view in Session, so save it there.
-					const toSave = mergeViewGroupInto(captured, POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID);
-					this._storageService.store(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(toSave), StorageScope.PROFILE, StorageTarget.MACHINE);
-				}
-			}
-			await this._viewDescriptorService.positronAllowMoves(() => this._arrangementService.apply(fixed));
-		} catch (error) {
-			this._logService.error('[work modes] Could not place the views.', error);
-		}
-	}
-
-	/** With work modes off, reopens the bottom panel if it was open before work modes hid it, once. */
-	private async restoreBottomPanelAtStartup(): Promise<void> {
-		const wasOpen = this._storageService.get(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE);
-		if (wasOpen === undefined) {
-			return;
-		}
-		await this._layoutService.whenRestored;
-		if (wasOpen === 'true' && !this._layoutService.isVisible(Parts.PANEL_PART)) {
-			this._layoutService.setPartHidden(false, Parts.PANEL_PART);
-		}
-		this._storageService.remove(PANEL_WAS_OPEN_STORAGE_KEY, StorageScope.WORKSPACE);
-	}
-
-	/** With work modes off, brings back the placement saved at the first run, once. */
-	private async restorePreviousArrangementAtStartup(): Promise<void> {
-		await this._extensionService.whenInstalledExtensionsRegistered();
-		await this._placementSequencer.queue(() => this.restorePreviousArrangement());
-	}
-
-	private async restorePreviousArrangement(): Promise<void> {
-		const previous = this.readPreviousArrangement();
-		if (!previous) {
-			return;
-		}
-		try {
-			await this._arrangementService.apply(previous);
-			this._storageService.remove(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE);
-		} catch (error) {
-			this._logService.error('[work modes] Could not restore the view placement from before work modes.', error);
-		}
-	}
-
-	/** Reads the saved placement. A value that cannot be read is logged and ignored. */
-	private readPreviousArrangement(): ViewArrangement | undefined {
-		const value = this._storageService.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY, StorageScope.PROFILE);
-		const arrangement = parseArrangement(value);
-		if (value && !arrangement) {
-			this._logService.warn('[work modes] Ignoring a saved view placement that cannot be read.');
-		}
-		return arrangement;
-	}
-
-	/**
-	 * A profile switch changes the saved placement in place and restarts the
-	 * extension hosts. Once extensions register again, place the views for
-	 * the new profile, or restore its old placement with work modes off.
-	 */
-	private async onDidChangeProfile(): Promise<void> {
-		await Event.toPromise(this._extensionService.onDidRegisterExtensions, this._store);
-		await this._placementSequencer.queue(() => this.enabled ? this.placeViews() : this.restorePreviousArrangement());
 	}
 
 	/** Opens Posit Assistant when AI features turn on while Chat is current. */
@@ -338,36 +221,6 @@ export class PositronWorkModeService extends Disposable implements IPositronWork
 				focusedBefore.focus();
 			}
 		});
-	}
-
-	/**
-	 * Moves view groups that land in the bottom panel after startup to the
-	 * right column. Comments registers on first use, and an extension the user
-	 * installs can add a panel view group.
-	 */
-	private watchForBottomPanelViewGroups(): void {
-		this._register(this._viewDescriptorService.onDidChangeViewContainers(({ added }) => {
-			for (const { container, location } of added) {
-				if (location === ViewContainerLocation.Panel) {
-					this.moveToRightColumn(container);
-				}
-			}
-		}));
-		this._register(this._viewDescriptorService.onDidChangeContainerLocation(({ viewContainer, to }) => {
-			if (to === ViewContainerLocation.Panel) {
-				this.moveToRightColumn(viewContainer);
-			}
-		}));
-	}
-
-	/** Moves a view group to the right column. */
-	private moveToRightColumn(container: ViewContainer): void {
-		try {
-			this._viewDescriptorService.positronAllowMoves(() =>
-				this._viewDescriptorService.moveViewContainerToLocation(container, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'));
-		} catch (error) {
-			this._logService.error(`[work modes] Could not move ${container.id} to the right column.`, error);
-		}
 	}
 
 	/** Shows the mode's view group in the left column, opening the column if it is closed. */

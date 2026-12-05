@@ -18,17 +18,13 @@ import type { Mock } from 'vitest';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPaneComposite } from '../../../../common/panecomposite.js';
-import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
+import { ViewContainerLocation } from '../../../../common/views.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { IExtensionService } from '../../../extensions/common/extensions.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
-import { IPositronViewArrangementService } from '../../../positronLayout/browser/viewArrangementService.js';
-import { ArrangementRegistry, ViewArrangement } from '../../../positronLayout/common/viewArrangement.js';
-import { DidChangeUserDataProfileEvent, IUserDataProfileService } from '../../../userDataProfile/common/userDataProfile.js';
-import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_SESSION_CONTAINER_ID } from '../../../positronPlots/common/positronPlots.js';
-import { CURRENT_WORK_MODE_STORAGE_KEY, PANEL_WAS_OPEN_STORAGE_KEY, PositronWorkModeService, PREVIOUS_ARRANGEMENT_STORAGE_KEY } from '../../browser/workModeService.js';
+import { CURRENT_WORK_MODE_STORAGE_KEY, PositronWorkModeService } from '../../browser/workModeService.js';
 import { WorkModeId } from '../../common/workModes.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
 
@@ -38,48 +34,12 @@ vi.mock('../../../../../base/browser/ui/aria/aria.js', () => ({ status: mockStat
 /** The command Chat's onEnter runs when Posit Assistant lacks the newer command. */
 const OPEN_ASSISTANT_COMMAND = 'posit-assistant.moveToEditorPanel';
 
-const registry: ArrangementRegistry = {
-	containers: [
-		{ id: 'workbench.view.explorer', defaultArea: 'sidebar', order: 0 },
-		{ id: 'console', defaultArea: 'panel', order: 0 },
-		{ id: 'session', defaultArea: 'auxiliarybar', order: 0 },
-	],
-	views: [
-		{ id: 'files', defaultContainerId: 'workbench.view.explorer' },
-		{ id: 'consoleView', defaultContainerId: 'console' },
-		{ id: 'variables', defaultContainerId: 'session' },
-	],
-};
-
-/** Where every view sits by default, which is also the user's placement in most tests. */
-const userArrangement: ViewArrangement = {
-	version: 1,
-	areas: {
-		sidebar: [{ containerId: 'workbench.view.explorer', views: ['files'] }],
-		panel: [{ containerId: 'console', views: ['consoleView'] }],
-		auxiliarybar: [{ containerId: 'session', views: ['variables'] }],
-	},
-};
-
-/** The work modes placement for `registry`. */
-const fixedArrangement: ViewArrangement = {
-	version: 1,
-	areas: {
-		sidebar: [{ containerId: 'workbench.view.explorer', views: ['files'] }],
-		panel: [],
-		auxiliarybar: [{ containerId: 'session', views: ['variables'] }, { containerId: 'console', views: ['consoleView'] }],
-	},
-};
-
 describe('PositronWorkModeService', () => {
 	const ctx = createLightTestContainer().build();
 
 	let workbenchState: WorkbenchState;
 	let storage: Map<string, string>;
-	let profileStorage: Map<string, string>;
-	let windowArrangement: ViewArrangement;
-	let placementEvents: string[];
-	let movesAllowed: boolean;
+	let storageWrites: string[];
 	let editorCount: number;
 	let layoutRestored: DeferredPromise<void>;
 	let extensionsRegistered: DeferredPromise<boolean>;
@@ -92,22 +52,14 @@ describe('PositronWorkModeService', () => {
 	let visibleParts: Set<Parts>;
 	let rightColumnTabs: string[];
 	let setPartHidden: Mock<(hidden: boolean, part: Parts) => void>;
-	let moveViewContainerToLocation: Mock<(container: ViewContainer, location: ViewContainerLocation) => void>;
 	const partVisibilityEmitter = new Emitter<IPartVisibilityChangeEvent>();
-	const viewContainersEmitter = new Emitter<{ added: { container: ViewContainer; location: ViewContainerLocation }[]; removed: { container: ViewContainer; location: ViewContainerLocation }[] }>();
-	const containerLocationEmitter = new Emitter<{ viewContainer: ViewContainer; from: ViewContainerLocation; to: ViewContainerLocation }>();
 	const rightColumnElement = document.createElement('div');
-	const profileEmitter = new Emitter<DidChangeUserDataProfileEvent>();
-	const registerExtensionsEmitter = new Emitter<void>();
 
 	beforeEach(() => {
 		setWorkModesEnabled(true);
 		workbenchState = WorkbenchState.FOLDER;
 		storage = new Map();
-		profileStorage = new Map();
-		windowArrangement = userArrangement;
-		placementEvents = [];
-		movesAllowed = false;
+		storageWrites = [];
 		editorCount = 0;
 		layoutRestored = new DeferredPromise();
 		extensionsRegistered = new DeferredPromise();
@@ -126,9 +78,6 @@ describe('PositronWorkModeService', () => {
 				visibleParts.add(part);
 			}
 		});
-		moveViewContainerToLocation = vi.fn(() => {
-			placementEvents.push(movesAllowed ? 'move with lock lifted' : 'move while locked');
-		});
 
 		const inst = ctx.instantiationService;
 		inst.stub(IConfigurationService, configurationService);
@@ -142,7 +91,6 @@ describe('PositronWorkModeService', () => {
 		inst.stub(IExtensionService, {
 			getExtension: async () => undefined,
 			whenInstalledExtensionsRegistered: () => extensionsRegistered.p,
-			onDidRegisterExtensions: registerExtensionsEmitter.event,
 		});
 		inst.stub(IPaneCompositePartService, {
 			openPaneComposite,
@@ -152,52 +100,23 @@ describe('PositronWorkModeService', () => {
 			getVisiblePaneCompositeIds: () => rightColumnTabs,
 		});
 		inst.stub(IStorageService, {
-			get: ((key: string, scope: StorageScope) => (scope === StorageScope.WORKSPACE ? storage : profileStorage).get(key)) as IStorageService['get'],
-			store: (key: string, value: string, scope: StorageScope, target: StorageTarget) => {
-				if (scope === StorageScope.PROFILE) {
-					placementEvents.push(`save ${key} ${target === StorageTarget.MACHINE ? 'MACHINE' : 'USER'}`);
+			get: ((key: string, scope: StorageScope) => scope === StorageScope.WORKSPACE ? storage.get(key) : undefined) as IStorageService['get'],
+			store: (key: string, value: string, scope: StorageScope, _target: StorageTarget) => {
+				storageWrites.push(key);
+				if (scope === StorageScope.WORKSPACE) {
+					storage.set(key, value);
 				}
-				(scope === StorageScope.WORKSPACE ? storage : profileStorage).set(key, value);
 			},
-			remove: (key: string, scope: StorageScope) => {
-				placementEvents.push(`remove ${key}`);
-				(scope === StorageScope.WORKSPACE ? storage : profileStorage).delete(key);
+			remove: (key: string) => {
+				storageWrites.push(`remove ${key}`);
 			},
 		});
-		inst.stub(IPositronViewArrangementService, {
-			getRegistry: () => registry,
-			capture: () => windowArrangement,
-			apply: async (arrangement: ViewArrangement) => {
-				placementEvents.push(`apply ${arrangement === fixedArrangement || JSON.stringify(arrangement) === JSON.stringify(fixedArrangement) ? 'fixed' : 'saved'}${movesAllowed ? ' with lock lifted' : ''}`);
-				windowArrangement = arrangement;
-			},
-		});
-		inst.stub(IUserDataProfileService, { onDidChangeCurrentProfile: profileEmitter.event });
 		inst.stub(IWorkbenchLayoutService, {
 			get whenRestored() { return layoutRestored.p; },
 			isVisible: ((part: Parts, _targetWindow?: Window) => visibleParts.has(part)) as IWorkbenchLayoutService['isVisible'],
 			setPartHidden,
 			onDidChangePartVisibility: partVisibilityEmitter.event,
 			getContainer: (() => rightColumnElement) as IWorkbenchLayoutService['getContainer'],
-		});
-		inst.stub(IViewDescriptorService, {
-			onDidChangeViewContainers: viewContainersEmitter.event,
-			onDidChangeContainerLocation: containerLocationEmitter.event,
-			moveViewContainerToLocation,
-			positronAllowMoves: <T>(callback: () => T): T => {
-				movesAllowed = true;
-				try {
-					const result = callback();
-					if (result instanceof Promise) {
-						return result.finally(() => movesAllowed = false) as T;
-					}
-					movesAllowed = false;
-					return result;
-				} catch (error) {
-					movesAllowed = false;
-					throw error;
-				}
-			},
 		});
 		inst.stub(IWorkspaceContextService, { getWorkbenchState: () => workbenchState });
 	});
@@ -486,36 +405,6 @@ describe('PositronWorkModeService', () => {
 	});
 
 	describe('no bottom panel', () => {
-		it('hides a restored panel and shows a hidden editor area before the mode applies', async () => {
-			visibleParts = new Set([Parts.PANEL_PART]);
-			await createService({ registerExtensions: false });
-			expect({
-				panel: visibleParts.has(Parts.PANEL_PART),
-				editor: visibleParts.has(Parts.EDITOR_PART),
-			}).toEqual({ panel: false, editor: true });
-		});
-
-		it.each([true, false])('reopens the panel at the first startup with work modes off, only if it was open before (open: %s)', async wasOpen => {
-			visibleParts = new Set(wasOpen ? [Parts.EDITOR_PART, Parts.PANEL_PART] : [Parts.EDITOR_PART]);
-			await createService({ registerExtensions: false });
-			// The layout saves the hidden panel for this folder, and a later startup with work modes on keeps the first answer.
-			expect(storage.get(PANEL_WAS_OPEN_STORAGE_KEY)).toBe(String(wasOpen));
-
-			setWorkModesEnabled(false);
-			layoutRestored = new DeferredPromise();
-			await createService({ registerExtensions: false });
-
-			expect({ panel: visibleParts.has(Parts.PANEL_PART), saved: storage.has(PANEL_WAS_OPEN_STORAGE_KEY) }).toEqual({ panel: wasOpen, saved: false });
-		});
-
-		it('keeps the panel state from before the first hide when work modes start again in the folder', async () => {
-			visibleParts = new Set([Parts.EDITOR_PART, Parts.PANEL_PART]);
-			await createService({ registerExtensions: false });
-			layoutRestored = new DeferredPromise();
-			await createService({ registerExtensions: false });
-			expect(storage.get(PANEL_WAS_OPEN_STORAGE_KEY)).toBe('true');
-		});
-
 		it('hides the panel again when something shows it, and puts focus back', async () => {
 			await createService();
 			const input = document.createElement('textarea');
@@ -531,143 +420,6 @@ describe('PositronWorkModeService', () => {
 			expect(visibleParts.has(Parts.PANEL_PART)).toBe(false);
 			expect(input).toHaveFocus();
 			input.remove();
-		});
-
-		it('moves a view group that registers into the panel after startup to the right column', async () => {
-			await createService();
-			const comments = stubInterface<ViewContainer>({ id: 'workbench.panel.comments' });
-
-			viewContainersEmitter.fire({ added: [{ container: comments, location: ViewContainerLocation.Panel }], removed: [] });
-			containerLocationEmitter.fire({ viewContainer: comments, from: ViewContainerLocation.AuxiliaryBar, to: ViewContainerLocation.Panel });
-			viewContainersEmitter.fire({ added: [{ container: comments, location: ViewContainerLocation.AuxiliaryBar }], removed: [] });
-
-			expect(moveViewContainerToLocation.mock.calls).toEqual([
-				[comments, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'],
-				[comments, ViewContainerLocation.AuxiliaryBar, undefined, 'positronWorkModes'],
-			]);
-		});
-	});
-
-	describe('view placement', () => {
-		/** Switches profile, then lets extensions register again. */
-		async function switchProfile(newProfileStorage: Map<string, string>) {
-			profileStorage = newProfileStorage;
-			profileEmitter.fire(stubInterface<DidChangeUserDataProfileEvent>({}));
-			await timeout(0);
-			registerExtensionsEmitter.fire();
-			await timeout(0);
-		}
-
-		it('saves the user\'s placement on first run before anything moves, then applies the fixed one', async () => {
-			await createService();
-
-			expect(placementEvents).toEqual([`save ${PREVIOUS_ARRANGEMENT_STORAGE_KEY} MACHINE`, 'apply fixed with lock lifted']);
-			expect(JSON.parse(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)!)).toEqual(userArrangement);
-		});
-
-		it('saves Plots inside Session, where it registers with work modes off', async () => {
-			windowArrangement = {
-				version: 1,
-				areas: {
-					...userArrangement.areas,
-					auxiliarybar: [{ containerId: POSITRON_PLOTS_CONTAINER_ID, views: ['plots'] }, { containerId: POSITRON_SESSION_CONTAINER_ID, views: ['variables'] }],
-				},
-			};
-			await createService();
-
-			expect(JSON.parse(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)!).areas.auxiliarybar).toEqual([
-				{ containerId: POSITRON_SESSION_CONTAINER_ID, views: ['variables', 'plots'] },
-			]);
-		});
-
-		it('waits for extensions to register before placing views', async () => {
-			await createService({ registerExtensions: false });
-			expect(placementEvents).toEqual([]);
-		});
-
-		it('does not save the fixed placement as the user\'s, when another window placed the views first', async () => {
-			windowArrangement = fixedArrangement;
-			await createService();
-
-			expect(placementEvents).toEqual(['apply fixed with lock lifted']);
-			expect(profileStorage.has(PREVIOUS_ARRANGEMENT_STORAGE_KEY)).toBe(false);
-		});
-
-		it('applies the fixed placement at a later startup without overwriting the saved one', async () => {
-			const saved = JSON.stringify(userArrangement);
-			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, saved);
-			windowArrangement = fixedArrangement;
-			await createService();
-
-			expect(placementEvents).toEqual(['apply fixed with lock lifted']);
-			expect(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)).toBe(saved);
-		});
-
-		it('moves a later panel view group with the lock lifted', async () => {
-			await createService();
-			placementEvents = [];
-
-			viewContainersEmitter.fire({ added: [{ container: stubInterface<ViewContainer>({ id: 'comments' }), location: ViewContainerLocation.Panel }], removed: [] });
-
-			expect(placementEvents).toEqual(['move with lock lifted']);
-		});
-
-		it('places views for the new profile after a profile switch, saving its placement first', async () => {
-			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(userArrangement));
-			await createService();
-			placementEvents = [];
-			windowArrangement = userArrangement;
-
-			await switchProfile(new Map());
-
-			expect(placementEvents).toEqual([`save ${PREVIOUS_ARRANGEMENT_STORAGE_KEY} MACHINE`, 'apply fixed with lock lifted']);
-		});
-
-		it('with work modes off, restores the saved placement once and clears the key', async () => {
-			setWorkModesEnabled(false);
-			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(userArrangement));
-			await createService();
-
-			expect(placementEvents).toEqual(['apply saved', `remove ${PREVIOUS_ARRANGEMENT_STORAGE_KEY}`]);
-			expect(windowArrangement).toEqual(userArrangement);
-		});
-
-		it('with work modes off, does nothing when no placement was saved', async () => {
-			setWorkModesEnabled(false);
-			await createService();
-			expect(placementEvents).toEqual([]);
-		});
-
-		it('with work modes off, restores the saved placement of a profile switched to', async () => {
-			setWorkModesEnabled(false);
-			await createService();
-
-			await switchProfile(new Map([[PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify(userArrangement)]]));
-
-			expect(placementEvents).toEqual(['apply saved', `remove ${PREVIOUS_ARRANGEMENT_STORAGE_KEY}`]);
-		});
-
-		it('ignores and logs a saved placement it cannot read, and saves a new one', async () => {
-			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, JSON.stringify({ version: 2, areas: {} }));
-			const warn = vi.spyOn(ctx.get(ILogService), 'warn');
-
-			await createService();
-
-			expect(warn).toHaveBeenCalledTimes(1);
-			expect(placementEvents).toEqual([`save ${PREVIOUS_ARRANGEMENT_STORAGE_KEY} MACHINE`, 'apply fixed with lock lifted']);
-		});
-
-		it('logs and keeps the saved placement when the restore fails', async () => {
-			setWorkModesEnabled(false);
-			const saved = JSON.stringify(userArrangement);
-			profileStorage.set(PREVIOUS_ARRANGEMENT_STORAGE_KEY, saved);
-			const error = vi.spyOn(ctx.get(ILogService), 'error');
-			ctx.instantiationService.stub(IPositronViewArrangementService, 'apply', async () => { throw new Error('boom'); });
-
-			await createService();
-
-			expect(error).toHaveBeenCalledTimes(1);
-			expect(profileStorage.get(PREVIOUS_ARRANGEMENT_STORAGE_KEY)).toBe(saved);
 		});
 	});
 
@@ -718,6 +470,14 @@ describe('PositronWorkModeService', () => {
 				opened: openPaneComposite.mock.calls.length,
 				saved: storage.get(CURRENT_WORK_MODE_STORAGE_KEY),
 			}).toEqual({ enabled: false, enabledKey: false, modeKey: undefined, opened: 0, saved: undefined });
+		});
+
+		it('writes no storage and changes no part', async () => {
+			setWorkModesEnabled(false);
+			visibleParts = new Set([Parts.EDITOR_PART, Parts.PANEL_PART]);
+			await createService();
+
+			expect({ writes: storageWrites, setPartHidden: setPartHidden.mock.calls.length }).toEqual({ writes: [], setPartHidden: 0 });
 		});
 	});
 });
