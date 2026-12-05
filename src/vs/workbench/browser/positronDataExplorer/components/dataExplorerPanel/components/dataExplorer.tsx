@@ -358,6 +358,23 @@ export const DataExplorer = () => {
 		return () => widthObserver.dispose();
 	}, [adaptiveLayout]);
 
+	// When the adaptive layout turns off, the summary comes back beside the data grid at the Data
+	// Explorer's current width. Collapse it if it would take up more than half, as on mount.
+	const adaptiveLayoutRef = useRef(adaptiveLayout);
+	useLayoutEffect(() => {
+		const wasAdaptiveLayout = adaptiveLayoutRef.current;
+		adaptiveLayoutRef.current = adaptiveLayout;
+		if (!wasAdaptiveLayout || adaptiveLayout) {
+			return;
+		}
+
+		const currentWidth = dataExplorerRef.current.offsetWidth;
+		if (currentWidth > 0 && columnsWidth > (currentWidth * 0.5) && !context.instance.isSummaryCollapsed) {
+			context.instance.collapseSummary();
+			setColumnsCollapsed(true);
+		}
+	}, [adaptiveLayout, columnsWidth, context.instance]);
+
 	// Tell the instance which width class shows, so the editor can set its context key.
 	useEffect(() => {
 		if (widthClass) {
