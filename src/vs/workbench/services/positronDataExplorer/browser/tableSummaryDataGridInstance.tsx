@@ -8,6 +8,7 @@ import { JSX } from 'react';
 
 // Other dependencies.
 import { Emitter } from '../../../../base/common/event.js';
+import { IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { TableSummaryCache } from '../common/tableSummaryCache.js';
 import { ColumnSummaryCell } from './components/columnSummaryCell.js';
 import { COLUMN_PROFILE_DATE_LINE_COUNT } from './components/columnProfileDate.js';
@@ -21,6 +22,47 @@ import { DataGridInstance } from '../../../browser/positronDataGrid/classes/data
 import { DataExplorerClientInstance } from '../../languageRuntime/common/languageRuntimeDataExplorerClient.js';
 import { PositronActionBarHoverManager } from '../../../../platform/positronActionBar/browser/positronActionBarHoverManager.js';
 import { BackendState, ColumnDisplayType, ColumnProfileType, SearchSchemaSortOrder, SupportStatus } from '../../languageRuntime/common/positronDataExplorerComm.js';
+
+/**
+ * The width of a column summary card, in pixels. Wide enough for a 200px sparkline and the card's
+ * padding.
+ */
+export const COLUMN_SUMMARY_CARD_WIDTH = 216;
+
+/**
+ * The gap between column summary cards, in pixels.
+ */
+export const COLUMN_SUMMARY_CARD_GAP = 8;
+
+/**
+ * The distance from the start of one column summary card to the start of the next, in pixels.
+ */
+export const COLUMN_SUMMARY_CARD_STRIDE = COLUMN_SUMMARY_CARD_WIDTH + COLUMN_SUMMARY_CARD_GAP;
+
+/**
+ * The number of column summary cards rendered past each edge of the row, so a short scroll shows
+ * cards that are already rendered.
+ */
+const COLUMN_SUMMARY_CARD_OVERSCAN = 3;
+
+/**
+ * A move of focus between the column summary cards.
+ */
+export type ColumnSummaryCardFocusMove = 'next' | 'previous' | 'first' | 'last';
+
+/**
+ * The column summary cards to render, by position in the summary's order.
+ */
+export interface ColumnSummaryCardsLayout {
+	/** The number of cards. */
+	readonly count: number;
+	/** The first position rendered. */
+	readonly firstRendered: number;
+	/** The last position rendered, or less than firstRendered when there are no cards. */
+	readonly lastRendered: number;
+	/** The position of the card that is the row's Tab stop. */
+	readonly focusPosition: number;
+}
 
 /**
  * Constants.
@@ -62,6 +104,12 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	 */
 	private readonly _onDidSelectColumnEmitter = this._register(new Emitter<number>);
 
+	/**
+	 * The onDidMoveCardFocus event emitter. Fires with the scroll offset that brings the card into
+	 * view.
+	 */
+	private readonly _onDidMoveCardFocusEmitter = this._register(new Emitter<number>);
+
 	public readonly _hoverManager: PositronActionBarHoverManager;
 
 	/**
@@ -101,10 +149,29 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	private _initialLoadFailed = false;
 
 	/**
-	 * Gets the indexes of the columns in view in another view of the summary, such as the column
-	 * summary cards, or undefined while the summary grid itself shows.
+	 * Whether the column summary cards show instead of the summary grid.
 	 */
-	private _visibleColumnIndexesProvider: (() => number[]) | undefined;
+	private _cardsShown = false;
+
+	/**
+	 * The horizontal scroll offset of the column summary cards row, in pixels.
+	 */
+	private _cardsScrollLeft = 0;
+
+	/**
+	 * The width of the column summary cards row, in pixels.
+	 */
+	private _cardsViewportWidth = 0;
+
+	/**
+	 * The position of the column summary card that is the row's Tab stop.
+	 */
+	private _cardsFocusPosition = 0;
+
+	/**
+	 * The column indexes of the cards in view when their profiles were last loaded, joined.
+	 */
+	private _cardsInViewKey = '';
 
 	//#endregion Private Properties
 
@@ -336,6 +403,12 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	 */
 	readonly onDidSelectColumn = this._onDidSelectColumnEmitter.event;
 
+	/**
+	 * onDidMoveCardFocus event. A card command moved focus to another column summary card. Fires
+	 * with the scroll offset that brings that card into view, so the row can scroll and focus it.
+	 */
+	readonly onDidMoveCardFocus = this._onDidMoveCardFocusEmitter.event;
+
 	//#endregion Public Events
 
 	//#region Public Properties
@@ -533,14 +606,106 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	}
 
 	/**
-	 * Sets where the indexes of the columns in view come from while another view of the summary,
-	 * such as the column summary cards, shows instead of the summary grid. Data updates and
-	 * retries then load profiles for the columns in that view.
-	 * @param provider A function that returns the indexes of the columns in view, or undefined to
-	 * go back to the rows in view in the summary grid.
+	 * Shows the column summary cards instead of the summary grid. While they show, data updates and
+	 * retries load profiles for the cards in view.
+	 * @returns A disposable that goes back to the summary grid.
 	 */
-	setVisibleColumnIndexesProvider(provider: (() => number[]) | undefined) {
-		this._visibleColumnIndexesProvider = provider;
+	showCards(): IDisposable {
+		this._cardsShown = true;
+		this._cardsInViewKey = '';
+		this.loadCardsInView();
+		return toDisposable(() => {
+			this._cardsShown = false;
+		});
+	}
+
+	/**
+	 * Gets the column summary cards to render.
+	 */
+	get cardsLayout(): ColumnSummaryCardsLayout {
+		const count = this.summaryColumnCount;
+		const { firstInView, lastInView } = this.cardPositionsInView();
+		return {
+			count,
+			firstRendered: Math.max(firstInView - COLUMN_SUMMARY_CARD_OVERSCAN, 0),
+			lastRendered: Math.min(lastInView + COLUMN_SUMMARY_CARD_OVERSCAN, count - 1),
+			focusPosition: Math.min(this._cardsFocusPosition, Math.max(count - 1, 0)),
+		};
+	}
+
+	/**
+	 * Sets the horizontal scroll offset of the column summary cards row.
+	 * @param scrollLeft The scroll offset, in pixels.
+	 */
+	setCardsScrollLeft(scrollLeft: number) {
+		if (scrollLeft !== this._cardsScrollLeft) {
+			this._cardsScrollLeft = scrollLeft;
+			this.loadCardsInView();
+			this.fireOnDidUpdateEvent();
+		}
+	}
+
+	/**
+	 * Sets the width of the column summary cards row.
+	 * @param width The width, in pixels.
+	 */
+	setCardsViewportWidth(width: number) {
+		if (width !== this._cardsViewportWidth) {
+			this._cardsViewportWidth = width;
+			this.loadCardsInView();
+			this.fireOnDidUpdateEvent();
+		}
+	}
+
+	/**
+	 * Makes a column summary card the row's Tab stop.
+	 * @param position The card's position.
+	 */
+	setCardsFocusPosition(position: number) {
+		if (position !== this._cardsFocusPosition) {
+			this._cardsFocusPosition = position;
+			this.fireOnDidUpdateEvent();
+		}
+	}
+
+	/**
+	 * Moves focus to another column summary card, and scrolls it into view.
+	 * @param move Where focus moves.
+	 */
+	moveCardFocus(move: ColumnSummaryCardFocusMove) {
+		const { count, focusPosition } = this.cardsLayout;
+		if (count === 0) {
+			return;
+		}
+		let position: number;
+		switch (move) {
+			case 'next':
+				position = Math.min(focusPosition + 1, count - 1);
+				break;
+			case 'previous':
+				position = Math.max(focusPosition - 1, 0);
+				break;
+			case 'first':
+				position = 0;
+				break;
+			case 'last':
+				position = count - 1;
+				break;
+		}
+
+		// Scroll the card into view.
+		const cardStart = position * COLUMN_SUMMARY_CARD_STRIDE;
+		let scrollLeft = this._cardsScrollLeft;
+		if (cardStart < scrollLeft) {
+			scrollLeft = cardStart;
+		} else if (cardStart + COLUMN_SUMMARY_CARD_WIDTH > scrollLeft + this._cardsViewportWidth) {
+			scrollLeft = cardStart + COLUMN_SUMMARY_CARD_WIDTH - this._cardsViewportWidth;
+		}
+
+		this._cardsFocusPosition = position;
+		this.setCardsScrollLeft(scrollLeft);
+		this.fireOnDidUpdateEvent();
+		this._onDidMoveCardFocusEmitter.fire(scrollLeft);
 	}
 
 	/**
@@ -779,13 +944,50 @@ export class TableSummaryDataGridInstance extends DataGridInstance {
 	 * @returns The column indexes, or undefined if the summary grid has no rows to show.
 	 */
 	private visibleColumnIndexes(): number[] | undefined {
-		if (this._visibleColumnIndexesProvider) {
-			return this._visibleColumnIndexesProvider();
+		if (this._cardsShown) {
+			return this.cardColumnIndexesInView();
 		}
 		if (!this.firstRow) {
 			return undefined;
 		}
 		return this._rowLayoutManager.getLayoutIndexes(this.verticalScrollOffset, this.layoutHeight, OVERSCAN_FACTOR);
+	}
+
+	/**
+	 * Gets the positions of the first and last column summary cards in view.
+	 * @returns The positions. lastInView is less than firstInView when no card is in view.
+	 */
+	private cardPositionsInView() {
+		const count = this.summaryColumnCount;
+		return {
+			firstInView: Math.min(Math.floor(this._cardsScrollLeft / COLUMN_SUMMARY_CARD_STRIDE), Math.max(count - 1, 0)),
+			lastInView: Math.min(Math.ceil((this._cardsScrollLeft + this._cardsViewportWidth) / COLUMN_SUMMARY_CARD_STRIDE), count) - 1,
+		};
+	}
+
+	/**
+	 * Gets the column indexes of the column summary cards in view.
+	 * @returns The column indexes.
+	 */
+	private cardColumnIndexesInView(): number[] {
+		const { firstInView, lastInView } = this.cardPositionsInView();
+		return lastInView >= firstInView ? this.columnIndexesAtPositions(firstInView, lastInView) : [];
+	}
+
+	/**
+	 * Loads profiles for the column summary cards in view, if they show and the cards in view
+	 * changed since the last load.
+	 */
+	private loadCardsInView() {
+		if (!this._cardsShown) {
+			return;
+		}
+		const columnIndexes = this.cardColumnIndexesInView();
+		const key = columnIndexes.join(',');
+		if (key && key !== this._cardsInViewKey) {
+			this._cardsInViewKey = key;
+			void this.fetchColumnProfiles(columnIndexes);
+		}
 	}
 
 	/**

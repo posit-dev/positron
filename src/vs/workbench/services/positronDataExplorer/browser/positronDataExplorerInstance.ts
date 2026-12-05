@@ -11,13 +11,13 @@ import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { TableSummaryCache } from '../common/tableSummaryCache.js';
 import { TableDataDataGridInstance } from './tableDataDataGridInstance.js';
 import { PositronDataExplorerUri } from '../common/positronDataExplorerUri.js';
-import { TableSummaryDataGridInstance } from './tableSummaryDataGridInstance.js';
+import { ColumnSummaryCardFocusMove, TableSummaryDataGridInstance } from './tableSummaryDataGridInstance.js';
 import { Severity } from '../../../../platform/notification/common/notification.js';
 import { PositronDataExplorerLayout } from './interfaces/positronDataExplorerService.js';
 import { PositronReactServices } from '../../../../base/browser/positronReactServices.js';
 import { CodeSyntaxName } from '../../languageRuntime/common/positronDataExplorerComm.js';
 import { DataExplorerWidthClass } from '../common/dataExplorerWidthClass.js';
-import { IDataExplorerViewContext, IPositronDataExplorerInstance, SummaryCardFocusMove } from './interfaces/positronDataExplorerInstance.js';
+import { IDataExplorerViewContext, IPositronDataExplorerInstance } from './interfaces/positronDataExplorerInstance.js';
 import { buildDataImportView } from '../common/positronDataImportView.js';
 import { IDataImportView } from '../common/positronDataImporterRegistry.js';
 import { DataExplorerClientInstance } from '../../languageRuntime/common/languageRuntimeDataExplorerClient.js';
@@ -133,11 +133,6 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * The onDidChangeSummaryCardsFocused event emitter.
 	 */
 	private readonly _onDidChangeSummaryCardsFocusedEmitter = this._register(new Emitter<boolean>());
-
-	/**
-	 * The onDidRequestSummaryCardFocusMove event emitter.
-	 */
-	private readonly _onDidRequestSummaryCardFocusMoveEmitter = this._register(new Emitter<SummaryCardFocusMove>());
 
 	/**
 	 * Whether the column summary cards hold focus.
@@ -440,8 +435,8 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * Moves focus between the column summary cards.
 	 * @param move Where to move focus.
 	 */
-	moveSummaryCardFocus(move: SummaryCardFocusMove): void {
-		this._onDidRequestSummaryCardFocusMoveEmitter.fire(move);
+	moveSummaryCardFocus(move: ColumnSummaryCardFocusMove): void {
+		this._tableSchemaDataGridInstance.moveCardFocus(move);
 	}
 
 	/**
@@ -834,11 +829,6 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * onDidChangeSummaryCardsFocused event.
 	 */
 	readonly onDidChangeSummaryCardsFocused = this._onDidChangeSummaryCardsFocusedEmitter.event;
-
-	/**
-	 * onDidRequestSummaryCardFocusMove event.
-	 */
-	readonly onDidRequestSummaryCardFocusMove = this._onDidRequestSummaryCardFocusMoveEmitter.event;
 
 	/**
 	 * The onDidChangeColumnSorting event.

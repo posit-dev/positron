@@ -17,32 +17,11 @@ import { positronClassNames } from '../../../../../../base/common/positronUtilit
 import { keepWheelFromWorkbench } from '../../../../positronWorkbenchWheel.js';
 import { observeElementWidth } from '../utility/observeElementWidth.js';
 import { ColumnSelectionState } from '../../../../positronDataGrid/classes/dataGridInstance.js';
-import { IPositronDataExplorerInstance, SummaryCardFocusMove } from '../../../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
-import { TableSummaryDataGridInstance } from '../../../../../services/positronDataExplorer/browser/tableSummaryDataGridInstance.js';
+import { IPositronDataExplorerInstance } from '../../../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerInstance.js';
+import { COLUMN_SUMMARY_CARD_GAP, COLUMN_SUMMARY_CARD_STRIDE, COLUMN_SUMMARY_CARD_WIDTH, TableSummaryDataGridInstance } from '../../../../../services/positronDataExplorer/browser/tableSummaryDataGridInstance.js';
 import { ColumnDisplayType } from '../../../../../services/languageRuntime/common/positronDataExplorerComm.js';
 import { dataTypeIconClass, formatNullPercent } from '../../../../../services/positronDataExplorer/browser/components/columnSummaryCell.js';
 import { ColumnProfileSparklineFrequencyTable, ColumnProfileSparklineHistogram } from '../../../../../services/positronDataExplorer/browser/components/columnProfileSparklines.js';
-
-/**
- * The width of a card, in pixels. Wide enough for a 200px sparkline and the card's padding.
- */
-export const CARD_WIDTH = 216;
-
-/**
- * The gap between cards, in pixels.
- */
-const CARD_GAP = 8;
-
-/**
- * The distance from the start of one card to the start of the next, in pixels.
- */
-const CARD_STRIDE = CARD_WIDTH + CARD_GAP;
-
-/**
- * The number of cards rendered past each edge of the row, so a short scroll shows cards that are
- * already rendered.
- */
-const OVERSCAN_CARDS = 3;
 
 /**
  * Localized strings.
@@ -147,7 +126,7 @@ const ColumnSummaryCard = (props: ColumnSummaryCardProps) => {
 			aria-setsize={props.count}
 			className='column-summary-card-item'
 			role='listitem'
-			style={{ left: props.position * CARD_STRIDE, width: CARD_WIDTH }}
+			style={{ left: props.position * COLUMN_SUMMARY_CARD_STRIDE, width: COLUMN_SUMMARY_CARD_WIDTH }}
 		>
 			<button
 				ref={props.buttonRef}
@@ -204,37 +183,19 @@ interface ColumnSummaryCardsProps {
 export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 	// Reference hooks.
 	const scrollRef = useRef<HTMLDivElement>(undefined!);
-	const columnIndexesInViewRef = useRef<number[]>([]);
 	const pendingFocusRef = useRef(false);
 	const focusableCardRef = useRef<HTMLButtonElement>(null);
 
 	// State hooks.
-	const [scrollLeft, setScrollLeft] = useState(0);
-	const [viewportWidth, setViewportWidth] = useState(0);
-	const [focusPosition, setFocusPosition] = useState(0);
 	const [, setRenderCount] = useState(0);
 
-	// Get the grids.
+	// Get the grids. The summary instance owns which cards are in view and which card is the Tab
+	// stop.
 	const summary = props.instance.tableSchemaDataGridInstance;
 	const tableData = props.instance.tableDataDataGridInstance;
+	const { count, firstRendered, lastRendered, focusPosition } = summary.cardsLayout;
 
-	// Work out which cards are in view, and which render.
-	const count = summary.summaryColumnCount;
-	const firstInView = Math.min(Math.floor(scrollLeft / CARD_STRIDE), Math.max(count - 1, 0));
-	const lastInView = Math.min(Math.ceil((scrollLeft + viewportWidth) / CARD_STRIDE), count) - 1;
-	const firstRendered = Math.max(firstInView - OVERSCAN_CARDS, 0);
-	const lastRendered = Math.min(lastInView + OVERSCAN_CARDS, count - 1);
-	const columnIndexesInView = lastInView >= firstInView ?
-		summary.columnIndexesAtPositions(firstInView, lastInView) :
-		[];
-	const renderedColumnIndexes = lastRendered >= firstRendered ?
-		summary.columnIndexesAtPositions(firstRendered, lastRendered) :
-		[];
-	const columnIndexesInViewKey = columnIndexesInView.join(',');
-	const clampedFocusPosition = Math.min(focusPosition, Math.max(count - 1, 0));
-	columnIndexesInViewRef.current = columnIndexesInView;
-
-	// Re-render when the summary loads or the data grid's selection changes.
+	// Re-render when the summary or the cards change, or the data grid's selection changes.
 	useEffect(() => {
 		const disposableStore = new DisposableStore();
 		const rerender = () => setRenderCount(renderCount => renderCount + 1);
@@ -243,28 +204,20 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 		return () => disposableStore.dispose();
 	}, [summary, tableData]);
 
-	// While the cards show, data updates and retries load profiles for the cards in view. This is
-	// a layout effect so that, when the cards go away, it is undone before the summary grid that
-	// replaces them asks for its own profiles.
+	// Show the cards instead of the summary grid. This is a layout effect so that, when the cards
+	// go away, the summary goes back to its grid before the grid asks for its own profiles.
 	useLayoutEffect(() => {
-		summary.setVisibleColumnIndexesProvider(() => columnIndexesInViewRef.current);
-		return () => summary.setVisibleColumnIndexesProvider(undefined);
+		const disposable = summary.showCards();
+		return () => disposable.dispose();
 	}, [summary]);
-
-	// Load profiles for the cards in view.
-	useEffect(() => {
-		if (columnIndexesInViewKey) {
-			void summary.fetchColumnProfiles(columnIndexesInViewKey.split(',').map(Number));
-		}
-	}, [summary, columnIndexesInViewKey]);
 
 	// Track the width of the row. The cards show only with the adaptive layout on, so they check
 	// the width in a floating window too.
 	useLayoutEffect(() => {
-		setViewportWidth(scrollRef.current.offsetWidth);
-		const widthObserver = observeElementWidth(scrollRef.current, setViewportWidth, true);
+		summary.setCardsViewportWidth(scrollRef.current.offsetWidth);
+		const widthObserver = observeElementWidth(scrollRef.current, width => summary.setCardsViewportWidth(width), true);
 		return () => widthObserver.dispose();
-	}, []);
+	}, [summary]);
 
 	// Tell the instance whether the cards hold focus, so the card commands apply.
 	useEffect(() => {
@@ -284,42 +237,15 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 		};
 	}, [props.instance]);
 
-	// Move focus between cards when a card command asks.
+	// When a card command moves focus, scroll the card into view. It gets focus once it renders.
 	useEffect(() => {
-		const disposable = props.instance.onDidRequestSummaryCardFocusMove((move: SummaryCardFocusMove) => {
-			if (count === 0) {
-				return;
-			}
-			let position: number;
-			switch (move) {
-				case 'next':
-					position = Math.min(clampedFocusPosition + 1, count - 1);
-					break;
-				case 'previous':
-					position = Math.max(clampedFocusPosition - 1, 0);
-					break;
-				case 'first':
-					position = 0;
-					break;
-				case 'last':
-					position = count - 1;
-					break;
-			}
-
-			// Scroll the card into view. It renders on the next render, and gets focus then.
-			const cardStart = position * CARD_STRIDE;
-			const scroll = scrollRef.current;
-			if (cardStart < scroll.scrollLeft) {
-				scroll.scrollLeft = cardStart;
-			} else if (cardStart + CARD_WIDTH > scroll.scrollLeft + scroll.offsetWidth) {
-				scroll.scrollLeft = cardStart + CARD_WIDTH - scroll.offsetWidth;
-			}
-			setScrollLeft(scroll.scrollLeft);
+		const disposable = summary.onDidMoveCardFocus(scrollLeft => {
+			scrollRef.current.scrollLeft = scrollLeft;
 			pendingFocusRef.current = true;
-			setFocusPosition(position);
+			setRenderCount(renderCount => renderCount + 1);
 		});
 		return () => disposable.dispose();
-	}, [props.instance, count, clampedFocusPosition]);
+	}, [summary]);
 
 	// Focus the card a card command moved to, once it renders.
 	useEffect(() => {
@@ -327,7 +253,7 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 			pendingFocusRef.current = false;
 			focusableCardRef.current?.focus();
 		}
-	}, [clampedFocusPosition]);
+	});
 
 	/**
 	 * Selects a card's column in the data grid and scrolls the grid to it. Focus stays on the card.
@@ -335,7 +261,7 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 	 * @param position The card's position.
 	 */
 	const cardPressedHandler = (columnIndex: number, position: number) => {
-		setFocusPosition(position);
+		summary.setCardsFocusPosition(position);
 		tableData.selectColumn(columnIndex);
 		tableData.setCursorColumn(columnIndex);
 		void tableData.scrollToColumn(columnIndex);
@@ -343,11 +269,14 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 
 	// Render. The focusable card may be scrolled out of view, so it renders too, to keep the row a
 	// Tab stop.
+	const renderedColumnIndexes = lastRendered >= firstRendered ?
+		summary.columnIndexesAtPositions(firstRendered, lastRendered) :
+		[];
 	const renderedPositions = renderedColumnIndexes.map((columnIndex, i) => ({ columnIndex, position: firstRendered + i }));
-	if (count > 0 && (clampedFocusPosition < firstRendered || clampedFocusPosition > lastRendered)) {
-		const columnIndex = summary.columnIndexesAtPositions(clampedFocusPosition, clampedFocusPosition)[0];
+	if (count > 0 && (focusPosition < firstRendered || focusPosition > lastRendered)) {
+		const columnIndex = summary.columnIndexesAtPositions(focusPosition, focusPosition)[0];
 		if (columnIndex !== undefined) {
-			renderedPositions.push({ columnIndex, position: clampedFocusPosition });
+			renderedPositions.push({ columnIndex, position: focusPosition });
 		}
 	}
 	return (
@@ -355,7 +284,7 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 			ref={scrollRef}
 			className='column-summary-cards positron-scrollbar'
 			data-part='cards'
-			onScroll={e => setScrollLeft(e.currentTarget.scrollLeft)}
+			onScroll={e => summary.setCardsScrollLeft(e.currentTarget.scrollLeft)}
 			onWheel={e => {
 				keepWheelFromWorkbench(e);
 				// The row only scrolls sideways, so a vertical wheel scrolls it sideways too.
@@ -368,15 +297,15 @@ export const ColumnSummaryCards = (props: ColumnSummaryCardsProps) => {
 				aria-label={cardsLabel}
 				className='column-summary-cards-list'
 				role='list'
-				style={{ width: Math.max(count * CARD_STRIDE - CARD_GAP, 0) }}
+				style={{ width: Math.max(count * COLUMN_SUMMARY_CARD_STRIDE - COLUMN_SUMMARY_CARD_GAP, 0) }}
 			>
 				{renderedPositions.map(({ columnIndex, position }) =>
 					<ColumnSummaryCard
 						key={columnIndex}
-						buttonRef={position === clampedFocusPosition ? focusableCardRef : undefined}
+						buttonRef={position === focusPosition ? focusableCardRef : undefined}
 						columnIndex={columnIndex}
 						count={count}
-						focusable={position === clampedFocusPosition}
+						focusable={position === focusPosition}
 						position={position}
 						selected={tableData.columnSelectionState(columnIndex) !== ColumnSelectionState.None}
 						summary={summary}

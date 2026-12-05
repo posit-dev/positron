@@ -49,10 +49,24 @@ describe('TableSummaryDataGridInstance.fetchColumnProfiles', () => {
 		expect(profiledColumns()).toEqual([12, 13, 14]);
 	});
 
+	/**
+	 * Shows the cards, scrolled so the given positions are in view, and forgets what that asked for.
+	 * Cards are 224px apart, so 448px holds two.
+	 */
+	async function showCardsAt(firstPosition: number) {
+		const cards = summary.showCards();
+		summary.setCardsViewportWidth(448);
+		summary.setCardsScrollLeft(firstPosition * 224);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		backend.profileRequests.length = 0;
+		return cards;
+	}
+
 	it('loads profiles for the cards in view on a data update, while the cards show', async () => {
-		summary.setVisibleColumnIndexesProvider(() => [20, 21]);
+		const cards = await showCardsAt(20);
 		await summary.fetchData(true);
 		expect(profiledColumns()).toEqual([20, 21]);
+		cards.dispose();
 	});
 
 	it('retries the profiles for the cards in view, while the cards show', async () => {
@@ -61,10 +75,57 @@ describe('TableSummaryDataGridInstance.fetchColumnProfiles', () => {
 		expect(summary.columnProfilesFailed).toBe(true);
 
 		backend.failProfiles = false;
-		backend.profileRequests.length = 0;
-		summary.setVisibleColumnIndexesProvider(() => [30, 31]);
+		const cards = await showCardsAt(30);
 		await summary.retryColumnProfiles();
 		expect(profiledColumns()).toEqual([30, 31]);
+		cards.dispose();
+	});
+
+	it('loads profiles for the cards in view as the row scrolls, once for each set of cards', async () => {
+		const cards = summary.showCards();
+		summary.setCardsViewportWidth(448);
+		summary.setCardsScrollLeft(100);
+		summary.setCardsScrollLeft(101);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		// The first load already has column 0, and the cache asks only for columns it lacks. The
+		// last scroll keeps the same cards in view, so it asks for nothing.
+		expect(backend.profileRequests).toEqual([[1], [2]]);
+		cards.dispose();
+	});
+
+	it('loads no profiles for the cards once they go away', async () => {
+		const cards = await showCardsAt(0);
+		cards.dispose();
+		summary.setCardsScrollLeft(10 * 224);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		expect(backend.profileRequests).toEqual([]);
+	});
+
+	it('moves card focus, and scrolls the card it moves to into view', () => {
+		const cards = summary.showCards();
+		summary.setCardsViewportWidth(448);
+		const scrollOffsets: number[] = [];
+		const disposable = summary.onDidMoveCardFocus(scrollLeft => scrollOffsets.push(scrollLeft));
+
+		summary.moveCardFocus('next');
+		const afterNext = summary.cardsLayout.focusPosition;
+		summary.moveCardFocus('last');
+		const afterLast = summary.cardsLayout;
+		summary.moveCardFocus('first');
+		expect({
+			afterNext,
+			afterLast: { focusPosition: afterLast.focusPosition, firstRendered: afterLast.firstRendered, lastRendered: afterLast.lastRendered },
+			afterFirst: summary.cardsLayout.focusPosition,
+			scrollOffsets,
+		}).toEqual({
+			afterNext: 1,
+			// Card 39 ends at 39 * 224 + 216 = 8952px, so the row scrolls to 8952 - 448 = 8504px.
+			afterLast: { focusPosition: 39, firstRendered: 34, lastRendered: 39 },
+			afterFirst: 0,
+			scrollOffsets: [0, 8504, 0],
+		});
+		disposable.dispose();
+		cards.dispose();
 	});
 
 	it('lists columns in the summary\'s order', () => {
