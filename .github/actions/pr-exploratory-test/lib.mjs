@@ -728,12 +728,12 @@ const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
 
 const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
 
-/** Says a run nobody asked for was started on purpose, and once there is a report, asks how it did. */
-function autoRunNote(hasReport) {
-	const started = `Started automatically for the [auto-run experiment](${AUTO_RUN_EXPERIMENT}).`;
-	return hasReport
-		? `\n> ${started} Was it useful? React with \u{1F44D} or \u{1F44E} on this comment, and answer "Is this finding right?" on each finding in the report.`
-		: `\n> ${started}`;
+/** Hidden in an automatic run's report comment, so the outcomes page can tell it from a `/explore` run. */
+export const AUTO_RUN_MARKER = '<!-- exploratory-test:auto-run -->';
+
+/** Says a run nobody asked for was started ('Started') or turned down ('Checked') on purpose. */
+function autoRunNote(verb) {
+	return `\n> ${verb} automatically for the [auto-run experiment](${AUTO_RUN_EXPERIMENT}).`;
 }
 
 /**
@@ -782,20 +782,20 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	// After the result, before the auto-run note, whose text the outcomes page reads.
 	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
-	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
+	// Only an auto-run's first comment says it was automatic; its report carries a hidden marker instead.
+	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
-		return comment(['Off exploring, back soon\u2026', run]);
+		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
 	}
 	if (state === 'declined') {
 		// Nobody asked for an auto-run, so say how to get one: a focus skips the check.
 		const override = autoRun ? ['', 'If that is wrong, comment `/explore <what to test>` to run it anyway. Naming what to test skips this check.'] : [];
 		// The gate's model read the PR's own text, and this is posted as the bot.
-		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override]);
+		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override], autoRunNote('Checked'));
 	}
 	if (state === 'refused') {
-		return comment([`Not run: ${reason || 'the pre-flight check refused this run.'}`, run]);
+		return comment([`Not run: ${reason || 'the pre-flight check refused this run.'}`, run], autoRunNote('Checked'));
 	}
 	if (state === 'outdated') {
 		return comment([`Not run: ${reason || OUTDATED_HELPERS_REASON}`, run]);
@@ -820,7 +820,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 		if (state === 'partial') { lines.push('_Partial run: the agent hit the turn cap, so coverage is incomplete._'); }
 		if (state === 'timed-out') { lines.push('_Partial run: the agent was stopped at its time limit, so coverage is incomplete._'); }
 		lines.push(baseUrl ? `[View report \u2192](${baseUrl}/index.html)` : artifactLine(runUrl, buildsRun));
-		return comment(lines, true);
+		return comment(lines, AUTO_RUN_MARKER);
 	}
 	const why = state === 'partial' ? 'The agent hit the turn cap before writing a report.'
 		: state === 'timed-out' ? 'The agent was stopped at its time limit before writing a report.'

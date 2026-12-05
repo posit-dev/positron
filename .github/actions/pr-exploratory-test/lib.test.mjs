@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -312,15 +312,20 @@ test('renderPrComment on a finished run is a title, the tally and the report lin
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\n1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n`);
 });
 
-test('renderPrComment on an automatic run says so, and asks for feedback once there is a report', () => {
-	const running = renderPrComment({ state: 'running', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true });
+test('renderPrComment says a run was automatic only on its first comment', () => {
+	const auto = { report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true };
 	// A quote block of its own, set apart from the result above it.
-	assert.match(running, /\)\n\n> Started automatically .*issues\/16610/);
-	assert.doesNotMatch(running, /React with/);
-	const done = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA, autoRun: true });
-	assert.match(done, /\n\n> Started automatically/);
-	assert.match(done, /React with \u{1F44D} or \u{1F44E}/u);
-	assert.doesNotMatch(renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA }), /automatically/);
+	assert.match(renderPrComment({ ...auto, state: 'running' }), /\)\n\n> Started automatically .*issues\/16610/);
+	for (const state of ['declined', 'refused']) {
+		assert.match(renderPrComment({ ...auto, state, reason: 'why' }), /\n\n> Checked automatically .*issues\/16610/, state);
+	}
+	const done = renderPrComment({ ...auto, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' });
+	assert.ok(done.endsWith(`index.html)\n${AUTO_RUN_MARKER}\n`));
+	for (const body of [done, ...['outdated', 'cancelled', 'job-timeout', 'scan-failed', 'failed', 'no-report'].map(state => renderPrComment({ ...auto, state }))]) {
+		assert.doesNotMatch(body, /automatically|React with/);
+	}
+	const asked = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
+	assert.doesNotMatch(asked, /auto-run/);
 });
 
 test('renderPrComment running state names the head and links the run', () => {
@@ -370,12 +375,14 @@ test('renderPrComment says why a run is on Windows, collapsed after the result, 
 	assert.deepStrictEqual([
 		renderPrComment({ ...args, state: 'running' }),
 		renderPrComment({ ...args, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' }),
-		renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', autoRun: true }).replace(/\n> Started[^\n]*/, '\n> AUTO'),
+		renderPrComment({ ...args, state: 'running', autoRun: true }).replace(/\n> Started[^\n]*/, '\n> AUTO'),
+		renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', autoRun: true }),
 		renderPrComment({ ...args, state: '' }),
 	], [
 		`${head}Off exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
 		`${head}1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n`,
-		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n\n> AUTO\n`,
+		`${head}Off exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n\n> AUTO\n`,
+		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n${AUTO_RUN_MARKER}\n`,
 		`${head}The run failed before the agent produced a report.\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
 	]);
 });
@@ -557,7 +564,7 @@ test('renderPrComment says a declined run was not run, and why', () => {
 test('renderPrComment tells an auto-run author how to run a declined change anyway', () => {
 	const body = renderPrComment({ state: 'declined', runUrl: RUN_URL, headSha: SHA, reason: 'needs ggsql', autoRun: true });
 	assert.match(body, /^If that is wrong, comment `\/explore <what to test>` to run it anyway\./m);
-	assert.match(body, /Started automatically/);
+	assert.match(body, /Checked automatically/);
 	assert.doesNotMatch(renderPrComment({ state: 'declined', runUrl: RUN_URL, headSha: SHA, reason: 'needs ggsql' }), /run it anyway/);
 });
 

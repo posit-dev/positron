@@ -107,9 +107,10 @@ the branch, and the suggest workflow skips a PR that already has a run with
 that prefix. If starting the run
 fails, it posts the tip instead.
 
-Its PR comment says it was started automatically and, once there is a
-report, asks for a thumbs up or down on the comment and an answer to "Is this
-finding right?" on each finding in the report.
+Its first PR comment says it was automatic: "Started automatically" when a
+run starts, "Checked automatically" when the gate turns the PR down. The
+comments that replace it (a report or a failure) do not say so. A report
+comment carries a hidden marker instead, which the outcomes page reads.
 
 To try the whole path before merging, dispatch `test-exploratory-suggest.yml`
 from your branch with dry run off. The run it starts uses your branch's
