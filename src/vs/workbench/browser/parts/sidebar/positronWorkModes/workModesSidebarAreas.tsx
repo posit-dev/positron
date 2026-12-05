@@ -10,7 +10,6 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -19,7 +18,6 @@ import { AI_ENABLED_KEY, isAIEnabled, isDataConnectionsEnabled, SetupRowDefiniti
 import { WORK_MODES_CONTENT_ID, WorkModeList, workModeListHeight, workModeTabId } from './workModeList.js';
 import { FOOTER_ROW_HEIGHT, WorkModesFooterRow } from './workModesFooterRow.js';
 import { setupListHeight, WorkModesSetupList } from './workModesSetupList.js';
-import { PositronWorkModesSidebarListFocusContext } from './workModesSidebarKeyboard.js';
 
 /** The class the side bar gets while work modes are on. The CSS hangs off it. */
 export const WORK_MODES_SIDEBAR_CLASS = 'positron-work-modes';
@@ -61,7 +59,6 @@ export class WorkModesSidebarAreas extends Disposable {
 		contentArea: HTMLElement | undefined,
 		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
-		@IContextKeyService contextKeyService: IContextKeyService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@INotificationService private readonly _notificationService: INotificationService,
@@ -71,8 +68,6 @@ export class WorkModesSidebarAreas extends Disposable {
 
 		// The mode list.
 		const modeListContainer = append(this.header, $('.positron-work-mode-list-container'));
-		const modeListContextKeyService = this._register(contextKeyService.createScoped(modeListContainer));
-		PositronWorkModesSidebarListFocusContext.bindTo(modeListContextKeyService).set(true);
 		this._register(new PositronReactRenderer(modeListContainer)).render(
 			<WorkModeList workModeService={this._workModeService} />
 		);
@@ -80,8 +75,6 @@ export class WorkModesSidebarAreas extends Disposable {
 		// Setup, above the Manage and Accounts row.
 		this._dataConnectionsEnabled = isDataConnectionsEnabled(this._configurationService);
 		const setupContainer = append(this.footer, $('.positron-work-modes-setup-container'));
-		const setupContextKeyService = this._register(contextKeyService.createScoped(setupContainer));
-		PositronWorkModesSidebarListFocusContext.bindTo(setupContextKeyService).set(true);
 		this._setupRenderer = this._register(new PositronReactRenderer(setupContainer));
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration(AI_ENABLED_KEY)) {

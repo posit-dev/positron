@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { localize } from '../../../../../nls.js';
 import { IPositronWorkModeService, WorkModeId } from '../../../../services/positronWorkModes/common/workModes.js';
-import { ROVING_GROUP_ATTRIBUTE, ROVING_ITEM_ATTRIBUTE } from './workModesSidebarKeyboard.js';
+import { useListArrowKeys } from './useListArrowKeys.js';
 
 /** The height of one mode row, in pixels. Keep in sync with workModeList.css. */
 export const MODE_ROW_HEIGHT = 28;
@@ -51,6 +51,7 @@ interface WorkModeListProps {
  */
 export const WorkModeList = ({ workModeService }: WorkModeListProps) => {
 	const [current, setCurrent] = useState<WorkModeId>(() => workModeService.current);
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>();
 
 	useEffect(() => {
 		const disposable = workModeService.onDidChangeMode(id => setCurrent(id));
@@ -61,18 +62,18 @@ export const WorkModeList = ({ workModeService }: WorkModeListProps) => {
 
 	return (
 		<div
-			{...{ [ROVING_GROUP_ATTRIBUTE]: '' }}
 			aria-label={localize('positron.workModes.modeList', "Mode")}
 			aria-orientation='vertical'
 			className='positron-work-mode-list'
 			role='tablist'
+			onKeyDown={onKeyDown}
 		>
-			{workModeService.modes.map(mode => {
+			{workModeService.modes.map((mode, index) => {
 				const selected = mode.id === current;
 				return (
 					<button
 						key={mode.id}
-						{...{ [ROVING_ITEM_ATTRIBUTE]: '' }}
+						ref={rowRef(index)}
 						aria-controls={WORK_MODES_CONTENT_ID}
 						aria-selected={selected}
 						className={selected ? 'positron-work-mode-row selected' : 'positron-work-mode-row'}
