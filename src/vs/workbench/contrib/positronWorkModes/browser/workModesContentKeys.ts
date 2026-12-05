@@ -12,6 +12,7 @@ import { IPositronPlotsService } from '../../../services/positronPlots/common/po
 import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
+import { IPositronPackagesService } from '../../positronPackages/browser/interfaces/positronPackagesService.js';
 
 /**
  * Keeps the keys that say whether Plots, Console, and Help have something to show in step with
@@ -19,6 +20,8 @@ import { IPositronHelpService } from '../../positronHelp/browser/positronHelpSer
  *
  * `positronConsoleInstanceCount` already exists, but the Console view sets it, so it has no value
  * until that view is created. This sets it for the whole window, so a hidden Console tab can read it.
+ *
+ * Variables uses `positronPackages.hasActiveSession`, which the Packages service sets.
  */
 export class PositronWorkModesContentKeysContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronWorkModesContentKeys';
@@ -27,6 +30,7 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		@IPositronPlotsService positronPlotsService: IPositronPlotsService,
 		@IPositronConsoleService positronConsoleService: IPositronConsoleService,
 		@IPositronHelpService positronHelpService: IPositronHelpService,
+		@IPositronPackagesService positronPackagesService: IPositronPackagesService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super();
@@ -51,5 +55,9 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		const updateHelp = () => hasContent.set(!!positronHelpService.currentHelpEntry);
 		updateHelp();
 		this._register(positronHelpService.onDidChangeCurrentHelpEntry(updateHelp));
+
+		// The Packages service sets `positronPackages.hasActiveSession`, but it is only created on first
+		// use. Reading a property creates it, so the key is set even when nothing else has used it yet.
+		void positronPackagesService.activePackagesInstance;
 	}
 }

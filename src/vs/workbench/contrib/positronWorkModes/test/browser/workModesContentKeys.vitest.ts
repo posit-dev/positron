@@ -15,6 +15,7 @@ import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../..
 import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { IHelpEntry } from '../../../positronHelp/browser/helpEntry.js';
 import { IPositronHelpService } from '../../../positronHelp/browser/positronHelpService.js';
+import { IPositronPackagesService } from '../../../positronPackages/browser/interfaces/positronPackagesService.js';
 import { PositronWorkModesContentKeysContribution } from '../../browser/workModesContentKeys.js';
 
 describe('PositronWorkModesContentKeysContribution', () => {
@@ -41,6 +42,7 @@ describe('PositronWorkModesContentKeysContribution', () => {
 	const plot = stubInterface<IPositronPlotClient>({ id: 'plot-1' });
 	const consoleInstance = stubInterface<IPositronConsoleInstance>();
 	const helpEntry = stubInterface<IHelpEntry>();
+	const readActivePackagesInstance = vi.fn(() => undefined);
 
 	const ctx = createLightTestContainer()
 		.stub(IContextKeyService, {
@@ -60,6 +62,9 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		.stub(IPositronHelpService, {
 			get currentHelpEntry() { return currentHelpEntry; },
 			onDidChangeCurrentHelpEntry: onDidChangeCurrentHelpEntry.event,
+		})
+		.stub(IPositronPackagesService, {
+			get activePackagesInstance() { return readActivePackagesInstance(); },
 		})
 		.build();
 
@@ -98,6 +103,11 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		currentHelpEntry = helpEntry;
 		create();
 		expect(keys()).toEqual({ hasPlots: true, consoleInstanceCount: 1, hasContent: true });
+	});
+
+	it('creates the Packages service, which sets the key the Variables tab uses', () => {
+		create();
+		expect(readActivePackagesInstance).toHaveBeenCalled();
 	});
 
 	describe('positronPlots.hasPlots', () => {
@@ -162,5 +172,6 @@ describe('PositronWorkModesContentKeysContribution', () => {
 		onDidChangeCurrentHelpEntry.fire(helpEntry);
 		expect(keys()).toEqual({ hasPlots: undefined, consoleInstanceCount: undefined, hasContent: undefined });
 		expect(emitters.map(emitter => emitter.hasListeners())).toEqual(emitters.map(() => false));
+		expect(readActivePackagesInstance).not.toHaveBeenCalled();
 	});
 });
