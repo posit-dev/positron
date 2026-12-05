@@ -16,7 +16,7 @@ import { setWorkModesEnabled } from '../../../../services/positronWorkModes/comm
 import { IHelpEntry } from '../../../positronHelp/browser/helpEntry.js';
 import { IPositronHelpService } from '../../../positronHelp/browser/positronHelpService.js';
 import { IPositronPackagesService } from '../../../positronPackages/browser/interfaces/positronPackagesService.js';
-import { PositronWorkModesContentKeysContribution } from '../../browser/workModesContentKeys.js';
+import { HELP_WELCOME_TARGET_URL, PositronWorkModesContentKeysContribution } from '../../browser/workModesContentKeys.js';
 
 describe('PositronWorkModesContentKeysContribution', () => {
 	let plots: IPositronPlotClient[];
@@ -41,7 +41,8 @@ describe('PositronWorkModesContentKeysContribution', () => {
 
 	const plot = stubInterface<IPositronPlotClient>({ id: 'plot-1' });
 	const consoleInstance = stubInterface<IPositronConsoleInstance>();
-	const helpEntry = stubInterface<IHelpEntry>();
+	const helpEntry = stubInterface<IHelpEntry>({ targetUrl: 'http://127.0.0.1:1234/library/base/html/mean.html' });
+	const welcomeEntry = stubInterface<IHelpEntry>({ targetUrl: HELP_WELCOME_TARGET_URL });
 	const readActivePackagesInstance = vi.fn(() => undefined);
 
 	const ctx = createLightTestContainer()
@@ -153,6 +154,20 @@ describe('PositronWorkModesContentKeysContribution', () => {
 
 			currentHelpEntry = undefined;
 			onDidChangeCurrentHelpEntry.fire(undefined);
+			expect(keys().hasContent).toBe(false);
+		});
+
+		it('does not count the welcome page', () => {
+			currentHelpEntry = welcomeEntry;
+			create();
+			expect(keys().hasContent).toBe(false);
+
+			currentHelpEntry = helpEntry;
+			onDidChangeCurrentHelpEntry.fire(helpEntry);
+			expect(keys().hasContent).toBe(true);
+
+			currentHelpEntry = welcomeEntry;
+			onDidChangeCurrentHelpEntry.fire(welcomeEntry);
 			expect(keys().hasContent).toBe(false);
 		});
 	});

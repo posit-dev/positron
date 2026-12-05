@@ -17,7 +17,7 @@ export const POSITRON_PLOTS_HAS_PLOTS = new RawContextKey<boolean>(
 	localize('positron.workModes.plotsHasPlotsContext', "Whether there is at least one plot.")
 );
 
-/** Whether the Help view has a help topic to show. */
+/** Whether the Help view has a help topic to show. Help's welcome page does not count. */
 export const POSITRON_HELP_HAS_CONTENT = new RawContextKey<boolean>(
 	'positronHelp.hasContent',
 	false,

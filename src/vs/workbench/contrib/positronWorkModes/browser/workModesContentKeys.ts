@@ -15,6 +15,11 @@ import { IPositronHelpService } from '../../positronHelp/browser/positronHelpSer
 import { IPositronPackagesService } from '../../positronPackages/browser/interfaces/positronPackagesService.js';
 
 /**
+ * The target URL of Help's bundled welcome page, from `PositronHelpService.showWelcomePage`.
+ */
+export const HELP_WELCOME_TARGET_URL = 'welcome.html';
+
+/**
  * Keeps the keys that say whether Plots, Console, and Help have something to show in step with
  * their services. Does nothing while work modes are off.
  *
@@ -52,7 +57,11 @@ export class PositronWorkModesContentKeysContribution extends Disposable impleme
 		this._register(positronConsoleService.onDidDeletePositronConsoleInstance(updateConsole));
 
 		const hasContent = POSITRON_HELP_HAS_CONTENT.bindTo(contextKeyService);
-		const updateHelp = () => hasContent.set(!!positronHelpService.currentHelpEntry);
+		// Help shows its bundled welcome page when it starts, so that page does not count as content.
+		const updateHelp = () => {
+			const entry = positronHelpService.currentHelpEntry;
+			hasContent.set(!!entry && entry.targetUrl !== HELP_WELCOME_TARGET_URL);
+		};
 		updateHelp();
 		this._register(positronHelpService.onDidChangeCurrentHelpEntry(updateHelp));
 
