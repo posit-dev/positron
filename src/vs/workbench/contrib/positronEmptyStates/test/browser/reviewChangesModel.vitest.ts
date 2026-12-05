@@ -19,6 +19,7 @@ import { GIT_UNTRACKED_CHANGES_KEY, ReviewChangesModel } from '../../browser/rev
 class FakeProvider {
 	readonly onDidChangeResourcesEmitter = new Emitter<void>();
 	readonly historyItemRef = observableValue<ISCMHistoryItemRef | undefined>('historyItemRef', undefined);
+	readonly historyItemRemoteRef = observableValue<ISCMHistoryItemRef | undefined>('historyItemRemoteRef', undefined);
 	readonly historyProvider = observableValue<ISCMHistoryProvider | undefined>('historyProvider', undefined);
 	readonly contextValue = observableValue<string | undefined>('contextValue', 'git');
 	readonly group = { resources: [] as ISCMResource[] };
@@ -33,13 +34,18 @@ class FakeProvider {
 			rootUri: undefined,
 		});
 		if (withHistory) {
-			this.historyProvider.set(stubInterface<ISCMHistoryProvider>({ historyItemRef: this.historyItemRef }), undefined);
+			this.historyProvider.set(stubInterface<ISCMHistoryProvider>({ historyItemRef: this.historyItemRef, historyItemRemoteRef: this.historyItemRemoteRef }), undefined);
 		}
 	}
 
 	/** Reports the branch, as Git does once it knows HEAD. */
 	setBranch(name: string): void {
 		this.historyItemRef.set(stubInterface<ISCMHistoryItemRef>({ id: `refs/heads/${name}`, name }), undefined);
+	}
+
+	/** Reports an upstream branch, as Git does when the branch tracks one. */
+	setUpstream(name: string): void {
+		this.historyItemRemoteRef.set(stubInterface<ISCMHistoryItemRef>({ id: `refs/remotes/origin/${name}`, name: `origin/${name}` }), undefined);
 	}
 
 	setChangeCount(count: number): void {
@@ -98,7 +104,7 @@ describe('ReviewChangesModel', () => {
 		expect(model.state).toEqual({ kind: 'notReady' });
 
 		provider.setBranch('main');
-		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false });
+		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false, hasUpstream: false });
 	});
 
 	it('says there are no changes in a clean repository that sends no resource changes', () => {
@@ -134,7 +140,7 @@ describe('ReviewChangesModel', () => {
 
 		const second = activate();
 		second.setBranch('feature');
-		expect(model.state).toEqual({ kind: 'clean', branch: 'feature', trackedOnly: false });
+		expect(model.state).toEqual({ kind: 'clean', branch: 'feature', trackedOnly: false, hasUpstream: false });
 
 		// The old repository no longer counts.
 		first.setChangeCount(0);
@@ -147,7 +153,7 @@ describe('ReviewChangesModel', () => {
 		const provider = activate(false);
 		provider.contextValue.set('other', undefined);
 
-		expect(model.state).toEqual({ kind: 'clean', branch: undefined, trackedOnly: false });
+		expect(model.state).toEqual({ kind: 'clean', branch: undefined, trackedOnly: false, hasUpstream: false });
 	});
 
 	it('waits for Git to set its history provider', () => {
@@ -161,12 +167,22 @@ describe('ReviewChangesModel', () => {
 		configurationService.setUserConfiguration(GIT_UNTRACKED_CHANGES_KEY, 'hidden');
 		const model = createModel();
 		activate().setBranch('main');
-		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: true });
+		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: true, hasUpstream: false });
 
 		configurationService.setUserConfiguration(GIT_UNTRACKED_CHANGES_KEY, 'mixed');
 		configurationService.onDidChangeConfigurationEmitter.fire(
 			stubInterface<IConfigurationChangeEvent>({ affectsConfiguration: (key: string) => key === GIT_UNTRACKED_CHANGES_KEY }));
-		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false });
+		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false, hasUpstream: false });
+	});
+
+	it('knows when the branch has an upstream', () => {
+		const model = createModel();
+		const provider = activate();
+		provider.setBranch('main');
+		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false, hasUpstream: false });
+
+		provider.setUpstream('main');
+		expect(model.state).toEqual({ kind: 'clean', branch: 'main', trackedOnly: false, hasUpstream: true });
 	});
 
 	it('pulls the active repository without a picker', async () => {

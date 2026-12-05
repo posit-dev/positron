@@ -127,7 +127,7 @@ describe('PositronEmptyState', () => {
 			onDidChangeMode: onDidChangeMode.event,
 			onDidChange: onDidChange.event,
 			exploreData: stubInterface<ExploreDataModel>({ templates: ALL_TEMPLATES, canClone: true, recentFolders: [] }),
-			reviewChanges: stubInterface<ReviewChangesModel>({ state: { kind: 'clean', branch: 'main', trackedOnly: false } }),
+			reviewChanges: stubInterface<ReviewChangesModel>({ state: { kind: 'clean', branch: 'main', trackedOnly: false, hasUpstream: true } }),
 		});
 		Object.defineProperty(controller, 'mode', { get: () => mode });
 		return controller;

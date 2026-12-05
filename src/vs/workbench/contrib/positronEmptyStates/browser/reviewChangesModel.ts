@@ -27,11 +27,13 @@ export type ReviewChangesState =
 		readonly branch: string | undefined;
 		/** Whether untracked files are left out of the count. */
 		readonly trackedOnly: boolean;
+		/** Whether the branch has an upstream branch to pull from. */
+		readonly hasUpstream: boolean;
 	};
 
 function sameState(a: ReviewChangesState, b: ReviewChangesState): boolean {
 	if (a.kind === 'clean' && b.kind === 'clean') {
-		return a.branch === b.branch && a.trackedOnly === b.trackedOnly;
+		return a.branch === b.branch && a.trackedOnly === b.trackedOnly && a.hasUpstream === b.hasUpstream;
 	}
 	return a.kind === b.kind;
 }
@@ -49,6 +51,7 @@ export class ReviewChangesModel extends Disposable {
 	private _provider: ISCMProvider | undefined;
 	private _ready = false;
 	private _branch: string | undefined;
+	private _hasUpstream = false;
 
 	constructor(
 		@ISCMViewService scmViewService: ISCMViewService,
@@ -64,6 +67,7 @@ export class ReviewChangesModel extends Disposable {
 			if (!provider) {
 				this._ready = false;
 				this._branch = undefined;
+				this._hasUpstream = false;
 				this._update();
 				return;
 			}
@@ -77,6 +81,7 @@ export class ReviewChangesModel extends Disposable {
 			const isGit = provider.contextValue.read(reader) === 'git';
 			this._ready = historyProvider ? historyItemRef !== undefined : !isGit;
 			this._branch = historyItemRef?.name;
+			this._hasUpstream = historyProvider?.historyItemRemoteRef.read(reader) !== undefined;
 
 			reader.store.add(provider.onDidChangeResources(() => this._update()));
 			this._update();
@@ -125,6 +130,7 @@ export class ReviewChangesModel extends Disposable {
 			kind: 'clean',
 			branch: this._branch,
 			trackedOnly: untrackedChanges === 'hidden',
+			hasUpstream: this._hasUpstream,
 		};
 	}
 

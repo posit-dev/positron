@@ -29,7 +29,7 @@ export const ReviewChangesEmptyState = ({ state, onPull, onViewHistory }: Review
 	return (
 		<EmptyStateLayout description={description} heading={heading}>
 			<div className='positron-empty-state-buttons'>
-				<EmptyStateButton label={localize('positron.emptyState.reviewChanges.pull', "Pull")} onClick={onPull} />
+				{state.hasUpstream && <EmptyStateButton label={localize('positron.emptyState.reviewChanges.pull', "Pull")} onClick={onPull} />}
 				<EmptyStateButton label={localize('positron.emptyState.reviewChanges.viewHistory', "View History")} onClick={onViewHistory} />
 			</div>
 		</EmptyStateLayout>
