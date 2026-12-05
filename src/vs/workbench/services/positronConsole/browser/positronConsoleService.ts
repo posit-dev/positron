@@ -252,6 +252,35 @@ export const promptWhenIncompleteSettingId = 'console.promptWhenIncomplete';
 export const notebookPlotPreviewHeightSettingId = 'console.notebookPlotPreviewHeight';
 
 /**
+ * The setting that controls the source of inline suggestions in the Console input.
+ */
+export const inlineSuggestionsSettingId = 'console.inlineSuggestions';
+
+/**
+ * The setting that controls whether the Console input suggests the command that
+ * usually follows the one just run.
+ */
+export const suggestNextCommandSettingId = 'console.suggestNextCommand';
+
+/**
+ * The setting for the most lines a command can have to be suggested inline in
+ * the Console input.
+ */
+export const inlineSuggestionsMaxLinesSettingId = 'console.inlineSuggestionsMaxLines';
+
+/**
+ * The setting for the number of characters that must be typed before the
+ * Console input suggests code inline.
+ */
+export const inlineSuggestionsMinCharactersSettingId = 'console.inlineSuggestionsMinCharacters';
+
+/**
+ * The setting for the delay, in milliseconds, before the Console input
+ * suggests code inline.
+ */
+export const inlineSuggestionsDelaySettingId = 'console.inlineSuggestionsDelay';
+
+/**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
  * `console.scrollbackSize`. The default was raised (thanks to render memoization ) so most
  * previously-picked values are obsolete; we reset once per profile and then let the user set
@@ -264,12 +293,14 @@ configurationRegistry.registerConfiguration({
 	properties: {
 		// Font family.
 		'console.fontFamily': {
+			order: 2,
 			type: 'string',
 			'default': EDITOR_FONT_DEFAULTS.fontFamily,
 			description: localize('console.fontFamily', "Controls the font family."),
 		},
 		// Font ligatures.
 		'console.fontLigatures': {
+			order: 12,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -285,6 +316,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font size.
 		'console.fontSize': {
+			order: 1,
 			type: 'number',
 			minimum: 6,
 			maximum: 100,
@@ -293,6 +325,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font variations.
 		'console.fontVariations': {
+			order: 13,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -308,6 +341,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font weight.
 		'console.fontWeight': {
+			order: 10,
 			type: 'string',
 			enum: ['normal', 'bold'],
 			enumDescriptions: [
@@ -319,6 +353,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Letter spacing.
 		'console.letterSpacing': {
+			order: 11,
 			type: 'number',
 			minimum: -5,
 			maximum: 20,
@@ -327,6 +362,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Line height.
 		'console.lineHeight': {
+			order: 3,
 			type: 'number',
 			minimum: 0,
 			maximum: 150,
@@ -336,6 +372,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Scrollback size.
 		'console.scrollbackSize': {
+			order: 5,
 			type: 'number',
 			'minimum': 1_000,
 			'maximum': 20_000,
@@ -344,6 +381,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to automatically create consoles for notebook sessions
 		'console.showNotebookConsoles': {
+			order: 20,
 			type: 'boolean',
 			default: false,
 			markdownDescription: localize('console.showNotebookConsoles', "Controls whether consoles are automatically shown for open notebooks. This includes Quarto and R Markdown documents when `#quarto.inlineOutput.enabled#` is on."),
@@ -351,6 +389,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// The height (in pixels) of plot previews shown in notebook consoles.
 		'console.notebookPlotPreviewHeight': {
+			order: 22,
 			type: 'number',
 			minimum: 0,
 			maximum: 1000,
@@ -360,6 +399,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to show the notebook console actions in menus
 		'console.showNotebookConsoleActions': {
+			order: 21,
 			type: 'boolean',
 			default: false,
 			markdownDescription: localize('console.showNotebookConsoleActions', "Controls whether notebook console actions are visible in notebook toolbars. When enabled, you can manually show or focus a notebook console using the 'Show Notebook Console' menu item."),
@@ -367,18 +407,21 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to show the resource monitor in the console tab list
 		'console.showResourceMonitor': {
+			order: 9,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('console.showResourceMonitor', "Controls whether the resource monitor (CPU and memory usage) is shown in the console. The monitor appears in the console tabs when they are shown, or in the console action bar when they are hidden."),
 		},
 		// Whether to show the console tab list
 		[CONSOLE_TABS_ENABLED_SETTING_ID]: {
+			order: 7,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('positron.console.tabs.enabled', "Controls whether console tabs display as a list to the side of the console. When this is disabled a dropdown will display instead."),
 		},
 		// Whether to show Assistant-powered actions (Fix, Explain) on console errors
 		'console.assistantActions.enabled': {
+			order: 19,
 			type: 'boolean',
 			default: true,
 			description: localize('positron.console.assistantActions.enabled', "Enable Assistant-powered console actions, such as Fix and Explain."),
@@ -386,9 +429,61 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to check submitted code for completeness before running it
 		'console.promptWhenIncomplete': {
+			order: 8,
 			type: 'boolean',
 			default: true,
 			description: localize('positron.console.promptWhenIncomplete', "When enabled, code submitted in the Console is checked for completeness first; if it is incomplete, the Console prompts for more input instead of running it. When disabled, submitted code runs immediately without a completeness check."),
+		},
+		// The source of inline suggestions (ghost text) in the Console input
+		[inlineSuggestionsSettingId]: {
+			order: 4,
+			type: 'string',
+			enum: ['historyAndFiles', 'history', 'off'],
+			enumDescriptions: [
+				localize('positron.console.inlineSuggestions.historyAndFiles', "Suggest code you have run before in the same language or, when none matches, statements in the same language from open files."),
+				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
+				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
+			],
+			enumItemLabels: [
+				localize('positron.console.inlineSuggestions.historyAndFiles.label', "History and Files"),
+				localize('positron.console.inlineSuggestions.history.label', "History"),
+				localize('positron.console.inlineSuggestions.off.label', "Off"),
+			],
+			default: 'historyAndFiles',
+			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
+		},
+		// Whether to suggest the next command before anything is typed
+		[suggestNextCommandSettingId]: {
+			order: 14,
+			type: 'boolean',
+			default: true,
+			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be on."),
+		},
+		// The most lines a suggested command can have
+		[inlineSuggestionsMaxLinesSettingId]: {
+			order: 17,
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a suggestion can have to be shown inline in the Console. Taller suggestions are not shown, so that a suggestion does not push the Console's contents out of view."),
+		},
+		// The number of characters to type before suggesting
+		[inlineSuggestionsMinCharactersSettingId]: {
+			order: 16,
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			maximum: 10,
+			markdownDescription: localize('positron.console.inlineSuggestionsMinCharacters', "The number of characters, not counting leading or trailing whitespace, to type in the Console before inline suggestions are shown."),
+		},
+		// The delay before suggesting
+		[inlineSuggestionsDelaySettingId]: {
+			order: 15,
+			type: 'integer',
+			default: 50,
+			minimum: 50,
+			maximum: 5000,
+			markdownDescription: localize('positron.console.inlineSuggestionsDelay', "The time to wait, in milliseconds, after you stop typing in the Console before inline suggestions are shown."),
 		}
 	}
 });

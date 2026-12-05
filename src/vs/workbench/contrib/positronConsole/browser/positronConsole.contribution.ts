@@ -29,6 +29,7 @@ import { ConsoleFindWidgetFactory, PositronConsoleFindCommandId } from './positr
 import { PositronActionBarWidgetRegistry } from '../../../../platform/positronActionBar/browser/positronActionBarWidgetRegistry.js';
 import { EditorCodeSubmissionService, IEditorCodeSubmissionService } from './editorCodeSubmission/editorCodeSubmissionService.js';
 import { EditorSubmittingWidgetMount } from './editorCodeSubmission/editorSubmittingWidget.js';
+import { InlineCompletionContextKeys } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionContextKeys.js';
 
 // The Positron console view icon.
 const positronConsoleViewIcon = registerIcon(
@@ -134,6 +135,16 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 		accessor.get(IPositronConsoleService).hideFindWidget();
 	}
 } satisfies ICommandAndKeybindingRule);
+
+// Register keybinding rule for hiding an inline suggestion (Escape). The
+// editor's own rule requires `editorTextFocus`, which the console input, a
+// simple widget, never sets.
+KeybindingsRegistry.registerKeybindingRule({
+	id: 'editor.action.inlineSuggest.hide',
+	weight: KeybindingWeight.WorkbenchContrib,
+	primary: KeyCode.Escape,
+	when: ContextKeyExpr.and(PositronConsoleFocused, InlineCompletionContextKeys.inlineSuggestionVisible),
+});
 
 // Register keybinding rule for find next.
 KeybindingsRegistry.registerCommandAndKeybindingRule({
