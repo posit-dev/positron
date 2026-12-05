@@ -35,6 +35,10 @@ import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
 import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
+// --- Start Positron ---
+import { compositeBarStorageKey, getRightColumnStartingOrder } from '../../../services/positronWorkModes/common/workModesStorageKeys.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 
 interface IAuxiliaryBarPartConfiguration {
 	position: ActivityBarPosition;
@@ -214,9 +218,18 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		const $this = this;
 		return {
 			partContainerClass: 'auxiliarybar',
-			pinnedViewContainersKey: AuxiliaryBarPart.pinnedViewsKey,
-			placeholderViewContainersKey: AuxiliaryBarPart.placeholdeViewContainersKey,
-			viewContainersWorkspaceStateKey: AuxiliaryBarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While work modes are on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: AuxiliaryBarPart.pinnedViewsKey,
+			// placeholderViewContainersKey: AuxiliaryBarPart.placeholdeViewContainersKey,
+			// viewContainersWorkspaceStateKey: AuxiliaryBarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: compositeBarStorageKey(AuxiliaryBarPart.pinnedViewsKey),
+			placeholderViewContainersKey: compositeBarStorageKey(AuxiliaryBarPart.placeholdeViewContainersKey),
+			viewContainersWorkspaceStateKey: compositeBarStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
+			// The right column starts with no saved tabs while work modes are on.
+			positronDefaultOrder: isWorkModesEnabled() ? getRightColumnStartingOrder : undefined,
+			// --- End Positron ---
 			icon: !this.configuration.showLabels,
 			orientation: ActionsOrientation.HORIZONTAL,
 			recomputeSizes: true,

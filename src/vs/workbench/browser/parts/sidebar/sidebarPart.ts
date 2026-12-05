@@ -36,6 +36,9 @@ import { localize2 } from '../../../../nls.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
+// --- Start Positron ---
+import { compositeBarStorageKey } from '../../../services/positronWorkModes/common/workModesStorageKeys.js';
+// --- End Positron ---
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
@@ -218,9 +221,16 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	protected getCompositeBarOptions(): IPaneCompositeBarOptions {
 		return {
 			partContainerClass: 'sidebar',
-			pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
-			placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
-			viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While work modes are on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
+			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
+			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: compositeBarStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: compositeBarStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: compositeBarStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			// --- End Positron ---
 			icon: true,
 			orientation: ActionsOrientation.HORIZONTAL,
 			recomputeSizes: true,
