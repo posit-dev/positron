@@ -36,12 +36,13 @@ describe('ExtensionsPageModel', () => {
 	const disposables = ensureNoLeakedDisposables();
 	const onChange = new Emitter<IExtension | undefined>();
 	let installed: IExtension[];
+	let queryLocal: ReturnType<typeof vi.fn<() => Promise<IExtension[]>>>;
 	let queryGallery: ReturnType<typeof vi.fn<(options: IQueryOptions, token: CancellationToken) => Promise<IPager<IExtension>>>>;
 
 	function createModel() {
 		const service = stubInterface<IExtensionsWorkbenchService>({
 			onChange: onChange.event,
-			queryLocal: async () => installed,
+			queryLocal,
 			queryGallery: queryGallery as unknown as IExtensionsWorkbenchService['queryGallery'],
 		});
 		return disposables.add(new ExtensionsPageModel(service));
@@ -49,6 +50,7 @@ describe('ExtensionsPageModel', () => {
 
 	beforeEach(() => {
 		installed = [];
+		queryLocal = vi.fn(async () => installed);
 		queryGallery = vi.fn(async () => pager([]));
 	});
 
@@ -119,5 +121,19 @@ describe('ExtensionsPageModel', () => {
 		onChange.fire(extension('Jupyter', { state: ExtensionState.Uninstalled }));
 
 		expect(queryGallery.mock.calls.length).toBe(searches);
+	});
+
+	it('finishes listing the installed extensions when the query itself fires a change', async () => {
+		// The real service fires onChange(undefined) from inside queryLocal.
+		installed = [extension('Ruff')];
+		queryLocal.mockImplementation(async () => {
+			onChange.fire(undefined);
+			return installed;
+		});
+		const model = createModel();
+
+		await model.setText('');
+
+		expect({ state: describeState(model.state), queries: queryLocal.mock.calls.length }).toEqual({ state: ['Ruff'], queries: 1 });
 	});
 });

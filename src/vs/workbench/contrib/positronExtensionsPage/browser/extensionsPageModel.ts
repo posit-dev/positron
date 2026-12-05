@@ -49,10 +49,12 @@ export class ExtensionsPageModel extends Disposable {
 		this._register(toDisposable(() => this._querySource?.dispose(true)));
 
 		// An install or uninstall changes the installed list. An extension that is only changing
-		// state on the way (installing, uninstalling) is left until it settles.
+		// state on the way (installing, uninstalling) is left until it settles. A change with no
+		// extension is skipped: queryLocal fires one itself, so refreshing on it would cancel the
+		// query that fired it and start another, and the list would never load.
 		this._register(Event.filter(
 			this._extensionsWorkbenchService.onChange,
-			extension => extension === undefined || extension.state === ExtensionState.Installed || extension.state === ExtensionState.Uninstalled
+			extension => extension !== undefined && (extension.state === ExtensionState.Installed || extension.state === ExtensionState.Uninstalled)
 		)(() => {
 			if (this._text === '') {
 				void this._run();
