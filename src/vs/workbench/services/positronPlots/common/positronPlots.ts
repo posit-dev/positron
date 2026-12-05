@@ -18,9 +18,6 @@ export const POSITRON_PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
 /** The id of the view group that holds only Plots, used while work modes are on. */
 export const POSITRON_PLOTS_CONTAINER_ID = 'workbench.panel.positronPlotsContainer';
 
-/** The id of the Session view group, which Plots registers into while work modes are off. */
-export const POSITRON_SESSION_CONTAINER_ID = 'workbench.panel.positronSession';
-
 /**
  * Context key that tracks where plots are currently displayed.
  * Value is 'MainWindow' or 'AuxiliaryWindow'

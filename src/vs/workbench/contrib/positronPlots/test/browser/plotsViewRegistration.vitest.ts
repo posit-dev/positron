@@ -5,7 +5,8 @@
 
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewsRegistry } from '../../../../common/views.js';
-import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_VIEW_ID, POSITRON_SESSION_CONTAINER_ID } from '../../../../services/positronPlots/common/positronPlots.js';
+import { POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_VIEW_ID } from '../../../../services/positronPlots/common/positronPlots.js';
+import { POSITRON_SESSION_VIEW_ID } from '../../../positronSession/browser/positronSessionContainer.js';
 import { setWorkModesEnabled } from '../../../../services/positronWorkModes/common/workModesStartup.js';
 import { PositronPlotsViewRegistration } from '../../browser/positronPlots.contribution.js';
 
@@ -29,7 +30,7 @@ describe('Plots view registration', () => {
 		setWorkModesEnabled(false);
 		new PositronPlotsViewRegistration();
 
-		expect(ViewsRegistry.getViewContainer(POSITRON_PLOTS_VIEW_ID)?.id).toBe(POSITRON_SESSION_CONTAINER_ID);
+		expect(ViewsRegistry.getViewContainer(POSITRON_PLOTS_VIEW_ID)?.id).toBe(POSITRON_SESSION_VIEW_ID);
 		expect(ViewContainersRegistry.get(POSITRON_PLOTS_CONTAINER_ID)).toBeUndefined();
 	});
 

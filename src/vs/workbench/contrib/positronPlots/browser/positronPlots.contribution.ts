@@ -64,8 +64,6 @@ const PLOTS_VIEW_DESCRIPTORS: IViewDescriptor[] = [
 	}
 ];
 
-export { POSITRON_PLOTS_CONTAINER_ID };
-
 /**
  * Registers the Plots view. With work modes on, Plots gets its own view group
  * in the right column, so it is never grouped with Variables. Otherwise it
