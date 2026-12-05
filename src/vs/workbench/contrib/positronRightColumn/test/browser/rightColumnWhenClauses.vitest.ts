@@ -3,8 +3,8 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
-import { ContextKeyExpression, IContext } from '../../../../../platform/contextkey/common/contextkey.js';
+import { IMenuItem, isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IContext } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ToggleAuxiliaryBarAction } from '../../../../browser/parts/auxiliarybar/auxiliaryBarActions.js';
 import { ActivityBarPosition, LayoutSettings } from '../../../../services/layout/browser/layoutService.js';
 import { HideRightColumnViewAction } from '../../browser/rightColumn.contribution.js';
@@ -14,14 +14,14 @@ function contextWith(values: Record<string, unknown>): IContext {
 	return { getValue: <T>(key: string) => values[key] as T };
 }
 
-/** The `when` of the right column title menu item that runs a command. */
-function titleMenuWhen(commandId: string): ContextKeyExpression | undefined {
+/** The right column title menu item that runs a command. */
+function titleMenuItem(commandId: string): IMenuItem {
 	const item = MenuRegistry.getMenuItems(MenuId.AuxiliaryBarTitle)
-		.find(item => isIMenuItem(item) && item.command.id === commandId);
+		.find((item): item is IMenuItem => isIMenuItem(item) && item.command.id === commandId);
 	if (!item) {
 		throw new Error(`No right column title menu item runs ${commandId}`);
 	}
-	return item.when;
+	return item;
 }
 
 describe('Right column title buttons with work modes off', () => {
@@ -29,11 +29,11 @@ describe('Right column title buttons with work modes off', () => {
 	const workModesOff = contextWith({ [`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`]: ActivityBarPosition.DEFAULT });
 
 	it('shows the upstream X and hides Hide Tab', () => {
-		const hideView = MenuRegistry.getCommand(HideRightColumnViewAction.ID);
+		const hideTab = titleMenuItem(HideRightColumnViewAction.ID);
 		expect({
-			upstreamX: titleMenuWhen(ToggleAuxiliaryBarAction.ID)?.evaluate(workModesOff),
-			hideViewMenu: titleMenuWhen(HideRightColumnViewAction.ID)?.evaluate(workModesOff),
-			hideViewPrecondition: hideView?.precondition?.evaluate(workModesOff),
+			upstreamX: titleMenuItem(ToggleAuxiliaryBarAction.ID).when?.evaluate(workModesOff),
+			hideViewMenu: hideTab.when?.evaluate(workModesOff),
+			hideViewPrecondition: hideTab.command.precondition?.evaluate(workModesOff),
 		}).toEqual({ upstreamX: true, hideViewMenu: false, hideViewPrecondition: false });
 	});
 });

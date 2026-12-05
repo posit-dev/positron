@@ -14,30 +14,28 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../../common/v
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
-import { IPositronPlotsService, PlotsDisplayLocation, POSITRON_PLOTS_LOCATION_CONTEXT } from '../../../services/positronPlots/common/positronPlots.js';
+import { IPositronPlotsService, PlotsDisplayLocation, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID } from '../../../services/positronPlots/common/positronPlots.js';
 import { PositronConsoleInstanceCountContext } from '../../../common/contextkeys.js';
+import { POSITRON_CONSOLE_VIEW_ID } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronTabFilterService, pickShownViewContainer } from '../../../services/positronTabFilter/common/positronTabFilter.js';
 import { getWorkMode, IPositronWorkModeService } from '../../../services/positronWorkModes/common/workModes.js';
 import { POSITRON_HELP_HAS_CONTENT, POSITRON_PLOTS_HAS_PLOTS } from '../../../services/positronWorkModes/common/workModesContentKeys.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
-import { IPositronHelpService } from '../../positronHelp/browser/positronHelpService.js';
+import { IPositronHelpService, POSITRON_HELP_VIEW_ID } from '../../positronHelp/browser/positronHelpService.js';
 import { isHelpTopic } from '../../positronWorkModes/browser/workModesContentKeys.js';
 import { POSITRON_VIEWER_HAS_CONTENT } from '../../positronPreview/browser/positronPreviewActions.js';
-import { IPositronPreviewService } from '../../positronPreview/browser/positronPreviewSevice.js';
+import { IPositronPreviewService, POSITRON_PREVIEW_VIEW_ID } from '../../positronPreview/browser/positronPreviewSevice.js';
 import { POSITRON_PACKAGES_HAS_ACTIVE_SESSION } from '../../positronPackages/browser/positronPackagesContextKeys.js';
+import { POSITRON_VARIABLES_VIEW_ID } from '../../positronVariables/browser/positronVariables.contribution.js';
 import { IAllowedViewGroup, nextFrontViewGroup, nextShownSet, ShownSetEvent } from '../common/rightColumnShownSet.js';
-
-const PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
-const VIEWER_VIEW_ID = 'workbench.panel.positronPreview';
-const HELP_VIEW_ID = 'workbench.panel.positronHelp';
 
 /** The rule that says whether a view has something to show, by view id. */
 const CONTENT_RULES: ReadonlyMap<string, ContextKeyExpression> = new Map([
-	[PLOTS_VIEW_ID, ContextKeyExpr.and(POSITRON_PLOTS_HAS_PLOTS, POSITRON_PLOTS_LOCATION_CONTEXT.isEqualTo(PlotsDisplayLocation.MainWindow))!],
-	[VIEWER_VIEW_ID, POSITRON_VIEWER_HAS_CONTENT],
-	[HELP_VIEW_ID, POSITRON_HELP_HAS_CONTENT],
-	['workbench.panel.positronConsole', ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)],
-	['workbench.panel.positronVariables', POSITRON_PACKAGES_HAS_ACTIVE_SESSION],
+	[POSITRON_PLOTS_VIEW_ID, ContextKeyExpr.and(POSITRON_PLOTS_HAS_PLOTS, POSITRON_PLOTS_LOCATION_CONTEXT.isEqualTo(PlotsDisplayLocation.MainWindow))!],
+	[POSITRON_PREVIEW_VIEW_ID, POSITRON_VIEWER_HAS_CONTENT],
+	[POSITRON_HELP_VIEW_ID, POSITRON_HELP_HAS_CONTENT],
+	[POSITRON_CONSOLE_VIEW_ID, ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)],
+	[POSITRON_VARIABLES_VIEW_ID, POSITRON_PACKAGES_HAS_ACTIVE_SESSION],
 ]);
 
 export const IPositronRightColumnService = createDecorator<IPositronRightColumnService>('positronRightColumnService');
@@ -122,17 +120,17 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 		// content key alone misses a second plot, since it is already true.
 		this._register(this._plotsService.onDidEmitPlot(() => {
 			if (this._plotsService.displayLocation === PlotsDisplayLocation.MainWindow) {
-				this.applyNewContent(PLOTS_VIEW_ID);
+				this.applyNewContent(POSITRON_PLOTS_VIEW_ID);
 			}
 		}));
 		this._register(helpService.onDidChangeCurrentHelpEntry(entry => {
 			if (isHelpTopic(entry)) {
-				this.applyNewContent(HELP_VIEW_ID);
+				this.applyNewContent(POSITRON_HELP_VIEW_ID);
 			}
 		}));
 		this._register(previewService.onDidChangeActivePreviewWebview(() => {
 			if (previewService.activePreviewWebview) {
-				this.applyNewContent(VIEWER_VIEW_ID);
+				this.applyNewContent(POSITRON_PREVIEW_VIEW_ID);
 			}
 		}));
 

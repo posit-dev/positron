@@ -42,7 +42,7 @@ export class HideRightColumnViewAction extends Action2 {
 			id: HideRightColumnViewAction.ID,
 			title: localize2('positron.workModes.hideRightColumnView', "Hide Tab"),
 			icon: Codicon.close,
-			f1: true,
+			f1: false,
 			precondition: PositronWorkModesEnabledContext,
 			metadata: {
 				description: localize('positron.workModes.hideRightColumnView.description', "Hides the tab in front of the right column. The right column closes after its last tab hides."),
