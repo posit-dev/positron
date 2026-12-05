@@ -774,7 +774,8 @@ function whyWindows(os, note) {
  * last case, so the comment names the step that broke and links its log.
  * A comment with a report also names the base it was merged with, from
  * `mergedBaseSha` (40 lowercase hex) and `baseRef` (a branch name); either
- * is dropped when it does not have that shape, as both can come from PR code.
+ * is dropped when it does not have that shape. Only the SHA can come from PR code;
+ * the ref comes from the dispatcher's own PR lookup.
  */
 export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false, mergedBaseSha = '', baseRef = '' }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';

@@ -508,6 +508,16 @@ test('the page links each commit and drops a SHA that is not hex', () => {
 	assert.ok(!html.includes('zz"><b>'));
 });
 
+test('on a merge run the chip shows the PR head, not the merge commit the agent wrote', () => {
+	const model = reportFromJson(rep({ header: { ...MERGED, sha: 'eeeeeee' } }), {});
+	assert.equal(model.chips[1], 'bbbbbbb');
+	assert.ok(!render(rep({ header: { ...MERGED, sha: 'eeeeeee' } })).includes('<code>eeeeeee</code>'));
+});
+
+test('a run with no merged base keeps the chip the agent wrote', () => {
+	assert.equal(reportFromJson(rep({ header: { headSha: 'b'.repeat(40), sha: 'eeeeeee' } }), {}).chips[1], 'eeeeeee');
+});
+
 test('a report with no merged base shows no merge lines', () => {
 	const text = pageText(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY }));
 	assert.doesNotMatch(text, /Tested |merged with|The build of main is from/);

@@ -1204,7 +1204,7 @@ jobs:
           os: ${{ needs.dispatch.outputs.os }}
           os-note: ${{ needs.worthiness.outputs.os_note }}
           merged-base-sha: ${{ steps.result.outputs.base_sha }}
-          base-ref: ${{ needs.resolve.outputs.base_ref }}
+          base-ref: ${{ needs.resolve.outputs.base_ref || 'main' }}
 
       # rocket only when the agent finished on its own, +1 when the gate
       # declined. A partial run (turn cap), a job timeout, a failed scan and a
