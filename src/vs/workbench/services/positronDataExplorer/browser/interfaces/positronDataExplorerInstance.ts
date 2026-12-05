@@ -7,16 +7,11 @@ import { Event } from '../../../../../base/common/event.js';
 import { IDisposable } from '../../../../../base/common/lifecycle.js';
 import { TableDataDataGridInstance } from '../tableDataDataGridInstance.js';
 import { DataExplorerClientInstance } from '../../../languageRuntime/common/languageRuntimeDataExplorerClient.js';
-import { TableSummaryDataGridInstance } from '../tableSummaryDataGridInstance.js';
+import { ColumnSummaryCardFocusMove, TableSummaryDataGridInstance } from '../tableSummaryDataGridInstance.js';
 import { PositronDataExplorerLayout } from './positronDataExplorerService.js';
 import { CodeSyntaxName } from '../../../languageRuntime/common/positronDataExplorerComm.js';
 import { IDataImportView } from '../../common/positronDataImporterRegistry.js';
 import { DataExplorerWidthClass } from '../../common/dataExplorerWidthClass.js';
-
-/**
- * Where to move focus between the column summary cards.
- */
-export type SummaryCardFocusMove = 'next' | 'previous' | 'first' | 'last';
 
 /**
  * Describes what a Data Explorer is showing, where its cursor is, and what is selected. Rows are
@@ -185,12 +180,7 @@ export interface IPositronDataExplorerInstance extends IDisposable {
 	 * Moves focus between the column summary cards. The card commands call this.
 	 * @param move Where to move focus.
 	 */
-	moveSummaryCardFocus(move: SummaryCardFocusMove): void;
-
-	/**
-	 * The onDidRequestSummaryCardFocusMove event.
-	 */
-	readonly onDidRequestSummaryCardFocusMove: Event<SummaryCardFocusMove>;
+	moveSummaryCardFocus(move: ColumnSummaryCardFocusMove): void;
 
 	/**
 	 * Requests focus for the instance.
