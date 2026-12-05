@@ -167,8 +167,8 @@ async function main() {
 	}
 	console.log(`[comment] ${action} ${id} (${state || 'failed'})`);
 	// This run now speaks for itself on the PR, so the judge's earlier "no" is
-	// stale. Removed here, not when the auto-run is started: a run the gate
-	// refuses posts nothing, and the note is then all the PR has.
+	// stale. Removed here, not when the auto-run is started: most runs the gate
+	// refuses post nothing, and the note is then all the PR has.
 	const removed = await removeDeclinedNote({ fetchImpl: fetch, token: process.env.GH_TOKEN, repo: process.env.GITHUB_REPOSITORY, prNumber: process.env.PR_NUMBER });
 	if (removed) {
 		console.log(`[comment] removed the declined note, comment ${removed}`);
