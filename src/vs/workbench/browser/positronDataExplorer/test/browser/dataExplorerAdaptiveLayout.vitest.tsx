@@ -434,4 +434,18 @@ describe('DataExplorer adaptive layout', () => {
 		expect(iframe).toHaveFocus();
 		iframe.remove();
 	});
+
+	it('collapses the summary when the setting turns off at a width where the summary would take up more than half', async () => {
+		const { instance } = await renderAt(500);
+		expect(instance.isSummaryCollapsed).toBe(false);
+
+		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
+		expect(instance.isSummaryCollapsed).toBe(true);
+	});
+
+	it('keeps the summary open when the setting turns off at a wide width', async () => {
+		const { instance } = await renderAt(1200);
+		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
+		expect(instance.isSummaryCollapsed).toBe(false);
+	});
 });
