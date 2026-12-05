@@ -28,7 +28,7 @@ describe('Right column title buttons with work modes off', () => {
 	// The window main has: no work modes key, and the activity bar where it starts.
 	const workModesOff = contextWith({ [`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`]: ActivityBarPosition.DEFAULT });
 
-	it('shows the upstream X and hides Hide View', () => {
+	it('shows the upstream X and hides Hide Tab', () => {
 		const hideView = MenuRegistry.getCommand(HideRightColumnViewAction.ID);
 		expect({
 			upstreamX: titleMenuWhen(ToggleAuxiliaryBarAction.ID)?.evaluate(workModesOff),

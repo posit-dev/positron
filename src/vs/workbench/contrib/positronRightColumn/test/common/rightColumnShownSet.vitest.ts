@@ -19,7 +19,7 @@ describe('nextShownSet', () => {
 		['content in a view group the mode does not allow is ignored', { type: 'contentAdded', id: 'console', allowed: false }, ['plots', 'help']],
 		['losing content removes a view group that is not in front', { type: 'contentRemoved', id: 'plots', inFront: false }, ['help']],
 		['losing content keeps the view group in front', { type: 'contentRemoved', id: 'plots', inFront: true }, ['plots', 'help']],
-		['Hide View removes the view group', { type: 'hidden', id: 'help' }, ['plots']],
+		['Hide Tab removes the view group', { type: 'hidden', id: 'help' }, ['plots']],
 	])('%s', (_name, event, expected) => {
 		expect([...nextShownSet(shown, event)]).toEqual(expected);
 	});

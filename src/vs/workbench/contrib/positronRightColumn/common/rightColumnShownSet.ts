@@ -25,7 +25,7 @@ export type ShownSetEvent =
 	| { readonly type: 'newContent'; readonly id: string }
 	/** A view group's content key turned false. */
 	| { readonly type: 'contentRemoved'; readonly id: string; readonly inFront: boolean }
-	/** The user hid the view group with Hide View. */
+	/** The user hid the view group with Hide Tab. */
 	| { readonly type: 'hidden'; readonly id: string };
 
 /**

@@ -645,7 +645,7 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 		}
 
 		// --- Start Positron ---
-		// Work modes decide which tabs show, and Hide View hides one. The
+		// Work modes decide which tabs show, and Hide Tab hides one. The
 		// pin toggle would unpin the tab for the whole profile instead.
 		// actions.push(this.toggleCompositePinnedAction, this.toggleCompositeBadgeAction);
 		if (isWorkModesEnabled()) {

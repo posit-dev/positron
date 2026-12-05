@@ -85,7 +85,7 @@ MenuRegistry.appendMenuItem(MenuId.AuxiliaryBarTitle, {
 	group: 'navigation',
 	order: 2,
 	// --- Start Positron ---
-	// Work modes replace this X with Hide View, which hides one tab.
+	// Work modes replace this X with Hide Tab, which hides one tab.
 	// when: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.DEFAULT)
 	when: ContextKeyExpr.and(ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.DEFAULT), PositronWorkModesDisabledContext)
 	// --- End Positron ---
