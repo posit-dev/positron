@@ -392,7 +392,18 @@ export const DataExplorer = () => {
 	// layout have subscribed to their focus requests.
 	useEffect(() => {
 		const lastFocusedPart = lastFocusedPartRef.current;
-		if (!lastFocusedPart || dataExplorerRef.current.contains(DOM.getActiveElement())) {
+		if (!lastFocusedPart) {
+			return;
+		}
+
+		// Restore focus only when it fell to the page body because the focused part unmounted.
+		// Focus that moved elsewhere, such as into a webview's iframe, which sends no related
+		// target, stays where it is.
+		const activeElement = DOM.getActiveElement();
+		if (activeElement && activeElement !== activeElement.ownerDocument.body) {
+			if (!dataExplorerRef.current.contains(activeElement)) {
+				lastFocusedPartRef.current = undefined;
+			}
 			return;
 		}
 
