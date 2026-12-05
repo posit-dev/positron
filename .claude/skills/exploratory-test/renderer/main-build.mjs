@@ -276,3 +276,17 @@ async function main() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	await main();
 }
+
+/**
+ * How many commits the daily build is behind `base`, or null when the daily
+ * commit is not an ancestor of it or git fails. Zero is a valid answer.
+ */
+export function commitsBehind(repo, daily, base, git = args => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) {
+	try {
+		git(['merge-base', '--is-ancestor', daily, base]);
+		const count = Number.parseInt(git(['rev-list', '--count', `${daily}..${base}`]), 10);
+		return Number.isInteger(count) && count >= 0 ? count : null;
+	} catch {
+		return null;
+	}
+}

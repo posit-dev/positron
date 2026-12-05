@@ -450,6 +450,69 @@ test('skillVersion reads SKILL.md\'s frontmatter, never its body, with no v', ()
 	assert.equal(skillVersion('---\nname: x\n---\n\nversion: 9.9\n'), null);
 });
 
+// ---- The merged base and the daily build's gap ------------------------------
+
+/** The page's text with tags dropped, so a sentence can be read across its links. */
+const pageText = html => html.replace(/<[^>]*>/g, '').replace(/&#8599;/g, '');
+
+const MERGED = { headSha: 'b'.repeat(40), mergedBaseSha: 'c'.repeat(40), mergedBaseRef: 'main', mainBuildBehind: 12 };
+const DAILY = { version: 'v', commit: 'd'.repeat(40) };
+
+test('the page names the head, the merged base, and how far the daily build is behind it', () => {
+	const text = pageText(render(rep({ header: MERGED }), { mainBuild: DAILY }));
+	assert.match(text, /Tested bbbbbbb merged with main at ccccccc\./);
+	assert.match(text, /To reproduce a finding, merge ccccccc into the branch\./);
+	assert.match(text, /The build of main is from ddddddd, 12 commits before ccccccc\./);
+});
+
+test('the page says "1 commit" in the singular', () => {
+	assert.match(pageText(render(rep({ header: { ...MERGED, mainBuildBehind: 1 } }), { mainBuild: DAILY })), /1 commit before ccccccc\./);
+});
+
+test('the page says so when the daily build is the base commit', () => {
+	assert.match(pageText(render(rep({ header: { ...MERGED, mainBuildBehind: 0 } }), { mainBuild: DAILY })), /The build of main is from the same commit\./);
+});
+
+test('the page gives no count when the gap is unknown', () => {
+	const { mainBuildBehind, ...unknown } = MERGED;
+	const text = pageText(render(rep({ header: unknown }), { mainBuild: DAILY }));
+	assert.match(text, /The build of main is from ddddddd, not from ccccccc\./);
+	assert.doesNotMatch(text, /commits before/);
+});
+
+test('the page leaves the daily build out for a base other than main', () => {
+	const text = pageText(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } }), { mainBuild: DAILY }));
+	assert.match(text, /merged with release\/2026\.12 at ccccccc\./);
+	assert.doesNotMatch(text, /The build of main is from/);
+});
+
+test('the page leaves the daily build out when the run has none', () => {
+	const text = pageText(render(rep({ header: MERGED })));
+	assert.match(text, /Tested bbbbbbb merged with main/);
+	assert.doesNotMatch(text, /The build of main is from/);
+});
+
+test('the page says "the base branch" when the base has no name', () => {
+	assert.match(pageText(render(rep({ header: { ...MERGED, mergedBaseRef: '' } }))), /merged with the base branch at ccccccc\./);
+});
+
+test('the page escapes the base branch name', () => {
+	const html = render(rep({ header: { ...MERGED, mergedBaseRef: '<img src=x>' } }));
+	assert.ok(!html.includes('<img src=x>'));
+	assert.ok(html.includes('&lt;img src=x&gt;'));
+});
+
+test('the page links each commit and drops a SHA that is not hex', () => {
+	const html = render(rep({ header: { ...MERGED, headSha: 'zz"><b>' } }), { mainBuild: DAILY });
+	assert.ok(html.includes(`/commit/${'c'.repeat(40)}`));
+	assert.ok(!html.includes('zz"><b>'));
+});
+
+test('a report with no merged base shows no merge lines', () => {
+	const text = pageText(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY }));
+	assert.doesNotMatch(text, /Tested |merged with|The build of main is from/);
+});
+
 // ---- The ledger ------------------------------------------------------------
 
 test('ledger: parses scenarios, preconditions, typed steps and not-run rows', () => {

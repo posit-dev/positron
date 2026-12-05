@@ -14,7 +14,7 @@ import { skillVersion } from '../../../.claude/skills/exploratory-test/renderer/
 import { reportFromJson } from '../../../.claude/skills/exploratory-test/renderer/page/report-json.mjs';
 import { MAIN_REPLAY_OFF, readKnownIssues } from '../../../.claude/skills/exploratory-test/renderer/agents/finish.mjs';
 import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, readEnvironment, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
-import { ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
+import { commitsBehind, ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
 import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/shared/main-check.mjs';
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
@@ -281,10 +281,12 @@ async function main() {
 	// gets one retry in the same session.
 	const explored = { model: cost.model, costUsd: cost.total_cost_usd, turns: cost.num_turns, maxTurns: MAX_TURNS, durationMs: cost.duration_ms };
 	const pr = /^\d+$/.test(process.env.PR_NUMBER ?? '') && exploreRepo(process.env) ? { pr: { repo: exploreRepo(process.env), number: Number(process.env.PR_NUMBER) } } : {};
+	// The daily build's lag only means something against main; a release branch has no daily to compare.
+	const mainBuildBehind = MERGE && MAIN_BUILD && process.env.BASE_REF === 'main' ? commitsBehind(REPO_ROOT, MAIN_BUILD.commit, BASE_SHA) : null;
 	const report = await completeRun(WORK_DIR, explored, {
 		repo: REPO_ROOT, base: BASE_SHA, head: HEAD_SHA, baseName: process.env.BASE_REF, runAgent, verify: VERIFY_ENABLED, model: VERIFY_MODEL,
 		branchCheck: MERGE?.branchCheck ?? `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
-		header: { ...pr, ...(MERGE?.header ?? { headSha: HEAD_SHA }) },
+		header: { ...pr, ...(MERGE?.header ?? { headSha: HEAD_SHA }), ...(mainBuildBehind === null ? {} : { mainBuildBehind }) },
 		log: line => console.log(`[pipeline] ${line}`),
 	});
 	// The explorer's alone when there is no report to carry the rest.

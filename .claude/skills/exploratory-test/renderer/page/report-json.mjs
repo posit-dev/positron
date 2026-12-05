@@ -185,6 +185,7 @@ export function reportFromJson(json, { ledger } = {}) {
 	return {
 		title: String(header.title ?? 'Exploratory test').replace(/^Exploratory test:\s*/i, ''),
 		chips: [header.branch, header.sha].filter(Boolean),
+		...(header.mergedBaseSha ? { merge: { headSha: header.headSha, mergedBaseSha: header.mergedBaseSha, mergedBaseRef: header.mergedBaseRef, mainBuildBehind: header.mainBuildBehind } } : {}),
 		pr,
 		leadHtml: leadHtml(header.result ?? ''),
 		scopeHtml: scopeHtml(header.tested ?? ''),

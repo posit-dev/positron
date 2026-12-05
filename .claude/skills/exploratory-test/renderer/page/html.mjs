@@ -762,6 +762,33 @@ function renderShotLinks(f, comparisonOf = () => null) {
 	return links ? `<div class="shot-links" hidden>${links}</div>` : '';
 }
 
+/** A commit as a link to GitHub, or '' when it is not a hex SHA. */
+function commitLink(sha) {
+	const s = String(sha ?? '');
+	return /^[0-9a-f]{7,40}$/.test(s) ? `<a class="ffi-l" href="${REPO_URL}/commit/${s}" target="_blank" rel="noopener">${s.slice(0, 7)}</a>` : '';
+}
+
+/**
+ * The sentences that say which commits were tested: the head merged with the
+ * base, and where the daily build of main sits against that base.
+ */
+function mergeLines(merge, mainBuild) {
+	const base = commitLink(merge?.mergedBaseSha);
+	if (!base) {
+		return [];
+	}
+	const head = commitLink(merge.headSha);
+	const name = merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch';
+	const lines = [`${head ? `Tested ${head} merged` : 'Merged'} with ${name} at ${base}. To reproduce a finding, merge ${base} into the branch.`];
+	const daily = commitLink(mainBuild?.commit);
+	if (merge.mergedBaseRef === 'main' && daily) {
+		const n = merge.mainBuildBehind;
+		const gap = n === 0 ? 'the same commit' : Number.isInteger(n) && n > 0 ? `${daily}, ${n} ${n === 1 ? 'commit' : 'commits'} before ${base}` : `${daily}, not from ${base}`;
+		lines.push(`The build of main is from ${gap}.`);
+	}
+	return lines;
+}
+
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */
 function pngSize(bytes) {
 	return bytes?.length >= 24 && bytes.toString('latin1', 12, 16) === 'IHDR'
@@ -1544,7 +1571,7 @@ ${previewText ? `<meta name="description" content="${previewText}">\n` : ''}<met
 <header class="head">
 <div class="eyebrow"><span class="kicker">Exploratory test</span>${chips ? '<span class="bullet"></span>' : ''}${chips}${HEADER_ACTIONS}</div>
 <h1 class="title">${escapeHtml(report.title)}</h1>
-${report.leadHtml ? `<p class="lead">${linkIssues(report.leadHtml, options.refs)}</p>` : ''}
+${report.leadHtml ? `<p class="lead">${linkIssues(report.leadHtml, options.refs)}</p>` : ''}${mergeLines(report.merge, options.mainBuild).map(l => `\n<p class="meta-line" style="font-size:13px;color:var(--muted)">${l}</p>`).join('')}
 </header>
 
 ${renderTiles(report)}
