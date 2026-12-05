@@ -42,6 +42,9 @@ import { getFlatContextMenuActions } from '../../../../platform/actions/browser/
 import { defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { ActivityBarPosition } from '../../../services/layout/browser/layoutService.js';
+// --- Start Positron ---
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+// --- End Positron ---
 import { truncateMiddle } from '../../../../base/common/strings.js';
 
 export type IOpenRecentAction = IAction & { uri: URI; remoteAuthority?: string };
@@ -482,7 +485,12 @@ export class CustomMenubarControl extends MenubarControl {
 		const horizontalDirection = currentSidebarLocation === 'right' ? HorizontalDirection.Left : HorizontalDirection.Right;
 
 		const activityBarLocation = this.configurationService.getValue<string>('workbench.activityBar.location');
-		const verticalDirection = activityBarLocation === ActivityBarPosition.BOTTOM ? VerticalDirection.Above : VerticalDirection.Below;
+		// --- Start Positron ---
+		// With work modes on, the compact menu button sits in the bottom row of
+		// the left column, so the menu opens upward.
+		// const verticalDirection = activityBarLocation === ActivityBarPosition.BOTTOM ? VerticalDirection.Above : VerticalDirection.Below;
+		const verticalDirection = activityBarLocation === ActivityBarPosition.BOTTOM || isWorkModesEnabled() ? VerticalDirection.Above : VerticalDirection.Below;
+		// --- End Positron ---
 
 		return { horizontal: horizontalDirection, vertical: verticalDirection };
 	}
