@@ -29,16 +29,16 @@ export const POSITRON_DATA_EXPLORER_LAYOUT = new RawContextKey<PositronDataExplo
 	PositronDataExplorerLayout.SummaryOnLeft
 );
 export const POSITRON_DATA_EXPLORER_WIDTH_CLASS = new RawContextKey<DataExplorerWidthClass>(
-	'positronDataExplorer.widthClass',
+	'positronDataExplorerWidthClass',
 	'wide'
 );
 export const POSITRON_DATA_EXPLORER_IS_DATA_GRID_SHOWN = new RawContextKey<boolean>(
-	'positronDataExplorer.dataGridShown',
+	'positronDataExplorerDataGridShown',
 	true
 );
 
 export const POSITRON_DATA_EXPLORER_SUMMARY_CARDS_FOCUSED = new RawContextKey<boolean>(
-	'positronDataExplorer.summaryCardsFocused',
+	'positronDataExplorerSummaryCardsFocused',
 	false
 );
 
