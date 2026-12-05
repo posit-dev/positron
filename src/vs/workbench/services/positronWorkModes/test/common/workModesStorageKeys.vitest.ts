@@ -30,6 +30,7 @@ describe('work modes storage keys', () => {
 		setWorkModesEnabled(true);
 		expect({
 			tabRow: compositeBarStorageKey('workbench.panel.pinnedPanels'),
+			rightColumnActiveTab: compositeBarStorageKey('workbench.auxiliarybar.activepanelid'),
 			panelHidden: layoutStorageKey('workbench.', 'panel.hidden'),
 			rightColumnHidden: layoutStorageKey('workbench.', 'auxiliaryBar.hidden'),
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),
@@ -37,6 +38,7 @@ describe('work modes storage keys', () => {
 			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
 		}).toEqual({
 			tabRow: 'workbench.positronWorkModes.panel.pinnedPanels',
+			rightColumnActiveTab: 'workbench.positronWorkModes.auxiliarybar.activepanelid',
 			panelHidden: 'workbench.positronWorkModes.panel.hidden',
 			rightColumnHidden: 'workbench.positronWorkModes.auxiliaryBar.hidden',
 			sideBarHidden: 'workbench.sideBar.hidden',

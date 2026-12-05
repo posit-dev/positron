@@ -36,9 +36,7 @@ import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
 // eslint-disable-next-line no-duplicate-imports
 import { PANEL_HEADER_BACKGROUND } from '../../../common/theme.js';
-// --- Start Positron ---
 import { compositeBarStorageKey } from '../../../services/positronWorkModes/common/workModesStorageKeys.js';
-// --- End Positron ---
 // --- End Positron ---
 
 export class PanelPart extends AbstractPaneCompositePart {
@@ -106,7 +104,11 @@ export class PanelPart extends AbstractPaneCompositePart {
 		super(
 			Parts.PANEL_PART,
 			{ hasTitle: true, trailingSeparator: true },
-			PanelPart.activePanelSettingsKey,
+			// --- Start Positron ---
+			// Work modes keep their own last active tab.
+			// PanelPart.activePanelSettingsKey,
+			compositeBarStorageKey(PanelPart.activePanelSettingsKey),
+			// --- End Positron ---
 			ActivePanelContext.bindTo(contextKeyService),
 			PanelFocusContext.bindTo(contextKeyService),
 			'panel',

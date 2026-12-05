@@ -103,7 +103,11 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		super(
 			Parts.SIDEBAR_PART,
 			{ hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
-			SidebarPart.activeViewletSettingsKey,
+			// --- Start Positron ---
+			// Work modes keep their own last active tab.
+			// SidebarPart.activeViewletSettingsKey,
+			compositeBarStorageKey(SidebarPart.activeViewletSettingsKey),
+			// --- End Positron ---
 			ActiveViewletContext.bindTo(contextKeyService),
 			SidebarFocusContext.bindTo(contextKeyService),
 			'sideBar',

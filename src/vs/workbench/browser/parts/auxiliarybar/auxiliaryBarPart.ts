@@ -109,7 +109,11 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 				trailingSeparator: true,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
 			},
-			AuxiliaryBarPart.activeViewSettingsKey,
+			// --- Start Positron ---
+			// Work modes keep their own last active tab.
+			// AuxiliaryBarPart.activeViewSettingsKey,
+			compositeBarStorageKey(AuxiliaryBarPart.activeViewSettingsKey),
+			// --- End Positron ---
 			ActiveAuxiliaryContext.bindTo(contextKeyService),
 			AuxiliaryBarFocusContext.bindTo(contextKeyService),
 			'auxiliarybar',
