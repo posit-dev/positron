@@ -44,7 +44,11 @@ inputs:
     required: false
     default: ""
   head-sha:
-    description: "Explore and gate modes: head SHA. Comment mode shows it when given"
+    description: "Explore and gate modes: the commit that is checked out. Comment mode shows it when given"
+    required: false
+    default: ""
+  pr-head-sha:
+    description: "Explore mode: the PR head, when head-sha is the PR's merge commit. Empty for a branch run."
     required: false
     default: ""
   model:
@@ -226,6 +230,7 @@ runs:
         BASE_SHA: ${{ inputs.base-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        PR_HEAD_SHA: ${{ inputs.pr-head-sha }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
         PRIORITY: ${{ inputs.priority }}

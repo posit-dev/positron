@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -703,6 +703,25 @@ test('describeChange lists the whole diff when it is not an upstream merge', () 
 	const { upstream, stat } = describeChange({ git, base: 'b', head: 'h' });
 	assert.equal(upstream, null);
 	assert.match(stat, /^src\/a\.ts \| \+1 -0$/m);
+});
+
+const M = 'a'.repeat(40), P = 'b'.repeat(40), B = 'c'.repeat(40);
+
+test('mergeContext is null for a branch run', () => {
+	assert.equal(mergeContext({ headSha: M, prHeadSha: '', baseSha: B, baseRef: 'main' }), null);
+});
+
+test('mergeContext names the merge commit, the PR head and the base', () => {
+	assert.deepStrictEqual(mergeContext({ headSha: M, prHeadSha: P, baseSha: B, baseRef: 'main' }), {
+		headLine: `Head: \`${M}\` (PR head \`${P}\` merged with \`main\` at \`${B}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${M.slice(0, 10)}\`: PR head \`${P.slice(0, 10)}\` merged with \`main\` at \`${B.slice(0, 10)}\`.`,
+		header: { headSha: P, mergedBaseSha: B, mergedBaseRef: 'main' },
+	});
+});
+
+test('describeChange does not read a merge commit head as an upstream merge', () => {
+	const git = fakeGit({ numstat: '1\t1\tsrc/a.ts\n', log: `${M}\tMerge ${P} into ${B}\n${P}\tFix the plot title\n` });
+	assert.equal(describeChange({ git, base: B, head: M }).upstream, null);
 });
 
 test('describeChange narrows an upstream merge to where Positron meets it', () => {

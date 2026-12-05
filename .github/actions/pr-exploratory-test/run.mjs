@@ -19,7 +19,7 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, cleanNote, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
+import { buildTaskLine, cleanNote, exploreRepo, describeChange, mergeContext, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -29,6 +29,8 @@ const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
+const PR_HEAD_SHA = process.env.PR_HEAD_SHA ?? '';
+const MERGE = mergeContext({ headSha: HEAD_SHA, prHeadSha: PR_HEAD_SHA, baseSha: BASE_SHA, baseRef: process.env.BASE_REF ?? '' });
 const BRANCH = mustEnv('BRANCH');
 const CDP_PORT = mustEnv('CDP_PORT');
 const MODEL = process.env.MODEL || 'opus';
@@ -210,7 +212,7 @@ async function main() {
 		'',
 		`Checkout: \`${REPO_ROOT}\``,
 		`Branch under test: \`${BRANCH}\``,
-		`Head: \`${HEAD_SHA}\``,
+		MERGE?.headLine ?? `Head: \`${HEAD_SHA}\``,
 		`Base: \`${BASE_SHA}\``,
 		`Run directory: \`${WORK_DIR}\``,
 		'',
@@ -281,8 +283,8 @@ async function main() {
 	const pr = /^\d+$/.test(process.env.PR_NUMBER ?? '') && exploreRepo(process.env) ? { pr: { repo: exploreRepo(process.env), number: Number(process.env.PR_NUMBER) } } : {};
 	const report = await completeRun(WORK_DIR, explored, {
 		repo: REPO_ROOT, base: BASE_SHA, head: HEAD_SHA, baseName: process.env.BASE_REF, runAgent, verify: VERIFY_ENABLED, model: VERIFY_MODEL,
-		branchCheck: `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
-		header: { ...pr, headSha: HEAD_SHA },
+		branchCheck: MERGE?.branchCheck ?? `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
+		header: { ...pr, ...(MERGE?.header ?? { headSha: HEAD_SHA }) },
 		log: line => console.log(`[pipeline] ${line}`),
 	});
 	// The explorer's alone when there is no report to carry the rest.

@@ -389,6 +389,21 @@ export function describeChange({ git, base, head }) {
 }
 
 /**
+ * What a PR run says about its head when CI tests the PR's merge commit: `headSha`
+ * is the merge commit, `prHeadSha` the PR head. Null for a branch run (no PR head).
+ */
+export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
+	if (!prHeadSha) {
+		return null;
+	}
+	return {
+		headLine: `Head: \`${headSha}\` (PR head \`${prHeadSha}\` merged with \`${baseRef}\` at \`${baseSha}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${headSha.slice(0, 10)}\`: PR head \`${prHeadSha.slice(0, 10)}\` merged with \`${baseRef}\` at \`${baseSha.slice(0, 10)}\`.`,
+		header: { headSha: prHeadSha, mergedBaseSha: baseSha, mergedBaseRef: baseRef },
+	};
+}
+
+/**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
  * licenses, provider keys); without this list the gate waves through changes
