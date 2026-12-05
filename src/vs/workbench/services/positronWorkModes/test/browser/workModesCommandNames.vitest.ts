@@ -7,7 +7,7 @@ import { ILocalizedString } from '../../../../../nls.js';
 import { MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ServiceIdentifier, ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronWorkModeService, WORK_MODES } from '../../common/workModes.js';
 import '../../browser/workModes.contribution.js';
@@ -37,7 +37,7 @@ describe('work modes command names', () => {
 			[IPositronWorkModeService, stubInterface<IPositronWorkModeService>({ modes: WORK_MODES, current: 'exploreData' })],
 			[IQuickInputService, stubInterface<IQuickInputService>({ pick })],
 		]);
-		const accessor = { get: (id: unknown) => services.get(id) } as ServicesAccessor;
+		const accessor = stubInterface<ServicesAccessor>({ get: <T>(id: ServiceIdentifier<T>): T => services.get(id) as T });
 		await CommandsRegistry.getCommand('positron.workModes.switch')!.handler(accessor);
 		const items = (pick.mock.calls[0] as unknown[])[0] as IQuickPickItem[];
 		expect(items.map(item => ({ label: item.label, iconClass: item.iconClass, iconClasses: item.iconClasses }))).toEqual([
