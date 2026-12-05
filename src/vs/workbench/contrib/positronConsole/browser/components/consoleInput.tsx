@@ -859,6 +859,16 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 				width: codeEditorWidthRef.current,
 				height: codeEditorWidget.getContentHeight()
 			});
+
+			// Keep the bottom of the input in view as it grows, unless the user has scrolled
+			// up. The cursor doesn't move when lines are added below it (such as by a
+			// multi-line inline suggestion), so the browser won't scroll to them.
+			if (contentSizeChangedEvent.contentHeightChanged && !props.positronConsoleInstance.scrollLocked) {
+				codeEditorWidgetContainerRef.current?.scrollIntoView({
+					behavior: 'auto',
+					block: 'end'
+				});
+			}
 		}));
 
 		// Set the paste event handler.
