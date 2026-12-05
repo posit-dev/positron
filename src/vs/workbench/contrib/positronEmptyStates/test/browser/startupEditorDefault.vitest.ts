@@ -36,6 +36,13 @@ describe('work modes startup editor', () => {
 
 	describe('registerWorkModesStartupEditorDefault', () => {
 
+		it('does not cache the default, so turning work modes off takes effect at the next launch', () => {
+			const register = vi.spyOn(Registry.as<IConfigurationRegistry>(Extensions.Configuration), 'registerDefaultConfigurations');
+			registerWorkModesStartupEditorDefault().dispose();
+
+			expect(register.mock.calls[0][0][0].donotCache).toBe(true);
+		});
+
 		it('makes the default none, and puts it back on dispose', () => {
 			const registration = registerWorkModesStartupEditorDefault();
 			expect(defaultOverride()).toBe('none');

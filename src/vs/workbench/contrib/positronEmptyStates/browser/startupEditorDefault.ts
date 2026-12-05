@@ -17,7 +17,9 @@ export const STARTUP_EDITOR_KEY = 'workbench.startupEditor';
  */
 export function registerWorkModesStartupEditorDefault(): IDisposable {
 	const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
-	const defaults: IConfigurationDefaults[] = [{ overrides: { [STARTUP_EDITOR_KEY]: 'none' } }];
+	// Not cached, so the first launch after work modes turn off does not
+	// start with the cached `none`.
+	const defaults: IConfigurationDefaults[] = [{ overrides: { [STARTUP_EDITOR_KEY]: 'none' }, donotCache: true }];
 	registry.registerDefaultConfigurations(defaults);
 	return toDisposable(() => registry.deregisterDefaultConfigurations(defaults));
 }
