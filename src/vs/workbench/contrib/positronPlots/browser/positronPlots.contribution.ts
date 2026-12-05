@@ -17,7 +17,6 @@ import { PositronPlotsViewPane } from './positronPlotsView.js';
 import { PositronPlotsService } from './positronPlotsService.js';
 import { IPositronPlotsService, POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
 import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { PositronPlotsContextKeysContribution } from './positronPlotsContextKeys.js';
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
 import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
@@ -259,5 +258,3 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration)
 Registry.
 	as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench).
 	registerWorkbenchContribution(PositronPlotsContribution, LifecyclePhase.Restored);
-
-registerWorkbenchContribution2(PositronPlotsContextKeysContribution.ID, PositronPlotsContextKeysContribution, WorkbenchPhase.AfterRestored);

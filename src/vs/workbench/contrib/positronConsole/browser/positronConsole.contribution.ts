@@ -29,8 +29,6 @@ import { ConsoleFindWidgetFactory, PositronConsoleFindCommandId } from './positr
 import { PositronActionBarWidgetRegistry } from '../../../../platform/positronActionBar/browser/positronActionBarWidgetRegistry.js';
 import { EditorCodeSubmissionService, IEditorCodeSubmissionService } from './editorCodeSubmission/editorCodeSubmissionService.js';
 import { EditorSubmittingWidgetMount } from './editorCodeSubmission/editorSubmittingWidget.js';
-import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { PositronConsoleContextKeysContribution } from './positronConsoleContextKeys.js';
 
 // The Positron console view icon.
 const positronConsoleViewIcon = registerIcon(
@@ -231,5 +229,3 @@ PositronActionBarWidgetRegistry.registerWidget({
 	selfContained: true,
 	componentFactory: (accessor) => () => React.createElement(EditorSubmittingWidgetMount, { accessor }),
 });
-
-registerWorkbenchContribution2(PositronConsoleContextKeysContribution.ID, PositronConsoleContextKeysContribution, WorkbenchPhase.AfterRestored);
