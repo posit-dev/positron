@@ -582,8 +582,8 @@ jobs:
     outputs:
       testable: ${{ steps.verdict.outputs.testable }}
       refused: ${{ steps.verdict.outputs.refused }}
-      # true when the refusal is a merge conflict; report posts it even on an auto-run.
-      conflict: ${{ steps.verdict.outputs.conflict }}
+      # true when the PR author should see the refusal even on an auto-run.
+      notify: ${{ steps.verdict.outputs.notify }}
       reason: ${{ steps.verdict.outputs.reason }}
       # true when the gate picked Windows; empty means Linux.
       windows: ${{ steps.verdict.outputs.windows }}
@@ -656,9 +656,10 @@ jobs:
           windows=$(jq -r '.windows // ""' "$FILE" 2>/dev/null) || windows=""
           windows_note=$(jq -r '.windows_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || windows_note=""
           windows_note=${windows_note:0:500}
-          if [ "$status" = "refused" ] || [ "$status" = "conflict" ]; then
+          notify=$(jq -r '.notify // ""' "$FILE" 2>/dev/null) || notify=""
+          if [ "$status" = "refused" ]; then
             { echo "testable=false"; echo "refused=true"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
-            if [ "$status" = "conflict" ]; then echo "conflict=true" >> "$GITHUB_OUTPUT"; fi
+            if [ "$notify" = "true" ]; then echo "notify=true" >> "$GITHUB_OUTPUT"; fi
             echo "::warning::The worthiness check refused the run: $reason"
             printf '**Worthiness check refused the run.**\n\n%s\n\n[Details](%s)\n' "$reason" "$url" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$testable" = "false" ]; then
@@ -1077,8 +1078,8 @@ jobs:
   # "running" with the truth.
   # A /explore's result, or an auto-run's once ack has said it is running.
   # An auto-run the gate declined also posts, so the PR says why and how to run
-  # it anyway; one it refused (say, the PR moved on) stays silent, except a
-  # merge conflict, so the author learns why there was no run.
+  # it anyway; one it refused stays silent unless the gate flags it for the
+  # author (merge conflicts, new commits, no merge commit).
   report:
     name: report
     needs: [resolve, worthiness, announce, ack, dispatch]
@@ -1086,7 +1087,7 @@ jobs:
       ${{ always() && needs.resolve.outputs.ok == 'true' &&
       (github.event_name == 'issue_comment' ||
         (inputs.auto_run_pr != '' && (needs.ack.result == 'success' ||
-          (needs.worthiness.outputs.testable == 'false' && (needs.worthiness.outputs.refused != 'true' || needs.worthiness.outputs.conflict == 'true'))))) }}
+          (needs.worthiness.outputs.testable == 'false' && (needs.worthiness.outputs.refused != 'true' || needs.worthiness.outputs.notify == 'true'))))) }}
     runs-on: ubuntu-latest
     permissions:
       # actions: read lets the comment name the step a failed run broke at.

@@ -73,8 +73,11 @@ about cost:
    note with the reason and says to comment `/explore <what to test>` to run
    it anyway. A later "no" edits that note. The note goes once something
    newer speaks for the PR: a tip, or any run's first comment on it. An
-   auto-run the gate refuses posts nothing, so the note stays, except a refusal for merge conflicts: that is posted, so the author knows to resolve them and comment `/explore`. Other authors
-   get no note.
+   auto-run the gate refuses posts nothing, so the note stays, except a
+   refusal the author can act on: merge conflicts, new commits pushed
+   while the run was starting, or GitHub not computing the merge. That is
+   posted, and the message says to comment `/explore`. Other authors get
+   no note.
 
 Every run, however it started, then goes through the worthiness check
 (`gate.mjs`, run in positron-builds by `explore-gate.yml`) unless a focus was
