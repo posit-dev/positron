@@ -315,9 +315,9 @@ test('renderPrComment on a finished run is a title, the tally and the report lin
 test('renderPrComment says a run was automatic only on its first comment', () => {
 	const auto = { report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true };
 	// A quote block of its own, set apart from the result above it.
-	assert.match(renderPrComment({ ...auto, state: 'running' }), /\)\n\n> Started automatically .*issues\/16610/);
+	assert.match(renderPrComment({ ...auto, state: 'running' }), /\)\n\n> Started automatically when this PR became ready for review\.\n$/);
 	for (const state of ['declined', 'refused']) {
-		assert.match(renderPrComment({ ...auto, state, reason: 'why' }), /\n\n> Checked automatically .*issues\/16610/, state);
+		assert.match(renderPrComment({ ...auto, state, reason: 'why' }), /\n\n> Checked automatically when this PR became ready for review\.\n$/, state);
 	}
 	const done = renderPrComment({ ...auto, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' });
 	assert.ok(done.endsWith(`index.html)\n${AUTO_RUN_MARKER}\n`));

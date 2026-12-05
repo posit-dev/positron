@@ -726,14 +726,12 @@ const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
 /** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
 const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
 
-const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
-
 /** Hidden in an automatic run's report comment, so the outcomes page can tell it from a `/explore` run. */
 export const AUTO_RUN_MARKER = '<!-- exploratory-test:auto-run -->';
 
 /** Says a run nobody asked for was started ('Started') or turned down ('Checked') on purpose. */
 function autoRunNote(verb) {
-	return `\n> ${verb} automatically for the [auto-run experiment](${AUTO_RUN_EXPERIMENT}).`;
+	return `\n> ${verb} automatically when this PR became ready for review.`;
 }
 
 /**
