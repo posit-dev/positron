@@ -9,7 +9,12 @@ import { ViewPaneContainer } from '../../../../browser/parts/views/viewPaneConta
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { PositronWorkModesViewGroupsContribution } from '../../browser/workModes.contribution.js';
 import { setWorkModesEnabled } from '../../common/workModesStartup.js';
-import { OUTLINE_VIEW_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, TIMELINE_VIEW_ID } from '../../common/workModesViewGroups.js';
+import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID } from '../../common/workModesViewGroups.js';
+import { IOutlinePane } from '../../../../contrib/outline/browser/outline.js';
+import { TimelinePaneId } from '../../../../contrib/timeline/common/timeline.js';
+
+const OUTLINE_VIEW_ID = IOutlinePane.Id;
+const TIMELINE_VIEW_ID = TimelinePaneId;
 
 describe('Outline and Timeline view groups', () => {
 	const containers = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);

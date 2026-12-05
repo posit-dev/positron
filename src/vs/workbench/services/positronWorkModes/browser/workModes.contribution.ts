@@ -21,7 +21,9 @@ import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickin
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IPositronWorkModeService, PositronWorkModesEnabledContext, WORK_MODES, WorkModeDefinition, WorkModeId } from '../common/workModes.js';
 import '../common/workModesConfiguration.js';
-import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, SHOW_MOVED_VIEW_MENU_WHEN, WORK_MODES_VIEW_MOVES, WorkModesViewMove } from '../common/workModesViewGroups.js';
+import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, SHOW_MOVED_VIEW_MENU_WHEN } from '../common/workModesViewGroups.js';
+import { IOutlinePane } from '../../../contrib/outline/browser/outline.js';
+import { TimelinePaneId } from '../../../contrib/timeline/common/timeline.js';
 import { isWorkModesEnabled } from '../common/workModesStartup.js';
 import { PositronWorkModeService } from './workModeService.js';
 
@@ -41,6 +43,18 @@ class PositronWorkModesStartupContribution implements IWorkbenchContribution {
 }
 
 registerWorkbenchContribution2(PositronWorkModesStartupContribution.ID, PositronWorkModesStartupContribution, WorkbenchPhase.BlockStartup);
+
+/** A view that work modes move out of the view group it registers into. */
+interface WorkModesViewMove {
+	readonly viewId: string;
+	readonly containerId: string;
+}
+
+/** Outline and Timeline leave Files and get a right column view group each. */
+const WORK_MODES_VIEW_MOVES: readonly WorkModesViewMove[] = [
+	{ viewId: IOutlinePane.Id, containerId: POSITRON_OUTLINE_CONTAINER_ID },
+	{ viewId: TimelinePaneId, containerId: POSITRON_TIMELINE_CONTAINER_ID },
+];
 
 /** Registers a right column view group that holds one view moved out of Files. */
 function registerMovedViewGroup(id: string, title: ILocalizedString, icon: ThemeIcon, order: number): ViewContainer {
