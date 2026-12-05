@@ -22,6 +22,8 @@ export type ChatState =
 	| 'aiEnforcedOff'
 	/** `ai.enabled` is off. Its button turns on both settings. */
 	| 'aiOff'
+	/** An administrator enforces `assistant.enabled` off. No button. */
+	| 'assistantEnforcedOff'
 	/** `assistant.enabled` is off. */
 	| 'assistantOff'
 	/** Posit Assistant is not installed, or is turned off in Extensions. */
@@ -82,10 +84,12 @@ export class ChatModel extends Disposable {
 
 	/**
 	 * Turns on AI features. With `ai.enabled` off, turns on both settings.
-	 * The Posit Assistant tab then opens through the work mode service.
+	 * Leaves a setting an administrator enforces alone. The Posit Assistant
+	 * tab then opens through the work mode service.
 	 */
 	async turnOn(): Promise<void> {
-		const keys = this._state === 'aiOff' ? [AI_ENABLED_KEY, ASSISTANT_ENABLED_KEY] : [ASSISTANT_ENABLED_KEY];
+		const keys = (this._state === 'aiOff' ? [AI_ENABLED_KEY, ASSISTANT_ENABLED_KEY] : [ASSISTANT_ENABLED_KEY])
+			.filter(key => !this._isEnforcedOff(key));
 		try {
 			for (const key of keys) {
 				await this._turnOnSetting(key);
@@ -122,13 +126,20 @@ export class ChatModel extends Disposable {
 		}
 	}
 
+	/** Whether an administrator enforces a setting off, which no settings layer can change. */
+	private _isEnforcedOff(key: string): boolean {
+		return this._configurationService.inspect<boolean>(key).policyValue === false;
+	}
+
 	private _computeState(): ChatState {
-		const ai = this._configurationService.inspect<boolean>(AI_ENABLED_KEY);
-		if (ai.policyValue === false) {
+		if (this._isEnforcedOff(AI_ENABLED_KEY)) {
 			return 'aiEnforcedOff';
 		}
 		if (this._configurationService.getValue<boolean>(AI_ENABLED_KEY) === false) {
 			return 'aiOff';
+		}
+		if (this._isEnforcedOff(ASSISTANT_ENABLED_KEY)) {
+			return 'assistantEnforcedOff';
 		}
 		if (this._configurationService.getValue<boolean>(ASSISTANT_ENABLED_KEY) === false) {
 			return 'assistantOff';

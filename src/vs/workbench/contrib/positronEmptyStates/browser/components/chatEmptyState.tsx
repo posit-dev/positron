@@ -44,6 +44,10 @@ export const ChatEmptyState = ({ state, onOpenAssistant, onShowAssistantExtensio
 					</div>
 				</EmptyStateLayout>
 			);
+		case 'assistantEnforcedOff':
+			return (
+				<EmptyStateLayout heading={localize('positron.emptyState.chat.assistantEnforcedOff', "Your administrator turned off Posit Assistant.")} />
+			);
 		case 'assistantOff':
 			return (
 				<EmptyStateLayout heading={localize('positron.emptyState.chat.assistantOff', "Posit Assistant is turned off.")}>
@@ -56,14 +60,13 @@ export const ChatEmptyState = ({ state, onOpenAssistant, onShowAssistantExtensio
 			return (
 				<EmptyStateLayout heading={localize('positron.emptyState.chat.notAvailable', "Posit Assistant is not available.")}>
 					<div className='positron-empty-state-buttons'>
-						<EmptyStateButton primary label={localize('positron.emptyState.chat.showAssistant', "Show Posit Assistant")} onClick={onShowAssistantExtension} />
+						<EmptyStateButton primary label={localize('positron.emptyState.chat.viewAssistantExtension', "View Posit Assistant Extension")} onClick={onShowAssistantExtension} />
 					</div>
 				</EmptyStateLayout>
 			);
+		// Posit Assistant may not activate until something opens it, so the
+		// starting state offers the same button as the running one.
 		case 'starting':
-			return (
-				<EmptyStateLayout heading={localize('positron.emptyState.chat.starting', "Starting Posit Assistant")} />
-			);
 		case 'running':
 			return (
 				<EmptyStateLayout heading={localize('positron.emptyState.chat.heading', "Chat with Agent")}>

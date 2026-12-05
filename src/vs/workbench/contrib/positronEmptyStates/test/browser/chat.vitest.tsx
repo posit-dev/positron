@@ -138,6 +138,11 @@ describe('ChatModel', () => {
 			expect((await createModel()).state).toBe('aiOff');
 		});
 
+		it('says an administrator turned Posit Assistant off when it is enforced', async () => {
+			settings.set(ASSISTANT_ENABLED, 'policy', false);
+			expect((await createModel()).state).toBe('assistantEnforcedOff');
+		});
+
 		it('shows the Posit Assistant state when only it is off', async () => {
 			settings.set(ASSISTANT_ENABLED, 'user', false);
 			expect((await createModel()).state).toBe('assistantOff');
@@ -166,6 +171,18 @@ describe('ChatModel', () => {
 	});
 
 	describe('turnOn', () => {
+		it('leaves an enforced Posit Assistant setting alone', async () => {
+			settings.set(AI_ENABLED, 'user', false);
+			settings.set(ASSISTANT_ENABLED, 'policy', false);
+			const model = await createModel();
+
+			await model.turnOn();
+
+			expect(settings.layer(AI_ENABLED, 'user')).toBeUndefined();
+			expect(settings.layer(ASSISTANT_ENABLED, 'user')).toBeUndefined();
+			expect(model.state).toBe('assistantEnforcedOff');
+		});
+
 		it('removes a workspace false that beats a user true', async () => {
 			settings.set(AI_ENABLED, 'user', true);
 			settings.set(AI_ENABLED, 'workspace', false);
@@ -260,10 +277,16 @@ describe('ChatEmptyState', () => {
 		expect(onTurnOn).toHaveBeenCalledOnce();
 	});
 
+	it('has no button when an administrator turned Posit Assistant off', () => {
+		renderState('assistantEnforcedOff');
+		expect(screen.getByRole('heading', { name: 'Your administrator turned off Posit Assistant.' })).toBeInTheDocument();
+		expect(screen.queryByRole('button')).not.toBeInTheDocument();
+	});
+
 	it('shows the extension when Posit Assistant is not available', async () => {
 		const user = userEvent.setup();
 		renderState('notAvailable');
-		await user.click(screen.getByRole('button', { name: 'Show Posit Assistant' }));
+		await user.click(screen.getByRole('button', { name: 'View Posit Assistant Extension' }));
 		expect(onShowAssistantExtension).toHaveBeenCalledOnce();
 	});
 
@@ -276,9 +299,17 @@ describe('ChatEmptyState', () => {
 		expect(onOpenAssistant).toHaveBeenCalledOnce();
 	});
 
+	it('offers Open Posit Assistant while it is starting', async () => {
+		const user = userEvent.setup();
+		renderState('starting');
+
+		await user.click(screen.getByRole('button', { name: 'Open Posit Assistant' }));
+		expect(onOpenAssistant).toHaveBeenCalledOnce();
+	});
+
 	it('opens the tab once Posit Assistant becomes active', () => {
 		const { rerender } = renderState('starting');
-		expect(screen.getByRole('heading', { name: 'Starting Posit Assistant' })).toBeInTheDocument();
+		expect(onOpenAssistant).not.toHaveBeenCalled();
 
 		rerender(
 			<ChatEmptyState
