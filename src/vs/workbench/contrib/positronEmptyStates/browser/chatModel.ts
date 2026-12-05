@@ -20,7 +20,10 @@ import { AI_ENABLED_KEY } from '../../positronAssistant/common/positronAIConfigu
 export type ChatState =
 	/** An administrator enforces `ai.enabled` off. No button. */
 	| 'aiEnforcedOff'
-	/** `ai.enabled` is off. Its button turns on both settings. */
+	/**
+	 * `ai.enabled` is off. Its button turns on `ai.enabled`, and
+	 * `assistant.enabled` too unless an administrator enforces it off.
+	 */
 	| 'aiOff'
 	/** An administrator enforces `assistant.enabled` off. No button. */
 	| 'assistantEnforcedOff'
@@ -83,9 +86,9 @@ export class ChatModel extends Disposable {
 	}
 
 	/**
-	 * Turns on AI features. With `ai.enabled` off, turns on both settings.
-	 * Leaves a setting an administrator enforces alone. The Posit Assistant
-	 * tab then opens through the work mode service.
+	 * Turns on AI features. With `ai.enabled` off, turns on `ai.enabled` and
+	 * `assistant.enabled`, but leaves a setting an administrator enforces
+	 * alone. The Posit Assistant tab then opens through the work mode service.
 	 */
 	async turnOn(): Promise<void> {
 		const keys = (this._state === 'aiOff' ? [AI_ENABLED_KEY, ASSISTANT_ENABLED_KEY] : [ASSISTANT_ENABLED_KEY])
