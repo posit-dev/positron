@@ -43,6 +43,10 @@ import { compositeBarStorageKey } from '../../../services/positronWorkModes/comm
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
 // --- Start Positron ---
+import { PositronWorkModesDisabledContext } from '../../../services/positronWorkModes/common/workModesContextKeys.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
+import { WORK_MODES_SIDEBAR_CLASS, WorkModesSidebarAreas } from './positronWorkModes/workModesSidebarAreas.js';
+
 // The minimum sidebar part width is 170. Export this as a constant so that we can use this same
 // width in layout.ts where we set the default size (see LayoutStateKeys.SIDEBAR_SIZE.defaultValue
 // in layout.ts).
@@ -82,6 +86,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	private readonly activityBarPart = this._register(this.instantiationService.createInstance(ActivitybarPart, this.location, this));
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 	private readonly primarySideBarSashClassDisposable = this._register(new MutableDisposable());
+	// --- Start Positron ---
+	/** The mode list header and the Setup footer, while work modes are on. */
+	private positronWorkModesAreas: WorkModesSidebarAreas | undefined;
+	// --- End Positron ---
 
 	//#endregion
 
@@ -102,10 +110,18 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	) {
 		super(
 			Parts.SIDEBAR_PART,
-			{ hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			// --- Start Positron ---
-			// Work modes keep their own last active tab.
+			// Work modes size the header and footer areas themselves, and keep
+			// their own last active tab.
+			// { hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			// SidebarPart.activeViewletSettingsKey,
+			{
+				hasTitle: true,
+				trailingSeparator: false,
+				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
+				headerHeight: () => this.positronWorkModesAreas?.headerHeight,
+				footerHeight: () => this.positronWorkModesAreas?.footerHeight,
+			},
 			compositeBarStorageKey(SidebarPart.activeViewletSettingsKey),
 			// --- End Positron ---
 			ActiveViewletContext.bindTo(contextKeyService),
@@ -148,6 +164,23 @@ export class SidebarPart extends AbstractPaneCompositePart {
 
 		this.registerActions();
 	}
+
+	// --- Start Positron ---
+	override create(parent: HTMLElement): void {
+		super.create(parent);
+
+		// With work modes on, the activity bar is hidden, so the header and
+		// footer areas are free. The mode list and Setup go there.
+		if (isWorkModesEnabled()) {
+			const areas = this._register(this.instantiationService.createInstance(WorkModesSidebarAreas, this.contentArea));
+			this.positronWorkModesAreas = areas;
+			parent.classList.add(WORK_MODES_SIDEBAR_CLASS);
+			this.setHeaderArea(areas.header);
+			this.setFooterArea(areas.footer);
+			this._register(areas.onDidChangeHeight(() => this.positronRelayout()));
+		}
+	}
+	// --- End Positron ---
 
 	private onDidChangeAutoHideViewContainers(e: { before: number; after: number }): void {
 		// Only update if auto-hide is enabled and composite bar position is top/bottom
@@ -360,6 +393,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 				super({
 					id: ToggleActivityBarVisibilityActionId,
 					title: localize2('toggleActivityBar', "Toggle Activity Bar Visibility"),
+					// --- Start Positron ---
+					// Work modes hide the activity bar.
+					precondition: PositronWorkModesDisabledContext,
+					// --- End Positron ---
 				});
 			}
 			run(): Promise<void> {

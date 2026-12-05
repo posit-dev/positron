@@ -19,6 +19,18 @@ export interface IPartOptions {
 	readonly hasTitle?: boolean;
 	readonly borderWidth?: () => number;
 	readonly titleHeight?: () => number | undefined;
+	// --- Start Positron ---
+	/**
+	 * The height of the header area, when the part fills it with something
+	 * taller than the fixed 35px row. Work modes put the mode list there.
+	 */
+	readonly headerHeight?: () => number | undefined;
+	/**
+	 * The height of the footer area, when the part fills it with something
+	 * taller than the fixed 35px row. Work modes put Setup and Manage there.
+	 */
+	readonly footerHeight?: () => number | undefined;
+	// --- End Positron ---
 }
 
 export interface ILayoutContentResult {
@@ -161,6 +173,13 @@ export abstract class Part<MementoType extends object = object> extends Componen
 		}
 	}
 
+	// --- Start Positron ---
+	/** Lays the part out again, for a part whose header or footer height changed. */
+	protected positronRelayout(): void {
+		this.relayout();
+	}
+	// --- End Positron ---
+
 	private relayout() {
 		const dimension = this.getRelayoutDimension();
 		if (dimension && this.contentPosition) {
@@ -244,7 +263,10 @@ class PartLayout {
 		// Header Size: Width (Fill), Height (Variable)
 		let headerSize: Dimension;
 		if (this.headerVisible) {
-			const headerHeight = this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.HEADER_HEIGHT;
+			// --- Start Positron ---
+			// const headerHeight = this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.HEADER_HEIGHT;
+			const headerHeight = this.options.headerHeight?.() ?? (this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.HEADER_HEIGHT);
+			// --- End Positron ---
 			headerSize = new Dimension(width, Math.min(height, headerHeight));
 		} else {
 			headerSize = Dimension.None;
@@ -253,7 +275,10 @@ class PartLayout {
 		// Footer Size: Width (Fill), Height (Variable)
 		let footerSize: Dimension;
 		if (this.footerVisible) {
-			const footerHeight = this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.FOOTER_HEIGHT;
+			// --- Start Positron ---
+			// const footerHeight = this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.FOOTER_HEIGHT;
+			const footerHeight = this.options.footerHeight?.() ?? (this.layoutService.isFloatingPanelsEnabled() ? PartLayout.AREA_HEIGHT_MODERN_UI : PartLayout.FOOTER_HEIGHT);
+			// --- End Positron ---
 			footerSize = new Dimension(width, Math.min(height, footerHeight));
 		} else {
 			footerSize = Dimension.None;
@@ -265,7 +290,14 @@ class PartLayout {
 		}
 
 		// Content Size: Width (Fill), Height (Variable)
-		const contentSize = new Dimension(contentWidth, height - titleSize.height - headerSize.height - footerSize.height);
+		// --- Start Positron ---
+		// A tall header and footer can leave less than nothing for the content.
+		// Give the content no height then, instead of a negative one.
+		// const contentSize = new Dimension(contentWidth, height - titleSize.height - headerSize.height - footerSize.height);
+		const contentHeight = height - titleSize.height - headerSize.height - footerSize.height;
+		const hasSizedArea = this.options.headerHeight?.() !== undefined || this.options.footerHeight?.() !== undefined;
+		const contentSize = new Dimension(contentWidth, hasSizedArea ? Math.max(0, contentHeight) : contentHeight);
+		// --- End Positron ---
 
 		// Content
 		if (this.contentArea) {
