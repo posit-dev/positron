@@ -42,7 +42,7 @@ interface WorkModesSetupListProps {
  */
 export const WorkModesSetupList = (props: WorkModesSetupListProps) => {
 	const { rows, selectedRowId } = props;
-	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>();
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(rows.length);
 	if (rows.length === 0) {
 		return null;
 	}

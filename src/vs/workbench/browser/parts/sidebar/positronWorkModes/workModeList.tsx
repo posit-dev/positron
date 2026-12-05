@@ -51,7 +51,7 @@ interface WorkModeListProps {
  */
 export const WorkModeList = ({ workModeService }: WorkModeListProps) => {
 	const [current, setCurrent] = useState<WorkModeId>(() => workModeService.current);
-	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>();
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(workModeService.modes.length);
 
 	useEffect(() => {
 		const disposable = workModeService.onDidChangeMode(id => setCurrent(id));

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
-import { KeyboardEvent, useCallback, useRef } from 'react';
+import { KeyboardEvent, useCallback, useMemo, useRef } from 'react';
 
 /** The keys that move focus within a list, and where each one moves it. */
 const FOCUS_MOVES: Record<string, (index: number, count: number) => number> = {
@@ -21,13 +21,16 @@ const FOCUS_MOVES: Record<string, (index: number, count: number) => number> = {
  * stop through their own tabIndex.
  *
  * Returns a ref callback for each row, by index, and the list's key handler.
+ * The callbacks stay the same between renders while the row count does, so
+ * React does not detach and reattach each row's ref on every render.
  */
-export function useListArrowKeys<T extends HTMLElement>() {
+export function useListArrowKeys<T extends HTMLElement>(rowCount: number) {
 	const rows = useRef<(T | null)[]>([]);
 
-	const rowRef = useCallback((index: number) => (element: T | null) => {
+	const rowRefs = useMemo(() => Array.from({ length: rowCount }, (_, index) => (element: T | null) => {
 		rows.current[index] = element;
-	}, []);
+	}), [rowCount]);
+	const rowRef = useCallback((index: number) => rowRefs[index], [rowRefs]);
 
 	const onKeyDown = useCallback((event: KeyboardEvent) => {
 		const move = FOCUS_MOVES[event.key];

@@ -8,13 +8,15 @@ import { userEvent } from '@testing-library/user-event';
 import { setupRTLRenderer } from '../../../../../../../test/vitest/reactTestingLibrary.js';
 import { useListArrowKeys } from '../../useListArrowKeys.js';
 
+const ROWS = ['One', 'Two', 'Three'];
+
 /** A list of three rows, with a key handler outside it that stands in for the workbench's keybindings. */
 const TestList = ({ onOuterKeyDown }: { onOuterKeyDown: () => void }) => {
-	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>();
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(ROWS.length);
 	return (
 		<div role='group' onKeyDown={onOuterKeyDown}>
 			<div aria-orientation='vertical' role='tablist' onKeyDown={onKeyDown}>
-				{['One', 'Two', 'Three'].map((name, index) => (
+				{ROWS.map((name, index) => (
 					<button key={name} ref={rowRef(index)} role='tab' tabIndex={index === 0 ? 0 : -1}>{name}</button>
 				))}
 				<input aria-label='Not a row' />
