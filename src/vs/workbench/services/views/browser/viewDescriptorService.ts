@@ -31,6 +31,7 @@ import { layoutDescriptionToViewInfo } from '../../positronLayout/browser/utils/
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { CustomPositronLayoutDescription } from '../../positronLayout/common/positronCustomViews.js';
+import { isWorkModesEnabled } from '../../positronWorkModes/common/workModesStartup.js';
 
 // A list of views we don't want shown in the UI. This will be for situations where we reimplement
 // the logic that the view would show in our own custom views or other parts of the UI. The matching
@@ -100,6 +101,9 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 		this.logger = new Lazy(() => loggerService.createLogger(VIEWS_LOG_ID, { name: VIEWS_LOG_NAME, group: windowLogGroup }));
 		this.isSessionsWindow = environmentService.isSessionsWindow;
+		// --- Start Positron ---
+		this.positronWorkModes = !this.isSessionsWindow && isWorkModesEnabled();
+		// --- End Positron ---
 
 		this.activeViewContextKeys = new Map<string, IContextKey<boolean>>();
 		this.movableViewContextKeys = new Map<string, IContextKey<boolean>>();
@@ -109,7 +113,14 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		this.viewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewExtensions.ViewContainersRegistry);
 		this.viewsRegistry = Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry);
 
-		this.migrateToViewsCustomizationsStorage();
+		// --- Start Positron ---
+		// While work modes are on, the user's stored placement is never read
+		// or written, so leave it in its old form too.
+		// this.migrateToViewsCustomizationsStorage();
+		if (!this.positronWorkModes) {
+			this.migrateToViewsCustomizationsStorage();
+		}
+		// --- End Positron ---
 		this.viewContainersCustomLocations = new Map<string, ViewContainerLocation>(Object.entries(this.viewCustomizations.viewContainerLocations));
 		this.viewDescriptorsCustomLocations = new Map<string, string>(Object.entries(this.viewCustomizations.viewLocations));
 		this.viewContainerBadgeEnablementStates = new Map<string, boolean>(Object.entries(this.viewCustomizations.viewContainerBadgeEnablementStates));
@@ -139,7 +150,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 				return;
 			}
 			this.onDidDeregisterViewContainer(viewContainer);
-			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: viewContainerLocation }], added: [] });
+			// --- Start Positron ---
+			// The registry reports the area the view group registered into.
+			// Work modes show a bottom panel view group in the right column,
+			// so report that area, or the right column keeps a dead tab.
+			// this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: viewContainerLocation }], added: [] });
+			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: this.positronWorkModesLocation(viewContainerLocation) }], added: [] });
+			// --- End Positron ---
 		}));
 
 		this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, ViewDescriptorService.VIEWS_CUSTOMIZATIONS, this._store)(() => this.onDidStorageChange()));
@@ -327,8 +344,21 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	getDefaultViewContainerLocation(viewContainer: ViewContainer): ViewContainerLocation {
-		return this.viewContainersRegistry.getViewContainerLocation(viewContainer);
+		// --- Start Positron ---
+		// return this.viewContainersRegistry.getViewContainerLocation(viewContainer);
+		return this.positronWorkModesLocation(this.viewContainersRegistry.getViewContainerLocation(viewContainer));
+		// --- End Positron ---
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Work modes have no bottom panel. A view group that registers into it
+	 * shows in the right column instead.
+	 */
+	private positronWorkModesLocation(location: ViewContainerLocation): ViewContainerLocation {
+		return this.positronWorkModes && location === ViewContainerLocation.Panel ? ViewContainerLocation.AuxiliaryBar : location;
+	}
+	// --- End Positron ---
 
 	getDefaultContainerById(viewId: string): ViewContainer | null {
 		return this.viewsRegistry.getViewContainer(viewId) ?? null;
@@ -362,6 +392,12 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	getDefaultViewContainer(location: ViewContainerLocation): ViewContainer | undefined {
+		// --- Start Positron ---
+		// Work modes have no bottom panel, so it has no default view group.
+		if (this.positronWorkModes && location === ViewContainerLocation.Panel) {
+			return undefined;
+		}
+		// --- End Positron ---
 		const viewContainers = this.viewContainersRegistry.getDefaultViewContainers(location);
 		// --- Start Positron ---
 		// Honor the `order` field when picking the default view container for a
@@ -386,8 +422,23 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	canMoveViews(): boolean {
+		// --- Start Positron ---
+		// Work modes give each view one fixed place.
+		if (this.positronWorkModes) {
+			return false;
+		}
+		// --- End Positron ---
 		return !this.isSessionsWindow;
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Whether work modes were on when this window started. While they are
+	 * on, the placement comes only from code: the user's stored placement is
+	 * never read or written, as in the sessions window.
+	 */
+	private readonly positronWorkModes: boolean;
+	// --- End Positron ---
 
 	moveViewContainerToLocation(viewContainer: ViewContainer, location: ViewContainerLocation, requestedIndex?: number, reason?: string): void {
 		if (!this.canMoveViews()) {
@@ -444,6 +495,14 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	reset(): void {
+		// --- Start Positron ---
+		// Work modes place views from code, so there is nothing to reset.
+		// reset() moves views without the move methods, so the lock in
+		// canMoveViews() does not cover it.
+		if (this.positronWorkModes) {
+			return;
+		}
+		// --- End Positron ---
 		for (const viewContainer of this.viewContainers) {
 			const viewContainerModel = this.getViewContainerModel(viewContainer);
 
@@ -611,6 +670,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	private onDidStorageChange(): void {
+		// --- Start Positron ---
+		// A window with work modes on takes its placement only from code, so
+		// it ignores placement changes saved by other windows on the profile.
+		if (this.positronWorkModes) {
+			return;
+		}
+		// --- End Positron ---
 		if (JSON.stringify(this.viewCustomizations) !== this.getStoredViewCustomizationsValue() /* This checks if current window changed the value or not */) {
 			this.onDidViewCustomizationsStorageChange();
 		}
@@ -886,7 +952,10 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	private getStoredViewCustomizationsValue(): string {
-		if (this.isSessionsWindow) {
+		// --- Start Positron ---
+		// if (this.isSessionsWindow) {
+		if (this.isSessionsWindow || this.positronWorkModes) {
+			// --- End Positron ---
 			return '{}';
 		}
 		return this.storageService.get(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE, '{}');
@@ -896,6 +965,12 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		if (this.isSessionsWindow) {
 			return;
 		}
+		// --- Start Positron ---
+		// While work modes are on, the user's stored placement is left as it is.
+		if (this.positronWorkModes) {
+			return;
+		}
+		// --- End Positron ---
 		this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
 

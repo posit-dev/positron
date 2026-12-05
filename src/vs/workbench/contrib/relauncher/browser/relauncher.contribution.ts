@@ -31,7 +31,11 @@ interface IConfiguration extends IWindowsConfiguration {
 	editor?: { accessibilitySupport?: 'on' | 'off' | 'auto' };
 	security?: { workspace?: { trust?: { enabled?: boolean } }; restrictUNCAccess?: boolean };
 	window: IWindowSettings;
-	workbench?: { enableExperiments?: boolean };
+	// --- Start Positron ---
+	// Added experimental.workModes
+	// workbench?: { enableExperiments?: boolean };
+	workbench?: { enableExperiments?: boolean; experimental?: { workModes?: boolean } };
+	// --- End Positron ---
 	telemetry?: { feedback?: { enabled?: boolean } };
 	chat?: {
 		extensionUnification?: { enabled?: boolean };
@@ -72,6 +76,7 @@ export class SettingsChangeRelauncher extends Disposable implements IWorkbenchCo
 		// --- Start Positron ---
 		'update.autoUpdate',
 		'update.positron.channel',
+		'workbench.experimental.workModes',
 		// --- End Positron ---
 		'accessibility.verbosity.debug',
 		'telemetry.feedback.enabled',
@@ -114,6 +119,7 @@ export class SettingsChangeRelauncher extends Disposable implements IWorkbenchCo
 	// --- Start Positron ---
 	private readonly autoUpdate = new ChangeObserver('boolean');
 	private readonly updateChannel = new ChangeObserver('string');
+	private readonly workModes = new ChangeObserver('boolean');
 	// --- End Positron ---
 
 	constructor(
@@ -206,6 +212,11 @@ export class SettingsChangeRelauncher extends Disposable implements IWorkbenchCo
 
 		// Experiments
 		processChanged(this.experimentsEnabled.handleChange(config.workbench?.enableExperiments));
+
+		// --- Start Positron ---
+		// Work modes are read once at startup, so a change applies after a reload.
+		processChanged(this.workModes.handleChange(config.workbench?.experimental?.workModes));
+		// --- End Positron ---
 
 		// Profiles
 		processChanged(this.productService.quality !== 'stable' && this.enablePPEExtensionsGallery.handleChange(config._extensionsGallery?.enablePPE));

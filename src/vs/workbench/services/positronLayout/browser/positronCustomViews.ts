@@ -11,6 +11,7 @@ import { positronNotebookLayout } from './layouts/positronNotebookLayout.js';
 import { positronAssistantLayout } from './layouts/positronAssistantLayout.js';
 import { positronAgentLayout } from './layouts/positronAgentLayout.js';
 import { PositronLayoutInfo } from './layouts/layoutAction.js';
+import { PositronWorkModesDisabledContext } from '../../positronWorkModes/common/workModesContextKeys.js';
 
 // Imports needed to register the layout service and non-primary layouts. (Otherwise the scripts
 // are not run and the commands are not registered.)
@@ -35,7 +36,8 @@ export const positronCustomLayoutOptions: LayoutPick[] = [
 		id: layoutInfo.id,
 		label: `$(${layoutInfo.codicon}) ${layoutInfo.label.value}`,
 		layoutDescriptor: layoutInfo.layoutDescriptor,
-		precondition: layoutInfo.precondition ?? ContextKeyExpr.true(),
+		// Layouts move views, so Customize Layout leaves them out while work modes are on.
+		precondition: ContextKeyExpr.and(layoutInfo.precondition ?? ContextKeyExpr.true(), PositronWorkModesDisabledContext)!,
 	};
 });
 

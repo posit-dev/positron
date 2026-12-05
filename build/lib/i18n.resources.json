@@ -651,6 +651,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/services/positronWorkModes",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/services/mcp",
 			"project": "vscode-workbench"
 		},
