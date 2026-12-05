@@ -27,6 +27,7 @@ import { ITelemetryService } from '../../../../platform/telemetry/common/telemet
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { PositronWorkModesEnabledContext } from '../../../services/positronWorkModes/common/workModesContextKeys.js';
+import { isWorkModesEnabled } from '../../../services/positronWorkModes/common/workModesStartup.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { WorkbenchPagedList } from '../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -345,13 +346,17 @@ export class OpenExtensionsPageAction extends Action2 {
 		super({
 			id: POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID,
 			title: localize2('positron.extensionsPage.open', "Open Extensions Page"),
-			category: localize2('positron.extensionsPage.category', "Extensions"),
 			f1: true,
 			precondition: PositronWorkModesEnabledContext,
 		});
 	}
 
 	override async run(accessor: ServicesAccessor, args?: IOpenExtensionsPageArgs): Promise<void> {
+		// The precondition keeps the command out of the Command Palette, but executeCommand does not
+		// check it.
+		if (!isWorkModesEnabled()) {
+			return;
+		}
 		await openPositronSetupPage(
 			accessor.get(IEditorService),
 			ExtensionsPageInput.TypeID,
