@@ -46,11 +46,7 @@ import { IExtension, IExtensionsViewState, IExtensionsWorkbenchService } from '.
 import { Delegate, Renderer } from '../../extensions/browser/extensionsList.js';
 import { ExtensionAction, getContextMenuActions, ManageExtensionAction } from '../../extensions/browser/extensionsActions.js';
 import { ExtensionsPageModel, ExtensionsPageState } from './extensionsPageModel.js';
-
-/**
- * The id of the command that opens the Extensions page. The Setup list in the left column runs it.
- */
-export const POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID = 'positron.extensions.openPage';
+import { POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID, POSITRON_EXTENSIONS_PAGE_TYPE_ID } from '../common/extensionsPageIds.js';
 
 /**
  * How long the search waits after the last keystroke before it queries the Marketplace.
@@ -62,7 +58,7 @@ const SEARCH_DELAY_MS = 300;
  * The input for the Extensions page, the editor tab that lists extensions.
  */
 export class ExtensionsPageInput extends PositronSetupPageInput {
-	static readonly TypeID: string = 'workbench.input.positronExtensionsPage';
+	static readonly TypeID: string = POSITRON_EXTENSIONS_PAGE_TYPE_ID;
 	static readonly EditorID: string = 'workbench.editor.positronExtensionsPage';
 
 	constructor() {

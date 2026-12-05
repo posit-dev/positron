@@ -138,14 +138,14 @@ describe('WorkModesSidebarAreas', () => {
 	it('runs a row\'s command, and shows an error when it fails', async () => {
 		const user = userEvent.setup();
 		createAreas();
-		executeCommand.mockRejectedValueOnce(new Error('no such view'));
+		executeCommand.mockRejectedValueOnce(new Error('no such command'));
 
 		await user.click(screen.getByRole('button', { name: 'Data Connections' }));
 		await user.click(screen.getByRole('button', { name: 'Extensions' }));
 
 		expect(executeCommand.mock.calls).toEqual([
-			['workbench.panel.positronDataConnections.focus'],
-			['workbench.view.extensions'],
+			['positron.dataConnections.openPage'],
+			['positron.extensions.openPage'],
 		]);
 		expect(notifyError).toHaveBeenCalledOnce();
 	});

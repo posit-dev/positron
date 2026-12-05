@@ -9,7 +9,8 @@ import { ILocalizedString, localize2 } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { CONFIGURE_PROVIDERS_ACTION_ID } from '../../../contrib/positronAssistant/common/positronAssistantCommands.js';
-import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
+import { POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
+import { POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID, POSITRON_EXTENSIONS_PAGE_TYPE_ID } from '../../../contrib/positronExtensionsPage/common/extensionsPageIds.js';
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from '../../positronDataConnections/common/positronDataConnectionsConfiguration.js';
 
 /** The rows of the Setup list at the bottom of the left column. */
@@ -21,8 +22,8 @@ export interface SetupRowDefinition {
 	readonly label: ILocalizedString;
 	readonly icon: ThemeIcon;
 	/**
-	 * The command the row runs. Until the setup pages exist, these open the
-	 * existing view or dialog for each item.
+	 * The command the row runs. Data Connections and Extensions open their
+	 * setup pages. AI Providers opens the existing providers dialog.
 	 */
 	readonly commandId: string;
 	/**
@@ -38,8 +39,8 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		id: 'dataConnections',
 		label: localize2('positron.workModes.setup.dataConnections', "Data Connections"),
 		icon: Codicon.database,
-		commandId: `${POSITRON_DATA_CONNECTIONS_VIEW_ID}.focus`,
-		pageTypeId: 'workbench.input.positronDataConnectionsPage',
+		commandId: POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID,
+		pageTypeId: POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID,
 	},
 	{
 		id: 'aiProviders',
@@ -52,8 +53,8 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		id: 'extensions',
 		label: localize2('positron.workModes.setup.extensions', "Extensions"),
 		icon: Codicon.extensions,
-		commandId: 'workbench.view.extensions',
-		pageTypeId: 'workbench.input.positronExtensionsPage',
+		commandId: POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID,
+		pageTypeId: POSITRON_EXTENSIONS_PAGE_TYPE_ID,
 	},
 ];
 
