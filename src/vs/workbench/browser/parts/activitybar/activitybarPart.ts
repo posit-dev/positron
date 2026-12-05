@@ -775,16 +775,30 @@ MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
 	title: localize('positionActivituBar', "Activity Bar Position"),
 	group: '3_workbench_layout_move',
 	order: 2,
-	when: IsSessionsWindowContext.negate()
+	// --- Start Positron ---
+	// With work modes on, there is no activity bar to move.
+	// when: IsSessionsWindowContext.negate()
+	when: ContextKeyExpr.and(IsSessionsWindowContext.negate(), PositronWorkModesDisabledContext)
+	// --- End Positron ---
 });
 
 MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
 	submenu: MenuId.ActivityBarPositionMenu,
 	title: localize('positionActivituBar', "Activity Bar Position"),
-	when: ContextKeyExpr.or(
-		ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
-		ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+	// --- Start Positron ---
+	// With work modes on, there is no activity bar to move.
+	// when: ContextKeyExpr.or(
+	// 	ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
+	// 	ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+	// ),
+	when: ContextKeyExpr.and(
+		ContextKeyExpr.or(
+			ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
+			ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+		),
+		PositronWorkModesDisabledContext
 	),
+	// --- End Positron ---
 	group: '3_workbench_layout_move',
 	order: 1
 });
