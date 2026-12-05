@@ -1192,7 +1192,8 @@ jobs:
           comment-state: result
           focus: ${{ needs.resolve.outputs.focus }}
           auto-run: ${{ inputs.auto_run_pr != '' }}
-          # Empty when announce could not post; comment mode then posts a new one.
+          # The running comment: the result is a new comment (so the author is
+          # notified) and this one is deleted. Empty when announce could not post.
           comment-id: ${{ needs.announce.outputs.comment_id || needs.ack.outputs.comment_id }}
           outcome: ${{ steps.result.outputs.outcome }}
           decline-reason: ${{ needs.worthiness.outputs.reason }}
