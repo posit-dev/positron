@@ -8,7 +8,6 @@ import { userEvent } from '@testing-library/user-event';
 import { setupRTLRenderer } from '../../../../../../../test/vitest/reactTestingLibrary.js';
 import { SETUP_ROWS, SetupRowId } from '../../../../../../services/positronWorkModes/common/workModesSetup.js';
 import { setupListHeight, WorkModesSetupList } from '../../workModesSetupList.js';
-import { moveFocusInList } from '../../workModesSidebarKeyboard.js';
 
 describe('WorkModesSetupList', () => {
 	const rtl = setupRTLRenderer();
@@ -68,12 +67,14 @@ describe('WorkModesSetupList', () => {
 		expect(onOpenRow.mock.calls.map(([row]) => row.id)).toEqual(['aiProviders', 'extensions']);
 	});
 
-	it('moves focus between rows with the arrow key commands', () => {
-		renderList();
+	it('moves focus between rows with the arrow keys', async () => {
+		const user = userEvent.setup();
+		const { onOpenRow } = renderList();
 		screen.getByRole('button', { name: 'Data Connections' }).focus();
 
-		moveFocusInList('next');
-		moveFocusInList('next');
+		await user.keyboard('{ArrowDown}{ArrowDown}');
+
+		expect(onOpenRow).not.toHaveBeenCalled();
 
 		expect(screen.getByRole('button', { name: 'Extensions' })).toHaveFocus();
 	});

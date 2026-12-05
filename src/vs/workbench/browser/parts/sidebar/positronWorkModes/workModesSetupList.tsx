@@ -10,7 +10,7 @@ import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { localize } from '../../../../../nls.js';
 import { SetupRowDefinition, SetupRowId } from '../../../../services/positronWorkModes/common/workModesSetup.js';
 import { MODE_ROW_HEIGHT } from './workModeList.js';
-import { ROVING_GROUP_ATTRIBUTE, ROVING_ITEM_ATTRIBUTE } from './workModesSidebarKeyboard.js';
+import { useListArrowKeys } from './useListArrowKeys.js';
 
 /** The height of the "Setup" label, in pixels. Keep in sync with workModesSetupList.css. */
 const SETUP_LABEL_HEIGHT = 22;
@@ -42,6 +42,7 @@ interface WorkModesSetupListProps {
  */
 export const WorkModesSetupList = (props: WorkModesSetupListProps) => {
 	const { rows, selectedRowId } = props;
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(rows.length);
 	if (rows.length === 0) {
 		return null;
 	}
@@ -53,17 +54,17 @@ export const WorkModesSetupList = (props: WorkModesSetupListProps) => {
 				{localize('positron.workModes.setup', "Setup")}
 			</div>
 			<ul
-				{...{ [ROVING_GROUP_ATTRIBUTE]: '' }}
 				aria-labelledby={LABEL_ID}
 				className='positron-work-modes-setup-rows'
 				role='list'
+				onKeyDown={onKeyDown}
 			>
-				{rows.map(row => {
+				{rows.map((row, index) => {
 					const selected = row.id === selectedRowId;
 					return (
 						<li key={row.id}>
 							<button
-								{...{ [ROVING_ITEM_ATTRIBUTE]: '' }}
+								ref={rowRef(index)}
 								aria-current={selected ? 'page' : undefined}
 								className={selected ? 'positron-work-modes-setup-row selected' : 'positron-work-modes-setup-row'}
 								tabIndex={row.id === tabStopId ? 0 : -1}

@@ -784,11 +784,26 @@ export class GlobalActivityActionViewItem extends AbstractGlobalActivityActionVi
 	}
 }
 
+// --- Start Positron ---
+/**
+ * Lets the work modes footer row reuse the title bar's Manage and Accounts
+ * buttons. The footer keeps its own Accounts visibility, and opens its menus
+ * upward.
+ */
+export interface IPositronSimpleActivityOptions {
+	readonly accountsVisibilityKey: string;
+	readonly contextMenuAlignment: () => Readonly<{ anchorAlignment: AnchorAlignment; anchorAxisAlignment: AnchorAxisAlignment }> | undefined;
+}
+// --- End Positron ---
+
 export class SimpleAccountActivityActionViewItem extends AccountsActivityActionViewItem {
 
 	constructor(
 		hoverOptions: IActivityHoverOptions,
 		options: IBaseActionViewItemOptions,
+		// --- Start Positron ---
+		positronOptions: IPositronSimpleActivityOptions | undefined,
+		// --- End Positron ---
 		@IThemeService themeService: IThemeService,
 		@ILifecycleService lifecycleService: ILifecycleService,
 		@IHoverService hoverService: IHoverService,
@@ -809,7 +824,10 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 		@ICodexAccountService codexAccountService: ICodexAccountService,
 		@IDefaultAccountService defaultAccountService: IDefaultAccountService,
 	) {
-		super(() => simpleActivityContextMenuActions(storageService, true),
+		// --- Start Positron ---
+		// super(() => simpleActivityContextMenuActions(storageService, true),
+		super(() => simpleActivityContextMenuActions(storageService, true, positronOptions?.accountsVisibilityKey),
+			// --- End Positron ---
 			{
 				...options,
 				colors: theme => ({
@@ -818,7 +836,10 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 				}),
 				hoverOptions,
 				compact: true,
-			}, () => undefined, actions => actions, themeService, lifecycleService, hoverService, contextMenuService, menuService, contextKeyService, authenticationService, environmentService, productService, configurationService, keybindingService, secretStorageService, logService, activityService, instantiationService, commandService, codexAccountService, defaultAccountService);
+				// --- Start Positron ---
+				// }, () => undefined, actions => actions, themeService, lifecycleService, hoverService, contextMenuService, menuService, contextKeyService, authenticationService, environmentService, productService, configurationService, keybindingService, secretStorageService, logService, activityService, instantiationService, commandService, codexAccountService, defaultAccountService);
+			}, positronOptions?.contextMenuAlignment ?? (() => undefined), actions => actions, themeService, lifecycleService, hoverService, contextMenuService, menuService, contextKeyService, authenticationService, environmentService, productService, configurationService, keybindingService, secretStorageService, logService, activityService, instantiationService, commandService, codexAccountService, defaultAccountService);
+		// --- End Positron ---
 	}
 }
 
@@ -827,6 +848,9 @@ export class SimpleGlobalActivityActionViewItem extends GlobalActivityActionView
 	constructor(
 		hoverOptions: IActivityHoverOptions,
 		options: IBaseActionViewItemOptions,
+		// --- Start Positron ---
+		positronOptions: IPositronSimpleActivityOptions | undefined,
+		// --- End Positron ---
 		@IUserDataProfileService userDataProfileService: IUserDataProfileService,
 		@IThemeService themeService: IThemeService,
 		@IHoverService hoverService: IHoverService,
@@ -840,7 +864,10 @@ export class SimpleGlobalActivityActionViewItem extends GlobalActivityActionView
 		@IActivityService activityService: IActivityService,
 		@IStorageService storageService: IStorageService
 	) {
-		super(() => simpleActivityContextMenuActions(storageService, false),
+		// --- Start Positron ---
+		// super(() => simpleActivityContextMenuActions(storageService, false),
+		super(() => simpleActivityContextMenuActions(storageService, false, positronOptions?.accountsVisibilityKey),
+			// --- End Positron ---
 			{
 				...options,
 				colors: theme => ({
@@ -849,29 +876,47 @@ export class SimpleGlobalActivityActionViewItem extends GlobalActivityActionView
 				}),
 				hoverOptions,
 				compact: true,
-			}, () => undefined, userDataProfileService, themeService, hoverService, menuService, contextMenuService, contextKeyService, configurationService, environmentService, keybindingService, instantiationService, activityService);
+				// --- Start Positron ---
+				// }, () => undefined, userDataProfileService, themeService, hoverService, menuService, contextMenuService, contextKeyService, configurationService, environmentService, keybindingService, instantiationService, activityService);
+			}, positronOptions?.contextMenuAlignment ?? (() => undefined), userDataProfileService, themeService, hoverService, menuService, contextMenuService, contextKeyService, configurationService, environmentService, keybindingService, instantiationService, activityService);
+		// --- End Positron ---
 	}
 }
 
-function simpleActivityContextMenuActions(storageService: IStorageService, isAccount: boolean): IAction[] {
+// --- Start Positron ---
+// The work modes footer row passes its own Accounts visibility key.
+// function simpleActivityContextMenuActions(storageService: IStorageService, isAccount: boolean): IAction[] {
+export function simpleActivityContextMenuActions(storageService: IStorageService, isAccount: boolean, accountsVisibilityKey = AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY): IAction[] {
 	const currentElementContextMenuActions: IAction[] = [];
 	if (isAccount) {
 		currentElementContextMenuActions.push(
-			toAction({ id: 'hideAccounts', label: localize('hideAccounts', "Hide Accounts"), run: () => setAccountsActionVisible(storageService, false) }),
+			// toAction({ id: 'hideAccounts', label: localize('hideAccounts', "Hide Accounts"), run: () => setAccountsActionVisible(storageService, false) }),
+			toAction({ id: 'hideAccounts', label: localize('hideAccounts', "Hide Accounts"), run: () => setAccountsActionVisible(storageService, false, accountsVisibilityKey) }),
 			new Separator()
 		);
 	}
 	return [
 		...currentElementContextMenuActions,
-		toAction({ id: 'toggle.hideAccounts', label: localize('accounts', "Accounts"), checked: isAccountsActionVisible(storageService), run: () => setAccountsActionVisible(storageService, !isAccountsActionVisible(storageService)) }),
+		// toAction({ id: 'toggle.hideAccounts', label: localize('accounts', "Accounts"), checked: isAccountsActionVisible(storageService), run: () => setAccountsActionVisible(storageService, !isAccountsActionVisible(storageService)) }),
+		toAction({ id: 'toggle.hideAccounts', label: localize('accounts', "Accounts"), checked: isAccountsActionVisible(storageService, accountsVisibilityKey), run: () => setAccountsActionVisible(storageService, !isAccountsActionVisible(storageService, accountsVisibilityKey), accountsVisibilityKey) }),
+		// --- End Positron ---
 		toAction({ id: 'toggle.hideManage', label: localize('manage', "Manage"), checked: true, enabled: false, run: () => { throw new Error('"Manage" can not be hidden'); } })
 	];
 }
 
-export function isAccountsActionVisible(storageService: IStorageService): boolean {
-	return storageService.getBoolean(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, StorageScope.PROFILE, true);
+// --- Start Positron ---
+// export function isAccountsActionVisible(storageService: IStorageService): boolean {
+// 	return storageService.getBoolean(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, StorageScope.PROFILE, true);
+// }
+//
+// function setAccountsActionVisible(storageService: IStorageService, visible: boolean) {
+// 	storageService.store(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, visible, StorageScope.PROFILE, StorageTarget.USER);
+// }
+export function isAccountsActionVisible(storageService: IStorageService, key = AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY): boolean {
+	return storageService.getBoolean(key, StorageScope.PROFILE, true);
 }
 
-function setAccountsActionVisible(storageService: IStorageService, visible: boolean) {
-	storageService.store(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, visible, StorageScope.PROFILE, StorageTarget.USER);
+function setAccountsActionVisible(storageService: IStorageService, visible: boolean, key = AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY) {
+	storageService.store(key, visible, StorageScope.PROFILE, StorageTarget.USER);
 }
+// --- End Positron ---

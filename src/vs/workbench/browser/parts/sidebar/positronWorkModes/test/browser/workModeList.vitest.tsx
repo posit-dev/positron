@@ -9,7 +9,6 @@ import { Emitter } from '../../../../../../../base/common/event.js';
 import { setupRTLRenderer } from '../../../../../../../test/vitest/reactTestingLibrary.js';
 import { IPositronWorkModeService, WORK_MODES, WorkModeId } from '../../../../../../services/positronWorkModes/common/workModes.js';
 import { WORK_MODES_CONTENT_ID, WorkModeList, workModeListHeight } from '../../workModeList.js';
-import { moveFocusInList } from '../../workModesSidebarKeyboard.js';
 
 type ModeListService = Pick<IPositronWorkModeService, 'modes' | 'current' | 'onDidChangeMode' | 'setMode'>;
 
@@ -91,23 +90,27 @@ describe('WorkModeList', () => {
 		expect(setMode).toHaveBeenCalledWith('chat', { source: 'user' });
 	});
 
-	it('moves focus between rows with the arrow key commands, without switching', () => {
+	it('moves focus between rows with the arrow keys, without switching', async () => {
+		const user = userEvent.setup();
 		rtl.render(<WorkModeList workModeService={service} />);
 		const chat = screen.getByRole('tab', { name: 'Chat with Agent' });
 		chat.focus();
 
-		moveFocusInList('next');
-		const afterNext = document.activeElement?.textContent;
-		moveFocusInList('last');
-		const afterLast = document.activeElement?.textContent;
-		moveFocusInList('next');
+		await user.keyboard('{ArrowDown}');
+		const afterDown = document.activeElement?.textContent;
+		await user.keyboard('{End}');
+		const afterEnd = document.activeElement?.textContent;
+		await user.keyboard('{ArrowDown}');
 		const pastLast = document.activeElement?.textContent;
-		moveFocusInList('first');
+		await user.keyboard('{ArrowUp}');
+		const afterUp = document.activeElement?.textContent;
+		await user.keyboard('{Home}');
 
-		expect({ afterNext, afterLast, pastLast }).toEqual({
-			afterNext: 'Explore Data',
-			afterLast: 'Create App',
+		expect({ afterDown, afterEnd, pastLast, afterUp }).toEqual({
+			afterDown: 'Explore Data',
+			afterEnd: 'Create App',
 			pastLast: 'Create App',
+			afterUp: 'Review Changes',
 		});
 		expect(chat).toHaveFocus();
 		expect(setMode).not.toHaveBeenCalled();
