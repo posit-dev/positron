@@ -29,6 +29,7 @@ import { ColumnProfileSparklineFrequencyTable, ColumnProfileSparklineHistogram }
 const cardsLabel = localize('positron.dataExplorer.columnSummaryCards', "Column Summaries");
 const missingUnknown = localize('positron.dataExplorer.columnSummaryCard.missingUnknown', "missing values not calculated yet");
 const missingUnavailable = localize('positron.dataExplorer.columnSummaryCard.missingUnavailable', "missing values unavailable");
+const loadingCardLabel = localize('positron.dataExplorer.columnSummaryCard.loading', "Loading column summary");
 
 /**
  * Gets the accessible name of a card, like "region, string column, 0% missing".
@@ -132,7 +133,7 @@ const ColumnSummaryCard = (props: ColumnSummaryCardProps) => {
 				ref={props.buttonRef}
 				aria-label={columnSchema ?
 					cardName(columnSchema.column_name, columnSchema.type_display, nullPercent, profilesFailed) :
-					undefined
+					loadingCardLabel
 				}
 				aria-pressed={props.selected}
 				className={positronClassNames('column-summary-card', { 'selected': props.selected })}

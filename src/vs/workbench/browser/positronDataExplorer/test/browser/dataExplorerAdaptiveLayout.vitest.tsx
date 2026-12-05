@@ -452,4 +452,28 @@ describe('DataExplorer adaptive layout', () => {
 		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
 		expect(instance.isSummaryCollapsed).toBe(false);
 	});
+
+	it('names a card whose column has not loaded yet', async () => {
+		layout = stubLayout(700);
+		const backend = createFakeDataExplorerBackend(5);
+		// Load the schema of the first three columns only.
+		// The fake's getSchema does not use `this`.
+		const getSchema = backend.client.getSchema;
+		backend.client.getSchema = async (columnIndices: number[]) => getSchema(columnIndices.filter(index => index < 3));
+		const instance = createTestDataExplorerInstance(backend);
+		ctx.disposables.add(instance);
+		rtl.render(
+			<PositronDataExplorerContextProvider instance={instance}>
+				<DataExplorer />
+			</PositronDataExplorerContextProvider>
+		);
+		await flushLoads();
+		expect(cards().map(card => card.getAttribute('aria-label'))).toEqual([
+			'column_0, integer column, 0% missing',
+			'column_1, string column, 0% missing',
+			'column_2, boolean column, 0% missing',
+			'Loading column summary',
+			'Loading column summary',
+		]);
+	});
 });
