@@ -61,13 +61,11 @@ describe('Data Explorer action preconditions', () => {
 			.toEqual(commandIds.map(id => [id, true]));
 	});
 
-	it('shows the enabled summary layout toggles, not the disabled ones, with the setting off', () => {
+	it('shows the summary layout toggles in the editor title menu with the setting off', () => {
 		expect({
 			summaryOnLeft: editorTitleWhens(PositronDataExplorerCommandId.SummaryOnLeftAction),
 			summaryOnRight: editorTitleWhens(PositronDataExplorerCommandId.SummaryOnRightAction),
-			disabledSummaryOnLeft: editorTitleWhens(`${PositronDataExplorerCommandId.SummaryOnLeftAction}.disabled`),
-			disabledSummaryOnRight: editorTitleWhens(`${PositronDataExplorerCommandId.SummaryOnRightAction}.disabled`),
-		}).toEqual({ summaryOnLeft: [true], summaryOnRight: [true], disabledSummaryOnLeft: [false], disabledSummaryOnRight: [false] });
+		}).toEqual({ summaryOnLeft: [true], summaryOnRight: [true] });
 	});
 
 	it('does not bind the summary card keys with the setting off', () => {
@@ -83,5 +81,22 @@ describe('Data Explorer action preconditions', () => {
 			count: cardKeybindings.length,
 			matching: cardKeybindings.filter(keybinding => evaluate(keybinding.when ?? undefined)).length,
 		}).toEqual({ count: 4, matching: 0 });
+	});
+
+	it('keeps the summary layout toggles in the editor title menu, disabled, in the narrow layout', () => {
+		const narrowContextKeyService = new MockContextKeyService();
+		narrowContextKeyService.createKey('activeEditor', PositronDataExplorerEditorInput.EditorID);
+		POSITRON_DATA_EXPLORER_WIDTH_CLASS.bindTo(narrowContextKeyService).set('narrow');
+		const narrowContext: IContext = {
+			getValue: <T>(key: string) => narrowContextKeyService.getContextKeyValue(key) as T,
+		};
+		const commandIds = [PositronDataExplorerCommandId.SummaryOnLeftAction, PositronDataExplorerCommandId.SummaryOnRightAction];
+		expect(commandIds.map(id => ({
+			shown: MenuRegistry.getMenuItems(MenuId.EditorTitle)
+				.filter(isIMenuItem)
+				.filter(item => item.command.id === id)
+				.map(item => item.when?.evaluate(narrowContext) ?? true),
+			enabled: MenuRegistry.getCommand(id)?.precondition?.evaluate(narrowContext) ?? true,
+		}))).toEqual([{ shown: [true], enabled: false }, { shown: [true], enabled: false }]);
 	});
 });
