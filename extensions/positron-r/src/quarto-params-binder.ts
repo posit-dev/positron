@@ -61,7 +61,8 @@ export class QuartoParamsBinder implements vscode.Disposable {
 		try {
 			await this._session.executeSilently(params.code);
 		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
+			// R formats its errors with ANSI escapes, which notifications show as text.
+			const message = (err instanceof Error ? err.message : String(err)).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
 			LOGGER.warn(`Failed to load the params of ${uri.toString()}: ${message}`);
 			vscode.window.showWarningMessage(vscode.l10n.t(
 				"Failed to load the params in the front matter of {0}: {1}", path.basename(uri.path), message));
