@@ -15,6 +15,7 @@ import { IEditorGroup } from '../../../../../services/editor/common/editorGroups
 import { IEmptyStateWatermark, IPositronEmptyStateService, PositronEmptyStateService } from '../../../../../services/positronEmptyState/browser/positronEmptyStateService.js';
 import { EditorGroupWatermark } from '../../editorGroupWatermark.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { setWorkModesEnabled } from '../../../../../services/positronWorkModes/common/workModesStartup.js';
 
 const DOCS_BASE_URL = 'https://positron.posit.co/docs';
 const TIPS_ENABLED = 'workbench.tips.enabled';
@@ -138,10 +139,21 @@ describe('EditorGroupWatermark', () => {
 
 	describe('work modes empty state', () => {
 		const group = stubInterface<IEditorGroup>({});
-		const mount = (container: HTMLElement) => {
+		const mount = vi.fn((container: HTMLElement) => {
 			container.textContent = 'Empty state';
 			return toDisposable(() => container.textContent = '');
-		};
+		});
+
+		beforeEach(() => setWorkModesEnabled(true));
+		afterEach(() => setWorkModesEnabled(false));
+
+		it('does not register with work modes off', () => {
+			setWorkModesEnabled(false);
+			registeredWatermark = undefined;
+			renderWatermark(true, group);
+
+			expect(registered()).toBeUndefined();
+		});
 
 		it('registers with its group', () => {
 			registeredWatermark = undefined;
@@ -164,6 +176,17 @@ describe('EditorGroupWatermark', () => {
 
 			expect(emptyState()).toHaveTextContent('Empty state');
 			expect(buttonLabels()).toEqual(['View Documentation', 'Release Notes']);
+		});
+
+		it('keeps the drawn empty state when the watermark renders again', () => {
+			const { setTipsEnabled, emptyState } = renderWatermark(true, group);
+			registeredWatermark!.setEmptyState(mount);
+
+			setTipsEnabled(false);
+			registeredWatermark!.setEmptyState(mount);
+
+			expect(mount).toHaveBeenCalledOnce();
+			expect(emptyState()).toHaveTextContent('Empty state');
 		});
 
 		it('goes back to the hints when the empty state is removed', () => {
