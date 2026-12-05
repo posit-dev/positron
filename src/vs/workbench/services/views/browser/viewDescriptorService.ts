@@ -496,9 +496,10 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 	reset(): void {
 		// --- Start Positron ---
-		// reset() moves views without the move methods, so check the lock here
-		// too. With work modes off, reset() runs as upstream has it.
-		if (this.positronWorkModes && !this.canMoveViews()) {
+		// Work modes place views from code, so there is nothing to reset.
+		// reset() moves views without the move methods, so the lock in
+		// canMoveViews() does not cover it.
+		if (this.positronWorkModes) {
 			return;
 		}
 		// --- End Positron ---
