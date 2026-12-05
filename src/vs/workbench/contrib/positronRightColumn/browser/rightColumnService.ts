@@ -139,8 +139,9 @@ export class PositronRightColumnService extends Disposable implements IPositronR
 		this._register(this._viewDescriptorService.onDidChangeViewContainers(() => this.addLateViewGroups()));
 		this._register(this._viewDescriptorService.onDidChangeContainerLocation(() => this.addLateViewGroups()));
 
-		// Something opened the column with no tab to show, like the title bar
-		// toggle. Close it again.
+		// Something opened the column with no tab to show, like Cmd+J or the
+		// title bar toggle. Close it again and say why. This is the only place
+		// that handles an empty right column.
 		this._register(this._layoutService.onDidChangePartVisibility(({ partId, visible }) => {
 			if (partId === Parts.AUXILIARYBAR_PART && visible && this._restored && this._shown.size === 0) {
 				queueMicrotask(() => {
