@@ -19,6 +19,9 @@ import { CAUSE_LEAD_WORDS, lintPreconditionActions, OPENING_WORDS, RESULT_MAX, S
 import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.mjs';
 import { basename, escapeRegExp, fileName, isNewTestFile } from '../shared/text.mjs';
 
+// Words a Cause uses when the code it quotes says the behavior is meant.
+const DELIBERATE = /\b(?:intentional(?:ly)?|deliberate(?:ly)?|by design|on purpose|as designed)\b/i;
+
 /** Lines outside fenced code blocks, with their index. */
 function prose(markdown) {
 	const out = [];
@@ -436,6 +439,13 @@ export function modelProblems(findings, ledger, { repoFileExists } = {}) {
 		const lead = f.text.cause && sentencesOf(f.text.cause)[0];
 		if (lead && wordsOf(lead) > CAUSE_LEAD_WORDS) {
 			problems.push(problem('cause-lead-length', `report: Finding ${f.n} cause opens with a ${wordsOf(lead)}-word sentence; name the suspect in ${CAUSE_LEAD_WORDS} words or fewer, then give the detail`));
+		}
+	}
+	// A Cause that calls the code deliberate is evidence the behavior is intended, not a bug.
+	for (const f of findings) {
+		const said = !f.design && (f.text.cause ?? '').match(DELIBERATE);
+		if (said) {
+			problems.push(problem('cause-says-intended', `report: Finding ${f.n} cause says "${said[0]}"; check the PR description and the code's comments: if they settle that it is intended, drop the finding and add a Noticed line, otherwise set \`design\` to the source`));
 		}
 	}
 	for (const { n, file } of untaggedShots(findings)) {

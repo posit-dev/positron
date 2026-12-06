@@ -1223,6 +1223,10 @@ const SCENES = {
 		assert.deepEqual(missing, [], `tags with no tooltip: ${missing.join(', ')}`);
 		return [...new Set(tags.map(t => `${t[1]}: ${t[3]}`))].join('\n');
 	},
+	'a finding a source suggests is intended: Possibly by design in its row and on its card, with the source on hover': () => {
+		const html = kiHtml(kiWith(1, { design: 'The PR description says a new figure starts when code comes from `another file`.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"')].join('\n--\n');
+	},
 	'a disputed finding whose fix did not hold: a faded row with its tag and plain number, Fixes on its card and in Coverage, never Not fixed': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed' }));
 		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');

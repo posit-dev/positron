@@ -122,6 +122,7 @@ Then update the rule's row here in the same PR.
 | Report genuine problems only, each verifiable from its artifacts. | Not recorded. | Verifier verdicts | - | #16162 |
 | Before reporting a bug after a palette or quick-input action, confirm the intended command ran. | A wrong row run in its place is a tool error. | Nothing | - | #16421 |
 | Set severity by user impact only, with the anchors given. | Not recorded. | Nothing | - | #16421 |
+| Before giving a severity, check that the behavior is not meant, in order: the PR description and its linked issues, the comments on the blamed code and the commit that added it, tests that assert it, R, Python, upstream VS Code or RStudio, then docs and supported versions. Settled: a Noticed line, not a finding. Suggested: keep it with `design` naming the source, and the PR comment does not count it as a bug. A Cause never quotes code as deliberate while calling it a bug. | Intent came only from issues. A #17456 finding reported as a moderate bug what the PR description says the change does, and its Cause quoted the docstring that says so. A #17405 finding was R's own display-list behavior, and another was on a Python version outside the supported list. | Lint warning (`cause-says-intended`): a Cause that says "on purpose", "by design", "deliberately", "intentionally" or "as designed" on a finding with no `design`. Nothing checks that the sources were read. | - | - |
 | A title names what is broken, as a fact, under about 90 characters, with no "any" or "every" beyond what was tried. | Readers often read only the title. | Lint (`title-lowercase`, `title-code`, `title-hedge`, `title-possessive`, `title-parenthetical`): case, code names, hedges, possessives, parentheticals. Verifier: "any" and "every". | - | #16421, #16487 |
 | Always give `reproduced`. Another trigger is not another try. | "Every time" and "one in three" are different bugs. | Lint (`rate-format`, `finding-rate`): rate format, and the rate matches the scenario's. | - | #16421 |
 | Cold-replay first-start faults and anything that may depend on state or timing. Scale a race up until it fails every try. | A finding that only fails warm doesn't reproduce for the reader. | Nothing | - | #16355 |
@@ -170,10 +171,10 @@ Then update the rule's row here in the same PR.
 
 ## What this shows
 
-There are 93 rules: 72 for the explorer and 21 for the verifier.
+There are 94 rules: 73 for the explorer and 21 for the verifier.
 
 For the explorer, lint, the pipeline (including the `stop-instances.sh` it
-runs) or publishing catches 38 rules when they're broken. For 7 more, only the verifier notices, which adds
+runs) or publishing catches 39 rules when they're broken. For 7 more, only the verifier notices, which adds
 a note to the finding but sends nothing back. The other 27 have nothing behind
 them but the prompt. For 13, no PR or commit says why they exist.
 

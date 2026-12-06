@@ -112,6 +112,9 @@ function findingFromJson(f) {
 		dupes: f.dupes ?? [],
 		// The finding replayed on a build of main, which decides its Origin.
 		main: f.main ?? null,
+		// The source that suggests the behavior is intended, when one does.
+		design: f.design ?? '',
+		designHtml: f.design ? inline(f.design) : '',
 		// The explorer's opening sentence for the issue.
 		summaryHtml: f.summary ? inline(f.summary) : '',
 		observedHtml: f.observed ? inline(f.observed) : '',
@@ -132,6 +135,7 @@ function findingFromJson(f) {
 			cause: f.cause ?? '',
 			summary: f.summary ?? '',
 			impact: f.impact ?? '',
+			design: f.design ?? '',
 			corrected: f.corrected ?? [],
 			opening: f.summary ? { summary: f.summary, where: f.where ?? '' } : null,
 		},

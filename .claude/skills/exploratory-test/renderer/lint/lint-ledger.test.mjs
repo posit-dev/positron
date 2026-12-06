@@ -238,6 +238,10 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		...edited(f => { f.impact = `${words(51)}.`; }),
 		...edited(f => { f.impact = 'Few hit it. It needs a renamed file. Reopening fixes it.'; }),
 	],
+	'a Cause that calls the code deliberate, unless the finding is marked possibly by design': () => [
+		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; }),
+		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; f.design = 'The PR description says a new figure starts when code comes from another file.'; }),
+	],
 	'a two-sentence impact within the limit is clean': () => edited(f => { f.impact = `Anyone who clicks Retry stays stuck. ${words(40)}.`; }),
 	'the schema names a missing Feature, notExercised or rate, and a step shot outside shots/': () => [
 		...schemaProblems(report(f => { delete f.feature; })), ...schemaProblems(report((f, r) => { delete r.header.notExercised; })),

@@ -459,6 +459,11 @@ function verdictTag(word, focusable = true) {
 	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${tip}</span>`;
 }
 
+/** The tag on a finding a source suggests is intended, with that source on hover: in its table row, or focusable in its card's meta line. */
+function designTag(f, focusable = true) {
+	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>Possibly by design${originTip('Possibly by design', f.designHtml, !focusable)}</span>`;
+}
+
 /** `html` with `tag` after its last word, the two kept on one line so the tag never wraps alone. */
 function withLastWord(html, tag) {
 	// The last space outside a tag starts the last word.
@@ -518,7 +523,8 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
-		const title = rejected ? withLastWord(f.rowTitle, verdictTag(word, false)) : f.rowTitle;
+		const tags = `${rejected ? verdictTag(word, false) : ''}${f.design ? designTag(f, false) : ''}`;
+		const title = tags ? withLastWord(f.rowTitle, tags) : f.rowTitle;
 		// The number's tooltip is hidden from screen readers, so the row starts with the group.
 		const heard = group && group !== 'none' ? `<span class="og-sr">${groupLabel(report, group)}, </span>` : '';
 		const claim = group === null
@@ -1065,6 +1071,9 @@ function renderFindingCard(f, report, options) {
 		context.push(`<span class="confirmed">${ICON.check(12)}Confirmed</span>`);
 	} else if (word) {
 		context.push(verdictTag(word));
+	}
+	if (f.design) {
+		context.push(designTag(f));
 	}
 	if (f.reproduced) {
 		context.push(`<span class="reproduced">Reproduced ${escapeHtml(f.reproduced)}</span>`);

@@ -9,6 +9,9 @@ report: Finding 1 has no impact; say in one or two sentences who runs into it, w
 report: Finding 1 impact is 51 words; keep it to two sentences of 50 words or fewer
 report: Finding 1 impact has 3 sentences; keep it to two sentences of 50 words or fewer
 
+==== a Cause that calls the code deliberate, unless the finding is marked possibly by design
+report: Finding 1 cause says "on purpose"; check the PR description and the code's comments: if they settle that it is intended, drop the finding and add a Noticed line, otherwise set `design` to the source
+
 ==== a two-sentence impact within the limit is clean
 (none)
 

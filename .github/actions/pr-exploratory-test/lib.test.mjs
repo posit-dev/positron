@@ -213,6 +213,12 @@ test('renderStepSummary leaves out the findings the page lists as known issues',
 	assert.match(renderStepSummary({ findings: [finding(1, 'major')] }, 'https://cdn.example/run', [1]), /\*\*No findings\*\*/);
 });
 
+test('renderStepSummary counts a finding marked possibly by design apart from the bugs', () => {
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), design(2)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [design(1)] }, 'https://cdn.example/run'), /^\*\*1 possibly by design\*\*$/m);
+});
+
 test('renderStepSummary points at the artifact when nothing was published', () => {
 	const summary = renderStepSummary(SUMMARY, '');
 	// A dead link is worse than no link.

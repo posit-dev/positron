@@ -490,6 +490,10 @@
 						"$ref": "#/$defs/md",
 						"description": "How the bug affects users, in one or two sentences: who runs into it, what it costs them, and whether they would notice. It opens the GitHub issue filed from this finding."
 					},
+					"design": {
+						"$ref": "#/$defs/md",
+						"description": "Set only when a source (the PR description, a code comment, a test, R or Python, upstream, the docs) suggests the behavior is intended but does not settle it: that source and what it says, in one line. The page marks the finding Possibly by design and the PR comment leaves it out of the bug count."
+					},
 					"where": {
 						"$ref": "#/$defs/md",
 						"description": "Where the finding happens, beside summary. Written by the editor pass in reports before version 1.64; the explorer leaves it out."
