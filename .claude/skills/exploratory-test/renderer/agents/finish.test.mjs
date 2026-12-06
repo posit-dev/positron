@@ -53,8 +53,8 @@ test('parseVerifyReply skips each entry it cannot read, and keeps the rest', () 
 		linked: [{ issue: 5678, severity: 'Moderate' }, { issue: 5301, severity: 'awful' }, { issue: '9', severity: 'minor' }],
 	}));
 	assert.deepEqual(Object.fromEntries(r.findings), {
-		1: { verified: 'confirmed', known: [15102], intended: [], design: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
-		4: { verified: 'unresolved', known: [], intended: [14210], design: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
+		1: { verified: 'confirmed', known: [15102], intended: [], design: null, intent: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
+		4: { verified: 'unresolved', known: [], intended: [14210], design: null, intent: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
 	});
 	assert.deepEqual([...r.linked], [[5678, 'moderate']]);
 	assert.deepEqual([...issueMatches(r, 'known')], [[1, [15102]]]);
@@ -88,6 +88,42 @@ test('applyVerification marks a finding the verifier found intended with its sou
 	assert.equal(out.findings[0].byDesign, 'R\'s ?locator says Escape returns NULL');
 	assert.equal(out.findings[0].verified, 'disputed');
 	assert.equal(out.findings[1].byDesign, undefined);
+});
+
+test('parseVerifyReply reads an intent overturn only with a known target and a reason', () => {
+	const r = parseVerifyReply(reply(verdicts(
+		[1, 'confirmed', { intent: { to: 'Bug', reason: ' the docs cover only the console ' } }],
+		[2, 'false positive', { intent: { to: 'possibly by design', reason: 'a comment hints at it' } }],
+		[3, 'confirmed', { intent: { to: 'bug' } }],
+		[4, 'confirmed', { intent: { to: 'maybe', reason: 'x' } }],
+	)));
+	assert.deepEqual(r.findings.get(1).intent, { to: 'bug', reason: 'the docs cover only the console' });
+	assert.deepEqual(r.findings.get(2).intent, { to: 'design', reason: 'a comment hints at it' });
+	assert.equal(r.findings.get(3).intent, null);
+	assert.equal(r.findings.get(4).intent, null);
+});
+
+test('applyVerification lets the verifier overturn the explorer\'s Intended to a bug, or to Possibly by design', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The PR description says Escape cancels.', design: f.n === 1 ? 'A comment hints at it.' : undefined })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'The PR description covers the console, not the plot pane.' } }],
+		[2, 'false positive', { intent: { to: 'possibly by design', reason: 'The PR description only hints at this case.' } }],
+	));
+	const [bug, maybe] = out.findings;
+	assert.equal(bug.byDesign, undefined);
+	assert.equal(bug.design, undefined);
+	assert.deepEqual(bug.overturned, { byDesign: 'The PR description says Escape cancels.', to: 'bug', reason: 'The PR description covers the console, not the plot pane.' });
+	assert.equal(maybe.byDesign, undefined);
+	assert.equal(maybe.design, 'The PR description says Escape cancels.');
+	assert.equal(maybe.overturned.to, 'design');
+});
+
+test('applyVerification keeps an Intended the verifier does not overturn, and one it settles with its own source', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The docs say so.' })) };
+	const out = apply(report, verdicts([1, 'confirmed'], [2, 'false positive', { design: 'R\'s ?locator says so.', intent: { to: 'bug', reason: 'x' } }]));
+	assert.equal(out.findings[0].byDesign, 'The docs say so.');
+	assert.equal(out.findings[1].byDesign, 'R\'s ?locator says so.');
+	assert.equal(out.findings[1].overturned, undefined);
 });
 
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {

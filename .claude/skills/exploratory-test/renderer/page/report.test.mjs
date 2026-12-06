@@ -1237,6 +1237,14 @@ const SCENES = {
 		const html = kiHtml(kiWith(1, { verified: 'confirmed', byDesign: 'The PR description says Escape cancels the pick.' }));
 		return [findingRow(html, 1), between(card(html, 1), '<div class="meta">', '<a class="gh-btn"')].join('\n--\n');
 	},
+	'an Intended the verifier overturned to a bug: no tag, a full pill, its Related matches, the reason in the card, and back in the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', overturned: { byDesign: 'The PR description says Escape cancels the pick.', to: 'bug', reason: 'The PR description covers the console, not the plot pane.' } }));
+		return [findingRow(html, 1), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
+	'an Intended the verifier overturned to possibly by design: Possibly by design, its Related matches, the source and the reason in the card': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', design: 'The PR description says Escape cancels the pick.', overturned: { byDesign: 'The PR description says Escape cancels the pick.', to: 'design', reason: 'The PR description only hints at this case.' } }));
+		return [findingRow(html, 1), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
 	'a confirmed finding marked possibly by design: a faded row with its tag': () => findingRow(kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.' })), 1),
 	'a disputed finding marked possibly by design: one tag, Possibly by design, in its row and on its card': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.' }));

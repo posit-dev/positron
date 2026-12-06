@@ -1138,9 +1138,14 @@ function renderFindingCard(f, report, options) {
 		? `<div class="f-cmp ${f.severity}">${half('f-cmp-o', 'Observed', f.observedHtml)}${half('f-cmp-e', 'Expected', f.expectedHtml)}</div>`
 		: '';
 	// The source that says the behavior is intended, which the tag's hover points to.
+	// One the verifier overturned says why, after the explorer's source.
+	const o = f.overturned;
+	const overturn = o ? `<p class="f-txt">The verifier overturned Intended: ${o.reasonHtml}</p>` : '';
 	const intent = f.byDesign || f.design
-		? `<div class="f-sec f-intent"><div class="f-lab">${f.byDesign ? 'Why it is intended' : 'Why it may be intended'}</div><p class="f-txt">${f.byDesign ? f.byDesignHtml : f.designHtml}</p></div>`
-		: '';
+		? `<div class="f-sec f-intent"><div class="f-lab">${f.byDesign ? 'Why it is intended' : 'Why it may be intended'}</div><p class="f-txt">${f.byDesign ? f.byDesignHtml : f.designHtml}</p>${overturn}</div>`
+		: o
+			? `<div class="f-sec f-intent"><div class="f-lab">Why it is not intended</div><p class="f-txt">The explorer marked it intended: ${o.byDesignHtml}</p>${overturn}</div>`
+			: '';
 
 	// Text only: each step's screenshots open from its icon.
 	// Setup is a list, one line per precondition, each with its own P over the

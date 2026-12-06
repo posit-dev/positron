@@ -119,6 +119,8 @@ function findingFromJson(f) {
 		// The verifier's source that settles the behavior is intended.
 		byDesign: f.byDesign ?? '',
 		byDesignHtml: f.byDesign ? inline(f.byDesign) : '',
+		// The explorer's Intended the verifier overturned, and why.
+		overturned: f.overturned ? { to: f.overturned.to, byDesignHtml: inline(f.overturned.byDesign), reasonHtml: inline(f.overturned.reason) } : null,
 		// The explorer's opening sentence for the issue.
 		summaryHtml: f.summary ? inline(f.summary) : '',
 		observedHtml: f.observed ? inline(f.observed) : '',
