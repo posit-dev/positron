@@ -434,7 +434,7 @@ function groupTabs(report, groups, mainBuild) {
 		: '<span class="ffi-p">No build of main was available for this run.</span>';
 	const info = `<span class="ffi"><button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">${INFO_ICON}</button>`
 		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build</span>`
-		+ `<span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there.${buildGap(report, commit)}</span>${build}</span></span>`;
+		+ `<span class="ffi-p">Each finding was retried on the latest daily build to see if it also happens there.${buildGap(report, commit)}</span>${build}</span></span>`;
 	return { radios, bar: `<div class="cf-tabs" role="group" aria-label="Filter findings by whether they happen on main">${tabs}${info}</div>` };
 }
 

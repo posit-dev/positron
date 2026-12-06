@@ -1406,7 +1406,7 @@ test('the info button says what the groups are compared with, and links the dail
 	const info = html => between(html, '<span class="ffi">', '</div>');
 	const html = info(grouped());
 	assert.match(html, /<button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">/);
-	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build<\/span><span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there\.<\/span><a class="ffi-l ffi-b" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\) &#8599;<\/a><\/span><\/span>$/);
+	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build<\/span><span class="ffi-p">Each finding was retried on the latest daily build to see if it also happens there\.<\/span><a class="ffi-l ffi-b" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\) &#8599;<\/a><\/span><\/span>$/);
 	assert.doesNotMatch(html, /ffi-row|Only in branch|Also in latest build|Unknown/);
 	assert.match(info(grouped(REPLAYED, { mainBuild: undefined })), /<span class="ffi-p">Each finding[^<]*<\/span><span class="ffi-p">No build of main was available for this run\.<\/span><\/span><\/span>$/);
 	assert.match(REPORT_CSS, /\.ffi-pop\{[^}]*width:300px;/);
