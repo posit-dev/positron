@@ -224,6 +224,8 @@ test('renderStepSummary counts a finding the verifier found intended apart from 
 	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
 	assert.match(renderStepSummary({ findings: [finding(1, 'major'), intended(2), design(3)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended \u00b7 1 possibly by design\*\*$/m);
 	assert.match(renderStepSummary({ findings: [intended(1)] }, 'https://cdn.example/run'), /^\*\*1 intended\*\*$/m);
+	// The explorer's own settled case counts the same, with no verdict.
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), { ...finding(2, 'minor'), byDesign: 'the docs say so' }] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended\*\*$/m);
 });
 
 test('renderStepSummary points at the artifact when nothing was published', () => {

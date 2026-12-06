@@ -203,6 +203,9 @@ section is for what the verdict cannot say.
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
 - A finding with `design` gets one line: the source, and where it says so.
+  A finding the report already marks intended (its `byDesign`) needs no
+  `design` from you when you agree. When its source does not settle it, say
+  so in one line, since the page still marks it Intended.
   One whose behavior a test asserts only in part gets one line: the test, and
   that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that

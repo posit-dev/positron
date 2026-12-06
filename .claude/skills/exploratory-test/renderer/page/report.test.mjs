@@ -1231,6 +1231,12 @@ const SCENES = {
 		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.', byDesign: 'R\'s `?locator` says Escape returns NULL.' }));
 		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), tiles(html)].join('\n--\n');
 	},
+	'a confirmed finding the explorer found intended: Intended with its source, a dimmed pill, a faded row, and out of the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', byDesign: 'The PR description says Escape cancels the pick.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<div class="meta">', '<a class="gh-btn"')].join('\n--\n');
+	},
+	'a confirmed finding marked possibly by design: a faded row with its tag': () => findingRow(kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.' })), 1),
+	'a disputed finding marked possibly by design: a faded row with both tags': () => findingRow(kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.' })), 1),
 	'a disputed finding whose fix did not hold: a faded row with its tag and plain number, Fixes on its card and in Coverage, never Not fixed': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed' }));
 		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');

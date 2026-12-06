@@ -32,8 +32,9 @@ import { BOOT_SCRIPT, CODE_CHIP_SCRIPT, COPY_SCRIPT, FEEDBACK_SCRIPT, FILE_FLASH
 // skill is on main; a report published before then links a page that 404s.
 const SKILL_URL = 'https://github.com/posit-dev/positron/blob/main/.claude/skills/exploratory-test/SKILL.md';
 
-function pill(severity) {
-	return `<span class="pill sev-${severity}"><span class="dot"></span>${SEVERITY_LABEL[severity]}</span>`;
+/** A severity pill, dimmed on a finding that is intended, since it is not a bug. */
+function pill(severity, dim = false) {
+	return `<span class="pill sev-${severity}${dim ? ' is-dim' : ''}"><span class="dot"></span>${SEVERITY_LABEL[severity]}</span>`;
 }
 
 /**
@@ -464,11 +465,12 @@ function verdictTag(word, focusable = true) {
 
 /**
  * The tag on a finding a source says is intended, with that source on hover:
- * Intended when the verifier settled it, Possibly by design when the explorer
- * only saw a hint. In its table row, or focusable in its card's meta line.
+ * Intended when a source settles it (`byDesign`, from the explorer or the
+ * verifier), Possibly by design when it only hints at it. In its table row,
+ * or focusable in its card's meta line.
  */
 function designTag(f, focusable = true) {
-	const [label, tip] = f.byDesign ? ['Intended', `The verifier found this is intended: ${f.byDesignHtml}`] : ['Possibly by design', f.designHtml];
+	const [label, tip] = f.byDesign ? ['Intended', f.byDesignHtml] : ['Possibly by design', f.designHtml];
 	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${originTip(label, tip, !focusable)}</span>`;
 }
 
@@ -531,7 +533,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
-		// The verifier's Intended stands in for its Disputed.
+		// Intended stands in for any verdict; Possibly by design sits beside one.
 		const tags = f.byDesign ? designTag(f, false) : `${rejected ? verdictTag(word, false) : ''}${f.design ? designTag(f, false) : ''}`;
 		const title = tags ? withLastWord(f.rowTitle, tags) : f.rowTitle;
 		// The number's tooltip is hidden from screen readers, so the row starts with the group.
@@ -539,8 +541,8 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const claim = group === null
 			? `<span class="claim">${findingNumber(report, f, group, ki)}${title}</span>`
 			: `<span class="claim f-t">${findingNumber(report, f, group, ki)}<span>${title}</span></span>`;
-		return `<a href="#f${f.n}"${group ? ` data-og="${group}"` : ''} class="row ${grid}${rejected ? ' is-rej' : ''}">`
-			+ `<span>${heard}${pill(f.severity)}</span>`
+		return `<a href="#f${f.n}"${group ? ` data-og="${group}"` : ''} class="row ${grid}${rejected || f.design || f.byDesign ? ' is-rej' : ''}">`
+			+ `<span>${heard}${pill(f.severity, Boolean(f.byDesign))}</span>`
 			+ `<span class="finding-cell">${claim}</span>`
 			+ status
 			+ '</a>';
@@ -1101,7 +1103,7 @@ function renderFindingCard(f, report, options) {
 	const contextHtml = context.join('<span class="sep" aria-hidden="true">&middot;</span>');
 
 	const meta = '<div class="meta">'
-		+ `<span class="group identity"><span class="who">Finding ${f.n}</span>${pill(f.severity)}</span>`
+		+ `<span class="group identity"><span class="who">Finding ${f.n}</span>${pill(f.severity, Boolean(f.byDesign))}</span>`
 		+ '<span class="rule" aria-hidden="true"></span>'
 		+ `<span class="group context">${contextHtml}</span>`
 		+ renderIssueButton(f, issue, unreported)

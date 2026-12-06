@@ -184,8 +184,8 @@ A run that is not for a PR has no linked issues; do not spend turns searching
 GitHub, since the verifier does. If you already know of an issue that matches
 a finding, read it with `node <known-issues.mjs beside the renderer> --view N`,
 not `gh`, which has no login in CI. When its discussion settles that the
-behavior is intended, it is not a finding. Otherwise write the finding anyway
-and name the issue in its Cause (`Possibly #N`).
+behavior is intended, set the finding's `byDesign` to the issue and what it
+says. Otherwise name the issue in its Cause (`Possibly #N`).
 
 ## Before you write the ledger: the slips lint finds most
 
@@ -497,16 +497,18 @@ Look at these sources:
    the commit that added it (`git blame`, then `git show`).
 
 A test that asserts the behavior, docs that state it, or a PR description that
-states it settles it: the behavior is intended and it is not a finding. Add a
-Noticed line, `O03 - <what you saw> - intended: <the source, in a phrase>`.
+states it settles it: the behavior is intended. Keep the finding, and set
+`byDesign` to one line that names the source and what it says ("R's `?locator`
+says it returns NULL when the user presses Escape."). The page marks it
+Intended, with the source, and does not count it as a bug.
 Set `design` only for a weaker hint, such as a docstring, comment or commit
 message that suggests the behavior is meant but does not cover the exact case
 you saw: keep the finding, and set `design` to one line that names the source
 and what it says ("The comment on drawPlot says a new figure starts per
 file, but not for code sent from the console."). The page marks it Possibly by
 design and does not count it as a bug. A Cause never quotes code that explains
-the behavior as deliberate while calling it a bug: that finding gets `design`,
-or is not a finding.
+the behavior as deliberate while calling it a bug: that finding gets
+`byDesign` or `design`.
 
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
@@ -655,6 +657,7 @@ field it can have:
 	"title": "<concise claim>",
 	"impact": "<how the bug affects users, in one or two sentences>",
 	"design": "<only when a hint suggests the behavior is intended but does not settle it: the source and what it says, in one line>",
+	"byDesign": "<only when a source settles that the behavior is intended: the source and what it says, in one line>",
 	"preconditions": [
 		{ "name": "<2 to 4 words, for Coverage, e.g. `slow.py`>", "text": "<the full line the finding shows, e.g. `slow.py`, which builds tables that are slow to summarize; the step that runs it comes first>" }
 	],
@@ -685,7 +688,8 @@ field it can have:
 }
 ```
 
-Leave out `design` unless a hint suggests the behavior is intended,
+Leave out `design` unless a hint suggests the behavior is intended, `byDesign`
+unless a source settles it,
 `preconditions` when nothing is needed, `evidence`, `errors` and
 `cause` when there is nothing for them, and `needs` and `main` when the brief
 has no main build. A step's `log` is on a scenario's first
@@ -855,7 +859,7 @@ renderer:
 request, or from `gh pr view --json number,url` on the branch. Coverage, Logs,
 Files and Environment come from `ledger.md`, so the report does not repeat
 them.
-Leave out `verified`, `known`, `intended`, `byDesign`, `where`, `verification`
+Leave out `verified`, `known`, `intended`, `where`, `verification`
 and `cost`: the passes after you write them.
 
 `result` says what the change now does for a user, in their terms. Where it

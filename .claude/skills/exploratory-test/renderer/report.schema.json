@@ -492,11 +492,11 @@
 					},
 					"design": {
 						"$ref": "#/$defs/md",
-						"description": "Set only when a hint (a docstring or code comment, a commit message) suggests the behavior is intended but does not cover the exact case: that source and what it says, in one line. A source that settles it (a test that asserts it, the docs, a help page, a setting description, the PR description) goes in the ledger's Noticed notes instead. The page marks the finding Possibly by design and leaves it out of the bug count."
+						"description": "Set only when a hint (a docstring or code comment, a commit message) suggests the behavior is intended but does not cover the exact case: that source and what it says, in one line. A source that settles it (a test that asserts it, the docs, a help page, a setting description, the PR description) goes in byDesign instead. The page marks the finding Possibly by design and leaves it out of the bug count."
 					},
 					"byDesign": {
 						"$ref": "#/$defs/md",
-						"description": "The source the verifier found that settles the behavior is intended, in one line. The page marks the finding Intended in place of its verdict and leaves it out of the bug count. Written by the pipeline after the explorer; the explorer leaves it out."
+						"description": "Set only when a source (a test that asserts it, the docs, a help page, a setting description, the PR description, an issue closed as intended) settles that the behavior is intended: that source and what it says, in one line. The explorer sets it, and the verifier sets or replaces it. The page marks the finding Intended in place of its verdict, dims its severity and leaves it out of the bug count."
 					},
 					"where": {
 						"$ref": "#/$defs/md",
