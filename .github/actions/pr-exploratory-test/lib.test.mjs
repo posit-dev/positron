@@ -758,6 +758,13 @@ test('describeChange does not read a merge commit head as an upstream merge', ()
 	assert.equal(describeChange({ git, base: B, head: M }).upstream, null);
 });
 
+test('describeChange does not read the author\'s own merge of main as an upstream merge', () => {
+	const log = `${M}\tMerge ${P} into ${B}\n${P}\tMerge branch 'main' into feature/plot-title\nd1\tMerge remote-tracking branch 'origin/main' into feature/plot-title\nd2\tFix the plot title\n`;
+	const { upstream, stat } = describeChange({ git: fakeGit({ numstat: '1\t1\tsrc/a.ts\n', log }), base: B, head: M });
+	assert.equal(upstream, null);
+	assert.match(stat, /^src\/a\.ts \| \+1 -1$/m);
+});
+
 test('describeChange narrows an upstream merge to where Positron meets it', () => {
 	const git = fakeGit({
 		numstat: [
