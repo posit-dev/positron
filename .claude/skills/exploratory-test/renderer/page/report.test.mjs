@@ -453,47 +453,20 @@ test('skillVersion reads SKILL.md\'s frontmatter, never its body, with no v', ()
 // ---- The merged base and the daily build's gap ------------------------------
 
 /** The page's text with tags dropped, so a sentence can be read across its links. */
-const pageText = html => html.replace(/<[^>]*>/g, '').replace(/&#8599;/g, '');
+const pageText = html => html.replace(/<[^>]*>/g, '');
 
 const MERGED = { headSha: 'b'.repeat(40), mergedBaseSha: 'c'.repeat(40), mergedBaseRef: 'main', mainBuildBehind: 12 };
 const DAILY = { version: 'v', commit: 'd'.repeat(40) };
+const eyebrow = html => between(html, '<div class="eyebrow">', '</div>');
 
-test('the page names the head, the merged base, and how far the daily build is behind it', () => {
-	const text = pageText(render(rep({ header: MERGED }), { mainBuild: DAILY }));
-	assert.match(text, /Tested bbbbbbb merged with main at ccccccc\./);
-	assert.match(text, /To reproduce a finding, merge ccccccc into the branch\./);
-	assert.match(text, /The build of main is from ddddddd, 12 commits before ccccccc\./);
+test('the header names the merged base in a chip after the PR head', () => {
+	const html = eyebrow(render(rep({ header: MERGED }), { mainBuild: DAILY }));
+	assert.match(html, new RegExp(`<code>bbbbbbb</code><code>merged with main <a class="ffi-l" href="[^"]*/commit/${'c'.repeat(40)}" target="_blank" rel="noopener">ccccccc</a></code>`));
 });
 
-test('the page says "1 commit" in the singular', () => {
-	assert.match(pageText(render(rep({ header: { ...MERGED, mainBuildBehind: 1 } }), { mainBuild: DAILY })), /1 commit before ccccccc\./);
-});
-
-test('the page says so when the daily build is the base commit', () => {
-	assert.match(pageText(render(rep({ header: { ...MERGED, mainBuildBehind: 0 } }), { mainBuild: DAILY })), /The build of main is from the same commit\./);
-});
-
-test('the page gives no count when the gap is unknown', () => {
-	const { mainBuildBehind, ...unknown } = MERGED;
-	const text = pageText(render(rep({ header: unknown }), { mainBuild: DAILY }));
-	assert.match(text, /The build of main is from ddddddd, not from ccccccc\./);
-	assert.doesNotMatch(text, /commits before/);
-});
-
-test('the page leaves the daily build out for a base other than main', () => {
-	const text = pageText(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } }), { mainBuild: DAILY }));
-	assert.match(text, /merged with release\/2026\.12 at ccccccc\./);
-	assert.doesNotMatch(text, /The build of main is from/);
-});
-
-test('the page leaves the daily build out when the run has none', () => {
-	const text = pageText(render(rep({ header: MERGED })));
-	assert.match(text, /Tested bbbbbbb merged with main/);
-	assert.doesNotMatch(text, /The build of main is from/);
-});
-
-test('the page says "the base branch" when the base has no name', () => {
-	assert.match(pageText(render(rep({ header: { ...MERGED, mergedBaseRef: '' } }))), /merged with the base branch at ccccccc\./);
+test('the chip names a base other than main, and says "the base branch" when it has no name', () => {
+	assert.match(pageText(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } })))), /merged with release\/2026\.12 ccccccc/);
+	assert.match(pageText(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: '' } })))), /merged with the base branch ccccccc/);
 });
 
 test('the page escapes the base branch name', () => {
@@ -518,9 +491,13 @@ test('a run with no merged base keeps the chip the agent wrote', () => {
 	assert.equal(reportFromJson(rep({ header: { headSha: 'b'.repeat(40), sha: 'eeeeeee' } }), {}).chips[1], 'eeeeeee');
 });
 
-test('a report with no merged base shows no merge lines', () => {
-	const text = pageText(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY }));
-	assert.doesNotMatch(text, /Tested |merged with|The build of main is from/);
+test('a report with no merged base, or a base that is not hex, has no merge chip', () => {
+	assert.doesNotMatch(pageText(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY })), /merged with/);
+	assert.doesNotMatch(pageText(render(rep({ header: { ...MERGED, mergedBaseSha: 'zz"><b>' } }))), /merged with/);
+});
+
+test('the page has no merge sentences under the lead', () => {
+	assert.doesNotMatch(pageText(render(rep({ header: MERGED }), { mainBuild: DAILY })), /Tested bbbbbbb|To reproduce a finding|The build of main is from/);
 });
 
 // ---- The ledger ------------------------------------------------------------
@@ -1425,14 +1402,32 @@ test('a Not fixed finding is Also in latest build, citing its issue, with no gro
 	assert.equal(cardGroup(html, 1), undefined);
 });
 
-test('the info button says only what the groups are compared with, and links the daily build', () => {
+test('the info button names the comparison build and links it', () => {
 	const info = html => between(html, '<span class="ffi">', '</div>');
 	const html = info(grouped());
 	assert.match(html, /<button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">/);
-	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build<\/span><span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there\.<\/span><a class="ffi-l" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\) &#8599;<\/a><\/span>/);
+	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Comparison build<\/span><a class="ffi-l ffi-b" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\)<\/a><\/span><\/span>$/);
 	assert.doesNotMatch(html, /ffi-row|Only in branch|Also in latest build|Unknown/);
-	assert.match(info(grouped(REPLAYED, { mainBuild: undefined })), /<span class="ffi-p">Each finding[^<]*<\/span><span class="ffi-p">No build of main was available for this run\.<\/span><\/span><\/span>$/);
+	assert.match(info(grouped(REPLAYED, { mainBuild: undefined })), /<span class="ffi-h">Comparison build<\/span><span class="ffi-p">No build of main was available for this run\.<\/span><\/span><\/span>$/);
 	assert.match(REPORT_CSS, /\.ffi-pop\{[^}]*width:300px;/);
+	assert.match(REPORT_CSS, /\.ffi-b\{white-space:nowrap\}/);
+});
+
+/** The info panel of a replayed report whose header has the merge fields. */
+const gapPanel = (header, options) => between(grouped({ ...REPLAYED, header: { ...REPLAYED.header, ...header } }, options), 'id="ffi-pop"', '</div>');
+
+test('the info panel says how far the comparison build is behind the base, and which group that puts in doubt', () => {
+	const html = gapPanel(MERGED);
+	assert.ok(html.includes(`<span class="ffi-p"><a class="ffi-l" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base. Findings marked &ldquo;Only in branch&rdquo; may originate from those missing commits.</span>`));
+	assert.match(pageText(gapPanel({ ...MERGED, mainBuildBehind: 1 })), /1 commit behind the PR&rsquo;s base\. Findings marked &ldquo;Only in branch&rdquo; may originate from that missing commit\./);
+});
+
+test('the info panel has no gap line when the gap is zero or unknown, the base is not main, or there is no build', () => {
+	const { mainBuildBehind, ...unknown } = MERGED;
+	for (const header of [{ ...MERGED, mainBuildBehind: 0 }, unknown, { ...MERGED, mainBuildBehind: '3' }, { ...MERGED, mergedBaseRef: 'release/2026.12' }, { ...MERGED, mergedBaseSha: 'zz' }]) {
+		assert.doesNotMatch(gapPanel(header), /behind the PR/);
+	}
+	assert.doesNotMatch(gapPanel(MERGED, { mainBuild: undefined }), /behind the PR/);
 });
 
 test('term tooltips wait 0.4s and the info panel 0.15s, and the tabs have none', () => {

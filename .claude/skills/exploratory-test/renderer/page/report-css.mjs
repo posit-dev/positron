@@ -497,6 +497,8 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .ffi:hover .ffi-pop,.ffi:focus-within .ffi-pop{opacity:1;visibility:visible;transition:opacity .15s ease .15s,visibility 0s linear .15s}
 .ffi-h{font-weight:600;color:var(--ink);font-size:13px}
 .ffi-p{margin:0}
+.ffi-p .ffi-l{align-self:auto}
+.ffi-b{white-space:nowrap}
 .ffi-l{align-self:flex-start;color:var(--link);text-decoration:underline;text-underline-offset:2px}
 @media (max-width:820px){.ffi{display:none}.ff .cf-tabs{overflow-x:auto;scrollbar-width:none}.ff .cf-tabs::-webkit-scrollbar{display:none}.ki-bar{grid-template-columns:minmax(0,1fr) !important;gap:4px !important}.ki-sum .ki-cnt{white-space:nowrap}.ff-card .row>:last-child{padding-left:0}}
 /* At phone width a label near the right edge has no room for its tooltip, and

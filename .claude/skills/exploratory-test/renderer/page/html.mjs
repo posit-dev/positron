@@ -427,15 +427,13 @@ function groupTabs(report, groups, mainBuild) {
 	const tabs = kinds.map(k => `<label for="ff-${k.id}" class="cf-tab ff-tab ff-tab-${k.id}">`
 		+ `<span class="cf-l">${k.label} <span class="cf-cnt">${k.n}</span></span>`
 		+ `<span class="cf-g" aria-hidden="true">${k.label} ${k.n}</span></label>`).join('');
-	const commit = String(mainBuild?.commit ?? '');
 	// Dailies have no release page, so the build links to its commit.
-	const build = mainBuild?.version && /^[0-9a-f]{7,40}$/.test(commit)
-		? `<a class="ffi-l" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
+	const commit = /^[0-9a-f]{7,40}$/.test(String(mainBuild?.commit ?? '')) ? String(mainBuild.commit) : '';
+	const build = mainBuild?.version && commit
+		? `<a class="ffi-l ffi-b" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)})</a>`
 		: '<span class="ffi-p">No build of main was available for this run.</span>';
-	// The button names the popover, so a screen reader reads the explanation too.
 	const info = `<span class="ffi"><button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">${INFO_ICON}</button>`
-		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build</span>`
-		+ `<span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there.</span>${build}</span></span>`;
+		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Comparison build</span>${build}${buildGap(report, commit)}</span></span>`;
 	return { radios, bar: `<div class="cf-tabs" role="group" aria-label="Filter findings by whether they happen on main">${tabs}${info}</div>` };
 }
 
@@ -768,25 +766,20 @@ function commitLink(sha) {
 	return /^[0-9a-f]{7,40}$/.test(s) ? `<a class="ffi-l" href="${REPO_URL}/commit/${s}" target="_blank" rel="noopener">${s.slice(0, 7)}</a>` : '';
 }
 
-/**
- * The sentences that say which commits were tested: the head merged with the
- * base, and where the daily build of main sits against that base.
- */
-function mergeLines(merge, mainBuild) {
+/** The header chip that names the base commit the PR head was merged with, or '' on a run with no merge. */
+function mergeChip(merge) {
 	const base = commitLink(merge?.mergedBaseSha);
-	if (!base) {
-		return [];
+	return base ? `<code>merged with ${merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch'} ${base}</code>` : '';
+}
+
+/** The tooltip line that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
+function buildGap(report, dailyCommit) {
+	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
+	if (!dailyCommit || mergedBaseRef !== 'main' || !commitLink(base) || !Number.isInteger(n) || n < 1) {
+		return '';
 	}
-	const head = commitLink(merge.headSha);
-	const name = merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch';
-	const lines = [`${head ? `Tested ${head} merged` : 'Merged'} with ${name} at ${base}. To reproduce a finding, merge ${base} into the branch.`];
-	const daily = commitLink(mainBuild?.commit);
-	if (merge.mergedBaseRef === 'main' && daily) {
-		const n = merge.mainBuildBehind;
-		const gap = n === 0 ? 'the same commit' : Number.isInteger(n) && n > 0 ? `${daily}, ${n} ${n === 1 ? 'commit' : 'commits'} before ${base}` : `${daily}, not from ${base}`;
-		lines.push(`The build of main is from ${gap}.`);
-	}
-	return lines;
+	const count = `<a class="ffi-l" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
+	return `<span class="ffi-p">${count} behind the PR&rsquo;s base. Findings marked &ldquo;${escapeHtml(groupLabel(report, 'pr'))}&rdquo; may originate from ${n === 1 ? 'that missing commit' : 'those missing commits'}.</span>`;
 }
 
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */
@@ -1535,7 +1528,7 @@ export function renderReportHtml(report, options = {}) {
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
-	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('');
+	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('') + mergeChip(report.merge);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));
@@ -1571,7 +1564,7 @@ ${previewText ? `<meta name="description" content="${previewText}">\n` : ''}<met
 <header class="head">
 <div class="eyebrow"><span class="kicker">Exploratory test</span>${chips ? '<span class="bullet"></span>' : ''}${chips}${HEADER_ACTIONS}</div>
 <h1 class="title">${escapeHtml(report.title)}</h1>
-${report.leadHtml ? `<p class="lead">${linkIssues(report.leadHtml, options.refs)}</p>` : ''}${mergeLines(report.merge, options.mainBuild).map(l => `\n<p class="meta-line" style="font-size:13px;color:var(--muted)">${l}</p>`).join('')}
+${report.leadHtml ? `<p class="lead">${linkIssues(report.leadHtml, options.refs)}</p>` : ''}
 </header>
 
 ${renderTiles(report)}
