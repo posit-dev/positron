@@ -773,14 +773,14 @@ function mergeChip(merge) {
 	return base ? `<code>merged with ${merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch'} ${base}</code>` : '';
 }
 
-/** The tooltip sentences that say how far the daily build of main is behind the PR's base, or '' when that is not known. */
+/** The tooltip sentence that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
 function buildGap(report, dailyCommit) {
 	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
 	if (!dailyCommit || mergedBaseRef !== 'main' || !commitLink(base) || !Number.isInteger(n) || n < 1) {
 		return '';
 	}
 	const count = `<a class="ffi-l" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
-	return ` This build is ${count} behind the PR&rsquo;s base. Findings marked &ldquo;${escapeHtml(groupLabel(report, 'pr'))}&rdquo; may have been introduced by ${n === 1 ? 'that commit' : 'those commits'} rather than this PR.`;
+	return ` This build is ${count} behind the PR&rsquo;s base.`;
 }
 
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */

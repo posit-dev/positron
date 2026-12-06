@@ -1416,10 +1416,10 @@ test('the info button says what the groups are compared with, and links the dail
 /** The info panel of a replayed report whose header has the merge fields. */
 const gapPanel = (header, options) => between(grouped({ ...REPLAYED, header: { ...REPLAYED.header, ...header } }, options), 'id="ffi-pop"', '</div>');
 
-test('the info panel says how far the comparison build is behind the base, and which group that puts in doubt', () => {
+test('the info panel says how far the comparison build is behind the base', () => {
 	const html = gapPanel(MERGED);
-	assert.ok(html.includes(`also happens there. This build is <a class="ffi-l" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base. Findings marked &ldquo;Only in branch&rdquo; may have been introduced by those commits rather than this PR.</span>`));
-	assert.match(pageText(gapPanel({ ...MERGED, mainBuildBehind: 1 })), /This build is 1 commit behind the PR&rsquo;s base\. Findings marked &ldquo;Only in branch&rdquo; may have been introduced by that commit rather than this PR\./);
+	assert.ok(html.includes(`also happens there. This build is <a class="ffi-l" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base.</span>`));
+	assert.match(pageText(gapPanel({ ...MERGED, mainBuildBehind: 1 })), /This build is 1 commit behind the PR&rsquo;s base\.daily /);
 });
 
 test('the info panel has no gap line when the gap is zero or unknown, the base is not main, or there is no build', () => {
