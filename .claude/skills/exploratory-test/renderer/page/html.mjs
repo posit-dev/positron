@@ -556,7 +556,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 			? `<span class="claim">${findingNumber(report, f, group, ki)}${title}</span>`
 			: `<span class="claim f-t">${findingNumber(report, f, group, ki)}<span>${title}</span></span>`;
 		return `<a href="#f${f.n}"${group ? ` data-og="${group}"` : ''} class="row ${grid}${rejected ? ' is-rej' : ''}">`
-			+ `<span>${heard}${intended ? `<span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">No severity</span>${originTip('', 'Intended, so not a bug and given no severity.')}</span>` : pill(f.severity)}</span>`
+			+ `<span>${heard}${pill(f.severity, intended)}</span>`
 			+ `<span class="finding-cell">${claim}</span>`
 			+ status
 			+ '</a>';

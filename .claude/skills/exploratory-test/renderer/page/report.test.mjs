@@ -1233,7 +1233,7 @@ const SCENES = {
 		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.', byDesign: 'R\'s `?locator` says Escape returns NULL.' }));
 		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), intentOf(html, 1), tiles(html)].join('\n--\n');
 	},
-	'a confirmed finding the explorer found intended: Intended with no Confirmed, the dash in Severity and Related, a faded row, and out of the Findings count': () => {
+	'a confirmed finding the explorer found intended: Intended with no Confirmed, a dimmed pill, the dash in Related, a faded row, and out of the Findings count': () => {
 		const html = kiHtml(kiWith(1, { verified: 'confirmed', byDesign: 'The PR description says Escape cancels the pick.' }));
 		return [findingRow(html, 1), between(card(html, 1), '<div class="meta">', '<a class="gh-btn"')].join('\n--\n');
 	},
