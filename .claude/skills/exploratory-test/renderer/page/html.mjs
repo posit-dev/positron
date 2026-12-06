@@ -449,7 +449,7 @@ function isRejected(word) {
 }
 
 const VERDICT_TIPS = {
-	disputed: 'The verifier thinks this may not be a bug. The finding explains why.',
+	disputed: 'The verifier thinks this may not be a bug. The finding explains why. Still counted.',
 	unresolved: 'The verifier couldn&rsquo;t confirm or rule this out. The finding has the details.',
 	// The run's own label for a finding seen but reproduced 0 times; a verifier's verdict replaces it.
 	unproven: 'The run saw this but couldn&rsquo;t reproduce it, and verification didn&rsquo;t check it.',
@@ -463,15 +463,27 @@ function verdictTag(word, focusable = true) {
 	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${tip}</span>`;
 }
 
+const DESIGN_TIPS = {
+	'Intended': 'Confirmed as designed, with a source in the finding. Not counted as a bug.',
+	'Possibly by design': 'This may be intended behaviour. The finding explains why. Not counted as a bug.',
+};
+
+/** Intended or Possibly by design when a source says the finding's behavior is intended, else null. */
+function designLabel(f) {
+	return f.byDesign ? 'Intended' : f.design ? 'Possibly by design' : null;
+}
+
 /**
- * The tag on a finding a source says is intended, with that source on hover:
- * Intended when a source settles it (`byDesign`, from the explorer or the
- * verifier), Possibly by design when it only hints at it. In its table row,
- * or focusable in its card's meta line.
+ * A finding's one verdict tag, or '': Intended, then Possibly by design, then
+ * a rejected verdict (Disputed, Unresolved). In its table row, or focusable in
+ * its card's meta line.
  */
-function designTag(f, focusable = true) {
-	const [label, tip] = f.byDesign ? ['Intended', f.byDesignHtml] : ['Possibly by design', f.designHtml];
-	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${originTip(label, tip, !focusable)}</span>`;
+function findingTag(f, word, focusable = true) {
+	const label = designLabel(f);
+	if (!label) {
+		return isRejected(word) ? verdictTag(word, focusable) : '';
+	}
+	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${originTip(label, DESIGN_TIPS[label], !focusable)}</span>`;
 }
 
 /** `html` with `tag` after its last word, the two kept on one line so the tag never wraps alone. */
@@ -508,8 +520,8 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const muted = text => line(`<span class="ki-state">${text}</span>`);
 		const lines = [];
 		// A finding verify rejected never reads as a fix that failed or an issue
-		// that came back: it keeps only the issue's number.
-		const rejected = isRejected(word);
+		// that came back: it keeps only the issue's number. So does one not counted as a bug.
+		const rejected = isRejected(word) || Boolean(designLabel(f));
 		if (failed.length || back.length) {
 			const own = first(failed.length ? failed : back, failed.length ? 'fixes that didn&rsquo;t hold' : 'issues that came back');
 			lines.push(rejected ? muted(own) : line(`<span class="ki-reg">${ICON.x}${failed.length ? (failed.some(n => ki.partly?.has(n)) ? 'Partly fixed' : 'Not fixed') : 'Regressed'}</span><span class="ki-state">${own}</span>`));
@@ -526,23 +538,25 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 			lines.push(muted(`Won&rsquo;t fix? ${first(f.intended, 'issues closed as not planned')}`));
 		}
 		const up = i === report.findings.length - 1 ? ' og-up' : '';
-		const status = lines.length
+		// On an intended finding a fix or duplicate guess contradicts "not a bug": the card still lists them.
+		// One that is possibly by design keeps them, since it may still be a bug.
+		const intended = Boolean(f.byDesign);
+		const status = lines.length && !intended
 			? `<span class="ki-st">${lines.join('')}</span>`
-			: notReported(f, word, group, ki, refs)
+			: !intended && notReported(f, word, group, ki, refs)
 				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This bug also happens on main and no GitHub issue matches it.')}</span></span>`
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
-				+ `${originTip('', 'No related issues or PRs found.')}</span></span>`;
+				+ `${originTip('', intended && lines.length ? 'Not counted as a bug, so no fix or duplicate is suggested. The finding lists the related issues.' : 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
-		// Intended stands in for any verdict; Possibly by design sits beside one.
-		const tags = f.byDesign ? designTag(f, false) : `${rejected ? verdictTag(word, false) : ''}${f.design ? designTag(f, false) : ''}`;
+		const tags = findingTag(f, word, false);
 		const title = tags ? withLastWord(f.rowTitle, tags) : f.rowTitle;
 		// The number's tooltip is hidden from screen readers, so the row starts with the group.
 		const heard = group && group !== 'none' ? `<span class="og-sr">${groupLabel(report, group)}, </span>` : '';
 		const claim = group === null
 			? `<span class="claim">${findingNumber(report, f, group, ki)}${title}</span>`
 			: `<span class="claim f-t">${findingNumber(report, f, group, ki)}<span>${title}</span></span>`;
-		return `<a href="#f${f.n}"${group ? ` data-og="${group}"` : ''} class="row ${grid}${rejected || f.design || f.byDesign ? ' is-rej' : ''}">`
-			+ `<span>${heard}${pill(f.severity, Boolean(f.byDesign))}</span>`
+		return `<a href="#f${f.n}"${group ? ` data-og="${group}"` : ''} class="row ${grid}${rejected ? ' is-rej' : ''}">`
+			+ `<span>${heard}${intended ? `<span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">No severity</span>${originTip('', 'Intended, so not a bug and given no severity.')}</span>` : pill(f.severity)}</span>`
 			+ `<span class="finding-cell">${claim}</span>`
 			+ status
 			+ '</a>';
@@ -1044,7 +1058,8 @@ function notReported(f, word, group, ki, refs) {
 }
 
 function cardIssueItems(f, word, ki, refs, group) {
-	const rejected = isRejected(word);
+	// A finding not counted as a bug never says Not fixed or Regressed either.
+	const rejected = isRejected(word) || Boolean(designLabel(f));
 	const failed = ki?.fixFailed.get(f.n) ?? [];
 	const back = ki?.cameBack.get(f.n) ?? [];
 	// A label is a prefix, or a function of the numbers when they sit mid-label (`Fixed in #N?`).
@@ -1078,17 +1093,12 @@ function renderFindingCard(f, report, options) {
 	const unreported = notReported(f, word, group, options.ki, options.refs);
 	const issue = issueLink(f, report, unreported ? { ...options, alsoOnMain: true } : options);
 	const context = [];
-	if (f.byDesign) {
-		context.push(designTag(f));
-	} else {
-		if (word === 'confirmed') {
-			context.push(`<span class="confirmed">${ICON.check(12)}Confirmed</span>`);
-		} else if (word) {
-			context.push(verdictTag(word));
-		}
-		if (f.design) {
-			context.push(designTag(f));
-		}
+	if (word === 'confirmed' && !f.byDesign) {
+		context.push(`<span class="confirmed">${ICON.check(12)}Confirmed</span>`);
+	}
+	const tag = findingTag(f, word);
+	if (tag) {
+		context.push(tag);
 	}
 	if (f.reproduced) {
 		context.push(`<span class="reproduced">Reproduced ${escapeHtml(f.reproduced)}</span>`);
@@ -1127,6 +1137,10 @@ function renderFindingCard(f, report, options) {
 	const comparison = f.observedHtml || f.expectedHtml
 		? `<div class="f-cmp ${f.severity}">${half('f-cmp-o', 'Observed', f.observedHtml)}${half('f-cmp-e', 'Expected', f.expectedHtml)}</div>`
 		: '';
+	// The source that says the behavior is intended, which the tag's hover points to.
+	const intent = f.byDesign || f.design
+		? `<div class="f-sec f-intent"><div class="f-lab">${f.byDesign ? 'Why it is intended' : 'Why it may be intended'}</div><p class="f-txt">${f.byDesign ? f.byDesignHtml : f.designHtml}</p></div>`
+		: '';
 
 	// Text only: each step's screenshots open from its icon.
 	// Setup is a list, one line per precondition, each with its own P over the
@@ -1156,7 +1170,7 @@ function renderFindingCard(f, report, options) {
 
 	return `<article id="f${f.n}" class="card${f.severity === 'major' ? ' major' : ''}">
 ${linkIssues(linkFiles(`${head}
-${comparison}
+${comparison}${intent && `\n${intent}`}
 ${repro}
 ${details}`, files), options.refs)}
 ${renderShotLinks(f, comparisonOf)}
@@ -1184,8 +1198,8 @@ function renderCoverage(report, options = {}) {
 	const ki = options.ki;
 	// What the row showed about the linked issues leads its result, after any
 	// finding link. One tag per outcome, listing its issues: "Also observed #1, #2".
-	// The issues of findings verify rejected: never "Not fixed" or "Regressed".
-	const rejectedIssues = new Set((report.findings ?? []).filter(f => isRejected(statusWord(f)))
+	// The issues of findings verify rejected or that may be intended: never "Not fixed" or "Regressed".
+	const rejectedIssues = new Set((report.findings ?? []).filter(f => isRejected(statusWord(f)) || designLabel(f))
 		.flatMap(f => [...(ki?.fixFailed.get(f.n) ?? []), ...(ki?.cameBack.get(f.n) ?? [])].map(i => i.number)));
 	const kiTags = row => {
 		const groups = new Map();

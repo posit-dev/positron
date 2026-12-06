@@ -285,6 +285,8 @@ const KI_REPORT = {
 	],
 	verification: KI_VERIFICATION,
 };
+/** A card's section on why its finding may be intended. */
+const intentOf = (html, n) => /<div class="f-sec f-intent">[\s\S]*?<\/p><\/div>/.exec(card(html, n))?.[0] ?? '';
 /** KI_REPORT with finding `n`'s fields replaced. */
 const kiWith = (n, fields) => ({ ...KI_REPORT, findings: KI_REPORT.findings.map(f => (f.n === n ? { ...f, ...fields } : f)) });
 const KI_LEDGER = `## S01 - fix one
@@ -1223,20 +1225,27 @@ const SCENES = {
 		assert.deepEqual(missing, [], `tags with no tooltip: ${missing.join(', ')}`);
 		return [...new Set(tags.map(t => `${t[1]}: ${t[3]}`))].join('\n');
 	},
-	'a finding a source suggests is intended: Possibly by design in its row and on its card, with the source on hover': () => {
+	'a finding a source suggests is intended: Possibly by design in its row and on its card, the source in the card, and its Related matches kept': () => {
 		const html = kiHtml(kiWith(1, { design: 'The PR description says a new figure starts when code comes from `another file`.' }));
-		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), tiles(html)].join('\n--\n');
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), intentOf(html, 1), tiles(html)].join('\n--\n');
 	},
-	'a finding the verifier found intended: Intended with its source in place of Disputed, and left out of the Findings count': () => {
+	'a finding the verifier found intended: Intended alone in place of Disputed, its source in the card, and left out of the Findings count': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.', byDesign: 'R\'s `?locator` says Escape returns NULL.' }));
-		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), tiles(html)].join('\n--\n');
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), intentOf(html, 1), tiles(html)].join('\n--\n');
 	},
-	'a confirmed finding the explorer found intended: Intended with its source, a dimmed pill, a faded row, and out of the Findings count': () => {
+	'a confirmed finding the explorer found intended: Intended with no Confirmed, the dash in Severity and Related, a faded row, and out of the Findings count': () => {
 		const html = kiHtml(kiWith(1, { verified: 'confirmed', byDesign: 'The PR description says Escape cancels the pick.' }));
 		return [findingRow(html, 1), between(card(html, 1), '<div class="meta">', '<a class="gh-btn"')].join('\n--\n');
 	},
 	'a confirmed finding marked possibly by design: a faded row with its tag': () => findingRow(kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.' })), 1),
-	'a disputed finding marked possibly by design: a faded row with both tags': () => findingRow(kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.' })), 1),
+	'a disputed finding marked possibly by design: one tag, Possibly by design, in its row and on its card': () => {
+		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.' }));
+		const row = findingRow(html, 1);
+		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');
+		assert.equal(row.match(/class="og vtag"/g)?.length, 1, row);
+		assert.equal(context.match(/class="og vtag"/g)?.length, 1, context);
+		return [row, context].join('\n--\n');
+	},
 	'a disputed finding whose fix did not hold: a faded row with its tag and plain number, Fixes on its card and in Coverage, never Not fixed': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed' }));
 		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');

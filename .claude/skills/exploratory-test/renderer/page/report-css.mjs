@@ -464,7 +464,7 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .row.is-rej .claim .n{opacity:.7}
 .vtag{display:inline-block;padding:0 6px;border:1px solid var(--vtag-border);background:var(--vtag-bg);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--body);vertical-align:1px;white-space:nowrap;cursor:help}
 .row .vtag{margin-left:8px}
-.og.vtag .og-tip{left:0;right:auto}
+.og.vtag .og-tip{left:0;right:auto;transform:none;width:260px;white-space:normal}
 .vtag:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .nowrap{white-space:nowrap}
 .og-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
