@@ -23,7 +23,7 @@ import { resolveFiles, linkFiles, linkFilePaths, renderFileViewers, renderTestFi
 import { CARD_FILE, CARD_HEIGHT, CARD_WIDTH, writeCard } from './og-card.mjs';
 import { readKnownIssues } from '../agents/finish.mjs';
 import { issueLink, possiblyKnown, renderCopyButton, renderFeedbackRow, renderIssueBlock, renderIssueButton, renderLinkButton, renderPromptBlock } from './card-actions.mjs';
-import { capitalize, ICON, logFile, REPO_URL, SEVERITY_LABEL, statusWord } from './page-common.mjs';
+import { bugCounts, capitalize, ICON, logFile, REPO_URL, SEVERITY_LABEL, statusWord } from './page-common.mjs';
 import { BOOT_SCRIPT, CODE_CHIP_SCRIPT, COPY_SCRIPT, FEEDBACK_SCRIPT, FILE_FLASH_SCRIPT, HEADER_ACTIONS, ISSUE_SCRIPT, KI_LIST_SCRIPT, KI_SCRIPT, LINK_SCRIPT, PAGE_SCRIPT } from './page-scripts.mjs';
 
 // The skill that writes these reports. A source link rather than a docs page,
@@ -97,6 +97,9 @@ function renderTiles(report) {
 		{ count: sev.major, color: 'var(--major-dot)', word: 'major' },
 		{ count: sev.moderate, color: 'var(--moderate-dot)', word: 'moderate' },
 		{ count: sev.minor, color: 'var(--minor-dot)', word: 'minor' },
+		// Left out of the number: a source says the behavior is intended.
+		{ count: report.intendedCount ?? 0, color: 'var(--notrun-bar)', word: 'intended' },
+		{ count: report.designCount ?? 0, color: 'var(--notrun-bar)', word: 'possibly by design' },
 	].filter(s => s.count > 0);
 	const findingsTile = tile(hasFindings ? '#findings' : null, 'Jump to Findings',
 		'<div class="tile-label">Findings</div>'
@@ -459,9 +462,14 @@ function verdictTag(word, focusable = true) {
 	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${tip}</span>`;
 }
 
-/** The tag on a finding a source suggests is intended, with that source on hover: in its table row, or focusable in its card's meta line. */
+/**
+ * The tag on a finding a source says is intended, with that source on hover:
+ * Intended when the verifier settled it, Possibly by design when the explorer
+ * only saw a hint. In its table row, or focusable in its card's meta line.
+ */
 function designTag(f, focusable = true) {
-	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>Possibly by design${originTip('Possibly by design', f.designHtml, !focusable)}</span>`;
+	const [label, tip] = f.byDesign ? ['Intended', `The verifier found this is intended: ${f.byDesignHtml}`] : ['Possibly by design', f.designHtml];
+	return `<span class="og vtag"${focusable ? ' tabindex="0"' : ''}>${label}${originTip(label, tip, !focusable)}</span>`;
 }
 
 /** `html` with `tag` after its last word, the two kept on one line so the tag never wraps alone. */
@@ -523,7 +531,8 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
-		const tags = `${rejected ? verdictTag(word, false) : ''}${f.design ? designTag(f, false) : ''}`;
+		// The verifier's Intended stands in for its Disputed.
+		const tags = f.byDesign ? designTag(f, false) : `${rejected ? verdictTag(word, false) : ''}${f.design ? designTag(f, false) : ''}`;
 		const title = tags ? withLastWord(f.rowTitle, tags) : f.rowTitle;
 		// The number's tooltip is hidden from screen readers, so the row starts with the group.
 		const heard = group && group !== 'none' ? `<span class="og-sr">${groupLabel(report, group)}, </span>` : '';
@@ -1067,13 +1076,17 @@ function renderFindingCard(f, report, options) {
 	const unreported = notReported(f, word, group, options.ki, options.refs);
 	const issue = issueLink(f, report, unreported ? { ...options, alsoOnMain: true } : options);
 	const context = [];
-	if (word === 'confirmed') {
-		context.push(`<span class="confirmed">${ICON.check(12)}Confirmed</span>`);
-	} else if (word) {
-		context.push(verdictTag(word));
-	}
-	if (f.design) {
+	if (f.byDesign) {
 		context.push(designTag(f));
+	} else {
+		if (word === 'confirmed') {
+			context.push(`<span class="confirmed">${ICON.check(12)}Confirmed</span>`);
+		} else if (word) {
+			context.push(verdictTag(word));
+		}
+		if (f.design) {
+			context.push(designTag(f));
+		}
 	}
 	if (f.reproduced) {
 		context.push(`<span class="reproduced">Reproduced ${escapeHtml(f.reproduced)}</span>`);
@@ -1465,16 +1478,11 @@ function knownDuplicates(report, options) {
 	});
 	const byNumber = map => new Map([...map].filter(([n]) => kept(n)));
 	const v = report.verification;
-	const severityCounts = { major: 0, moderate: 0, minor: 0 };
-	for (const f of findings) {
-		if (f.severity in severityCounts) { severityCounts[f.severity]++; }
-	}
 	return {
 		report: {
 			...report,
 			findings,
-			severityCounts,
-			findingCount: findings.length,
+			...bugCounts(findings),
 			coverage: { ...report.coverage, exercised },
 			verification: v && { ...v, verdicts: v.verdicts.filter(x => kept(x.n)), origin: byNumber(v.origin), originReason: byNumber(v.originReason) },
 		},

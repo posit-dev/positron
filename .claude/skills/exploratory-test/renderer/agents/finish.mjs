@@ -108,7 +108,8 @@ const SEVERITIES = ['major', 'moderate', 'minor'];
  * The verifier's reply: the fenced `json` block it opens with, and its notes
  * after the block. Anything before the block is its notes to itself, and is
  * dropped. `findings` maps a finding number to `{ verified, known, intended,
- * feature, title, fix }`, `linked` an issue number to its severity, `unmet`
+ * design, feature, title, fix }`, where `design` is the source that settles the
+ * behavior is intended, `linked` an issue number to its severity, `unmet`
  * one the run did not meet to why, and
  * `problem` says why the block could not be read, or is ''. An entry it
  * cannot read is skipped, so one bad entry costs only that finding.
@@ -151,7 +152,7 @@ export function parseVerifyReply(text) {
 			const dupes = Array.isArray(f.dupes)
 				? f.dupes.filter(x => matched.has(x?.issue) && typeof x.why === 'string' && x.why.trim()).map(x => ({ issue: x.issue, why: x.why.trim() }))
 				: [];
-			out.findings.set(f.n, { verified, known: issues(f.known), intended: issues(f.intended), feature: words(f.feature), title: words(f.title), cause: prose(f.cause), observed: prose(f.observed), tests: testsCorrection(f.tests), fix: Array.isArray(f.fix) ? f.fix.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [], log, shots, setup, dupes });
+			out.findings.set(f.n, { verified, known: issues(f.known), intended: issues(f.intended), design: prose(f.design), feature: words(f.feature), title: words(f.title), cause: prose(f.cause), observed: prose(f.observed), tests: testsCorrection(f.tests), fix: Array.isArray(f.fix) ? f.fix.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [], log, shots, setup, dupes });
 		}
 	}
 	for (const l of Array.isArray(data?.linked) ? data.linked : []) {
@@ -377,6 +378,8 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 			verified: v.verified,
 			...(v.known.length ? { known: v.known } : {}),
 			...(v.intended.length ? { intended: v.intended } : {}),
+			// A source that settles the behavior is intended: the page shows Intended, not a bug.
+			...(v.design ? { byDesign: v.design } : {}),
 			...(v.dupes.length ? { dupes: v.dupes } : {}),
 			...corrections,
 			...(corrected.length ? { corrected, explorer: Object.fromEntries(corrected.map(key => [key, f[key] ?? null])) } : {}),

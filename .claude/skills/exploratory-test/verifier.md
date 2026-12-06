@@ -140,6 +140,14 @@ to mark each finding, so nothing else goes in it:
   match does not change the verdict.
 - `intended`: the issues closed as not planned that the finding matched, when
   there are any. It does not change the verdict either.
+- `design`: when a source settles that the finding's behavior is intended,
+  that source and what it says, in one line ("R's `?locator` says it returns
+  NULL when the user presses Escape"). A test that asserts the behavior, the
+  docs (Positron's, an R or Python help page, a setting's description) or the
+  PR description that states it settles it; a comment that only hints at it
+  does not. Give it with the `false positive` verdict. The page then marks the
+  finding Intended, with this source, in place of the verdict, and leaves it
+  out of the bug count.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its
@@ -194,8 +202,9 @@ section is for what the verdict cannot say.
 - A finding you CONFIRM gets one line: the evidence that convinced you that
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
-- A finding whose behavior a test asserts gets one line: the test, and that
-  it may be intended.
+- A finding with `design` gets one line: the source, and where it says so.
+  One whose behavior a test asserts only in part gets one line: the test, and
+  that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that
   describes behavior a user would not expect, such as a prompt left
   unanswered that went ahead anyway, gets one line: the scenario and what

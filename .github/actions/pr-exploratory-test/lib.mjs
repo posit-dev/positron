@@ -527,25 +527,30 @@ export function renderGateSummary(testable, reason, note, cost) {
 /**
  * The per-severity breakdown ("2 moderate · 3 minor") of report.json's
  * findings, less `demoted`, the numbers of the ones the page lists as known
- * issues. A finding a source suggests is intended (`design`) is not counted as
- * a bug: it follows as "1 possibly by design". The total only shows when there
- * is nothing to break down: no findings, or none with a severity.
+ * issues. A finding a source says is intended is not counted as a bug: the
+ * verifier's (`byDesign`) follows as "1 intended", the explorer's (`design`)
+ * as "1 possibly by design". The total only shows when there is nothing to
+ * break down: no findings, or none with a severity.
  */
 function tallyFindings(report, demoted = []) {
 	const shown = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
-	const findings = shown.filter(f => !f.design);
+	const findings = shown.filter(f => !f.design && !f.byDesign);
 	const severityCounts = { major: 0, moderate: 0, minor: 0 };
 	for (const f of findings) {
 		if (f.severity in severityCounts) {
 			severityCounts[f.severity]++;
 		}
 	}
-	const design = shown.length - findings.length;
-	if (!design) {
+	const intended = shown.filter(f => f.byDesign).length;
+	const design = shown.length - findings.length - intended;
+	if (!intended && !design) {
 		return formatTally(severityCounts, findings.length);
 	}
-	const bugs = findings.length ? `${formatTally(severityCounts, findings.length)} \u00b7 ` : '';
-	return `${bugs}${design} possibly by design`;
+	return [
+		findings.length ? formatTally(severityCounts, findings.length) : '',
+		intended ? `${intended} intended` : '',
+		design ? `${design} possibly by design` : '',
+	].filter(Boolean).join(' \u00b7 ');
 }
 
 /** "2 moderate \u00b7 3 minor" from per-severity counts, or the total when no severity has any. */

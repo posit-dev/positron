@@ -1225,7 +1225,11 @@ const SCENES = {
 	},
 	'a finding a source suggests is intended: Possibly by design in its row and on its card, with the source on hover': () => {
 		const html = kiHtml(kiWith(1, { design: 'The PR description says a new figure starts when code comes from `another file`.' }));
-		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"')].join('\n--\n');
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), tiles(html)].join('\n--\n');
+	},
+	'a finding the verifier found intended: Intended with its source in place of Disputed, and left out of the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.', byDesign: 'R\'s `?locator` says Escape returns NULL.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), tiles(html)].join('\n--\n');
 	},
 	'a disputed finding whose fix did not hold: a faded row with its tag and plain number, Fixes on its card and in Coverage, never Not fixed': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed' }));
@@ -1713,6 +1717,16 @@ test('a duplicate leaves every count: the tiles and the link card count only wha
 	assert.deepEqual(demoted.map(d => [d.issue.number, d.wontFix]), [[503, true], [501, false]]);
 	assert.deepEqual(report.severityCounts, { major: 0, moderate: 0, minor: 4 });
 	assert.equal(report.findingCount, 4);
+});
+
+test('a finding a source says is intended leaves the severity counts and is counted apart', () => {
+	const json = { ...DUPES, findings: DUPES.findings.map((f, i) => (i === 0 ? { ...f, byDesign: 'the docs say so' } : i === 1 ? { ...f, design: 'a comment hints at it' } : f)) };
+	const report = reportFromJson(json, { ledger: DUPE_LEDGER });
+	const total = DUPES.findings.length;
+	assert.equal(report.findingCount, total - 2);
+	assert.equal(report.intendedCount, 1);
+	assert.equal(report.designCount, 1);
+	assert.equal(Object.values(report.severityCounts).reduce((a, b) => a + b, 0), total - 2);
 });
 
 test('Only in PR says Similar, Unknown keeps Dupe, an unconfirmed match says Related, and a closed fixed issue reads Regressed', () => {

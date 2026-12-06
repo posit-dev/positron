@@ -482,27 +482,31 @@ different row run in its place is a tool error, not a finding. A proven bug
 belongs in the report even if the change did not introduce it.
 
 Before you give a finding a severity, check that the behavior is not meant.
-Look in this order, and stop at the first source that settles it:
+Look at these sources:
 
 1. The PR description and the text of the issues it links: the behavior it
    says it changes, the gaps it admits, what it leaves out. This matters most
    when the finding did not fail on main: the PR may have changed it on
    purpose.
-2. The docstring or comments on the code the Cause names, and the message of
-   the commit that added it (`git blame`, then `git show`).
-3. A test that asserts the behavior you saw.
+2. A test that asserts the behavior you saw.
+3. The docs: Positron's own, the R or Python help page for the function
+   (`?locator`, `help(...)`), and the setting's description.
 4. The same behavior in R or Python themselves, in upstream VS Code, or in
-   RStudio.
-5. The docs, the setting's description, and the supported versions.
+   RStudio, and the supported versions.
+5. The docstring or comments on the code the Cause names, and the message of
+   the commit that added it (`git blame`, then `git show`).
 
-When a source says the behavior is intended, it is not a finding: add a
+A test that asserts the behavior, docs that state it, or a PR description that
+states it settles it: the behavior is intended and it is not a finding. Add a
 Noticed line, `O03 - <what you saw> - intended: <the source, in a phrase>`.
-When a source suggests it but does not settle it, keep the finding and set
-`design` to one line that names the source and what it says ("The PR
-description says a new figure starts when code comes from another file."). The
-page marks it Possibly by design, and the PR comment does not count it as a
-bug. A Cause never quotes code that explains the behavior as deliberate while
-calling it a bug: that finding gets `design`, or is not a finding.
+Set `design` only for a weaker hint, such as a docstring, comment or commit
+message that suggests the behavior is meant but does not cover the exact case
+you saw: keep the finding, and set `design` to one line that names the source
+and what it says ("The comment on drawPlot says a new figure starts per
+file, but not for code sent from the console."). The page marks it Possibly by
+design and does not count it as a bug. A Cause never quotes code that explains
+the behavior as deliberate while calling it a bug: that finding gets `design`,
+or is not a finding.
 
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
@@ -650,7 +654,7 @@ field it can have:
 	"feature": "<feature>",
 	"title": "<concise claim>",
 	"impact": "<how the bug affects users, in one or two sentences>",
-	"design": "<only when a source suggests the behavior is intended: the source and what it says, in one line>",
+	"design": "<only when a hint suggests the behavior is intended but does not settle it: the source and what it says, in one line>",
 	"preconditions": [
 		{ "name": "<2 to 4 words, for Coverage, e.g. `slow.py`>", "text": "<the full line the finding shows, e.g. `slow.py`, which builds tables that are slow to summarize; the step that runs it comes first>" }
 	],
@@ -681,7 +685,7 @@ field it can have:
 }
 ```
 
-Leave out `design` unless a source suggests the behavior is intended,
+Leave out `design` unless a hint suggests the behavior is intended,
 `preconditions` when nothing is needed, `evidence`, `errors` and
 `cause` when there is nothing for them, and `needs` and `main` when the brief
 has no main build. A step's `log` is on a scenario's first
@@ -851,7 +855,7 @@ renderer:
 request, or from `gh pr view --json number,url` on the branch. Coverage, Logs,
 Files and Environment come from `ledger.md`, so the report does not repeat
 them.
-Leave out `verified`, `known`, `intended`, `where`, `verification`
+Leave out `verified`, `known`, `intended`, `byDesign`, `where`, `verification`
 and `cost`: the passes after you write them.
 
 `result` says what the change now does for a user, in their terms. Where it

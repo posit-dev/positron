@@ -219,6 +219,13 @@ test('renderStepSummary counts a finding marked possibly by design apart from th
 	assert.match(renderStepSummary({ findings: [design(1)] }, 'https://cdn.example/run'), /^\*\*1 possibly by design\*\*$/m);
 });
 
+test('renderStepSummary counts a finding the verifier found intended apart from the bugs, even when disputed', () => {
+	const intended = n => ({ ...finding(n, 'minor'), verified: 'disputed', design: 'a comment hints at it', byDesign: 'R\'s ?locator says so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), intended(2), design(3)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [intended(1)] }, 'https://cdn.example/run'), /^\*\*1 intended\*\*$/m);
+});
+
 test('renderStepSummary points at the artifact when nothing was published', () => {
 	const summary = renderStepSummary(SUMMARY, '');
 	// A dead link is worse than no link.

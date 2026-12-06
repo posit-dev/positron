@@ -53,8 +53,8 @@ test('parseVerifyReply skips each entry it cannot read, and keeps the rest', () 
 		linked: [{ issue: 5678, severity: 'Moderate' }, { issue: 5301, severity: 'awful' }, { issue: '9', severity: 'minor' }],
 	}));
 	assert.deepEqual(Object.fromEntries(r.findings), {
-		1: { verified: 'confirmed', known: [15102], intended: [], feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
-		4: { verified: 'unresolved', known: [], intended: [14210], feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
+		1: { verified: 'confirmed', known: [15102], intended: [], design: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
+		4: { verified: 'unresolved', known: [], intended: [14210], design: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
 	});
 	assert.deepEqual([...r.linked], [[5678, 'moderate']]);
 	assert.deepEqual([...issueMatches(r, 'known')], [[1, [15102]]]);
@@ -81,6 +81,13 @@ test('applyVerification records the linked issues the run did not meet', () => {
 	assert.deepEqual(out.verification.linked, [{ issue: 20, severity: 'minor' }]);
 	assert.deepEqual(out.verification.unmet, [{ issue: 21, why: 'only the title fits' }]);
 	assert.equal(apply(REPORT, verdicts([1, 'confirmed'])).verification.unmet, undefined);
+});
+
+test('applyVerification marks a finding the verifier found intended with its source, and leaves the others alone', () => {
+	const out = apply(REPORT, verdicts([1, 'false positive', { design: ' R\'s ?locator says Escape returns NULL ' }], [2, 'confirmed', { design: ' ' }]));
+	assert.equal(out.findings[0].byDesign, 'R\'s ?locator says Escape returns NULL');
+	assert.equal(out.findings[0].verified, 'disputed');
+	assert.equal(out.findings[1].byDesign, undefined);
 });
 
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {

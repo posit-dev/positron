@@ -9,6 +9,7 @@
 
 import { join } from 'node:path';
 import { parseLedger, parseLogField, verifyText } from '../shared/ledger.mjs';
+import { bugCounts } from './page-common.mjs';
 import { basename, block, formatMinutes, inline, isDefaultsOnly, modelDisplayName, plainText, safeUrl, sentenceCase } from '../shared/text.mjs';
 
 const TEST_LEVEL = { unit: 'Unit', extension: 'Extension', e2e: 'E2E' };
@@ -115,6 +116,9 @@ function findingFromJson(f) {
 		// The source that suggests the behavior is intended, when one does.
 		design: f.design ?? '',
 		designHtml: f.design ? inline(f.design) : '',
+		// The verifier's source that settles the behavior is intended.
+		byDesign: f.byDesign ?? '',
+		byDesignHtml: f.byDesign ? inline(f.byDesign) : '',
 		// The explorer's opening sentence for the issue.
 		summaryHtml: f.summary ? inline(f.summary) : '',
 		observedHtml: f.observed ? inline(f.observed) : '',
@@ -178,10 +182,6 @@ export function reportFromJson(json, { ledger } = {}) {
 	const fromLedger = parseLedger(ledger);
 	const coverage = fromLedger ?? { exercised: [], notExercised: [], notExercisedListed: true };
 	fillStepErrors(findings, coverage);
-	const severityCounts = { major: 0, moderate: 0, minor: 0 };
-	for (const f of findings) {
-		if (f.severity in severityCounts) { severityCounts[f.severity]++; }
-	}
 	const pr = header.pr?.number && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(header.pr.repo ?? '')
 		? { number: header.pr.number, url: `https://github.com/${header.pr.repo}/pull/${header.pr.number}` }
 		: undefined;
@@ -193,8 +193,7 @@ export function reportFromJson(json, { ledger } = {}) {
 		leadHtml: leadHtml(header.result ?? ''),
 		scopeHtml: scopeHtml(header.tested ?? ''),
 		findings,
-		severityCounts,
-		findingCount: findings.length,
+		...bugCounts(findings),
 		coverage,
 		scenarios: scenarioCounts(coverage),
 		runDetails: withEnvironment(details.length ? details : null, fromLedger?.environment),
