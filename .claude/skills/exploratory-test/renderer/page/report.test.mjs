@@ -1418,7 +1418,7 @@ const gapPanel = (header, options) => between(grouped({ ...REPLAYED, header: { .
 
 test('the info panel says how far the comparison build is behind the base', () => {
 	const html = gapPanel(MERGED);
-	assert.ok(html.includes(`also happens there. This build is <a class="ffi-l" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base.</span>`));
+	assert.ok(html.includes(`also happens there. This build is <a class="ffi-l ffi-b" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base.</span>`));
 	assert.match(pageText(gapPanel({ ...MERGED, mainBuildBehind: 1 })), /This build is 1 commit behind the PR&rsquo;s base\.daily /);
 });
 

@@ -779,7 +779,7 @@ function buildGap(report, dailyCommit) {
 	if (!dailyCommit || mergedBaseRef !== 'main' || !commitLink(base) || !Number.isInteger(n) || n < 1) {
 		return '';
 	}
-	const count = `<a class="ffi-l" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
+	const count = `<a class="ffi-l ffi-b" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
 	return ` This build is ${count} behind the PR&rsquo;s base.`;
 }
 
