@@ -430,10 +430,11 @@ function groupTabs(report, groups, mainBuild) {
 	// Dailies have no release page, so the build links to its commit.
 	const commit = /^[0-9a-f]{7,40}$/.test(String(mainBuild?.commit ?? '')) ? String(mainBuild.commit) : '';
 	const build = mainBuild?.version && commit
-		? `<a class="ffi-l ffi-b" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)})</a>`
+		? `<a class="ffi-l ffi-b" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
 		: '<span class="ffi-p">No build of main was available for this run.</span>';
 	const info = `<span class="ffi"><button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">${INFO_ICON}</button>`
-		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Comparison build</span>${build}${buildGap(report, commit)}</span></span>`;
+		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build</span>`
+		+ `<span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there.${buildGap(report, commit)}</span>${build}</span></span>`;
 	return { radios, bar: `<div class="cf-tabs" role="group" aria-label="Filter findings by whether they happen on main">${tabs}${info}</div>` };
 }
 
@@ -772,14 +773,14 @@ function mergeChip(merge) {
 	return base ? `<code>merged with ${merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch'} ${base}</code>` : '';
 }
 
-/** The tooltip line that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
+/** The tooltip sentences that say how far the daily build of main is behind the PR's base, or '' when that is not known. */
 function buildGap(report, dailyCommit) {
 	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
 	if (!dailyCommit || mergedBaseRef !== 'main' || !commitLink(base) || !Number.isInteger(n) || n < 1) {
 		return '';
 	}
 	const count = `<a class="ffi-l" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
-	return `<span class="ffi-p">${count} behind the PR&rsquo;s base. Findings marked &ldquo;${escapeHtml(groupLabel(report, 'pr'))}&rdquo; may originate from ${n === 1 ? 'that missing commit' : 'those missing commits'}.</span>`;
+	return ` This build is ${count} behind the PR&rsquo;s base. Findings marked &ldquo;${escapeHtml(groupLabel(report, 'pr'))}&rdquo; may have been introduced by ${n === 1 ? 'that commit' : 'those commits'} rather than this PR.`;
 }
 
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */
