@@ -459,14 +459,13 @@ const MERGED = { headSha: 'b'.repeat(40), mergedBaseSha: 'c'.repeat(40), mergedB
 const DAILY = { version: 'v', commit: 'd'.repeat(40) };
 const eyebrow = html => between(html, '<div class="eyebrow">', '</div>');
 
-test('the header names the merged base in a chip after the PR head', () => {
-	const html = eyebrow(render(rep({ header: MERGED }), { mainBuild: DAILY }));
-	assert.match(html, new RegExp(`<code>bbbbbbb</code><code>merged with main <a class="ffi-l" href="[^"]*/commit/${'c'.repeat(40)}" target="_blank" rel="noopener">ccccccc</a></code>`));
+test('on a merge run the commit chip names the merged base on hover', () => {
+	assert.ok(eyebrow(render(rep({ header: MERGED }), { mainBuild: DAILY })).includes('<code title="Merged with main ccccccc">bbbbbbb</code>'));
 });
 
-test('the chip names a base other than main, and says "the base branch" when it has no name', () => {
-	assert.match(pageText(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } })))), /merged with release\/2026\.12 ccccccc/);
-	assert.match(pageText(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: '' } })))), /merged with the base branch ccccccc/);
+test('the hover names a base other than main, and says "the base branch" when it has no name', () => {
+	assert.ok(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } }))).includes('title="Merged with release/2026.12 ccccccc"'));
+	assert.ok(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: '' } }))).includes('title="Merged with the base branch ccccccc"'));
 });
 
 test('the page escapes the base branch name', () => {
@@ -475,9 +474,8 @@ test('the page escapes the base branch name', () => {
 	assert.ok(html.includes('&lt;img src=x&gt;'));
 });
 
-test('the page links each commit and drops a SHA that is not hex', () => {
+test('the page drops a head SHA that is not hex', () => {
 	const html = render(rep({ header: { ...MERGED, headSha: 'zz"><b>' } }), { mainBuild: DAILY });
-	assert.ok(html.includes(`/commit/${'c'.repeat(40)}`));
 	assert.ok(!html.includes('zz"><b>'));
 });
 
@@ -493,9 +491,9 @@ test('a run with no merged base keeps the chip the agent wrote', () => {
 	assert.equal(reportFromJson(rep({ header: { headSha: 'b'.repeat(40), sha: 'eeeeeee' } }), {}).chips[1], 'eeeeeee');
 });
 
-test('a report with no merged base, or a base that is not hex, has no merge chip', () => {
-	assert.doesNotMatch(pageText(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY })), /merged with/);
-	assert.doesNotMatch(pageText(render(rep({ header: { ...MERGED, mergedBaseSha: 'zz"><b>' } }))), /merged with/);
+test('a report with no merged base, or a base that is not hex, has no hover on the commit chip', () => {
+	assert.doesNotMatch(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY }), /Merged with/);
+	assert.doesNotMatch(render(rep({ header: { ...MERGED, mergedBaseSha: 'zz"><b>' } })), /Merged with/);
 });
 
 test('the page has no merge sentences under the lead', () => {

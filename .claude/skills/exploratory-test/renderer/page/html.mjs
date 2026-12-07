@@ -795,22 +795,18 @@ function renderShotLinks(f, comparisonOf = () => null) {
 	return links ? `<div class="shot-links" hidden>${links}</div>` : '';
 }
 
-/** A commit as a link to GitHub, or '' when it is not a hex SHA. */
-function commitLink(sha) {
-	const s = String(sha ?? '');
-	return /^[0-9a-f]{7,40}$/.test(s) ? `<a class="ffi-l" href="${REPO_URL}/commit/${s}" target="_blank" rel="noopener">${s.slice(0, 7)}</a>` : '';
-}
+/** Whether a value is a hex commit SHA, so it is safe to put in a URL. */
+const isSha = sha => /^[0-9a-f]{7,40}$/.test(String(sha ?? ''));
 
-/** The header chip that names the base commit the PR head was merged with, or '' on a run with no merge. */
-function mergeChip(merge) {
-	const base = commitLink(merge?.mergedBaseSha);
-	return base ? `<code>merged with ${merge.mergedBaseRef ? escapeHtml(merge.mergedBaseRef) : 'the base branch'} ${base}</code>` : '';
+/** The commit chip's hover text, which names the base commit the PR head was merged with, or '' on a run with no merge. */
+function mergeTitle(merge) {
+	return isSha(merge?.mergedBaseSha) ? `Merged with ${merge.mergedBaseRef || 'the base branch'} ${merge.mergedBaseSha.slice(0, 7)}` : '';
 }
 
 /** The tooltip sentence that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
 function buildGap(report, dailyCommit) {
 	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
-	if (!dailyCommit || mergedBaseRef !== 'main' || !commitLink(base) || !Number.isInteger(n) || n < 1) {
+	if (!dailyCommit || mergedBaseRef !== 'main' || !isSha(base) || !Number.isInteger(n) || n < 1) {
 		return '';
 	}
 	const count = `<a class="ffi-l ffi-b" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
@@ -1559,11 +1555,12 @@ export function renderReportHtml(report, options = {}) {
 	// `diff` is the `<base>...<head>` range the prompt's Context names.
 	const prompts = options.agentPrompts !== false && report.findings.length > 0;
 	// The PR leads the meta line; the branch and commit stay plain, and a merge
-	// run's chip links the base it merged with. A run with no PR shows nothing in its place.
+	// run's commit names the base it merged with on hover. A run with no PR shows nothing in its place.
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
-	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('') + mergeChip(report.merge) + osChip(report.environment);
+	const merged = mergeTitle(report.merge);
+	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));
