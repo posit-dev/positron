@@ -31,6 +31,9 @@ import { GestureEvent } from '../../../base/browser/touch.js';
 import { IPaneCompositePart } from './paneCompositePart.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../services/views/common/viewsService.js';
+// --- Start Positron ---
+import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 interface IPlaceholderViewContainer {
 	readonly id: string;
@@ -175,6 +178,14 @@ export class PaneCompositeBar extends Disposable {
 
 	private getContextMenuActionsForComposite(compositeId: string): IAction[] {
 		const actions: IAction[] = [new Separator()];
+
+		// --- Start Positron ---
+		// The New UI locks view placement, so Move To and Reset Location would
+		// do nothing. Leave them out of the tab menu.
+		if (isNewUIEnabled()) {
+			return actions;
+		}
+		// --- End Positron ---
 
 		const viewContainer = this.viewDescriptorService.getViewContainerById(compositeId)!;
 		const defaultLocation = this.viewDescriptorService.getDefaultViewContainerLocation(viewContainer)!;
