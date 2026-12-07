@@ -14,6 +14,11 @@
 	display: none;
 	background-color: red;
 }
+/* Hide the inline suggestion toolbar's More Actions menu, whose actions don't work in the Console input.*/
+.console-input .inlineSuggestionsHints .action-item:has(.codicon-toolbar-more) {
+	display: none;
+}
+
 .console-input .overflowingContentWidgets:has(> .parameter-hints-widget.visible) > .monaco-resizable-hover:has(.inlineSuggestionsHints) {
 	display: none !important;
 }
