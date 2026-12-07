@@ -140,38 +140,24 @@ to mark each finding, so nothing else goes in it:
   match does not change the verdict.
 - `intended`: the issues closed as not planned that the finding matched, when
   there are any. It does not change the verdict either.
-- `byDesign`: when a source settles that the finding's behavior is intended,
-  that source and what it says, in one line ("the settings doc says the
-  panel closes when it loses focus"). A test that asserts the behavior, the
-  docs (Positron's, an R or Python help page, a setting's description) or the
-  PR description that states it settles it; a comment that only hints at it
-  does not. Give it only with the `false positive` verdict: with any other it
-  is ignored. The page then marks the finding Intended, with this source, in
-  place of the verdict, and leaves it out of the bug count.
-- `intent`: when the report marks a finding intended (its `byDesign`) and
-  that source does not settle it, overturn it: `to` is `possibly by design`
-  when the source still hints that the behavior is intended, or `bug` when
-  the behavior is a bug; `reason` says in one line why the source falls
-  short ("the PR description covers the editor, not the viewer").
-  `{ "to": "bug", "reason": "..." }`. When the report marks a finding
-  possibly by design (its `design`) and the behavior is a bug, give `intent`
-  with `to: bug` too. The page then follows your result: Possibly by design
-  keeps the source as a hint, and bug shows the finding as one, counted.
-  Leave it out when you agree, or when you give `byDesign`, which replaces
-  the source instead.
-  A linked issue that is still open, and the word that links it
-  ("Addresses" rather than "Fixes"), say nothing about the change's scope:
-  many PRs leave their issue to be closed by hand, or are one of several
-  toward it. Neither is a reason to set a finding back to a bug. When the
-  PR's title, summary or trade-offs limit the change to a narrower case, the
-  finding falls outside it, and its replay on main (its `main`) shows the
-  same behavior, it stays possibly by design: leave `intent` out, and keep
-  its `known` matches. Set it back to a bug when the behavior happens only
-  in this change, since a regression is never out of scope, or when the PR
-  states no narrower scope and the finding is the linked issue's main
-  example. A PR statement that names the gap outright, such as a trade-off
-  that says a case is not covered, settles it: give `byDesign` with that
-  statement.
+- `byDesign`: only with the `false positive` verdict, when a source settles
+  that the behavior is intended: a test that asserts it, the docs (Positron's,
+  an R or Python help page, a setting's description), or the PR saying so,
+  including a trade-off that names the gap. One line: the source and what it
+  says ("the settings doc says the panel closes when it loses focus"). A
+  comment that only hints at it does not settle it.
+- `intent`: overturn the report's label when its source does not settle it.
+  `to` is `possibly by design` (the source only hints; only for a finding the
+  report marks intended) or `bug`. `reason` is one line ("the PR description
+  covers the editor, not the viewer"). Leave it out when you agree, or when
+  you give `byDesign`.
+
+  If the PR's title, summary or trade-offs limit the change, and the finding
+  falls outside that limit and acts the same on main (its `main`), it stays
+  possibly by design, with its `known` matches. It is a bug if it happens
+  only in this change, or if the PR states no narrower scope and the finding
+  is the linked issue's main example. An open linked issue, or "Addresses"
+  instead of "Fixes", is never evidence.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its
@@ -227,10 +213,7 @@ section is for what the verdict cannot say.
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
 - A finding with `byDesign` gets one line: the source, and where it says so.
-  A finding the report already marks intended (its `byDesign`) needs no
-  `byDesign` from you when you agree. When its source does not settle it, or
-  a finding marked possibly by design is a bug, give `intent` in the block;
-  the note needs nothing more.
+  One you overturn needs only `intent` in the block.
   One whose behavior a test asserts only in part gets one line: the test, and
   that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that

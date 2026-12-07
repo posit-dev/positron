@@ -481,39 +481,27 @@ quick-input action, confirm in the action log that the intended command ran: a
 different row run in its place is a tool error, not a finding. A proven bug
 belongs in the report even if the change did not introduce it.
 
-Before you give a finding a severity, check that the behavior is not meant.
-Look at these sources:
+Before you give a finding a severity, check that the behavior is not meant:
 
-1. The PR description and the text of the issues it links: the behavior it
-   says it changes, the gaps it admits, what it leaves out. This matters most
-   when the finding did not fail on main: the PR may have changed it on
-   purpose.
-2. A test that asserts the behavior you saw.
-3. The docs: Positron's own, the R or Python help page for the function
-   (`?name`, `help(...)`), and the setting's description.
-4. The same behavior in R or Python themselves, in upstream VS Code, or in
-   RStudio.
-5. The docstring or comments on the code the Cause names, and the message of
-   the commit that added it (`git blame`, then `git show`).
+1. The PR description and its linked issues: what it changes, and the gaps it admits.
+2. A test that asserts the behavior.
+3. The docs: Positron's, the R or Python help page (`?name`, `help(...)`), and the setting's description.
+4. The same behavior in R, Python, upstream VS Code or RStudio.
+5. The comments on the code the Cause names, and the commit that added it (`git blame`, then `git show`).
 
-A test that asserts the behavior, docs that state it, or a PR description that
-states it settles it: the behavior is intended. Keep the finding, and set
-`byDesign` to one line that names the source and what it says ("The settings
-doc says the panel closes when it loses focus."). The page marks it
-Intended, with the source, and does not count it as a bug.
-Set `design` only for a weaker hint, such as a docstring, comment or commit
-message that suggests the behavior is meant but does not cover the exact case
-you saw: keep the finding, and set `design` to one line that names the source
-and what it says ("The comment on openPanel says it reuses an open
-panel, but not when one is opened from the menu."). The page marks it Possibly by
-design and does not count it as a bug. When the PR's title, summary or
-trade-offs limit the change to a narrower case and the finding falls outside
-it, that is a hint too: set `design` to the statement. When the PR names the
-gap outright, such as a trade-off that says a case is not covered, it settles
-it: set `byDesign`. A linked issue that is still open, or linked with
-"Addresses" rather than "Fixes", says nothing about scope either way. A Cause never quotes code that explains
-the behavior as deliberate while calling it a bug: that finding gets
-`byDesign` or `design`.
+Keep the finding either way. A test that asserts the behavior, docs that
+state it, or the PR saying so settles it: set `byDesign`. A weaker hint, such
+as a comment that does not cover the exact case, gets `design`. Either is one
+line that names the source and what it says ("The settings doc says the panel
+closes when it loses focus."). The page marks it Intended or Possibly by
+design and does not count it as a bug. A Cause never quotes code as
+deliberate while calling it a bug.
+
+When the PR's title, summary or trade-offs limit the change and the finding
+falls outside that limit, set `design` to that statement. When the PR names
+the gap outright, such as a trade-off that says a case is not covered, set
+`byDesign`. An open linked issue, or "Addresses" instead of "Fixes", is never
+evidence.
 
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
@@ -693,9 +681,7 @@ field it can have:
 }
 ```
 
-Leave out `design` unless a hint suggests the behavior is intended, `byDesign`
-unless a source settles it,
-`preconditions` when nothing is needed, `evidence`, `errors` and
+Leave out `preconditions` when nothing is needed, `evidence`, `errors` and
 `cause` when there is nothing for them, and `needs` and `main` when the brief
 has no main build. A step's `log` is on a scenario's first
 FAIL, as the ledger has it, with `"source": "none found in logs/<file>"` when

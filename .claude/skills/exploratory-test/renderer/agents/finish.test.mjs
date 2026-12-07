@@ -178,10 +178,10 @@ test('a PR statement that names the gap outright makes a Possibly by design find
 
 test('buildVerifyPrompt says an open issue or its linking word is no reason to call a finding a bug', () => {
 	const prompt = buildVerifyPrompt(VERIFIER, RUN).replace(/\s+/g, ' ');
-	assert.match(prompt, /A linked issue that is still open, and the word that links it \("Addresses" rather than "Fixes"\), say nothing about the change's scope/);
-	assert.match(prompt, /it stays possibly by design: leave `intent` out, and keep its `known` matches/);
-	assert.match(prompt, /a regression is never out of scope/);
-	assert.match(prompt, /names the gap outright, .* settles it: give `byDesign`/);
+	assert.match(prompt, /An open linked issue, or "Addresses" instead of "Fixes", is never evidence/);
+	assert.match(prompt, /falls outside that limit and acts the same on main \(its `main`\), it stays possibly by design, with its `known` matches/);
+	assert.match(prompt, /It is a bug if it happens only in this change/);
+	assert.match(prompt, /including a trade-off that names the gap/);
 });
 
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {
