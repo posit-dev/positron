@@ -5,13 +5,15 @@ FROM rockylinux:8
 ARG ARCH
 
 RUN dnf clean all && \
-    # Configure DNF to use mirrors with better error handling
-    echo "fastestmirror=1" >> /etc/dnf/dnf.conf && \
     echo "max_parallel_downloads=10" >> /etc/dnf/dnf.conf && \
     echo "retries=5" >> /etc/dnf/dnf.conf && \
-    # Ensure mirrorlist is enabled (default behavior)
-    sed -i 's|^#mirrorlist=|mirrorlist=|g' /etc/yum.repos.d/Rocky-*.repo && \
-    sed -i 's|^baseurl=|#baseurl=|g' /etc/yum.repos.d/Rocky-*.repo
+    # Pin the Rocky repos to dl.rockylinux.org: the mirrorlist can pair an
+    # up-to-date AppStream mirror with a stale BaseOS one. The image is
+    # rebuilt rarely, so the load on the official repos is small, and
+    # $releasever keeps it on the current 8.x point release (not 8.10).
+    sed -i -e 's|^mirrorlist=|#mirrorlist=|' \
+        -e 's|^#baseurl=http://dl.rockylinux.org/|baseurl=https://dl.rockylinux.org/|' \
+        /etc/yum.repos.d/Rocky-*.repo
 RUN dnf install -y epel-release
 RUN dnf config-manager --set-enabled powertools
 RUN dnf install -y \
