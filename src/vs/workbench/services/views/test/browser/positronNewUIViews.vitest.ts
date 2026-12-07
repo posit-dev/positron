@@ -8,12 +8,13 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize2 } from '../../../../../nls.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
+import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewDescriptorService, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { ViewDescriptorService } from '../../browser/viewDescriptorService.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setNewUIEnabled } from '../../../positronNewUI/common/newUIStartup.js';
 import { newUIStorageKey } from '../../../positronNewUI/common/newUIStorageKeys.js';
 import { IWorkbenchEnvironmentService } from '../../../environment/common/environmentService.js';
+import { ViewPaneContainer } from '../../../../browser/parts/views/viewPaneContainer.js';
 
 const ViewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
 const ViewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
@@ -256,5 +257,25 @@ describe('ViewDescriptorService with the New UI', () => {
 
 	test('with the New UI off, a view group saves its view sizes under its own key, as on main', () => {
 		expect(viewGroupStateKeys(false)).toEqual({ user: true, newUI: false });
+	});
+
+	/** Creates the view group's pane container, then says which key it read its visible view count from. */
+	function visibleViewCountKey(newUI: boolean): string | undefined {
+		ctx.instantiationService.stub(IViewDescriptorService, createService(newUI));
+		const getNumber = vi.spyOn(storage(), 'getNumber');
+		try {
+			ctx.disposables.add(ctx.instantiationService.createInstance(ViewPaneContainer, sidebarContainer.id, { mergeViewWithContainerWhenSingleView: false }));
+			return getNumber.mock.calls.map(call => call[0]).find(key => key.endsWith('.numberOfVisibleViews'));
+		} finally {
+			getNumber.mockRestore();
+		}
+	}
+
+	test('with the New UI on, a view group keeps its visible view count under a New UI key', () => {
+		expect(visibleViewCountKey(true)).toBe(newUIStorageKey(`${sidebarContainer.id}.numberOfVisibleViews`));
+	});
+
+	test('with the New UI off, a view group keeps its visible view count under its own key, as on main', () => {
+		expect(visibleViewCountKey(false)).toBe(`${sidebarContainer.id}.numberOfVisibleViews`);
 	});
 });
