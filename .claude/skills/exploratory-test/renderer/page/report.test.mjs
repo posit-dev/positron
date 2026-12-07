@@ -1510,9 +1510,20 @@ test('at phone width the tabs scroll sideways, the info button hides, and the fo
 	assert.doesNotMatch(REPORT_CSS, /flex-wrap:wrap;row-gap:8px/);
 });
 
-const NOT_REPORTED = '<span class="ki-st"><span class="og ki-nry">Not reported yet<span class="og-tip" aria-hidden="true" role="tooltip"><b>Not reported yet</b><span>This bug also happens on main and no GitHub issue matches it.</span></span></span></span>';
+const NOT_REPORTED = '<span class="ki-st"><span class="og ki-nry">Not reported yet<span class="og-tip" aria-hidden="true" role="tooltip"><b>Not reported yet</b><span>This also happens on main, and no GitHub issue matches it.</span></span></span></span>';
 const issueButton = (html, n) => /<a class="gh-btn[^"]*"[^>]*>[\s\S]*?<\/a>/.exec(card(html, n))?.[0] ?? '';
 const issueBody = (html, n) => decodeURIComponent(/&amp;body=([^"&]*)/.exec(issueButton(html, n))?.[1] ?? '');
+
+test('a finding possibly by design that also happens on main with nothing related reads Not reported yet, without calling it a bug', () => {
+	const html = grouped({ ...REPLAYED, findings: REPLAYED.findings.map(f => (f.n === 2 ? { ...f, design: 'A comment hints at it.' } : f)) });
+	assert.match(findingRow(html, 2), /Not reported yet/);
+	assert.doesNotMatch(findingRow(html, 2), /bug also happens/);
+});
+
+test('an Intended overturned to possibly by design names the explorer\'s Intended source when its hint is another', () => {
+	const html = kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.', overturned: { byDesign: 'The PR description says Escape cancels.', to: 'design', reason: 'The PR covers the console only.' } }));
+	assert.match(card(html, 1), /The PR description says Escape cancels\./);
+});
 
 test('a confirmed bug that also happens on main with nothing related reads Not reported yet, and its card has a labelled File issue button', () => {
 	const html = grouped();
@@ -1882,6 +1893,19 @@ test('a known issues list taller than the window scrolls, and a shorter one keep
 	assert.match(REPORT_CSS, /\.ki-lc\.ki-lc-scroll\{max-height:calc\(100vh - 24px\);overflow-y:auto\}/);
 	const html = dupes();
 	assert.match(html, /function place\(a\)\{pop\.classList\.remove\('ki-lc-scroll'\);var r=a\.getBoundingClientRect\(\),w=pop\.offsetWidth,h=pop\.offsetHeight,m=12;\nif\(h>window\.innerHeight-2\*m\)\{pop\.classList\.add\('ki-lc-scroll'\);h=pop\.offsetHeight;\}/);
+});
+
+test('a finding not counted as a bug is never moved to known issues: it stays in the table with its tag', () => {
+	const json = rep({
+		findings: [
+			fnd(1, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501), byDesign: 'The docs say so.' }),
+			fnd(2, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501), design: 'A comment hints at it.' }),
+			fnd(3, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501) }),
+		],
+		verification: { failed: false, text: 'x', origin: { 1: 'inherited', 2: 'inherited', 3: 'inherited' }, originReason: {} },
+	});
+	const { demoted } = withoutKnownDuplicates(reportFromJson(json, { ledger: DUPE_LEDGER }), { changeBase: USABLE, issueRefs: DUPE_REFS });
+	assert.deepEqual(demoted.map(d => d.f.n), [3]);
 });
 
 test('an issue closed as a duplicate is still open under another number: never Regressed, and a confirmed match is a known issue', () => {

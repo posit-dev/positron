@@ -569,7 +569,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const status = lines.length && !intended
 			? `<span class="ki-st">${lines.join('')}</span>`
 			: notReported(f, word, compared, ki, refs)
-				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This bug also happens on main and no GitHub issue matches it.')}</span></span>`
+				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This also happens on main, and no GitHub issue matches it.')}</span></span>`
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', intended && lines.length ? 'Not counted as a bug, so no fix or duplicate is suggested. The finding lists the related issues.' : 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
@@ -1170,7 +1170,9 @@ function renderFindingCard(f, report, options) {
 	// The source that says the behavior is intended, which the tag's hover points to.
 	// One the verifier overturned says why, after the explorer's source.
 	const o = f.overturned;
-	const overturn = o ? `<p class="f-txt">The verifier overturned ${o.byDesignHtml ? 'Intended' : 'Possibly by design'}: ${o.reasonHtml}</p>` : '';
+	// The explorer's Intended source, when the hint the card shows is another one.
+	const source = o?.byDesignHtml && f.designHtml && f.designHtml !== o.byDesignHtml ? ` (${o.byDesignHtml})` : '';
+	const overturn = o ? `<p class="f-txt">The verifier overturned ${o.byDesignHtml ? 'Intended' : 'Possibly by design'}${source}: ${o.reasonHtml}</p>` : '';
 	const intent = f.byDesign || f.design
 		? `<div class="f-sec f-intent"><div class="f-lab">${f.byDesign ? 'Why it is intended' : 'Why it may be intended'}</div><p class="f-txt">${f.byDesign ? f.byDesignHtml : f.designHtml}</p>${overturn}</div>`
 		: o
@@ -1492,6 +1494,10 @@ function knownDuplicates(report, options) {
 	const base = options.changeBase;
 	const onMain = base?.usable === false && Boolean(base.name) && report.chips?.[0] === base.name;
 	for (const f of report.findings) {
+		// A finding not counted as a bug stays in the table with its tag.
+		if (!countsAsBug(f)) {
+			continue;
+		}
 		const group = mainGroup(report, f, base, ki);
 		const onLatest = statusWord(f) === 'confirmed' && (group === 'ex' || (group === null && onMain));
 		if (!onLatest || ki?.fixFailed.has(f.n) || ki?.cameBack.has(f.n)) {

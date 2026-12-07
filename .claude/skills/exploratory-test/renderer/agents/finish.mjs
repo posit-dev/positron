@@ -416,9 +416,10 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 	// So does one the verifier found intended: its card says whether the change changed the behavior.
 	const origin = {};
 	const originReason = {};
-	for (const f of replay ? json.findings ?? [] : []) {
+	// The findings as overturned, so an Intended the explorer set counts as the verifier's would.
+	for (const f of replay ? findings : []) {
 		const v = reply.findings.get(f.n);
-		if (v?.verified !== 'confirmed' && !(v?.byDesign && v.verified === 'disputed')) {
+		if (v?.verified !== 'confirmed' && !(f.byDesign && v?.verified === 'disputed')) {
 			continue;
 		}
 		// A record lint rejects (a failing check left out, two kinds of result) cannot be read as counts; a warning does not void it.

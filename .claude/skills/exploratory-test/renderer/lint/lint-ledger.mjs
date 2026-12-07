@@ -20,8 +20,8 @@ import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.
 import { basename, escapeRegExp, fileName, isNewTestFile } from '../shared/text.mjs';
 
 // Words a Cause uses when the code it quotes says the behavior is meant; never
-// after a negation ("not intentional", "isn't deliberate", "not done on purpose").
-const DELIBERATE = /(?<!\b(?:not|never|\w+n't)\s+(?:\w+\s+)?)\b(?:intentional(?:ly)?|deliberate(?:ly)?|by design|on purpose|as designed)\b/i;
+// after a negation up to three words back ("not intentional", "isn't deliberate" with either apostrophe, "not really done on purpose").
+const DELIBERATE = /(?<!\b(?:not|never|\w+n['\u2019]t)\s+(?:\w+\s+){0,3})\b(?:intentional(?:ly)?|deliberate(?:ly)?|by design|on purpose|as designed)\b/i;
 
 /** Lines outside fenced code blocks, with their index. */
 function prose(markdown) {

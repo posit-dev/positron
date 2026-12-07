@@ -553,6 +553,15 @@ test('a finding the verifier found intended gets an Origin too, and any other fa
 	assert.equal(out.verification.originReason, undefined);
 }));
 
+test('a finding the explorer marked intended and the verifier disputed gets an Origin, unless the verifier overturned it', () => withTmpDir('drift-', dir => {
+	const { repo, after } = driftRepo(dir);
+	const clean = { steps: [{ step: 2, n: 0, m: 3, saw: 'y', shots: ['shots/M.png'] }] };
+	const report = withMain(clean, clean);
+	report.findings = report.findings.map(f => ({ ...f, byDesign: 'The settings doc says so.' }));
+	const out = applyVerification(report, parseVerifyReply(reply(verdicts([1, 'false positive'], [2, 'false positive', { intent: { to: 'bug', reason: 'The doc covers another case.' } }]))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
+}));
+
 test('a main record lint rejects gives no Origin', () => withTmpDir('drift-', dir => {
 	const { repo, after } = driftRepo(dir);
 	const out = applyVerification(withMain({ steps: [{ step: 1, n: 0, m: 4, saw: 'x', shots: ['shots/M.png'] }] }, { missing: ['a'], steps: [{ step: 2, n: 2, m: 2, saw: 'y', shots: ['shots/M.png'], same: true }] }), parseVerifyReply(reply(verdicts([1, 'confirmed'], [2, 'confirmed']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });

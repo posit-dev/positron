@@ -174,14 +174,14 @@ Then update the rule's row here in the same PR.
 
 ## What this shows
 
-There are 96 rules: 73 for the explorer and 23 for the verifier.
+There are 97 rules: 73 for the explorer and 24 for the verifier.
 
 For the explorer, lint, the pipeline (including the `stop-instances.sh` it
 runs) or publishing catches 39 rules when they're broken. For 7 more, only the verifier notices, which adds
 a note to the finding but sends nothing back. The other 27 have nothing behind
 them but the prompt. For 13, no PR or commit says why they exist.
 
-Code checks 14 of the verifier's 23 rules from its reply, about the same
+Code checks 15 of the verifier's 24 rules from its reply, about the same
 share as the explorer's, and they are the most measured: the
 2026-10-14 plant test put one false claim in each copy of 8 saved runs and
 counted what the verifier flagged. On v1.67 it flagged 89 of 116, strongest
