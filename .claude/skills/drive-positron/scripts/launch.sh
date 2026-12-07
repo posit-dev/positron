@@ -638,11 +638,30 @@ if [[ "$IS_WINDOWS" == "1" ]]; then
 	STRIP_FILE_NATIVE="$(to_native_path "$STRIP_FILE")"
 	STRIP_FILE_NATIVE="${STRIP_FILE_NATIVE//\'/\'\'}"
 
+	# Also drop Git Bash's own variables and its PATH folders the registry does not
+	# list (they shadow Windows' find and sort): a Start menu launch has neither.
+	GIT_ROOT="$(cygpath -w /)"
+	GIT_ROOT="${GIT_ROOT%\\}"
+	GIT_ROOT="${GIT_ROOT//\'/\'\'}"
+	ENV_NAMES_NATIVE="$(to_native_path "$RUN_DIR/launch-env-names.txt")"
+	ENV_NAMES_NATIVE="${ENV_NAMES_NATIVE//\'/\'\'}"
+
 	APP_PS1="$RUN_DIR/launch-app.ps1"
 	cat >"$APP_PS1" <<-PSEOF
 		# Stop rather than launch with every secret if the list cannot be read.
 		\$strip = @(Get-Content -LiteralPath '$STRIP_FILE_NATIVE' -ErrorAction Stop | Where-Object { \$_ })
-		\$vars = [string[]]@(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name } | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
+		\$bash = 'HOME','SHELL','TERM','SHLVL','PWD','OLDPWD','_','EXEPATH','PLINK_PROTOCOL','ORIGINAL_PATH','ORIGINAL_TEMP','ORIGINAL_TMP','MANPATH','INFOPATH','PKG_CONFIG_PATH','ACLOCAL_PATH','CONFIG_SITE'
+		\$registry = @(([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' | Where-Object { \$_ } | ForEach-Object { \$_.TrimEnd('\\') })
+		\$gitRoot = '$GIT_ROOT\\'
+		# Of a Git folder the registry lists, keep the last copy: Git Bash puts its own copies first.
+		\$parts = @(\$env:Path -split ';' | Where-Object { \$_ })
+		\$last = @{}
+		for (\$i = 0; \$i -lt \$parts.Count; \$i++) { \$last[\$parts[\$i].TrimEnd('\\')] = \$i }
+		\$env:Path = (0..(\$parts.Count - 1) | Where-Object { \$p = \$parts[\$_]; -not \$p.StartsWith(\$gitRoot, 'OrdinalIgnoreCase') -or ((\$registry -contains \$p.TrimEnd('\\')) -and \$last[\$p.TrimEnd('\\')] -eq \$_) } | ForEach-Object { \$parts[\$_] }) -join ';'
+		\$kept = @(Get-ChildItem Env: | Where-Object { \$strip -notcontains \$_.Name -and \$bash -notcontains \$_.Name -and \$_.Name -notmatch '^(MSYS|MINGW_)' })
+		# Names only, for debugging; the values may be secrets.
+		\$kept.Name | Set-Content -LiteralPath '$ENV_NAMES_NATIVE'
+		\$vars = [string[]]@(\$kept | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
 		\$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ EnvironmentVariables = \$vars }
 		\$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create \`
 			-Arguments @{ CommandLine = 'cmd.exe /c "$APP_CMD_NATIVE"'; ProcessStartupInformation = \$startup }

@@ -55,6 +55,10 @@ export interface IDataConnectionDriverMetadataDTO {
 	// Whether the driver implements validateParameters. When it doesn't, the main thread skips the
 	// round trip to the extension host.
 	validatesParameters?: boolean;
+
+	// Whether the driver implements getSupportedLanguageIds. When it doesn't, the main thread skips
+	// the round trip to the extension host and offers every supported language.
+	narrowsLanguageIds?: boolean;
 }
 
 /**

@@ -12,7 +12,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
-import { IntrinsicSize } from '../../../../services/languageRuntime/common/positronPlotComm.js';
+import { IntrinsicSize, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IOneTimeRender, IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
 import { PlotRenderFormat, ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
@@ -34,6 +34,8 @@ export interface FakePlotOptions {
 	/** The last render's size; undefined for a plot that has not rendered at a size. */
 	lastRenderSize?: IPlotSize;
 	intrinsicSize?: IntrinsicSize;
+	/** The plot's language; defaults to R. */
+	language?: string;
 }
 
 /**
@@ -61,14 +63,14 @@ export function setupPlotDialog(getServices: () => PositronReactServices) {
 		state.closeEmitter.dispose();
 	});
 
-	function createClient({ lastRenderSize, intrinsicSize }: FakePlotOptions) {
-		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat) => {
+	function createClient({ lastRenderSize, intrinsicSize, language = 'r' }: FakePlotOptions) {
+		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat, _unit?: PlotUnit) => {
 			const render = new FakeRender();
 			state.renders.push(render);
 			return render;
 		});
 		const client = stubInterface<PlotClientInstance>({
-			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language: 'r', name: 'plot', zoom_level: ZoomLevel.Fit },
+			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language, name: 'plot', zoom_level: ZoomLevel.Fit },
 			lastRender: lastRenderSize ? rendered(lastRenderSize, 'last') : undefined,
 			intrinsicSize,
 			renderOnce,

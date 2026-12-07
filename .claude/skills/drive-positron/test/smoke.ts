@@ -89,6 +89,8 @@ const logged = (needle: string) => { const f = join(root, 'actions.log'); return
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
 /** Started a session of the interpreter that found.copied names. */
 const startedCopied = (o: Out) => (o.json!.started !== true && `not started: ${o.json!.error}`) || (!found.copied.startsWith(`${o.json!.runtime} (`) && `started ${o.json!.runtime}, not ${found.copied}`);
+/** start-session started the interpreter whose picker path holds part. */
+const startedAt = (o: Out, part: string) => (o.json!.started !== true && `not started: ${o.json!.error} ${JSON.stringify(o.json!.paths)}`) || includes(o.json!.path, part);
 /** A runtime picker row as "shown" writes it is a Python one: its label ("Python 3.12.3") or description ("uv: ws (Python 3.14.7)") leads with Python. */
 const pythonRow = (x: string) => /^Python |\(Python /.test(x);
 /** The plot shown is thumbnail n's. */
@@ -176,6 +178,8 @@ const cases: Case[] = [
 	{ name: 'start-session --name copied whole from a "shown" row starts it', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied },
 	// Now running, so its picker row reads "(... \u00B7 running)": the same --name still starts it.
 	{ name: 'start-session --name of a running interpreter starts another', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied },
+	// The path under a picker row counts as part of it: the workspace's ws/.venv names its interpreter.
+	{ name: 'start-session --name part of a path starts that interpreter', run: ['start-session.sh', '--language', 'python', '--name', join('ws', '.venv'), '--new'], check: o => startedAt(o, join('ws', '.venv')) },
 
 	// ---- Editor and breakpoints
 	{ name: 'open-file analysis.R', quick: true, run: ['open-file.sh', 'analysis.R'], check: o => o.json!.activeTab !== 'analysis.R' && `active tab ${o.json!.activeTab}` },
@@ -200,6 +204,9 @@ const cases: Case[] = [
 	{ name: 'palette-run Show Explorer with analysis.R unsaved', run: ['palette-run.sh', 'View: Show Explorer'] },
 	{ name: 'palette-run Show Search deselects the badged Explorer tab', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click tab E --partial lists the deselected badged tab by name', run: ['ui.sh', 'click', 'tab', 'E', '--partial'], fail: true, check: o => includes(o.json!.matches, ') - 1 unsaved file') },
+	// By its plain name too: the badged name runs on past its keys ("Explorer (keys) - 1 unsaved file").
+	{ name: 'ui click tab Explorer reaches the deselected badged tab', run: ['ui.sh', 'click', 'tab', 'Explorer'], check: o => includes(o.json!.did, ') - 1 unsaved file') || includes(o.json!.diff, '- 1 unsaved file" [expanded] [selected]') || includes(o.json!.diff, '+ - heading "Explorer" [level=2]') },
+	{ name: 'palette-run Show Search deselects the badged Explorer tab again', run: ['palette-run.sh', 'View: Show Search'] },
 	{ name: 'ui click a deselected activity bar tab by its badge name', run: () => ['ui.sh', 'click', 'tab', `Explorer (${process.platform === 'darwin' ? '\u21E7\u2318E' : 'Ctrl+Shift+E'}) - 1 unsaved file`], check: o => includes(o.json!.did, ') - 1 unsaved file') },
 	{ name: 'palette-run Revert File', run: ['palette-run.sh', 'File: Revert File'] },
 	// Language features in R, from Ark: completions, the hover, Go to Definition.
@@ -247,6 +254,7 @@ const cases: Case[] = [
 	{ name: 'plots read', quick: true, wait: 1000, run: ['plots.sh', 'read'], check: o => keys(o.json, 'plot', 'zoom', 'toolbar', 'filmstrip', 'devicePixelRatio') || keys(o.json!.plot, 'drawn', 'natural', 'naturalCss', 'box') || (o.json!.blank && 'blank') || (!(o.json!.plot?.pixels?.colours > 1) && 'the image has one colour') || (!/^plot \d+$/.test(o.json!.plot?.name) && `named ${o.json!.plot?.name}`) || logged('plots.sh -s=net1: read Plots: "plot') },
 	{ name: 'ui read Plots', quick: true, run: ['ui.sh', 'read', 'Plots'], check: o => includes(o.json!.tree, 'img "plot') },
 	{ name: 'ui read missing view', run: ['ui.sh', 'read', 'No Such View'], fail: true },
+	{ name: 'ui read of several views, none on screen, says why', run: ['ui.sh', 'read', 'menu', 'dialog'], fail: true, check: o => includes(o.json!.error, 'none of these views is on screen: no menu is open | no dialog is open') },
 	{ name: 'plots zoom 50%', run: ['plots.sh', 'zoom', '50%'], check: o => (o.json!.zoom !== '50%' && `zoom ${o.json!.zoom}`) || logged('plots.sh -s=net1: zoom 50% -> Plots: "plot') },
 	// A toast comes a moment after the click and closes within seconds: the click reports it.
 	{ name: 'ui click Copy Plot (toast)', quick: true, run: ['ui.sh', 'click', 'button', 'Copy Plot to Clipboard', '--in', 'Plots'], check: o => (!o.json!.notification && `no notification: ${JSON.stringify(o.json)}`) || logged('-> toast Info: Plot copied') },

@@ -1,0 +1,24 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * The search box gives up its width before the toolbar's buttons do, down to a minimum.
+ */
+.action-bar-region:has(.object-explorer-search) {
+	min-width: 0;
+}
+
+.action-bar-widget:has(> .object-explorer-search) {
+	flex: 0 1 220px;
+	min-width: 100px;
+}
+
+.object-explorer-search {
+	width: 100%;
+}
+
+.object-explorer-search .text-input {
+	min-width: 0;
+}

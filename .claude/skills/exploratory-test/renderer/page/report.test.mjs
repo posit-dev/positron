@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { modelDisplayName, safeUrl } from '../shared/text.mjs';
-import { renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
+import { osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
 import { REPORT_CSS } from './report-css.mjs';
 import { skillVersion } from './page-common.mjs';
 import { reportFromJson } from './report-json.mjs';
@@ -450,6 +450,56 @@ test('skillVersion reads SKILL.md\'s frontmatter, never its body, with no v', ()
 	assert.equal(skillVersion('---\nname: x\n---\n\nversion: 9.9\n'), null);
 });
 
+// ---- The merged base and the daily build's gap ------------------------------
+
+/** The page's text with tags dropped, so a sentence can be read across its links. */
+const pageText = html => html.replace(/<[^>]*>/g, '');
+
+const MERGED = { headSha: 'b'.repeat(40), mergedBaseSha: 'c'.repeat(40), mergedBaseRef: 'main', mainBuildBehind: 12 };
+const DAILY = { version: 'v', commit: 'd'.repeat(40) };
+const eyebrow = html => between(html, '<div class="eyebrow">', '</div>');
+
+test('on a merge run the commit chip names the merged base on hover', () => {
+	assert.ok(eyebrow(render(rep({ header: MERGED }), { mainBuild: DAILY })).includes('<code title="Merged with main ccccccc">bbbbbbb</code>'));
+});
+
+test('the hover names a base other than main, and says "the base branch" when it has no name', () => {
+	assert.ok(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: 'release/2026.12' } }))).includes('title="Merged with release/2026.12 ccccccc"'));
+	assert.ok(eyebrow(render(rep({ header: { ...MERGED, mergedBaseRef: '' } }))).includes('title="Merged with the base branch ccccccc"'));
+});
+
+test('the page escapes the base branch name', () => {
+	const html = render(rep({ header: { ...MERGED, mergedBaseRef: '<img src=x>' } }));
+	assert.ok(!html.includes('<img src=x>'));
+	assert.ok(html.includes('&lt;img src=x&gt;'));
+});
+
+test('the page drops a head SHA that is not hex', () => {
+	const html = render(rep({ header: { ...MERGED, headSha: 'zz"><b>' } }), { mainBuild: DAILY });
+	assert.ok(!html.includes('zz"><b>'));
+});
+
+test('on a merge run the chip shows the PR head, not the merge commit the agent wrote', () => {
+	const model = reportFromJson(rep({ header: { ...MERGED, sha: 'eeeeeee' } }), {});
+	assert.equal(model.chips[1], 'bbbbbbb');
+	assert.ok(!render(rep({ header: { ...MERGED, sha: 'eeeeeee' } })).includes('<code>eeeeeee</code>'));
+	// Source links keep the commit the agent read, whose line numbers they carry.
+	assert.equal(model.sourceSha, 'eeeeeee');
+});
+
+test('a run with no merged base keeps the chip the agent wrote', () => {
+	assert.equal(reportFromJson(rep({ header: { headSha: 'b'.repeat(40), sha: 'eeeeeee' } }), {}).chips[1], 'eeeeeee');
+});
+
+test('a report with no merged base, or a base that is not hex, has no hover on the commit chip', () => {
+	assert.doesNotMatch(render(rep({ header: { headSha: 'b'.repeat(40) } }), { mainBuild: DAILY }), /Merged with/);
+	assert.doesNotMatch(render(rep({ header: { ...MERGED, mergedBaseSha: 'zz"><b>' } })), /Merged with/);
+});
+
+test('the page has no merge sentences under the lead', () => {
+	assert.doesNotMatch(pageText(render(rep({ header: MERGED }), { mainBuild: DAILY })), /Tested bbbbbbb|To reproduce a finding|The build of main is from/);
+});
+
 // ---- The ledger ------------------------------------------------------------
 
 test('ledger: parses scenarios, preconditions, typed steps and not-run rows', () => {
@@ -503,6 +553,34 @@ test('issue: parseSystemLine reads the ledger line, and "not recorded" where it 
 		{ positron: '2026.9.1 build 3 (`0123abcd99`)', os: 'macOS 15.1 (Darwin arm64)' });
 	assert.deepEqual(parseSystemLine('- Positron not recorded, on not recorded.'), { positron: 'not recorded', os: 'not recorded' });
 	assert.equal(parseSystemLine('- Positron (pre-launched, CDP 44987), workspace /tmp/x.'), null);
+});
+
+test('header: the OS chip shows a short name and the full one on hover, and nothing when the OS is not recorded', () => {
+	const chip = os => {
+		const html = osChip([`- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on ${os}.`, '- Kernels: Ark 0.1.252.']);
+		const m = /^<span class="os-chip" title="([^"]*)"><svg[^>]*>.*<\/svg>(.*)<\/span>$/.exec(html);
+		return m ? { text: m[2], title: m[1] } : html;
+	};
+	assert.deepEqual(chip('Ubuntu 24.04.5 LTS (Linux x86_64)'), { text: 'Ubuntu 24.04', title: 'Ubuntu 24.04.5 LTS, Linux x64' });
+	assert.deepEqual(chip('Debian GNU/Linux 12 (bookworm) (Linux aarch64)'), { text: 'Debian GNU/Linux 12', title: 'Debian GNU/Linux 12 (bookworm), Linux arm64' });
+	// CI's Windows Server 2025 shares this build with Windows 11 24H2, so the chip names neither.
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT x86_64)'), { text: 'Windows', title: 'Windows build 26100, x64' });
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT ARM64)'), { text: 'Windows', title: 'Windows build 26100, arm64' });
+	assert.deepEqual(chip('macOS 15.2 (Darwin arm64)'), { text: 'macOS 15', title: 'macOS 15.2, arm64' });
+	assert.deepEqual(chip('macOS 10.15.7 (Darwin x86_64)'), { text: 'macOS 10.15', title: 'macOS 10.15.7, x64' });
+	assert.equal(chip('not recorded'), '');
+	assert.equal(chip('Ubuntu not recorded (Linux x86_64)'), '');
+	assert.equal(osChip([]), '');
+	assert.equal(osChip(['- Positron (pre-launched, CDP 44987), workspace /tmp/x.']), '');
+});
+
+test('header: the OS chip follows the commit chip with no dot before it', () => {
+	const ledger = ['# Test ledger', '', '## Environment', '- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on Ubuntu 24.04.5 LTS (Linux x86_64).', '', '---', '',
+		'## S01 - Opens', 'Status: pass', 'Result: opens', '', 'Steps:', '1. VERIFY it opens -> PASS', ''].join('\n');
+	const html = render(rep(), { ledger });
+	const eyebrow = /<div class="eyebrow">(.*?)<div class="hd-act/.exec(html)[1];
+	assert.match(eyebrow, /<\/code><span class="os-chip" title="Ubuntu 24\.04\.5 LTS, Linux x64">/);
+	assert.equal((eyebrow.match(/class="bullet"/g) ?? []).length, 1);
 });
 
 // ---- What a hostile report cannot do ----------------------------------------
@@ -1352,14 +1430,32 @@ test('a Not fixed finding is Also in latest build, citing its issue, with no gro
 	assert.equal(cardGroup(html, 1), undefined);
 });
 
-test('the info button says only what the groups are compared with, and links the daily build', () => {
+test('the info button says what the groups are compared with, and links the daily build', () => {
 	const info = html => between(html, '<span class="ffi">', '</div>');
 	const html = info(grouped());
 	assert.match(html, /<button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">/);
-	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build<\/span><span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there\.<\/span><a class="ffi-l" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\) &#8599;<\/a><\/span>/);
+	assert.match(html, /<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build<\/span><span class="ffi-p">Each finding was retried on the latest daily build to see if it also happens there\.<\/span><a class="ffi-l ffi-b" href="https:\/\/github\.com\/posit-dev\/positron\/commit\/57b03d33f537a868e49c48c7acd0c59d84f9b453" target="_blank" rel="noopener">daily 2026\.11\.0-236 \(57b03d3\) &#8599;<\/a><\/span><\/span>$/);
 	assert.doesNotMatch(html, /ffi-row|Only in branch|Also in latest build|Unknown/);
 	assert.match(info(grouped(REPLAYED, { mainBuild: undefined })), /<span class="ffi-p">Each finding[^<]*<\/span><span class="ffi-p">No build of main was available for this run\.<\/span><\/span><\/span>$/);
 	assert.match(REPORT_CSS, /\.ffi-pop\{[^}]*width:300px;/);
+	assert.match(REPORT_CSS, /\.ffi-b\{white-space:nowrap\}/);
+});
+
+/** The info panel of a replayed report whose header has the merge fields. */
+const gapPanel = (header, options) => between(grouped({ ...REPLAYED, header: { ...REPLAYED.header, ...header } }, options), 'id="ffi-pop"', '</div>');
+
+test('the info panel says how far the comparison build is behind the base', () => {
+	const html = gapPanel(MERGED);
+	assert.ok(html.includes(`also happens there. This build is <a class="ffi-l ffi-b" href="https://github.com/posit-dev/positron/compare/${MAIN_BUILD.commit}...${'c'.repeat(40)}" target="_blank" rel="noopener">12 commits</a> behind the PR&rsquo;s base.</span>`));
+	assert.match(pageText(gapPanel({ ...MERGED, mainBuildBehind: 1 })), /This build is 1 commit behind the PR&rsquo;s base\.daily /);
+});
+
+test('the info panel has no gap line when the gap is zero or unknown, the base is not main, or there is no build', () => {
+	const { mainBuildBehind, ...unknown } = MERGED;
+	for (const header of [{ ...MERGED, mainBuildBehind: 0 }, unknown, { ...MERGED, mainBuildBehind: '3' }, { ...MERGED, mergedBaseRef: 'release/2026.12' }, { ...MERGED, mergedBaseSha: 'zz' }]) {
+		assert.doesNotMatch(gapPanel(header), /behind the PR/);
+	}
+	assert.doesNotMatch(gapPanel(MERGED, { mainBuild: undefined }), /behind the PR/);
 });
 
 test('term tooltips wait 0.4s and the info panel 0.15s, and the tabs have none', () => {

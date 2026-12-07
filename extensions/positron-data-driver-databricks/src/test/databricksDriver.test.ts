@@ -19,7 +19,7 @@ import { DBSQLClient } from '@databricks/sql';
 import { createCatalogNode, createSchemaNode } from '../databricksNodes.js';
 import { formatFileSize } from '../fileSize.js';
 import { databricksDisplayType, parseDescribeRows } from '../databricksSql.js';
-import { generateConnectionCode, parseDatabricksHost, parseDatabricksHttpPath, validateRequired } from '../databricksDriver.js';
+import { databricksConnectionLanguageIds, databricksWorkbenchGgsqlCode, ggsqlAddsDatabricksToken, generateConnectionCode, parseDatabricksHost, parseDatabricksHttpPath, validateRequired } from '../databricksDriver.js';
 
 // Default config for tests -- not used to connect, just to construct.
 const TEST_CONFIG: DatabricksConnectionConfig = {
@@ -1377,6 +1377,82 @@ suite('Databricks Connection Code', () => {
 		const generated = code('pat', 'python', { token: 'dapi"123', catalog: 'my"catalog' });
 		assert.match(generated, /access_token="dapi\\"123"/);
 		assert.match(generated, /catalog="my\\"catalog"/);
+	});
+});
+
+suite('Databricks ggsql Connection Code', () => {
+	const odbcDriver = '/opt/rstudio-drivers/spark/bin/lib/libsparkodbc_sb64.so';
+
+	test('the Workbench line names the Workbench host and carries no token', () => {
+		assert.deepStrictEqual(
+			databricksWorkbenchGgsqlCode('https://example.cloud.databricks.com', { httpPath: '/sql/warehouses/abc123', catalog: 'main' }, odbcDriver),
+			[{ id: 'ggsql', label: 'ggsql', code: `-- @connect: odbc://Driver=${odbcDriver};Host=example.cloud.databricks.com;Port=443;HTTPPath=/sql/1.0/warehouses/abc123;SSL=1;ThriftTransport=2;Catalog=main` }]);
+	});
+
+	// The Databricks UI shows warehouse URLs with `?o=<workspace id>`. The ODBC driver does not need
+	// it (the host names the workspace), and ggsql would cut the line at the `?`.
+	test('a pasted warehouse URL with a workspace query gives a line without the query', () => {
+		const [variant] = databricksWorkbenchGgsqlCode('example.cloud.databricks.com', { httpPath: 'https://example.cloud.databricks.com/sql/warehouses/abc?o=123' }, odbcDriver);
+		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${odbcDriver};Host=example.cloud.databricks.com;Port=443;HTTPPath=/sql/1.0/warehouses/abc;SSL=1;ThriftTransport=2`);
+	});
+
+	test('a host that is not a bare hostname gives no line', () => {
+		assert.deepStrictEqual(databricksWorkbenchGgsqlCode('token@example.cloud.databricks.com', { httpPath: '/sql/1.0/warehouses/abc' }, odbcDriver), []);
+	});
+
+	test('a missing HTTP path gives no line', () => {
+		assert.deepStrictEqual(databricksWorkbenchGgsqlCode('example.cloud.databricks.com', {}, odbcDriver), []);
+	});
+
+	test('ggsql is offered only for a ggsql that adds the Workbench token for Databricks', () => {
+		assert.deepStrictEqual({
+			// No ggsql at all: offering it leads to Positron's ggsql Not Installed dialog.
+			notInstalled: ggsqlAddsDatabricksToken(undefined, false),
+			// The extension is installed but its runtime has not registered yet: the version is unknown.
+			notRegisteredYet: ggsqlAddsDatabricksToken(undefined, true),
+			released: ggsqlAddsDatabricksToken('0.5.2', true),
+			older: ggsqlAddsDatabricksToken('0.4.9', true),
+			nextPatch: ggsqlAddsDatabricksToken('0.5.3', true),
+			first: ggsqlAddsDatabricksToken('0.6.0', true),
+			laterPatch: ggsqlAddsDatabricksToken('0.6.1', true),
+			major: ggsqlAddsDatabricksToken('1.0.0', true),
+			withSuffix: ggsqlAddsDatabricksToken('0.6.0-dev', true),
+			unreadable: ggsqlAddsDatabricksToken('unknown', true),
+		}, {
+			notInstalled: true,
+			notRegisteredYet: false,
+			released: false,
+			older: false,
+			nextPatch: false,
+			first: true,
+			laterPatch: true,
+			major: true,
+			withSuffix: true,
+			unreadable: false,
+		});
+	});
+
+	test('Connect With offers only the languages each connection can generate code for', () => {
+		const warehouse = { httpPath: '/sql/1.0/warehouses/abc' };
+		assert.deepStrictEqual({
+			workbench: databricksConnectionLanguageIds('workbench-oauth', warehouse),
+			// A pasted warehouse URL with `?o=` still gets a line, without the query.
+			workbenchPathWithQuery: databricksConnectionLanguageIds('workbench-oauth', { httpPath: 'https://h/sql/warehouses/abc?o=123' }),
+			workbenchNoPath: databricksConnectionLanguageIds('workbench-oauth', {}),
+			// A catalog that would break the line gets no line either.
+			workbenchBadCatalog: databricksConnectionLanguageIds('workbench-oauth', { ...warehouse, catalog: 'a;b' }),
+			pat: databricksConnectionLanguageIds('pat', warehouse),
+			u2m: databricksConnectionLanguageIds('oauth-u2m', warehouse),
+			m2m: databricksConnectionLanguageIds('oauth-m2m', warehouse),
+		}, {
+			workbench: ['python', 'r', 'ggsql'],
+			workbenchPathWithQuery: ['python', 'r', 'ggsql'],
+			workbenchNoPath: ['python', 'r'],
+			workbenchBadCatalog: ['python', 'r'],
+			pat: ['python', 'r'],
+			u2m: ['python', 'r'],
+			m2m: ['python'],
+		});
 	});
 });
 
