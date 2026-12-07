@@ -3530,7 +3530,9 @@ class LayoutStateModel extends Disposable {
 		// See positronCustomViews.ts -> positronFourPaneDsLayout
 		// Cannot execute the layout action because not enough of the workbench has been initialized
 		// to correctly proportion the views.
-		const layoutInitialized = this.storageService.getBoolean(Layout.LAYOUT_INITIALIZED_STORAGE_KEY, StorageScope.PROFILE);
+		// The New UI keeps its own copy of this flag, so its first start does not
+		// use up the user's first start defaults.
+		const layoutInitialized = this.storageService.getBoolean(windowStorageKey(Layout.LAYOUT_INITIALIZED_STORAGE_KEY), StorageScope.PROFILE);
 		if (!layoutInitialized) {
 			LayoutStateKeys.SIDEBAR_HIDDEN.defaultValue = false;
 			LayoutStateKeys.PANEL_HIDDEN.defaultValue = false;
@@ -3540,7 +3542,7 @@ class LayoutStateModel extends Disposable {
 			LayoutStateKeys.SIDEBAR_SIZE.defaultValue = Math.round(mainContainerDimension.width * 0.15);
 			LayoutStateKeys.PANEL_LAST_NON_MAXIMIZED_HEIGHT.defaultValue = Math.round(mainContainerDimension.height * 0.4);
 			LayoutStateKeys.AUXILIARYBAR_SIZE.defaultValue = Math.round(mainContainerDimension.width * 0.3);
-			this.storageService.store(Layout.LAYOUT_INITIALIZED_STORAGE_KEY, true, StorageScope.PROFILE, StorageTarget.USER);
+			this.storageService.store(windowStorageKey(Layout.LAYOUT_INITIALIZED_STORAGE_KEY), true, StorageScope.PROFILE, StorageTarget.USER);
 		}
 		// --- End Positron ---
 
