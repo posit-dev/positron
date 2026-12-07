@@ -7,7 +7,7 @@ inputs:
     required: false
     default: 'ubuntu24'
   install-mode:
-    description: 'Installation mode: "ci" for latest daily build or "ci-stable" for stable release'
+    description: 'Installation mode: "ci" for latest daily build or "ci-stable" for stable release. workbench-url overrides the build that this selects'
     required: false
     default: 'ci'
   workbench-url:
@@ -70,6 +70,20 @@ runs:
         fi
         echo "WB_TEST_IMAGE=${WB_TEST_IMAGE}" >> "$GITHUB_ENV"
         echo "Test container image: ${WB_TEST_IMAGE}"
+
+    # The installer logs a failed download and still exits 0, so a bad URL must stop here.
+    - name: Check the Workbench URL
+      if: inputs.workbench-url != ''
+      shell: bash
+      env:
+        WORKBENCH_URL: ${{ inputs.workbench-url }}
+        WB_OS: ${{ inputs.os }}
+      run: |
+        source docker/environments/wb-local/workbench-local-lib.sh
+        if ! wb_validate_wb_url "$WORKBENCH_URL" "$WB_OS" amd64; then
+          echo "::error::workbench-url is not a Workbench package that ${WB_OS} on amd64 can install: ${WORKBENCH_URL}"
+          exit 1
+        fi
 
     - name: Start Docker Compose Services
       shell: bash
