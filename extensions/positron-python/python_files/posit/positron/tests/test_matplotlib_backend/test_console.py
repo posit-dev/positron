@@ -518,6 +518,22 @@ def test_mpl_render_reports_figure_dpi_not_rcparams(
     assert result["pixels_per_inch"] == pytest.approx(150)
 
 
+def test_mpl_render_reports_numpy_float32_dpi(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # matplotlib accepts a numpy float32 dpi; the reported value must still be a plain float.
+    shell.run_cell(
+        "import numpy as np; plt.figure(figsize=(6, 4), dpi=np.float32(150))"
+    ).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    plot_comm.messages.clear()
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, 2.0, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(150)
+
+
 def test_mpl_render_pdf_reports_pixels_per_inch(
     shell: PositronShell, plots_service: PlotsService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

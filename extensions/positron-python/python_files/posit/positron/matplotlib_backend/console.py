@@ -566,8 +566,8 @@ class FigureCanvasPositron(FigureCanvasAgg):
         self._first_render_completed = True
 
         # `figure.dpi` is scaled by the device pixel ratio during a render, so divide it out
-        # to report the figure's own dpi.
-        self.pixels_per_inch = self.figure.dpi / self.device_pixel_ratio
+        # to report the figure's own dpi. A dpi can be a numpy scalar, which the comm rejects.
+        self.pixels_per_inch = float(self.figure.dpi / self.device_pixel_ratio)
 
         return rendered
 
