@@ -76,6 +76,8 @@ interface Case {
 	retryOn?: RegExp;
 	/** A failure we know about and have not fixed: shown as KNOWN with this reason, not FAIL. */
 	known?: string;
+	/** Counts the failure as known only when its problem matches this; any other failure is FAIL. */
+	knownWhen?: RegExp;
 	/** In the --quick run: a helper's one happy path, or a case one of those stands on. */
 	quick?: boolean;
 }
@@ -87,11 +89,12 @@ const includes = (what: unknown, needle: string) => flat(what).includes(needle) 
 /** The run's action log, where every action and reading leaves a line. */
 const logged = (needle: string) => { const f = join(root, 'actions.log'); return includes(existsSync(f) ? readFileSync(f, 'utf8').split('\n').slice(-20) : '', needle); };
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
+/** On the Windows runner the R completion list never fills; a Windows machine with the daily build fills it. */
+const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 /**
  * On a Windows runner the only Python rows with a description are conda base, which the picker lists
  * twice (#17690), so the name copied from it matches 2 rows and start-session rightly refuses it.
  */
-const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 const condaTwice = process.platform === 'win32' ? '#17690: the picker lists conda base twice on Windows, so its copied name matches 2 rows' : undefined;
 
 /** Started a session of the interpreter that found.copied names. */
@@ -182,9 +185,9 @@ const cases: Case[] = [
 			return row ? void (found.copied = row) : `no Python row with a description that is not running in shown: ${JSON.stringify(o.json!.shown)}`;
 		},
 	},
-	{ name: 'start-session --name copied whole from a "shown" row starts it', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied, known: condaTwice },
+	{ name: 'start-session --name copied whole from a "shown" row starts it', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied, known: condaTwice, knownWhen: / interpreters match --name / },
 	// Now running, so its picker row reads "(... \u00B7 running)": the same --name still starts it.
-	{ name: 'start-session --name of a running interpreter starts another', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied, known: condaTwice },
+	{ name: 'start-session --name of a running interpreter starts another', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied, known: condaTwice, knownWhen: / interpreters match --name / },
 	// The path under a picker row counts as part of it: the workspace's ws/.venv names its interpreter.
 	{ name: 'start-session --name part of a path starts that interpreter', run: ['start-session.sh', '--language', 'python', '--name', join('ws', '.venv'), '--new'], check: o => startedAt(o, join('ws', '.venv')) },
 
@@ -217,7 +220,7 @@ const cases: Case[] = [
 	{ name: 'ui click a deselected activity bar tab by its badge name', run: () => ['ui.sh', 'click', 'tab', `Explorer (${process.platform === 'darwin' ? '\u21E7\u2318E' : 'Ctrl+Shift+E'}) - 1 unsaved file`], check: o => includes(o.json!.did, ') - 1 unsaved file') },
 	{ name: 'palette-run Revert File', run: ['palette-run.sh', 'File: Revert File'] },
 	// Language features in R, from Ark: completions, the hover, Go to Definition.
-	{ name: 'editor suggest R', run: ['editor.sh', 'suggest', '--at', '7:13'], retry: 3, retryOn: /no completion list|message/, check: o => includes(o.json!.rows, 'sum, {base}, Function') || (o.json!.closed !== true && 'the list is still open') || logged('editor.sh -s=net1: suggest at analysis.R 7:13 ->'), known: rCompletionsStuck },
+	{ name: 'editor suggest R', run: ['editor.sh', 'suggest', '--at', '7:13'], retry: rCompletionsStuck ? 0 : 3, retryOn: /no completion list|message/, check: o => includes(o.json!.rows, 'sum, {base}, Function') || (o.json!.closed !== true && 'the list is still open') || logged('editor.sh -s=net1: suggest at analysis.R 7:13 ->'), known: rCompletionsStuck, knownWhen: /no completion list or message/ },
 	{ name: 'editor hover R', run: ['editor.sh', 'hover', '--at', '7:11'], check: o => includes(o.json!.hover, 'Sum of Vector Elements') || (o.json!.closed !== true && 'the hover is still open') },
 	{ name: 'editor definition R', run: ['editor.sh', 'definition', '--at', '7:16'], check: o => (o.json!.line !== 3 && `landed at ${o.json!.tab} ${o.json!.line}`) || includes(o.json!.text, 'double_it <- function') },
 	{ name: 'editor definition R, none', run: ['editor.sh', 'definition', '--at', '2:14'], check: o => (o.json!.found !== false && 'found one') || includes(o.json!.message, "No definition found for '3'") },
@@ -728,12 +731,13 @@ try {
 			o = sh([join(scripts, args[0]), '--session', SESSION, ...args.slice(1)], c.stdin);
 			problem = judge(c, o);
 		}
-		const status = !problem ? 'PASS' : c.known ? 'KNOWN' : 'FAIL';
+		const known = !!problem && !!c.known && (!c.knownWhen || c.knownWhen.test(problem));
+		const status = !problem ? 'PASS' : known ? 'KNOWN' : 'FAIL';
 		tally[status]++;
 		current = null;
 		results.cases.push({ name: c.name, status, helper: args[0], args: args.slice(1), problem: problem || '', ms: Date.now() - t0, group: groupOf.get(c) });
 		console.log(`${status.padEnd(5)}${String(Date.now() - t0).padStart(6)} ms  ${c.name}${tries > 1 ? ` (${tries} tries)` : ''}${c.known && !problem ? '  (listed as known, passed this time: remove the mark once it passes every run)' : ''}`);
-		if (problem) { console.log(`       ${c.known ? `known: ${c.known}\n       ` : ''}${problem}`); }
+		if (problem) { console.log(`       ${known ? `known: ${c.known}\n       ` : ''}${problem}`); }
 	}
 } catch (e) {
 	tally.FAIL++;
