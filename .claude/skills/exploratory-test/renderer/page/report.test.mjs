@@ -1396,6 +1396,32 @@ test('a card shows its group after Reproduced, Unknown with its reason, and noth
 	assert.ok(card(html, 2).includes('Also reproduced in the latest build: step 9 (2 of 2 tries).'), 'the card has the number\'s tooltip');
 });
 
+test('a finding not counted as a bug has no group, and its card says how it compares with main', () => {
+	const NOT_BUGS = {
+		...REPLAYED,
+		findings: [
+			{ ...REPLAYED.findings[0], byDesign: 'The settings doc says so.' },
+			{ ...REPLAYED.findings[1], design: 'The settings doc hints so.' },
+			{ ...REPLAYED.findings[2] },
+			{ ...REPLAYED.findings[7], verified: 'disputed', byDesign: 'The settings doc says so.', main: twoSteps(0, 0) },
+			{ ...REPLAYED.findings[6], n: 5, design: 'The settings doc hints so.' },
+		],
+		verification: { failed: false, text: 'x', origin: { 1: 'introduced', 2: 'inherited', 3: 'introduced', 8: 'introduced' }, originReason: { 5: { reason: 'not replayed', detail: '' } } },
+	};
+	const untraced = { ...NOT_BUGS, verification: { ...NOT_BUGS.verification, origin: { 1: 'introduced' }, originReason: { 8: { reason: 'drift unchecked', detail: '' } } } };
+	assert.equal(cardGroup(grouped(untraced), 8), 'Not compared: main may have changed here');
+	const html = grouped(NOT_BUGS);
+	assert.deepEqual([1, 2, 3, 8, 5].map(n => groupOfRow(html, n)), ['none', 'none', 'pr', 'none', 'none']);
+	assert.deepEqual(tabs(html), ['All 5', 'Only in branch 1']);
+	assert.equal(cardGroup(html, 1), 'Changed in this branch');
+	assert.equal(cardGroup(html, 2), 'Same as latest build');
+	assert.equal(cardGroup(html, 8), 'Changed in this branch', 'an Intended finding the verifier set is compared too');
+	assert.equal(cardGroup(html, 5), 'Not compared: not replayed on the latest build');
+	assert.ok(card(html, 1).includes('Didn&rsquo;t reproduce in the latest build (0 of 2 tries).'), 'the card has the evidence');
+	const pr = grouped({ ...NOT_BUGS, header: { ...REPLAYED.header, pr: { repo: 'posit-dev/positron', number: 1234 } } });
+	assert.equal(cardGroup(pr, 1), 'Changed in this PR');
+});
+
 test('a Not fixed finding is Also in latest build, citing its issue, with no group label on its card', () => {
 	const json = { ...kiWith(1, { verified: 'confirmed' }), verification: { failed: false, text: 'x', originReason: { 1: { reason: 'not replayed', detail: '' } } } };
 	const html = render(json, { ledger: KI_LEDGER, knownIssues: KI_ISSUES, changeBase: USABLE, mainBuild: MAIN_BUILD });

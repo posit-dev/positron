@@ -506,6 +506,14 @@ test('a finding with no fix files, or one in neither commit, is not Introduced w
 	assert.deepEqual(applyVerification(withMain(clean, clean), parseVerifyReply(reply(verdicts([1, 'confirmed']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after }).verification.origin, { 1: 'introduced' });
 }));
 
+test('a finding the verifier found intended gets an Origin too, and any other false positive none', () => withTmpDir('drift-', dir => {
+	const { repo, after } = driftRepo(dir);
+	const clean = { steps: [{ step: 2, n: 0, m: 3, saw: 'y', shots: ['shots/M.png'] }] };
+	const out = applyVerification(withMain(clean, clean), parseVerifyReply(reply(verdicts([1, 'false positive', { byDesign: 'The settings doc says so.' }], [2, 'false positive']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
+	assert.equal(out.verification.originReason, undefined);
+}));
+
 test('a main record lint rejects gives no Origin', () => withTmpDir('drift-', dir => {
 	const { repo, after } = driftRepo(dir);
 	const out = applyVerification(withMain({ steps: [{ step: 1, n: 0, m: 4, saw: 'x', shots: ['shots/M.png'] }] }, { missing: ['a'], steps: [{ step: 2, n: 2, m: 2, saw: 'y', shots: ['shots/M.png'], same: true }] }), parseVerifyReply(reply(verdicts([1, 'confirmed'], [2, 'confirmed']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });

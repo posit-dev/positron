@@ -300,24 +300,39 @@ const kiCnt = (id, text) => `<span class="ki-cnt" role="button" tabindex="0" ari
 /** Whether the report's findings were replayed on main, which groups them. */
 const replayed = report => Boolean(report.verification?.originReason?.size) || report.findings.some(f => f.main);
 
+/** Whether a finding counts as a bug: not Intended or Possibly by design. */
+const countsAsBug = f => !f.byDesign && !f.design;
+
 /**
- * A finding's group from its replay on main's latest daily build: 'pr' when
- * it did not reproduce there (or main lacks what it needs), 'ex' when it did
- * (or it is a fix that did not hold), 'un' when the replay did not settle it,
- * and 'none' for a finding not confirmed. Null on a run with no comparison,
- * a run on main or a report from before main replays, which shows no groups.
+ * A finding's comparison with main's latest daily build: 'pr' when it did not
+ * reproduce there (or main lacks what it needs), 'ex' when it did (or it is a
+ * fix that did not hold), 'un' when the replay did not settle it, and 'none'
+ * for a finding not confirmed, other than one the verifier found intended.
+ * Null on a run with no comparison, a run on main or a report from before main
+ * replays.
  */
-function groupOf(report, f, base, ki) {
+function mainGroup(report, f, base, ki) {
 	if (base?.usable !== true || !replayed(report)) {
 		return null;
 	}
-	if (statusWord(f) !== 'confirmed') {
+	const word = statusWord(f);
+	if (word !== 'confirmed' && !(f.byDesign && word === 'disputed')) {
 		return 'none';
 	}
 	if (ki?.fixFailed.has(f.n)) {
 		return 'ex';
 	}
 	return { introduced: 'pr', inherited: 'ex' }[report.verification?.origin?.get(f.n)] ?? 'un';
+}
+
+/**
+ * A finding's group in the table and its tabs, from its comparison with main.
+ * Only a finding counted as a bug has one: the groups say whether a bug is the
+ * change's, so the tab counts match the headline. Null shows no groups.
+ */
+function groupOf(report, f, base, ki) {
+	const group = mainGroup(report, f, base, ki);
+	return group && !countsAsBug(f) ? 'none' : group;
 }
 
 const changeWord = report => (report.pr ? 'PR' : 'branch');
@@ -339,7 +354,8 @@ function unknownShort(report, f) {
 		'could not run': 'couldn&rsquo;t run on the latest build',
 		'too few tries': n < m ? 'too few tries on the latest build' : 'needs more tries on the latest build',
 		'drift': 'main has changed in this area',
-		'drift unchecked': 'cause not traced',
+		// A finding not counted as a bug has no cause to trace.
+		'drift unchecked': countsAsBug(f) ? 'cause not traced' : 'main may have changed here',
 		'not verified': 'not verified',
 		'fails differently': 'fails differently on the latest build',
 	}[reason] ?? 'not replayed on the latest build';
@@ -407,13 +423,20 @@ function findingNumber(report, f, group, ki) {
 	return `<span class="f-b f-b-${group}">${f.n}${originTip(groupLabel(report, group), groupEvidence(report, f, group, ki))}</span>`;
 }
 
-/** A card's group in its meta line, after "Reproduced x/y": none for a finding not confirmed or a fix that did not hold. */
+/** How a finding not counted as a bug compares with main, worded for behavior rather than a bug. */
+const compareLabel = (report, group) => ({ pr: `Changed in this ${changeWord(report)}`, ex: 'Same as latest build', un: 'Not compared' })[group];
+
+/**
+ * A card's group in its meta line, after "Reproduced x/y": none for a finding
+ * not confirmed or a fix that did not hold. One not counted as a bug has no
+ * group, so its comparison with main is worded as a change in behavior.
+ */
 function cardGroup(report, f, group, ki) {
 	if (!group || group === 'none' || ki?.fixFailed.has(f.n)) {
 		return '';
 	}
-	const label = groupLabel(report, group);
-	const text = group === 'un' ? `Unknown: ${unknownShort(report, f)}` : label;
+	const label = countsAsBug(f) ? groupLabel(report, group) : compareLabel(report, group);
+	const text = group === 'un' ? `${label}: ${unknownShort(report, f)}` : label;
 	return `<span class="og og-meta" tabindex="0">${text}${originTip(label, groupEvidence(report, f, group, ki), false)}</span>`;
 }
 
@@ -506,6 +529,8 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 	const grouped = groups.some(g => g !== null);
 	const rows = report.findings.map((f, i) => {
 		const group = groups[i];
+		// The comparison with main, which a finding not counted as a bug keeps for its issue wording.
+		const compared = mainGroup(report, f, changeBase, ki);
 		const word = statusWord(f);
 		// Plain numbers, not links: the whole row is already a link to the card. They still preview on hover.
 		const num = n => `<span class="ki-num-t"${kiData(refs?.byNumber.get(n), refs)}>#${Number(n)}</span>`;
@@ -532,7 +557,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 			lines.push(line(`<span class="ki-reg">${ICON.x}Regressed</span><span class="ki-state">${first(regressed, 'issues that came back')}</span>`));
 		}
 		// Every match the card shows, linked to the PR or found by search, one line per kind.
-		lines.push(...matchesByKind(possiblyKnown(f, ki).filter(n => !regressed.includes(n)), refs, group, false, dupesOf(f)).map(m => muted(m.label(first(m.numbers, m.noun)))));
+		lines.push(...matchesByKind(possiblyKnown(f, ki).filter(n => !regressed.includes(n)), refs, compared, false, dupesOf(f)).map(m => muted(m.label(first(m.numbers, m.noun)))));
 		// A match closed as not planned: the team chose to leave this behavior.
 		if (f.intended?.length) {
 			lines.push(muted(`Won&rsquo;t fix? ${first(f.intended, 'issues closed as not planned')}`));
@@ -543,7 +568,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const intended = Boolean(f.byDesign);
 		const status = lines.length && !intended
 			? `<span class="ki-st">${lines.join('')}</span>`
-			: notReported(f, word, group, ki, refs)
+			: notReported(f, word, compared, ki, refs)
 				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This bug also happens on main and no GitHub issue matches it.')}</span></span>`
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', intended && lines.length ? 'Not counted as a bug, so no fix or duplicate is suggested. The finding lists the related issues.' : 'No related issues or PRs found.')}</span></span>`;
@@ -1093,7 +1118,8 @@ function cardIssueItems(f, word, ki, refs, group) {
 function renderFindingCard(f, report, options) {
 	const prompts = options.agentPrompts !== false;
 	const word = statusWord(f);
-	const group = groupOf(report, f, options.changeBase, options.ki);
+	// A finding not counted as a bug has no group, but its card still says how it compares with main.
+	const group = mainGroup(report, f, options.changeBase, options.ki);
 	const unreported = notReported(f, word, group, options.ki, options.refs);
 	const issue = issueLink(f, report, unreported ? { ...options, alsoOnMain: true } : options);
 	const context = [];
@@ -1466,8 +1492,8 @@ function knownDuplicates(report, options) {
 	const base = options.changeBase;
 	const onMain = base?.usable === false && Boolean(base.name) && report.chips?.[0] === base.name;
 	for (const f of report.findings) {
-		const group = groupOf(report, f, base, ki);
-		const onLatest = group === 'ex' || (group === null && onMain && statusWord(f) === 'confirmed');
+		const group = mainGroup(report, f, base, ki);
+		const onLatest = statusWord(f) === 'confirmed' && (group === 'ex' || (group === null && onMain));
 		if (!onLatest || ki?.fixFailed.has(f.n) || ki?.cameBack.has(f.n)) {
 			continue;
 		}

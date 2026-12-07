@@ -413,11 +413,12 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		return out;
 	});
 	// Each confirmed finding's Origin from its replay on main, or why it has none.
+	// So does one the verifier found intended: its card says whether the change changed the behavior.
 	const origin = {};
 	const originReason = {};
 	for (const f of replay ? json.findings ?? [] : []) {
 		const v = reply.findings.get(f.n);
-		if (v?.verified !== 'confirmed') {
+		if (v?.verified !== 'confirmed' && !(v?.byDesign && v.verified === 'disputed')) {
 			continue;
 		}
 		// A record lint rejects (a failing check left out, two kinds of result) cannot be read as counts; a warning does not void it.
