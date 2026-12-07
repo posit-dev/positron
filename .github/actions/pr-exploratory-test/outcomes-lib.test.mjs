@@ -474,6 +474,8 @@ test('outcomeFindings takes the confirmed findings, less the ones the page liste
 	assert.deepEqual(outcomeFindings(report, { demoted: [{ finding: 2, issue: 16634 }] }).map(f => f.n), [1]);
 	// A run from before stats.json, or before it recorded demotions, keeps every confirmed finding.
 	assert.deepEqual(outcomeFindings(report, null).map(f => f.n), [1, 2]);
+	const intended = { findings: [...report.findings, { n: 4, verified: 'confirmed', byDesign: 'the docs say so' }, { n: 5, verified: 'confirmed', design: 'a comment hints at it' }] };
+	assert.deepEqual(outcomeFindings(intended, null).map(f => f.n), [1, 2]);
 });
 
 test('replyKey is the same for the same model and prompt, and differs when either changes', () => {

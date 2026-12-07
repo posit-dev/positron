@@ -70,6 +70,21 @@ function regressionTest(f) {
 }
 
 /**
+ * Why a finding may be intended, as `{ heading, body }`, or null when no source
+ * says so: `byDesign` (set by the explorer or the verifier) settles it, while
+ * `design` is only the explorer's hint.
+ */
+function intentNote(f) {
+	if (f.byDesign) {
+		return { heading: 'Intended', body: `A source says this behavior is intended: ${f.byDesign}` };
+	}
+	if (f.design) {
+		return { heading: 'Possibly by design', body: `A source suggests this behavior may be intended: ${f.design}` };
+	}
+	return null;
+}
+
+/**
  * The finding as a Markdown prompt an agent can be handed, from the same parsed
  * fields the card renders. A section with nothing in it is left out rather than
  * printed as an empty heading.
@@ -90,6 +105,11 @@ function buildAgentPrompt(f, report, options = {}) {
 			out.push(`### ${heading}`, safeLinks(body), '');
 		}
 	};
+	// First, so an agent asked to fix it sees the behavior may be meant.
+	const intent = intentNote(f);
+	if (intent) {
+		section(intent.heading, `${intent.body}\n\nDo not change intended behavior. If the source is right, there is nothing to fix.`);
+	}
 	// So the agent checks these before fixing or filing it again.
 	const dupes = new Set((f.dupes ?? []).map(d => d.issue));
 	const issueLine = n => {
@@ -343,6 +363,10 @@ function buildIssueBody(f, report, options = {}, { trim = 0 } = {}) {
 	// How the bug affects users; a report from before impact existed has its summary instead.
 	const legacy = opening ? [opening.summary, opening.where].filter(Boolean).map(capitalize).join('\n\n') : capitalize(t.summary ?? '');
 	section('Describe the issue', capitalize(t.impact ?? '') || legacy);
+	const intent = intentNote(f);
+	if (intent) {
+		section(intent.heading, intent.body);
+	}
 
 	const files = filesNamedIn(options.files ?? [], [...t.preconditions, ...t.steps].join('\n')).filter(file => file.kind !== 'missing');
 	const marked = new Set();

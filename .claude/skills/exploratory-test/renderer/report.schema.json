@@ -500,11 +500,12 @@
 					},
 					"overturned": {
 						"type": "object",
-						"description": "Set by the pipeline when the verifier found the explorer's byDesign source does not settle intent. The finding then follows the verifier: to design keeps that source as design (Possibly by design), to bug clears both.",
-						"required": ["byDesign", "to", "reason"],
+						"description": "Set by the pipeline when the verifier found the explorer's byDesign source does not settle intent, or that a finding with only a design hint is a bug. The finding then follows the verifier: to design keeps that source as design (Possibly by design), to bug clears both.",
+						"required": ["to", "reason"],
 						"additionalProperties": false,
 						"properties": {
 							"byDesign": { "$ref": "#/$defs/md", "description": "The explorer's byDesign the verifier overturned." },
+							"design": { "$ref": "#/$defs/md", "description": "The explorer's design hint the verifier overturned to bug." },
 							"to": { "enum": ["design", "bug"], "description": "design when a hint remains, bug when the behavior is a bug." },
 							"reason": { "$ref": "#/$defs/md", "description": "Why the source does not settle it, in one line." }
 						}

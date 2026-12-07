@@ -543,7 +543,7 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const intended = Boolean(f.byDesign);
 		const status = lines.length && !intended
 			? `<span class="ki-st">${lines.join('')}</span>`
-			: !intended && notReported(f, word, group, ki, refs)
+			: notReported(f, word, group, ki, refs)
 				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This bug also happens on main and no GitHub issue matches it.')}</span></span>`
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
 				+ `${originTip('', intended && lines.length ? 'Not counted as a bug, so no fix or duplicate is suggested. The finding lists the related issues.' : 'No related issues or PRs found.')}</span></span>`;
@@ -1052,9 +1052,13 @@ function renderCardDetails(f, report, options = {}) {
  * that did not hold or an issue that came back, then its matches by kind.
  * When verify rejected the finding, its issue line stands in without the claim.
  */
-/** A confirmed bug that also happens on main with nothing related: nobody has reported it. */
+/**
+ * A confirmed bug that also happens on main with nothing related: nobody has
+ * reported it. Never an Intended one, which is not a bug; one that is possibly
+ * by design may still be.
+ */
 function notReported(f, word, group, ki, refs) {
-	return word === 'confirmed' && group === 'ex' && !cardIssueItems(f, word, ki, refs, group).length;
+	return !f.byDesign && word === 'confirmed' && group === 'ex' && !cardIssueItems(f, word, ki, refs, group).length;
 }
 
 function cardIssueItems(f, word, ki, refs, group) {
@@ -1140,11 +1144,11 @@ function renderFindingCard(f, report, options) {
 	// The source that says the behavior is intended, which the tag's hover points to.
 	// One the verifier overturned says why, after the explorer's source.
 	const o = f.overturned;
-	const overturn = o ? `<p class="f-txt">The verifier overturned Intended: ${o.reasonHtml}</p>` : '';
+	const overturn = o ? `<p class="f-txt">The verifier overturned ${o.byDesignHtml ? 'Intended' : 'Possibly by design'}: ${o.reasonHtml}</p>` : '';
 	const intent = f.byDesign || f.design
 		? `<div class="f-sec f-intent"><div class="f-lab">${f.byDesign ? 'Why it is intended' : 'Why it may be intended'}</div><p class="f-txt">${f.byDesign ? f.byDesignHtml : f.designHtml}</p>${overturn}</div>`
 		: o
-			? `<div class="f-sec f-intent"><div class="f-lab">Why it is not intended</div><p class="f-txt">The explorer marked it intended: ${o.byDesignHtml}</p>${overturn}</div>`
+			? `<div class="f-sec f-intent"><div class="f-lab">Why it is not intended</div><p class="f-txt">${o.byDesignHtml ? `The explorer marked it intended: ${o.byDesignHtml}` : `The explorer marked it possibly by design: ${o.designHtml}`}</p>${overturn}</div>`
 			: '';
 
 	// Text only: each step's screenshots open from its icon.

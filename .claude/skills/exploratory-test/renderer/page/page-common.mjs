@@ -60,9 +60,9 @@ export function statusWord(f) {
 }
 
 /**
- * A finding's severity counts, less the ones a source says are intended: the
- * verifier's (`byDesign`, "intended") and the explorer's (`design`, "possibly
- * by design"), which are counted apart.
+ * A finding's severity counts, less the ones a source says are intended:
+ * `byDesign` ("intended", set by the explorer or the verifier) and `design`
+ * ("possibly by design", the explorer's hint), which are counted apart.
  */
 export function bugCounts(findings) {
 	const severityCounts = { major: 0, moderate: 0, minor: 0 };

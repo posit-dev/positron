@@ -19,8 +19,9 @@ import { CAUSE_LEAD_WORDS, lintPreconditionActions, OPENING_WORDS, RESULT_MAX, S
 import { FILE_NAME, FILES_PATH, NAME_CHAR, findFile } from '../page/repro-files.mjs';
 import { basename, escapeRegExp, fileName, isNewTestFile } from '../shared/text.mjs';
 
-// Words a Cause uses when the code it quotes says the behavior is meant.
-const DELIBERATE = /\b(?:intentional(?:ly)?|deliberate(?:ly)?|by design|on purpose|as designed)\b/i;
+// Words a Cause uses when the code it quotes says the behavior is meant; never
+// after a negation ("not intentional", "isn't deliberate", "not done on purpose").
+const DELIBERATE = /(?<!\b(?:not|never|\w+n't)\s+(?:\w+\s+)?)\b(?:intentional(?:ly)?|deliberate(?:ly)?|by design|on purpose|as designed)\b/i;
 
 /** Lines outside fenced code blocks, with their index. */
 function prose(markdown) {
@@ -445,7 +446,7 @@ export function modelProblems(findings, ledger, { repoFileExists } = {}) {
 	for (const f of findings) {
 		const said = !f.design && !f.byDesign && (f.text.cause ?? '').match(DELIBERATE);
 		if (said) {
-			problems.push(problem('cause-says-intended', `report: Finding ${f.n} cause says "${said[0]}"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set \`byDesign\` to it, otherwise set \`design\` to the source that hints at it`));
+			problems.push(problem('cause-says-intended', `report: Finding ${f.n} cause says "${said[0]}"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set \`byDesign\` to it; if one only hints at it, set \`design\` to that source; if the code is deliberate but this effect of it is not, reword the Cause to say what the code was added for and what it does here instead`));
 		}
 	}
 	for (const { n, file } of untaggedShots(findings)) {

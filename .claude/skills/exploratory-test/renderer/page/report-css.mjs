@@ -429,6 +429,8 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
 .pill .dot{width:6px;height:6px;border-radius:50%;align-self:center}
 .pill.is-dim{filter:grayscale(1);opacity:.6}
+/* A faded row already halves it, so the pill there is not faded again. */
+.row.is-rej .pill.is-dim{opacity:1}
 .sev-major{background:var(--major-bg);color:var(--major-text)}
 .sev-major .dot{background:var(--major-dot)}
 .sev-moderate{background:var(--moderate-bg);color:var(--moderate-text)}

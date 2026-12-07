@@ -581,6 +581,27 @@ test('a prompt or issue mentioning </script> or <!-- cannot end its block, and c
 	assert.match(issueUrl(html, 1).searchParams.get('body'), /`<\/script>` and `<!--`/);
 });
 
+test('a prompt and an issue for an intended finding say so and cite the source; the prompt says not to change it', () => {
+	const intended = render(rep({ findings: [fnd(1, { observed: 'it closed.', byDesign: 'The settings doc says it closes on blur.' })] }));
+	assert.match(promptText(intended, 1), /### Intended\nA source says this behavior is intended: The settings doc says it closes on blur\.\n\nDo not change intended behavior\./);
+	assert.match(issueCopied(intended, 1), /## Intended\nA source says this behavior is intended: The settings doc says it closes on blur\./);
+	assert.doesNotMatch(issueCopied(intended, 1), /Do not change/);
+	const design = render(rep({ findings: [fnd(1, { observed: 'it closed.', design: 'A code comment hints it closes on blur.' })] }));
+	assert.match(promptText(design, 1), /### Possibly by design\nA source suggests this behavior may be intended: A code comment hints it closes on blur\.\n\nDo not change intended behavior\./);
+	assert.match(issueCopied(design, 1), /## Possibly by design\nA source suggests/);
+	const bug = render(rep({ findings: [fnd(1, { observed: 'it closed.' })] }));
+	assert.doesNotMatch(promptText(bug, 1), /intended/i);
+	assert.doesNotMatch(issueCopied(bug, 1), /intended/i);
+});
+
+test('a Possibly by design the verifier overturned to a bug says so in the card, with the explorer\'s hint, and counts again', () => {
+	const html = kiHtml(kiWith(1, { verified: 'confirmed', overturned: { design: 'A comment hints at it.', to: 'bug', reason: 'The comment is about another case.' } }));
+	const intent = intentOf(html, 1);
+	assert.match(intent, /The explorer marked it possibly by design: A comment hints at it\./);
+	assert.match(intent, /The verifier overturned Possibly by design: The comment is about another case\./);
+	assert.doesNotMatch(findingRow(html, 1), /Possibly by design|Intended/);
+});
+
 test('feedback: a local page names the run by its directory, never its path, and a published one never names who ran it', () => {
 	const reports = html => [...new Set([...html.matchAll(/entry\.1746253506=([^&"]+)/g)].map(m => decodeURIComponent(m[1])))];
 	for (const base of ['/Users/someone/20261001T120000', '/Users/someone/20261001T120000/', '20261001T120000', 'C:\\Users\\someone\\20261001T120000', 'C:\\Users\\someone\\20261001T120000\\']) {

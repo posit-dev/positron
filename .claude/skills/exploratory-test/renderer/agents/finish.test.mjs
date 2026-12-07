@@ -53,8 +53,8 @@ test('parseVerifyReply skips each entry it cannot read, and keeps the rest', () 
 		linked: [{ issue: 5678, severity: 'Moderate' }, { issue: 5301, severity: 'awful' }, { issue: '9', severity: 'minor' }],
 	}));
 	assert.deepEqual(Object.fromEntries(r.findings), {
-		1: { verified: 'confirmed', known: [15102], intended: [], design: null, intent: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
-		4: { verified: 'unresolved', known: [], intended: [14210], design: null, intent: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
+		1: { verified: 'confirmed', known: [15102], intended: [], byDesign: null, intent: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
+		4: { verified: 'unresolved', known: [], intended: [14210], byDesign: null, intent: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
 	});
 	assert.deepEqual([...r.linked], [[5678, 'moderate']]);
 	assert.deepEqual([...issueMatches(r, 'known')], [[1, [15102]]]);
@@ -84,9 +84,15 @@ test('applyVerification records the linked issues the run did not meet', () => {
 });
 
 test('applyVerification marks a finding the verifier found intended with its source, and leaves the others alone', () => {
-	const out = apply(REPORT, verdicts([1, 'false positive', { design: ' R\'s ?locator says Escape returns NULL ' }], [2, 'confirmed', { design: ' ' }]));
-	assert.equal(out.findings[0].byDesign, 'R\'s ?locator says Escape returns NULL');
+	const out = apply(REPORT, verdicts([1, 'false positive', { byDesign: ' The settings doc says the panel closes on blur ' }], [2, 'confirmed', { byDesign: ' ' }]));
+	assert.equal(out.findings[0].byDesign, 'The settings doc says the panel closes on blur');
 	assert.equal(out.findings[0].verified, 'disputed');
+	assert.equal(out.findings[1].byDesign, undefined);
+});
+
+test('applyVerification ignores a verifier\'s byDesign given with any verdict but false positive', () => {
+	const out = apply(REPORT, verdicts([1, 'confirmed', { byDesign: 'The settings doc says so.' }], [2, 'unresolved', { byDesign: 'The settings doc says so.' }]));
+	assert.equal(out.findings[0].byDesign, undefined);
 	assert.equal(out.findings[1].byDesign, undefined);
 });
 
@@ -106,13 +112,13 @@ test('parseVerifyReply reads an intent overturn only with a known target and a r
 test('applyVerification lets the verifier overturn the explorer\'s Intended to a bug, or to Possibly by design', () => {
 	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The PR description says Escape cancels.', design: f.n === 1 ? 'A comment hints at it.' : undefined })) };
 	const out = apply(report, verdicts(
-		[1, 'confirmed', { intent: { to: 'bug', reason: 'The PR description covers the console, not the plot pane.' } }],
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'The PR description covers the editor, not the viewer.' } }],
 		[2, 'false positive', { intent: { to: 'possibly by design', reason: 'The PR description only hints at this case.' } }],
 	));
 	const [bug, maybe] = out.findings;
 	assert.equal(bug.byDesign, undefined);
 	assert.equal(bug.design, undefined);
-	assert.deepEqual(bug.overturned, { byDesign: 'The PR description says Escape cancels.', to: 'bug', reason: 'The PR description covers the console, not the plot pane.' });
+	assert.deepEqual(bug.overturned, { byDesign: 'The PR description says Escape cancels.', to: 'bug', reason: 'The PR description covers the editor, not the viewer.' });
 	assert.equal(maybe.byDesign, undefined);
 	assert.equal(maybe.design, 'The PR description says Escape cancels.');
 	assert.equal(maybe.overturned.to, 'design');
@@ -120,10 +126,23 @@ test('applyVerification lets the verifier overturn the explorer\'s Intended to a
 
 test('applyVerification keeps an Intended the verifier does not overturn, and one it settles with its own source', () => {
 	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The docs say so.' })) };
-	const out = apply(report, verdicts([1, 'confirmed'], [2, 'false positive', { design: 'R\'s ?locator says so.', intent: { to: 'bug', reason: 'x' } }]));
+	const out = apply(report, verdicts([1, 'confirmed'], [2, 'false positive', { byDesign: 'The help page says so.', intent: { to: 'bug', reason: 'x' } }]));
 	assert.equal(out.findings[0].byDesign, 'The docs say so.');
-	assert.equal(out.findings[1].byDesign, 'R\'s ?locator says so.');
+	assert.equal(out.findings[1].byDesign, 'The help page says so.');
 	assert.equal(out.findings[1].overturned, undefined);
+});
+
+test('applyVerification lets the verifier put a Possibly by design finding back in the count as a bug, and only as a bug', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: 'A comment hints at it.' })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'The comment is about another case.' } }],
+		[2, 'confirmed', { intent: { to: 'possibly by design', reason: 'x' } }],
+	));
+	const [bug, kept] = out.findings;
+	assert.equal(bug.design, undefined);
+	assert.deepEqual(bug.overturned, { design: 'A comment hints at it.', to: 'bug', reason: 'The comment is about another case.' });
+	assert.equal(kept.design, 'A comment hints at it.');
+	assert.equal(kept.overturned, undefined);
 });
 
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {

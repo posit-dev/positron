@@ -140,23 +140,25 @@ to mark each finding, so nothing else goes in it:
   match does not change the verdict.
 - `intended`: the issues closed as not planned that the finding matched, when
   there are any. It does not change the verdict either.
-- `design`: when a source settles that the finding's behavior is intended,
-  that source and what it says, in one line ("R's `?locator` says it returns
-  NULL when the user presses Escape"). A test that asserts the behavior, the
+- `byDesign`: when a source settles that the finding's behavior is intended,
+  that source and what it says, in one line ("the settings doc says the
+  panel closes when it loses focus"). A test that asserts the behavior, the
   docs (Positron's, an R or Python help page, a setting's description) or the
   PR description that states it settles it; a comment that only hints at it
-  does not. Give it with the `false positive` verdict. The page then marks the
-  finding Intended, with this source, in place of the verdict, and leaves it
-  out of the bug count.
+  does not. Give it only with the `false positive` verdict: with any other it
+  is ignored. The page then marks the finding Intended, with this source, in
+  place of the verdict, and leaves it out of the bug count.
 - `intent`: when the report marks a finding intended (its `byDesign`) and
   that source does not settle it, overturn it: `to` is `possibly by design`
   when the source still hints that the behavior is intended, or `bug` when
   the behavior is a bug; `reason` says in one line why the source falls
-  short ("the PR description covers the console, not the plot pane").
-  `{ "to": "bug", "reason": "..." }`. The page then follows your result: Possibly
-  by design keeps the source as a hint, and bug shows the finding as one,
-  counted. Leave it out when you agree, or when you give `design`, which
-  replaces the source instead.
+  short ("the PR description covers the editor, not the viewer").
+  `{ "to": "bug", "reason": "..." }`. When the report marks a finding
+  possibly by design (its `design`) and the behavior is a bug, give `intent`
+  with `to: bug` too. The page then follows your result: Possibly by design
+  keeps the source as a hint, and bug shows the finding as one, counted.
+  Leave it out when you agree, or when you give `byDesign`, which replaces
+  the source instead.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its
@@ -211,10 +213,11 @@ section is for what the verdict cannot say.
 - A finding you CONFIRM gets one line: the evidence that convinced you that
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
-- A finding with `design` gets one line: the source, and where it says so.
+- A finding with `byDesign` gets one line: the source, and where it says so.
   A finding the report already marks intended (its `byDesign`) needs no
-  `design` from you when you agree. When its source does not settle it, give
-  `intent` in the block; the note needs nothing more.
+  `byDesign` from you when you agree. When its source does not settle it, or
+  a finding marked possibly by design is a bug, give `intent` in the block;
+  the note needs nothing more.
   One whose behavior a test asserts only in part gets one line: the test, and
   that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that

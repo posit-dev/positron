@@ -10,7 +10,10 @@ report: Finding 1 impact is 51 words; keep it to two sentences of 50 words or fe
 report: Finding 1 impact has 3 sentences; keep it to two sentences of 50 words or fewer
 
 ==== a Cause that calls the code deliberate, unless the finding is marked possibly by design or intended
-report: Finding 1 cause says "on purpose"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set `byDesign` to it, otherwise set `design` to the source that hints at it
+report: Finding 1 cause says "on purpose"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set `byDesign` to it; if one only hints at it, set `design` to that source; if the code is deliberate but this effect of it is not, reword the Cause to say what the code was added for and what it does here instead
+
+==== a Cause that says the code is not deliberate is clean
+(none)
 
 ==== a two-sentence impact within the limit is clean
 (none)

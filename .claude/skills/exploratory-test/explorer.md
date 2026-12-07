@@ -490,22 +490,22 @@ Look at these sources:
    purpose.
 2. A test that asserts the behavior you saw.
 3. The docs: Positron's own, the R or Python help page for the function
-   (`?locator`, `help(...)`), and the setting's description.
+   (`?name`, `help(...)`), and the setting's description.
 4. The same behavior in R or Python themselves, in upstream VS Code, or in
-   RStudio, and the supported versions.
+   RStudio.
 5. The docstring or comments on the code the Cause names, and the message of
    the commit that added it (`git blame`, then `git show`).
 
 A test that asserts the behavior, docs that state it, or a PR description that
 states it settles it: the behavior is intended. Keep the finding, and set
-`byDesign` to one line that names the source and what it says ("R's `?locator`
-says it returns NULL when the user presses Escape."). The page marks it
+`byDesign` to one line that names the source and what it says ("The settings
+doc says the panel closes when it loses focus."). The page marks it
 Intended, with the source, and does not count it as a bug.
 Set `design` only for a weaker hint, such as a docstring, comment or commit
 message that suggests the behavior is meant but does not cover the exact case
 you saw: keep the finding, and set `design` to one line that names the source
-and what it says ("The comment on drawPlot says a new figure starts per
-file, but not for code sent from the console."). The page marks it Possibly by
+and what it says ("The comment on openPanel says it reuses an open
+panel, but not when one is opened from the menu."). The page marks it Possibly by
 design and does not count it as a bug. A Cause never quotes code that explains
 the behavior as deliberate while calling it a bug: that finding gets
 `byDesign` or `design`.
