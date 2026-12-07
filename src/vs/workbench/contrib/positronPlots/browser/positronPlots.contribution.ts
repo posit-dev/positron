@@ -17,7 +17,7 @@ import { PositronPlotsViewPane } from './positronPlotsView.js';
 import { PositronPlotsService } from './positronPlotsService.js';
 import { IPositronPlotsService, POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
 import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
+import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { MenuRegistry, registerAction2, MenuId, ISubmenuItem } from '../../../../platform/actions/common/actions.js';
@@ -35,39 +35,42 @@ registerSingleton(IPositronPlotsService, PositronPlotsService, InstantiationType
 // The Positron plots view icon.
 const positronPlotViewIcon = registerIcon('positron-plot-view-icon', Codicon.positronPlotView, nls.localize('positronPlotViewIcon', 'View icon of the Positron plot view.'));
 
-// The Positron plots view.
-const PLOTS_VIEW_DESCRIPTORS: IViewDescriptor[] = [
-	{
-		id: POSITRON_PLOTS_VIEW_ID,
-		name: {
-			value: nls.localize('positron.plots', "Plots"),
-			original: 'Plots'
-		},
-		ctorDescriptor: new SyncDescriptor(PositronPlotsViewPane),
-		collapsed: false,
-		canToggleVisibility: false,
-		canMoveView: true,
-		containerIcon: positronPlotViewIcon,
-		// Only show the view when plots are displayed in the main window
-		when: ContextKeyExpr.equals(POSITRON_PLOTS_LOCATION_CONTEXT.key, PlotsDisplayLocation.MainWindow),
-		openCommandActionDescriptor: {
-			id: 'workbench.action.positron.togglePlots',
-			mnemonicTitle: nls.localize({ key: 'miTogglePlots', comment: ['&& denotes a mnemonic'] }, "&&Plots"),
-			keybindings: {},
-			order: 1,
-		},
-		focusCommand: {
-			id: `${POSITRON_PLOTS_VIEW_ID}.focus`,
-			agentCompatible: true,
-			readOnly: true,
-		},
-	}
-];
+// Register the Positron plots view.
+Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry).registerViews(
+	[
+		{
+			id: POSITRON_PLOTS_VIEW_ID,
+			name: {
+				value: nls.localize('positron.plots', "Plots"),
+				original: 'Plots'
+			},
+			ctorDescriptor: new SyncDescriptor(PositronPlotsViewPane),
+			collapsed: false,
+			canToggleVisibility: false,
+			canMoveView: true,
+			containerIcon: positronPlotViewIcon,
+			// Only show the view when plots are displayed in the main window
+			when: ContextKeyExpr.equals(POSITRON_PLOTS_LOCATION_CONTEXT.key, PlotsDisplayLocation.MainWindow),
+			openCommandActionDescriptor: {
+				id: 'workbench.action.positron.togglePlots',
+				mnemonicTitle: nls.localize({ key: 'miTogglePlots', comment: ['&& denotes a mnemonic'] }, "&&Plots"),
+				keybindings: {},
+				order: 1,
+			},
+			focusCommand: {
+				id: `${POSITRON_PLOTS_VIEW_ID}.focus`,
+				agentCompatible: true,
+				readOnly: true,
+			},
+		}
+	],
+	POSITRON_SESSION_CONTAINER
+);
 
 /**
- * Registers the Plots view. With the New UI on, Plots gets its own view group
- * in the right column, so it is never grouped with Variables. Otherwise it
- * goes into the Session view group.
+ * With the New UI on, moves the Plots view into its own view group in the
+ * right column, so it is never grouped with Variables. With the New UI off,
+ * it does nothing and Plots stays in the Session view group.
  *
  * This runs at startup rather than at file load, because whether the New UI
  * is on is known only after the settings service loads.
@@ -76,10 +79,14 @@ export class PositronPlotsViewRegistration implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronPlotsViewRegistration';
 
 	constructor() {
-		Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry).registerViews(
-			PLOTS_VIEW_DESCRIPTORS,
-			isNewUIEnabled() ? registerPlotsContainer() : POSITRON_SESSION_CONTAINER
-		);
+		if (!isNewUIEnabled()) {
+			return;
+		}
+		const viewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
+		const plotsView = viewsRegistry.getView(POSITRON_PLOTS_VIEW_ID);
+		if (plotsView) {
+			viewsRegistry.moveViews([plotsView], registerPlotsContainer());
+		}
 	}
 }
 
