@@ -1029,9 +1029,13 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 			case 'execute_result':
 			case 'display_data':
 				for (const [mime, data] of Object.entries(ipynbOutput.data ?? {})) {
+					// nbformat stores non-JSON MIME data as a string or an array of lines.
+					const isJson = mime === 'application/json' || mime.endsWith('+json');
 					items.push({
 						mime,
-						data: typeof data === 'string' ? data : JSON.stringify(data),
+						data: typeof data === 'string' ? data
+							: Array.isArray(data) && !isJson ? data.join('')
+								: JSON.stringify(data),
 					});
 				}
 				break;

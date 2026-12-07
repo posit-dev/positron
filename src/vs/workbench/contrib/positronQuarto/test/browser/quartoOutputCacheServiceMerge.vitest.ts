@@ -198,6 +198,23 @@ describe('QuartoOutputCacheService -- parseIpynb', () => {
 			.toThrow(new RegExp(`quarto_cache_version ${CACHE_VERSION + 1}.*${CACHE_VERSION}`));
 	});
 
+	it('joins MIME data written as an array of lines, and keeps JSON data as JSON', () => {
+		const text = JSON.stringify({
+			nbformat: 4, nbformat_minor: 5, metadata: { quarto_cache_version: CACHE_VERSION },
+			cells: [{
+				cell_type: 'code', source: [], metadata: { quarto_cell_id: '0-abcd1234-unlabeled', quarto_content_hash: 'abcd1234abcd1234' },
+				outputs: [{ output_type: 'display_data', metadata: {}, data: { 'text/html': ['<table>\n', '</table>'], 'application/json': ['a', 'b'] } }],
+			}],
+		});
+
+		const items = service().parseIpynb(URI.file('/d.qmd'), text)?.cells[0].outputs[0].items;
+
+		expect(items).toEqual([
+			{ mime: 'text/html', data: '<table>\n</table>' },
+			{ mime: 'application/json', data: '["a","b"]' },
+		]);
+	});
+
 	it('throws for text that is not JSON', () => {
 		expect(() => service().parseIpynb(URI.file('/d.qmd'), 'not json')).toThrow();
 	});

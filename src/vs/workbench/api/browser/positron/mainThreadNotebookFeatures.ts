@@ -71,13 +71,12 @@ export class MainThreadNotebookFeatures implements MainThreadNotebookFeaturesSha
 	 *
 	 * An editor that shows the document redraws (live). Otherwise the outputs are merged into the
 	 * output cache, and into the output stash of any editor that switched away from the document.
-	 * @param notebookUri The URI of the document as a string.
+	 * @param notebookUri The URI of the document.
 	 * @param file The file to read.
 	 * @returns How many cells were applied and skipped, and whether an editor redrew.
 	 */
-	async $loadOutputsFromFile(notebookUri: string, file: UriComponents): Promise<ILoadOutputsResultDTO> {
-		// The cache file name is a hash of `uri.toString()`, so use the parsed form.
-		const documentUri = URI.parse(notebookUri);
+	async $loadOutputsFromFile(notebookUri: UriComponents, file: UriComponents): Promise<ILoadOutputsResultDTO> {
+		const documentUri = URI.revive(notebookUri);
 		const fileUri = URI.revive(file);
 
 		// Loads of one document run one at a time. Interleaved loads can write the cache file out of
