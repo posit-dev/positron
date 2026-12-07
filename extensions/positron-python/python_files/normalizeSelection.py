@@ -251,7 +251,7 @@ def traverse_file(whole_file_content, start_line, end_line, was_highlighted):  #
     # --- Start Positron ---
     # If we get here, we may still be between top-level nodes -- try to find the next one.
     if not should_run_top_blocks:
-        for top_node in ast.iter_child_nodes(parsed_file_content):
+        for top_node in parsed_file_content.body:
             if top_node.lineno > start_line:
                 should_run_top_blocks.append(top_node)
                 smart_code += f"{ast.get_source_segment(whole_file_content, top_node)}\n"

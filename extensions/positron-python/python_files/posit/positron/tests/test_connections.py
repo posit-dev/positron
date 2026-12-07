@@ -3,8 +3,11 @@
 # Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
 #
 
+# Optional database drivers are imported in try blocks and guarded by HAS_* flags.
+# pyright: reportPossiblyUnboundVariable=false
 import os
 import sqlite3
+from unittest.mock import Mock
 
 import pytest
 import sqlalchemy
@@ -60,6 +63,7 @@ except ImportError:
 
 from positron.access_keys import encode_access_key
 from positron.connections import ConnectionsService, SnowflakeConnection
+from positron.connections_comm import ObjectSchema
 
 from .conftest import DummyComm, PositronShell
 from .utils import json_rpc_request, json_rpc_response
@@ -182,6 +186,23 @@ def test_snowflake_make_code_across_connector_versions(conn):
         "    user='me',\n"
         "    port=443,\n"
         ")\n"
+    )
+
+
+def test_snowflake_preview_object_returns_sql_string():
+    conn = Mock()
+    path = [
+        ObjectSchema(kind="database", name="DB"),
+        ObjectSchema(kind="schema", name="PUBLIC"),
+        ObjectSchema(kind="table", name="FLIGHTS"),
+    ]
+
+    preview, sql = SnowflakeConnection(conn).preview_object(path, "con")
+
+    assert preview is conn.cursor().execute().fetch_pandas_all()
+    assert sql == (
+        '# FLIGHTS = con.execute(\'SELECT * FROM "DB"."PUBLIC"."FLIGHTS" LIMIT 1000;\').df()'
+        " # where con is your connection variable"
     )
 
 
