@@ -2357,3 +2357,35 @@ test('the agent prompt leaves out the PR\'s own issue and the duplicate folded i
 	assert.doesNotMatch(text ?? '', /#4492/);
 	assert.doesNotMatch(text ?? '', /Closed as not planned/);
 });
+
+const T6_ISSUE = { number: 13416, url: '', relation: 'fixes', closes: false, title: 'Quarto inline output execute metadata', state: 'open', createdAt: '2026-05-06T15:51:19Z', summary: '' };
+const T6_REFS = [
+	{ number: 13416, kind: 'issue', state: 'open', title: T6_ISSUE.title, createdAt: T6_ISSUE.createdAt, summary: '' },
+	{ number: 13500, kind: 'issue', state: 'open', title: 'Figure size in project', createdAt: '2026-06-01T00:00:00Z', summary: '' },
+];
+const t6 = (fields = {}, issue = {}, ledger = T4_LEDGER.replace('#4338', '#13416')) => render(rep({
+	findings: [fnd(1, {
+		verified: 'disputed', design: 'The commits cover the document only.', known: [13416],
+		byDesign: 'The PR body leaves project _quarto.yml for a follow-up and says Addresses #13416.',
+		dupes: [{ issue: 13416, why: 'the same project setting' }], ...fields,
+	})],
+	verification: { failed: false, text: 'x', origin: { 1: 'inherited' } },
+}), { ledger, knownIssues: { repo: 'posit-dev/positron', pr: 17718, fetchedAt: '', issues: [{ ...T6_ISSUE, ...issue }] }, issueRefs: T6_REFS, changeBase: USABLE, mainBuild: MAIN_BUILD });
+
+test('test 6 finding 1: an Intended row shows the PR\'s own Partly fixed label, same as its card', () => {
+	const html = t6();
+	assert.match(rowText(html, 1), /Partly fixed #13416/);
+	assert.doesNotMatch(rowText(html, 1), /Dupe|Similar|Related|Not fixed/);
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #13416']);
+	const closing = t6({}, { closes: true });
+	assert.match(rowText(closing, 1), /Fixes #13416/);
+	assert.deepEqual(kiCells(card(closing, 1)), ['Fixes #13416']);
+});
+
+test('an Intended row with only a Dupe? or Similar? match shows the dash on the row and no label on the card', () => {
+	const html = t6({ known: [13500], dupes: [{ issue: 13500, why: 'x' }] }, {}, ledgerOf([['S01', 'run a chunk', 'fail - Finding 1', 'size ignored']]));
+	assert.match(findingRow(html, 1), /&mdash;/);
+	assert.doesNotMatch(rowText(html, 1), /13500|Dupe|Similar|Related/);
+	assert.deepEqual(kiCells(card(html, 1)), []);
+	assert.doesNotMatch(card(html, 1), /13500/);
+});

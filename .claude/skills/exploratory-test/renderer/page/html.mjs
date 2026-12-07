@@ -224,21 +224,23 @@ function matchesByKind(numbers, refs, group = null, onCard = false, dupes = []) 
  * number is listed once, under its most specific label: a linked fix that did
  * not hold or an issue that came back, then a regression, then the matches by
  * kind, then a won't fix. `label` takes the rendered numbers; `alert` marks an
- * outcome that counts against the change.
+ * outcome that counts against the change. An Intended finding keeps only the
+ * PR's own linked fix: any other guess contradicts "not a bug". `hidden` is
+ * how many entries that left out.
  */
 function relatedEntries(f, word, ki, refs, group, onCard) {
 	// A finding not counted as a bug never says Not fixed or Regressed.
 	const counted = !isRejected(word) && !designLabel(f);
 	const { own, wontFix, matches } = findingIssues(f, ki, refs);
 	const entries = [];
-	const add = (text, numbers, noun, alert = false) => {
+	const add = (text, numbers, noun, alert = false, fix = false) => {
 		if (numbers.length) {
-			entries.push({ label: typeof text === 'function' ? text : nums => `${text} ${nums}`, numbers, noun, alert });
+			entries.push({ label: typeof text === 'function' ? text : nums => `${text} ${nums}`, numbers, noun, alert, fix });
 		}
 	};
 	const failed = (ki?.fixFailed.get(f.n) ?? []).filter(i => own.includes(i.number));
 	for (const text of ['Not fixed', 'Partly fixed', 'Fixes']) {
-		add(text, failed.filter(i => fixLabel(i, counted, ki) === text).map(i => i.number), 'fixes that didn&rsquo;t hold', counted);
+		add(text, failed.filter(i => fixLabel(i, counted, ki) === text).map(i => i.number), 'fixes that didn&rsquo;t hold', counted, true);
 	}
 	const back = (ki?.cameBack.get(f.n) ?? []).map(i => i.number).filter(n => own.includes(n) && !failed.some(i => i.number === n));
 	add(counted ? 'Regressed' : 'Closed &middot;', back, 'issues that came back', counted);
@@ -248,7 +250,9 @@ function relatedEntries(f, word, ki, refs, group, onCard) {
 		add(m.label, m.numbers, m.noun);
 	}
 	add('Won&rsquo;t fix?', wontFix, 'issues closed as not planned');
-	return entries;
+	const shown = f.byDesign ? entries.filter(e => e.fix) : entries;
+	shown.hidden = entries.length - shown.length;
+	return shown;
 }
 
 /** The issue numbers the verifier found are the same bug as the finding. */
@@ -577,19 +581,18 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const rejected = isRejected(word) || Boolean(designLabel(f));
 		const line = html => `<span class="ki-mt">${html}</span>`;
 		// The card's entries, so the two never disagree.
-		const lines = relatedEntries(f, word, ki, refs, compared, false).map(e => (e.alert
+		const entries = relatedEntries(f, word, ki, refs, compared, false);
+		const lines = entries.map(e => (e.alert
 			? line(`<span class="ki-reg">${ICON.x}${e.label('').trim()}</span><span class="ki-state">${first(e.numbers, e.noun)}</span>`)
 			: line(`<span class="ki-state">${e.label(first(e.numbers, e.noun))}</span>`)));
 		const up = i === report.findings.length - 1 ? ' og-up' : '';
-		// On an intended finding a fix or duplicate guess contradicts "not a bug": the card still lists them.
-		// One that is possibly by design keeps them, since it may still be a bug.
 		const intended = Boolean(f.byDesign);
-		const status = lines.length && !intended
+		const status = lines.length
 			? `<span class="ki-st">${lines.join('')}</span>`
 			: notReported(f, word, compared, ki, refs)
 				? `<span class="ki-st"><span class="og ki-nry${up}">Not reported yet${originTip('Not reported yet', 'This also happens on main, and no GitHub issue matches it.')}</span></span>`
 				: `<span class="ki-st"><span class="og og-none${up}"><span aria-hidden="true">&mdash;</span><span class="og-sr">Nothing related</span>`
-				+ `${originTip('', intended && lines.length ? 'Not counted as a bug, so no fix or duplicate is suggested. The finding lists the related issues.' : 'No related issues or PRs found.')}</span></span>`;
+				+ `${originTip('', entries.hidden ? 'Not counted as a bug, so no fix or duplicate is suggested.' : 'No related issues or PRs found.')}</span></span>`;
 		// The tag is read as part of the row link, so its tooltip is hidden from screen readers.
 		const tags = findingTag(f, word, false);
 		const title = tags ? withLastWord(f.rowTitle, tags) : f.rowTitle;
