@@ -10,6 +10,7 @@ import { constObservable } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { isEqual } from '../../../../../base/common/resources.js';
 import { IExtHostContext } from '../../../../services/extensions/common/extHostCustomers.js';
+import { ExtensionHostKind } from '../../../../services/extensions/common/extensionHostKind.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -395,12 +396,12 @@ describe('MainThreadNotebookFeatures output cache', () => {
 
 	/**
 	 * Builds the features against a cache service that reports the given directory, for an extension
-	 * host that is local (no remote authority) or remote.
+	 * host of the given kind.
 	 */
-	function createCacheFeatures(remoteAuthority: string | null = null): { features: MainThreadNotebookFeatures } {
+	function createCacheFeatures(extensionHostKind = ExtensionHostKind.LocalProcess): { features: MainThreadNotebookFeatures } {
 		const cacheService = stubInterface<IQuartoOutputCacheService>({ cacheDirectory: CACHE_DIR });
 		const features = new MainThreadNotebookFeatures(
-			stubInterface<IExtHostContext>({ remoteAuthority }),
+			stubInterface<IExtHostContext>({ extensionHostKind }),
 			stubInterface<IEditorService>(),
 			stubInterface<IPositronNotebookService>(),
 			stubInterface<ILogService>(),
@@ -414,7 +415,7 @@ describe('MainThreadNotebookFeatures output cache', () => {
 		return { features };
 	}
 
-	it('$getOutputCache reports the cache directory under file: for a local extension host, with the layout version', async () => {
+	it('$getOutputCache reports the cache directory under file: for a local Node.js extension host, with the layout version', async () => {
 		const { features } = createCacheFeatures();
 
 		const cache = await features.$getOutputCache();
@@ -426,7 +427,16 @@ describe('MainThreadNotebookFeatures output cache', () => {
 	});
 
 	it('$getOutputCache keeps the user-data scheme for a remote extension host, where the directory is not on its filesystem', async () => {
-		const { features } = createCacheFeatures('ssh-remote+host');
+		const { features } = createCacheFeatures(ExtensionHostKind.Remote);
+
+		const cache = await features.$getOutputCache();
+
+		expect(URI.revive(cache!.uri).scheme).toBe('vscode-userdata');
+		features.dispose();
+	});
+
+	it('$getOutputCache keeps the user-data scheme for a web worker extension host, which has no filesystem', async () => {
+		const { features } = createCacheFeatures(ExtensionHostKind.LocalWebWorker);
 
 		const cache = await features.$getOutputCache();
 
@@ -506,7 +516,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const contribution = contributionStub();
 			const h = build({ editors: [editorOn(DOC, contribution as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result).toEqual({ matched: 1, skipped: 0, live: true });
 			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
@@ -519,7 +529,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const remote = URI.from({ scheme: 'vscode-remote', authority: 'ssh-remote+box', path: '/tmp/outputs.ipynb' });
 			const h = build({ editors: [editorOn(DOC, contributionStub() as never)] });
 
-			await h.features.$loadOutputsFromFile(DOC.toString(), remote);
+			await h.features.$loadOutputsFromFile(DOC, remote);
 
 			expect(h.readFile).toHaveBeenCalledWith(expect.objectContaining({ scheme: 'vscode-remote', authority: 'ssh-remote+box' }));
 			expect(h.parseIpynb).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), 'FILE-TEXT');
@@ -531,7 +541,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const real = contributionStub();
 			const h = build({ editors: [peek, editorOn(DOC, real as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result.live).toBe(true);
 			expect(real.pushCells).toHaveBeenCalledTimes(1);
@@ -544,7 +554,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const diffSide = contributionStub({ canShowOutputs: false });
 			const h = build({ editors: [editorOn(DOC, diffSide as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result.live).toBe(false);
 			expect(diffSide.pushCells).not.toHaveBeenCalled();
@@ -557,7 +567,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const real = contributionStub();
 			const h = build({ editors: [editorOn(DOC, diffSide as never), editorOn(DOC, real as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result.live).toBe(true);
 			expect(diffSide.pushCells).not.toHaveBeenCalled();
@@ -569,7 +579,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const py = URI.file('/work/script.py');
 			const h = build({ editors: [editorOn(py, contributionStub({ canShowOutputs: false }) as never)] });
 
-			await expect(h.features.$loadOutputsFromFile(py.toString(), FILE)).rejects.toThrow(/Quarto|R Markdown/);
+			await expect(h.features.$loadOutputsFromFile(py, FILE)).rejects.toThrow(/Quarto|R Markdown/);
 			expect(h.readFile).not.toHaveBeenCalled();
 			h.features.dispose();
 		});
@@ -579,7 +589,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const second = contributionStub({ pushCells: async () => ({ matched: 1, skipped: 0 }) });
 			const h = build({ editors: [editorOn(DOC, first as never), editorOn(DOC, second as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(first.pushCells).toHaveBeenCalledTimes(1);
 			expect(second.pushCells).toHaveBeenCalledTimes(1);
@@ -593,19 +603,19 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const leaving = contributionStub({ pushCells: async () => undefined });
 			const h = build({ editors: [editorOn(DOC, leaving as never), editorOn(DOC, staying as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result).toEqual({ matched: 1, skipped: 0, live: true });
 			expect(h.mergeCells).not.toHaveBeenCalled();
 			h.features.dispose();
 		});
 
-		it('resolves a URI string with an encoded character to the editor model with the same URI', async () => {
+		it('resolves a URI with an encoded character to the editor model with the same URI', async () => {
 			const spaced = URI.file('/work/my doc #1.qmd');
 			const contribution = contributionStub();
 			const h = build({ editors: [editorOn(spaced, contribution as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(spaced.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(spaced, FILE);
 
 			expect(result.live).toBe(true);
 			expect(contribution.pushCells).toHaveBeenCalled();
@@ -618,7 +628,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const unrelated = contributionStub();
 			const h = build({ editors: [editorOn(DOC, live as never), editorOn(URI.file('/work/plain.txt'), otherGroup as never), editorOn(undefined, unrelated as never)] });
 
-			await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(otherGroup.applyPushToStash).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'h0')]);
 			expect(unrelated.applyPushToStash).toHaveBeenCalled();
@@ -630,7 +640,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const contribution = contributionStub();
 			const h = build({ cells: [cell(0, 'h0'), bad], editors: [editorOn(DOC, contribution as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result).toEqual({ matched: 1, skipped: 1, live: true });
 			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
@@ -641,7 +651,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const contribution = contributionStub({ pushCells: async () => ({ matched: 1, skipped: 2 }) });
 			const h = build({ cells: [cell(0, 'a'), cell(1, 'b'), cell(2, 'c')], editors: [editorOn(DOC, contribution as never)] });
 
-			expect(await h.features.$loadOutputsFromFile(DOC.toString(), FILE)).toEqual({ matched: 1, skipped: 2, live: true });
+			expect(await h.features.$loadOutputsFromFile(DOC, FILE)).toEqual({ matched: 1, skipped: 2, live: true });
 			h.features.dispose();
 		});
 	});
@@ -650,7 +660,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 		it('merges into the cache, reports not live, and does not throw', async () => {
 			const h = build({ cells: [cell(0, 'a'), cell(1, 'b')] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result).toEqual({ matched: 2, skipped: 0, live: false });
 			expect(h.mergeCells).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'a'), cell(1, 'b')]);
@@ -661,7 +671,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const background = contributionStub();
 			const h = build({ editors: [editorOn(URI.file('/work/other.qmd'), background as never)] });
 
-			await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(background.applyPushToStash).toHaveBeenCalledWith(expect.objectContaining({ path: DOC.path }), [cell(0, 'h0')]);
 			h.features.dispose();
@@ -670,14 +680,14 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 		it.each(['/work/a.qmd', '/work/A.QMD', '/work/a.Rmd'])('accepts %s', async path => {
 			const h = build();
 
-			expect((await h.features.$loadOutputsFromFile(URI.file(path).toString(), FILE)).live).toBe(false);
+			expect((await h.features.$loadOutputsFromFile(URI.file(path), FILE)).live).toBe(false);
 			h.features.dispose();
 		});
 
 		it.each(['/work/a.ipynb', '/work/a.md', '/work/a', '/work/a.qmd.bak'])('rejects %s and names the cause', async path => {
 			const h = build();
 
-			await expect(h.features.$loadOutputsFromFile(URI.file(path).toString(), FILE)).rejects.toThrow(/Quarto|R Markdown/);
+			await expect(h.features.$loadOutputsFromFile(URI.file(path), FILE)).rejects.toThrow(/Quarto|R Markdown/);
 			expect(h.mergeCells).not.toHaveBeenCalled();
 			expect(h.readFile).not.toHaveBeenCalled();
 			h.features.dispose();
@@ -686,7 +696,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 		it('treats an embedded editor on the document that has no contribution as no editor', async () => {
 			const h = build({ editors: [editorOn(DOC)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result.live).toBe(false);
 			expect(h.mergeCells).toHaveBeenCalled();
@@ -705,7 +715,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 				return { value: VSBuffer.fromString('FILE-TEXT') };
 			});
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(result.live).toBe(true);
 			expect(h.mergeCells).not.toHaveBeenCalled();
@@ -719,7 +729,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const h = build({ editors });
 			h.duringMerge.run = () => { editors.push(editorOn(DOC, contribution as never)); };
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(h.mergeCells).toHaveBeenCalled();
 			expect(contribution.pushCells).toHaveBeenCalledWith([cell(0, 'h0')]);
@@ -731,7 +741,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const leaving = contributionStub({ pushCells: async () => undefined });
 			const h = build({ editors: [editorOn(DOC, leaving as never)] });
 
-			const result = await h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const result = await h.features.$loadOutputsFromFile(DOC, FILE);
 
 			expect(h.mergeCells).toHaveBeenCalled();
 			expect(result).toEqual({ matched: 1, skipped: 0, live: false });
@@ -742,7 +752,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const contribution = contributionStub();
 			const h = build({ editors: [editorOn(DOC, contribution as never)] });
 
-			const results = await Promise.all([1, 2, 3].map(() => h.features.$loadOutputsFromFile(DOC.toString(), FILE)));
+			const results = await Promise.all([1, 2, 3].map(() => h.features.$loadOutputsFromFile(DOC, FILE)));
 
 			expect(results.every(r => r.live && r.matched === 1)).toBe(true);
 			expect(contribution.pushCells).toHaveBeenCalledTimes(3);
@@ -771,8 +781,8 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			});
 			const h = build({ editors: [editorOn(DOC, contribution as never)] });
 
-			const first = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
-			const second = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const first = h.features.$loadOutputsFromFile(DOC, FILE);
+			const second = h.features.$loadOutputsFromFile(DOC, FILE);
 			await new Promise(resolve => setTimeout(resolve, 0));
 			releaseFirst();
 			await Promise.all([first, second]);
@@ -789,8 +799,8 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const quick = contributionStub();
 			const h = build({ editors: [editorOn(DOC, slow as never), editorOn(other, quick as never)] });
 
-			const first = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
-			const result = await h.features.$loadOutputsFromFile(other.toString(), FILE);
+			const first = h.features.$loadOutputsFromFile(DOC, FILE);
+			const result = await h.features.$loadOutputsFromFile(other, FILE);
 			releaseFirst();
 			await first;
 
@@ -802,8 +812,8 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const h = build({ editors: [editorOn(DOC, contributionStub() as never)] });
 			h.readFile.mockRejectedValueOnce(new Error('ENOENT'));
 
-			const failed = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
-			const next = h.features.$loadOutputsFromFile(DOC.toString(), FILE);
+			const failed = h.features.$loadOutputsFromFile(DOC, FILE);
+			const next = h.features.$loadOutputsFromFile(DOC, FILE);
 
 			await expect(failed).rejects.toThrow(/ENOENT/);
 			expect((await next).live).toBe(true);
@@ -815,14 +825,14 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 		it('throws and names the cause when the file is not a Positron cache file', async () => {
 			const h = build({ parsed: null, editors: [editorOn(DOC, contributionStub() as never)] });
 
-			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/not a Positron output cache file/);
+			await expect(h.features.$loadOutputsFromFile(DOC, FILE)).rejects.toThrow(/not a Positron output cache file/);
 			h.features.dispose();
 		});
 
 		it('throws and names the cause when the file is not JSON', async () => {
 			const h = build({ parsed: 'throw' });
 
-			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/outputs\.ipynb.*Unexpected token/s);
+			await expect(h.features.$loadOutputsFromFile(DOC, FILE)).rejects.toThrow(/outputs\.ipynb.*Unexpected token/s);
 			h.features.dispose();
 		});
 
@@ -830,7 +840,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const h = build();
 			h.readFile.mockRejectedValue(new Error('ENOENT'));
 
-			await expect(h.features.$loadOutputsFromFile(DOC.toString(), FILE)).rejects.toThrow(/Could not read.*ENOENT/s);
+			await expect(h.features.$loadOutputsFromFile(DOC, FILE)).rejects.toThrow(/Could not read.*ENOENT/s);
 			expect(h.mergeCells).not.toHaveBeenCalled();
 			h.features.dispose();
 		});
@@ -839,7 +849,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 			const contribution = contributionStub();
 			const h = build({ parsed: null, editors: [editorOn(DOC, contribution as never)] });
 
-			await h.features.$loadOutputsFromFile(DOC.toString(), FILE).catch(() => undefined);
+			await h.features.$loadOutputsFromFile(DOC, FILE).catch(() => undefined);
 
 			expect(contribution.pushCells).not.toHaveBeenCalled();
 			expect(contribution.applyPushToStash).not.toHaveBeenCalled();
@@ -850,7 +860,7 @@ describe('MainThreadNotebookFeatures $loadOutputsFromFile', () => {
 		it('accepts a file with no cells and changes nothing', async () => {
 			const h = build({ cells: [] });
 
-			expect(await h.features.$loadOutputsFromFile(DOC.toString(), FILE)).toEqual({ matched: 0, skipped: 0, live: false });
+			expect(await h.features.$loadOutputsFromFile(DOC, FILE)).toEqual({ matched: 0, skipped: 0, live: false });
 			h.features.dispose();
 		});
 	});

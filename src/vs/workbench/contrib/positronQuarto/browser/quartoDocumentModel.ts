@@ -121,6 +121,8 @@ export class QuartoDocumentModel extends Disposable implements IQuartoDocumentMo
 					clearTimeout(this._parseTimeout);
 					this._parseTimeout = undefined;
 				}
+				// The pending parse will never run, so release its waiters.
+				this._parsedBarrier.open();
 			}
 		} satisfies IDisposable);
 	}

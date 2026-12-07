@@ -747,12 +747,20 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			restore = this._initialRestore;
 			await restore;
 		} while (restore !== this._initialRestore);
-		const quartoModel = this._documentModelService.getModel(this._editor.getModel()!);
+		const isShowingDocument = () => {
+			const model = this._editor.getModel();
+			return !this._store.isDisposed && model && this._documentUri && isEqual(this._documentUri, documentUri) && isEqual(model.uri, documentUri) ? model : undefined;
+		};
+		const restoredModel = isShowingDocument();
+		if (!restoredModel) {
+			return undefined;
+		}
+		const quartoModel = this._documentModelService.getModel(restoredModel);
 		if (!quartoModel.isParsed) {
 			await quartoModel.whenParsed();
 		}
-		const model = this._editor.getModel();
-		if (this._store.isDisposed || !model || !this._documentUri || !isEqual(this._documentUri, documentUri) || !isEqual(model.uri, documentUri)) {
+		const model = isShowingDocument();
+		if (!model) {
 			return undefined;
 		}
 		let matched = 0;
