@@ -209,12 +209,12 @@ suite('Chat fast-path environment setup', () => {
             };
             sinon.stub(envExtApi, 'getEnvExtApi').resolves(backend as BackendApi);
             const emitter = new EventEmitter<ActiveEnvironmentPathChangeEvent>();
-            const api = ({
+            const api = {
                 onDidChangeActiveEnvironmentPath: emitter.event,
                 getActiveEnvironmentPath: () => ({ path: path.join(resource.fsPath, 'old-python'), id: 'old' }),
                 resolveEnvironment: sinon.stub().resolves(candidate),
                 updateActiveEnvironmentPath: sinon.stub().resolves(),
-            } as unknown) as PythonExtension['environments'];
+            } as unknown as PythonExtension['environments'];
             const result = setEnvironmentDirectlyByPath(requested.fsPath, api, resource, tokenSource.token).then(
                 () => undefined,
                 (error: unknown) => error,
@@ -276,12 +276,12 @@ suite('Chat fast-path environment setup', () => {
                     activePath = { path: pythonPath, id: 'python-env' };
                     emitter.fire({ ...activePath, resource });
                 });
-                const api = ({
+                const api = {
                     onDidChangeActiveEnvironmentPath: emitter.event,
                     getActiveEnvironmentPath: () => activePath,
                     resolveEnvironment: sinon.stub().resolves(candidate),
                     updateActiveEnvironmentPath: updatePython,
-                } as unknown) as PythonExtension['environments'];
+                } as unknown as PythonExtension['environments'];
 
                 const result = await setEnvironmentDirectlyByPath(requested.fsPath, api, resource, tokenSource.token);
 

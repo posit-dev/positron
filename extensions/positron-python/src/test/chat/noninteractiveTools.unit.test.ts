@@ -184,7 +184,7 @@ suite('Noninteractive Environments-backed Python tools', () => {
         when(mockedVSCodeNamespaces.commands!.executeCommand(anything())).thenCall(fail('command'));
         when(mockedVSCodeNamespaces.lm!.invokeTool(anything(), anything(), anything())).thenCall(fail('nested tool'));
 
-        const legacyApi = ({
+        const legacyApi = {
             getActiveEnvironmentPath: fail('getActiveEnvironmentPath'),
             resolveEnvironment: fail('resolveEnvironment'),
             updateActiveEnvironmentPath: fail('updateActiveEnvironmentPath'),
@@ -192,27 +192,27 @@ suite('Noninteractive Environments-backed Python tools', () => {
             get known() {
                 throw new Error('Unexpected legacy known environments');
             },
-        } as unknown) as PythonExtension['environments'];
-        const discovery = ({
+        } as unknown as PythonExtension['environments'];
+        const discovery = {
             getEnvs: fail('getEnvs'),
             resolveEnv: fail('resolveEnv'),
-        } as unknown) as IDiscoveryAPI;
+        } as unknown as IDiscoveryAPI;
         const services = mock<IServiceContainer>();
-        when(services.get<ITerminalHelper>(ITerminalHelper)).thenReturn(({
+        when(services.get<ITerminalHelper>(ITerminalHelper)).thenReturn({
             buildCommandForTerminal: fail('legacy shell formatter'),
-        } as unknown) as ITerminalHelper);
-        when(services.get<TerminalCodeExecutionProvider>(ICodeExecutionService, 'standard')).thenReturn(({
+        } as unknown as ITerminalHelper);
+        when(services.get<TerminalCodeExecutionProvider>(ICodeExecutionService, 'standard')).thenReturn({
             getExecutableInfo: fail('getExecutableInfo'),
-        } as unknown) as TerminalCodeExecutionProvider);
-        when(services.get<IRecommendedEnvironmentService>(IRecommendedEnvironmentService)).thenReturn(({
+        } as unknown as TerminalCodeExecutionProvider);
+        when(services.get<IRecommendedEnvironmentService>(IRecommendedEnvironmentService)).thenReturn({
             getRecommededEnvironment: fail('getRecommededEnvironment'),
-        } as unknown) as IRecommendedEnvironmentService);
-        when(services.get<IPythonExecutionFactory>(IPythonExecutionFactory)).thenReturn(({
+        } as unknown as IRecommendedEnvironmentService);
+        when(services.get<IPythonExecutionFactory>(IPythonExecutionFactory)).thenReturn({
             create: fail('python execution'),
-        } as unknown) as IPythonExecutionFactory);
-        when(services.get<IProcessServiceFactory>(IProcessServiceFactory)).thenReturn(({
+        } as unknown as IPythonExecutionFactory);
+        when(services.get<IProcessServiceFactory>(IProcessServiceFactory)).thenReturn({
             create: fail('process execution'),
-        } as unknown) as IProcessServiceFactory);
+        } as unknown as IProcessServiceFactory);
         const container = instance(services);
         create = new CreateVirtualEnvTool(discovery, legacyApi, container);
         select = new SelectPythonEnvTool(legacyApi, container);
@@ -1036,10 +1036,10 @@ suite('Noninteractive Environments-backed Python tools', () => {
     });
 
     test('never invents a generic python command for missing execution information', () => {
-        const incomplete = ({
+        const incomplete = {
             status: 'success',
             environment: { ...returnedEnvironment, execInfo: undefined },
-        } as unknown) as PythonToolResult;
+        } as unknown as PythonToolResult;
 
         const result = utils.getPythonToolResponse(incomplete, 'Configured successfully');
 
@@ -1048,13 +1048,13 @@ suite('Noninteractive Environments-backed Python tools', () => {
     });
 
     test('does not fall back to run when an activatedRun command is malformed', () => {
-        const incomplete = ({
+        const incomplete = {
             status: 'success',
             environment: {
                 ...returnedEnvironment,
                 execInfo: { ...returnedEnvironment.execInfo, activatedRun: {} },
             },
-        } as unknown) as PythonToolResult;
+        } as unknown as PythonToolResult;
 
         expect(text(utils.getPythonToolResponse(incomplete))).to.include('no executable command');
     });
@@ -1070,7 +1070,7 @@ suite('Noninteractive Environments-backed Python tools', () => {
 
     test('rejects malformed success results without an environment', () => {
         const result = utils.getPythonToolResponse(
-            ({ status: 'success' } as unknown) as PythonToolResult,
+            { status: 'success' } as unknown as PythonToolResult,
             'Configured successfully',
         );
 
@@ -1089,13 +1089,13 @@ suite('Legacy Python tool routing remains unchanged', () => {
     let installModule: sinon.SinonStub;
     let create: CreateVirtualEnvTool;
     let configure: ConfigurePythonEnvTool;
-    const legacyEnvironment = ({
+    const legacyEnvironment = {
         id: 'legacy-env',
         path: pythonPath,
         executable: { uri: Uri.file(pythonPath), sysPrefix: environmentPath.fsPath },
         version: { major: 3, minor: 12, micro: 7, sysVersion: '3.12.7' },
         environment: { type: 'VirtualEnvironment' },
-    } as unknown) as ResolvedEnvironment;
+    } as unknown as ResolvedEnvironment;
 
     setup(() => {
         tokenSource = new CancellationTokenSource();
@@ -1107,31 +1107,31 @@ suite('Legacy Python tool routing remains unchanged', () => {
         sinon.stub(workspaceApis, 'getWorkspaceFolders').returns([]);
         activePath = sinon.stub().returns({ path: pythonPath, id: 'legacy-env' });
         resolveEnvironment = sinon.stub().resolves(legacyEnvironment);
-        api = ({
+        api = {
             getActiveEnvironmentPath: activePath,
             resolveEnvironment,
-        } as unknown) as PythonExtension['environments'];
-        discovery = ({
+        } as unknown as PythonExtension['environments'];
+        discovery = {
             getEnvs: sinon.stub().returns([]),
             resolveEnv: sinon.stub().resolves(undefined),
-        } as unknown) as IDiscoveryAPI;
+        } as unknown as IDiscoveryAPI;
         const services = mock<IServiceContainer>();
-        when(services.get<ITerminalHelper>(ITerminalHelper)).thenReturn(({
+        when(services.get<ITerminalHelper>(ITerminalHelper)).thenReturn({
             buildCommandForTerminal: TerminalHelper.prototype.buildCommandForTerminal,
-        } as unknown) as ITerminalHelper);
-        when(services.get<TerminalCodeExecutionProvider>(ICodeExecutionService, 'standard')).thenReturn(({
+        } as unknown as ITerminalHelper);
+        when(services.get<TerminalCodeExecutionProvider>(ICodeExecutionService, 'standard')).thenReturn({
             getExecutableInfo: sinon.stub().resolves({ command: pythonPath, args: [] }),
-        } as unknown) as TerminalCodeExecutionProvider);
-        when(services.get<IRecommendedEnvironmentService>(IRecommendedEnvironmentService)).thenReturn(({
+        } as unknown as TerminalCodeExecutionProvider);
+        when(services.get<IRecommendedEnvironmentService>(IRecommendedEnvironmentService)).thenReturn({
             getRecommededEnvironment: sinon.stub().resolves(undefined),
-        } as unknown) as IRecommendedEnvironmentService);
+        } as unknown as IRecommendedEnvironmentService);
         installModule = sinon.stub().resolves();
         when(services.getAll<IModuleInstaller>(IModuleInstaller)).thenReturn([
-            ({
+            {
                 type: ModuleInstallerType.Pip,
                 isSupported: sinon.stub().returns(true),
                 installModule,
-            } as unknown) as IModuleInstaller,
+            } as unknown as IModuleInstaller,
         ]);
         container = instance(services);
         create = new CreateVirtualEnvTool(discovery, api, container);

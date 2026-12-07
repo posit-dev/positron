@@ -549,9 +549,8 @@ async function run(planFile, output) {
                     vscodeExecutablePath,
                     profile.fixtures[1],
                 );
-                report.cases[
-                    report.cases.findIndex((item) => item.mode === mode && item.phase === 'after-upgrade')
-                ] = upgraded;
+                report.cases[report.cases.findIndex((item) => item.mode === mode && item.phase === 'after-upgrade')] =
+                    upgraded;
             } else if (baseline) {
                 const pending = report.cases.find((item) => item.mode === mode && item.phase === 'after-upgrade');
                 pending.reason = 'Baseline did not establish a verified persisted selection; upgrade was not certified';

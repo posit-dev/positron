@@ -131,7 +131,7 @@ suite('REPL - Native REPL', () => {
         } as any;
 
         const createNotebookCellExecutionStub = sinon.stub().returns(execStub);
-        const mockNotebookController = ({
+        const mockNotebookController = {
             id: 'mockController',
             dispose: sinon.stub(),
             updateNotebookAffinity: sinon.stub(),
@@ -140,7 +140,7 @@ suite('REPL - Native REPL', () => {
             description: '',
             interruptHandler: undefined,
             executeHandler: undefined,
-        } as any) as vscode.NotebookController;
+        } as any as vscode.NotebookController;
 
         sinon.stub(vscode.notebooks, 'createNotebookController').returns(mockNotebookController);
         createReplControllerStub.restore();

@@ -118,13 +118,13 @@ suite('Older Environments tool compatibility', () => {
             sysPrefix: prefix,
             version: '3.13.1',
         };
-        legacyEnvironment = ({
+        legacyEnvironment = {
             id: 'selected',
             path: python,
             executable: { uri: Uri.file(python), sysPrefix: prefix },
             version: { major: 3, minor: 13, micro: 1, release: { level: 'final', serial: 0 }, sysVersion: '3.13.1' },
             environment: { type: 'VirtualEnvironment' },
-        } as unknown) as ResolvedEnvironment;
+        } as unknown as ResolvedEnvironment;
         getEnvironment = sinon.stub().resolves(publicEnvironment);
         getPackages = sinon.stub().resolves([{ name: 'public-package', version: '2.0' }]);
         managePackages = sinon.stub().resolves();
@@ -382,9 +382,9 @@ suite('Older Environments tool compatibility', () => {
         const remoteStat = sinon.stub().callsFake(async (resource: Uri) => ({
             type: resource.toString() === remoteFolder.uri.toString() ? FileType.Directory : FileType.File,
         }));
-        when(mockedVSCodeNamespaces.workspace!.fs).thenReturn(({
+        when(mockedVSCodeNamespaces.workspace!.fs).thenReturn({
             stat: remoteStat,
-        } as unknown) as FileSystem);
+        } as unknown as FileSystem);
         sinon.stub(create, 'shouldCreateNewVirtualEnv').resolves(false);
 
         for (const [input, expected] of [
@@ -423,7 +423,7 @@ suite('Older Environments tool compatibility', () => {
         folders = [];
         getProvider.restore();
         const operation = sinon.stub().rejects(new Error('Incompatible private operation must not run'));
-        sinon.stub(extensionsApi, 'getExtension').returns(({
+        sinon.stub(extensionsApi, 'getExtension').returns({
             isActive: true,
             exports: {
                 __pythonTools: {
@@ -433,7 +433,7 @@ suite('Older Environments tool compatibility', () => {
                     installPackages: operation,
                 },
             },
-        } as unknown) as Extension<unknown>);
+        } as unknown as Extension<unknown>);
 
         const result = await install.invoke(options({ packageList: ['requests'] }), source.token);
 

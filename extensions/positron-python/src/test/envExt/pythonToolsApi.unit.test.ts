@@ -28,7 +28,7 @@ suite('Private Python tools API compatibility', () => {
         getExtension = sinon
             .stub(extensionsApi, 'getExtension')
             .withArgs(ENVS_EXTENSION_ID)
-            .returns((extension as unknown) as Extension<unknown>);
+            .returns(extension as unknown as Extension<unknown>);
     });
 
     teardown(() => sinon.restore());

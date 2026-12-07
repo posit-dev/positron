@@ -253,9 +253,10 @@ export function getEnvTypeForTelemetry(env: ResolvedEnvironment): string {
 }
 
 /** Classifies built-in managers without recording arbitrary extension-provided IDs. */
-export function getPythonToolTelemetry(
-    environment: PythonEnvironment | undefined,
-): { envType: string; installerType: string } {
+export function getPythonToolTelemetry(environment: PythonEnvironment | undefined): {
+    envType: string;
+    installerType: string;
+} {
     const id = environment?.envId?.managerId;
     switch (typeof id === 'string' ? id.toLowerCase() : '') {
         case 'ms-python.python:conda':
