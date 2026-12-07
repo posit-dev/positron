@@ -9,20 +9,80 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { Finding } from './finding.ts';
-import { counts, inert, loadNight, prBody, prTitle, shouldNotify, slackText, summaryMarkdown, totalCost, type Night } from './report.ts';
+import { counts, inert, loadNight, prBody, prTitle, smokeCounts, statusLines, statusNotify, statusText, summaryMarkdown, totalCost, type Night, type SmokeCounts, type Status } from './report.ts';
 
 const f = (id: string, extra: Partial<Finding> = {}): Finding => ({
 	id, source: 'smoke', case: id, helper: 'x.sh', steps: ['s'], observed: `obs ${id}`, expected: 'e',
 	reproductions: [{ at: 't', by: 'smoke', result: 'fail', observed: 'first' }, { at: 't', by: 'rerun', result: 'fail', observed: 'second' }], ...extra,
 });
 const night = (over: Partial<Night> = {}): Night => ({ findings: [], flakes: [], unconfirmed: [], state: {}, smokeRed: false, jobFailed: null, costs: [], checksDiff: '', ...over });
+const smoke = (over: Partial<SmokeCounts> = {}): SmokeCounts => ({ launched: true, passed: 10, failed: 0, rerun: false, held: [], unconfirmed: 0, ...over });
+const st = (over: Partial<Status> = {}): Status => ({ linux: smoke(), windows: null, healOn: true, runUrl: 'https://run', link: null, ...over });
 
-test('a green night with nothing found sends nothing', () => {
-	assert.equal(shouldNotify(night()), false);
-	assert.equal(shouldNotify(night({ smokeRed: true })), true);
-	assert.equal(shouldNotify(night({ jobFailed: 'Build' })), true);
-	assert.equal(shouldNotify(night({ findings: [f('a', { outcome: 'product' })] })), true);
-	assert.equal(shouldNotify(night({ problems: ['state.json: bad'] })), true);
+test('a night that is green or off everywhere sends nothing', () => {
+	assert.deepEqual(
+		[
+			statusNotify(night(), st()), statusNotify(night(), st({ healOn: false, windows: { result: 'success', counts: smoke() } })),
+			statusNotify(night(), st({ linux: smoke({ failed: 1, rerun: true }) })), statusNotify(night({ jobFailed: 'Build' }), st()),
+			statusNotify(night({ findings: [f('a', { outcome: 'product' })] }), st()), statusNotify(night({ problems: ['state.json: bad'] }), st()),
+			statusNotify(night(), st({ windows: { result: 'success', counts: smoke({ failed: 2, rerun: true, held: ['a', 'b'] }) } })),
+		],
+		[false, false, true, true, true, true, true]);
+});
+
+test('the status has one line per job, and heal links its PR', () => {
+	const fixed = night({ findings: [f('a', { outcome: 'fixed' })], state: { gate: 'pass' } });
+	assert.deepEqual(statusLines(fixed, st({
+		linux: smoke({ passed: 9, failed: 1, rerun: true, held: ['a'] }), windows: { result: 'success', counts: smoke({ passed: 6, failed: 4, rerun: true, held: ['w', 'x', 'y', 'z'] }) },
+		link: { kind: 'pr', url: 'https://gh/pull/12' },
+	})), [
+		'\u{1F7E2} Linux smoke \u00b7 9 passed, 1 fixed by heal',
+		'\u{1F534} Windows smoke \u00b7 4 failed, 6 passed',
+		'\u{1F527} Heal \u00b7 1 fix ready \u2192 <https://gh/pull/12|review PR #12>',
+	]);
+	assert.equal(statusText(night(), st()), '\u{1F7E2} Linux smoke \u00b7 10 passed\n\u26AA Heal \u00b7 nothing to fix\n\n\u2192 <https://run|see the run>');
+});
+
+test('a smoke line says flaky, failed, not rerun and not launched apart', () => {
+	const line = (c: SmokeCounts | null) => statusLines(night(), st({ linux: c, healOn: false }))[0];
+	assert.deepEqual(
+		[
+			line(smoke({ passed: 9, failed: 1, rerun: true })), line(smoke({ passed: 8, failed: 2, rerun: true, held: ['a'] })),
+			line(smoke({ passed: 7, failed: 3, rerun: true, held: ['a'], unconfirmed: 1 })), line(smoke({ passed: 9, failed: 1 })),
+			line(smoke({ launched: false, passed: 0 })), line(null),
+		],
+		[
+			'\u{1F7E1} Linux smoke \u00b7 1 flaky, 9 passed', '\u{1F534} Linux smoke \u00b7 1 failed, 1 flaky, 8 passed',
+			'\u{1F534} Linux smoke \u00b7 2 failed, 1 flaky, 7 passed', '\u{1F534} Linux smoke \u00b7 1 failed, 9 passed',
+			'\u26A0\uFE0F Linux smoke \u00b7 did not launch', '\u26A0\uFE0F Linux smoke \u00b7 no results',
+		]);
+});
+
+test('the Windows line says when its job did not run or ended early, and heal says off, broke or what it found', () => {
+	const win = (result: string) => statusLines(night(), st({ windows: { result, counts: null } }))[1];
+	assert.deepEqual([win('skipped'), win('failure')], ['\u26AA Windows smoke \u00b7 did not run', '\u26A0\uFE0F Windows smoke \u00b7 the job ended failure before smoke finished']);
+	const heal = (n: Night, over: Partial<Status> = {}) => statusLines(n, st(over)).at(-1);
+	assert.deepEqual(
+		[
+			heal(night(), { healOn: false }), heal(night({ jobFailed: 'Fixer' })), heal(night({ state: { wholesale: true } })),
+			heal(night({ findings: [f('p', { outcome: 'product' }), f('n', { notAttempted: 'cap' })] })), heal(night({ findings: [f('a', { outcome: 'fixed' })] })),
+		],
+		[
+			'\u26AA Heal \u00b7 off', '\u26A0\uFE0F Heal \u00b7 the job broke at "Fixer"', '\u26A0\uFE0F Heal \u00b7 no fixer ran: smoke broke wholesale',
+			'\u{1F41E} Heal \u00b7 1 product bug, 1 not fixed', '\u{1F527} Heal \u00b7 1 fix not verified',
+		]);
+});
+
+test('smokeCounts reads the smoke run and what the rerun made of it', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'report-'));
+	assert.equal(smokeCounts(dir), null);
+	mkdirSync(join(dir, 'findings'));
+	writeFileSync(join(dir, 'smoke-1.json'), JSON.stringify({ launch: 'PASS', cases: [{ status: 'PASS' }, { status: 'FAIL' }, { status: 'FAIL' }, { status: 'KNOWN' }] }));
+	writeFileSync(join(dir, 'findings', 'a.json'), JSON.stringify(f('a')));
+	writeFileSync(join(dir, 'findings', 'b.json'), JSON.stringify(f('b', { source: 'finder' })));
+	writeFileSync(join(dir, 'flakes.json'), '[]');
+	writeFileSync(join(dir, 'unconfirmed.json'), '[{"name":"u"}]');
+	assert.deepEqual(smokeCounts(dir), { launched: true, passed: 1, failed: 2, rerun: true, held: ['a'], unconfirmed: 1 });
 });
 
 test('counts, with rejected fixes apart from fixed', () => {
@@ -49,13 +109,6 @@ test('the fixes lead and what they resolved comes last', () => {
 	assert.ok(body.indexOf('#### z') < body.indexOf('#### b') && body.indexOf('#### b') < body.indexOf('#### a'));
 });
 
-test('slack folds the findings a fix resolved into its block', () => {
-	const rs = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7'].map(id => f(id, { outcome: 'resolved', resolvedBy: 'z' }));
-	const t = slackText(night({ findings: [...rs, f('z', { outcome: 'fixed', change: 'C' })], state: { gate: 'pass' } }), 'u', null);
-	assert.match(t, /^`z`\n\*Broke\* \u00b7 obs z\n\*Fix\* \u00b7 C\n_It also fixes 7 more: r1, r2, r3, r4, r5 and 2 others\._$/m);
-	assert.doesNotMatch(t, /`r1`|And \d+ more/);
-});
-
 test('cost splits finder and fixer', () => {
 	assert.deepEqual(totalCost([{ label: 'finder-session', usd: 2 }, { label: 'fixer-a', usd: 1.5 }, { label: 'fixer-b', usd: null }, { label: 'reviewer-a-1', usd: 0.25 }]), { finder: 2, fixer: 1.5, reviewer: 0.25, total: 3.75 });
 });
@@ -67,8 +120,6 @@ test('PR body lists each finding with both runs, and leads with checks changed',
 	assert.match(body, /why it changed/);
 	assert.match(body, /^Changed: `test\/check\.ts`$/m);
 	assert.doesNotMatch(body, /```diff|-old/);
-	assert.match(slackText(n, 'u', null), /changes test\/ or heal\//);
-	assert.doesNotMatch(slackText(night({ findings: [f('a', { outcome: 'fixed' })] }), 'u', null), /heal\//);
 	assert.match(body, /first.*second/s);
 	assert.equal(prTitle(n), 'drive-positron: fix x.sh from the nightly run');
 });
@@ -78,23 +129,10 @@ test('summary names a wholesale break and a scope violation', () => {
 	assert.match(summaryMarkdown(night({ state: { scopeViolation: 'smoke-a: src/x.ts' } }), 'u'), /outside .*src\/x\.ts/);
 });
 
-test('slack text has the header, a block per finding and the link', () => {
-	const fix = f('a', { outcome: 'fixed', broke: 'B', cause: 'W', change: 'C', fixedBefore: ['1', '2'] });
-	const t = slackText(night({ findings: [fix, f('p', { outcome: 'product', cause: 'It hides 42.' })], state: { gate: 'pass' } }), 'https://run', { kind: 'pr', url: 'https://gh/pull/12' });
-	assert.match(t, /^\*\/drive-positron locator repairs \u00b7 1 fix, 1 product bug\*/);
-	assert.match(t, /`a`\n\*Broke\* \u00b7 B\n\*Fix\* \u00b7 C\n_Fixed on 2 earlier nightlies too/);
-	assert.match(t, /`p`\n\*Broke\* \u00b7 obs p\n\*Status\* \u00b7 product bug\n\*Why\* \u00b7 It hides 42\./);
-	assert.doesNotMatch(t, /\*Why\* \u00b7 W/);
-	assert.match(t, /\*To do\* \u00b7 Look at the 1 product bug/);
-	assert.doesNotMatch(t, /Review|\$/);
-	assert.match(t, /\u2192 <https:\/\/gh\/pull\/12\|review PR #12>$/);
-	assert.match(slackText(night({ findings: [fix], state: { gate: 'pass' } }), 'u', { kind: 'compare', url: 'https://cmp' }), /<https:\/\/cmp\|open the PR>$/);
-});
-
 test('a missing gate never reads as verified', () => {
 	const fixed = [f('a', { outcome: 'fixed', commit: 'abc' })];
 	for (const n of [night({ findings: fixed }), night({ findings: fixed, state: { scopeViolation: 'x' } })]) {
-		for (const text of [prBody(n, 'u'), summaryMarkdown(n, 'u'), slackText(n, 'u', null)]) {
+		for (const text of [prBody(n, 'u'), summaryMarkdown(n, 'u')]) {
 			assert.match(text, /not verified/);
 			assert.doesNotMatch(text, /ready to review|pass with it|merge this PR/);
 		}
@@ -144,7 +182,7 @@ test('to do names product bugs, and is nothing on a quiet night', () => {
 
 test('a failed job never reports the fixes as verified', () => {
 	const n = night({ findings: [f('a', { outcome: 'fixed', commit: 'abc' })], state: { gate: 'pass' }, jobFailed: 'Fix' });
-	for (const text of [prBody(n, 'u'), summaryMarkdown(n, 'u'), slackText(n, 'u', null)]) {
+	for (const text of [prBody(n, 'u'), summaryMarkdown(n, 'u'), statusText(n, st())]) {
 		assert.match(text, /the job broke/);
 		assert.doesNotMatch(text, /ready to review|pass with it/);
 	}
@@ -178,7 +216,7 @@ test('loadNight skips corrupt inputs, names them, and counts a null cost as $0',
 
 test('loadNight on an empty dir is a quiet green night', () => {
 	const n = loadNight(mkdtempSync(join(tmpdir(), 'report-')), false, null);
-	assert.equal(shouldNotify(n), false);
+	assert.equal(statusNotify(n, st()), false);
 });
 
 test('PR body stays under the GitHub limit with a huge diff and many findings', () => {
@@ -194,19 +232,19 @@ test('changed checks with a blank diff leave out the file list', () => {
 	assert.doesNotMatch(body, /Changed:/);
 });
 
-test('slack text escapes mrkdwn and drops empty links', () => {
-	const t = slackText(night({ jobFailed: 'A <b> & C' }), '', null);
+test('the status escapes mrkdwn and drops empty links', () => {
+	const t = statusText(night({ jobFailed: 'A <b> & C' }), st({ runUrl: '' }));
 	assert.match(t, /A &lt;b&gt; &amp; C/);
-	assert.doesNotMatch(t, /<\|/);
-	assert.doesNotMatch(t, /<b>/);
-	assert.match(slackText(night(), 'https://run', { kind: 'pr', url: '' }), /<https:\/\/run\|see the run>$/);
+	assert.doesNotMatch(t, /<b>|<\|/);
+	const empty = statusText(night({ findings: [f('a', { outcome: 'fixed' })] }), st({ link: { kind: 'pr', url: '' } }));
+	assert.doesNotMatch(empty, /<\|/);
+	assert.match(empty, /<https:\/\/run\|see the run>$/);
 });
 
 test('the To do line says when check.ts was red before the fixes and when the fixer time ran out', () => {
 	const n = night({ state: { gate: 'none', checksRedOnMain: ['drift'], outOfTime: 2 } });
 	assert.match(prBody(n, 'u'), /check\.ts was already failing on main: drift\./);
 	assert.match(summaryMarkdown(n, 'u'), /fixer time ran out; 2 findings were left for the next night/);
-	assert.match(slackText(n, 'u', null), /already failing on main: drift/);
 });
 
 test('a fix\'s Checked line names the checks already red on main', () => {
@@ -274,7 +312,6 @@ test('a product bug already filed says so, and is not in the to do', () => {
 	assert.match(body, /- \*\*Known issue:\*\* `#16340`, hit again tonight\./);
 	assert.match(body, /\*\*To do:\*\* nothing\./);
 	assert.match(summaryMarkdown(night({ findings: [known, f('n', { outcome: 'product' })] }), 'u'), /Look at the 1 product bug below/);
-	assert.match(slackText(night({ findings: [known] }), 'u', null), /`k`\n\*Broke\* \u00b7 obs k\n\*Status\* \u00b7 product bug\n_Known issue #16340, hit again tonight\._/);
 });
 
 test('a finding from a lead says what it cost the agent in a real run', () => {

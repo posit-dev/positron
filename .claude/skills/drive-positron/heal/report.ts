@@ -6,6 +6,14 @@
 // What a night produced, as the step summary, the PR title and body, and the Slack message.
 //
 //   node .claude/skills/drive-positron/heal/report.ts --dir D --run-url U [--job-failed STEP] [--smoke-red] summary|title|body|slack|notify? [--link-kind compare|pr|patch --link URL]
+//     [--heal on|off] [--windows-result RESULT [--windows-counts JSON]]
+//   node .claude/skills/drive-positron/heal/report.ts --dir D smoke-counts
+//
+// slack is one status line per job (Linux smoke, Windows smoke, heal) and the
+// run link; notify? says whether any line is worth a DM. --windows-result is
+// the Windows job's result, and --windows-counts the JSON its smoke-counts
+// printed; without them there is no Windows line. smoke-counts prints the
+// smoke run in D as one line of JSON, or null.
 //
 // Exit 2 on a usage error, 1 on anything else. An unreadable input file never
 // crashes the report; it is listed under "Report problems".
@@ -43,10 +51,6 @@ export function totalCost(costs: Night['costs']) {
 	return { finder, fixer, reviewer, total: finder + fixer + reviewer };
 }
 
-export function shouldNotify(n: Night): boolean {
-	return n.smokeRed || n.jobFailed !== null || n.findings.length > 0 || Boolean(n.state.scopeViolation) || Boolean(n.problems?.length);
-}
-
 /** Why the fixes are not verified, or null when they are: check.ts and a smoke run passed over each kept fix. */
 function unverified(n: Night): string | null {
 	if (n.jobFailed) { return `the job broke at "${n.jobFailed}" before the checks finished`; }
@@ -68,20 +72,20 @@ const RANK = (f: Finding) => kept(f) ? 0 : f.rejected ? 1 : f.outcome === 'produ
 const ordered = (fs: Finding[]) => [...fs].sort((a, b) => RANK(a) - RANK(b));
 
 /** One line on the night: what it found and whether anything is ready. */
-function headline(n: Night, short = false): string {
+function headline(n: Night): string {
 	const c = counts(n);
 	const found = [
-		c.fixed ? (short ? s(c.fixed, 'fix', 'fixes') : `${s(c.fixed, 'helper')} fixed`) : '', c.product ? s(c.product, 'product bug') : '',
+		c.fixed ? `${s(c.fixed, 'helper')} fixed` : '', c.product ? s(c.product, 'product bug') : '',
 		c.rejected ? s(c.rejected, 'fix rejected', 'fixes rejected') : '', c.notAttempted ? `${c.notAttempted} not attempted` : '',
 		c.resolved ? `${c.resolved} fixed by another fix` : '', c.flake ? s(c.flake, 'flake') : '',
 	].filter(Boolean);
 	const status = n.jobFailed ? 'the job broke' : n.state.wholesale ? 'smoke broke wholesale'
-		: !c.fixed ? '' : unverified(n) === null ? (short ? '' : 'ready to review') : 'not verified';
+		: !c.fixed ? '' : unverified(n) === null ? 'ready to review' : 'not verified';
 	return [...found, status].filter(Boolean).join(', ') || 'all green';
 }
 
 /** What the reader is asked to do, most urgent first. */
-function toDo(n: Night, where: 'summary' | 'pr' | 'slack'): string {
+function toDo(n: Night, where: 'summary' | 'pr'): string {
 	const out: string[] = [];
 	if (n.jobFailed) { out.push(`Find out why the job broke at "${n.jobFailed}"; nothing below is checked.`); }
 	if (n.state.wholesale) { out.push('Check the app and the runner: more than a quarter of the smoke cases failed twice, which is the environment, not the helpers. No fixer ran.'); }
@@ -92,20 +96,17 @@ function toDo(n: Night, where: 'summary' | 'pr' | 'slack'): string {
 	const fixes = n.findings.filter(kept);
 	if (fixes.length) {
 		const why = unverified(n);
-		// Slack shows the review link and each finding's history on their own lines.
 		if (why !== null) { out.push(`Do not merge the fixes yet: ${why}, so they are unchecked.`); }
-		else if (where !== 'slack') { out.push(where === 'pr' ? 'Review and merge this PR.' : 'Review the fix: the Slack DM links the branch, and the patch is in the run artifacts.'); }
-		// The PR body and summary open with the Checks changed section; Slack has only this line.
-		if (where === 'slack' && fixes.some(f => f.checksChanged)) { out.push('A fix changes test/ or heal/, which judge the fixes; review that diff first.'); }
+		else { out.push(where === 'pr' ? 'Review and merge this PR.' : 'Review the fix: the Slack DM links the branch, and the patch is in the run artifacts.'); }
 		const unsettled = fixes.filter(f => f.reviewVerdict === 'revise');
 		if (unsettled.length) { out.push(`Before merging, read the review notes on ${unsettled.map(f => `"${title(f)}"`).join(', ')}: the reviewer still asks for changes.`); }
 		const back = fixes.filter(f => f.fixedBefore?.length);
-		if (back.length && where !== 'slack') { out.push(`${back.map(f => `"${title(f)}"`).join(', ')} came back after being fixed on earlier nights; those fixes were never merged.`); }
+		if (back.length) { out.push(`${back.map(f => `"${title(f)}"`).join(', ')} came back after being fixed on earlier nights; those fixes were never merged.`); }
 	}
 	const product = n.findings.filter(f => f.outcome === 'product' && !f.issue).length;
 	if (product) { out.push(`Look at the ${s(product, 'product bug')} below and file an issue if there is none.`); }
 	if (n.smokeRed && !n.findings.length && n.unconfirmed.length) { out.push('Smoke failed, but the rerun never reached those cases; see Unconfirmed.'); }
-	return where === 'slack' ? out.join(' ') : `**To do:** ${out.join(' ') || 'nothing.'}`;
+	return `**To do:** ${out.join(' ') || 'nothing.'}`;
 }
 
 function status(f: Finding): string {
@@ -241,35 +242,93 @@ export function summaryMarkdown(n: Night, runUrl: string): string {
 }
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const MAX_SLACK_FINDINGS = 5;
-
 const DOT = ' \u00b7 ';
 
-export function slackText(n: Night, runUrl: string, link: { kind: 'compare' | 'pr' | 'patch'; url: string } | null): string {
-	const pr = link?.url.match(/\/pull\/(\d+)/)?.[1];
-	const go = link?.url ? `<${link.url}|${link.kind === 'pr' ? `review PR${pr ? ` #${pr}` : ''}` : link.kind === 'compare' ? 'open the PR' : 'get the patch'}>`
-		: runUrl ? `<${runUrl}|see the run>` : '';
-	const todo = toDo(n, 'slack');
-	// A fix's block names what it resolved, so those findings get no block of their own.
-	const fs = ordered(n.findings.filter(f => f.outcome !== 'resolved'));
-	const resolved = (f: Finding) => n.findings.filter(r => r.outcome === 'resolved' && r.resolvedBy === f.id).map(title);
-	const also = (rs: string[]) => `_It also fixes ${rs.length} more: ${rs.length > 6 ? `${rs.slice(0, 5).join(', ')} and ${rs.length - 5} others` : rs.length > 1 ? `${rs.slice(0, -1).join(', ')} and ${rs.at(-1)}` : rs[0]}._`;
-	const block = (f: Finding) => [
-		`\`${esc(title(f))}\``,
-		`*Broke*${DOT}${esc(f.broke ?? seen(f))}`,
-		kept(f) && f.change ? `*Fix*${DOT}${esc(f.change)}` : kept(f) ? '' : `*Status*${DOT}${esc(status(f))}`,
-		!kept(f) && f.cause ? `*Why*${DOT}${esc(f.cause)}` : '',
-		f.issue ? `_Known issue #${f.issue}, hit again tonight._` : '',
-		kept(f) && resolved(f).length ? esc(also(resolved(f))) : '',
-		kept(f) && f.fixedBefore?.length ? `_Fixed on ${s(f.fixedBefore.length, 'earlier nightly', 'earlier nightlies')} too, but those fixes never merged._` : '',
-	].filter(Boolean).join('\n');
+const GREEN = '\u{1F7E2}', YELLOW = '\u{1F7E1}', RED = '\u{1F534}', WARN = '\u26A0\uFE0F', OFF = '\u26AA', FIX = '\u{1F527}', BUG = '\u{1F41E}';
+
+/** One smoke run: its first pass, and what the rerun made of the failures. */
+export interface SmokeCounts {
+	launched: boolean; passed: number; failed: number;
+	/** Whether the rerun went over the failures; without it every failure counts as one. */
+	rerun: boolean;
+	/** The cases that failed on the rerun too. */
+	held: string[];
+	/** Failures the rerun never reached. */
+	unconfirmed: number;
+}
+
+/** The smoke run in `dir` (its smoke-1.json, and rerun.ts's findings, flakes.json and unconfirmed.json), or null without one. */
+export function smokeCounts(dir: string): SmokeCounts | null {
+	const problems: string[] = [];
+	const file = join(dir, 'smoke-1.json');
+	const r = existsSync(file) ? readJson(file, problems, 'smoke-1.json') : undefined;
+	if (!isObject(r) || !Array.isArray(r.cases)) { return null; }
+	const cases = r.cases.filter(isObject);
+	const n = loadNight(dir, false, null);
+	return {
+		launched: r.launch !== 'FAIL', passed: cases.filter(c => c.status === 'PASS').length, failed: cases.filter(c => c.status === 'FAIL').length,
+		rerun: existsSync(join(dir, 'flakes.json')), held: n.findings.filter(f => f.source === 'smoke').map(title), unconfirmed: n.unconfirmed.length,
+	};
+}
+
+/** What the Slack status says about the night, past the Linux heal dir. */
+export interface Status {
+	/** The Linux smoke run, or null when it left none. */
+	linux: SmokeCounts | null;
+	/** The Windows job: its result, and its smoke run when it left one. Null leaves the line out. */
+	windows: { result: string; counts: SmokeCounts | null } | null;
+	healOn: boolean;
+	runUrl: string;
+	link: { kind: 'compare' | 'pr' | 'patch'; url: string } | null;
+}
+
+function smokeLine(os: string, c: SmokeCounts | null, healed: Set<string>, missing: string): string {
+	if (!c) { return `${WARN} ${os} smoke${DOT}${esc(missing)}`; }
+	if (!c.launched) { return `${WARN} ${os} smoke${DOT}did not launch`; }
+	const fixed = c.held.filter(x => healed.has(x)).length;
+	const open = c.rerun ? c.held.length - fixed + c.unconfirmed : c.failed;
+	const flaky = c.rerun ? Math.max(0, c.failed - c.held.length - c.unconfirmed) : 0;
+	const parts = [open ? `${open} failed` : '', flaky ? `${flaky} flaky` : '', `${c.passed} passed`, fixed ? `${fixed} fixed by heal` : ''];
+	return `${open ? RED : flaky ? YELLOW : GREEN} ${os} smoke${DOT}${parts.filter(Boolean).join(', ')}`;
+}
+
+function healLine(n: Night, st: Status): string {
+	if (!st.healOn) { return `${OFF} Heal${DOT}off`; }
+	if (n.jobFailed) { return `${WARN} Heal${DOT}the job broke at "${esc(n.jobFailed)}"`; }
+	if (n.state.wholesale) { return `${WARN} Heal${DOT}no fixer ran: smoke broke wholesale`; }
+	if (n.state.scopeViolation) { return `${WARN} Heal${DOT}stopped: a fixer edited outside the skill`; }
+	const c = counts(n);
+	const parts = [
+		c.fixed ? `${s(c.fixed, 'fix', 'fixes')} ${unverified(n) === null ? 'ready' : 'not verified'}` : '',
+		c.product ? s(c.product, 'product bug') : '',
+		c.rejected + c.notAttempted ? `${c.rejected + c.notAttempted} not fixed` : '',
+		n.problems?.length ? 'some report files unreadable' : '',
+	].filter(Boolean);
+	const pr = st.link?.url.match(/\/pull\/(\d+)/)?.[1];
+	const go = st.link?.url ? ` \u2192 <${st.link.url}|${st.link.kind === 'pr' ? `review PR${pr ? ` #${pr}` : ''}` : st.link.kind === 'compare' ? 'open the PR' : 'get the patch'}>` : '';
+	return `${c.fixed ? FIX : c.product ? BUG : parts.length ? WARN : OFF} Heal${DOT}${parts.join(', ') || 'nothing to fix'}${go}`;
+}
+
+/** One status line per job: Linux smoke, Windows smoke when it ran, and heal. */
+export function statusLines(n: Night, st: Status): string[] {
+	const healed = new Set(n.findings.filter(f => kept(f) || f.outcome === 'resolved').map(title));
+	const w = st.windows;
 	return [
-		`*/drive-positron locator repairs${DOT}${esc(headline(n, true))}*`,
-		...(todo ? [`*To do*${DOT}${esc(todo)}`] : []),
-		...fs.slice(0, MAX_SLACK_FINDINGS).map(block),
-		...(fs.length > MAX_SLACK_FINDINGS ? [`And ${fs.length - MAX_SLACK_FINDINGS} more.`] : []),
-		...(go ? [`\u2192 ${go}`] : []),
-	].join('\n\n');
+		smokeLine('Linux', st.linux, healed, n.jobFailed ? `the job broke at "${n.jobFailed}"` : 'no results'),
+		...(!w ? [] : w.result === 'skipped' ? [`${OFF} Windows smoke${DOT}did not run`]
+			: [smokeLine('Windows', w.counts, new Set(), `the job ${w.result === 'success' ? 'left no results' : `ended ${w.result}`} before smoke finished`)]),
+		healLine(n, st),
+	];
+}
+
+/** Whether the night is worth a DM: anything but green or off. */
+export function statusNotify(n: Night, st: Status): boolean {
+	return statusLines(n, st).some(l => !l.startsWith(GREEN) && !l.startsWith(OFF));
+}
+
+/** The Slack DM: the status lines and the run. */
+export function statusText(n: Night, st: Status): string {
+	return [statusLines(n, st).join('\n'), ...(st.runUrl ? [`\u2192 <${st.runUrl}|see the run>`] : [])].join('\n\n');
 }
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -316,7 +375,7 @@ export function loadNight(dir: string, smokeRed: boolean, jobFailed: string | nu
 	return { findings, flakes: list('flakes.json'), unconfirmed: list('unconfirmed.json'), state, smokeRed, jobFailed, costs, checksDiff: existsSync(diff) ? readFileSync(diff, 'utf8') : '', problems };
 }
 
-const VERBS = ['summary', 'title', 'body', 'slack', 'notify?', 'notify'];
+const VERBS = ['summary', 'title', 'body', 'slack', 'notify?', 'notify', 'smoke-counts'];
 const KINDS = ['compare', 'pr', 'patch'];
 
 function isMain(): boolean {
@@ -327,7 +386,7 @@ function main(): number {
 	const all = process.argv.slice(2).filter(a => a !== '--smoke-red');
 	const smokeRed = process.argv.slice(2).includes('--smoke-red');
 	// The verb sits among the flags, so find the one that is not a flag's value.
-	const FLAGS = ['--dir', '--run-url', '--job-failed', '--link-kind', '--link'];
+	const FLAGS = ['--dir', '--run-url', '--job-failed', '--link-kind', '--link', '--heal', '--windows-result', '--windows-counts'];
 	const at = all.findIndex((a, i) => VERBS.includes(a) && !FLAGS.includes(all[i - 1]));
 	if (at < 0) { console.log(`report: name one of ${VERBS.join(', ')}`); return 2; }
 	const verb = all[at];
@@ -345,10 +404,22 @@ function main(): number {
 	const url = flag('--link');
 	if ((kind === null) !== (url === null)) { console.log('report: --link-kind and --link go together'); return 2; }
 	if (kind !== null && !KINDS.includes(kind)) { console.log(`report: --link-kind must be one of ${KINDS.join(', ')}`); return 2; }
+	if (verb === 'smoke-counts') { process.stdout.write(`${JSON.stringify(smokeCounts(dir))}\n`); return 0; }
+	const heal = flag('--heal') ?? 'on';
+	if (heal !== 'on' && heal !== 'off') { console.log('report: --heal must be on or off'); return 2; }
+	const winResult = flag('--windows-result');
+	const winCounts = flag('--windows-counts');
+	if (winCounts !== null && winResult === null) { console.log('report: --windows-counts needs --windows-result'); return 2; }
+	let parsed: unknown = null;
+	try { parsed = winCounts ? JSON.parse(winCounts) : null; } catch { parsed = null; }
 	const n = loadNight(dir, smokeRed, flag('--job-failed') || null);
 	const link = kind !== null && url !== null ? { kind: kind as 'compare' | 'pr' | 'patch', url } : null;
-	const out = verb === 'title' ? prTitle(n) : verb === 'body' ? prBody(n, runUrl) : verb === 'slack' ? slackText(n, runUrl, link)
-		: verb === 'summary' ? summaryMarkdown(n, runUrl) : String(shouldNotify(n));
+	const st: Status = {
+		linux: smokeCounts(dir), healOn: heal === 'on', runUrl, link,
+		windows: winResult === null ? null : { result: winResult, counts: isObject(parsed) ? parsed as unknown as SmokeCounts : null },
+	};
+	const out = verb === 'title' ? prTitle(n) : verb === 'body' ? prBody(n, runUrl) : verb === 'slack' ? statusText(n, st)
+		: verb === 'summary' ? summaryMarkdown(n, runUrl) : String(statusNotify(n, st));
 	process.stdout.write(`${out}\n`);
 	return 0;
 }

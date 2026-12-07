@@ -34,9 +34,11 @@
    rejected only for a check that passed then. No session starts once `--budget-minutes` (what
    the job timeout leaves) are spent. A fix that changes `test/` or `heal/` leads the report
    under "Checks changed"
-7. `report.ts`: the step summary, the PR body and the Slack message. Each leads with a headline and
-   a "To do" line, then one block per finding: the fixer's plain `broke`, `cause` and `change`
-   (falling back to the helper's error), what was checked, and the evidence folded away
+7. `report.ts`: the step summary, the PR body and the Slack message. The summary and the PR body
+   lead with a headline and a "To do" line, then one block per finding: the fixer's plain `broke`,
+   `cause` and `change` (falling back to the helper's error), what was checked, and the evidence
+   folded away. The Slack message is one status line per job (Linux smoke, Windows smoke, heal,
+   with heal's PR link) and the run link; a night that is green or off everywhere sends none
 
 The workflow's `publish` job updates one rolling PR and requests review from `REVIEWERS` when it
 opens it (live, the default), or pushes a candidate branch per night (burn-in); nothing is ever
