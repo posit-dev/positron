@@ -282,8 +282,9 @@ async function main() {
 	const explored = { model: cost.model, costUsd: cost.total_cost_usd, turns: cost.num_turns, maxTurns: MAX_TURNS, durationMs: cost.duration_ms };
 	const pr = /^\d+$/.test(process.env.PR_NUMBER ?? '') && exploreRepo(process.env) ? { pr: { repo: exploreRepo(process.env), number: Number(process.env.PR_NUMBER) } } : {};
 	// The daily build's lag only means something against main; a release branch has no daily to compare.
-	const mainBuildBehind = MERGE && MAIN_BUILD && process.env.BASE_REF === 'main' ? commitsBehind(REPO_ROOT, MAIN_BUILD.commit, BASE_SHA) : null;
-	if (MERGE && MAIN_BUILD && process.env.BASE_REF === 'main' && mainBuildBehind === null) {
+	const countBehind = MERGE && MAIN_BUILD && process.env.BASE_REF === 'main';
+	const mainBuildBehind = countBehind ? commitsBehind(REPO_ROOT, MAIN_BUILD.commit, BASE_SHA) : null;
+	if (countBehind && mainBuildBehind === null) {
 		console.log(`[exploratory] could not count commits from the main build ${MAIN_BUILD.commit} to the base ${BASE_SHA}; the report leaves the count out.`);
 	}
 	const report = await completeRun(WORK_DIR, explored, {

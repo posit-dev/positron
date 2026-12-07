@@ -108,9 +108,10 @@ that prefix. If starting the run
 fails, it posts the tip instead.
 
 Its first PR comment says it was automatic: "Started automatically" when a
-run starts, "Checked automatically" when the gate turns the PR down. The
-comments that replace it (a report or a failure) do not say so. A report
-comment carries a hidden marker instead, which the outcomes page reads.
+run starts, "Checked automatically" when the gate turns the PR down. A
+failure comment that replaces it says "Started automatically" too. A report
+comment does not: it carries a hidden marker instead, which the outcomes
+page reads.
 
 To try the whole path before merging, dispatch `test-exploratory-suggest.yml`
 from your branch with dry run off. The run it starts uses your branch's
