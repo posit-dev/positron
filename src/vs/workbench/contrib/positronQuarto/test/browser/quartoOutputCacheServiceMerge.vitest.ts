@@ -24,6 +24,8 @@ describe('QuartoOutputCacheService -- mergeCells', () => {
 
 	/** An in-memory file system: path string to content. */
 	let files: Map<string, string>;
+	/** While set, a write waits for it before it lands, as a slow disk write does. */
+	let heldWrite: Promise<void> | undefined;
 
 	const fileService = {
 		exists: async (uri: URI) => files.has(uri.toString()) || uri.toString() === CACHE_DIR.toString() + '/quarto-inline-outputs',
@@ -35,7 +37,10 @@ describe('QuartoOutputCacheService -- mergeCells', () => {
 			return { value: VSBuffer.fromString(content) };
 		},
 		createFolder: async () => { },
-		writeFile: async (uri: URI, content: VSBuffer) => { files.set(uri.toString(), content.toString()); },
+		writeFile: async (uri: URI, content: VSBuffer) => {
+			await heldWrite;
+			files.set(uri.toString(), content.toString());
+		},
 		del: async (uri: URI) => { files.delete(uri.toString()); },
 		resolve: async () => ({ children: [] }),
 	};
@@ -50,6 +55,7 @@ describe('QuartoOutputCacheService -- mergeCells', () => {
 
 	beforeEach(() => {
 		files = new Map();
+		heldWrite = undefined;
 	});
 
 	const text = (data: string): ICellOutput => ({ outputId: `id-${data}`, items: [{ mime: 'text/plain', data }] });
@@ -110,6 +116,22 @@ describe('QuartoOutputCacheService -- mergeCells', () => {
 		const reloaded = await freshService().loadCache(doc);
 
 		expect(reloaded?.cells).toMatchObject([{ cellId: '0-a', contentHash: 'a', label: 'lbl-0-a', source: 'src-0-a' }]);
+	});
+
+	it('writes a push that lands while an earlier write of the document is in flight', async () => {
+		const service = freshService();
+		service.saveOutput(doc, '0-a', 'a', undefined, text('FIRST'));
+		let releaseWrite!: () => void;
+		heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+		const firstWrite = service.flushCache(doc);
+		heldWrite = undefined;
+
+		const merge = service.mergeCells(doc, [pushed('1-b', 'b', 'PUSHED')]);
+		releaseWrite();
+		await Promise.all([firstWrite, merge]);
+
+		const reloaded = await freshService().loadCache(doc);
+		expect(reloaded?.cells.map(c => c.cellId)).toEqual(['0-a', '1-b']);
 	});
 
 	it('has written the file by the time it returns', async () => {

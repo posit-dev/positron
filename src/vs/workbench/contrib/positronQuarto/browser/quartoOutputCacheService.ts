@@ -761,15 +761,21 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 	private async _writeCache(documentUri: URI): Promise<void> {
 		const key = documentUri.toString();
 
-		// Queue write to prevent concurrent writes
+		// The write snapshots the entry before its first await, so clear the flag now: a change made
+		// while the write runs marks the document dirty again and is written by the next flush.
+		this._dirtyDocuments.delete(key);
 		const writePromise = this._performWrite(documentUri);
 		this._pendingWrites.set(key, writePromise);
 
 		try {
 			await writePromise;
-			this._dirtyDocuments.delete(key);
+		} catch (e) {
+			this._dirtyDocuments.add(key);
+			throw e;
 		} finally {
-			this._pendingWrites.delete(key);
+			if (this._pendingWrites.get(key) === writePromise) {
+				this._pendingWrites.delete(key);
+			}
 		}
 	}
 
