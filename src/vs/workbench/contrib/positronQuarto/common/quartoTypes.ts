@@ -96,7 +96,7 @@ export interface QuartoFrontmatter {
 
 	/**
 	 * Figure size defaults declared in the frontmatter; undefined when it
-	 * declares none or its YAML has errors (an empty value aside).
+	 * declares none or its YAML has errors.
 	 */
 	readonly figureDefaults?: QuartoFigureDefaults;
 
@@ -230,7 +230,7 @@ export interface IQuartoDocumentModel extends IDisposable {
 
 	/**
 	 * Figure size defaults from the frontmatter; undefined when it declares
-	 * none or its YAML has errors (an empty value aside).
+	 * none or its YAML has errors.
 	 */
 	readonly figureDefaults: QuartoFigureDefaults | undefined;
 

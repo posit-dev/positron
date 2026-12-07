@@ -104,7 +104,10 @@ describe('parseQuartoDocument', () => {
 			expect(fd(`fig-width: 5\n${yaml}`)).toEqual({ 'fig-width': 5 }));
 		it('converts like cell options', () => expect(fd('fig-width: "6"\nfig-height: 6.5')).toEqual({ 'fig-width': 6, 'fig-height': 6.5 }));
 		it('keeps non-numbers and zero for the merge to judge', () => expect(fd('fig-width: auto\nfig-height: 0')).toEqual({ 'fig-width': 'auto', 'fig-height': 0 }));
-		it('a present format value hides the top level', () => expect(fd('fig-width: 6\nformat:\n  html:\n    fig-width:')).toEqual({ 'fig-width': null }));
+		it('a non-number format value hides the top level', () => expect(fd('fig-width: 6\nformat:\n  html:\n    fig-width: auto')).toEqual({ 'fig-width': 'auto' }));
+		it('ignores an empty value, so a lower level applies', () => expect(fd('fig-width: 6\nformat:\n  html:\n    fig-width:')).toEqual({ 'fig-width': 6 }));
+		it('ignores a null value', () => expect(fd('fig-width: 6\nexecute:\n  fig-width: ~')).toEqual({ 'fig-width': 6 }));
+		it('is undefined when the only sizes are empty', () => expect(fd('fig-width:\nfig-height:')).toBeUndefined());
 		it('still reads defaults when jupyter is declared', () => expect(fd('jupyter: python3\nfig-width: 5')).toEqual({ 'fig-width': 5 }));
 		it('is undefined without the keys', () => expect(fd('title: x')).toBeUndefined());
 		it('an empty key elsewhere keeps the defaults', () => expect(fd('subtitle:\nfig-width: 5')).toEqual({ 'fig-width': 5 }));

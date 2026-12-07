@@ -80,9 +80,10 @@ const FIGURE_DEFAULT_KEYS = ['fig-width', 'fig-height'] as const;
 /**
  * Extracts the document's figure size defaults, resolving each dimension the
  * way `quarto render` does: the first `format:` block (when `format` is a map
- * and that block is a map) beats `execute:`, which beats the top level. A
- * present value wins its level whatever it is; the execution-metadata merge
- * decides whether it is usable.
+ * and that block is a map) beats `execute:`, which beats the top level. An
+ * empty or null value is ignored, as if the key weren't there. Any other
+ * value wins its level whatever it is; the execution-metadata merge decides
+ * whether it is usable.
  */
 export function extractFigureDefaults(root: YamlMapNode): QuartoFigureDefaults | undefined {
 	const levels: YamlMapNode[] = [];
@@ -101,8 +102,9 @@ export function extractFigureDefaults(root: YamlMapNode): QuartoFigureDefaults |
 	for (const key of FIGURE_DEFAULT_KEYS) {
 		for (const level of levels) {
 			const node = getObjectProperty(level, key);
-			if (node) {
-				result[key] = yamlNodeToValue(node);
+			const value = node ? yamlNodeToValue(node) : null;
+			if (value !== null) {
+				result[key] = value;
 				break;
 			}
 		}
@@ -134,8 +136,8 @@ function parseFrontmatter(frontmatterContent: string): { jupyterKernel?: string;
 		result.knitrEngine = declaredKnitrEngine(root);
 	}
 	// This parser reports an empty value (`subtitle:`) as an error, though
-	// YAML reads it as null; so one empty key doesn't drop the figure
-	// defaults, and an empty `fig-width:` counts as present.
+	// YAML reads it as null; ignore that error here so one empty key doesn't
+	// drop the figure defaults.
 	if (errors.every(e => e.code === 'missing-value')) {
 		result.figureDefaults = extractFigureDefaults(root);
 	}
