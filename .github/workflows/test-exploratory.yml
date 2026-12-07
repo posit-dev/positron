@@ -58,9 +58,10 @@ on:
           - Opus
           - Sonnet
           - Both (Opus + Sonnet)
-      # A named OS skips the worthiness check, as a focus does.
+      # auto lets the worthiness check pick. A named OS skips that check, as a
+      # focus does.
       os:
-        description: "Machine to explore on. auto lets the worthiness check pick."
+        description: "OS"
         required: false
         default: auto
         type: choice
