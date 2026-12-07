@@ -53,14 +53,14 @@ test('a smoke line says flaky, failed, not rerun and not launched apart', () => 
 		],
 		[
 			'\u{1F7E1} Linux smoke \u00b7 1 flaky, 9 passed', '\u{1F534} Linux smoke \u00b7 1 failed, 1 flaky, 8 passed',
-			'\u{1F534} Linux smoke \u00b7 2 failed, 1 flaky, 7 passed', '\u{1F534} Linux smoke \u00b7 1 failed, 9 passed',
+			'\u{1F534} Linux smoke \u00b7 2 failed, 1 flaky, 7 passed', '\u{1F534} Linux smoke \u00b7 1 failed (not rerun), 9 passed',
 			'\u26A0\uFE0F Linux smoke \u00b7 did not launch', '\u26A0\uFE0F Linux smoke \u00b7 no results',
 		]);
 });
 
 test('the Windows line says when its job did not run or ended early, and heal says off, broke or what it found', () => {
 	const win = (result: string) => statusLines(night(), st({ windows: { result, counts: null } }))[1];
-	assert.deepEqual([win('skipped'), win('failure')], ['\u26AA Windows smoke \u00b7 did not run', '\u26A0\uFE0F Windows smoke \u00b7 the job ended failure before smoke finished']);
+	assert.deepEqual([win('skipped'), win('failure')], ['\u26AA Windows smoke \u00b7 did not run', '\u26A0\uFE0F Windows smoke \u00b7 the job failed before smoke finished']);
 	const heal = (n: Night, over: Partial<Status> = {}) => statusLines(n, st(over)).at(-1);
 	assert.deepEqual(
 		[
@@ -71,6 +71,19 @@ test('the Windows line says when its job did not run or ended early, and heal sa
 			'\u26AA Heal \u00b7 off', '\u26A0\uFE0F Heal \u00b7 the job broke at "Fixer"', '\u26A0\uFE0F Heal \u00b7 no fixer ran: smoke broke wholesale',
 			'\u{1F41E} Heal \u00b7 1 product bug, 1 not fixed', '\u{1F527} Heal \u00b7 1 fix not verified',
 		]);
+});
+
+test('a break after smoke, a fixer flake and a rerun that never ran each show', () => {
+	const held = smoke({ passed: 9, failed: 1, rerun: true, held: ['a'] });
+	const off = (n: Night) => statusLines(n, st({ linux: held, healOn: false }));
+	assert.deepEqual(off(night({ jobFailed: 'Stage the upload set' }))[0], '\u26A0\uFE0F Linux smoke \u00b7 1 failed, 9 passed; then the run broke at "Stage the upload set"');
+	assert.equal(statusNotify(night({ jobFailed: 'publish' }), st({ healOn: false })), true);
+	assert.equal(statusNotify(night({ problems: ['unconfirmed.json: bad'] }), st({ healOn: false })), true);
+	assert.deepEqual(statusLines(night({ findings: [f('a', { outcome: 'flake' })] }), st({ linux: held })), [
+		'\u{1F7E1} Linux smoke \u00b7 1 flaky, 9 passed', '\u{1F7E1} Heal \u00b7 1 flake',
+	]);
+	assert.equal(statusLines(night(), st({ windows: { result: 'failure', counts: smoke({ passed: 8, failed: 2 }) } }))[1],
+		'\u26A0\uFE0F Windows smoke \u00b7 2 failed (not rerun), 8 passed; then the job failed');
 });
 
 test('smokeCounts reads the smoke run and what the rerun made of it', () => {

@@ -282,14 +282,25 @@ export interface Status {
 	link: { kind: 'compare' | 'pr' | 'patch'; url: string } | null;
 }
 
-function smokeLine(os: string, c: SmokeCounts | null, healed: Set<string>, missing: string): string {
+/** A job's result as words: "failed", "was cancelled". */
+const ended = (result: string) => result === 'failure' ? 'failed' : result === 'cancelled' ? 'was cancelled' : `ended ${result}`;
+
+/**
+ * One OS's smoke line. `healed` and `flaked` name the held cases heal fixed or found to be flakes;
+ * `missing` is said when there is no smoke run, and `after` (what broke once smoke was done) turns the line into a warning.
+ */
+function smokeLine(os: string, c: SmokeCounts | null, healed: Set<string>, flaked: Set<string>, missing: string, after: string | null): string {
 	if (!c) { return `${WARN} ${os} smoke${DOT}${esc(missing)}`; }
 	if (!c.launched) { return `${WARN} ${os} smoke${DOT}did not launch`; }
 	const fixed = c.held.filter(x => healed.has(x)).length;
-	const open = c.rerun ? c.held.length - fixed + c.unconfirmed : c.failed;
-	const flaky = c.rerun ? Math.max(0, c.failed - c.held.length - c.unconfirmed) : 0;
-	const parts = [open ? `${open} failed` : '', flaky ? `${flaky} flaky` : '', `${c.passed} passed`, fixed ? `${fixed} fixed by heal` : ''];
-	return `${open ? RED : flaky ? YELLOW : GREEN} ${os} smoke${DOT}${parts.filter(Boolean).join(', ')}`;
+	const heldFlaky = c.held.filter(x => flaked.has(x)).length;
+	const open = c.rerun ? c.held.length - fixed - heldFlaky + c.unconfirmed : c.failed;
+	const flaky = c.rerun ? Math.max(0, c.failed - c.held.length - c.unconfirmed) + heldFlaky : 0;
+	const parts = [
+		open ? `${open} failed${c.rerun ? '' : ' (not rerun)'}` : '', flaky ? `${flaky} flaky` : '', `${c.passed} passed`, fixed ? `${fixed} fixed by heal` : '',
+	].filter(Boolean).join(', ');
+	if (after) { return `${WARN} ${os} smoke${DOT}${parts}; then ${esc(after)}`; }
+	return `${open ? RED : flaky ? YELLOW : GREEN} ${os} smoke${DOT}${parts}`;
 }
 
 function healLine(n: Night, st: Status): string {
@@ -300,23 +311,29 @@ function healLine(n: Night, st: Status): string {
 	const c = counts(n);
 	const parts = [
 		c.fixed ? `${s(c.fixed, 'fix', 'fixes')} ${unverified(n) === null ? 'ready' : 'not verified'}` : '',
+		n.findings.some(f => f.outcome === 'flake') ? s(n.findings.filter(f => f.outcome === 'flake').length, 'flake') : '',
 		c.product ? s(c.product, 'product bug') : '',
 		c.rejected + c.notAttempted ? `${c.rejected + c.notAttempted} not fixed` : '',
 		n.problems?.length ? 'some report files unreadable' : '',
 	].filter(Boolean);
 	const pr = st.link?.url.match(/\/pull\/(\d+)/)?.[1];
 	const go = st.link?.url ? ` \u2192 <${st.link.url}|${st.link.kind === 'pr' ? `review PR${pr ? ` #${pr}` : ''}` : st.link.kind === 'compare' ? 'open the PR' : 'get the patch'}>` : '';
-	return `${c.fixed ? FIX : c.product ? BUG : parts.length ? WARN : OFF} Heal${DOT}${parts.join(', ') || 'nothing to fix'}${go}`;
+	const icon = c.fixed ? FIX : c.product ? BUG : c.rejected + c.notAttempted || n.problems?.length ? WARN : parts.length ? YELLOW : OFF;
+	return `${icon} Heal${DOT}${parts.join(', ') || 'nothing to fix'}${go}`;
 }
 
 /** One status line per job: Linux smoke, Windows smoke when it ran, and heal. */
 export function statusLines(n: Night, st: Status): string[] {
 	const healed = new Set(n.findings.filter(f => kept(f) || f.outcome === 'resolved').map(title));
+	const flaked = new Set(n.findings.filter(f => f.outcome === 'flake').map(title));
+	// With heal on, the heal line says what broke; with it off, the Linux line must.
+	const linuxAfter = st.healOn ? null : n.jobFailed ? `the run broke at "${n.jobFailed}"` : n.problems?.length ? 'some report files were unreadable' : null;
 	const w = st.windows;
 	return [
-		smokeLine('Linux', st.linux, healed, n.jobFailed ? `the job broke at "${n.jobFailed}"` : 'no results'),
+		smokeLine('Linux', st.linux, healed, flaked, n.jobFailed ? `the job broke at "${n.jobFailed}"` : 'no results', linuxAfter),
 		...(!w ? [] : w.result === 'skipped' ? [`${OFF} Windows smoke${DOT}did not run`]
-			: [smokeLine('Windows', w.counts, new Set(), `the job ${w.result === 'success' ? 'left no results' : `ended ${w.result}`} before smoke finished`)]),
+			: [smokeLine('Windows', w.counts, new Set(), new Set(), w.result === 'success' ? 'the job left no results' : `the job ${ended(w.result)} before smoke finished`,
+				w.result === 'success' ? null : `the job ${ended(w.result)}`)]),
 		healLine(n, st),
 	];
 }
