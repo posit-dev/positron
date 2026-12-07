@@ -8,8 +8,8 @@
 #         root pnpm-lock.yaml covers every workspace member, the extensions included, so an extension
 #         whose package.json changed shows up here too (a frozen install refuses a package.json that
 #         no longer matches the lockfile, so the change always comes with a lockfile change).
-#   e2e   the same files of test/e2e, a separate pnpm install root (the root postinstall installs it
-#         too; "Reinstall e2e deps" installs it on its own).
+#   e2e   the same files of test/e2e, a separate pnpm install root that the root install doesn't
+#         cover ("Reinstall e2e deps" installs it).
 set -euo pipefail
 WS="${WORKSPACE_FOLDER:-$(cd "$(dirname "$0")/../.." && pwd)}"
 case "${1:-}" in

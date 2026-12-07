@@ -95,8 +95,8 @@ runs:
           )
           if ($p.ExitCode -notin 0,3010) { exit $p.ExitCode }
 
-    # One root pnpm install installs everything (its postinstall installs build/, remote/ and test/e2e),
-    # so any cache miss runs one full install.
+    # One root pnpm install installs the workspace (its postinstall installs build/ and remote/), and
+    # install-npm-parallel.sh then installs test/e2e, so any cache miss runs one full install.
     # See https://github.com/posit-dev/positron/issues/3481 for why retry is needed (windows-process-tree failures)
     - name: Install node dependencies
       if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||

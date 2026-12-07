@@ -14,10 +14,12 @@ ensure_pnpm
 # match, and the root pnpm-lock.yaml covers every extension, so a new or changed extension
 # package.json can't slip past it the way a root-only check would, leaving a stale node_modules a
 # volume carried over from before that extension existed. The root postinstall also installs the
-# separate install roots build/, remote/ and test/e2e. --frozen-lockfile is the `npm ci` equivalent:
-# it fails instead of updating a lockfile that doesn't match a package.json; the environment
-# variable passes that on to the separate roots' installs (see build/npm/postinstall.ts).
+# separate install roots build/ and remote/. --frozen-lockfile is the `npm ci` equivalent: it fails
+# instead of updating a lockfile that doesn't match a package.json; the environment variable passes
+# that on to the separate roots' installs (see build/npm/postinstall.ts).
 pnpm_config_frozen_lockfile=true pnpm install --frozen-lockfile
+# The e2e tests' install root, which the root install doesn't cover (see build/npm/dirs.ts).
+pnpm --dir test/e2e install --frozen-lockfile
 
 echo "==> [2/7] compile + electron (${POSITRON_CI_IMAGE_ARCH:-arm64})"
 ELECTRON_ARCH="${POSITRON_CI_IMAGE_ARCH:-arm64}"

@@ -320,7 +320,7 @@ already mixed, see [Gotchas](#gotchas) for the fix.
 | **Positron CI: Logs** | tails the detached server + desktop logs in a terminal |
 | **Positron CI: Stop** | stops the on-demand server/desktop/report (leaves Xvnc/noVNC/postgres up) |
 | **Positron CI: Doctor** | live dashboard - build status + what's up (Xvnc/noVNC/postgres, server/desktop/report); updates when state changes, any key refreshes, `q` quits |
-| **Positron CI: Reinstall deps** | after the root, `build/` or `remote/` `pnpm-lock.yaml` changes; the root install also installs `test/e2e`, so it records both hashes |
+| **Positron CI: Reinstall deps** | after the root, `build/` or `remote/` `pnpm-lock.yaml` changes; records only the root hash (the root install doesn't install `test/e2e`) |
 | **Positron CI: Reinstall e2e deps** | after `test/e2e/pnpm-lock.yaml` changes; records only the e2e hash |
 | **Positron CI: Reinstall interpreters** | restore the Linux `pet`/`ark`/`kcserver` binaries after a native build clobbered them (Python/R fail to start; the Doctor flags it) |
 | **Positron CI: Rebuild** | re-runs the whole cold build (idempotent) |

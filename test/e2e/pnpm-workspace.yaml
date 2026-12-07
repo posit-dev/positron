@@ -19,6 +19,9 @@ verifyDepsBeforeRun: false
 pmOnFail: download
 skills:
   dirs: []
+# canvas is an optional dependency in package.json: it has no prebuilt binary for Windows arm64 and
+# doesn't build there without GTK/Cairo, and pnpm skips an optional dependency that fails to build.
+# The Windows arm64 release build installs this root but doesn't run the e2e tests.
 allowBuilds:
   '@vscode/sqlite3@5.1.12-vscode': true
   canvas@3.2.3: true

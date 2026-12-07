@@ -150,13 +150,15 @@ elif [ "$RECONCILE" = true ]; then
 	# and reinstall only what drifted. The root fingerprint covers the root pnpm-lock.yaml, which
 	# covers every extension too, so a branch that only changes an extension's package.json (with its
 	# lockfile update) still triggers a reinstall instead of silently keeping a stale node_modules
-	# from the branch we switched off of. The root install also installs test/e2e.
+	# from the branch we switched off of. test/e2e is a separate install root that the root install
+	# doesn't cover, so it is checked on its own.
 	# $() below is meant to run inside the container, not expand on the host, hence single quotes:
 	# shellcheck disable=SC2016
 	in_ctr '
 		if [ "$(./.devcontainer/ci-arm/deps-hash.sh root)" != "$(cat .build/.ci-arm-state/deps.sha 2>/dev/null)" ]; then
 			./.devcontainer/ci-arm/reinstall-deps.sh root
-		elif [ "$(./.devcontainer/ci-arm/deps-hash.sh e2e)" != "$(cat .build/.ci-arm-state/e2e-deps.sha 2>/dev/null)" ]; then
+		fi
+		if [ "$(./.devcontainer/ci-arm/deps-hash.sh e2e)" != "$(cat .build/.ci-arm-state/e2e-deps.sha 2>/dev/null)" ]; then
 			./.devcontainer/ci-arm/reinstall-deps.sh e2e
 		fi
 	'

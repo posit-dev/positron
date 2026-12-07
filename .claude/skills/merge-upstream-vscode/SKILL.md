@@ -393,7 +393,8 @@ packages; see `pnpm-workspace.yaml`), `build/`, `remote/` and `test/e2e`. The
 root install's postinstall installs the other three (see `separateRoots` in
 `build/npm/dirs.ts`).
 
-Once all conflicts are resolved, run `pnpm install` at the repository root. You
+Once all conflicts are resolved, run `pnpm install` at the repository root, then
+`pnpm --dir test/e2e install` (the root install doesn't cover `test/e2e`). You
 may need to `nvm install` first if the change introduces a new Node version.
 Don't hand-merge a conflicted `pnpm-lock.yaml`: take either side and let
 `pnpm install` regenerate it from the `package.json` files. Stage the updated
@@ -404,9 +405,10 @@ Once `pnpm install` succeeds, run `pnpm install --frozen-lockfile` (the
 equivalent of `npm ci`, and what CI runs) until it passes, to confirm that every
 lockfile matches its `package.json` files. A frozen install fails instead of
 updating an outdated lockfile. Run it with `pnpm_config_frozen_lockfile=true`
-in the environment as well: the root postinstall installs `build/`, `remote/`
-and `test/e2e` frozen only then (or in CI), so without it a stale lockfile in
-one of those roots is silently updated instead of reported. Overrides need the
+in the environment as well: the root postinstall installs `build/` and
+`remote/` frozen only then (or in CI), so without it a stale lockfile in one of
+those roots is silently updated instead of reported. Run
+`pnpm --dir test/e2e install --frozen-lockfile` too. Overrides need the
 same care as before: pnpm reads `overrides` only from the root
 `pnpm-workspace.yaml` (Positron's are in its Positron block), never from a
 member's `package.json`.

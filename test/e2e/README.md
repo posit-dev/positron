@@ -95,7 +95,7 @@ Several tests use the QA content examples now bundled in-repo at `test/e2e/test-
 
 ### Install
 
-The root `pnpm install` installs the test dependencies too: `test/e2e` is a separate pnpm install root (with its own `pnpm-lock.yaml`), which the root postinstall installs. To install only the test dependencies, for example after `test/e2e/pnpm-lock.yaml` changes:
+`test/e2e` is a separate pnpm install root (with its own `pnpm-lock.yaml`), which the root `pnpm install` doesn't install. After the root install, install the test dependencies, and again whenever `test/e2e/pnpm-lock.yaml` changes:
 
 ```bash
 pnpm --dir test/e2e install

@@ -154,7 +154,10 @@ export const separateRoots = [
 	'remote',
 	// --- Start Positron ---
 	// The e2e tests run in Node.js (Playwright), so their native modules (canvas, @vscode/sqlite3)
-	// build for the Node.js that runs the install, not for Electron like the workspace's.
+	// build for the Node.js that runs the install, not for Electron like the workspace's. Unlike
+	// build and remote, the root postinstall doesn't install it: release builds don't need it, so
+	// whatever runs the e2e tests installs it with `pnpm --dir test/e2e install`. It's listed here
+	// for the tools that read every install root's lockfile.
 	'test/e2e',
 	// --- End Positron ---
 ];

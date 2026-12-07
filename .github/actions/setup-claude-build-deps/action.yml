@@ -32,8 +32,9 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends libkrb5-dev libxkbfile-dev pkg-config
 
-    # pnpm installs the whole workspace (its postinstall installs build/ and remote/ too): there is
-    # no core-only install anymore (POSITRON_EXTENSIONS_FILTER=core is gone).
+    # pnpm installs the whole workspace (its postinstall installs build/ and remote/ too), and the
+    # script then installs test/e2e: there is no core-only install anymore
+    # (POSITRON_EXTENSIONS_FILTER=core is gone).
     - name: Install node dependencies
       if: steps.restore.outputs.cache-npm-core-hit != 'true'
       shell: bash

@@ -4,9 +4,12 @@ In a freshly cloned repository without previous build artifacts or build
 daemons running, the following steps will prepare the machine to run tests:
 
 ```
-# Install Node packages (node_modules) for Positron itself. Its postinstall also installs
-# test/e2e, a separate pnpm install root; to reinstall only that: pnpm --dir test/e2e install
+# Install Node packages (node_modules) for Positron itself.
 pnpm install
+
+# Install the e2e test dependencies: test/e2e is a separate pnpm install root that the root
+# install doesn't cover. Re-run it when test/e2e/pnpm-lock.yaml changes.
+pnpm --dir test/e2e install
 
 # Compile Positron and install Electron.
 pnpm exec npm-run-all --max-old-space-size=8192 -p compile electron

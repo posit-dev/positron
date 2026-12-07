@@ -64,8 +64,8 @@ runs:
       with:
         distro: ${{ inputs.distro }}
 
-    # One root pnpm install installs everything (its postinstall installs build/, remote/ and test/e2e),
-    # so any cache miss runs one full install.
+    # One root pnpm install installs the workspace (its postinstall installs build/ and remote/), and
+    # install-npm-parallel.sh then installs test/e2e, so any cache miss runs one full install.
     - name: Install node dependencies
       if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||
           steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' ||

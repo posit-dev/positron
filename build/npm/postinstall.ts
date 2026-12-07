@@ -501,9 +501,11 @@ async function main() {
 			nativeTasks.push(install(getRemoteEnv()));
 		// --- Start Positron ---
 		} else if (dir === 'test/e2e') {
-			// test/e2e/.pnpmfile.mjs sets the native module build variables: the `nativeBuild` field
-			// of test/e2e/package.json, the running Node.js version and the host architecture.
-			nativeTasks.push(install({ ...process.env }));
+			// Not installed here: release builds don't need the e2e tests' dependencies, so the
+			// places that run the e2e tests install test/e2e themselves (`pnpm --dir test/e2e
+			// install`), as before the move to pnpm. See separateRoots in dirs.ts.
+			log(dir, 'Not installed by the root install; to run the e2e tests: pnpm --dir test/e2e install');
+			continue;
 			// --- End Positron ---
 		} else if (dir === '.build/distro/npm/remote') {
 			// Distro roots have no `nativeBuild` field or pnpmfile: build for the remote server like remote/.
