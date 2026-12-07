@@ -271,7 +271,17 @@ function failShots(f) {
  * read, when its runner records them; without it only the reply's own word is
  * checked. Without an action log there is nothing to check the steps against.
  */
+/** Each `**Finding N:**` section of the verifier's notes, by N. */
+function notesByFinding(notes) {
+	const parts = String(notes ?? '').split(/^(?=\*\*Finding \d+\b)/m);
+	return new Map(parts.map(p => [Number(/^\*\*Finding (\d+)\b/.exec(p)?.[1]), p]).filter(([n]) => n));
+}
+
+// "contradicts the PR's stated trade-off", not "does not contradict the docs".
+const CONTRADICTS = /(?<!(?:\bnot|\bnever|n't)\s+)\bcontradict(?:s|ed)?\s+(?:the|its|a|this)\s+(?:PR|pull request|test|docs?|documentation|help page)\b/i;
+
 export function checkGaps(report, reply, { ledger, actionsLog, opened = null }) {
+	const sections = notesByFinding(reply.notes);
 	// A shot the notes say was not opened was not checked, whatever the list says.
 	const unopened = new Set([...String(reply.notes ?? '').matchAll(/\b(?:did not|didn't|could not|couldn't) (?:open|view|look at|check|read)\s+`?([\w.-]+\.(?:png|jpe?g))/gi)].map(m => m[1]));
 	// A shot is seen only by reading it: its "shows" can be copied from the ledger.
@@ -313,6 +323,10 @@ export function checkGaps(report, reply, { ledger, actionsLog, opened = null }) 
 				gaps.push({ n, kind: 'setup', why: `is confirmed with a setup that alone would show it, ${unsettled.join('; ')}, and does not say what settles it` });
 			}
 		}
+		// The page counts a design finding only once `intent` overturns it; a note alone leaves it hidden.
+		if ((f.design || f.byDesign) && got && got.intent?.to !== 'bug' && CONTRADICTS.test(sections.get(n) ?? '')) {
+			gaps.push({ n, kind: 'intent', why: 'says the finding contradicts the PR, a test or the docs, but keeps its by-design label with no `intent`' });
+		}
 		return gaps;
 	});
 }
@@ -323,6 +337,7 @@ export function checkMessage(gaps) {
 		log: 'For a log gap, read the lines of actions.log its failing scenario covers and check its steps and VERIFY lines against them, giving that range as `log`.',
 		shots: 'For a screenshot gap, open each screenshot its failing VERIFY steps cite with the Read tool and check its Observed against it, listing each in `shots` with what it shows. List only screenshots you opened.',
 		setup: 'For a setup gap, list each setup the run made, as question 2 asks, in `setup`, reading the code each one reaches, and settle any that alone would show the finding or mark it unresolved.',
+		intent: 'For an intent gap, if the PR, a test or the docs state the opposite behavior, send `intent` with `to: bug` and quote that statement in `reason`; if not, say in the note what it does state.',
 	};
 	const kinds = Object.keys(asks).filter(kind => gaps.some(g => g.kind === kind));
 	return `Your reply ${gaps.map(g => `for Finding ${g.n} ${g.why}`).join('; ')}. ${kinds.map(kind => asks[kind]).join(' ')} Reply again in full, in the same format.`;

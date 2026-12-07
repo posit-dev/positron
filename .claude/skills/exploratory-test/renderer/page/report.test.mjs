@@ -324,10 +324,10 @@ Issue: #26 observed
 const KI_ISSUES = {
 	pr: 100,
 	issues: [
-		{ number: 10, relation: 'fixes', state: 'open', title: 'held', createdAt: '2026-08-20T00:00:00Z', summary: '' },
-		{ number: 11, relation: 'fixes', state: 'open', title: 'failed', createdAt: '2026-08-20T00:00:00Z', summary: 'x' },
-		{ number: 12, relation: 'fixes', state: 'open', title: 'skipped', createdAt: '2026-08-20T00:00:00Z', summary: '' },
-		{ number: 13, relation: 'fixes', state: 'open', title: 'unaccounted <b>"&', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 10, relation: 'fixes', closes: true, state: 'open', title: 'held', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 11, relation: 'fixes', closes: true, state: 'open', title: 'failed', createdAt: '2026-08-20T00:00:00Z', summary: 'x' },
+		{ number: 12, relation: 'fixes', closes: true, state: 'open', title: 'skipped', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 13, relation: 'fixes', closes: true, state: 'open', title: 'unaccounted <b>"&', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 20, relation: 'linked', state: 'open', title: 'also similar', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 21, relation: 'linked', state: 'closed', title: 'regressed', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 22, relation: 'linked', state: 'open', title: 'Title "<script>&', createdAt: '2026-08-20T00:00:00Z', summary: 'a "<b>" & c' },
@@ -2214,7 +2214,7 @@ test('on touch, a linked number\'s card says to tap again to open it on GitHub',
 
 
 test('a finding the change says it fixes is never a known issue, even when the explorer did not tag the fix as failed', () => {
-	const fixes = { repo: 'posit-dev/positron', pr: 9, fetchedAt: '', issues: [{ number: 501, url: '', relation: 'fixes', title: 'Grid goes blank after a filter', state: 'open', createdAt: '', summary: '' }] };
+	const fixes = { repo: 'posit-dev/positron', pr: 9, fetchedAt: '', issues: [{ number: 501, url: '', relation: 'fixes', closes: true, title: 'Grid goes blank after a filter', state: 'open', createdAt: '', summary: '' }] };
 	const { demoted } = withoutKnownDuplicates(reportFromJson(DUPES, { ledger: DUPE_LEDGER }), { changeBase: USABLE, issueRefs: DUPE_REFS, knownIssues: fixes });
 	assert.deepEqual(demoted.map(d => d.issue.number), [503]);
 	assert.notEqual(findingRow(dupes(DUPES, { knownIssues: fixes }), 1), '');
@@ -2286,4 +2286,74 @@ test('writeRunPage saves the findings beside the page by default, as the CI rend
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// ---- Related issues in test 4 of #17697 ------------------------------------
+
+// Finding 1 of run 47870823670: the PR body says "Addresses #4338", and #4492
+// was closed as not planned because #4338 tracks it.
+const T4_ISSUE = { number: 4338, url: '', relation: 'fixes', closes: false, title: 'RMD params', state: 'open', createdAt: '2024-08-13T00:00:00Z', summary: '' };
+const T4_KI = { repo: 'posit-dev/positron', pr: 17697, fetchedAt: '', issues: [T4_ISSUE] };
+const T4_REFS = [
+	{ number: 4338, kind: 'issue', state: 'open', title: 'RMD params', createdAt: '2024-08-13T00:00:00Z', summary: '' },
+	{ number: 4492, kind: 'issue', state: 'closed', stateReason: 'not_planned', duplicateOf: 4338, title: 'qmd params', createdAt: '2024-08-29T00:00:00Z', summary: '' },
+	{ number: 4600, kind: 'issue', state: 'closed', stateReason: 'not_planned', title: 'Judged intended', createdAt: '2024-09-01T00:00:00Z', summary: '' },
+];
+const T4_LEDGER = ledgerOf([['S01', 'run a chunk', 'fail - Finding 1', 'params not found']]).replace('Result: params not found\n', 'Result: params not found\nIssue: #4338 fix did not hold\n');
+const t4 = (fields = {}, issue = {}) => render(rep({
+	findings: [fnd(1, {
+		verified: 'confirmed', design: 'The binder comment says the R session of a Quarto document.', known: [4338, 4492], intended: [4492],
+		dupes: [{ issue: 4338, why: 'the same steps' }], main: mainStep(2, 2), steps: CMP_STEPS, reproduced: { n: 2, m: 2 }, ...fields,
+	})],
+	verification: { failed: false, text: 'x', origin: { 1: 'inherited' } },
+}), { ledger: T4_LEDGER, knownIssues: { ...T4_KI, issues: [{ ...T4_ISSUE, ...issue }] }, issueRefs: T4_REFS, changeBase: USABLE, mainBuild: MAIN_BUILD });
+const kiCells = html => [...html.matchAll(/<span class="f-ki">([\s\S]*?<\/a>)<\/span>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
+const rowText = (html, n) => findingRow(html, n).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+test('test 4 finding 1: the row and the card both show only Partly fixed #4338', () => {
+	const html = t4();
+	assert.match(rowText(html, 1), /Partly fixed #4338/);
+	assert.doesNotMatch(rowText(html, 1), /4492|Fixes|Won|Related|Not fixed/);
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #4338']);
+});
+
+test('a design finding whose fix did not hold still gets its comparison line from its own replay', () => {
+	assert.equal(cardGroup(t4(), 1), 'Same as latest build');
+	// Counted as a bug, its Not fixed label says so, and the row files it under the latest build.
+	const bug = t4({ design: undefined }, { closes: true });
+	assert.equal(cardGroup(bug, 1), undefined);
+	assert.equal(groupOfRow(bug, 1), 'ex');
+});
+
+test('Fixes and Not fixed need a closing keyword in the PR body; Addresses is Partly fixed either way', () => {
+	assert.deepEqual(kiCells(card(t4({}, { closes: true }), 1)), ['Fixes #4338']);
+	assert.match(rowText(t4({}, { closes: true }), 1), /Fixes #4338/);
+	assert.deepEqual(kiCells(card(t4({ design: undefined }, { closes: true }), 1)), ['Not fixed #4338']);
+	assert.deepEqual(kiCells(card(t4({ design: undefined }), 1)), ['Partly fixed #4338']);
+	assert.match(rowText(t4({ design: undefined }), 1), /Partly fixed/);
+	assert.doesNotMatch(rowText(t4({ design: undefined }), 1), /Not fixed/);
+});
+
+test('an issue closed as not planned for its own reason is Won\'t fix?, but one closed as a duplicate is not', () => {
+	const html = t4({ known: [4338, 4492, 4600], intended: [4492, 4600] });
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #4338', 'Won&rsquo;t fix? #4600']);
+	assert.match(rowText(html, 1), /Partly fixed #4338 Won&rsquo;t fix\? #4600/);
+	assert.doesNotMatch(rowText(html, 1), /4492/);
+	// Without the close comment, #4492 is a plain not-planned issue again.
+	const refs = T4_REFS.map(r => (r.number === 4492 ? { ...r, duplicateOf: undefined } : r));
+	const plain = render(rep({ findings: [fnd(1, { verified: 'confirmed', design: 'x', known: [4338, 4492], intended: [4492] })], verification: { failed: false, text: 'x' } }), { ledger: T4_LEDGER, knownIssues: T4_KI, issueRefs: refs });
+	assert.deepEqual(kiCells(card(plain, 1)), ['Partly fixed #4338', 'Won&rsquo;t fix? #4492']);
+});
+
+test('an issue shows once, under its most specific label', () => {
+	const html = t4({ known: [4338], intended: [], dupes: [{ issue: 4338, why: 'x' }] });
+	assert.equal((card(html, 1).match(/#4338/g) ?? []).length, 1);
+	assert.equal((findingRow(html, 1).match(/4338/g) ?? []).length >= 1, true);
+	assert.doesNotMatch(rowText(html, 1), /Duplicate|Related/);
+});
+
+test('the agent prompt leaves out the PR\'s own issue and the duplicate folded into it', () => {
+	const text = promptText(t4(), 1);
+	assert.doesNotMatch(text ?? '', /#4492/);
+	assert.doesNotMatch(text ?? '', /Closed as not planned/);
 });

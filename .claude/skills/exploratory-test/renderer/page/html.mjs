@@ -22,7 +22,7 @@ import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.
 import { resolveFiles, linkFiles, linkFilePaths, renderFileViewers, renderTestFilesPart, FILE_SCRIPT } from './repro-files.mjs';
 import { CARD_FILE, CARD_HEIGHT, CARD_WIDTH, writeCard } from './og-card.mjs';
 import { readKnownIssues } from '../agents/finish.mjs';
-import { issueLink, possiblyKnown, renderCopyButton, renderFeedbackRow, renderIssueBlock, renderIssueButton, renderLinkButton, renderPromptBlock } from './card-actions.mjs';
+import { findingIssues, fixLabel, issueLink, renderCopyButton, renderFeedbackRow, renderIssueBlock, renderIssueButton, renderLinkButton, renderPromptBlock } from './card-actions.mjs';
 import { bugCounts, capitalize, ICON, logFile, REPO_URL, SEVERITY_LABEL, statusWord } from './page-common.mjs';
 import { BOOT_SCRIPT, CODE_CHIP_SCRIPT, COPY_SCRIPT, FEEDBACK_SCRIPT, FILE_FLASH_SCRIPT, HEADER_ACTIONS, ISSUE_SCRIPT, KI_LIST_SCRIPT, KI_SCRIPT, LINK_SCRIPT, PAGE_SCRIPT } from './page-scripts.mjs';
 
@@ -218,6 +218,39 @@ function matchesByKind(numbers, refs, group = null, onCard = false, dupes = []) 
 	].filter(m => m.numbers.length);
 }
 
+/**
+ * What a finding's card and its table row list about related issues, as
+ * `{ label, numbers, noun, alert }` entries, so the two never disagree. Each
+ * number is listed once, under its most specific label: a linked fix that did
+ * not hold or an issue that came back, then a regression, then the matches by
+ * kind, then a won't fix. `label` takes the rendered numbers; `alert` marks an
+ * outcome that counts against the change.
+ */
+function relatedEntries(f, word, ki, refs, group, onCard) {
+	// A finding not counted as a bug never says Not fixed or Regressed.
+	const counted = !isRejected(word) && !designLabel(f);
+	const { own, wontFix, matches } = findingIssues(f, ki, refs);
+	const entries = [];
+	const add = (text, numbers, noun, alert = false) => {
+		if (numbers.length) {
+			entries.push({ label: typeof text === 'function' ? text : nums => `${text} ${nums}`, numbers, noun, alert });
+		}
+	};
+	const failed = (ki?.fixFailed.get(f.n) ?? []).filter(i => own.includes(i.number));
+	for (const text of ['Not fixed', 'Partly fixed', 'Fixes']) {
+		add(text, failed.filter(i => fixLabel(i, counted, ki) === text).map(i => i.number), 'fixes that didn&rsquo;t hold', counted);
+	}
+	const back = (ki?.cameBack.get(f.n) ?? []).map(i => i.number).filter(n => own.includes(n) && !failed.some(i => i.number === n));
+	add(counted ? 'Regressed' : 'Closed &middot;', back, 'issues that came back', counted);
+	const regressed = regressedOf(f, refs).filter(n => matches.includes(n));
+	add('Regressed', regressed, 'issues that came back', true);
+	for (const m of matchesByKind(matches.filter(n => !regressed.includes(n)), refs, group, onCard, dupesOf(f))) {
+		add(m.label, m.numbers, m.noun);
+	}
+	add('Won&rsquo;t fix?', wontFix, 'issues closed as not planned');
+	return entries;
+}
+
 /** The issue numbers the verifier found are the same bug as the finding. */
 const dupesOf = f => (f.dupes ?? []).map(d => d.issue);
 
@@ -319,7 +352,9 @@ function mainGroup(report, f, base, ki) {
 	if (word !== 'confirmed' && !(f.byDesign && word === 'disputed')) {
 		return 'none';
 	}
-	if (ki?.fixFailed.has(f.n)) {
+	// A fix that did not hold is a bug that is still there; a finding not counted
+	// as a bug is compared by its own replay instead.
+	if (countsAsBug(f) && ki?.fixFailed.has(f.n)) {
 		return 'ex';
 	}
 	return { introduced: 'pr', inherited: 'ex' }[report.verification?.origin?.get(f.n)] ?? 'un';
@@ -373,7 +408,7 @@ function groupEvidence(report, f, group, ki) {
 			: `Didn&rsquo;t reproduce in the latest build (0 of ${fewestTries(f.main)} tries).`;
 	}
 	if (group === 'ex') {
-		const failed = ki?.fixFailed.get(f.n);
+		const failed = countsAsBug(f) ? ki?.fixFailed.get(f.n) : null;
 		if (failed?.length) {
 			const part = ki.fixesPartly?.find(p => p.issue.number === failed[0].number);
 			return part
@@ -428,11 +463,12 @@ const compareLabel = (report, group) => ({ pr: `Changed in this ${changeWord(rep
 
 /**
  * A card's group in its meta line, after "Reproduced x/y": none for a finding
- * not confirmed or a fix that did not hold. One not counted as a bug has no
- * group, so its comparison with main is worded as a change in behavior.
+ * not confirmed or a bug whose fix did not hold, which says Not fixed instead.
+ * One not counted as a bug has no group, so its comparison with main is worded
+ * as a change in behavior, even when it names a linked fix.
  */
 function cardGroup(report, f, group, ki) {
-	if (!group || group === 'none' || ki?.fixFailed.has(f.n)) {
+	if (!group || group === 'none' || (countsAsBug(f) && ki?.fixFailed.has(f.n))) {
 		return '';
 	}
 	const label = countsAsBug(f) ? groupLabel(report, group) : compareLabel(report, group);
@@ -538,29 +574,12 @@ function renderFindingsList(report, ki = null, refs = null, changeBase = null, m
 		const first = (list, noun) => (list.length <= 2 ? list.map(num).join(' ')
 			: `${num(list[0])}<span class="ki-more">+${list.length - 1} more<span class="og-tip" aria-hidden="true" role="tooltip"><b>${list.length - 1} more ${noun}</b>`
 			+ `${list.slice(1).map(n => `<span>#${Number(n)} ${escapeHtml(refs?.byNumber.get(n)?.title ?? '')}</span>`).join('')}</span></span>`);
-		const failed = ki?.fixFailed.get(f.n)?.map(i => i.number) ?? [];
-		const back = ki?.cameBack.get(f.n)?.map(i => i.number) ?? [];
-		const line = html => `<span class="ki-mt">${html}</span>`;
-		const muted = text => line(`<span class="ki-state">${text}</span>`);
-		const lines = [];
-		// A finding verify rejected never reads as a fix that failed or an issue
-		// that came back: it keeps only the issue's number. So does one not counted as a bug.
 		const rejected = isRejected(word) || Boolean(designLabel(f));
-		if (failed.length || back.length) {
-			const own = first(failed.length ? failed : back, failed.length ? 'fixes that didn&rsquo;t hold' : 'issues that came back');
-			lines.push(rejected ? muted(own) : line(`<span class="ki-reg">${ICON.x}${failed.length ? (failed.some(n => ki.partly?.has(n)) ? 'Partly fixed' : 'Not fixed') : 'Regressed'}</span><span class="ki-state">${own}</span>`));
-		}
-		// The same bug as an issue closed as fixed: it came back.
-		const regressed = regressedOf(f, refs).filter(n => !back.includes(n));
-		if (regressed.length) {
-			lines.push(line(`<span class="ki-reg">${ICON.x}Regressed</span><span class="ki-state">${first(regressed, 'issues that came back')}</span>`));
-		}
-		// Every match the card shows, linked to the PR or found by search, one line per kind.
-		lines.push(...matchesByKind(possiblyKnown(f, ki).filter(n => !regressed.includes(n)), refs, compared, false, dupesOf(f)).map(m => muted(m.label(first(m.numbers, m.noun)))));
-		// A match closed as not planned: the team chose to leave this behavior.
-		if (f.intended?.length) {
-			lines.push(muted(`Won&rsquo;t fix? ${first(f.intended, 'issues closed as not planned')}`));
-		}
+		const line = html => `<span class="ki-mt">${html}</span>`;
+		// The card's entries, so the two never disagree.
+		const lines = relatedEntries(f, word, ki, refs, compared, false).map(e => (e.alert
+			? line(`<span class="ki-reg">${ICON.x}${e.label('').trim()}</span><span class="ki-state">${first(e.numbers, e.noun)}</span>`)
+			: line(`<span class="ki-state">${e.label(first(e.numbers, e.noun))}</span>`)));
 		const up = i === report.findings.length - 1 ? ' og-up' : '';
 		// On an intended finding a fix or duplicate guess contradicts "not a bug": the card still lists them.
 		// One that is possibly by design keeps them, since it may still be a bug.
@@ -1138,32 +1157,8 @@ function notReported(f, word, group, ki, refs) {
 }
 
 function cardIssueItems(f, word, ki, refs, group) {
-	// A finding not counted as a bug never says Not fixed or Regressed either.
-	const rejected = isRejected(word) || Boolean(designLabel(f));
-	const failed = ki?.fixFailed.get(f.n) ?? [];
-	const back = ki?.cameBack.get(f.n) ?? [];
-	// A label is a prefix, or a function of the numbers when they sit mid-label (`Fixed in #N?`).
-	const item = (label, numbers) => {
-		const nums = numbers.map(n => kiNum(n, refs)).join(' ');
-		return `<span class="f-ki">${typeof label === 'function' ? label(nums) : `${label} ${nums}`}</span>`;
-	};
-	const items = [];
-	if (failed.length) {
-		items.push(item(rejected ? 'Fixes' : failed.some(i => ki.partly?.has(i.number)) ? 'Partly fixed' : 'Not fixed', failed.map(i => i.number)));
-	} else if (back.length) {
-		items.push(item(rejected ? 'Closed &middot;' : 'Regressed', back.map(i => i.number)));
-	}
-	const regressed = regressedOf(f, refs).filter(n => !back.some(i => i.number === n));
-	if (regressed.length) {
-		items.push(item('Regressed', regressed));
-	}
-	for (const m of matchesByKind(possiblyKnown(f, ki).filter(n => !regressed.includes(n)), refs, group, true, dupesOf(f))) {
-		items.push(item(m.label, m.numbers));
-	}
-	if (f.intended?.length) {
-		items.push(item('Won&rsquo;t fix?', f.intended));
-	}
-	return items;
+	return relatedEntries(f, word, ki, refs, group, true)
+		.map(e => `<span class="f-ki">${e.label(e.numbers.map(n => kiNum(n, refs)).join(' '))}</span>`);
 }
 
 function renderFindingCard(f, report, options) {
@@ -1300,7 +1295,7 @@ function renderCoverage(report, options = {}) {
 			const issue = ki?.byNumber.get(n);
 			const rejected = rejectedIssues.has(n);
 			const label = !issue ? null
-				: issue.relation === 'fixes' ? (kind === 'held' ? 'Fix verified for' : rejected ? 'Fixes' : 'Not fixed')
+				: issue.relation === 'fixes' ? (kind === 'held' ? 'Fix verified for' : fixLabel(issue, !rejected, ki))
 					: kind === 'observed' ? 'Also observed' : kind === 'back' ? (rejected ? 'Closed &middot;' : 'Regressed') : null;
 			if (label) { groups.set(label, [...(groups.get(label) ?? []), kiNum(n, ki)]); }
 		}

@@ -147,6 +147,10 @@ to mark each finding, so nothing else goes in it:
   says ("the settings doc says the panel closes when it loses focus"). A
   comment that only hints at it does not settle it.
 - `intent`: overturn the report's label when its source does not settle it.
+  **When the PR (title, summary, trade-offs), a test or the docs state the
+  opposite of a `design` or `byDesign` finding's behavior, send `intent` with
+  `to: bug` and quote that statement in `reason`.** A note that says so
+  without `intent` leaves the finding off the bug count.
   `to` is `possibly by design` (the source only hints; only for a finding the
   report marks intended) or `bug`. `reason` is one line ("the PR description
   covers the editor, not the viewer"). Leave it out when you agree, or when

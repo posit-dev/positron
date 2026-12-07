@@ -680,3 +680,31 @@ test('a replay that could not run is introduced when every fix file is new in th
 	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
 	assert.deepEqual(out.verification.originReason, { 2: { reason: 'could not run', detail: 'the new panel is not there' } });
 }));
+
+// Test 4 of #17697: the verifier wrote that Finding 2 contradicts the PR, but sent no `intent`.
+const T4_NOTE = '**Finding 1:** Matches the report\'s cause.\n\n**Finding 2:** On Ready, `_load()` reads the dirty buffer. This contradicts the PR\'s stated trade-off "Params reload on save, not on unsaved edits".';
+const designed = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: 'The doc comment does not say.' })) };
+const intentGaps = (data, notes = T4_NOTE, report = designed) => checkGaps(report, parseVerifyReply(reply(data, notes)), { ledger: '', actionsLog: '' }).filter(g => g.kind === 'intent');
+
+test('checkGaps asks again when the notes say a by-design finding contradicts the PR but no intent overturns it', () => {
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed'])).map(g => g.n), [2]);
+	assert.match(checkMessage(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed']))), /for Finding 2 says the finding contradicts the PR.*send `intent` with `to: bug` and quote that statement/);
+	// Sent with the overturn, or about a finding the page already counts, there is nothing to ask.
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed', { intent: { to: 'bug', reason: 'The PR says params reload on save, not on unsaved edits.' } }])), []);
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed']), T4_NOTE, REPORT), []);
+});
+
+test('checkGaps reads the contradiction only in that finding\'s own note, and not when negated', () => {
+	const none = verdicts([1, 'confirmed'], [2, 'confirmed']);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** This does not contradict the PR.'), []);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** It doesn\'t contradict the docs.'), []);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** It contradicts the report\'s title.'), []);
+	assert.deepEqual(intentGaps(none, 'Finding 2 contradicts the PR.'), [], 'no per-finding section, no guess');
+	assert.deepEqual(intentGaps(none, '**Finding 1:** It contradicts a test in quarto.vitest.ts.\n\n**Finding 2:** Fine.').map(g => g.n), [1]);
+});
+
+test('buildVerifyPrompt says a statement of the opposite behavior needs an intent overturn, not just a note', () => {
+	const prompt = buildVerifyPrompt(VERIFIER, RUN).replace(/\s+/g, ' ');
+	assert.match(prompt, /\*\*When the PR \(title, summary, trade-offs\), a test or the docs state the opposite of a `design` or `byDesign` finding's behavior, send `intent` with `to: bug` and quote that statement in `reason`\.\*\*/);
+	assert.match(prompt, /A note that says so without `intent` leaves the finding off the bug count/);
+});

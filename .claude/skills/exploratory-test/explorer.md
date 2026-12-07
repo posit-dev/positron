@@ -491,7 +491,9 @@ Before you give a finding a severity, check that the behavior is not meant:
 
 Keep the finding either way. A test that asserts the behavior, docs that
 state it, or the PR saying so settles it: set `byDesign`. A weaker hint, such
-as a comment that does not cover the exact case, gets `design`. Either is one
+as a comment that does not cover the exact case, gets `design`. The hint must
+point toward the behavior being meant: a source that is silent on the case,
+or does not say either way, is no hint, and the finding is a bug. Either is one
 line that names the source and what it says ("The settings doc says the panel
 closes when it loses focus."). The page marks it Intended or Possibly by
 design and does not count it as a bug. A Cause never quotes code as
