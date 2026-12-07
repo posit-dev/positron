@@ -427,15 +427,14 @@ function groupTabs(report, groups, mainBuild) {
 	const tabs = kinds.map(k => `<label for="ff-${k.id}" class="cf-tab ff-tab ff-tab-${k.id}">`
 		+ `<span class="cf-l">${k.label} <span class="cf-cnt">${k.n}</span></span>`
 		+ `<span class="cf-g" aria-hidden="true">${k.label} ${k.n}</span></label>`).join('');
-	const commit = String(mainBuild?.commit ?? '');
 	// Dailies have no release page, so the build links to its commit.
-	const build = mainBuild?.version && /^[0-9a-f]{7,40}$/.test(commit)
-		? `<a class="ffi-l" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
+	const commit = /^[0-9a-f]{7,40}$/.test(String(mainBuild?.commit ?? '')) ? String(mainBuild.commit) : '';
+	const build = mainBuild?.version && commit
+		? `<a class="ffi-l ffi-b" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
 		: '<span class="ffi-p">No build of main was available for this run.</span>';
-	// The button names the popover, so a screen reader reads the explanation too.
 	const info = `<span class="ffi"><button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">${INFO_ICON}</button>`
 		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build</span>`
-		+ `<span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there.</span>${build}</span></span>`;
+		+ `<span class="ffi-p">Each finding was retried on the latest daily build to see if it also happens there.${buildGap(report, commit)}</span>${build}</span></span>`;
 	return { radios, bar: `<div class="cf-tabs" role="group" aria-label="Filter findings by whether they happen on main">${tabs}${info}</div>` };
 }
 
@@ -796,6 +795,24 @@ function renderShotLinks(f, comparisonOf = () => null) {
 	return links ? `<div class="shot-links" hidden>${links}</div>` : '';
 }
 
+/** Whether a value is a hex commit SHA, so it is safe to put in a URL. */
+const isSha = sha => /^[0-9a-f]{7,40}$/.test(String(sha ?? ''));
+
+/** The commit chip's hover text, which names the base commit the PR head was merged with, or '' on a run with no merge. */
+function mergeTitle(merge) {
+	return isSha(merge?.mergedBaseSha) ? `Merged with ${merge.mergedBaseRef || 'the base branch'} ${merge.mergedBaseSha.slice(0, 7)}` : '';
+}
+
+/** The tooltip sentence that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
+function buildGap(report, dailyCommit) {
+	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
+	if (!dailyCommit || mergedBaseRef !== 'main' || !isSha(base) || !Number.isInteger(n) || n < 1) {
+		return '';
+	}
+	const count = `<a class="ffi-l ffi-b" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
+	return ` This build is ${count} behind the PR&rsquo;s base.`;
+}
+
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */
 function pngSize(bytes) {
 	return bytes?.length >= 24 && bytes.toString('latin1', 12, 16) === 'IHDR'
@@ -1041,7 +1058,7 @@ function renderRegressionTest(f, sha) {
 
 /** Proof, then hypothesis, then the missing test; each only when it has something to say. */
 function renderCardDetails(f, report, options = {}) {
-	const sha = report.chips[1];
+	const sha = report.sourceSha ?? report.chips[1];
 	const rows = [
 		renderEvidenceRow(f, sha, options.fileExists),
 		f.causeHtml ? collapsedRow(' hyp', 'Likely cause', f.corrected?.includes('cause') ? 'Revised in review' : 'Hypothesis', `<p>${f.causeHtml}</p>`) : '',
@@ -1537,12 +1554,13 @@ export function renderReportHtml(report, options = {}) {
 	// blocks and no script. `base` makes relative evidence paths absolute, and
 	// `diff` is the `<base>...<head>` range the prompt's Context names.
 	const prompts = options.agentPrompts !== false && report.findings.length > 0;
-	// The PR leads the meta line and is its only link: the branch and commit
-	// stay plain. A run with no PR shows nothing in its place.
+	// The PR leads the meta line; the branch and commit stay plain, and a merge
+	// run's commit names the base it merged with on hover. A run with no PR shows nothing in its place.
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
-	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
+	const merged = mergeTitle(report.merge);
+	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));

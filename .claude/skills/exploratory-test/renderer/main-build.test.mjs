@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cachedDaily, ensureCommit, fetchDaily, localMainBuild, mainBuildBrief, platformFor, readMainBuild } from './main-build.mjs';
+import { cachedDaily, commitsBehind, ensureCommit, fetchDaily, localMainBuild, mainBuildBrief, platformFor, readMainBuild } from './main-build.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
 const BODY = Buffer.from('zip');
@@ -206,3 +206,21 @@ test('cachedDaily keeps a good build when an old one cannot be removed', () => w
 	assert.ok(tried, 'the old build was due for removal');
 	assert.equal(build?.version, '2026.11.0-236');
 }));
+
+test('commitsBehind counts the commits from the daily build to the base', () => {
+	const git = args => args[0] === 'merge-base' ? '' : '12\n';
+	assert.equal(commitsBehind('/r', 'd', 'b', git), 12);
+});
+
+test('commitsBehind is null when the daily build is not an ancestor of the base', () => {
+	const git = args => { if (args[0] === 'merge-base') { throw new Error('exit 1'); } return '3\n'; };
+	assert.equal(commitsBehind('/r', 'd', 'b', git), null);
+});
+
+test('commitsBehind is null when the count is not a number', () => {
+	assert.equal(commitsBehind('/r', 'd', 'b', () => ''), null);
+});
+
+test('commitsBehind is 0 when the base is the daily build commit', () => {
+	assert.equal(commitsBehind('/r', 'd', 'b', args => args[0] === 'merge-base' ? '' : '0\n'), 0);
+});
