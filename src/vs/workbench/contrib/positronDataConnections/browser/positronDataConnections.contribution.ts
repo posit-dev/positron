@@ -34,7 +34,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.enabled',
 				"Controls which connections experience is used. When enabled, the Data Connections pane connects to databases directly, without a Python or R session. When disabled, the older Connections pane is used instead, which shows connections opened from code in a Python or R session. Requires a reload to take effect. Can be set per workspace."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},
@@ -52,7 +51,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.tree.indent',
 				"Controls tree indentation in the Data Connections view, in pixels. When set to `0`, the value of `#workbench.tree.indent#` is used."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},
@@ -68,7 +66,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.tree.showSingleSchema',
 				"Show a connection's schema even when it is the only one, folded together with its group on a single row (for example `Schemas · public`). When disabled, a lone schema is hidden and its tables and views are shown directly under the connection."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},

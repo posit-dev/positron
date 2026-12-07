@@ -53,6 +53,14 @@ test('latestRun and parseResultComment read a Windows comment that says why Wind
 	});
 });
 
+test('latestRun prefers the PR head\'s run over a newer comment for an older commit', () => {
+	const onHead = result(BASE, '2026-11-01T00:00:00Z');
+	// A long run on an older commit that posted its result later.
+	const stale = { ...result(BASE.replace('38443304195', '7'), '2026-11-02T00:00:00Z') };
+	stale.body = stale.body.replace('78afc20', '1234567');
+	assert.deepStrictEqual([latestRun([onHead, stale], `78afc20${'0'.repeat(33)}`).run, latestRun([onHead, stale]).run, latestRun([onHead, stale], 'f'.repeat(40)).run], ['38443304195', '7', '7']);
+});
+
 test('latestRun takes only the newest workflow comment, not a quote of one', () => {
 	const older = result(BASE.replace('38443304195', '1'), '2026-11-01T00:00:00Z');
 	const newer = result(BASE, '2026-11-02T00:00:00Z');

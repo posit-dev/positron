@@ -1135,7 +1135,9 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 				const code = this._recentExecutions.has(event.message.parent_id) ?
 					this._recentExecutions.get(event.message.parent_id)! : '';
 
-				const data = event.message.data as { pre_render?: PlotResult };
+				// Python sends the name and kind here, so the plot isn't relabeled when
+				// the metadata reply arrives after the cell.
+				const data = event.message.data as { pre_render?: PlotResult; name?: string; kind?: string };
 
 				// Create the metadata object
 				const metadata: IPositronPlotMetadata = {
@@ -1143,6 +1145,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 					id: clientId,
 					session_id: session.sessionId,
 					code,
+					name: data?.name,
+					kind: data?.kind,
 					suggested_file_name: createSuggestedFileNameForPlot(this._storageService),
 					language: session.runtimeMetadata.languageId,
 					zoom_level: ZoomLevel.Fit,

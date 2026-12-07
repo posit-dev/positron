@@ -89,6 +89,8 @@ const logged = (needle: string) => { const f = join(root, 'actions.log'); return
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
 /** Started a session of the interpreter that found.copied names. */
 const startedCopied = (o: Out) => (o.json!.started !== true && `not started: ${o.json!.error}`) || (!found.copied.startsWith(`${o.json!.runtime} (`) && `started ${o.json!.runtime}, not ${found.copied}`);
+/** start-session started the interpreter whose picker path holds part. */
+const startedAt = (o: Out, part: string) => (o.json!.started !== true && `not started: ${o.json!.error} ${JSON.stringify(o.json!.paths)}`) || includes(o.json!.path, part);
 /** A runtime picker row as "shown" writes it is a Python one: its label ("Python 3.12.3") or description ("uv: ws (Python 3.14.7)") leads with Python. */
 const pythonRow = (x: string) => /^Python |\(Python /.test(x);
 /** The plot shown is thumbnail n's. */
@@ -176,6 +178,8 @@ const cases: Case[] = [
 	{ name: 'start-session --name copied whole from a "shown" row starts it', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied },
 	// Now running, so its picker row reads "(... \u00B7 running)": the same --name still starts it.
 	{ name: 'start-session --name of a running interpreter starts another', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied },
+	// The path under a picker row counts as part of it: the workspace's ws/.venv names its interpreter.
+	{ name: 'start-session --name part of a path starts that interpreter', run: ['start-session.sh', '--language', 'python', '--name', join('ws', '.venv'), '--new'], check: o => startedAt(o, join('ws', '.venv')) },
 
 	// ---- Editor and breakpoints
 	{ name: 'open-file analysis.R', quick: true, run: ['open-file.sh', 'analysis.R'], check: o => o.json!.activeTab !== 'analysis.R' && `active tab ${o.json!.activeTab}` },
