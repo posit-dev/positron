@@ -8,7 +8,8 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import { URI } from '../../../../base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
-import { Action } from '../../../../base/common/actions.js';
+import { toAction } from '../../../../base/common/actions.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
@@ -21,12 +22,11 @@ import {
 	SessionStartReasonId,
 } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
-import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeStartupPhase, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IUntitledTextEditorService } from '../../../services/untitled/common/untitledTextEditorService.js';
 import { ITextModel } from '../../../../editor/common/model.js';
-import { timeout } from '../../../../base/common/async.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { POSITRON_QUARTO_INLINE_OUTPUT_KEY, QUARTO_INLINE_OUTPUT_ENABLED_KEY, affectsQuartoConfig, isQuartoOrRmdFile, usingQuartoInlineOutput } from '../common/positronQuartoConfig.js';
 import { IQuartoOutputCacheService } from '../common/quartoExecutionTypes.js';
@@ -173,9 +173,6 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 
 	/** Pending cleanup timeouts, tracked so they can be cancelled on dispose */
 	private readonly _pendingCleanupTimeouts = new Set<ReturnType<typeof setTimeout>>();
-
-	/** Retry delays in milliseconds for exponential backoff */
-	private readonly _retryDelays = [1000, 2000, 5000];
 
 	private readonly _onDidChangeKernelState = this._register(new Emitter<QuartoKernelStateChangeEvent>());
 	readonly onDidChangeKernelState = this._onDidChangeKernelState.event;
@@ -662,6 +659,10 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			return this._waitForKernelReady(documentUri, token);
 		}
 
+		if (!await this._waitForRuntimeStartup(token)) {
+			return undefined;
+		}
+
 		// Check for existing session from runtime session service (e.g., after window reload)
 		// This is async because it may need to search for untitled sessions by content hash
 		const adoptedSession = await this._tryAdoptExistingSession(documentUri);
@@ -672,8 +673,7 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			}
 		}
 
-		// Start a new session with retry logic
-		return this._startKernelWithRetry(documentUri, token, undefined, options);
+		return this._startKernelOrShowError(documentUri, token, undefined, options);
 	}
 
 	getSessionForDocument(documentUri: URI): ILanguageRuntimeSession | undefined {
@@ -801,6 +801,8 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		documentUri: URI,
 		runtimeId: string
 	): Promise<ILanguageRuntimeSession | undefined> {
+		await this._waitForRuntimeStartup();
+
 		// Find the runtime metadata for the requested runtime
 		const runtime = this._languageRuntimeService.registeredRuntimes
 			.find(r => r.runtimeId === runtimeId);
@@ -826,13 +828,13 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 					"Failed to shut down {0} while switching to {1}: {2}",
 					oldRuntimeName ?? 'the previous kernel',
 					runtime.runtimeName,
-					error instanceof Error ? error.message : String(error)
+					toErrorMessage(error)
 				)
 			);
 		}
 
 		// Start a new session with the specified runtime
-		return this._startKernelWithRetry(documentUri, undefined, runtime);
+		return this._startKernelOrShowError(documentUri, undefined, runtime);
 	}
 
 	getPreferredRuntimeForDocument(documentUri: URI): ILanguageRuntimeMetadata | undefined {
@@ -886,48 +888,63 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	}
 
 	/**
-	 * Start a kernel with retry logic and exponential backoff.
+	 * Wait for runtime startup to complete. Until then, a start can fail
+	 * because the extension host has not registered its session manager for
+	 * a runtime loaded from the discovery cache, and a session for the
+	 * document may still be restoring.
+	 * @returns false if the token was cancelled while waiting.
 	 */
-	private async _startKernelWithRetry(
+	private async _waitForRuntimeStartup(token?: CancellationToken): Promise<boolean> {
+		if (this._languageRuntimeService.startupPhase === RuntimeStartupPhase.Complete) {
+			return true;
+		}
+		this._logService.debug('[QuartoKernelManager] Waiting for runtime startup to complete');
+		const disposables = new DisposableStore();
+		try {
+			await new Promise<void>(resolve => {
+				disposables.add(this._languageRuntimeService.onDidChangeRuntimeStartupPhase(phase => {
+					if (phase === RuntimeStartupPhase.Complete) {
+						resolve();
+					}
+				}));
+				if (token) {
+					disposables.add(token.onCancellationRequested(() => resolve()));
+				}
+			});
+		} finally {
+			disposables.dispose();
+		}
+		return !token?.isCancellationRequested;
+	}
+
+	/**
+	 * Start a kernel, and show an error notification if it fails to start.
+	 * A failed start is not retried: a kernel that fails once, such as one
+	 * that times out during its handshake, usually fails again. The
+	 * notification offers a Retry action instead.
+	 */
+	private async _startKernelOrShowError(
 		documentUri: URI,
 		token?: CancellationToken,
 		runtimeOverride?: ILanguageRuntimeMetadata,
 		options?: { silent?: boolean }
 	): Promise<ILanguageRuntimeSession | undefined> {
-		let lastError: Error | undefined;
-
-		for (let attempt = 0; attempt <= this._retryDelays.length; attempt++) {
-			if (token?.isCancellationRequested) {
-				this._logService.debug(`[QuartoKernelManager] Kernel startup cancelled for ${documentUri.toString()}`);
-				return undefined;
-			}
-
-			try {
-				const session = await this._startKernel(documentUri, token, runtimeOverride, options);
-				if (session) {
-					return session;
-				}
-				// Session is undefined but no error - language not found
-				return undefined;
-			} catch (error) {
-				lastError = error as Error;
-				this._logService.warn(
-					`[QuartoKernelManager] Kernel start attempt ${attempt + 1} failed for ${documentUri.toString()}:`,
-					error
-				);
-
-				if (attempt < this._retryDelays.length && !token?.isCancellationRequested) {
-					const delay = this._retryDelays[attempt];
-					this._logService.debug(`[QuartoKernelManager] Retrying in ${delay}ms...`);
-					await timeout(delay);
-				}
-			}
+		if (token?.isCancellationRequested) {
+			this._logService.debug(`[QuartoKernelManager] Kernel startup cancelled for ${documentUri.toString()}`);
+			return undefined;
 		}
 
-		// All retries exhausted
-		this._setKernelState(documentUri, QuartoKernelState.Error);
-		this._showKernelStartError(documentUri, lastError);
-		return undefined;
+		try {
+			return await this._startKernel(documentUri, token, runtimeOverride, options);
+		} catch (error) {
+			this._logService.warn(
+				`[QuartoKernelManager] Kernel start failed for ${documentUri.toString()}:`,
+				error
+			);
+			this._setKernelState(documentUri, QuartoKernelState.Error);
+			this._showKernelStartError(documentUri, error);
+			return undefined;
+		}
 	}
 
 	/**
@@ -1303,10 +1320,13 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 
 	/**
 	 * Show an error notification for kernel startup failure.
+	 * @param error The value the start rejected with. This is not always an
+	 * `Error`: a failed start from the extension host rejects with the bare
+	 * message string.
 	 */
-	private _showKernelStartError(documentUri: URI, error: Error | undefined): void {
+	private _showKernelStartError(documentUri: URI, error: unknown): void {
 		const fileName = documentUri.path.split('/').pop();
-		const message = error?.message || 'Unknown error';
+		const message = toErrorMessage(error);
 
 		this._notificationService.notify({
 			severity: Severity.Error,
@@ -1318,16 +1338,11 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			),
 			actions: {
 				primary: [
-					new Action(
-						'quartoKernel.retry',
-						localize('quartoKernel.retry', "Retry"),
-						undefined,
-						true,
-						() => {
-							this.ensureKernelForDocument(documentUri);
-							return Promise.resolve();
-						}
-					)
+					toAction({
+						id: 'quartoKernel.retry',
+						label: localize('quartoKernel.retry', "Retry"),
+						run: () => this.ensureKernelForDocument(documentUri),
+					})
 				]
 			}
 		});

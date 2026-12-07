@@ -37,7 +37,7 @@ import { CommMsgRequest } from './jupyter/CommMsgRequest';
 import { SocketSession } from './ws/SocketSession';
 import { KernelExecutionRequestedMessage, KernelOutputMessage } from './ws/KernelMessage';
 import { UICommRequest } from './UICommRequest';
-import { createUniqueId, summarizeError, summarizeAxiosError } from './util';
+import { createUniqueId, summarizeError, summarizeAxiosError, summarizeStartupFailure } from './util';
 import { AdoptedSession } from './AdoptedSession';
 import { DebugRequest } from './jupyter/DebugRequest';
 import { JupyterMessageType } from './jupyter/JupyterMessageType.js';
@@ -1428,42 +1428,19 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			const info = await this.tryStart(true);
 			return info;
 		} catch (err) {
-			if (isAxiosError(err) && err.status === 500) {
-				// When the server returns a 500 error, it means the startup
-				// failed. In this case the API returns a structured startup
-				// error we can use to report the problem with more detail.
-				const startupErr = err.response?.data;
-				let message = startupErr.error.message;
-				if (startupErr.output) {
-					message += `\n${startupErr.output}`;
-				}
-				const event: positron.LanguageRuntimeExit = {
-					runtime_name: this.runtimeMetadata.runtimeName,
-					session_name: this.dynState.sessionName,
-					exit_code: startupErr.exit_code ?? 0,
-					reason: positron.RuntimeExitReason.StartupFailed,
-					message
-				};
-				this._exit.fire(event);
-			} else {
-				// This indicates that startup failed due to a problem on the
-				// client side. We still need to report an exit so that the UI
-				// treats the runtime as exited.
-
-				// Attempt to extract a message from the error, or just
-				// stringify it if it's not an Error
-				const event: positron.LanguageRuntimeExit = {
-					runtime_name: this.runtimeMetadata.runtimeName,
-					session_name: this.dynState.sessionName,
-					exit_code: 0,
-					reason: positron.RuntimeExitReason.StartupFailed,
-					message: summarizeError(err)
-				};
-				this._exit.fire(event);
-			}
+			// Report an exit so that the UI treats the runtime as exited.
+			const failure = summarizeStartupFailure(err);
+			const event: positron.LanguageRuntimeExit = {
+				runtime_name: this.runtimeMetadata.runtimeName,
+				session_name: this.dynState.sessionName,
+				exit_code: failure.exitCode,
+				reason: positron.RuntimeExitReason.StartupFailed,
+				message: failure.message
+			};
+			this._exit.fire(event);
 
 			this.onStateChange(positron.RuntimeState.Exited, 'startup failed');
-			throw err;
+			throw failure.error;
 		}
 	}
 

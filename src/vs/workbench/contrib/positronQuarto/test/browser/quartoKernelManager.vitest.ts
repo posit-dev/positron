@@ -5,15 +5,16 @@
 
 import { URI } from '../../../../../base/common/uri.js';
 import { timeout } from '../../../../../base/common/async.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { InMemoryStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { INotification, INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { TestRuntimeStartupService } from '../../../../services/runtimeStartup/test/common/testRuntimeStartupService.js';
-import { ILanguageRuntimeExit, ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionLocation, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeExit, ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeStartupPhase, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionLocation, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, INotebookLanguageRuntimeSession, IRuntimeSessionService, IStartNewRuntimeSessionOptions, IUpdateNotebookSessionUriOptions, RuntimeStartMode, IRuntimeSessionStartReason, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ActiveRuntimeSession } from '../../../../services/runtimeSession/common/activeRuntimeSession.js';
 import { IQuartoDocumentModel } from '../../common/quartoTypes.js';
@@ -78,6 +79,10 @@ describe('QuartoKernelManager', () => {
 	let announceStart: boolean;
 	let announcedSessions: Map<string, ILanguageRuntimeSession>;
 	let restartResult: boolean;
+	let startFailure: Error | string | undefined;
+	let startupPhase: RuntimeStartupPhase;
+	let startupPhaseEmitter: Emitter<RuntimeStartupPhase>;
+	let notifications: INotification[];
 
 	// Mutable state for mocks that tests can override
 	let primaryLanguage: string;
@@ -115,6 +120,10 @@ describe('QuartoKernelManager', () => {
 		announceStart = false;
 		announcedSessions = new Map();
 		restartResult = true;
+		startFailure = undefined;
+		startupPhase = RuntimeStartupPhase.Complete;
+		startupPhaseEmitter = disposables.add(new Emitter());
+		notifications = [];
 		primaryLanguage = 'python';
 		registeredRuntimes = [pythonRuntime1, pythonRuntime2, rRuntime1];
 
@@ -142,6 +151,9 @@ describe('QuartoKernelManager', () => {
 				lastStartedNotebookUri = notebookUri;
 				startReasons.push(startReason);
 				startOptions.push(options);
+				if (startFailure !== undefined) {
+					throw startFailure;
+				}
 				const sessionId = `session-${nextSessionId++}`;
 				// The real service registers and announces a session before
 				// it returns the session's ID.
@@ -171,6 +183,10 @@ describe('QuartoKernelManager', () => {
 			get registeredRuntimes() {
 				return registeredRuntimes;
 			},
+			get startupPhase() {
+				return startupPhase;
+			},
+			onDidChangeRuntimeStartupPhase: startupPhaseEmitter.event,
 		});
 
 		const mockDocModelService = stubInterface<IQuartoDocumentModelService>({
@@ -213,7 +229,14 @@ describe('QuartoKernelManager', () => {
 			mockDocModelService,
 			mockEditorService,
 			new NullLogService(),
-			stubInterface<INotificationService>({ warn: vi.fn(), info: vi.fn(), notify: vi.fn() }),
+			stubInterface<INotificationService>({
+				warn: vi.fn(),
+				info: vi.fn(),
+				notify: vi.fn((notification: INotification) => {
+					notifications.push(notification);
+					return stubInterface();
+				}),
+			}),
 			new TestConfigurationService(),
 			storageService,
 			mockCacheService,
@@ -297,7 +320,10 @@ describe('QuartoKernelManager', () => {
 		const km2 = disposables.add(new QuartoKernelManager(
 			mockRuntimeSessionService2,
 			runtimeStartupService,
-			stubInterface<ILanguageRuntimeService>({ get registeredRuntimes() { return [pythonRuntime1, pythonRuntime2]; } }),
+			stubInterface<ILanguageRuntimeService>({
+				get registeredRuntimes() { return [pythonRuntime1, pythonRuntime2]; },
+				startupPhase: RuntimeStartupPhase.Complete,
+			}),
 			stubInterface<IQuartoDocumentModelService>({ getModel() { return stubInterface<IQuartoDocumentModel>({ primaryLanguage: 'python', cells: [] }); } }),
 			stubInterface<IEditorService>({
 				findEditors() {
@@ -677,6 +703,95 @@ describe('QuartoKernelManager', () => {
 			await timeout(0);
 
 			expect(states).toEqual([]);
+		});
+	});
+
+	describe('when the kernel fails to start', () => {
+		const supervisorMessage = 'JEP 66 handshake failed for session r-notebook-1: Timeout waiting for handshake';
+
+		it('tries to start the kernel only once', async () => {
+			startFailure = new Error(supervisorMessage);
+
+			await kernelManager.ensureKernelForDocument(docUri);
+
+			expect({ starts: startedRuntimeIds.length, state: kernelManager.getKernelState(docUri) })
+				.toEqual({ starts: 1, state: QuartoKernelState.Error });
+		});
+
+		it.each([
+			{ kind: 'an Error', failure: new Error(supervisorMessage) },
+			// The main thread rejects a failed start with the bare message string.
+			{ kind: 'a string', failure: supervisorMessage },
+		])('shows the start error when the start rejects with $kind', async ({ failure }) => {
+			startFailure = failure;
+
+			await kernelManager.ensureKernelForDocument(docUri);
+
+			expect(notifications.map(n => n.message))
+				.toEqual([`Failed to start kernel for 'doc.qmd': ${supervisorMessage}`]);
+		});
+
+		it('offers a Retry action that starts the kernel again', async () => {
+			startFailure = new Error(supervisorMessage);
+
+			await kernelManager.ensureKernelForDocument(docUri);
+
+			const retryAction = notifications[0]?.actions?.primary?.[0];
+			expect(retryAction?.id).toBe('quartoKernel.retry');
+
+			if (retryAction) {
+				await retryAction.run();
+			}
+
+			expect(startedRuntimeIds.length).toBe(2);
+		});
+	});
+
+	describe('during runtime startup', () => {
+		beforeEach(() => {
+			startupPhase = RuntimeStartupPhase.Discovering;
+		});
+
+		function completeStartup() {
+			startupPhase = RuntimeStartupPhase.Complete;
+			startupPhaseEmitter.fire(RuntimeStartupPhase.Complete);
+		}
+
+		it('waits for runtime startup to complete before starting a kernel', async () => {
+			const ensured = kernelManager.ensureKernelForDocument(docUri);
+			await timeout(0);
+			const startsBeforeComplete = startedRuntimeIds.length;
+
+			completeStartup();
+			await ensured;
+
+			expect({ startsBeforeComplete, startsAfterComplete: startedRuntimeIds.length })
+				.toEqual({ startsBeforeComplete: 0, startsAfterComplete: 1 });
+		});
+
+		it('waits for runtime startup to complete before changing the kernel', async () => {
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+			const startsBeforeComplete = startedRuntimeIds.length;
+
+			completeStartup();
+			await changed;
+
+			expect({ startsBeforeComplete, started: startedRuntimeIds })
+				.toEqual({ startsBeforeComplete: 0, started: [pythonRuntime2.runtimeId] });
+		});
+
+		it('starts nothing when cancelled while waiting for runtime startup', async () => {
+			const cts = disposables.add(new CancellationTokenSource());
+			const ensured = kernelManager.ensureKernelForDocument(docUri, cts.token);
+			await timeout(0);
+
+			cts.cancel();
+			const session = await ensured;
+			completeStartup();
+			await timeout(0);
+
+			expect({ session, starts: startedRuntimeIds.length }).toEqual({ session: undefined, starts: 0 });
 		});
 	});
 });
