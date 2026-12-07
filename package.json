@@ -37,7 +37,7 @@
     "check-cyclic-dependencies": "node build/lib/checkCyclicDependencies.ts out",
     "preinstall": "node build/npm/preinstall.ts",
     "postinstall": "node build/npm/postinstall.ts",
-    "build:ai-lib": "pnpm --filter ai-config --filter ai-credentials --filter ai-provider-bridge run build",
+    "build:ai-lib": "pnpm --filter ai-config run build && pnpm --filter ai-credentials run build && pnpm --filter ai-provider-bridge run build",
     "compile": "npm-run-all2 -lp compile-client",
     "compile-client": "pnpm run gulp compile",
     "build-fast": "node build/next/build-fast.ts",

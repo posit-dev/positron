@@ -368,6 +368,12 @@ async function syncSubmoduleIfSafe(submodulePath: string): Promise<void> {
  * Build the ai-lib workspace packages (from the ai-lib submodule), in dependency order:
  * ai-config -> ai-credentials -> ai-provider-bridge.
  *
+ * The `build:ai-lib` script runs one `pnpm --filter` per package, chained with `&&`. A single
+ * `pnpm --filter a --filter b --filter c run build` does not keep that order: ai-provider-bridge
+ * declares its ai-lib dependencies as `*`, not `workspace:*`, so pnpm sees no edge between the
+ * packages and builds all three in parallel, and the bridge bundle fails to resolve ai-config's
+ * missing dist/ on a clean checkout.
+ *
  * These emit dist/ via tsc, and Positron imports them at COMPILE time (the authentication extension
  * imports `ai-config/node`; core imports `ai-provider-bridge/headless`), resolved by each package's
  * exports map to dist/. They are members of the pnpm workspace, which links them and installs their
