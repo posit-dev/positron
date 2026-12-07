@@ -217,6 +217,7 @@
   },
   "devDependencies": {
     "@types/mocha": "^9.1.0",
+    "@types/node": "22.5.5",
     "@types/tail": "^2.2.3",
     "@types/ws": "^8.5.12",
     "@types/yauzl": "^2.10.3",
