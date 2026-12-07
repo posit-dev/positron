@@ -41,6 +41,9 @@ import { IWorkbenchEnvironmentService } from '../../../services/environment/comm
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { SwitchCompositeViewAction } from '../compositeBarActions.js';
 import { IHostService } from '../../../services/host/browser/host.js';
+// --- Start Positron ---
+import { compositeBarStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+// --- End Positron ---
 
 export class ActivitybarPart extends Part {
 
@@ -265,9 +268,16 @@ export class ActivitybarPart extends Part {
 
 		return this.instantiationService.createInstance(ActivityBarCompositeBar, this.location, {
 			partContainerClass: 'activitybar',
-			pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
-			placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
-			viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While the New UI is on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
+			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
+			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: compositeBarStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: compositeBarStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: compositeBarStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			// --- End Positron ---
 			orientation: ActionsOrientation.VERTICAL,
 			icon: true,
 			iconSize,
