@@ -316,6 +316,7 @@ class FigureManagerPositron(FigureManagerBase):
             kind,
             num,
             self._on_close,
+            pixels_per_inch=lambda: canvas.pixels_per_inch,
         )
         # A figure created while an ipywidgets Output is capturing is only added to the Plots
         # pane if it's not shown inside the Output; see `show` and `_detach_library_figures`.
@@ -472,6 +473,9 @@ class FigureCanvasPositron(FigureCanvasAgg):
         # Store the intrinsic size of the figure.
         self.intrinsic_size = tuple(self.figure.get_size_inches())
 
+        # The pixels per inch, at a pixel ratio of 1, of the last render. None until the first.
+        self.pixels_per_inch: float | None = None
+
     def draw(self, *, is_rendering=False) -> None:
         """
         Draw the canvas; send an update event if the canvas has changed.
@@ -560,6 +564,10 @@ class FigureCanvasPositron(FigureCanvasAgg):
         self.draw(is_rendering=True)
         self._previous_hash = self._hash_buffer_rgba()
         self._first_render_completed = True
+
+        # `figure.dpi` is scaled by the device pixel ratio during a render, so divide it out
+        # to report the figure's own dpi.
+        self.pixels_per_inch = self.figure.dpi / self.device_pixel_ratio
 
         return rendered
 

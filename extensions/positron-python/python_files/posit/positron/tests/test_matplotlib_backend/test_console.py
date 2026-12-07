@@ -411,7 +411,11 @@ def test_mpl_render(shell: PositronShell, plots_service: PlotsService, images_pa
             size=requested_size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
         )
         assert response == json_rpc_response(
-            {"mime_type": f"image/{format_}", "settings": settings.dict()}
+            {
+                "mime_type": f"image/{format_}",
+                "settings": settings.dict(),
+                "pixels_per_inch": dpi,
+            }
         )
 
     verify_response(response, "test-mpl-render-0-explicit-size", size, (size.width, size.height))
@@ -481,6 +485,94 @@ def test_mpl_render_inches_rejects_raster(
 
     assert "error" in response["data"]
     assert "result" not in response["data"]
+
+
+@pytest.mark.parametrize("figure_dpi", [100, 200, 72.27])
+@pytest.mark.parametrize("pixel_ratio", [1.0, 2.0])
+def test_mpl_render_reports_pixels_per_inch(
+    shell: PositronShell,
+    plots_service: PlotsService,
+    monkeypatch: pytest.MonkeyPatch,
+    figure_dpi: float,
+    pixel_ratio: float,
+) -> None:
+    # The figure's own dpi, not doubled on a HiDPI screen.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", figure_dpi)
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, pixel_ratio, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(figure_dpi)
+
+
+def test_mpl_render_reports_figure_dpi_not_rcparams(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # rcParams stays at 100; this figure is 150.
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0), 150)
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, 2.0, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(150)
+
+
+def test_mpl_render_pdf_reports_pixels_per_inch(
+    shell: PositronShell, plots_service: PlotsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An inch render has no pixel settings, but the value still describes the figure.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", 200)
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+
+    size = RenderSize(width=11, height=8.5, unit=PlotUnit.Inches)
+    result = _do_render(plot_comm, size, 2.0, "pdf")["data"]["result"]
+
+    assert result["settings"] is None
+    assert result["pixels_per_inch"] == pytest.approx(200)
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_pre_render_reports_pixels_per_inch(
+    shell: PositronShell, plots_service: PlotsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A plot never resized since creation is only ever drawn by its pre-render.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", 200)
+    plots_service.update_render_settings(
+        PlotRenderSettings(
+            size=PlotSize(width=700, height=500), pixel_ratio=2.0, format=PlotRenderFormat.Png
+        )
+    )
+    shell.run_cell("plt.figure(figsize=(6, 4)); plt.plot([1, 2]); plt.show()").raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+
+    # The figure was empty when opened, so its only pre-render comes with the show.
+    show = plot_comm.messages[1]
+    assert show["data"]["params"]["pre_render"]["pixels_per_inch"] == pytest.approx(200)
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_set_dpi_updates_pixels_per_inch_after_cell(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # A dpi change marks the figure stale; the redraw after the cell sends an update whose
+    # pre-render carries the new value.
+    plots_service.update_render_settings(
+        PlotRenderSettings(
+            size=PlotSize(width=700, height=500), pixel_ratio=1.0, format=PlotRenderFormat.Png
+        )
+    )
+    shell.run_cell(
+        "fig = plt.figure(figsize=(6, 4), dpi=100); plt.plot([1, 2]); plt.show()"
+    ).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    plot_comm.messages.clear()
+
+    shell.run_cell("fig.set_dpi(150)").raise_error()
+
+    assert plot_comm.messages
+    update = plot_comm.messages[-1]
+    assert update["data"]["params"]["pre_render"]["pixels_per_inch"] == pytest.approx(150)
 
 
 @pytest.mark.usefixtures("no_render_settings")
