@@ -112,11 +112,9 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 		return listed === false ? { ...r, error: `${r.error}: no ${word} interpreter was listed after waiting 30 s for interpreter discovery` } : r;
 	}
 	log('start-session.sh', session, String(chosen.runtime) + (chosen.picked ? ` (first of: ${[chosen.picked, ...(chosen.others as string[])].join('; ')})` : ''));
-	// Ready: a new console of this language is active, its input is there,
-	// nothing is running, and it has finished starting ("started." follows
-	// "starting."). The input shows while it starts; on Ready, Positron makes it
-	// the foreground console and focuses its input, which closes any menu the
-	// next command opened. A dialog (create a virtual environment?) holds start-up.
+	// Ready: a new console of this language is active, its input is there, nothing
+	// is running, and its "started." line shows (Ready moves focus, closing menus).
+	// A dialog (create a virtual environment?) holds start-up.
 	// runs in run-code
 	const wait: PageFn<{ lang: string; before: string[]; timeout: number; answer: string }> = async (page, a, lib) => {
 		const end = Date.now() + a.timeout * 1000;

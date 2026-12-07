@@ -28,9 +28,10 @@
 #                    such as a version or "uv", to start one that is not
 #                    first. When no row holds them in its label and
 #                    description, the path line under each row counts too
-#                    (--name .venv, or a whole path). It is typed into the
-#                    picker's filter first, so a
-#                    row below the ones on screen is found; the filter takes
+#                    (--name .venv, or the path as the row shows it, with
+#                    ~ for the home folder). It is typed into the picker's
+#                    filter first, so a row below the ones on screen is
+#                    found; the filter takes
 #                    words in the order the row shows them, and when it
 #                    leaves no match the unfiltered rows are tried. When
 #                    --name matches no row, or several, the error's "shown"
