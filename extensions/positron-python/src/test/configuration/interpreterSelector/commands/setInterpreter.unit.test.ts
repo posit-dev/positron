@@ -1373,7 +1373,17 @@ suite('Set Interpreter Command', () => {
                 };
                 multiStepInputFactory.setup((f) => f.create()).returns(() => input as IMultiStepInput<unknown>);
                 pythonPathUpdater
-                    .setup((p) => p.updatePythonPath(python, ConfigurationTarget.WorkspaceFolder, 'ui', second.uri))
+                    .setup((p) =>
+                        p.updatePythonPath(
+                            python,
+                            ConfigurationTarget.WorkspaceFolder,
+                            'ui',
+                            second.uri,
+                            // --- Start Positron ---
+                            TypeMoq.It.isValue({ startSession: true, source: 'quickpick' }),
+                            // --- End Positron ---
+                        ),
+                    )
                     .returns(() => Promise.resolve())
                     .verifiable(TypeMoq.Times.once());
 
@@ -1412,7 +1422,17 @@ suite('Set Interpreter Command', () => {
             };
             multiStepInputFactory.setup((f) => f.create()).returns(() => multiStepInput as IMultiStepInput<unknown>);
             pythonPathUpdater
-                .setup((p) => p.updatePythonPath(python, ConfigurationTarget.WorkspaceFolder, 'ui', second.uri))
+                .setup((p) =>
+                    p.updatePythonPath(
+                        python,
+                        ConfigurationTarget.WorkspaceFolder,
+                        'ui',
+                        second.uri,
+                        // --- Start Positron ---
+                        TypeMoq.It.isValue({ startSession: true, source: 'quickpick' }),
+                        // --- End Positron ---
+                    ),
+                )
                 .returns(() => Promise.resolve())
                 .verifiable(TypeMoq.Times.once());
 
