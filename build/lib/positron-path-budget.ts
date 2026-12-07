@@ -82,10 +82,10 @@ export function describeBudget(): string {
  * The budgets do not count gzip copies or source maps, which only some builds
  * ship. See `isUnbudgeted` in positron-check-path-lengths.ts.
  *
- * The expected count is about 13,600; the budget leaves about 10% headroom
- * above it.
+ * The expected count is about 5,300 on win32, the platform with the most files.
+ * The budget leaves about 10% headroom above it.
  */
-export const EXTENSIONS_FILE_COUNT_BUDGET = 15_000;
+export const EXTENSIONS_FILE_COUNT_BUDGET = 5_900;
 
 /**
  * File-count budget for an extension that `EXTENSION_FILE_COUNT_BUDGETS` does not
