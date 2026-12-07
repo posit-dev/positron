@@ -102,6 +102,10 @@ import { INotificationService, Severity } from '../../platform/notification/comm
 import { IDefaultAccountService } from '../../platform/defaultAccount/common/defaultAccount.js';
 import { DefaultAccountService } from '../services/accounts/browser/defaultAccount.js';
 import { AccountPolicyService, IAccountPolicyGateService } from '../services/policies/common/accountPolicyService.js';
+// --- Start Positron ---
+import { setNewUIEnabled } from '../services/positronNewUI/common/newUIStartup.js';
+import { NEW_UI_ENABLED_KEY } from '../services/positronNewUI/common/newUIConfiguration.js';
+// --- End Positron ---
 
 export interface IBrowserMainWorkbench {
 	startup(): IInstantiationService;
@@ -490,6 +494,12 @@ export class BrowserMain extends Disposable {
 				return service;
 			})
 		]);
+
+		// --- Start Positron ---
+		// Record whether the New UI is on before any workbench service is
+		// created. Code that runs before services exist reads this value.
+		setNewUIEnabled(configurationService.getValue<boolean>(NEW_UI_ENABLED_KEY) === true);
+		// --- End Positron ---
 
 		// Workspace Trust Service
 		const workspaceTrustEnablementService = new WorkspaceTrustEnablementService(configurationService, environmentService);

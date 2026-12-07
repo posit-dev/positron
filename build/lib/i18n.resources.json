@@ -651,6 +651,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/services/positronNewUI",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/services/mcp",
 			"project": "vscode-workbench"
 		},
