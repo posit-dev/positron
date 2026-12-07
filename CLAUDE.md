@@ -148,6 +148,7 @@ failure, and any bug that is not a test failure.
   - ESLint: `npx eslint --fix <file> [file2] ...`
 - When registering user-facing configuration, follow the **[guidance on settings](.claude/rules/configuration.md)**. Setting keys, titles, and display names omit redundant terms ("Positron", "Setting", etc.); `localize()` IDs keep the `positron.` prefix.
 - When building or reviewing UI, follow the **[accessibility guidance](.claude/rules/accessibility.md)**. It aims for WCAG 2.2 AA, with keyboard and screen reader support first.
+- When planning a UI change that adds, removes, or conditionally shows UI, or adds or changes an action, copy the plan template from the **[UI planning guidance](.claude/rules/planning-ui-changes.md)** into the plan and fill it in, then review the plan with its plan review prompt before writing code. Skip it for purely visual tweaks.
 - When adding AI-related functionality (anything that calls a model, suggests completions, or surfaces AI actions), gate it on the `ai.enabled` main switch -- see **[AI feature gating](.claude/rules/ai-gating.md)**.
 
 ## General

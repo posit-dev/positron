@@ -206,8 +206,9 @@ export interface IQuartoDocumentModel extends IDisposable {
 	readonly jupyterKernel: string | undefined;
 
 	/**
-	 * Whether the frontmatter declares the knitr engine (true) or another one
-	 * (false); undefined when it declares none.
+	 * Whether the document uses the knitr engine (true: an `.Rmd` file, or the
+	 * frontmatter declares knitr) or another one (false); undefined when the
+	 * frontmatter declares none.
 	 */
 	readonly knitrEngine: boolean | undefined;
 

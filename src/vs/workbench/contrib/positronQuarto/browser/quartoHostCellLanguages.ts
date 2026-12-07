@@ -12,7 +12,7 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 import { usingNativeEmbeddedFeatures } from '../common/positronQuartoConfig.js';
-import { GGSQL_LANGUAGE, hasRuntimeProvider, ICellRuntimeContext, isRunnableCell, rendersWithKnitr, runtimeLanguageOf } from '../common/quartoLanguages.js';
+import { GGSQL_LANGUAGE, hasRuntimeProvider, ICellRuntimeContext, isHostedCellOutsideKnitr, isRunnableCell, rendersWithKnitr, runtimeLanguageOf } from '../common/quartoLanguages.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
 
 /**
@@ -67,10 +67,11 @@ const GGSQL_EXTENSION_ID = 'ggsql.ggsql';
  * both say it the same way.
  *
  * @param onlyWithReason Explain only a cell Positron could run but for a reason
- *   it can name (a knitr `{sql}` cell, a missing ggsql), and say nothing of a
- *   language nothing in Positron runs, such as a diagram: the Quarto extension
- *   asks about every cell it has no executor for, including ones nobody means
- *   to run and ones it explains itself.
+ *   it can name (a knitr `{sql}` cell, an `{Rcpp}` cell outside knitr, a
+ *   missing ggsql), and say nothing of a language nothing in Positron runs,
+ *   such as a diagram: the Quarto extension asks about every cell it has no
+ *   executor for, including ones nobody means to run and ones it explains
+ *   itself.
  * @returns Whether there was anything to explain: false for a cell that runs.
  */
 export function explainUnrunnableCell(
@@ -96,6 +97,8 @@ export function explainUnrunnableCell(
 				label: localize('quarto.cannotRun.previewAction', "Preview"),
 				run: () => commandService.executeCommand('quarto.preview'),
 			}]);
+	} else if (isHostedCellOutsideKnitr(cellLanguage, document)) {
+		notificationService.info(localize('quarto.cannotRun.knitrOnly', "{0} cells run only in documents that use knitr.", cellLanguage));
 	} else if (runtimeLanguageOf(cellLanguage, document) === GGSQL_LANGUAGE
 		&& !hasRuntimeProvider(GGSQL_LANGUAGE, runtimeStartupService)) {
 		notificationService.prompt(Severity.Info,

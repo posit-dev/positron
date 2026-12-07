@@ -163,7 +163,8 @@ Full field list: wiki `ai-assistant-faq.qmd#user-issues`.
 ## Duplicates
 
 Thank them, link the original, and either ask them to confirm and close, or close it
-yourself when it is not a judgment call. Never just slam it shut with "duplicate".
+yourself when it is not a judgment call. Add the `duplicate` label in both cases. Never
+just slam it shut with "duplicate".
 
 ## Not reproducible
 

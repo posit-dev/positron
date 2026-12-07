@@ -59,6 +59,29 @@ describe('explainUnrunnableCell', () => {
 		]);
 	});
 
+	it('explains that an {Rcpp} cell runs only in a knitr document, also to the Quarto extension', () => {
+		const said: string[] = [];
+		const services = {
+			runtimeStartupService: createTestRuntimeStartupService(['r', 'python']),
+			notificationService: stubInterface<INotificationService>({
+				info: (message: unknown) => { said.push(`${message}`); return undefined!; },
+			}),
+			commandService: stubInterface<ICommandService>({}),
+		};
+		const jupyter = { primaryLanguage: 'r', knitrEngine: false, cells: [{ language: 'r' }, { language: 'Rcpp' }] };
+		const knitr = { primaryLanguage: 'r', knitrEngine: true, cells: [{ language: 'r' }, { language: 'Rcpp' }] };
+
+		expect([
+			explainUnrunnableCell('Rcpp', jupyter, services),
+			explainUnrunnableCell('Rcpp', jupyter, services, true),
+			explainUnrunnableCell('Rcpp', knitr, services, true),
+		]).toEqual([true, true, false]);
+		expect(said).toEqual([
+			'Rcpp cells run only in documents that use knitr.',
+			'Rcpp cells run only in documents that use knitr.',
+		]);
+	});
+
 	it('offers to preview a knitr document whose SQL cell does not run', async () => {
 		const choices: IPromptChoice[] = [];
 		const executed: string[] = [];

@@ -388,6 +388,54 @@ describe('ExtHostDataConnections parameter validation', () => {
 	});
 });
 
+describe('ExtHostDataConnections per-connection languages', () => {
+	// Registers a driver that supports Python, R, and ggsql, built from the given members.
+	function registerDriver(members: Partial<positron.DataConnectionDriver>) {
+		const $registerDataConnectionDriver = vi.fn<MainThreadDataConnectionsShape['$registerDataConnectionDriver']>();
+		const extHost = createExtHost({ $registerDataConnectionDriver });
+		extHost.registerDriver({
+			id: 'test-driver',
+			name: 'Test',
+			description: 'A test driver',
+			iconSvg: '<svg/>',
+			mechanisms: [],
+			supportedLanguageIds: ['python', 'r', 'ggsql'],
+			connect: async () => stubInterface<positron.DataConnection>({}),
+			...members,
+		});
+		return { extHost, narrows: $registerDataConnectionDriver.mock.calls[0][1].narrowsLanguageIds };
+	}
+
+	it('asks the driver, and keeps only languages the driver supports, in the driver\'s order', async () => {
+		const getSupportedLanguageIds = vi.fn(async () => ['ggsql', 'sql', 'python']);
+		const { extHost, narrows } = registerDriver({ getSupportedLanguageIds });
+
+		expect({
+			narrows,
+			languageIds: await extHost.$getSupportedLanguageIds('test-driver', 'pat', { account: 'a' }),
+			calls: getSupportedLanguageIds.mock.calls,
+		}).toEqual({
+			narrows: true,
+			languageIds: ['python', 'ggsql'],
+			calls: [['pat', { account: 'a' }]],
+		});
+	});
+
+	it('gives every supported language for a driver that does not narrow them, and none for a driver that is gone', async () => {
+		const { extHost, narrows } = registerDriver({});
+
+		expect({
+			narrows,
+			plain: await extHost.$getSupportedLanguageIds('test-driver', 'pat', {}),
+			gone: await extHost.$getSupportedLanguageIds('no-such-driver', 'pat', {}),
+		}).toEqual({
+			narrows: false,
+			plain: ['python', 'r', 'ggsql'],
+			gone: [],
+		});
+	});
+});
+
 describe('ExtHostDataConnections unregistering a driver', () => {
 	it('leaves the driver\'s connections open for the main thread to close', async () => {
 		const removeDriver = vi.fn();

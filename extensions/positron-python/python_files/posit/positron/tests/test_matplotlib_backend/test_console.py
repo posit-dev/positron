@@ -7,6 +7,7 @@ import base64
 import gc
 import inspect
 import io
+import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -17,7 +18,13 @@ from PIL import Image
 
 from positron.matplotlib_backend.backend import Backend
 from positron.matplotlib_backend.registry import registry
-from positron.plot_comm import PlotRenderFormat, PlotRenderSettings, PlotSize, PlotUnit
+from positron.plot_comm import (
+    PlotRenderFormat,
+    PlotRenderSettings,
+    PlotSize,
+    PlotUnit,
+    RenderSize,
+)
 from positron.plots import PlotsService
 from positron.positron_ipkernel import PositronIPyKernel, _CommTarget
 
@@ -139,12 +146,15 @@ def _verify_show_notification(message: dict[str, Any]) -> None:
 
 def _do_render(
     plot_comm: DummyComm,
-    size: PlotSize | None = None,
+    size: PlotSize | RenderSize | None = None,
     pixel_ratio=2.0,
     format_="png",
     *,
     preview: bool | None = None,
+    raise_errors: bool = True,
 ) -> dict[str, Any]:
+    if isinstance(size, PlotSize):
+        size = RenderSize(width=size.width, height=size.height, unit=PlotUnit.Pixels)
     params: dict[str, Any] = {
         "size": size.dict() if size else None,
         "pixel_ratio": pixel_ratio,
@@ -157,7 +167,7 @@ def _do_render(
         params,
         comm_id="dummy_comm_id",
     )
-    plot_comm.handle_msg(msg)
+    plot_comm.handle_msg(msg, raise_errors=raise_errors)
 
     assert len(plot_comm.messages) == 1
     response = plot_comm.messages[0]
@@ -428,6 +438,76 @@ def test_mpl_render(shell: PositronShell, plots_service: PlotsService, images_pa
         size,
         (size.width, size.height),
     )
+
+
+def _pdf_media_box(pdf_bytes: bytes) -> list[float]:
+    match = re.search(rb"/MediaBox\s*\[([^\]]+)\]", pdf_bytes)
+    assert match is not None
+    return [float(v) for v in match.group(1).split()]
+
+
+@pytest.mark.parametrize("figure_dpi", [None, 200])
+def test_mpl_render_pdf_in_inches(
+    shell: PositronShell,
+    plots_service: PlotsService,
+    monkeypatch: pytest.MonkeyPatch,
+    figure_dpi: int | None,
+) -> None:
+    if figure_dpi is not None:
+        monkeypatch.setitem(plt.rcParams, "figure.dpi", figure_dpi)
+    # No dpi here, so the figure takes `figure.dpi`
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+    shell.run_cell("plt.gca().plot([0, 1], [0, 1])").raise_error()
+    plot_comm.messages.clear()
+    assert plt.gcf().dpi == (figure_dpi or 100)
+
+    size = RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches)
+    response = _do_render(plot_comm, size, 2.0, "pdf")
+
+    result = response["data"]["result"]
+    assert result["mime_type"] == "application/pdf"
+    assert result["settings"] is None
+    assert _pdf_media_box(base64.b64decode(result["data"])) == pytest.approx([0, 0, 522, 396])
+
+
+def test_mpl_render_inches_rejects_raster(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0), 100)
+    plot_comm.messages.clear()
+
+    size = RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches)
+    response = _do_render(plot_comm, size, 2.0, "png", raise_errors=False)
+
+    assert "error" in response["data"]
+    assert "result" not in response["data"]
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_render_inches_does_not_change_pre_render_settings(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # A page in inches is an export, so even a render not marked as a preview shouldn't
+    # become the size the plot is pre-rendered at.
+    plot_comm = _create_mpl_plot(shell, plots_service)
+    square = PlotRenderSettings(
+        size=PlotSize(width=400, height=400), pixel_ratio=2.0, format=PlotRenderFormat.Png
+    )
+    _do_render(plot_comm, square.size, preview=False)
+    _do_render(
+        plot_comm,
+        RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches),
+        1.0,
+        "pdf",
+        preview=False,
+    )
+    plot_comm.messages.clear()
+
+    shell.run_cell("plt.plot([1, 2]); plt.show()").raise_error()
+
+    assert plot_comm.messages
+    for message in plot_comm.messages:
+        assert message["data"]["params"]["pre_render"]["settings"] == square.dict()
 
 
 @pytest.fixture

@@ -24,6 +24,11 @@ export const IPositronConsoleService = createDecorator<IPositronConsoleService>(
 export const POSITRON_CONSOLE_VIEW_ID = 'workbench.panel.positronConsole';
 
 /**
+ * The setting that controls whether the console tab list is shown.
+ */
+export const CONSOLE_TABS_ENABLED_SETTING_ID = 'console.tabs.enabled';
+
+/**
  * PositronConsoleState enumeration.
  */
 export const enum PositronConsoleState {
@@ -98,26 +103,40 @@ export interface IPositronConsoleService {
 	readonly onDidChangeActivePositronConsoleInstance: Event<IPositronConsoleInstance | undefined>;
 
 	/**
-	 * Set the active console instance to the one with the given session ID.
+	 * Make the console for the given session the active console. The foreground session does not
+	 * change. Use this to show a console without changing the current session.
 	 *
-	 * Typically the active console instance should follow the global
-	 * foreground session; this method should only be used when the active
-	 * console instance needs to be set to a specific session.
+	 * When the user picks a console, use activateConsoleForSession instead.
 	 *
 	 * @param sessionId The session ID of the console to activate.
 	 */
 	setActivePositronConsoleSession(sessionId: string): void;
 
 	/**
-	 * Remove the console instance with the given session ID.
+	 * Make the console for the given session the active console. Use this when the user picks a
+	 * console, for example by clicking its tab or picking it in the Switch Console dropdown.
 	 *
-	 * As with setActivePositronConsoleSession, this is only used to remove
-	 * provisional instances that aren't tied to a session. Typically, session
-	 * deletion should be handled by the runtime session service.
+	 * If the runtime session service knows the session, it becomes the foreground session. The
+	 * rest of Positron follows the foreground session. If the console never connected to a
+	 * session, it becomes the active console directly.
 	 *
-	 * @param sessionId
+	 * To show a console without changing the foreground session, use
+	 * setActivePositronConsoleSession instead.
+	 *
+	 * @param sessionId The session ID of the console to activate.
 	 */
-	deletePositronConsoleSession(sessionId: string): void;
+	activateConsoleForSession(sessionId: string): void;
+
+	/**
+	 * Delete the session for a console, and with it the console. A provisional console whose
+	 * session never connected is removed directly. Failures are reported to the user with a
+	 * notification.
+	 *
+	 * @param sessionId The session ID of the console to delete.
+	 * @returns Whether the console was deleted. False when the deletion failed, or when the user
+	 * cancelled deleting a busy session.
+	 */
+	deleteConsole(sessionId: string): Promise<boolean>;
 
 	/**
 	 * The onDidChangeConsoleWidth event.

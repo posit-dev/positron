@@ -15,8 +15,8 @@
 // same untrusted report text, and two copies drift.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileProcess, isPositronLog } from '../shared/ledger.mjs';
-import { basename, escapeHtml, isNewTestFile, readJson } from '../shared/text.mjs';
+import { fileProcess, isPositronLog, parseSystemLine } from '../shared/ledger.mjs';
+import { basename, escapeHtml, isNewTestFile, pathHref, readJson } from '../shared/text.mjs';
 import { REPORT_CSS, FONT_HREF } from './report-css.mjs';
 import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.mjs';
 import { resolveFiles, linkFiles, linkFilePaths, renderFileViewers, renderTestFilesPart, FILE_SCRIPT } from './repro-files.mjs';
@@ -427,15 +427,14 @@ function groupTabs(report, groups, mainBuild) {
 	const tabs = kinds.map(k => `<label for="ff-${k.id}" class="cf-tab ff-tab ff-tab-${k.id}">`
 		+ `<span class="cf-l">${k.label} <span class="cf-cnt">${k.n}</span></span>`
 		+ `<span class="cf-g" aria-hidden="true">${k.label} ${k.n}</span></label>`).join('');
-	const commit = String(mainBuild?.commit ?? '');
 	// Dailies have no release page, so the build links to its commit.
-	const build = mainBuild?.version && /^[0-9a-f]{7,40}$/.test(commit)
-		? `<a class="ffi-l" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
+	const commit = /^[0-9a-f]{7,40}$/.test(String(mainBuild?.commit ?? '')) ? String(mainBuild.commit) : '';
+	const build = mainBuild?.version && commit
+		? `<a class="ffi-l ffi-b" href="${REPO_URL}/commit/${commit}" target="_blank" rel="noopener">daily ${escapeHtml(mainBuild.version)} (${commit.slice(0, 7)}) &#8599;</a>`
 		: '<span class="ffi-p">No build of main was available for this run.</span>';
-	// The button names the popover, so a screen reader reads the explanation too.
 	const info = `<span class="ffi"><button type="button" class="ffi-btn" aria-label="How findings are grouped" aria-describedby="ffi-pop">${INFO_ICON}</button>`
 		+ `<span class="ffi-pop" id="ffi-pop" role="tooltip"><span class="ffi-h">Compared with the latest build</span>`
-		+ `<span class="ffi-p">Each finding was retried on main&rsquo;s latest daily build to see if it also happens there.</span>${build}</span></span>`;
+		+ `<span class="ffi-p">Each finding was retried on the latest daily build to see if it also happens there.${buildGap(report, commit)}</span>${build}</span></span>`;
 	return { radios, bar: `<div class="cf-tabs" role="group" aria-label="Filter findings by whether they happen on main">${tabs}${info}</div>` };
 }
 
@@ -644,6 +643,40 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 	return `<div class="ki-grp"><div class="ki-bar"><span class="ki-lbl"><b>Existing issues</b></span><span class="ki-sum">${counts}</span></div></div>\n${lists}`;
 }
 
+/**
+ * The header's OS chip: a short name, the full one on hover. It reads the
+ * ledger's Environment line, as the issue body does; a partly unrecorded OS gets no chip.
+ */
+export function osChip(environment) {
+	const os = (environment ?? []).map(parseSystemLine).find(Boolean)?.os;
+	if (!os || /not recorded/i.test(os)) {
+		return '';
+	}
+	// "<name> (<platform> <arch>)", as the pipeline writes it.
+	const m = /^(.+?)\s*\((\S+)\s+(\S+)\)$/.exec(os);
+	const [name, platform, rawArch] = m ? [m[1], m[2], m[3].toLowerCase()] : [os, '', ''];
+	const arch = { x86_64: 'x64', amd64: 'x64', aarch64: 'arm64' }[rawArch] ?? rawArch;
+	let short;
+	let full = name;
+	// Node names Windows by its kernel, "Windows_NT 10.0.26100". Server and
+	// desktop share build numbers, so the build cannot say which release it is.
+	const nt = /^Windows_NT\s+(?:\d+\.)*(\d+)$/i.exec(name);
+	if (nt) {
+		short = 'Windows';
+		full = `Windows build ${nt[1]}`;
+	} else if (/^macOS\b/i.test(name)) {
+		// The major alone names the release, except on 10.x: "macOS 15.2" is "macOS 15".
+		short = /^macOS\s+(?:10\.\d+|\d+)/i.exec(name)?.[0] ?? name;
+	} else {
+		// Up to the first major.minor: "Ubuntu 24.04.5 LTS" is "Ubuntu 24.04".
+		short = /^\D*?\d+(?:\.\d+)?/.exec(name)?.[0] ?? name;
+	}
+	// Linux names its platform; on Windows and macOS the name already says it.
+	const where = [/^linux$/i.test(platform) ? 'Linux' : '', arch].filter(Boolean).join(' ');
+	const title = where ? `${full}, ${where}` : full;
+	return `<span class="os-chip" title="${escapeHtml(title)}">${ICON.computer}${escapeHtml(short)}</span>`;
+}
+
 const kiState = issue => issue.state === 'closed' ? 'Closed' : 'Open';
 
 const size14 = svg => svg.replace('width="15" height="15"', 'width="14" height="14"');
@@ -762,6 +795,24 @@ function renderShotLinks(f, comparisonOf = () => null) {
 	return links ? `<div class="shot-links" hidden>${links}</div>` : '';
 }
 
+/** Whether a value is a hex commit SHA, so it is safe to put in a URL. */
+const isSha = sha => /^[0-9a-f]{7,40}$/.test(String(sha ?? ''));
+
+/** The commit chip's hover text, which names the base commit the PR head was merged with, or '' on a run with no merge. */
+function mergeTitle(merge) {
+	return isSha(merge?.mergedBaseSha) ? `Merged with ${merge.mergedBaseRef || 'the base branch'} ${merge.mergedBaseSha.slice(0, 7)}` : '';
+}
+
+/** The tooltip sentence that says how far the daily build of main is behind the PR's base, or '' when that is not known. */
+function buildGap(report, dailyCommit) {
+	const { mergedBaseSha: base, mergedBaseRef, mainBuildBehind: n } = report.merge ?? {};
+	if (!dailyCommit || mergedBaseRef !== 'main' || !isSha(base) || !Number.isInteger(n) || n < 1) {
+		return '';
+	}
+	const count = `<a class="ffi-l ffi-b" href="${REPO_URL}/compare/${dailyCommit}...${base}" target="_blank" rel="noopener">${n} ${n === 1 ? 'commit' : 'commits'}</a>`;
+	return ` This build is ${count} behind the PR&rsquo;s base.`;
+}
+
 /** A PNG's width and height in CSS px, read from its header; shots are taken at CSS scale. */
 function pngSize(bytes) {
 	return bytes?.length >= 24 && bytes.toString('latin1', 12, 16) === 'IHDR'
@@ -860,7 +911,7 @@ function sourceHref(path, sha, line) {
 	if (!p || !/^[0-9a-f]{7,40}$/i.test(sha ?? '') || /^([a-z][a-z0-9+.-]*:|\/|~|\.\.)/i.test(p) || /(^|\/)(site-packages|node_modules)\//.test(p)) {
 		return null;
 	}
-	return `${REPO_URL}/blob/${sha}/${p.split('/').map(encodeURIComponent).join('/')}${line ? `#L${line}` : ''}`;
+	return `${REPO_URL}/blob/${sha}/${pathHref(p)}${line ? `#L${line}` : ''}`;
 }
 
 /** A path shown by its file name, linked when it can be, with the full path on hover. */
@@ -1007,7 +1058,7 @@ function renderRegressionTest(f, sha) {
 
 /** Proof, then hypothesis, then the missing test; each only when it has something to say. */
 function renderCardDetails(f, report, options = {}) {
-	const sha = report.chips[1];
+	const sha = report.sourceSha ?? report.chips[1];
 	const rows = [
 		renderEvidenceRow(f, sha, options.fileExists),
 		f.causeHtml ? collapsedRow(' hyp', 'Likely cause', f.corrected?.includes('cause') ? 'Revised in review' : 'Hypothesis', `<p>${f.causeHtml}</p>`) : '',
@@ -1503,12 +1554,13 @@ export function renderReportHtml(report, options = {}) {
 	// blocks and no script. `base` makes relative evidence paths absolute, and
 	// `diff` is the `<base>...<head>` range the prompt's Context names.
 	const prompts = options.agentPrompts !== false && report.findings.length > 0;
-	// The PR leads the meta line and is its only link: the branch and commit
-	// stay plain. A run with no PR shows nothing in its place.
+	// The PR leads the meta line; the branch and commit stay plain, and a merge
+	// run's commit names the base it merged with on hover. A run with no PR shows nothing in its place.
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
-	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('');
+	const merged = mergeTitle(report.merge);
+	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));

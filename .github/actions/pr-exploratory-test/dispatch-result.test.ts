@@ -85,6 +85,16 @@ test('expectedReportUrl needs a numeric run id and attempt', () => {
 	], ['https://positron-reports.tail00da2.ts.net/exploratory-report-7-2-sonnet-ubuntu-x64/', '', '', '']);
 });
 
+test('a Windows run takes only its own report URL, and an unknown OS is Linux', () => {
+	const winReport = REPORT.replace('ubuntu-x64', 'windows-x64');
+	const reportUrls = [winReport, REPORT].map(reportUrl => collect(dirWith({
+		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed' },
+		'explore-report-url-opus.json': { model: 'opus', reportUrl },
+	}), { models: ['opus'], os: 'windows' }).results.opus.reportUrl);
+	assert.deepEqual([...reportUrls, expectedReportUrl('7', '2', 'opus', 'linux'), expectedReportUrl('7', '2', 'opus', 'macos')],
+		[winReport, '', REPORT, REPORT]);
+});
+
 test('timed-out models and a cancelled run override the result files', () => {
 	const dir = dirWith({ 'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed' } });
 	assert.equal(collect(dir, { models: ['opus'], timedOutModels: new Set(['opus']) }).results.opus.state, 'job-timeout');
@@ -106,6 +116,17 @@ test('collectResults carries the tally of each result file with counts', () => {
 		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed', findings: 1, severity: { major: 1, moderate: 0, minor: 0 } },
 	});
 	assert.deepEqual(collect(dir).tallies, { opus: '1 major' });
+});
+
+test('collectResults carries base_sha only when it is exactly 40 lowercase hex characters', () => {
+	const baseSha = (value, model = 'opus') => collect(dirWith({
+		'explore-result-opus.json': { model, outcome: 'complete', outdated: false, scan: 'passed', ...(value === undefined ? {} : { base_sha: value }) },
+	})).results.opus;
+	assert.equal(baseSha('c'.repeat(40)).baseSha, 'c'.repeat(40));
+	for (const bad of ['C'.repeat(40), 'abc', 42, {}, 'c'.repeat(40) + '\n', undefined]) {
+		assert.equal(Object.hasOwn(baseSha(bad), 'baseSha'), false, JSON.stringify(bad));
+	}
+	assert.equal(Object.hasOwn(baseSha('c'.repeat(40), 'sonnet'), 'baseSha'), false);
 });
 
 test('the summary matches the builds run\'s: tally, then the report link', () => {

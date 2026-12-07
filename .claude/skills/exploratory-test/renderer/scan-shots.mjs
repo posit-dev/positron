@@ -28,7 +28,10 @@ import { fileURLToPath } from 'node:url';
  * Credentials CI holds under names the suffix rule misses. Widening the rule to
  * USER or URL would catch $USER and every harmless URL too.
  */
-export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE'];
+export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE', 'DATABRICKS_HTTP_PATH'];
+
+/** A prefix every value of the name shares, which the app shows as a placeholder. */
+const PUBLIC_PREFIX = { DATABRICKS_HTTP_PATH: '/sql/1.0/warehouses/' };
 
 /** Shorter values would match ordinary words on screen. */
 const MIN_LENGTH = 8;
@@ -38,7 +41,11 @@ export function secretEnv(env) {
 	return Object.keys(env)
 		.filter(name => /(KEY|TOKEN|SECRET|PASSWORD|PAT)$/i.test(name) || OTHER_NAMES.includes(name))
 		.sort()
-		.map(name => ({ name, value: env[name] ?? '' }))
+		.map(name => {
+			const value = env[name] ?? '';
+			const prefix = PUBLIC_PREFIX[name];
+			return { name, value: prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value };
+		})
 		.filter(({ value }) => value.length >= MIN_LENGTH);
 }
 

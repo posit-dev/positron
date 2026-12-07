@@ -5,6 +5,7 @@
 
 // CSS.
 import './createConnectionState.css';
+import '../../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
@@ -195,7 +196,7 @@ const Form = (props: PropsWithChildren<{ inputs: Input[]; onInputsChange: (input
 		e.stopPropagation();
 	};
 
-	return <form className='create-connection-inputs' onWheel={handleWheel}>
+	return <form className='create-connection-inputs positron-scrollbar' onWheel={handleWheel}>
 		{
 			inputs.map((input) => {
 				return <FormElement key={input.id} input={input} onChange={(value) => {

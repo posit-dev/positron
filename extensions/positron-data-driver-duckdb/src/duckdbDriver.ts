@@ -11,6 +11,7 @@ import * as vscode from 'vscode';
 import { DuckDBDataExplorerRpcHandler } from 'positron-data-explorer-duckdb';
 import { escapeDoubleQuoted } from './codeEscaping.js';
 import { DuckDBConnection } from './duckdbConnection.js';
+import { ggsqlHonorsAccessMode } from './ggsqlAccessMode.js';
 import { checkDatabaseFile, IDatabaseFileSignature, IDatabasePathEnvironment, resolveDatabasePath } from './databasePath.js';
 
 /**
@@ -96,15 +97,31 @@ function isReadOnly(params: positron.DataConnectionParameterValues): boolean {
 }
 
 /**
+ * The version of the ggsql kernel that a new ggsql console runs, or undefined when no ggsql runtime
+ * is registered. positron-sql starts its consoles with the preferred runtime, so this is the kernel
+ * that runs the `@connect` line. Read each time connection code is generated, so a change of
+ * preferred runtime takes effect without a reload.
+ *
+ * Code copied into a console by hand can run on a different kernel than the preferred one; that
+ * kernel may be too old for the suffix this gates.
+ */
+async function preferredGgsqlKernelVersion(): Promise<string | undefined> {
+	const runtime = await positron.runtime.getPreferredRuntime('ggsql').then(undefined, () => undefined);
+	return runtime?.runtimeVersion;
+}
+
+/**
  * Creates the DuckDB DataConnectionDriver.
  * @param context The extension context, used to locate the icon asset.
  * @param dataExplorerHandler Hosts table views for previewing tables/views in the Data Explorer.
  * @param logger Optional diagnostic log sink passed through to each connection it creates.
+ * @param ggsqlVersion Reads the preferred ggsql kernel's version; replaced in tests.
  */
 export function createDuckDBDriver(
 	context: vscode.ExtensionContext,
 	dataExplorerHandler: DuckDBDataExplorerRpcHandler,
-	logger?: positron.DataConnectionLogger
+	logger?: positron.DataConnectionLogger,
+	ggsqlVersion: () => Thenable<string | undefined> = preferredGgsqlKernelVersion,
 ): positron.DataConnectionDriver {
 	// Load the SVG icon once at registration time.
 	const iconPath = path.join(context.extensionPath, 'media', 'logo', 'duckdb.svg');
@@ -242,13 +259,17 @@ export function createDuckDBDriver(
 				case 'ggsql': {
 					// ggsql connects via an `@connect` directive comment rather than executable code.
 					// Forward slashes keep the path portion a valid URI on Windows, where the resolved
-					// path uses backslashes.
+					// path uses backslashes. ggsql passes `access_mode` from the query string to DuckDB, so
+					// a read-only connection shares the file with other read-only connections, such as
+					// the Data Connections pane's -- but only on a kernel newer than 0.5.2; see
+					// ggsqlHonorsAccessMode. ggsql never percent-decodes the URI, so it is not encoded.
 					const uriPath = resolveDatabasePath(databasePath, databasePathEnvironment()).replace(/\\/g, '/');
+					const accessMode = readOnly && ggsqlHonorsAccessMode(await ggsqlVersion()) ? '?access_mode=read_only' : '';
 					return [
 						{
 							id: 'ggsql',
 							label: 'ggsql',
-							code: `-- @connect: duckdb://${uriPath}`,
+							code: `-- @connect: duckdb://${uriPath}${accessMode}`,
 						},
 					];
 				}

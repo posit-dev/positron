@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
+import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 
 // Other dependencies.
@@ -374,7 +375,7 @@ export const AssistantPanelActions = (props: AssistantPanelActionsProps) => {
 				{aiSuggestions.length > 0 && (
 					<div
 						ref={suggestionsContainerRef}
-						className='assistant-panel-suggestions-list'
+						className='assistant-panel-suggestions-list positron-scrollbar'
 						onScroll={handleScroll}
 					>
 						{aiSuggestions.map((suggestion, index) => (

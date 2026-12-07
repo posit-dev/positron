@@ -1,6 +1,8 @@
 name: 'Nightly: Python CI'
 
-# Run builds daily at 2am UTC (10p EST) on weekdays for now, or manually
+# Run builds daily at 2am UTC (10p EST) on weekdays for now, or manually.
+# A failed scheduled run is posted to Slack by python-nightly-notify.yml in
+# posit-dev/positron-builds, so this repository needs no Slack token.
 on:
   schedule:
     - cron: "0 2 * * 1-5"
@@ -134,19 +136,3 @@ jobs:
         with:
           name: ipykernel-test-output-${{ matrix.os }}-${{ matrix.python }}
           path: extensions/positron-python/python-test-results.xml
-
-  slack-notification:
-    name: 'Send Slack notification'
-    runs-on: ubuntu-latest
-    needs: [vscode-python-tests, ipykernel-tests-latest]
-    if: always()
-
-    steps:
-    - name: Send Slack Notification
-      uses: midleman/slack-workflow-status@v3.1.3
-      with:
-        gh_repo_token: ${{ secrets.GITHUB_TOKEN }}
-        slack_token: ${{ secrets.SLACK_TOKEN_TEST_STATUS }}
-        notify_on: "failure"
-        slack_channel: "#positron-test-results"
-        include_job_durations: "false"

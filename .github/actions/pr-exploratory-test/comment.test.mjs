@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { postOrEditComment, findFailure, buildRunUrl, removeDeclinedNote } from './comment.mjs';
+import { postOrEditComment, replaceComment, findFailure, buildRunUrl, removeDeclinedNote } from './comment.mjs';
 import { DECLINED_MARKER } from './lib.mjs';
 
 /** A fake GitHub that records every call and answers writes with id 99. */
@@ -37,6 +37,23 @@ test('postOrEditComment edits the given comment and nothing else', async () => {
 	assert.equal(gh.calls[0].method, 'PATCH');
 	assert.match(gh.calls[0].url, /\/repos\/posit-dev\/positron\/issues\/comments\/7$/);
 	assert.equal(gh.calls[0].body.body, 'new');
+});
+
+test('replaceComment posts the result first, then deletes the running comment', async () => {
+	const gh = fakeGitHub();
+	assert.deepEqual(await replaceComment({ ...args, commentId: '7', fetchImpl: gh.fetchImpl }), { action: 'replaced', id: 99 });
+	assert.deepEqual(gh.calls.map(c => `${c.method} ${c.url.replace(/.*\/positron\//, '')}`), ['POST issues/42/comments', 'DELETE issues/comments/7']);
+});
+
+test('replaceComment keeps the result when the delete fails, and throws when the post fails', async () => {
+	const noDelete = async (url, init = {}) => init.method === 'DELETE'
+		? { ok: false, status: 404, text: async () => 'gone' }
+		: { ok: true, status: 201, json: async () => ({ id: 99 }) };
+	assert.deepEqual(await replaceComment({ ...args, commentId: '7', fetchImpl: noDelete }), { action: 'created', id: 99 });
+	const calls = [];
+	const noPost = async (url, init = {}) => { calls.push(init.method); return { ok: false, status: 403, text: async () => 'forbidden' }; };
+	await assert.rejects(replaceComment({ ...args, commentId: '7', fetchImpl: noPost }), /403/);
+	assert.deepEqual(calls, ['POST']);
 });
 
 test('postOrEditComment throws on an API error', async () => {

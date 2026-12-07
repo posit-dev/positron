@@ -36,7 +36,7 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { createCSSRule } from '../../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../../base/browser/cssValue.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
-import { PositronConsoleInstancesExistContext, PositronConsoleTabFocused } from '../../../common/contextkeys.js';
+import { PositronConsoleInstanceCountContext, PositronConsoleTabFocused } from '../../../common/contextkeys.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -1196,7 +1196,7 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				order: 1,
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					PositronConsoleInstancesExistContext
+					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)
 				),
 			}],
 		});
@@ -1265,7 +1265,7 @@ export class StartNewConsoleSessionAction extends Action2 {
 				order: 1,
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					PositronConsoleInstancesExistContext.negate()
+					ContextKeyExpr.equals(PositronConsoleInstanceCountContext.key, 0)
 				),
 			}],
 			keybinding: {
@@ -1515,6 +1515,99 @@ export class SelectSessionAction extends Action2 {
 	}
 }
 
+/**
+ * Action that allows the user to rename a session. Without a session ID, the user picks the
+ * session to rename.
+ */
+export class RenameSessionAction extends Action2 {
+	constructor() {
+		super({
+			id: LANGUAGE_RUNTIME_RENAME_SESSION_ID,
+			title: localize2('positron.languageRuntime.renameSession', "Rename Interpreter Session"),
+			category,
+			f1: true,
+			metadata: {
+				description: localize('positron.languageRuntime.renameSession.description', "Rename a console session. Notebook sessions are named after their notebook and can't be renamed."),
+				args: [{
+					name: 'sessionId',
+					description: 'The ID of the session to rename. When omitted, the user picks the session.',
+					isOptional: true,
+					schema: { type: 'string' },
+				}],
+			},
+		});
+	}
+
+	/**
+	 * Renames a session
+	 *
+	 * @param accessor The service accessor
+	 * @param sessionId The ID of the session to rename, if known
+	 * @returns A promise that resolves when the session has been renamed
+	 */
+	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+		const sessionService = accessor.get(IRuntimeSessionService);
+		const notificationService = accessor.get(INotificationService);
+		const quickInputService = accessor.get(IQuickInputService);
+
+		// Use the given session, or prompt the user to select the session they want to rename.
+		const session = typeof sessionId === 'string' ?
+			sessionService.getSession(sessionId) :
+			await selectLanguageRuntimeSession(
+				accessor, {
+				includeNotebookSessions: false,
+				title: localize('positron.languageRuntime.selectSessionToRename', 'Select Session To Rename'),
+			});
+		if (!session || session.metadata.sessionMode !== LanguageRuntimeSessionMode.Console) {
+			return;
+		}
+
+		await renameLanguageRuntimeSession(
+			sessionService,
+			notificationService,
+			quickInputService,
+			session.sessionId
+		);
+	}
+}
+
+/**
+ * Action that allows the user to rename the foreground session.
+ *
+ * Note: This is a convenience action that is used to allow the user to rename
+ * the currently active session without having to select it via the UI.
+ */
+export class RenameActiveSessionAction extends Action2 {
+	constructor() {
+		super({
+			id: LANGUAGE_RUNTIME_RENAME_ACTIVE_SESSION_ID,
+			title: localize2('positron.languageRuntime.renameActiveSession', "Rename Active Interpreter Session"),
+			category,
+			f1: true,
+			keybinding: {
+				primary: KeyCode.Enter,
+				when: PositronConsoleTabFocused,
+				weight: KeybindingWeight.WorkbenchContrib
+			}
+		});
+	}
+
+	/**
+	 * Renames the currently active session by running the Rename Interpreter Session command
+	 * with its ID.
+	 *
+	 * @param accessor The service accessor
+	 * @returns A promise that resolves when the session has been renamed
+	 */
+	async run(accessor: ServicesAccessor) {
+		const session = accessor.get(IRuntimeSessionService).foregroundSession;
+		if (!session) {
+			return;
+		}
+		await accessor.get(ICommandService).executeCommand(LANGUAGE_RUNTIME_RENAME_SESSION_ID, session.sessionId);
+	}
+}
+
 export function registerLanguageRuntimeActions() {
 	/**
 	 * Helper function to register a language runtime action.
@@ -1645,95 +1738,8 @@ export function registerLanguageRuntimeActions() {
 		},
 	});
 
-	/**
-	 * Action that allows the user to rename an active session.
-	 */
-	registerAction2(class extends Action2 {
-		constructor() {
-			super({
-				id: LANGUAGE_RUNTIME_RENAME_SESSION_ID,
-				title: localize2('positron.languageRuntime.renameSession', "Rename Interpreter Session"),
-				category,
-				f1: true,
-			});
-		}
-
-		/**
-		 * Renames a session
-		 *
-		 * @param accessor The service accessor
-		 * @returns A promise that resolves when the session has been renamed
-		 */
-		async run(accessor: ServicesAccessor) {
-			const sessionService = accessor.get(IRuntimeSessionService);
-			const notificationService = accessor.get(INotificationService);
-			const quickInputService = accessor.get(IQuickInputService);
-
-			// Prompt the user to select a session they want to rename.
-			const session = await selectLanguageRuntimeSession(
-				accessor, {
-				includeNotebookSessions: false,
-				title: localize('positron.languageRuntime.selectSessionToRename', 'Select Session To Rename'),
-			});
-			if (!session) {
-				return;
-			}
-
-			await renameLanguageRuntimeSession(
-				sessionService,
-				notificationService,
-				quickInputService,
-				session.sessionId
-			);
-		}
-	});
-
-	/**
-	 * Action that allows the user to rename the foreground session.
-	 *
-	 * Note: This is a convenience action that is used to allow the user to rename
-	 * the currently active session without having to select it via the UI.
-	 */
-	registerAction2(class extends Action2 {
-		constructor() {
-			super({
-				id: LANGUAGE_RUNTIME_RENAME_ACTIVE_SESSION_ID,
-				title: localize2('positron.languageRuntime.renameActiveSession', "Rename Active Interpreter Session"),
-				category,
-				f1: true,
-				keybinding: {
-					primary: KeyCode.Enter,
-					when: PositronConsoleTabFocused,
-					weight: KeybindingWeight.WorkbenchContrib
-				}
-			});
-		}
-
-		/**
-		 * Renames the currently active session
-		 *
-		 * @param accessor The service accessor
-		 * @returns A promise that resolves when the session has been renamed
-		 */
-		async run(accessor: ServicesAccessor) {
-			const sessionService = accessor.get(IRuntimeSessionService);
-			const notificationService = accessor.get(INotificationService);
-			const quickInputService = accessor.get(IQuickInputService);
-
-			// Get the active session
-			const session = sessionService.foregroundSession;
-			if (!session) {
-				return;
-			}
-
-			await renameLanguageRuntimeSession(
-				sessionService,
-				notificationService,
-				quickInputService,
-				session.sessionId
-			);
-		}
-	});
+	registerAction2(RenameSessionAction);
+	registerAction2(RenameActiveSessionAction);
 
 	/**
 	 * Action that allows the user to restart an active session.

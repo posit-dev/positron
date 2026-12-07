@@ -26,6 +26,7 @@ from .plot_comm import (
     PlotSize,
     PlotUnit,
     RenderRequest,
+    RenderSize,
 )
 from .positron_comm import CommMessage, JsonRpcErrorCode, PositronComm
 
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# Formats for which a size in inches is exact.
+VECTOR_FORMATS = ("pdf", "svg")
+
 MIME_TYPE = {
     "png": "image/png",
     "svg": "image/svg+xml",
@@ -48,11 +52,17 @@ MIME_TYPE = {
 
 
 def _render_to_plot_result(
-    render: Callable[[PlotSize | None, float, str], bytes],
+    render: Callable[[RenderSize | None, float, str], bytes],
     settings: PlotRenderSettings,
 ) -> PlotResult:
     """Render a plot and return a PlotResult with base64-encoded data."""
-    rendered = render(settings.size, settings.pixel_ratio, settings.format.value)
+    # Render settings always hold a pixel size; the renderer takes a unit-tagged size.
+    size = (
+        RenderSize(width=settings.size.width, height=settings.size.height, unit=PlotUnit.Pixels)
+        if settings.size is not None
+        else None
+    )
+    rendered = render(size, settings.pixel_ratio, settings.format.value)
     return PlotResult(
         data=base64.b64encode(rendered).decode(),
         mime_type=MIME_TYPE[settings.format.value],
@@ -230,12 +240,20 @@ class Plot:
 
     def _handle_render(
         self,
-        size: PlotSize | None,
+        size: RenderSize | None,
         pixel_ratio: float,
         format_: str,
         *,
         preview: bool,
     ) -> None:
+        # Inch sizes are only meaningful for vector formats, where the page size is exact.
+        if size is not None and size.unit == PlotUnit.Inches and format_ not in VECTOR_FORMATS:
+            self._comm.send_error(
+                JsonRpcErrorCode.INVALID_PARAMS,
+                f"A size in inches is only supported for vector formats, not '{PlotRenderFormat(format_).value}'.",
+            )
+            return
+
         try:
             rendered = self._render(size, pixel_ratio, format_)
         except Exception:
@@ -250,11 +268,18 @@ class Plot:
             return
 
         data = base64.b64encode(rendered).decode()
-        settings = PlotRenderSettings(
-            size=size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
-        )
+        # An inch render is a one-off export with no pixel settings to report or pre-render at.
+        settings = None
+        if size is None or size.unit == PlotUnit.Pixels:
+            settings = PlotRenderSettings(
+                size=None
+                if size is None
+                else PlotSize(width=int(size.width), height=int(size.height)),
+                pixel_ratio=pixel_ratio,
+                format=PlotRenderFormat(format_),
+            )
         # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
-        if not preview:
+        if settings is not None and not preview:
             self._last_render_settings = settings
         result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
         self._comm.send_result(data=result)
@@ -293,7 +318,7 @@ def _plot_name(kind: str, figure_num: int | str) -> str:
 class Renderer(Protocol):
     """A callable that renders a plot. See `plot_comm.RenderRequest` for parameter details."""
 
-    def __call__(self, size: PlotSize | None, pixel_ratio: float, format_: str) -> bytes: ...
+    def __call__(self, size: RenderSize | None, pixel_ratio: float, format_: str) -> bytes: ...
 
 
 class PlotsService:

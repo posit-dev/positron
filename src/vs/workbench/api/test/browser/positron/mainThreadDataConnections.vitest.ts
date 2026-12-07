@@ -57,6 +57,9 @@ describe('MainThreadDataConnections', () => {
 	// The ext host end of $validateParameters, so a test can see whether the round trip was made.
 	const $validateParameters = vi.fn(async () => ({ normalizedValues: { databasePath: '/ws/db.duckdb' } }));
 
+	// The ext host end of $getSupportedLanguageIds, so a test can see whether the round trip was made.
+	const $getSupportedLanguageIds = vi.fn(async () => ['python']);
+
 	// The ext host end of the session connection code notification.
 	const $onDidChangeSessionConnectionCode = vi.fn<(sessionId: string, code: string | undefined) => void>();
 
@@ -127,6 +130,7 @@ describe('MainThreadDataConnections', () => {
 				$discoverConnections,
 				$onDidChangeDataConnections,
 				$validateParameters,
+				$getSupportedLanguageIds,
 				$onDidChangeSessionConnectionCode,
 			}) as T) as IExtHostContext['getProxy'],
 		});
@@ -189,6 +193,63 @@ describe('MainThreadDataConnections', () => {
 			results: [{}, { normalizedValues: { databasePath: '/ws/db.duckdb' } }],
 			calls: [['validating', 'file', { databasePath: 'db.duckdb' }]],
 		});
+	});
+
+	it('asks the ext host for a connection\'s languages only for a driver that narrows them', async () => {
+		mainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+		mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+		const [plain, narrowing] = registeredDrivers;
+
+		const results = [
+			await plain.getSupportedLanguageIds('file', { databasePath: 'db.duckdb' }),
+			await narrowing.getSupportedLanguageIds('file', { databasePath: 'db.duckdb' }),
+		];
+
+		expect({ results, calls: $getSupportedLanguageIds.mock.calls }).toEqual({
+			results: [['python', 'r'], ['python']],
+			calls: [['narrowing', 'file', { databasePath: 'db.duckdb' }]],
+		});
+	});
+
+	it('falls back to every supported language when the driver fails to narrow them', async () => {
+		$getSupportedLanguageIds.mockRejectedValueOnce(new Error('driver threw'));
+		mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+		const [narrowing] = registeredDrivers;
+
+		expect(await narrowing.getSupportedLanguageIds('file', {})).toEqual(['python', 'r']);
+	});
+
+	it('stops waiting for a driver that does not answer, and offers every supported language', async () => {
+		vi.useFakeTimers();
+		try {
+			$getSupportedLanguageIds.mockReturnValueOnce(new Promise<string[]>(() => { }));
+			mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+			const [narrowing] = registeredDrivers;
+
+			const languageIds = narrowing.getSupportedLanguageIds('file', {});
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(await languageIds).toEqual(['python', 'r']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('uses the connection\'s last answer when the driver is slow, not every supported language', async () => {
+		vi.useFakeTimers();
+		try {
+			mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+			const [narrowing] = registeredDrivers;
+			const first = await narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+
+			$getSupportedLanguageIds.mockReturnValueOnce(new Promise<string[]>(() => { }));
+			const languageIds = narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect({ first, slow: await languageIds }).toEqual({ first: ['python'], slow: ['python'] });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('round-trips driver mechanisms back to the wire shape in driver summaries', async () => {
