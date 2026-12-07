@@ -334,7 +334,6 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 				// Fire the complete render event to actually update the plot instance
 				this._completeRenderEmitter.fire(preRenderPlot);
-				this.cancelSupersededRender(preRenderPlot);
 
 				// Fire the render update event to select the updated plot in the UI
 				this._renderUpdateEmitter.fire(preRenderPlot);
@@ -398,7 +397,6 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 					// Fire the complete render event to update the plot display
 					this._completeRenderEmitter.fire(preRenderPlot);
 				}
-				this.cancelSupersededRender(preRenderPlot);
 
 				// Show the pre-render now, but if the view asked for other settings
 				// (e.g. the plot has its own sizing policy), render again at those.
@@ -479,21 +477,6 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	private viewRenderRequest(includeLastRender = true): RenderSettings | undefined {
 		const current = this._currentRender?.preview ? undefined : this._currentRender?.renderRequest;
 		return current ?? (includeLastRender ? this._lastRender : undefined);
-	}
-
-	/**
-	 * Cancels the render in flight when the pre-render is at the settings of the render
-	 * queued after it, so the older render's answer can't replace the pre-render.
-	 */
-	private cancelSupersededRender(preRender: IRenderedPlot): void {
-		const current = this._currentRender;
-		const queued = this._queuedRender;
-		if (current && !current.isComplete && !current.preview &&
-			queued && !queued.isComplete && !queued.preview &&
-			this.settingsEqual(queued.renderRequest, preRender) &&
-			!this.settingsEqual(current.renderRequest, preRender)) {
-			current.cancel();
-		}
 	}
 
 	/**

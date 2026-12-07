@@ -175,48 +175,6 @@ describe('Positron - PlotClientInstance', () => {
 		expect(client.lastRender?.uri).toBe('data:image/png;base64,CCCC');
 	});
 
-	/**
-	 * Start a render at `first`, queue one at 600x400, then show or update the plot
-	 * pre-rendered at 600x400 before the runtime answers the first render.
-	 */
-	async function preRenderAtQueuedSize(client: PlotClientInstance, event: 'show' | 'update', first: PlotSize): Promise<IRenderedPlot> {
-		const firstRender = client.render(first, 1);
-		firstRender.catch(() => { });
-		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
-		client.render({ width: 600, height: 400 }, 1).catch(() => { });
-		const emitter = event === 'show' ? showPlotEmitter : renderUpdateEmitter;
-		emitter.fire({ pre_render: preRender('SHOW', { width: 600, height: 400 }) });
-		renderSpy.mock.calls[0][0].complete(rendered('OLD', first));
-		return firstRender;
-	}
-
-	it.each(['show', 'update'] as const)('cancels a render at older settings after the %s event pre-rendered at the queued settings', async event => {
-		const client = createPlotClient({});
-		const completed: string[] = [];
-		disposables.add(client.onDidCompleteRender(plot => completed.push(plot.uri)));
-
-		const firstRender = preRenderAtQueuedSize(client, event, { width: 400, height: 300 });
-
-		await expect(firstRender).rejects.toThrow('Canceled');
-		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
-		renderSpy.mock.calls[1][0].complete(rendered('SHOW', { width: 600, height: 400 }));
-		await timeout(0);
-		expect(completed).toEqual(['data:image/png;base64,SHOW', 'data:image/png;base64,SHOW']);
-
-		// The queued render finished normally, so a later update still renders.
-		renderUpdateEmitter.fire({});
-		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(3));
-		expect(renderSpy.mock.calls[2][0].renderRequest.size).toEqual({ width: 600, height: 400 });
-	});
-
-	it('keeps a render in flight at the settings of a show event\'s pre-render', async () => {
-		const client = createPlotClient({});
-
-		const firstRender = preRenderAtQueuedSize(client, 'show', { width: 600, height: 400 });
-
-		await expect(firstRender).resolves.toMatchObject({ uri: 'data:image/png;base64,OLD' });
-	});
-
 	it('does not send a render cancelled while it waits to be sent', async () => {
 		const client = createPlotClient({});
 		const pending = client.render({ width: 400, height: 300 }, 1);
