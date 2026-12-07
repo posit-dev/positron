@@ -4233,7 +4233,11 @@ declare module 'positron' {
 	 * Options for {@link environment.resolveTerminalEnvironment}.
 	 */
 	export interface ResolveTerminalEnvironmentOptions {
-		/** The environment to start from. */
+		/**
+		 * The environment to start from. It is used as given: unlike terminals,
+		 * variables such as `ELECTRON_RUN_AS_NODE` and `VSCODE_*` aren't
+		 * removed, so remove them first when starting from `process.env`.
+		 */
 		baseEnv: { [key: string]: string | undefined };
 
 		/**
