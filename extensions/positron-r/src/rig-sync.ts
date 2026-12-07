@@ -1,0 +1,328 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import * as positron from 'positron';
+import * as vscode from 'vscode';
+import * as os from 'os';
+import * as path from 'path';
+import { execFile, spawn } from 'child_process';
+import { promisify } from 'util';
+import { LOGGER } from './extension';
+import { RRuntimeManager } from './runtime-manager';
+import { arePathsSameFile } from './path-utils.js';
+import { parseRigMode, parseRigSyncError, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
+import { RSessionManager } from './session-manager';
+
+const execFileAsync = promisify(execFile);
+
+/** The setting that turns the prompt to sync a rig project on or off. */
+const SYNC_PROMPT_SETTING = 'rigProject.syncPrompt';
+
+/** Where to read how to install rig. */
+export const RIG_INSTALL_URL = 'https://github.com/r-lib/rig#installation';
+
+/**
+ * The first workspace folder, if it is on this machine.
+ */
+function workspaceRoot(): string | undefined {
+	const folder = vscode.workspace.workspaceFolders?.[0];
+	return folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : undefined;
+}
+
+/**
+ * The places rig installs itself, for when it isn't on the PATH Positron
+ * sees, e.g. when Positron was started from the Dock.
+ */
+function rigFallbackPaths(): string[] {
+	if (process.platform === 'win32') {
+		const programFiles = process.env['ProgramFiles'] ?? 'C:\\Program Files';
+		return [
+			path.join(os.homedir(), '.local', 'bin', 'rig.exe'),
+			path.join(programFiles, 'rig', 'rig.exe'),
+		];
+	}
+	return [
+		path.join(os.homedir(), '.local', 'bin', 'rig'),
+		'/usr/local/bin/rig',
+	];
+}
+
+/**
+ * Finds the rig command: `rig` on the PATH, or else rig where it installs
+ * itself.
+ *
+ * @returns The command to run, or undefined if rig isn't installed.
+ */
+export async function findRig(): Promise<string | undefined> {
+	for (const candidate of ['rig', ...rigFallbackPaths()]) {
+		try {
+			await execFileAsync(candidate, ['--version']);
+			return candidate;
+		} catch {
+			// Not here; try the next place.
+		}
+	}
+	return undefined;
+}
+
+/**
+ * The installation mode rig uses by default, from `rig system dirs --json`:
+ * `user` when it installs R under the home folder.
+ *
+ * @returns The mode, or undefined if rig can't tell, as an older rig can't.
+ */
+async function rigMode(rig: string): Promise<string | undefined> {
+	try {
+		const { stdout } = await execFileAsync(rig, ['system', 'dirs', '--json']);
+		return parseRigMode(stdout);
+	} catch (err) {
+		LOGGER.info(`[rigSync] \`rig system dirs --json\` failed, so rig won't install R during the sync: ${err}`);
+		return undefined;
+	}
+}
+
+/**
+ * Sets up a rig project's environment, offers to, and offers to start the
+ * project's R with that environment when it is ready.
+ */
+export class RigProjectSync implements vscode.Disposable {
+	private readonly _disposables: vscode.Disposable[] = [];
+
+	/** Whether the prompt has run in this session. */
+	private _prompted = false;
+
+	/** Whether Positron is running `rig proj sync`, so the watcher stays quiet. */
+	private _syncing = false;
+
+	constructor(private readonly _manager: RRuntimeManager) {
+		const folder = vscode.workspace.workspaceFolders?.[0];
+		if (folder && folder.uri.scheme === 'file') {
+			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '.rvenv/rvenv.cfg'));
+			this._disposables.push(
+				watcher,
+				watcher.onDidCreate(() => this.onDidSync()),
+				watcher.onDidChange(() => this.onDidSync()),
+			);
+		}
+	}
+
+	dispose(): void {
+		this._disposables.forEach(d => d.dispose());
+	}
+
+	/**
+	 * Offers to set up the environment of a rig project that hasn't been
+	 * synced, once per session.
+	 */
+	async promptToSync(): Promise<void> {
+		const root = workspaceRoot();
+		if (this._prompted || !root || !vscode.workspace.isTrusted) {
+			return;
+		}
+		const config = vscode.workspace.getConfiguration('positron.r');
+		if (config.get<boolean>(SYNC_PROMPT_SETTING) === false) {
+			return;
+		}
+		if (await rigProjectState(root) !== 'unsynced') {
+			return;
+		}
+		this._prompted = true;
+
+		const rig = await findRig();
+		const yes = vscode.l10n.t('Yes');
+		const installRig = vscode.l10n.t('Install rig');
+		const notNow = vscode.l10n.t('Not now');
+		const dontShowAgain = vscode.l10n.t("Don't show again");
+		const choice = rig ?
+			await vscode.window.showInformationMessage(
+				vscode.l10n.t('This project has an rproj.toml file but its R environment is not set up. Run `rig proj sync` to install its packages?'),
+				yes, notNow, dontShowAgain) :
+			await vscode.window.showInformationMessage(
+				vscode.l10n.t('This project has an rproj.toml file but its R environment is not set up. Install rig to set it up.'),
+				installRig, notNow, dontShowAgain);
+		if (choice === yes) {
+			await this.sync();
+		} else if (choice === installRig) {
+			await vscode.env.openExternal(vscode.Uri.parse(RIG_INSTALL_URL));
+		} else if (choice === dontShowAgain) {
+			await config.update(SYNC_PROMPT_SETTING, false, vscode.ConfigurationTarget.Global);
+		}
+	}
+
+	/**
+	 * Runs `rig proj sync` in the workspace with a progress notification, and
+	 * offers to start the project's R when it succeeds.
+	 */
+	async sync(): Promise<void> {
+		const root = workspaceRoot();
+		if (!root || this._syncing) {
+			return;
+		}
+		const rig = await findRig();
+		if (!rig) {
+			const installRig = vscode.l10n.t('Install rig');
+			const choice = await vscode.window.showErrorMessage(vscode.l10n.t('rig is needed to set up the rig project environment.'), installRig);
+			if (choice === installRig) {
+				await vscode.env.openExternal(vscode.Uri.parse(RIG_INSTALL_URL));
+			}
+			return;
+		}
+		const args = rigSyncArgs(await rigMode(rig));
+		this._syncing = true;
+		let result: { code: number | null; stderr: string; cancelled: boolean };
+		try {
+			result = await vscode.window.withProgress({
+				location: vscode.ProgressLocation.Notification,
+				title: vscode.l10n.t('Setting up the rig project environment'),
+				cancellable: true,
+			}, (_progress, token) => runRig(rig, args, root, token));
+		} finally {
+			this._syncing = false;
+		}
+		if (result.cancelled) {
+			LOGGER.info('[rigSync] `rig proj sync` was cancelled');
+			return;
+		}
+		if (result.code !== 0) {
+			await this.reportSyncFailure(result.stderr, rig, args.includes('--no-install-r'));
+			return;
+		}
+		await this.switchToProjectR(false);
+	}
+
+	/**
+	 * Tells the user that `rig proj sync` failed, with rig's message. When
+	 * rig wasn't allowed to install R, offers to run the sync in a terminal,
+	 * where rig can ask for a password and install it.
+	 *
+	 * @param stderr What rig wrote to stderr.
+	 * @param rig The rig command that ran.
+	 * @param noInstallR Whether rig ran with `--no-install-r`.
+	 */
+	private async reportSyncFailure(stderr: string, rig: string, noInstallR: boolean): Promise<void> {
+		const message = parseRigSyncError(stderr) ?? vscode.l10n.t('rig gave no reason.');
+		const showLog = vscode.l10n.t('Show Log');
+		const openTerminal = vscode.l10n.t('Open Terminal');
+		const actions = noInstallR ? [openTerminal, showLog] : [showLog];
+		const choice = await vscode.window.showErrorMessage(
+			vscode.l10n.t('Could not set up the rig project environment: {0}', message), ...actions);
+		if (choice === showLog) {
+			LOGGER.show();
+		} else if (choice === openTerminal) {
+			const terminal = vscode.window.createTerminal({ name: 'rig', cwd: workspaceRoot() });
+			terminal.show();
+			terminal.sendText(`${rig.includes(' ') ? `"${rig}"` : rig} proj sync`);
+		}
+	}
+
+	/**
+	 * Called when `.rvenv/rvenv.cfg` appears or changes. A sync Positron runs
+	 * offers the project's R itself, so this only handles a sync run
+	 * elsewhere, e.g. in a terminal.
+	 */
+	private async onDidSync(): Promise<void> {
+		if (this._syncing) {
+			return;
+		}
+		await this.switchToProjectR(true);
+	}
+
+	/**
+	 * Offers to start the R the rig project needs, with the project's
+	 * environment, unless the R console already runs it.
+	 *
+	 * An R console started before the sync lacks the project's environment
+	 * even when it runs the right R: ark gets rig's variables only when a
+	 * session is created (see `RRuntimeManager.createSession`). A restart
+	 * keeps the session's original environment, so "Restart R" replaces the
+	 * console with a new one.
+	 *
+	 * @param ask Whether to ask before starting R when no R console is
+	 *   running. With a console, Positron always asks, since replacing it
+	 *   loses its state.
+	 */
+	async switchToProjectR(ask: boolean): Promise<void> {
+		const root = workspaceRoot();
+		const runtime = await this._manager.rigProjectRuntime();
+		if (!root || !runtime) {
+			return;
+		}
+		const session = await RSessionManager.instance.getConsoleSession();
+		const runsProjectR = session !== undefined && arePathsSameFile(session.runtimeMetadata.runtimePath, runtime.runtimePath);
+		if (session && runsProjectR && session.kernelSpec?.env?.['RVENV'] === rigEnvironment(root)['RVENV']) {
+			return;
+		}
+
+		if (!session) {
+			if (ask) {
+				const start = vscode.l10n.t('Start Console');
+				const choice = await vscode.window.showInformationMessage(
+					vscode.l10n.t("The rig project's R environment is set up. Start a console with R {0} for this project?", runtime.languageVersion),
+					start, vscode.l10n.t('Not now'));
+				if (choice !== start) {
+					return;
+				}
+			}
+			LOGGER.info(`[rigSync] Starting R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
+			await positron.runtime.selectLanguageRuntime(runtime.runtimeId);
+			return;
+		}
+
+		const restart = vscode.l10n.t('Restart R');
+		const newConsole = vscode.l10n.t('New Console');
+		const message = runsProjectR ?
+			vscode.l10n.t("The rig project's R environment is set up, but the R console started without it. Restart R to use the project's packages?") :
+			vscode.l10n.t("The rig project's R environment is set up. The project needs R {0}, but the R console runs R {1}. Restart with R {0}?", runtime.languageVersion, session.runtimeMetadata.languageVersion);
+		const choice = await vscode.window.showInformationMessage(message, restart, newConsole, vscode.l10n.t('Not now'));
+		if (choice === restart) {
+			LOGGER.info(`[rigSync] Replacing the R console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
+			if (!await positron.runtime.deleteSession(session.metadata.sessionId)) {
+				return;
+			}
+			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
+		} else if (choice === newConsole) {
+			LOGGER.info(`[rigSync] Starting a new console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
+			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
+		}
+	}
+}
+
+/**
+ * Runs rig, sending its output to the R log. Cancelling kills it.
+ *
+ * @returns rig's exit code (null if it was killed), its stderr, and whether
+ *   it was cancelled.
+ */
+function runRig(rig: string, args: string[], cwd: string, token: vscode.CancellationToken): Promise<{ code: number | null; stderr: string; cancelled: boolean }> {
+	return new Promise(resolve => {
+		LOGGER.info(`[rigSync] Running ${rig} ${args.join(' ')} in ${cwd}`);
+		const child = spawn(rig, args, { cwd });
+		let stderr = '';
+		let cancelled = false;
+		const cancel = token.onCancellationRequested(() => {
+			cancelled = true;
+			child.kill();
+		});
+		child.stdout.on('data', (data: Buffer) => LOGGER.info(`[rig] ${data.toString().trimEnd()}`));
+		child.stderr.on('data', (data: Buffer) => {
+			stderr += data.toString();
+			LOGGER.info(`[rig] ${data.toString().trimEnd()}`);
+		});
+		let done = false;
+		const finish = (code: number | null) => {
+			if (!done) {
+				done = true;
+				cancel.dispose();
+				resolve({ code, stderr, cancelled });
+			}
+		};
+		// A process that can't start emits 'error' and may never emit 'close'.
+		child.on('error', err => {
+			stderr += `${err.message}\n`;
+			finish(null);
+		});
+		child.on('close', code => finish(code));
+	});
+}

@@ -5,10 +5,15 @@
 
 import * as vscode from 'vscode';
 import { refreshTestthatStatus } from './testing/watcher';
+import { hasRigManifest } from './rig-project';
 
 export async function setContexts(_context: vscode.ExtensionContext): Promise<void> {
 	const isRPackage = await detectRPackage();
 	vscode.commands.executeCommand('setContext', 'isRPackage', isRPackage);
+
+	const folder = vscode.workspace.workspaceFolders?.[0];
+	const isRigProject = folder?.uri.scheme === 'file' && await hasRigManifest(folder.uri.fsPath);
+	vscode.commands.executeCommand('setContext', 'r.rigProject', isRigProject);
 
 	await refreshTestthatStatus();
 }

@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { matchesRMinor, parseRvenvCfg, readRigProject, rigEnvironment } from './rig-project';
+import { matchesRMinor, parseRigMode, parseRigSyncError, parseRvenvCfg, readRigProject, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project';
 
 /** A `rvenv.cfg` the way `rig proj sync` writes it. */
 const CFG = `# Managed by rig (rig proj sync). Do not edit, \`rig proj sync\` rewrites it.
@@ -76,6 +76,15 @@ describe('readRigProject', () => {
 		});
 	});
 
+	it('tells an unsynced project from a synced one and from no project', async () => {
+		const states = [await rigProjectState(root)];
+		await fs.promises.writeFile(path.join(root, 'rproj.toml'), '[project]\nname = "p"\n');
+		states.push(await rigProjectState(root));
+		await writeCfg(CFG);
+		states.push(await rigProjectState(root));
+		expect(states).toEqual(['none', 'unsynced', 'synced']);
+	});
+
 	it('logs a file it cannot parse', async () => {
 		await writeCfg('r-minor = 4.6\n');
 		const log = vi.fn();
@@ -100,5 +109,33 @@ describe('rigEnvironment', () => {
 			R_LIBS_SITE: '/nonexistent/rvenv-no-site',
 			R_REPOSITORIES: 'C:/Users/me/proj/.rvenv/etc/repositories',
 		});
+	});
+});
+
+describe('rig mode and sync arguments', () => {
+	it('reads the mode from `rig system dirs --json`', () => {
+		expect([
+			parseRigMode('{"mode": "user", "r_root": "/Users/me/.local/share/rig/r"}'),
+			parseRigMode('{"mode": "admin"}'),
+			parseRigMode('{"r_root": "/opt/R"}'),
+			parseRigMode('error: unknown command'),
+		]).toEqual(['user', 'admin', undefined, undefined]);
+	});
+
+	it('lets rig install R only in user mode', () => {
+		expect([rigSyncArgs('user'), rigSyncArgs('admin'), rigSyncArgs(undefined)]).toEqual([
+			['proj', 'sync'],
+			['proj', 'sync', '--no-install-r'],
+			['proj', 'sync', '--no-install-r'],
+		]);
+	});
+});
+
+describe('parseRigSyncError', () => {
+	it('gives the last line rig wrote, without an error: prefix', () => {
+		expect([
+			parseRigSyncError('Resolving...\nError: R 4.6.1 is not installed, and --no-install-r was given\n\n'),
+			parseRigSyncError('   \n'),
+		]).toEqual(['R 4.6.1 is not installed, and --no-install-r was given', undefined]);
 	});
 });

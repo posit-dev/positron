@@ -123,3 +123,75 @@ export function rigEnvironment(root: string): Record<string, string> {
 		'R_REPOSITORIES': `${venv}/etc/repositories`,
 	};
 }
+
+/**
+ * Where a folder is as a rig project: not one (`none`), one that `rig proj
+ * sync` hasn't set up yet (`unsynced`), or one with a usable `rvenv.cfg`
+ * (`synced`).
+ */
+export type RigProjectState = 'none' | 'unsynced' | 'synced';
+
+/**
+ * Whether a folder has a rig project manifest, `rproj.toml`.
+ */
+export async function hasRigManifest(root: string): Promise<boolean> {
+	try {
+		await fs.promises.access(path.join(root, 'rproj.toml'));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Where a folder is as a rig project. A folder with `.rvenv/rvenv.cfg` counts
+ * as synced even without `rproj.toml`, since the environment is what decides
+ * which R starts.
+ *
+ * @param root The folder to look in.
+ * @param log Called with a message when `rvenv.cfg` can't be read or parsed.
+ */
+export async function rigProjectState(root: string, log?: (message: string) => void): Promise<RigProjectState> {
+	if (await readRigProject(root, log)) {
+		return 'synced';
+	}
+	return await hasRigManifest(root) ? 'unsynced' : 'none';
+}
+
+/**
+ * The installation mode from the output of `rig system dirs --json`: `user`
+ * when rig installs R under the home folder, without an admin password.
+ *
+ * @returns The mode, or undefined if the output isn't JSON with a string
+ *   `mode`, as from an older rig.
+ */
+export function parseRigMode(stdout: string): string | undefined {
+	try {
+		const mode = (JSON.parse(stdout) as { mode?: unknown }).mode;
+		return typeof mode === 'string' ? mode : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The arguments for `rig proj sync`. In user mode rig may install the R
+ * version the lock file needs, since that needs no admin password. Otherwise
+ * it must not: installing R may ask for a password, and nobody can answer it
+ * in a background process.
+ *
+ * @param mode The mode from `parseRigMode()`.
+ */
+export function rigSyncArgs(mode: string | undefined): string[] {
+	return mode === 'user' ? ['proj', 'sync'] : ['proj', 'sync', '--no-install-r'];
+}
+
+/**
+ * The message to show when `rig proj sync` fails: the last line rig wrote to
+ * stderr that isn't blank, or undefined if there is none.
+ */
+export function parseRigSyncError(stderr: string): string | undefined {
+	const lines = stderr.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
+	const last = lines[lines.length - 1];
+	return last?.replace(/^error:\s*/i, '');
+}

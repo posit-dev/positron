@@ -351,6 +351,21 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	}
 
 	/**
+	 * The runtime for the R the workspace's rig project needs, registered so
+	 * it can be selected, or undefined if the workspace isn't a synced rig
+	 * project or that R can't start here.
+	 */
+	async rigProjectRuntime(): Promise<positron.LanguageRuntimeMetadata | undefined> {
+		const inst = await this.rigProjectRInstallation();
+		if (!inst) {
+			return undefined;
+		}
+		const metadata = await makeMetadata(inst, positron.LanguageRuntimeStartupBehavior.Implicit);
+		this.registerLanguageRuntime(metadata);
+		return metadata;
+	}
+
+	/**
 	 * The synced rig project in the first workspace folder, if any.
 	 */
 	private async rigProject(): Promise<RigProject | undefined> {
@@ -365,7 +380,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * The R installation that the workspace's rig project names in
 	 * `.rvenv/rvenv.cfg`, if that R can start here.
 	 */
-	private async rigProjectRInstallation(): Promise<RInstallation | undefined> {
+	async rigProjectRInstallation(): Promise<RInstallation | undefined> {
 		const project = await this.rigProject();
 		return this._rigProjectRLookup.run(project?.rBinary, async () => {
 			if (!project) {
