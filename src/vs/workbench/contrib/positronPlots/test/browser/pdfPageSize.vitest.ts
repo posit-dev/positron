@@ -130,17 +130,21 @@ describe('pdfPageSize', () => {
 	});
 
 	describe('plotPixelsPerInch', () => {
+		function rendered(pixelsPerInch?: number): IRenderedPlot {
+			return { pixel_ratio: 1, uri: 'data:image/png;base64,AA', renderTimeMs: 0, pixelsPerInch };
+		}
+
 		it('uses the kernel-reported value', () => {
-			expect(plotPixelsPerInch({ pixelsPerInch: 200 } as IRenderedPlot, 'python')).toBe(200);
+			expect(plotPixelsPerInch(rendered(200), 'python')).toBe(200);
 		});
 
 		it('falls back by language when no value is reported', () => {
-			expect([plotPixelsPerInch(undefined, 'python'), plotPixelsPerInch({} as IRenderedPlot, 'r'), plotPixelsPerInch(undefined, undefined)])
+			expect([plotPixelsPerInch(undefined, 'python'), plotPixelsPerInch(rendered(), 'r'), plotPixelsPerInch(undefined, undefined)])
 				.toEqual([100, 96, 96]);
 		});
 
 		it('ignores a non-positive or non-finite value', () => {
-			expect([plotPixelsPerInch({ pixelsPerInch: 0 } as IRenderedPlot, 'python'), plotPixelsPerInch({ pixelsPerInch: NaN } as IRenderedPlot, 'r')])
+			expect([plotPixelsPerInch(rendered(0), 'python'), plotPixelsPerInch(rendered(NaN), 'r')])
 				.toEqual([100, 96]);
 		});
 	});
