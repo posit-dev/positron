@@ -16,7 +16,8 @@ import { ViewContainerLocation } from '../../../../common/views.js';
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
-import { PositronNewUIStartupContribution, toggleRightColumn } from '../../browser/newUI.contribution.js';
+import { DEFAULT_COMMANDS_TO_SKIP_SHELL } from '../../../../contrib/terminal/common/terminal.js';
+import { PositronNewUIStartupContribution, TOGGLE_RIGHT_COLUMN_COMMAND_ID, toggleRightColumn } from '../../browser/newUI.contribution.js';
 import { setNewUIEnabled } from '../../common/newUIStartup.js';
 
 const { mockStatus } = vi.hoisted(() => ({ mockStatus: vi.fn() }));
@@ -239,6 +240,10 @@ describe('New UI contribution', () => {
 			runToggle();
 
 			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), focused: focusRightColumnView.mock.calls.length }).toEqual({ visible: true, focused: 1 });
+		});
+
+		it('runs from the terminal, which does not send the key to the shell', () => {
+			expect(DEFAULT_COMMANDS_TO_SKIP_SHELL).toContain(TOGGLE_RIGHT_COLUMN_COMMAND_ID);
 		});
 
 		it('toggleRightColumn with no tabs announces', () => {
