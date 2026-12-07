@@ -464,8 +464,8 @@ function verdictTag(word, focusable = true) {
 }
 
 const DESIGN_TIPS = {
-	'Intended': 'Confirmed as designed, with a source in the finding. Not counted as a bug.',
-	'Possibly by design': 'This may be intended behaviour. The finding explains why. Not counted as a bug.',
+	'Intended': 'A source says this is intended. The finding cites it. Not counted as a bug.',
+	'Possibly by design': 'This may be intended behavior. The finding explains why. Not counted as a bug.',
 };
 
 /** Intended or Possibly by design when a source says the finding's behavior is intended, else null. */
