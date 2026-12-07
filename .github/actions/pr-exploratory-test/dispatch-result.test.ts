@@ -118,17 +118,6 @@ test('collectResults carries the tally of each result file with counts', () => {
 	assert.deepEqual(collect(dir).tallies, { opus: '1 major' });
 });
 
-test('collectResults carries base_sha only when it is exactly 40 lowercase hex characters', () => {
-	const baseSha = (value, model = 'opus') => collect(dirWith({
-		'explore-result-opus.json': { model, outcome: 'complete', outdated: false, scan: 'passed', ...(value === undefined ? {} : { base_sha: value }) },
-	})).results.opus;
-	assert.equal(baseSha('c'.repeat(40)).baseSha, 'c'.repeat(40));
-	for (const bad of ['C'.repeat(40), 'abc', 42, {}, 'c'.repeat(40) + '\n', undefined]) {
-		assert.equal(Object.hasOwn(baseSha(bad), 'baseSha'), false, JSON.stringify(bad));
-	}
-	assert.equal(Object.hasOwn(baseSha('c'.repeat(40), 'sonnet'), 'baseSha'), false);
-});
-
 test('the summary matches the builds run\'s: tally, then the report link', () => {
 	assert.equal(renderDispatchSummary({ results: { opus: { state: 'complete', reportUrl: REPORT } }, tallies: { opus: '1 moderate \u00b7 1 minor' } }),
 		`\n**1 moderate \u00b7 1 minor**\n\n\u{1F50D} [Exploratory Test Report](${REPORT}index.html)\n`);

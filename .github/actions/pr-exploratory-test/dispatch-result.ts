@@ -79,10 +79,6 @@ export function collectResults({ dir, models, runConclusion, timedOutModels, job
 		const expected = expectedReportUrl(runId, runAttempt, model, os);
 		const reportUrl = expected && urlFile?.model === model && urlFile.reportUrl === expected ? expected : '';
 		results[model] = resolveDispatchOutcome({ model, runConclusion, timedOutModels, result, reportUrl });
-		// PR code can write this file, so only a bare commit SHA passes.
-		if (typeof result?.base_sha === 'string' && /^[0-9a-f]{40}$/.test(result.base_sha)) {
-			results[model].baseSha = result.base_sha;
-		}
 		const tally = tallyFromResult(result);
 		if (tally) { tallies[model] = tally; }
 		if (results[model].state === 'scan-failed') {
