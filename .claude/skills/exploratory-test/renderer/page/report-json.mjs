@@ -191,9 +191,14 @@ export function reportFromJson(json, { ledger } = {}) {
 		? { number: header.pr.number, url: `https://github.com/${header.pr.repo}/pull/${header.pr.number}` }
 		: undefined;
 	const details = (header.details ?? []).map(d => ({ title: d.title, html: block(d.body) })).filter(d => d.html);
+	// A merge run names the PR head, as the comment title does, not the merge commit the agent saw.
+	const chipSha = header.mergedBaseSha && /^[0-9a-f]{7,40}$/.test(header.headSha ?? '') ? header.headSha.slice(0, 7) : header.sha;
 	return {
 		title: String(header.title ?? 'Exploratory test').replace(/^Exploratory test:\s*/i, ''),
-		chips: [header.branch, header.sha].filter(Boolean),
+		chips: [header.branch, chipSha].filter(Boolean),
+		// The commit the agent read: its line numbers are that tree's, a merge commit's on a merge run.
+		sourceSha: header.sha,
+		...(header.mergedBaseSha ? { merge: { mergedBaseSha: header.mergedBaseSha, mergedBaseRef: header.mergedBaseRef, mainBuildBehind: header.mainBuildBehind } } : {}),
 		pr,
 		leadHtml: leadHtml(header.result ?? ''),
 		scopeHtml: scopeHtml(header.tested ?? ''),

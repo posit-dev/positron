@@ -64,6 +64,7 @@ test('withHand sets a kept row\'s outcome by hand and leaves other rows alone', 
 test('parseResultComment marks a run the auto-run experiment started', () => {
 	const auto = `${RESULT}\n> Started automatically for the [auto-run experiment](https://github.com/posit-dev/positron/issues/16610). Was it useful?\n`;
 	assert.equal(parseResultComment(auto).trigger, 'auto');
+	assert.equal(parseResultComment(`${RESULT}<!-- exploratory-test:auto-run -->\n`).trigger, 'auto');
 });
 
 test('parseResultComment skips comments with no report: running, declined, cancelled, not ours', () => {

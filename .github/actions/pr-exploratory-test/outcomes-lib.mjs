@@ -7,7 +7,7 @@
 // commits, merges and issues. The pure half of outcomes.mjs.
 
 import { createHash } from 'node:crypto';
-import { COMMENT_MARKER } from './lib.mjs';
+import { AUTO_RUN_MARKER, COMMENT_MARKER } from './lib.mjs';
 
 /** A result comment's tested short SHA, report base URL, run id and what started it, or null when it links no report. */
 export function parseResultComment(body) {
@@ -17,7 +17,8 @@ export function parseResultComment(body) {
 	const sha = body.match(/Exploratory testing\*\* ([0-9a-f]{7,40})/)?.[1];
 	const base = body.match(/\[View report [^\]]*\]\((https:\/\/\S+?)\/index\.html\)/)?.[1];
 	const run = base?.match(/exploratory-report-(\d+)-/)?.[1];
-	const trigger = body.includes('Started automatically for the [auto-run experiment]') ? 'auto' : 'explore';
+	// Reports posted before the marker existed carry the sentence instead.
+	const trigger = body.includes(AUTO_RUN_MARKER) || body.includes('Started automatically for the [auto-run experiment]') ? 'auto' : 'explore';
 	return sha && base && run ? { shortSha: sha, reportBase: base, run, trigger } : null;
 }
 

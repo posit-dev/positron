@@ -389,6 +389,22 @@ export function describeChange({ git, base, head }) {
 }
 
 /**
+ * What a PR run says about its head when CI tests the PR's merge commit: `headSha`
+ * is the merge commit, `prHeadSha` the PR head. Null for a branch run (no PR head).
+ */
+export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
+	if (!prHeadSha) {
+		return null;
+	}
+	const base = baseRef ? `\`${baseRef}\`` : 'the base branch';
+	return {
+		headLine: `Head: \`${headSha}\` (PR head \`${prHeadSha}\` merged with ${base} at \`${baseSha}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${headSha.slice(0, 10)}\`: PR head \`${prHeadSha.slice(0, 10)}\` merged with ${base} at \`${baseSha.slice(0, 10)}\`.`,
+		header: { headSha: prHeadSha, mergedBaseSha: baseSha, mergedBaseRef: baseRef },
+	};
+}
+
+/**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
  * licenses, provider keys); without this list the gate waves through changes
@@ -725,14 +741,12 @@ const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
 /** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
 const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
 
-const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
+/** Hidden in an automatic run's report comment, so the outcomes page can tell it from a `/explore` run. */
+export const AUTO_RUN_MARKER = '<!-- exploratory-test:auto-run -->';
 
-/** Says a run nobody asked for was started on purpose, and once there is a report, asks how it did. */
-function autoRunNote(hasReport) {
-	const started = `Started automatically for the [auto-run experiment](${AUTO_RUN_EXPERIMENT}).`;
-	return hasReport
-		? `\n> ${started} Was it useful? React with \u{1F44D} or \u{1F44E} on this comment, and answer "Is this finding right?" on each finding in the report.`
-		: `\n> ${started}`;
+/** Says a run nobody asked for was started ('Started') or turned down ('Checked') automatically. */
+function autoRunNote(verb) {
+	return `\n> ${verb} automatically when this PR became ready for review.`;
 }
 
 /**
@@ -771,47 +785,56 @@ function whyWindows(os, note) {
  * scan job and nothing from the run is shown), or empty when the agent
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
+ * A comment with a report also names the base it was merged with, from
+ * `mergedBaseSha` (40 lowercase hex) and `baseRef` (a branch name); either
+ * is dropped when it does not have that shape. Only the SHA can come from PR code;
+ * the ref comes from the dispatcher's own PR lookup.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false, mergedBaseSha = '', baseRef = '' }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	// After the result, before the auto-run note, whose text the outcomes page reads.
 	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
-	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
+	// An auto-run's comment says it was automatic, except its report, which carries a hidden marker instead.
+	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
-		return comment(['Off exploring, back soon\u2026', run]);
+		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
 	}
 	if (state === 'declined') {
 		// Nobody asked for an auto-run, so say how to get one: a focus skips the check.
 		const override = autoRun ? ['', 'If that is wrong, comment `/explore <what to test>` to run it anyway. Naming what to test skips this check.'] : [];
 		// The gate's model read the PR's own text, and this is posted as the bot.
-		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override]);
+		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override], autoRunNote('Checked'));
 	}
 	if (state === 'refused') {
-		return comment([`Not run: ${reason || 'the pre-flight check refused this run.'}`, run]);
+		// Cleaned as a decline is: on an auto-run this is posted where nobody asked for a run.
+		return comment([`Not run: ${cleanReason(reason) || 'the pre-flight check refused this run.'}`, run], autoRunNote('Checked'));
 	}
 	if (state === 'outdated') {
 		return comment([`Not run: ${reason || OUTDATED_HELPERS_REASON}`, run]);
 	}
 	if (state === 'cancelled') {
-		return comment(['Cancelled before the agent produced a report.', run]);
+		return comment(['Cancelled before the agent produced a report.', run], autoRunNote('Started'));
 	}
 	if (state === 'job-timeout') {
 		// Any OS but Windows is the default, Linux.
 		const limit = os === 'windows' ? JOB_LIMIT_MINUTES.windows : JOB_LIMIT_MINUTES.linux;
-		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run]);
+		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run], autoRunNote('Started'));
 	}
 	if (state === 'scan-failed') {
-		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run]);
+		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run], autoRunNote('Started'));
 	}
 	if (report && (state === 'complete' || state === 'partial' || state === 'timed-out')) {
 		const lines = [tallyFindings(report, demoted)];
+		if (/^[0-9a-f]{40}$/.test(mergedBaseSha ?? '')) {
+			const branch = /^[A-Za-z0-9._/-]+$/.test(baseRef ?? '') ? baseRef : 'the base branch';
+			lines.unshift(`Tested as merged with ${branch} at ${mergedBaseSha.slice(0, 7)}.`, '');
+		}
 		if (state === 'partial') { lines.push('_Partial run: the agent hit the turn cap, so coverage is incomplete._'); }
 		if (state === 'timed-out') { lines.push('_Partial run: the agent was stopped at its time limit, so coverage is incomplete._'); }
 		lines.push(baseUrl ? `[View report \u2192](${baseUrl}/index.html)` : artifactLine(runUrl, buildsRun));
-		return comment(lines, true);
+		return comment(lines, AUTO_RUN_MARKER);
 	}
 	const why = state === 'partial' ? 'The agent hit the turn cap before writing a report.'
 		: state === 'timed-out' ? 'The agent was stopped at its time limit before writing a report.'
@@ -819,7 +842,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 				: failure?.repo ? `The run failed at \`${failure.step}\` in ${failure.repo}. Only posit-dev org members can open this log.`
 					: failure ? `The run failed at the \`${failure.step}\` step of \`${failure.job}\`, before the agent produced a report.`
 						: 'The run failed before the agent produced a report.';
-	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run]);
+	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run], autoRunNote('Started'));
 }
 
 /** The first failed step of the run's jobs (the jobs API list), and a link to its log; null when no step failed. */

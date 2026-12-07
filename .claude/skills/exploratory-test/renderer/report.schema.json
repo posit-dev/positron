@@ -132,6 +132,16 @@
 				"headSha": {
 					"type": "string"
 				},
+				"mergedBaseSha": {
+					"type": "string"
+				},
+				"mergedBaseRef": {
+					"type": "string"
+				},
+				"mainBuildBehind": {
+					"type": "integer",
+					"minimum": 0
+				},
 				"pr": {
 					"type": "object",
 					"properties": {
