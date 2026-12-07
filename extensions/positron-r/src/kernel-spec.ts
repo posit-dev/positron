@@ -309,6 +309,8 @@ export async function createJupyterKernelSpec(
 		rBinaryPath?: string;
 		rArchitecture?: string;
 		packagerMetadata?: PackagerMetadata;
+		/** More environment variables for the kernel, such as a rig project's. `positron.r.kernel.env` overrides them. */
+		extraEnv?: Record<string, string>;
 	}): Promise<JupyterKernelSpec> {
 
 	// Path to the kernel executable
@@ -334,6 +336,7 @@ export async function createJupyterKernelSpec(
 		'RUST_BACKTRACE': '1',
 		'RUST_LOG': logLevelForeign + ',ark=' + logLevel,
 		...getArkEnvironmentVariables(rHomePath),
+		...options?.extraEnv,
 		...userEnv
 	};
 	/* eslint-enable */

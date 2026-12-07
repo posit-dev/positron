@@ -1,0 +1,104 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { matchesRMinor, parseRvenvCfg, readRigProject, rigEnvironment } from './rig-project';
+
+/** A `rvenv.cfg` the way `rig proj sync` writes it. */
+const CFG = `# Managed by rig (rig proj sync). Do not edit, \`rig proj sync\` rewrites it.
+#
+# R packages are tied to the R minor version, the platform and the
+# architecture, so this file records all three.
+r-version = 4.6-arm64
+r-minor = 4.6
+r-binary = /Library/Frameworks/R.framework/Versions/4.6-arm64/Resources/bin/R
+platform = aarch64-apple-darwin20
+r-arch = arm64
+rig = 0.11.1
+tools-lib = /Users/me/Library/R/arm64/4.6/library/__tools
+`;
+
+describe('parseRvenvCfg', () => {
+	it('reads the R binary and minor version, skipping comments and unknown keys', () => {
+		expect(parseRvenvCfg(CFG)).toEqual({
+			rBinary: '/Library/Frameworks/R.framework/Versions/4.6-arm64/Resources/bin/R',
+			rMinor: '4.6',
+		});
+	});
+
+	it('keeps an = in the value and accepts Windows line ends', () => {
+		expect(parseRvenvCfg('r-minor=4.5\r\nr-binary = C:/R/R-4.5.1/bin/R.exe\r\nfuture-key = a=b\r\n'))
+			.toEqual({ rBinary: 'C:/R/R-4.5.1/bin/R.exe', rMinor: '4.5' });
+	});
+
+	it('rejects a file without r-binary or with a malformed line', () => {
+		expect([
+			parseRvenvCfg('r-minor = 4.6\n'),
+			parseRvenvCfg('r-minor = 4.6\nr-binary =\n'),
+			parseRvenvCfg('r-minor = 4.6\nr-binary = /R\nnot a key value line\n'),
+		]).toEqual([undefined, undefined, undefined]);
+	});
+});
+
+describe('readRigProject', () => {
+	let root: string;
+
+	/** Writes `.rvenv/rvenv.cfg` in the project root. */
+	async function writeCfg(text: string) {
+		await fs.promises.mkdir(path.join(root, '.rvenv'));
+		await fs.promises.writeFile(path.join(root, '.rvenv', 'rvenv.cfg'), text);
+	}
+
+	beforeEach(async () => {
+		root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'rig-project-'));
+	});
+
+	afterEach(async () => {
+		await fs.promises.rm(root, { recursive: true, force: true });
+	});
+
+	it('is undefined, without a message, when the folder has not been synced', async () => {
+		const log = vi.fn();
+		expect(await readRigProject(root, log)).toBeUndefined();
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it('reads .rvenv/rvenv.cfg', async () => {
+		await writeCfg(CFG);
+		expect(await readRigProject(root)).toEqual({
+			root,
+			rBinary: '/Library/Frameworks/R.framework/Versions/4.6-arm64/Resources/bin/R',
+			rMinor: '4.6',
+		});
+	});
+
+	it('logs a file it cannot parse', async () => {
+		await writeCfg('r-minor = 4.6\n');
+		const log = vi.fn();
+		expect(await readRigProject(root, log)).toBeUndefined();
+		expect(log).toHaveBeenCalledOnce();
+	});
+});
+
+describe('matchesRMinor', () => {
+	it('matches the same major and minor version only', () => {
+		expect(['4.6.1', '4.6', '4.60.0', '4.5.3'].map(v => matchesRMinor(v, '4.6')))
+			.toEqual([true, true, false, false]);
+	});
+});
+
+describe('rigEnvironment', () => {
+	it('sets the variables rig\'s R wrapper sets, with / separators', () => {
+		expect(rigEnvironment(path.join('C:\\Users\\me', 'proj'))).toEqual({
+			RVENV: 'C:/Users/me/proj/.rvenv',
+			R_LIBS_USER: 'C:/Users/me/proj/.rvenv/lib',
+			R_LIBS: '',
+			R_LIBS_SITE: '/nonexistent/rvenv-no-site',
+			R_REPOSITORIES: 'C:/Users/me/proj/.rvenv/etc/repositories',
+		});
+	});
+});

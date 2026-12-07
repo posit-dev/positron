@@ -3092,10 +3092,14 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// Read the start reason before saving, since saving removes the
 		// pinned interpreter from _pinnedAffiliations.
+		// A pin with a recommendation reason is the interpreter the project
+		// needs, not one a setting names.
 		const pinned = this._pinnedAffiliations.get(affiliatedRuntimeMetadata.languageId);
-		const reason = pinned?.metadata.runtimeId === affiliatedRuntimeMetadata.runtimeId ?
-			SessionStartReasonId.PinnedRuntime :
-			SessionStartReasonId.AffiliatedRuntime;
+		const reason = pinned?.metadata.runtimeId !== affiliatedRuntimeMetadata.runtimeId ?
+			SessionStartReasonId.AffiliatedRuntime :
+			pinned.metadata.picker?.recommendationReason ?
+				SessionStartReasonId.ProjectPinnedRuntime :
+				SessionStartReasonId.PinnedRuntime;
 
 		// Save the start time of the affiliated runtime. For the pinned
 		// interpreter, this is where it is first saved.
