@@ -37,7 +37,7 @@ import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
-import { compositeBarStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 // --- End Positron ---
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
@@ -106,7 +106,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// SidebarPart.activeViewletSettingsKey,
-			compositeBarStorageKey(SidebarPart.activeViewletSettingsKey),
+			windowStorageKey(SidebarPart.activeViewletSettingsKey),
 			// --- End Positron ---
 			ActiveViewletContext.bindTo(contextKeyService),
 			SidebarFocusContext.bindTo(contextKeyService),
@@ -231,9 +231,9 @@ export class SidebarPart extends AbstractPaneCompositePart {
 			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
 			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
 			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
-			pinnedViewContainersKey: compositeBarStorageKey(ActivitybarPart.pinnedViewContainersKey),
-			placeholderViewContainersKey: compositeBarStorageKey(ActivitybarPart.placeholderViewContainersKey),
-			viewContainersWorkspaceStateKey: compositeBarStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			pinnedViewContainersKey: windowStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: windowStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
 			// --- End Positron ---
 			icon: true,
 			orientation: ActionsOrientation.HORIZONTAL,

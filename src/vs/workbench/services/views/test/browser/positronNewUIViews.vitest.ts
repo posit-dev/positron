@@ -12,6 +12,7 @@ import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDe
 import { ViewDescriptorService } from '../../browser/viewDescriptorService.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setNewUIEnabled } from '../../../positronNewUI/common/newUIStartup.js';
+import { newUIStorageKey } from '../../../positronNewUI/common/newUIStorageKeys.js';
 import { IWorkbenchEnvironmentService } from '../../../environment/common/environmentService.js';
 
 const ViewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
@@ -234,5 +235,26 @@ describe('ViewDescriptorService with the New UI', () => {
 		} finally {
 			ctx.instantiationService.stub(IWorkbenchEnvironmentService, environment);
 		}
+	});
+
+	/** Saves a size for the view, then says which keys hold the view group's state. */
+	function viewGroupStateKeys(newUI: boolean): { user: boolean; newUI: boolean } {
+		const service = createService(newUI);
+		const stateKey = `${sidebarContainer.id}.state`;
+		storage().remove(stateKey, StorageScope.WORKSPACE);
+		storage().remove(newUIStorageKey(stateKey), StorageScope.WORKSPACE);
+		service.getViewContainerModel(sidebarContainer).setSizes([{ id: view.id, size: 123 }]);
+		return {
+			user: storage().get(stateKey, StorageScope.WORKSPACE) !== undefined,
+			newUI: storage().get(newUIStorageKey(stateKey), StorageScope.WORKSPACE) !== undefined,
+		};
+	}
+
+	test('with the New UI on, a view group saves its view sizes under a New UI key', () => {
+		expect(viewGroupStateKeys(true)).toEqual({ user: false, newUI: true });
+	});
+
+	test('with the New UI off, a view group saves its view sizes under its own key, as on main', () => {
+		expect(viewGroupStateKeys(false)).toEqual({ user: true, newUI: false });
 	});
 });

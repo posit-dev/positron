@@ -36,7 +36,7 @@ import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js
 import { Extensions } from '../../panecomposite.js';
 import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
 // --- Start Positron ---
-import { compositeBarStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { windowStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
@@ -112,7 +112,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// AuxiliaryBarPart.activeViewSettingsKey,
-			compositeBarStorageKey(AuxiliaryBarPart.activeViewSettingsKey),
+			windowStorageKey(AuxiliaryBarPart.activeViewSettingsKey),
 			// --- End Positron ---
 			ActiveAuxiliaryContext.bindTo(contextKeyService),
 			AuxiliaryBarFocusContext.bindTo(contextKeyService),
@@ -228,9 +228,9 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			// pinnedViewContainersKey: AuxiliaryBarPart.pinnedViewsKey,
 			// placeholderViewContainersKey: AuxiliaryBarPart.placeholdeViewContainersKey,
 			// viewContainersWorkspaceStateKey: AuxiliaryBarPart.viewContainersWorkspaceStateKey,
-			pinnedViewContainersKey: compositeBarStorageKey(AuxiliaryBarPart.pinnedViewsKey),
-			placeholderViewContainersKey: compositeBarStorageKey(AuxiliaryBarPart.placeholdeViewContainersKey),
-			viewContainersWorkspaceStateKey: compositeBarStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
+			pinnedViewContainersKey: windowStorageKey(AuxiliaryBarPart.pinnedViewsKey),
+			placeholderViewContainersKey: windowStorageKey(AuxiliaryBarPart.placeholdeViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
 			// The right column starts with no saved tabs while the New UI is on.
 			positronDefaultOrder: isNewUIEnabled() ? getRightColumnStartingOrder : undefined,
 			// --- End Positron ---

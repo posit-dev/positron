@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { buildRightColumnStartingOrder, compositeBarStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey, newUIStorageKey } from '../../common/newUIStorageKeys.js';
+import { buildRightColumnStartingOrder, windowStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey, newUIStorageKey } from '../../common/newUIStorageKeys.js';
 import { setNewUIEnabled } from '../../common/newUIStartup.js';
 
 describe('New UI storage keys', () => {
@@ -16,7 +16,7 @@ describe('New UI storage keys', () => {
 	it('uses the user\'s keys with the New UI off, as on main', () => {
 		setNewUIEnabled(false);
 		expect({
-			tabRow: compositeBarStorageKey('workbench.panel.pinnedPanels'),
+			tabRow: windowStorageKey('workbench.panel.pinnedPanels'),
 			panelHidden: layoutStorageKey('workbench.', 'panel.hidden'),
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),
 			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
@@ -33,8 +33,8 @@ describe('New UI storage keys', () => {
 	it('uses New UI keys with the New UI on, so opening or resizing a column leaves the user\'s values alone', () => {
 		setNewUIEnabled(true);
 		expect({
-			tabRow: compositeBarStorageKey('workbench.panel.pinnedPanels'),
-			rightColumnActiveTab: compositeBarStorageKey('workbench.auxiliarybar.activepanelid'),
+			tabRow: windowStorageKey('workbench.panel.pinnedPanels'),
+			rightColumnActiveTab: windowStorageKey('workbench.auxiliarybar.activepanelid'),
 			panelHidden: layoutStorageKey('workbench.', 'panel.hidden'),
 			rightColumnHidden: layoutStorageKey('workbench.', 'auxiliaryBar.hidden'),
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),

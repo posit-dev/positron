@@ -36,7 +36,7 @@ import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
 // eslint-disable-next-line no-duplicate-imports
 import { PANEL_HEADER_BACKGROUND } from '../../../common/theme.js';
-import { compositeBarStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 // --- End Positron ---
 
 export class PanelPart extends AbstractPaneCompositePart {
@@ -107,7 +107,7 @@ export class PanelPart extends AbstractPaneCompositePart {
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// PanelPart.activePanelSettingsKey,
-			compositeBarStorageKey(PanelPart.activePanelSettingsKey),
+			windowStorageKey(PanelPart.activePanelSettingsKey),
 			// --- End Positron ---
 			ActivePanelContext.bindTo(contextKeyService),
 			PanelFocusContext.bindTo(contextKeyService),
@@ -167,9 +167,9 @@ export class PanelPart extends AbstractPaneCompositePart {
 			// pinnedViewContainersKey: 'workbench.panel.pinnedPanels',
 			// placeholderViewContainersKey: 'workbench.panel.placeholderPanels',
 			// viewContainersWorkspaceStateKey: 'workbench.panel.viewContainersWorkspaceState',
-			pinnedViewContainersKey: compositeBarStorageKey('workbench.panel.pinnedPanels'),
-			placeholderViewContainersKey: compositeBarStorageKey('workbench.panel.placeholderPanels'),
-			viewContainersWorkspaceStateKey: compositeBarStorageKey('workbench.panel.viewContainersWorkspaceState'),
+			pinnedViewContainersKey: windowStorageKey('workbench.panel.pinnedPanels'),
+			placeholderViewContainersKey: windowStorageKey('workbench.panel.placeholderPanels'),
+			viewContainersWorkspaceStateKey: windowStorageKey('workbench.panel.viewContainersWorkspaceState'),
 			// --- End Positron ---
 			icon: this.configurationService.getValue('workbench.panel.showLabels') === false,
 			orientation: ActionsOrientation.HORIZONTAL,

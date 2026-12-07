@@ -64,7 +64,7 @@ import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/aux
 import { CodeWindow, mainWindow } from '../../base/browser/window.js';
 import { localize } from '../../nls.js';
 // --- Start Positron ---
-import { compositeBarStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey } from '../services/positronNewUI/common/newUIStorageKeys.js';
+import { windowStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey } from '../services/positronNewUI/common/newUIStorageKeys.js';
 import { isNewUIEnabled } from '../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
@@ -916,7 +916,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
-			let viewContainerToRestore = this.storageService.get(compositeBarStorageKey(SidebarPart.activeViewletSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
+			let viewContainerToRestore = this.storageService.get(windowStorageKey(SidebarPart.activeViewletSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
 			// --- End Positron ---
 			if (
 				!this.environmentService.isBuilt ||
@@ -944,7 +944,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// const viewContainerToRestore = this.storageService.get(PanelPart.activePanelSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
-			const viewContainerToRestore = this.storageService.get(compositeBarStorageKey(PanelPart.activePanelSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
+			const viewContainerToRestore = this.storageService.get(windowStorageKey(PanelPart.activePanelSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
 			// --- End Positron ---
 
 			if (viewContainerToRestore) {
@@ -959,7 +959,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// const viewContainerToRestore = this.storageService.get(AuxiliaryBarPart.activeViewSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
-			const viewContainerToRestore = this.storageService.get(compositeBarStorageKey(AuxiliaryBarPart.activeViewSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
+			const viewContainerToRestore = this.storageService.get(windowStorageKey(AuxiliaryBarPart.activeViewSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
 			// --- End Positron ---
 			if (viewContainerToRestore) {
 				this.state.initialization.views.containerToRestore.auxiliaryBar = viewContainerToRestore;

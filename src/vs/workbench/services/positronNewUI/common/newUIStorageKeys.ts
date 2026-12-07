@@ -20,10 +20,11 @@ export function newUIStorageKey(key: string): string {
 }
 
 /**
- * The storage key a part's tab row uses in this window: the New UI name
- * while the New UI is on, otherwise the key itself.
+ * The storage key this window uses for one of the user's layout keys, such as
+ * a part's tab row or a view group's saved view sizes: the New UI name while
+ * the New UI is on, otherwise the key itself.
  */
-export function compositeBarStorageKey(key: string): string {
+export function windowStorageKey(key: string): string {
 	return isNewUIEnabled() ? newUIStorageKey(key) : key;
 }
 

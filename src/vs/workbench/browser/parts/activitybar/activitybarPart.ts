@@ -42,7 +42,7 @@ import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { SwitchCompositeViewAction } from '../compositeBarActions.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 // --- Start Positron ---
-import { compositeBarStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 // --- End Positron ---
 
 export class ActivitybarPart extends Part {
@@ -274,9 +274,9 @@ export class ActivitybarPart extends Part {
 			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
 			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
 			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
-			pinnedViewContainersKey: compositeBarStorageKey(ActivitybarPart.pinnedViewContainersKey),
-			placeholderViewContainersKey: compositeBarStorageKey(ActivitybarPart.placeholderViewContainersKey),
-			viewContainersWorkspaceStateKey: compositeBarStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			pinnedViewContainersKey: windowStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: windowStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
 			// --- End Positron ---
 			orientation: ActionsOrientation.VERTICAL,
 			icon: true,
