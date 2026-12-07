@@ -91,6 +91,7 @@ const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => 
  * On a Windows runner the only Python rows with a description are conda base, which the picker lists
  * twice (#17690), so the name copied from it matches 2 rows and start-session rightly refuses it.
  */
+const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 const condaTwice = process.platform === 'win32' ? '#17690: the picker lists conda base twice on Windows, so its copied name matches 2 rows' : undefined;
 
 /** Started a session of the interpreter that found.copied names. */
@@ -216,7 +217,7 @@ const cases: Case[] = [
 	{ name: 'ui click a deselected activity bar tab by its badge name', run: () => ['ui.sh', 'click', 'tab', `Explorer (${process.platform === 'darwin' ? '\u21E7\u2318E' : 'Ctrl+Shift+E'}) - 1 unsaved file`], check: o => includes(o.json!.did, ') - 1 unsaved file') },
 	{ name: 'palette-run Revert File', run: ['palette-run.sh', 'File: Revert File'] },
 	// Language features in R, from Ark: completions, the hover, Go to Definition.
-	{ name: 'editor suggest R', run: ['editor.sh', 'suggest', '--at', '7:13'], retry: 3, retryOn: /no completion list|message/, check: o => includes(o.json!.rows, 'sum, {base}, Function') || (o.json!.closed !== true && 'the list is still open') || logged('editor.sh -s=net1: suggest at analysis.R 7:13 ->') },
+	{ name: 'editor suggest R', run: ['editor.sh', 'suggest', '--at', '7:13'], retry: 3, retryOn: /no completion list|message/, check: o => includes(o.json!.rows, 'sum, {base}, Function') || (o.json!.closed !== true && 'the list is still open') || logged('editor.sh -s=net1: suggest at analysis.R 7:13 ->'), known: rCompletionsStuck },
 	{ name: 'editor hover R', run: ['editor.sh', 'hover', '--at', '7:11'], check: o => includes(o.json!.hover, 'Sum of Vector Elements') || (o.json!.closed !== true && 'the hover is still open') },
 	{ name: 'editor definition R', run: ['editor.sh', 'definition', '--at', '7:16'], check: o => (o.json!.line !== 3 && `landed at ${o.json!.tab} ${o.json!.line}`) || includes(o.json!.text, 'double_it <- function') },
 	{ name: 'editor definition R, none', run: ['editor.sh', 'definition', '--at', '2:14'], check: o => (o.json!.found !== false && 'found one') || includes(o.json!.message, "No definition found for '3'") },
