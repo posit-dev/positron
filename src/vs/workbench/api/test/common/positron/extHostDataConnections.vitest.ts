@@ -6,6 +6,7 @@
 import type * as positron from 'positron';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ExtHostDataConnections } from '../../../common/positron/extHostDataConnections.js';
 import { IMainPositronContext, MainThreadDataConnectionsShape } from '../../../common/positron/extHost.positron.protocol.js';
@@ -615,5 +616,45 @@ describe('ExtHostDataConnections getSchema', () => {
 
 		await expect(extHost.getSchema('p', {}, CancellationToken.None))
 			.resolves.toEqual({ profileId: 'p', nodes: [], truncated: false });
+	});
+});
+
+describe('ExtHostDataConnections onDidChangeChildren', () => {
+	it('tells the main thread when a connection\'s contents change, until the connection is released', async () => {
+		const $onDidChangeConnectionChildren = vi.fn<(connectionHandle: number) => void>();
+		const extHost = createExtHost({
+			$registerDataConnectionDriver: () => { },
+			$onDidChangeConnectionChildren,
+		});
+		const changed = new Emitter<void>();
+		extHost.registerDriver({
+			id: 'test-driver',
+			name: 'Test',
+			description: 'A test driver',
+			iconSvg: '<svg/>',
+			mechanisms: [],
+			supportedLanguageIds: [],
+			connect: async () => createConnection({ onDidChangeChildren: changed.event }),
+		});
+		const connectionHandle = await extHost.$driverConnect('test-driver', 'default', {});
+
+		changed.fire();
+		extHost.$releaseConnection(connectionHandle);
+		changed.fire();
+
+		expect({
+			notified: $onDidChangeConnectionChildren.mock.calls,
+			listeners: changed.hasListeners(),
+		}).toEqual({
+			notified: [[connectionHandle]],
+			listeners: false,
+		});
+		changed.dispose();
+	});
+
+	it('connects a connection that does not implement onDidChangeChildren', async () => {
+		const { extHost, connectionHandle } = await connectWith(createConnection());
+
+		expect(() => extHost.$releaseConnection(connectionHandle)).not.toThrow();
 	});
 });

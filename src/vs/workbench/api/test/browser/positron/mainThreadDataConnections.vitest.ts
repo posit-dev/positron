@@ -63,6 +63,9 @@ describe('MainThreadDataConnections', () => {
 	// The ext host end of the session connection code notification.
 	const $onDidChangeSessionConnectionCode = vi.fn<(sessionId: string, code: string | undefined) => void>();
 
+	// The service's refresh request, so a test can see which connection the pane is asked to reload.
+	const requestRefresh = vi.fn<(profileId: string) => void>();
+
 	// The service's own connect, which openConnection goes through. A test sets what it does; by
 	// default it opens the profile it was asked for.
 	const connect = vi.fn<(profileId: string) => Promise<IDataConnectionInstance>>();
@@ -107,6 +110,7 @@ describe('MainThreadDataConnections', () => {
 		configurationService = new TestConfigurationService({ dataConnections: { enabled: true } });
 		$onDidChangeDataConnections.mockClear();
 		$onDidChangeSessionConnectionCode.mockClear();
+		requestRefresh.mockClear();
 		connect.mockReset();
 		connect.mockImplementation(async (profileId: string) => instance(profileId, {}));
 		const driverManager = stubInterface<IDataConnectionsDriverManager>({
@@ -122,12 +126,14 @@ describe('MainThreadDataConnections', () => {
 			getInstances: () => instances,
 			getInstanceForProfile: (profileId: string) => instances.find(i => i.profileId === profileId),
 			connect,
+			requestRefresh,
 			onDidChangeInstances: onDidChangeInstances.event,
 			onDidChangeProfiles: onDidChangeProfiles.event,
 		});
 		const extHostContext = stubInterface<IExtHostContext>({
 			getProxy: (<T>() => stubInterface<ExtHostDataConnectionsShape>({
 				$discoverConnections,
+				$driverConnect: async () => 7,
 				$onDidChangeDataConnections,
 				$validateParameters,
 				$getSupportedLanguageIds,
@@ -659,6 +665,30 @@ describe('MainThreadDataConnections', () => {
 			onDidChangeSessionConnectionCode.fire({ sessionId: 's1', code: undefined });
 
 			expect($onDidChangeSessionConnectionCode.mock.calls).toEqual([['s1', code], ['s1', undefined]]);
+		});
+	});
+
+	describe('a connection whose contents changed', () => {
+		it('asks the pane to refresh the user\'s connection behind the handle', async () => {
+			// Opened the way the service opens the user's connection: through the driver the
+			// extension registered, with the instance wrapping the adapter its connect returned.
+			mainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+			const handle = await registeredDrivers[0].connect('file', {});
+			instances.push(stubInterface<IDataConnectionInstance>({ profileId: 'discovered:duckdb:a', connectionHandle: handle }));
+
+			mainThread.$onDidChangeConnectionChildren(handle.handle);
+
+			expect(requestRefresh.mock.calls).toEqual([['discovered:duckdb:a']]);
+		});
+
+		it('ignores a handle that is not one of the user\'s live connections', async () => {
+			// An in-core runtime driver's connection, under the number the extension host hands out.
+			instances.push(instance('runtime-profile', { handle: 7 }));
+
+			mainThread.$onDidChangeConnectionChildren(7);
+			mainThread.$onDidChangeConnectionChildren(99);
+
+			expect(requestRefresh).not.toHaveBeenCalled();
 		});
 	});
 });

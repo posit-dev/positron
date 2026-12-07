@@ -197,6 +197,9 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 	 */
 	private readonly _retained = new Map<number, Set<number>>();
 
+	/** Connection handle -> subscription to the connection's onDidChangeChildren, if it has one. */
+	private readonly _childrenListeners = new Map<number, { dispose(): unknown }>();
+
 	/** Fires when the user's connections change; see {@link onDidChangeConnections}. */
 	private readonly _onDidChangeConnections = new Emitter<void>();
 
@@ -370,6 +373,16 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 		const handle = this._nextConnectionHandle++;
 		this._connections.set(handle, connection);
 		this._nodes.set(handle, new Map());
+
+		// A connection whose contents change while it is open asks the pane to re-fetch them.
+		const childrenListener = connection.onDidChangeChildren?.(() => {
+			if (this._connections.get(handle) === connection) {
+				this._proxy.$onDidChangeConnectionChildren(handle);
+			}
+		});
+		if (childrenListener) {
+			this._childrenListeners.set(handle, childrenListener);
+		}
 
 		return handle;
 	}
@@ -618,6 +631,8 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 
 	/** Frees a connection handle and all its associated node handles. */
 	$releaseConnection(connectionHandle: number): void {
+		this._childrenListeners.get(connectionHandle)?.dispose();
+		this._childrenListeners.delete(connectionHandle);
 		this._connections.delete(connectionHandle);
 		this._nodes.delete(connectionHandle);
 		this._retained.delete(connectionHandle);
