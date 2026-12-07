@@ -171,8 +171,10 @@ const cases: Case[] = [
 	{
 		name: 'start-session --name several match lists Python rows with a description', run: ['start-session.sh', '--language', 'python', '--name', 'Python', '--new', '--timeout', '5'], fail: true,
 		check: o => {
-			const row = (o.json!.shown ?? []).find((x: string) => /^.+ \((?!.*running)Python .+\)$/.test(x));
-			return row ? void (found.copied = row) : `no Python row with a description that is not running in shown: ${JSON.stringify(o.json!.shown)}`;
+			// Only a row shown once: two interpreters can read the same (#17690 lists one conda base twice on Windows).
+			const shown: string[] = o.json!.shown ?? [];
+			const row = shown.find(x => /^.+ \((?!.*running)Python .+\)$/.test(x) && shown.indexOf(x) === shown.lastIndexOf(x));
+			return row ? void (found.copied = row) : `no Python row shown once with a description that is not running in shown: ${JSON.stringify(o.json!.shown)}`;
 		},
 	},
 	{ name: 'start-session --name copied whole from a "shown" row starts it', run: () => ['start-session.sh', '--language', 'python', '--name', found.copied, '--new'], check: startedCopied },
