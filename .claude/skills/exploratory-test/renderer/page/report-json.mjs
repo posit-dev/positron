@@ -187,7 +187,9 @@ export function reportFromJson(json, { ledger } = {}) {
 	return {
 		title: String(header.title ?? 'Exploratory test').replace(/^Exploratory test:\s*/i, ''),
 		chips: [header.branch, chipSha].filter(Boolean),
-		...(header.mergedBaseSha ? { merge: { headSha: header.headSha, mergedBaseSha: header.mergedBaseSha, mergedBaseRef: header.mergedBaseRef, mainBuildBehind: header.mainBuildBehind } } : {}),
+		// The commit the agent read: its line numbers are that tree's, a merge commit's on a merge run.
+		sourceSha: header.sha,
+		...(header.mergedBaseSha ? { merge: { mergedBaseSha: header.mergedBaseSha, mergedBaseRef: header.mergedBaseRef, mainBuildBehind: header.mainBuildBehind } } : {}),
 		pr,
 		leadHtml: leadHtml(header.result ?? ''),
 		scopeHtml: scopeHtml(header.tested ?? ''),

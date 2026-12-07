@@ -485,6 +485,8 @@ test('on a merge run the chip shows the PR head, not the merge commit the agent 
 	const model = reportFromJson(rep({ header: { ...MERGED, sha: 'eeeeeee' } }), {});
 	assert.equal(model.chips[1], 'bbbbbbb');
 	assert.ok(!render(rep({ header: { ...MERGED, sha: 'eeeeeee' } })).includes('<code>eeeeeee</code>'));
+	// Source links keep the commit the agent read, whose line numbers they carry.
+	assert.equal(model.sourceSha, 'eeeeeee');
 });
 
 test('a run with no merged base keeps the chip the agent wrote', () => {

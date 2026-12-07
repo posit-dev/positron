@@ -312,7 +312,7 @@ test('renderPrComment on a finished run is a title, the tally and the report lin
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\n1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n`);
 });
 
-test('renderPrComment says a run was automatic only on its first comment', () => {
+test('renderPrComment says a run was automatic on every comment but its report', () => {
 	const auto = { report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true };
 	// A quote block of its own, set apart from the result above it.
 	assert.match(renderPrComment({ ...auto, state: 'running' }), /\)\n\n> Started automatically when this PR became ready for review\.\n$/);
@@ -321,7 +321,12 @@ test('renderPrComment says a run was automatic only on its first comment', () =>
 	}
 	const done = renderPrComment({ ...auto, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' });
 	assert.ok(done.endsWith(`index.html)\n${AUTO_RUN_MARKER}\n`));
-	for (const body of [done, ...['outdated', 'cancelled', 'job-timeout', 'scan-failed', 'failed', 'no-report'].map(state => renderPrComment({ ...auto, state }))]) {
+	// A run that ended with no report notifies the author, so it says nobody asked for it.
+	for (const state of ['cancelled', 'job-timeout', 'scan-failed', 'failed', 'no-report']) {
+		assert.match(renderPrComment({ ...auto, state }), /\n\n> Started automatically when this PR became ready for review\.\n$/, state);
+		assert.doesNotMatch(renderPrComment({ ...auto, autoRun: false, state }), /automatically/, state);
+	}
+	for (const body of [done, renderPrComment({ ...auto, state: 'outdated' })]) {
 		assert.doesNotMatch(body, /automatically|React with/);
 	}
 	const asked = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
@@ -447,8 +452,9 @@ test('renderPrComment on a cancelled run says it was cancelled', () => {
 });
 
 test('renderPrComment on a refused run says why', () => {
-	const body = renderPrComment({ state: 'refused', runUrl: RUN_URL, headSha: SHA, reason: 'PR #1 has new commits.' });
-	assert.match(body, /^Not run: PR #1 has new commits\.$/m);
+	// Cleaned as a decline reason is: no links, pings or issue references.
+	const body = renderPrComment({ state: 'refused', runUrl: RUN_URL, headSha: SHA, reason: 'PR #1 has new commits, see [this](https://example.com) @someone.' });
+	assert.match(body, /^Not run: PR number 1 has new commits, see this @\u200bsomeone\.$/m);
 });
 
 test('renderPrComment on an outdated branch says why and what to do', () => {
@@ -751,6 +757,11 @@ test('mergeContext names the merge commit, the PR head and the base', () => {
 		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${M.slice(0, 10)}\`: PR head \`${P.slice(0, 10)}\` merged with \`main\` at \`${B.slice(0, 10)}\`.`,
 		header: { headSha: P, mergedBaseSha: B, mergedBaseRef: 'main' },
 	});
+});
+
+test('mergeContext with no base name says the base branch', () => {
+	const { headLine, branchCheck } = mergeContext({ headSha: M, prHeadSha: P, baseSha: B, baseRef: '' });
+	assert.deepStrictEqual([headLine.includes('merged with the base branch at'), branchCheck.includes('merged with the base branch at')], [true, true]);
 });
 
 test('describeChange does not read a merge commit head as an upstream merge', () => {

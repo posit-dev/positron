@@ -396,9 +396,10 @@ export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
 	if (!prHeadSha) {
 		return null;
 	}
+	const base = baseRef ? `\`${baseRef}\`` : 'the base branch';
 	return {
-		headLine: `Head: \`${headSha}\` (PR head \`${prHeadSha}\` merged with \`${baseRef}\` at \`${baseSha}\`)`,
-		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${headSha.slice(0, 10)}\`: PR head \`${prHeadSha.slice(0, 10)}\` merged with \`${baseRef}\` at \`${baseSha.slice(0, 10)}\`.`,
+		headLine: `Head: \`${headSha}\` (PR head \`${prHeadSha}\` merged with ${base} at \`${baseSha}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${headSha.slice(0, 10)}\`: PR head \`${prHeadSha.slice(0, 10)}\` merged with ${base} at \`${baseSha.slice(0, 10)}\`.`,
 		header: { headSha: prHeadSha, mergedBaseSha: baseSha, mergedBaseRef: baseRef },
 	};
 }
@@ -729,7 +730,7 @@ const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
 /** Hidden in an automatic run's report comment, so the outcomes page can tell it from a `/explore` run. */
 export const AUTO_RUN_MARKER = '<!-- exploratory-test:auto-run -->';
 
-/** Says a run nobody asked for was started ('Started') or turned down ('Checked') on purpose. */
+/** Says a run nobody asked for was started ('Started') or turned down ('Checked') automatically. */
 function autoRunNote(verb) {
 	return `\n> ${verb} automatically when this PR became ready for review.`;
 }
@@ -781,7 +782,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
 	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
-	// Only an auto-run's first comment says it was automatic; its report carries a hidden marker instead.
+	// An auto-run's comment says it was automatic, except its report, which carries a hidden marker instead.
 	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
 		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
@@ -793,21 +794,22 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override], autoRunNote('Checked'));
 	}
 	if (state === 'refused') {
-		return comment([`Not run: ${reason || 'the pre-flight check refused this run.'}`, run], autoRunNote('Checked'));
+		// Cleaned as a decline is: on an auto-run this is posted where nobody asked for a run.
+		return comment([`Not run: ${cleanReason(reason) || 'the pre-flight check refused this run.'}`, run], autoRunNote('Checked'));
 	}
 	if (state === 'outdated') {
 		return comment([`Not run: ${reason || OUTDATED_HELPERS_REASON}`, run]);
 	}
 	if (state === 'cancelled') {
-		return comment(['Cancelled before the agent produced a report.', run]);
+		return comment(['Cancelled before the agent produced a report.', run], autoRunNote('Started'));
 	}
 	if (state === 'job-timeout') {
 		// Any OS but Windows is the default, Linux.
 		const limit = os === 'windows' ? JOB_LIMIT_MINUTES.windows : JOB_LIMIT_MINUTES.linux;
-		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run]);
+		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run], autoRunNote('Started'));
 	}
 	if (state === 'scan-failed') {
-		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run]);
+		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run], autoRunNote('Started'));
 	}
 	if (report && (state === 'complete' || state === 'partial' || state === 'timed-out')) {
 		const lines = [tallyFindings(report, demoted)];
@@ -826,7 +828,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 				: failure?.repo ? `The run failed at \`${failure.step}\` in ${failure.repo}. Only posit-dev org members can open this log.`
 					: failure ? `The run failed at the \`${failure.step}\` step of \`${failure.job}\`, before the agent produced a report.`
 						: 'The run failed before the agent produced a report.';
-	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run]);
+	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run], autoRunNote('Started'));
 }
 
 /** The first failed step of the run's jobs (the jobs API list), and a link to its log; null when no step failed. */

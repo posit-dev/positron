@@ -93,7 +93,8 @@ on:
         type: boolean
       # Set by test-exploratory-suggest.yml for the auto-run experiment
       # (#16610). The run then posts to this PR like a `/explore`, once the
-      # worthiness check rules: a decline says why, a refusal stays off the PR.
+      # worthiness check rules: a decline says why, and a refusal stays off the PR
+      # unless the gate flags it for the author.
       auto_run_pr:
         description: "Auto-run: PR to post results on"
         required: false
@@ -515,8 +516,9 @@ jobs:
           persist-credentials: false
 
       # One comment per /explore, under the command that asked for it. report
-      # turns it into this run's result; earlier runs' results stay put. ack adds
-      # the gate's OS to it. An auto-run's comment waits for the gate, in ack.
+      # posts the result as a new comment and deletes this one; earlier runs'
+      # results stay put. ack adds the gate's OS to it. An auto-run's comment
+      # waits for the gate, in ack.
       - name: Post running comment
         id: running
         if: github.event_name == 'issue_comment' && needs.resolve.outputs.ok == 'true'

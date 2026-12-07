@@ -283,6 +283,9 @@ async function main() {
 	const pr = /^\d+$/.test(process.env.PR_NUMBER ?? '') && exploreRepo(process.env) ? { pr: { repo: exploreRepo(process.env), number: Number(process.env.PR_NUMBER) } } : {};
 	// The daily build's lag only means something against main; a release branch has no daily to compare.
 	const mainBuildBehind = MERGE && MAIN_BUILD && process.env.BASE_REF === 'main' ? commitsBehind(REPO_ROOT, MAIN_BUILD.commit, BASE_SHA) : null;
+	if (MERGE && MAIN_BUILD && process.env.BASE_REF === 'main' && mainBuildBehind === null) {
+		console.log(`[exploratory] could not count commits from the main build ${MAIN_BUILD.commit} to the base ${BASE_SHA}; the report leaves the count out.`);
+	}
 	const report = await completeRun(WORK_DIR, explored, {
 		repo: REPO_ROOT, base: BASE_SHA, head: HEAD_SHA, baseName: process.env.BASE_REF, runAgent, verify: VERIFY_ENABLED, model: VERIFY_MODEL,
 		branchCheck: MERGE?.branchCheck ?? `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
@@ -333,7 +336,7 @@ async function main() {
 		recordStats(shown.report, shown.demoted);
 		// index.html is what the published run directory's URL already points at.
 		try {
-			await writeRunPage(join(WORK_DIR, 'index.html'), parsed, { ...run, shown, skillVersion: skillVersion(), agentPrompts: AGENT_PROMPTS, base: REPORT_BASE_URL || WORK_DIR, diff: `${BASE_SHA.slice(0, 8)}...${HEAD_SHA.slice(0, 8)}`, startedAt: STARTED_AT });
+			await writeRunPage(join(WORK_DIR, 'index.html'), parsed, { ...run, shown, skillVersion: skillVersion(), agentPrompts: AGENT_PROMPTS, base: REPORT_BASE_URL || WORK_DIR, diff: `${BASE_SHA.slice(0, 8)}...${(PR_HEAD_SHA || HEAD_SHA).slice(0, 8)}`, startedAt: STARTED_AT });
 			// Warned rather than failed: the page still renders, with the missing files unlinked.
 			const { logs, files } = missingFiles(parsed, run.fileExists);
 			const missing = [...logs, ...files];

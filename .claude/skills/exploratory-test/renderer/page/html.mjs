@@ -1028,7 +1028,7 @@ function renderRegressionTest(f, sha) {
 
 /** Proof, then hypothesis, then the missing test; each only when it has something to say. */
 function renderCardDetails(f, report, options = {}) {
-	const sha = report.chips[1];
+	const sha = report.sourceSha ?? report.chips[1];
 	const rows = [
 		renderEvidenceRow(f, sha, options.fileExists),
 		f.causeHtml ? collapsedRow(' hyp', 'Likely cause', f.corrected?.includes('cause') ? 'Revised in review' : 'Hypothesis', `<p>${f.causeHtml}</p>`) : '',
@@ -1524,8 +1524,8 @@ export function renderReportHtml(report, options = {}) {
 	// blocks and no script. `base` makes relative evidence paths absolute, and
 	// `diff` is the `<base>...<head>` range the prompt's Context names.
 	const prompts = options.agentPrompts !== false && report.findings.length > 0;
-	// The PR leads the meta line and is its only link: the branch and commit
-	// stay plain. A run with no PR shows nothing in its place.
+	// The PR leads the meta line; the branch and commit stay plain, and a merge
+	// run's chip links the base it merged with. A run with no PR shows nothing in its place.
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
