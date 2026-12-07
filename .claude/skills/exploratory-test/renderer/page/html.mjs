@@ -15,7 +15,7 @@
 // same untrusted report text, and two copies drift.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileProcess, isPositronLog } from '../shared/ledger.mjs';
+import { fileProcess, isPositronLog, parseSystemLine } from '../shared/ledger.mjs';
 import { basename, escapeHtml, isNewTestFile, pathHref, readJson } from '../shared/text.mjs';
 import { REPORT_CSS, FONT_HREF } from './report-css.mjs';
 import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.mjs';
@@ -641,6 +641,40 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 	}
 	const counts = kiCounts(ki, demoted, { fix: n => `${plural(n, 'fix', 'fixes')} verified`, part: n => `${n} partly fixed`, obs: n => `${n} observed`, no: n => `${n} not observed` }).join(KI_DOT);
 	return `<div class="ki-grp"><div class="ki-bar"><span class="ki-lbl"><b>Existing issues</b></span><span class="ki-sum">${counts}</span></div></div>\n${lists}`;
+}
+
+/**
+ * The header's OS chip: a short name, the full one on hover. It reads the
+ * ledger's Environment line, as the issue body does; a partly unrecorded OS gets no chip.
+ */
+export function osChip(environment) {
+	const os = (environment ?? []).map(parseSystemLine).find(Boolean)?.os;
+	if (!os || /not recorded/i.test(os)) {
+		return '';
+	}
+	// "<name> (<platform> <arch>)", as the pipeline writes it.
+	const m = /^(.+?)\s*\((\S+)\s+(\S+)\)$/.exec(os);
+	const [name, platform, rawArch] = m ? [m[1], m[2], m[3].toLowerCase()] : [os, '', ''];
+	const arch = { x86_64: 'x64', amd64: 'x64', aarch64: 'arm64' }[rawArch] ?? rawArch;
+	let short;
+	let full = name;
+	// Node names Windows by its kernel, "Windows_NT 10.0.26100". Server and
+	// desktop share build numbers, so the build cannot say which release it is.
+	const nt = /^Windows_NT\s+(?:\d+\.)*(\d+)$/i.exec(name);
+	if (nt) {
+		short = 'Windows';
+		full = `Windows build ${nt[1]}`;
+	} else if (/^macOS\b/i.test(name)) {
+		// The major alone names the release, except on 10.x: "macOS 15.2" is "macOS 15".
+		short = /^macOS\s+(?:10\.\d+|\d+)/i.exec(name)?.[0] ?? name;
+	} else {
+		// Up to the first major.minor: "Ubuntu 24.04.5 LTS" is "Ubuntu 24.04".
+		short = /^\D*?\d+(?:\.\d+)?/.exec(name)?.[0] ?? name;
+	}
+	// Linux names its platform; on Windows and macOS the name already says it.
+	const where = [/^linux$/i.test(platform) ? 'Linux' : '', arch].filter(Boolean).join(' ');
+	const title = where ? `${full}, ${where}` : full;
+	return `<span class="os-chip" title="${escapeHtml(title)}">${ICON.computer}${escapeHtml(short)}</span>`;
 }
 
 const kiState = issue => issue.state === 'closed' ? 'Closed' : 'Open';
@@ -1529,7 +1563,7 @@ export function renderReportHtml(report, options = {}) {
 	const prLink = report.pr
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
-	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('') + mergeChip(report.merge);
+	const chips = prLink + report.chips.map(c => `<code>${escapeHtml(c)}</code>`).join('') + mergeChip(report.merge) + osChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));
