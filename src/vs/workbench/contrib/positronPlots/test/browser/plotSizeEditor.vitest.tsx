@@ -10,7 +10,7 @@ import { userEvent, UserEvent } from '@testing-library/user-event';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { BUSY_SHOW_DELAY_MS, PlotSizeEditor, PlotSizeEditorHandle, PlotSizeEditorProps } from '../../browser/modalDialogs/plotSizeEditor.js';
-import { TYPED_SIZE_DELAY_MS } from '../../browser/modalDialogs/plotSizeLimits.js';
+import { PlotSizeUnit, TYPED_SIZE_DELAY_MS } from '../../browser/modalDialogs/plotSizeLimits.js';
 
 const { ariaStatus } = vi.hoisted(() => ({ ariaStatus: vi.fn<(msg: string) => void>() }));
 vi.mock('../../../../../base/browser/ui/aria/aria.js', async importOriginal => ({
@@ -611,5 +611,63 @@ describe('PlotSizeEditor', () => {
 		advance(TYPED_SIZE_DELAY_MS);
 
 		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	describe('in a unit', () => {
+		// Hundredths of an inch, from 1 to 100 in.
+		const INCHES: PlotSizeUnit = { stepsPerUnit: 100, label: 'in', min: 100, max: 10000 };
+
+		function renderInInches(overrides: Partial<PlotSizeEditorProps> = {}) {
+			const ref = createRef<PlotSizeEditorHandle>();
+			const rendered = renderEditor({ unit: INCHES, maxSize: INCHES.max, initialSize: { width: 1100, height: 850 }, ref, ...overrides });
+			const setSize = (width: number, height: number) => act(() => ref.current!.setSize({ width, height }));
+			return { ...rendered, setSize };
+		}
+
+		it('shows sizes in the unit and commits typed decimals as steps', async () => {
+			const { user, onCommit } = renderInInches();
+			expect(widthBox()).toHaveValue(11);
+			expect(heightBox()).toHaveValue(8.5);
+			expect(screen.getByText('in')).toBeInTheDocument();
+
+			await commitTyped(user, widthBox(), '8.27');
+
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 827, height: 850 }, 'typed');
+		});
+
+		it('names the unit in a range error', async () => {
+			const { user } = renderInInches();
+
+			await retype(user, widthBox(), '0.5');
+
+			expect(screen.getByText('Enter at least 1 in.')).toBeInTheDocument();
+		});
+
+		it('keeps the ratio in steps while typing', async () => {
+			const { user } = renderInInches({ keepRatio: true });
+
+			await retype(user, widthBox(), '5.5');
+
+			expect(heightBox()).toHaveValue(4.25);
+		});
+
+		it('shows and commits a size the host sets, as set', async () => {
+			const { onCommit, setSize } = renderInInches();
+
+			setSize(850, 1100);
+
+			expect(widthBox()).toHaveValue(8.5);
+			expect(heightBox()).toHaveValue(11);
+			expect(onCommit).toHaveBeenCalledExactlyOnceWith({ width: 850, height: 1100 }, 'set');
+		});
+
+		it('keeps the ratio of a size the host sets', async () => {
+			const { user, setSize } = renderInInches({ keepRatio: true });
+
+			setSize(850, 1100);
+			await retype(user, widthBox(), '4.25');
+
+			expect(heightBox()).toHaveValue(5.5);
+		});
 	});
 });

@@ -36,10 +36,17 @@ function readFile(path) {
 
 const REPORT_HOST = 'https://positron-reports.tail00da2.ts.net';
 
-/** The one report URL the builds run's publish job can write for a model, or '' without a run id and attempt. */
-export function expectedReportUrl(runId, runAttempt, model) {
+/** The report folder's OS suffix, as the builds run's `os_tag`; any OS but Windows is Linux's. */
+const REPORT_OS_TAGS = { windows: 'windows-x64', linux: 'ubuntu-x64' };
+
+/**
+ * The one report URL the builds run's publish job can write for a model on
+ * `os` (`linux` or `windows`), or '' without a run id and attempt.
+ */
+export function expectedReportUrl(runId, runAttempt, model, os = 'linux') {
 	if (!/^\d+$/.test(String(runId ?? '')) || !/^\d+$/.test(String(runAttempt ?? ''))) { return ''; }
-	return `${REPORT_HOST}/exploratory-report-${runId}-${runAttempt}-${model}-ubuntu-x64/`;
+	const osTag = os === 'windows' ? REPORT_OS_TAGS.windows : REPORT_OS_TAGS.linux;
+	return `${REPORT_HOST}/exploratory-report-${runId}-${runAttempt}-${model}-${osTag}/`;
 }
 
 const isCount = n => Number.isInteger(n) && n >= 0;
@@ -59,9 +66,9 @@ export function tallyFromResult(result) {
 /**
  * The state and report URL per model, the findings tally for each model whose
  * result file carried counts, and the scan job URL for each model whose scan failed.
- * A report URL counts only when it is the one this run publishes to: PR code can upload artifacts.
+ * A report URL counts only when it is the one this run publishes to on `os`: PR code can upload artifacts.
  */
-export function collectResults({ dir, models, runConclusion, timedOutModels, jobs, runId, runAttempt }) {
+export function collectResults({ dir, models, runConclusion, timedOutModels, jobs, runId, runAttempt, os }) {
 	const results = {};
 	const scanUrls = {};
 	const tallies = {};
@@ -69,9 +76,13 @@ export function collectResults({ dir, models, runConclusion, timedOutModels, job
 		const raw = parseJson(readFile(join(dir, `explore-result-${model}.json`)));
 		const result = raw && typeof raw === 'object' && raw.model === model ? raw : null;
 		const urlFile = parseJson(readFile(join(dir, `explore-report-url-${model}.json`)));
-		const expected = expectedReportUrl(runId, runAttempt, model);
+		const expected = expectedReportUrl(runId, runAttempt, model, os);
 		const reportUrl = expected && urlFile?.model === model && urlFile.reportUrl === expected ? expected : '';
 		results[model] = resolveDispatchOutcome({ model, runConclusion, timedOutModels, result, reportUrl });
+		// PR code can write this file, so only a bare commit SHA passes.
+		if (typeof result?.base_sha === 'string' && /^[0-9a-f]{40}$/.test(result.base_sha)) {
+			results[model].baseSha = result.base_sha;
+		}
 		const tally = tallyFromResult(result);
 		if (tally) { tallies[model] = tally; }
 		if (results[model].state === 'scan-failed') {
@@ -135,6 +146,7 @@ function main() {
 		jobs: parseJson(readFile(env.JOBS_FILE || ''), []),
 		runId: env.BUILDS_RUN_ID,
 		runAttempt: env.BUILDS_RUN_ATTEMPT,
+		os: env.EXPLORE_OS,
 	});
 	console.log(JSON.stringify({ results, scanUrls }, null, 2));
 	if (env.GITHUB_OUTPUT) {

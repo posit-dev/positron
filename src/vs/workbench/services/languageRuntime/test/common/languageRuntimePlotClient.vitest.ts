@@ -14,7 +14,7 @@ import { IPositronPlotSizingPolicy } from '../../../positronPlots/common/sizingP
 import { PlotSizingPolicyAuto } from '../../../positronPlots/common/sizingPolicyAuto.js';
 import { PlotSizingPolicyFill } from '../../../positronPlots/common/sizingPolicyFill.js';
 import { PlotSizingPolicyIntrinsic } from '../../../positronPlots/common/sizingPolicyIntrinsic.js';
-import { PlotRenderFormat, PlotResult, PlotSize, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
+import { PlotRenderFormat, PlotResult, PlotSize, PlotUnit, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
 import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PlotClientInstance', () => {
@@ -93,7 +93,17 @@ describe('Positron - PlotClientInstance', () => {
 		client.renderOnce({ width: 640.7, height: 480.2 }, 2);
 
 		expect(renderOnceSpy).toHaveBeenCalledWith({
-			size: { width: 640, height: 480 }, pixel_ratio: 2, format: PlotRenderFormat.Png,
+			size: { width: 640, height: 480 }, unit: PlotUnit.Pixels, pixel_ratio: 2, format: PlotRenderFormat.Png,
+		});
+	});
+
+	it('renderOnce sends an inch size as given, with its unit', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+		client.renderOnce({ width: 7.25, height: 5.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+
+		expect(renderOnceSpy).toHaveBeenCalledWith({
+			size: { width: 7.25, height: 5.5 }, unit: PlotUnit.Inches, pixel_ratio: 1, format: PlotRenderFormat.Pdf,
 		});
 	});
 
@@ -102,7 +112,7 @@ describe('Positron - PlotClientInstance', () => {
 
 		client.renderOnce(undefined, 1, PlotRenderFormat.Svg);
 
-		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, pixel_ratio: 1, format: PlotRenderFormat.Svg });
+		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, unit: PlotUnit.Pixels, pixel_ratio: 1, format: PlotRenderFormat.Svg });
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {

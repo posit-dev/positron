@@ -27,11 +27,14 @@ import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/posit
 import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
-import { PlotSizeEditor } from './plotSizeEditor.js';
+import { PlotSizeCommitSource, PlotSizeEditor } from './plotSizeEditor.js';
+import { kernelPixelsPerInch, orientationOf, PDF_MAX_INCHES, PDF_MIN_INCHES, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, resolvePdfSize } from './pdfPageSize.js';
+import { PdfPageInputs } from './pdfPageInputs.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
-import { usePlotSizeDialog } from './usePlotSizeDialog.js';
+import { PlotSizeDialogUnit, usePlotSizeDialog } from './usePlotSizeDialog.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
-import { BASE_DPI } from './plotSizeLimits.js';
+import { BASE_DPI, PlotSizeUnit } from './plotSizeLimits.js';
+import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 
 export interface SavePlotOptions {
 	uri: string;
@@ -45,6 +48,8 @@ export interface SavePlotOptions {
 	 * on, so remembering it would carry a 1x save on a 1x monitor over to a 2x screen.
 	 */
 	resolutionPicked?: boolean;
+	/** The PDF page size the plot was saved at; undefined for other formats. */
+	pdfSize?: PdfSizeChoice;
 }
 
 export interface SavePlotDialogOptions {
@@ -62,6 +67,8 @@ export interface SavePlotDialogOptions {
 	suggestedFormat?: PlotRenderFormat;
 	/** The pre-selected resolution for raster formats, if it is still offered. */
 	suggestedResolution?: number;
+	/** The pre-selected PDF page size. */
+	suggestedPdfSize?: PdfSizeChoice;
 	/** The element to show the dialog in; defaults to the active window's. */
 	container?: HTMLElement;
 }
@@ -90,6 +97,40 @@ interface DirectoryState {
  */
 const EXTRA_ROWS_HEIGHT = 150;
 
+/**
+ * Room for the PDF page row (Size and Orientation): a labeled drop-down as tall as Format (49px)
+ * and a 10px gap. It is kept free whatever the format, so choosing PDF doesn't push the dialog
+ * out of the window.
+ */
+const PDF_PAGE_ROW_HEIGHT = 59;
+
+/** Hundredths of an inch: a PDF page's width and height are typed to two decimal places. */
+const STEPS_PER_INCH = 100;
+
+/** The PDF page sizes the size editor accepts, from 1 to 100 inches a side. */
+const INCH_UNIT: PlotSizeUnit = {
+	stepsPerUnit: STEPS_PER_INCH,
+	label: localize('positron.savePlotModalDialog.inches', "in"),
+	min: PDF_MIN_INCHES * STEPS_PER_INCH,
+	max: PDF_MAX_INCHES * STEPS_PER_INCH,
+};
+
+const toSteps = (inches: IPlotSize): IPlotSize => ({
+	width: Math.round(inches.width * STEPS_PER_INCH),
+	height: Math.round(inches.height * STEPS_PER_INCH),
+});
+
+const toInches = (steps: IPlotSize): IPlotSize => ({
+	width: steps.width / STEPS_PER_INCH,
+	height: steps.height / STEPS_PER_INCH,
+});
+
+/**
+ * A PDF page has no size on screen for its preview to be scaled down from, so it gets no note.
+ * Whether its preview fits only reflects how the page compares with the preview area at open.
+ */
+const noScaledNote = () => undefined;
+
 const FORMATS = [PlotRenderFormat.Png, PlotRenderFormat.Jpeg, PlotRenderFormat.Svg, PlotRenderFormat.Pdf, PlotRenderFormat.Tiff];
 
 const savedScaledNote = (size: IPlotSize, resolution: number) => resolution === 1
@@ -112,6 +153,27 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		resolutions, DOM.getWindow(renderer.container).devicePixelRatio, options.suggestedResolution));
 	// Whether the user picked a resolution, rather than keeping the default.
 	const [resolutionPicked, setResolutionPicked] = useState(false);
+	// The PDF page: the Plot Pane preset converts the pane's pixels at the plot kernel's own pixels
+	// per inch, which is also what the PNG preview of a page is drawn at.
+	const [pixelsPerInch] = useState(() => kernelPixelsPerInch(plotClient.metadata.language));
+	const [paneInches] = useState(() => plotPaneInches(plotClient.lastRender?.size, intrinsicSize, pixelsPerInch));
+	const [pdfChoice, setPdfChoice] = useState<PdfSizeChoice>(() => {
+		const suggested = options.suggestedPdfSize;
+		// The Plot Pane preset follows the current pane, so a remembered orientation is ignored.
+		if (!suggested || suggested.preset === 'plotPane') {
+			return { preset: 'plotPane', orientation: orientationOf(paneInches.width, paneInches.height, 'landscape') };
+		}
+		return suggested;
+	});
+	// The latest page, set together with the state. Save reads it: Save first commits a size still
+	// being typed, which changes the page after this render's callbacks were made.
+	const pdfChoiceRef = useRef(pdfChoice);
+	const updatePdfChoice = (choice: PdfSizeChoice) => {
+		pdfChoiceRef.current = choice;
+		setPdfChoice(choice);
+	};
+	const pdfSize = resolvePdfSize(pdfChoice, paneInches);
+	const isPdf = format === PlotRenderFormat.Pdf;
 	const inputRef = useRef<HTMLInputElement>(null!);
 	// Set while a save is under way, so a second press cannot prompt or save twice.
 	const savingRef = useRef(false);
@@ -153,7 +215,32 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 			format,
 			resolution: isRasterFormat(format) ? resolution : undefined,
 			resolutionPicked,
+			// A PDF saved at its intrinsic size has no page size to remember.
+			pdfSize: isPdf && !useIntrinsic ? pdfChoiceRef.current : undefined,
 		}));
+	};
+
+	// A PDF is sized in inches. The page is drawn in inches, and its preview is a PNG drawn at the
+	// kernel's pixels per inch, which the kernel lays out as the same page.
+	const pdfUnit: PlotSizeDialogUnit | undefined = isPdf ? {
+		editor: INCH_UNIT,
+		previewPixelsPerUnit: pixelsPerInch,
+		drawUnit: PlotUnit.Inches,
+		initialSize: toSteps(pdfSize),
+	} : undefined;
+
+	// Typing or dragging a page size makes it a custom size.
+	const commitHandler = (steps: IPlotSize, source: PlotSizeCommitSource) => {
+		if (!isPdf || source === 'set') {
+			return;
+		}
+		const inches = toInches(steps);
+		updatePdfChoice({
+			preset: 'custom',
+			orientation: orientationOf(inches.width, inches.height, pdfChoiceRef.current.orientation),
+			width: inches.width,
+			height: inches.height,
+		});
 	};
 
 	const dialog = usePlotSizeDialog({
@@ -161,11 +248,41 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		renderer,
 		resolution: drawResolution,
 		intrinsic: useIntrinsic,
-		extraHeight: EXTRA_ROWS_HEIGHT,
+		extraHeight: EXTRA_ROWS_HEIGHT + PDF_PAGE_ROW_HEIGHT,
 		logLabel: 'Save Plot',
 		errorMessage: message => localize('positron.savePlotModalDialog.errorSavingPlot', "Error saving plot: {0}", message),
 		onAccept: () => void saveHandler(),
+		unit: pdfUnit,
+		onCommit: commitHandler,
 	});
+
+	/** Chooses a page and shows its size in the size editor. */
+	const choosePdfPage = (choice: PdfSizeChoice) => {
+		updatePdfChoice(choice);
+		dialog.editorRef.current?.setSize(toSteps(resolvePdfSize(choice, paneInches)));
+	};
+
+	const pdfPresetChangedHandler = (preset: PdfPreset) => {
+		if (preset === 'custom') {
+			// Custom starts from the page shown, so picking it changes nothing until a size is typed.
+			choosePdfPage({ preset, orientation: pdfChoice.orientation, width: pdfSize.width, height: pdfSize.height });
+		} else if (preset === 'plotPane') {
+			// The pane's own shape, as at open.
+			choosePdfPage({ preset, orientation: orientationOf(paneInches.width, paneInches.height, pdfChoice.orientation) });
+		} else {
+			choosePdfPage({ preset, orientation: pdfChoice.orientation });
+		}
+	};
+
+	const pdfOrientationChangedHandler = (orientation: PdfOrientation) => {
+		if (orientation === pdfChoice.orientation) {
+			return;
+		}
+		// A custom page turns by swapping its sides; a preset is laid out in the new orientation.
+		choosePdfPage(pdfChoice.preset === 'custom'
+			? { preset: 'custom', orientation, width: pdfSize.height, height: pdfSize.width }
+			: { preset: pdfChoice.preset, orientation });
+	};
 
 	const updatePath = async (path: URI) => {
 		try {
@@ -248,7 +365,16 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						'positron.savePlotModalDialog.invalidNameError',
 						"Plot name cannot be empty."
 					)}</div>}
+					{isPdf && <PdfPageInputs
+						disabled={dialog.busy || useIntrinsic}
+						orientation={pdfChoice.orientation}
+						preset={pdfChoice.preset}
+						onOrientationChanged={pdfOrientationChangedHandler}
+						onPresetChanged={pdfPresetChangedHandler}
+					/>}
 					<PlotSizeEditor
+						// Pixels and inches are separate sizes, so switching to or from PDF starts the editor over.
+						key={isPdf ? 'inches' : 'pixels'}
 						{...dialog.editorProps}
 						extraOptions={intrinsicSize && <Checkbox
 							disabled={dialog.busy}
@@ -265,7 +391,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						keepRatio={options.keepRatio}
 						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}
 						resolution={drawResolution}
-						scaledNote={savedScaledNote}
+						scaledNote={isPdf ? noScaledNote : savedScaledNote}
 						onKeepRatioChange={options.onKeepRatioChange}
 					>
 						{isRasterFormat(format) && <label className='plot-size-extra'>{localize('positron.savePlotModalDialog.resolution', "Resolution")}

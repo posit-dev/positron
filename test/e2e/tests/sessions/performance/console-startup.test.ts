@@ -30,10 +30,11 @@ test.describe('Sessions: Console Startup', {
 	for (const { lang, runtime, target } of LANGUAGES) {
 		test(`Console Start: ${lang}`, { tag: lang === 'Python' ? [tags.PYTHON] : [tags.ARK] }, async function ({ sessions, metric }) {
 			// `reuse: false` forces a fresh create path rather than piggybacking on an existing idle session.
+			// `acceptBaseInstall` keeps the wait for a Python environment (up to 15 s) out of the timing.
 			let sessionName = '';
 
 			const { duration_ms } = await metric.sessions.start(async () => {
-				const info = await sessions.start(runtime, { reuse: false });
+				const info = await sessions.start(runtime, { reuse: false, acceptBaseInstall: true });
 				sessionName = info.name;
 			}, target, {
 				language: lang,

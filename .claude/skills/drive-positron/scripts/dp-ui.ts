@@ -10,7 +10,7 @@
 // view's accessibility tree, so a click that did nothing says so. ui.sh wraps
 // these.
 
-import { count, Exit, inPage, log, logRead, notACommand, parse, seconds, treeLine, usage, type Json, type PageFn, type Parsed } from './dp-lib.ts';
+import { count, Exit, inPage, isSetVariable, log, logRead, notACommand, parse, seconds, treeLine, usage, type Json, type PageFn, type Parsed } from './dp-lib.ts';
 
 interface Target { scope: string; role: string; name: string; partial: boolean; nth: number; watch: string; right?: boolean }
 
@@ -174,11 +174,14 @@ const readView: PageFn<{ scopes: string[] }> = async (_page, a, lib) => {
 	}
 	const trees: Record<string, string> = {};
 	const missing: string[] = [];
+	const why: string[] = [];
 	for (const name of a.scopes) {
 		const sc = await lib.scope(name);
-		if ('loc' in sc && sc.loc) { trees[name] = await lib.snapshot(sc.loc); } else { missing.push(name); }
+		if ('loc' in sc && sc.loc) { trees[name] = await lib.snapshot(sc.loc); } else { missing.push(name); why.push(String(sc.error)); }
 	}
-	return { ok: Object.keys(trees).length > 0, trees, ...(missing.length ? { missing } : {}) };
+	const ok = Object.keys(trees).length > 0;
+	// None on screen fails as one view does: with each view's own sentence.
+	return { ok, trees, ...(missing.length ? { missing } : {}), ...(ok ? {} : { error: `none of these views is on screen: ${why.join(' | ')}` }) };
 };
 
 /**
@@ -336,14 +339,34 @@ function readout(out: Json): string {
 		.filter(Boolean).join('; ') || (out.changed === false ? 'nothing changed' : '');
 }
 
+/** `out` with the value of $name shown as "$name" in every string, also in a diff line cut short in the value. */
+export function hideValue(out: Json, value: string, name: string): Json {
+	const hide = (s: string): string => {
+		s = s.split(value).join(`$${name}`);
+		if (s.endsWith('...')) {
+			const body = s.slice(0, -3);
+			for (let i = Math.max(0, body.length - value.length + 1); i < body.length; i++) {
+				if (value.startsWith(body.slice(i))) { return `${body.slice(0, i)}$${name}...`; }
+			}
+		}
+		return s;
+	};
+	const walk = (v: unknown): unknown => typeof v === 'string' ? hide(v)
+		: Array.isArray(v) ? v.map(walk)
+			: v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+				: v;
+	return walk(out) as Json;
+}
+
 const target = (p: Parsed, role: string, name: string): Target =>
 	({ scope: String(p.flags.in ?? ''), role, name, partial: !!p.flags.partial, nth: count(p, 'nth', 0, 1, 'which match to take, 1 = first'), watch: String(p.flags.watch ?? '') });
 
 export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 	ui: argv => {
-		const p = parse(argv, ['session', 'in', 'nth', 'wait', 'watch', 'for', 'every'], { click: 3, fill: 3, check: 3, choose: 4, watch: 2 }, ['partial', 'right', 'enter']);
+		const p = parse(argv, ['session', 'in', 'nth', 'wait', 'watch', 'for', 'every', 'env'], { click: 3, fill: 3, check: 3, choose: 4, watch: 2 }, ['partial', 'right', 'enter']);
 		if (p.flags.help || !p.rest[0]) { usage('ui.sh'); }
 		const [cmd, ...r] = p.rest;
+		if (p.flags.env !== undefined && cmd !== 'fill') { throw new Exit(2, { ok: false, error: '--env is for fill only' }); }
 		const wait = seconds(p, 'wait', 2) * 1000;
 		const need = (k: number, what: string) => { if (r.length < k) { throw new Exit(2, { ok: false, error: `give ${what}` }); } };
 		let out: Json;
@@ -356,15 +379,31 @@ export const uiCommands: Record<string, (argv: string[]) => Json | string> = {
 				need(2, 'the role and the name, such as button "Save"');
 				out = inPage(p.session, action, { ...target(p, r[0], r[1]), right: !!p.flags.right, kind: 'click', text: '', want: '', wait });
 				break;
-			case 'fill':
-				need(2, 'the field name and the text');
+			case 'fill': {
+				// --env reads the value here, so it never passes through the shell
+				// (Git Bash rewrites a /path argument) or into the log.
+				const env = p.flags.env === undefined ? '' : String(p.flags.env);
+				// Not repeated in the error: it may be a value, such as an expanded "$TOKEN".
+				if (p.flags.env !== undefined && !isSetVariable(env)) { throw new Exit(1, { ok: false, error: '--env takes the name of a variable that is set, not a value; nothing was filled' }); }
+				if (env && r.length > 1) { throw new Exit(2, { ok: false, error: 'give the field name and --env VAR, not the text too' }); }
+				need(env ? 1 : 2, 'the field name and the text, or --env VAR');
+				const text = env ? String(process.env[env]) : r[1];
 				// A field can be a textbox, a spinbutton (a number), or a combobox; take the first that matches.
 				out = { ok: false, error: `no field named "${r[0]}"` };
 				for (const role of ['textbox', 'spinbutton', 'combobox', 'searchbox']) {
-					out = inPage(p.session, action, { ...target(p, role, r[0]), kind: 'fill', text: r[1], want: '', wait });
+					out = inPage(p.session, action, { ...target(p, role, r[0]), kind: 'fill', text, want: '', wait });
 					if (out.ok || !/^no visible /.test(String(out.error))) { break; }
 				}
+				if (env) {
+					// A field that changes what it is given would show an altered copy of the value.
+					if (!out.ok && String(out.error).includes(' after filling "')) {
+						out = { ...out, error: `"${r[0]}" does not hold the value of $${env} after filling: the field changed it` };
+					}
+					out = hideValue(out, text, env);
+					r[1] = `$${env}`;
+				}
 				break;
+			}
 			case 'check':
 				need(2, 'the checkbox name and on or off');
 				if (r[1] !== 'on' && r[1] !== 'off') { throw new Exit(2, { ok: false, error: 'on or off' }); }
