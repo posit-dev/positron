@@ -158,9 +158,10 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          AUTHOR: ${{ github.event.issue.user.login }}
         run: |
           bash .github/actions/pr-exploratory-test/run-builds.sh \
-            pr-test-checker.yml main "pete #$PR_NUMBER ($POSITRON_RUN)" 1800 "$RUNNER_TEMP/pete" "pr-test-checker-$PR_NUMBER" \
+            pr-test-checker.yml main "$AUTHOR · pr #$PR_NUMBER · pete ($POSITRON_RUN)" 1800 "$RUNNER_TEMP/pete" "pr-test-checker-$PR_NUMBER" \
             -f "pr_number=$PR_NUMBER" -f "positron_run=$POSITRON_RUN"
 
       - name: Post the verdict

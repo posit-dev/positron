@@ -44,6 +44,13 @@ describe('secretScrub', () => {
 		expect(data.toString('utf8')).toBe('a *** b');
 	});
 
+	it.each(['utf16le', 'utf16be'] as const)('scrubs a secret in a %s file', encoding => {
+		const encode = (text: string) => encoding === 'utf16le' ? Buffer.from(text, 'utf16le') : Buffer.from(text, 'utf16le').swap16();
+		const { data, replaced } = scrubBuffer(encode(`a ${SECRET} b`), secrets);
+		expect(replaced).toBe(1);
+		expect(data.equals(encode('a *** b'))).toBe(true);
+	});
+
 	it('replaces the longer form first', () => {
 		const long = 'fake-value-123456';
 		const { data, replaced } = scrubBuffer(Buffer.from(`${long}-extra`), [

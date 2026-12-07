@@ -64,27 +64,28 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 			const none = p.error.startsWith('no row matches');
 			const several = / rows match /.test(p.error);
 			const all = (a.name && none) || several ? await lib.allRows() : null;
-			const fits = lib.hasWords(several ? a.words : a.word);
-			const rows = (all?.rows ?? []).filter(r => ofLanguage(r) && fits(r));
+			const rows = lib.withWords((all?.rows ?? []).filter(ofLanguage), several ? a.words : a.word);
 			const ours = rows.map(lib.shownAs);
+			// The path under each, which --name can name too: two rows can differ only there.
+			const shown = { shown: ours, paths: rows.map(r => r.detail) };
 			// Several match and no --name: take the first in picker order, where
 			// Suggested leads, as a person would. With --name, the agent meant one.
 			if (several && !a.name && rows.length && await lib.scrollToRow(rows[0].index)) {
 				const row = rows[0];
 				await lib.clickRow({ ...row, occurrence: (await lib.rows()).filter(r => r.index < row.index && lib.shownAs(r) === ours[0]).length });
 				// Two installs can read the same: each is listed.
-				return { ok: true, runtime: row.label, picked: ours[0], others: ours.slice(1) };
+				return { ok: true, runtime: row.label, path: row.detail, picked: ours[0], others: ours.slice(1) };
 			}
 			// Interpreter discovery lists languages one by one: say whether this one has any row yet.
 			const listed = ours.length > 0 || (await lib.rows()).some(ofLanguage);
 			await lib.closeQuickInput();
 			const more = all?.complete ? {} : { more: 'the picker lists more rows than were read' };
-			const how = 'pass words from one of the rows in "shown" as --name, in the order the row shows them, such as its version';
+			const how = 'pass words from one of the rows in "shown" as --name, in the order the row shows them, such as its version, or a part of its path in "paths"';
 			if (ours.length && none) {
-				return { ok: false, error: `--name "${a.name}" matches no ${a.word} interpreter the picker could pick; ${how}`, shown: ours, ...more, listed };
+				return { ok: false, error: `--name "${a.name}" matches no ${a.word} interpreter the picker could pick; ${how}`, ...shown, ...more, listed };
 			}
 			if (ours.length > 1) {
-				return { ok: false, error: `${ours.length} ${a.word} interpreters match${a.name ? ` --name "${a.name}"` : ''}; ${how}`, shown: ours, ...more, listed };
+				return { ok: false, error: `${ours.length} ${a.word} interpreters match${a.name ? ` --name "${a.name}"` : ''}; ${how}`, ...shown, ...more, listed };
 			}
 			return { ...p, listed };
 		}
@@ -93,7 +94,7 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 			return { ok: false, error: `the matching row is not a ${a.word} interpreter: ${p.row.label}` };
 		}
 		await lib.clickRow(p.row);
-		return { ok: true, runtime: p.row.label };
+		return { ok: true, runtime: p.row.label, path: p.row.detail };
 	};
 	// Right after launch the picker can list no row of this language yet: wait
 	// for discovery (up to 30 s), reopening the picker every 2 s.
@@ -111,8 +112,9 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 		return listed === false ? { ...r, error: `${r.error}: no ${word} interpreter was listed after waiting 30 s for interpreter discovery` } : r;
 	}
 	log('start-session.sh', session, String(chosen.runtime) + (chosen.picked ? ` (first of: ${[chosen.picked, ...(chosen.others as string[])].join('; ')})` : ''));
-	// Ready: a new console of this language is active, its input is there, and
-	// nothing is running. A dialog (create a virtual environment?) holds start-up.
+	// Ready: a new console of this language is active, its input is there, nothing
+	// is running, and its "started." line shows (Ready moves focus, closing menus).
+	// A dialog (create a virtual environment?) holds start-up.
 	// runs in run-code
 	const wait: PageFn<{ lang: string; before: string[]; timeout: number; answer: string }> = async (page, a, lib) => {
 		const end = Date.now() + a.timeout * 1000;
@@ -126,7 +128,7 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 			const ready = !!id && await page.evaluate(({ i, c }) => {
 				const inst = document.querySelector(`[data-testid="${c.instanceTestId}${i}"]`);
 				return !!inst?.querySelector(c.inputEditContext) && !document.querySelector(c.busy);
-			}, { i: id, c: lib.css.console });
+			}, { i: id, c: lib.css.console }) && !(await lib.starting()).includes(id);
 			// The name as consoles() reads it: the tab's, or with one session (no tabs) its status line.
 			if (ready) { return { ok: true, sessionId: id, session: c.sessions.find(t => t.id === id)?.name || null, ...(answered.length ? { answered } : {}) }; }
 			const d = await lib.dialogs();
@@ -148,7 +150,7 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 	const ids = [...(before.tabs as { id: string }[]).map(t => t.id), String(before.active)].filter(Boolean);
 	const r = inPage(session, wait, { lang: language, before: ids, timeout, answer });
 	if (r.answered) { log('start-session.sh', session, `answered ${(r.answered as string[]).join('; ')}`); }
-	return { ok: r.ok, started: true, runtime: chosen.runtime, ...(chosen.picked ? { picked: chosen.picked, others: chosen.others } : {}), sessionId: r.sessionId ?? null, ...(r.ok ? { session: r.session, ...(r.answered ? { answered: r.answered } : {}) } : { error: r.error, dialogs: r.dialogs }) };
+	return { ok: r.ok, started: true, runtime: chosen.runtime, ...(chosen.path ? { path: chosen.path } : {}), ...(chosen.picked ? { picked: chosen.picked, others: chosen.others } : {}), sessionId: r.sessionId ?? null, ...(r.ok ? { session: r.session, ...(r.answered ? { answered: r.answered } : {}) } : { error: r.error, dialogs: r.dialogs }) };
 }
 
 /**
