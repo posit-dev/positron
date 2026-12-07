@@ -82,7 +82,8 @@ function errorFromJson(e) {
 	return withMetaHtml({ source: e.source, meta, count, message: e.message, frames, raw });
 }
 
-function findingFromJson(f) {
+/** A finding as the page shows it. `ownPr` is the run's own PR, which is never one of its matches. */
+function findingFromJson(f, ownPr) {
 	const steps = (f.steps ?? []).map(stepFromJson);
 	const named = (f.preconditions ?? [])
 		.filter(p => p.text && !isDefaultsOnly(p.text))
@@ -107,10 +108,11 @@ function findingFromJson(f) {
 		verified: f.verified ?? null,
 		// The fields the verifier rewrote, such as `cause`; the page marks them.
 		corrected: f.corrected ?? [],
-		known: f.known ?? [],
+		// A match on the PR under test reads as another PR that may fix it, so it is dropped.
+		known: (f.known ?? []).filter(n => Number(n) !== ownPr),
 		intended: f.intended ?? [],
 		// The matches the verifier confirmed are the same bug, each with why.
-		dupes: f.dupes ?? [],
+		dupes: (f.dupes ?? []).filter(d => Number(d?.issue) !== ownPr),
 		// The finding replayed on a build of main, which decides its Origin.
 		main: f.main ?? null,
 		// The source that suggests the behavior is intended, when one does.
@@ -179,7 +181,8 @@ export function reportFromJson(json, { ledger } = {}) {
 	const header = json.header ?? {};
 	// Worst first, then by number, so the numbers run in order within a severity.
 	const rank = { major: 0, moderate: 1, minor: 2 };
-	const findings = (json.findings ?? []).map(findingFromJson)
+	const ownPr = Number(header.pr?.number) || null;
+	const findings = (json.findings ?? []).map(f => findingFromJson(f, ownPr))
 		.sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3) || a.n - b.n);
 	const fromLedger = parseLedger(ledger);
 	const coverage = fromLedger ?? { exercised: [], notExercised: [], notExercisedListed: true };

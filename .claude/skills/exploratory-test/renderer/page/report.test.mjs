@@ -1467,6 +1467,23 @@ test('a run with no comparison shows no tabs, info, badges or group labels', () 
 	assert.equal(cardGroup(render(ORIGINS, { ledger: FULL_LEDGER, changeBase: USABLE }), 1), undefined);
 });
 
+test('the run\'s own PR is never one of a finding\'s matches, in the table, on the card or in its prompt', () => {
+	const own = { number: 8200, kind: 'pr', state: 'open', title: 'Keep zoom', createdAt: '2026-08-20T00:00:00Z', summary: 'Keeps the zoom level.' };
+	const onPr = json => ({ ...json, header: { ...json.header, pr: { repo: 'posit-dev/positron', number: 8200 } } });
+	const html = fullHtml(onPr(fullWith(1, { known: [8200, 2330], dupes: [{ issue: 8200, why: 'same zoom' }] })), { issueRefs: [...ISSUE_REFS, own] });
+	assert.doesNotMatch(findingRow(html, 1), /8200|Fix in PR\?/);
+	assert.match(findingRow(html, 1), /#2330/);
+	assert.doesNotMatch(between(card(html, 1), '<div class="meta">', '</div>'), /8200|Fix in PR\?/);
+	// Its Context still names the PR under test.
+	assert.doesNotMatch(promptText(html, 1), /issues\/8200/);
+	assert.match(promptText(html, 1), /issues\/2330/);
+	// With no other match, the row shows the dash like any row with nothing related.
+	const alone = fullHtml(onPr(fullWith(1, { known: [8200] })), { issueRefs: [...ISSUE_REFS, own] });
+	assert.match(findingRow(alone, 1), /<span class="og-sr">Nothing related<\/span>/);
+	// The same PR is still a match on a run of another PR.
+	assert.match(findingRow(fullHtml(fullWith(1, { known: [8200] }), { issueRefs: [...ISSUE_REFS, own] }), 1), /Fix in PR\?/);
+});
+
 test('the findings table is Severity, Finding and Related, with no Origin column', () => {
 	assert.match(REPORT_CSS, /\.findings-grid\{grid-template-columns:110px minmax\(0,1fr\) 156px\}/);
 	const html = grouped();
