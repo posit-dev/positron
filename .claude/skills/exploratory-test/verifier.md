@@ -159,6 +159,19 @@ to mark each finding, so nothing else goes in it:
   keeps the source as a hint, and bug shows the finding as one, counted.
   Leave it out when you agree, or when you give `byDesign`, which replaces
   the source instead.
+  A linked issue that is still open, and the word that links it
+  ("Addresses" rather than "Fixes"), say nothing about the change's scope:
+  many PRs leave their issue to be closed by hand, or are one of several
+  toward it. Neither is a reason to set a finding back to a bug. When the
+  PR's title, summary or trade-offs limit the change to a narrower case, the
+  finding falls outside it, and its replay on main (its `main`) shows the
+  same behavior, it stays possibly by design: leave `intent` out, and keep
+  its `known` matches. Set it back to a bug when the behavior happens only
+  in this change, since a regression is never out of scope, or when the PR
+  states no narrower scope and the finding is the linked issue's main
+  example. A PR statement that names the gap outright, such as a trade-off
+  that says a case is not covered, settles it: give `byDesign` with that
+  statement.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its

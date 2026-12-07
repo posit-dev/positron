@@ -145,6 +145,45 @@ test('applyVerification lets the verifier put a Possibly by design finding back 
 	assert.equal(kept.overturned, undefined);
 });
 
+// The scope rule in verifier.md: each case is the reply the rule asks for, and what the page gets from it.
+const SCOPE_HINT = 'The PR summary limits the change to when inline output is on.';
+
+test('a Possibly by design finding outside the PR\'s stated scope, which main shares, stays one with its matches', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts([1, 'confirmed', { known: [4338] }]));
+	assert.equal(out.findings[0].design, SCOPE_HINT);
+	assert.deepEqual(out.findings[0].known, [4338]);
+	assert.equal(out.findings[0].overturned, undefined);
+});
+
+test('a Possibly by design finding goes back to a bug when it happens only in the change, or the PR states no narrower scope', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'Main does not show it, so the change caused it.' } }],
+		[2, 'confirmed', { known: [4338], intent: { to: 'bug', reason: 'The PR states no narrower scope, and this is #4338\'s own example.' } }],
+	));
+	for (const f of out.findings) {
+		assert.equal(f.design, undefined);
+		assert.equal(f.overturned.to, 'bug');
+	}
+	assert.deepEqual(out.findings[1].known, [4338]);
+});
+
+test('a PR statement that names the gap outright makes a Possibly by design finding Intended', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts([1, 'false positive', { byDesign: 'The PR trade-offs say inline output off is not covered.' }]));
+	assert.equal(out.findings[0].byDesign, 'The PR trade-offs say inline output off is not covered.');
+	assert.equal(out.findings[0].overturned, undefined);
+});
+
+test('buildVerifyPrompt says an open issue or its linking word is no reason to call a finding a bug', () => {
+	const prompt = buildVerifyPrompt(VERIFIER, RUN).replace(/\s+/g, ' ');
+	assert.match(prompt, /A linked issue that is still open, and the word that links it \("Addresses" rather than "Fixes"\), say nothing about the change's scope/);
+	assert.match(prompt, /it stays possibly by design: leave `intent` out, and keep its `known` matches/);
+	assert.match(prompt, /a regression is never out of scope/);
+	assert.match(prompt, /names the gap outright, .* settles it: give `byDesign`/);
+});
+
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {
 	const r = parseVerifyReply(reply(verdicts([1, 'confirmed', {
 		known: [15102, 15200],

@@ -506,7 +506,12 @@ message that suggests the behavior is meant but does not cover the exact case
 you saw: keep the finding, and set `design` to one line that names the source
 and what it says ("The comment on openPanel says it reuses an open
 panel, but not when one is opened from the menu."). The page marks it Possibly by
-design and does not count it as a bug. A Cause never quotes code that explains
+design and does not count it as a bug. When the PR's title, summary or
+trade-offs limit the change to a narrower case and the finding falls outside
+it, that is a hint too: set `design` to the statement. When the PR names the
+gap outright, such as a trade-off that says a case is not covered, it settles
+it: set `byDesign`. A linked issue that is still open, or linked with
+"Addresses" rather than "Fixes", says nothing about scope either way. A Cause never quotes code that explains
 the behavior as deliberate while calling it a bug: that finding gets
 `byDesign` or `design`.
 
