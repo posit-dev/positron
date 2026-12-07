@@ -230,7 +230,7 @@ const inputHistoryConfigurationNode: IConfigurationNode = {
 	...replConfigurationBaseNode,
 	properties: {
 		'console.inputHistorySize': {
-			order: 6,
+			order: 5,
 			type: 'number',
 			markdownDescription: nls.localize('console.inputHistorySize', "The number of recent commands to store for each language. Set to 0 to disable history storage."),
 			'default': 1000,

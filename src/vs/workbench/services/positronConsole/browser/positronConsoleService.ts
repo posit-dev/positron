@@ -300,7 +300,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font ligatures.
 		'console.fontLigatures': {
-			order: 12,
+			order: 11,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -325,7 +325,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font variations.
 		'console.fontVariations': {
-			order: 13,
+			order: 12,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -341,7 +341,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font weight.
 		'console.fontWeight': {
-			order: 10,
+			order: 9,
 			type: 'string',
 			enum: ['normal', 'bold'],
 			enumDescriptions: [
@@ -353,7 +353,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Letter spacing.
 		'console.letterSpacing': {
-			order: 11,
+			order: 10,
 			type: 'number',
 			minimum: -5,
 			maximum: 20,
@@ -372,7 +372,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Scrollback size.
 		'console.scrollbackSize': {
-			order: 5,
+			order: 4,
 			type: 'number',
 			'minimum': 1_000,
 			'maximum': 20_000,
@@ -407,14 +407,14 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to show the resource monitor in the console tab list
 		'console.showResourceMonitor': {
-			order: 9,
+			order: 8,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('console.showResourceMonitor', "Controls whether the resource monitor (CPU and memory usage) is shown in the console. The monitor appears in the console tabs when they are shown, or in the console action bar when they are hidden."),
 		},
 		// Whether to show the console tab list
 		[CONSOLE_TABS_ENABLED_SETTING_ID]: {
-			order: 7,
+			order: 6,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('positron.console.tabs.enabled', "Controls whether console tabs display as a list to the side of the console. When this is disabled a dropdown will display instead."),
@@ -429,14 +429,14 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to check submitted code for completeness before running it
 		'console.promptWhenIncomplete': {
-			order: 8,
+			order: 7,
 			type: 'boolean',
 			default: true,
 			description: localize('positron.console.promptWhenIncomplete', "When enabled, code submitted in the Console is checked for completeness first; if it is incomplete, the Console prompts for more input instead of running it. When disabled, submitted code runs immediately without a completeness check."),
 		},
 		// The source of inline suggestions (ghost text) in the Console input
 		[inlineSuggestionsSettingId]: {
-			order: 4,
+			order: 13,
 			type: 'string',
 			enum: ['historyAndFiles', 'history', 'off'],
 			enumDescriptions: [
