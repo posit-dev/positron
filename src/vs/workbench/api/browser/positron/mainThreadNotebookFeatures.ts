@@ -30,6 +30,7 @@ import { CACHE_VERSION, ICachedCellOutput, IQuartoOutputCacheService, isPushable
 import { isQuartoOrRmdFile } from '../../../contrib/positronQuarto/common/positronQuartoConfig.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
+import { ExtensionHostKind } from '../../../services/extensions/common/extensionHostKind.js';
 
 /**
  * Main thread implementation of notebook features for extension host communication.
@@ -205,13 +206,14 @@ export class MainThreadNotebookFeatures implements MainThreadNotebookFeaturesSha
 	}
 
 	/**
-	 * The workbench sees user data under the user-data scheme, which the file layer maps to the same
-	 * path under `file`. A local extension host runs on that filesystem, so it gets the `file` URI. A
-	 * remote one does not (the cache is on the client machine), so it keeps the user-data scheme and
-	 * the caller can tell that it cannot read the path.
+	 * The workbench sees user data under the user-data scheme, which the desktop file layer maps to
+	 * the same path under `file`. A local Node.js extension host runs on that filesystem, so it gets
+	 * the `file` URI. Any other host keeps the user-data scheme, so the caller can tell that it cannot
+	 * read the path: a remote host is on another machine, and a web worker host has no filesystem
+	 * (on the web, user data lives in browser storage).
 	 */
 	private _forExtensionHost(uri: URI): URI {
-		return uri.scheme === Schemas.vscodeUserData && !this._extHostContext.remoteAuthority
+		return uri.scheme === Schemas.vscodeUserData && this._extHostContext.extensionHostKind === ExtensionHostKind.LocalProcess
 			? uri.with({ scheme: Schemas.file })
 			: uri;
 	}

@@ -10,6 +10,7 @@ import { constObservable } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { isEqual } from '../../../../../base/common/resources.js';
 import { IExtHostContext } from '../../../../services/extensions/common/extHostCustomers.js';
+import { ExtensionHostKind } from '../../../../services/extensions/common/extensionHostKind.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -395,12 +396,12 @@ describe('MainThreadNotebookFeatures output cache', () => {
 
 	/**
 	 * Builds the features against a cache service that reports the given directory, for an extension
-	 * host that is local (no remote authority) or remote.
+	 * host of the given kind.
 	 */
-	function createCacheFeatures(remoteAuthority: string | null = null): { features: MainThreadNotebookFeatures } {
+	function createCacheFeatures(extensionHostKind = ExtensionHostKind.LocalProcess): { features: MainThreadNotebookFeatures } {
 		const cacheService = stubInterface<IQuartoOutputCacheService>({ cacheDirectory: CACHE_DIR });
 		const features = new MainThreadNotebookFeatures(
-			stubInterface<IExtHostContext>({ remoteAuthority }),
+			stubInterface<IExtHostContext>({ extensionHostKind }),
 			stubInterface<IEditorService>(),
 			stubInterface<IPositronNotebookService>(),
 			stubInterface<ILogService>(),
@@ -414,7 +415,7 @@ describe('MainThreadNotebookFeatures output cache', () => {
 		return { features };
 	}
 
-	it('$getOutputCache reports the cache directory under file: for a local extension host, with the layout version', async () => {
+	it('$getOutputCache reports the cache directory under file: for a local Node.js extension host, with the layout version', async () => {
 		const { features } = createCacheFeatures();
 
 		const cache = await features.$getOutputCache();
@@ -426,7 +427,16 @@ describe('MainThreadNotebookFeatures output cache', () => {
 	});
 
 	it('$getOutputCache keeps the user-data scheme for a remote extension host, where the directory is not on its filesystem', async () => {
-		const { features } = createCacheFeatures('ssh-remote+host');
+		const { features } = createCacheFeatures(ExtensionHostKind.Remote);
+
+		const cache = await features.$getOutputCache();
+
+		expect(URI.revive(cache!.uri).scheme).toBe('vscode-userdata');
+		features.dispose();
+	});
+
+	it('$getOutputCache keeps the user-data scheme for a web worker extension host, which has no filesystem', async () => {
+		const { features } = createCacheFeatures(ExtensionHostKind.LocalWebWorker);
 
 		const cache = await features.$getOutputCache();
 

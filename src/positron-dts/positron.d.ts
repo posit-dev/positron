@@ -5515,11 +5515,11 @@ declare module 'positron' {
 			/**
 			 * The directory holding one `.ipynb` file (nbformat 4) per document.
 			 *
-			 * For an extension host on the same machine as the workbench, this is a
-			 * `file` URI. For a remote extension host, the directory is on the
-			 * workbench's machine, not the host's, so the scheme is not `file` and
-			 * the directory cannot be read by path. Check `uri.scheme` before using
-			 * `uri.fsPath`.
+			 * For a Node.js extension host on the same machine as the workbench, this
+			 * is a `file` URI. For a remote extension host, the directory is on the
+			 * workbench's machine, not the host's, and a web worker extension host has
+			 * no filesystem, so in both the scheme is not `file` and the directory
+			 * cannot be read by path. Check `uri.scheme` before using `uri.fsPath`.
 			 */
 			readonly uri: vscode.Uri;
 
