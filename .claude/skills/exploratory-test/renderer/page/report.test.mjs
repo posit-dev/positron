@@ -285,6 +285,8 @@ const KI_REPORT = {
 	],
 	verification: KI_VERIFICATION,
 };
+/** A card's section on why its finding may be intended. */
+const intentOf = (html, n) => /<div class="f-sec f-intent">[\s\S]*?<\/p><\/div>/.exec(card(html, n))?.[0] ?? '';
 /** KI_REPORT with finding `n`'s fields replaced. */
 const kiWith = (n, fields) => ({ ...KI_REPORT, findings: KI_REPORT.findings.map(f => (f.n === n ? { ...f, ...fields } : f)) });
 const KI_LEDGER = `## S01 - fix one
@@ -322,10 +324,10 @@ Issue: #26 observed
 const KI_ISSUES = {
 	pr: 100,
 	issues: [
-		{ number: 10, relation: 'fixes', state: 'open', title: 'held', createdAt: '2026-08-20T00:00:00Z', summary: '' },
-		{ number: 11, relation: 'fixes', state: 'open', title: 'failed', createdAt: '2026-08-20T00:00:00Z', summary: 'x' },
-		{ number: 12, relation: 'fixes', state: 'open', title: 'skipped', createdAt: '2026-08-20T00:00:00Z', summary: '' },
-		{ number: 13, relation: 'fixes', state: 'open', title: 'unaccounted <b>"&', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 10, relation: 'fixes', closes: true, state: 'open', title: 'held', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 11, relation: 'fixes', closes: true, state: 'open', title: 'failed', createdAt: '2026-08-20T00:00:00Z', summary: 'x' },
+		{ number: 12, relation: 'fixes', closes: true, state: 'open', title: 'skipped', createdAt: '2026-08-20T00:00:00Z', summary: '' },
+		{ number: 13, relation: 'fixes', closes: true, state: 'open', title: 'unaccounted <b>"&', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 20, relation: 'linked', state: 'open', title: 'also similar', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 21, relation: 'linked', state: 'closed', title: 'regressed', createdAt: '2026-08-20T00:00:00Z', summary: '' },
 		{ number: 22, relation: 'linked', state: 'open', title: 'Title "<script>&', createdAt: '2026-08-20T00:00:00Z', summary: 'a "<b>" & c' },
@@ -655,6 +657,27 @@ test('a prompt or issue mentioning </script> or <!-- cannot end its block, and c
 	assert.match(promptText(html, 1).replace(new RegExp(pattern, flags), replacement), /`<\/script>` and `<!--`/);
 	assert.match(issueCopied(html, 1), /`<\/script>` and `<!--`/);
 	assert.match(issueUrl(html, 1).searchParams.get('body'), /`<\/script>` and `<!--`/);
+});
+
+test('a prompt and an issue for an intended finding say so and cite the source; the prompt says not to change it', () => {
+	const intended = render(rep({ findings: [fnd(1, { observed: 'it closed.', byDesign: 'The settings doc says it closes on blur.' })] }));
+	assert.match(promptText(intended, 1), /### Intended\nA source says this behavior is intended: The settings doc says it closes on blur\.\n\nDo not change intended behavior\./);
+	assert.match(issueCopied(intended, 1), /## Intended\nA source says this behavior is intended: The settings doc says it closes on blur\./);
+	assert.doesNotMatch(issueCopied(intended, 1), /Do not change/);
+	const design = render(rep({ findings: [fnd(1, { observed: 'it closed.', design: 'A code comment hints it closes on blur.' })] }));
+	assert.match(promptText(design, 1), /### Possibly by design\nA source suggests this behavior may be intended: A code comment hints it closes on blur\.\n\nDo not change intended behavior\./);
+	assert.match(issueCopied(design, 1), /## Possibly by design\nA source suggests/);
+	const bug = render(rep({ findings: [fnd(1, { observed: 'it closed.' })] }));
+	assert.doesNotMatch(promptText(bug, 1), /intended/i);
+	assert.doesNotMatch(issueCopied(bug, 1), /intended/i);
+});
+
+test('a Possibly by design the verifier overturned to a bug says so in the card, with the explorer\'s hint, and counts again', () => {
+	const html = kiHtml(kiWith(1, { verified: 'confirmed', overturned: { design: 'A comment hints at it.', to: 'bug', reason: 'The comment is about another case.' } }));
+	const intent = intentOf(html, 1);
+	assert.match(intent, /The explorer marked it possibly by design: A comment hints at it\./);
+	assert.match(intent, /The verifier overturned Possibly by design: The comment is about another case\./);
+	assert.doesNotMatch(findingRow(html, 1), /Possibly by design|Intended/);
 });
 
 test('feedback: a local page names the run by its directory, never its path, and a published one never names who ran it', () => {
@@ -1301,6 +1324,35 @@ const SCENES = {
 		assert.deepEqual(missing, [], `tags with no tooltip: ${missing.join(', ')}`);
 		return [...new Set(tags.map(t => `${t[1]}: ${t[3]}`))].join('\n');
 	},
+	'a finding a source suggests is intended: Possibly by design in its row and on its card, the source in the card, and its Related matches kept': () => {
+		const html = kiHtml(kiWith(1, { design: 'The PR description says a new figure starts when code comes from `another file`.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
+	'a finding the verifier found intended: Intended alone in place of Disputed, its source in the card, and left out of the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.', byDesign: 'R\'s `?locator` says Escape returns NULL.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<span class="group context">', '<a class="gh-btn"'), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
+	'a confirmed finding the explorer found intended: Intended with no Confirmed, a dimmed pill, the dash in Related, a faded row, and out of the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', byDesign: 'The PR description says Escape cancels the pick.' }));
+		return [findingRow(html, 1), between(card(html, 1), '<div class="meta">', '<a class="gh-btn"')].join('\n--\n');
+	},
+	'an Intended the verifier overturned to a bug: no tag, a full pill, its Related matches, the reason in the card, and back in the Findings count': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', overturned: { byDesign: 'The PR description says Escape cancels the pick.', to: 'bug', reason: 'The PR description covers the console, not the plot pane.' } }));
+		return [findingRow(html, 1), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
+	'an Intended the verifier overturned to possibly by design: Possibly by design, its Related matches, the source and the reason in the card': () => {
+		const html = kiHtml(kiWith(1, { verified: 'confirmed', design: 'The PR description says Escape cancels the pick.', overturned: { byDesign: 'The PR description says Escape cancels the pick.', to: 'design', reason: 'The PR description only hints at this case.' } }));
+		return [findingRow(html, 1), intentOf(html, 1), tiles(html)].join('\n--\n');
+	},
+	'a confirmed finding marked possibly by design: a faded row with its tag': () => findingRow(kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.' })), 1),
+	'a disputed finding marked possibly by design: one tag, Possibly by design, in its row and on its card': () => {
+		const html = kiHtml(kiWith(1, { verified: 'disputed', design: 'A comment hints at it.' }));
+		const row = findingRow(html, 1);
+		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');
+		assert.equal(row.match(/class="og vtag"/g)?.length, 1, row);
+		assert.equal(context.match(/class="og vtag"/g)?.length, 1, context);
+		return [row, context].join('\n--\n');
+	},
 	'a disputed finding whose fix did not hold: a faded row with its tag and plain number, Fixes on its card and in Coverage, never Not fixed': () => {
 		const html = kiHtml(kiWith(1, { verified: 'disputed' }));
 		const context = between(card(html, 1), '<span class="group context">', '<a class="gh-btn"');
@@ -1422,6 +1474,32 @@ test('a card shows its group after Reproduced, Unknown with its reason, and noth
 	assert.ok(card(html, 2).includes('Also reproduced in the latest build: step 9 (2 of 2 tries).'), 'the card has the number\'s tooltip');
 });
 
+test('a finding not counted as a bug has no group, and its card says how it compares with main', () => {
+	const NOT_BUGS = {
+		...REPLAYED,
+		findings: [
+			{ ...REPLAYED.findings[0], byDesign: 'The settings doc says so.' },
+			{ ...REPLAYED.findings[1], design: 'The settings doc hints so.' },
+			{ ...REPLAYED.findings[2] },
+			{ ...REPLAYED.findings[7], verified: 'disputed', byDesign: 'The settings doc says so.', main: twoSteps(0, 0) },
+			{ ...REPLAYED.findings[6], n: 5, design: 'The settings doc hints so.' },
+		],
+		verification: { failed: false, text: 'x', origin: { 1: 'introduced', 2: 'inherited', 3: 'introduced', 8: 'introduced' }, originReason: { 5: { reason: 'not replayed', detail: '' } } },
+	};
+	const untraced = { ...NOT_BUGS, verification: { ...NOT_BUGS.verification, origin: { 1: 'introduced' }, originReason: { 8: { reason: 'drift unchecked', detail: '' } } } };
+	assert.equal(cardGroup(grouped(untraced), 8), 'Not compared: main may have changed here');
+	const html = grouped(NOT_BUGS);
+	assert.deepEqual([1, 2, 3, 8, 5].map(n => groupOfRow(html, n)), ['none', 'none', 'pr', 'none', 'none']);
+	assert.deepEqual(tabs(html), ['All 5', 'Only in branch 1']);
+	assert.equal(cardGroup(html, 1), 'Changed in this branch');
+	assert.equal(cardGroup(html, 2), 'Same as latest build');
+	assert.equal(cardGroup(html, 8), 'Changed in this branch', 'an Intended finding the verifier set is compared too');
+	assert.equal(cardGroup(html, 5), 'Not compared: not replayed on the latest build');
+	assert.ok(card(html, 1).includes('Didn&rsquo;t reproduce in the latest build (0 of 2 tries).'), 'the card has the evidence');
+	const pr = grouped({ ...NOT_BUGS, header: { ...REPLAYED.header, pr: { repo: 'posit-dev/positron', number: 1234 } } });
+	assert.equal(cardGroup(pr, 1), 'Changed in this PR');
+});
+
 test('a Not fixed finding is Also in latest build, citing its issue, with no group label on its card', () => {
 	const json = { ...kiWith(1, { verified: 'confirmed' }), verification: { failed: false, text: 'x', originReason: { 1: { reason: 'not replayed', detail: '' } } } };
 	const html = render(json, { ledger: KI_LEDGER, knownIssues: KI_ISSUES, changeBase: USABLE, mainBuild: MAIN_BUILD });
@@ -1485,6 +1563,23 @@ test('a run with no comparison shows no tabs, info, badges or group labels', () 
 	assert.equal(cardGroup(render(ORIGINS, { ledger: FULL_LEDGER, changeBase: USABLE }), 1), undefined);
 });
 
+test('the run\'s own PR is never one of a finding\'s matches, in the table, on the card or in its prompt', () => {
+	const own = { number: 8200, kind: 'pr', state: 'open', title: 'Keep zoom', createdAt: '2026-08-20T00:00:00Z', summary: 'Keeps the zoom level.' };
+	const onPr = json => ({ ...json, header: { ...json.header, pr: { repo: 'posit-dev/positron', number: 8200 } } });
+	const html = fullHtml(onPr(fullWith(1, { known: [8200, 2330], dupes: [{ issue: 8200, why: 'same zoom' }] })), { issueRefs: [...ISSUE_REFS, own] });
+	assert.doesNotMatch(findingRow(html, 1), /8200|Fix in PR\?/);
+	assert.match(findingRow(html, 1), /#2330/);
+	assert.doesNotMatch(between(card(html, 1), '<div class="meta">', '</div>'), /8200|Fix in PR\?/);
+	// Its Context still names the PR under test.
+	assert.doesNotMatch(promptText(html, 1), /issues\/8200/);
+	assert.match(promptText(html, 1), /issues\/2330/);
+	// With no other match, the row shows the dash like any row with nothing related.
+	const alone = fullHtml(onPr(fullWith(1, { known: [8200] })), { issueRefs: [...ISSUE_REFS, own] });
+	assert.match(findingRow(alone, 1), /<span class="og-sr">Nothing related<\/span>/);
+	// The same PR is still a match on a run of another PR.
+	assert.match(findingRow(fullHtml(fullWith(1, { known: [8200] }), { issueRefs: [...ISSUE_REFS, own] }), 1), /Fix in PR\?/);
+});
+
 test('the findings table is Severity, Finding and Related, with no Origin column', () => {
 	assert.match(REPORT_CSS, /\.findings-grid\{grid-template-columns:110px minmax\(0,1fr\) 156px\}/);
 	const html = grouped();
@@ -1511,9 +1606,20 @@ test('at phone width the tabs scroll sideways, the info button hides, and the fo
 	assert.doesNotMatch(REPORT_CSS, /flex-wrap:wrap;row-gap:8px/);
 });
 
-const NOT_REPORTED = '<span class="ki-st"><span class="og ki-nry">Not reported yet<span class="og-tip" aria-hidden="true" role="tooltip"><b>Not reported yet</b><span>This bug also happens on main and no GitHub issue matches it.</span></span></span></span>';
+const NOT_REPORTED = '<span class="ki-st"><span class="og ki-nry">Not reported yet<span class="og-tip" aria-hidden="true" role="tooltip"><b>Not reported yet</b><span>This also happens on main, and no GitHub issue matches it.</span></span></span></span>';
 const issueButton = (html, n) => /<a class="gh-btn[^"]*"[^>]*>[\s\S]*?<\/a>/.exec(card(html, n))?.[0] ?? '';
 const issueBody = (html, n) => decodeURIComponent(/&amp;body=([^"&]*)/.exec(issueButton(html, n))?.[1] ?? '');
+
+test('a finding possibly by design that also happens on main with nothing related reads Not reported yet, without calling it a bug', () => {
+	const html = grouped({ ...REPLAYED, findings: REPLAYED.findings.map(f => (f.n === 2 ? { ...f, design: 'A comment hints at it.' } : f)) });
+	assert.match(findingRow(html, 2), /Not reported yet/);
+	assert.doesNotMatch(findingRow(html, 2), /bug also happens/);
+});
+
+test('an Intended overturned to possibly by design names the explorer\'s Intended source when its hint is another', () => {
+	const html = kiHtml(kiWith(1, { verified: 'confirmed', design: 'A comment hints at it.', overturned: { byDesign: 'The PR description says Escape cancels.', to: 'design', reason: 'The PR covers the console only.' } }));
+	assert.match(card(html, 1), /The PR description says Escape cancels\./);
+});
 
 test('a confirmed bug that also happens on main with nothing related reads Not reported yet, and its card has a labelled File issue button', () => {
 	const html = grouped();
@@ -1807,6 +1913,16 @@ test('a duplicate leaves every count: the tiles and the link card count only wha
 	assert.equal(report.findingCount, 4);
 });
 
+test('a finding a source says is intended leaves the severity counts and is counted apart', () => {
+	const json = { ...DUPES, findings: DUPES.findings.map((f, i) => (i === 0 ? { ...f, byDesign: 'the docs say so' } : i === 1 ? { ...f, design: 'a comment hints at it' } : f)) };
+	const report = reportFromJson(json, { ledger: DUPE_LEDGER });
+	const total = DUPES.findings.length;
+	assert.equal(report.findingCount, total - 2);
+	assert.equal(report.intendedCount, 1);
+	assert.equal(report.designCount, 1);
+	assert.equal(Object.values(report.severityCounts).reduce((a, b) => a + b, 0), total - 2);
+});
+
 test('Only in PR says Similar, Unknown keeps Dupe, an unconfirmed match says Related, and a closed fixed issue reads Regressed', () => {
 	const html = dupes();
 	const tip = '<span class="og-tip" aria-hidden="true" role="tooltip"><b>Similar?</b><span>Didn&rsquo;t reproduce on the latest build, so this is likely a different bug.</span></span>';
@@ -1873,6 +1989,19 @@ test('a known issues list taller than the window scrolls, and a shorter one keep
 	assert.match(REPORT_CSS, /\.ki-lc\.ki-lc-scroll\{max-height:calc\(100vh - 24px\);overflow-y:auto\}/);
 	const html = dupes();
 	assert.match(html, /function place\(a\)\{pop\.classList\.remove\('ki-lc-scroll'\);var r=a\.getBoundingClientRect\(\),w=pop\.offsetWidth,h=pop\.offsetHeight,m=12;\nif\(h>window\.innerHeight-2\*m\)\{pop\.classList\.add\('ki-lc-scroll'\);h=pop\.offsetHeight;\}/);
+});
+
+test('a finding not counted as a bug is never moved to known issues: it stays in the table with its tag', () => {
+	const json = rep({
+		findings: [
+			fnd(1, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501), byDesign: 'The docs say so.' }),
+			fnd(2, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501), design: 'A comment hints at it.' }),
+			fnd(3, { ...fails(twoSteps(0, 2)), known: [501], ...dupe(501) }),
+		],
+		verification: { failed: false, text: 'x', origin: { 1: 'inherited', 2: 'inherited', 3: 'inherited' }, originReason: {} },
+	});
+	const { demoted } = withoutKnownDuplicates(reportFromJson(json, { ledger: DUPE_LEDGER }), { changeBase: USABLE, issueRefs: DUPE_REFS });
+	assert.deepEqual(demoted.map(d => d.f.n), [3]);
 });
 
 test('an issue closed as a duplicate is still open under another number: never Regressed, and a confirmed match is a known issue', () => {
@@ -2085,7 +2214,7 @@ test('on touch, a linked number\'s card says to tap again to open it on GitHub',
 
 
 test('a finding the change says it fixes is never a known issue, even when the explorer did not tag the fix as failed', () => {
-	const fixes = { repo: 'posit-dev/positron', pr: 9, fetchedAt: '', issues: [{ number: 501, url: '', relation: 'fixes', title: 'Grid goes blank after a filter', state: 'open', createdAt: '', summary: '' }] };
+	const fixes = { repo: 'posit-dev/positron', pr: 9, fetchedAt: '', issues: [{ number: 501, url: '', relation: 'fixes', closes: true, title: 'Grid goes blank after a filter', state: 'open', createdAt: '', summary: '' }] };
 	const { demoted } = withoutKnownDuplicates(reportFromJson(DUPES, { ledger: DUPE_LEDGER }), { changeBase: USABLE, issueRefs: DUPE_REFS, knownIssues: fixes });
 	assert.deepEqual(demoted.map(d => d.issue.number), [503]);
 	assert.notEqual(findingRow(dupes(DUPES, { knownIssues: fixes }), 1), '');
@@ -2157,4 +2286,106 @@ test('writeRunPage saves the findings beside the page by default, as the CI rend
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// ---- Related issues in test 4 of #17697 ------------------------------------
+
+// Finding 1 of run 47870823670: the PR body says "Addresses #4338", and #4492
+// was closed as not planned because #4338 tracks it.
+const T4_ISSUE = { number: 4338, url: '', relation: 'fixes', closes: false, title: 'RMD params', state: 'open', createdAt: '2024-08-13T00:00:00Z', summary: '' };
+const T4_KI = { repo: 'posit-dev/positron', pr: 17697, fetchedAt: '', issues: [T4_ISSUE] };
+const T4_REFS = [
+	{ number: 4338, kind: 'issue', state: 'open', title: 'RMD params', createdAt: '2024-08-13T00:00:00Z', summary: '' },
+	{ number: 4492, kind: 'issue', state: 'closed', stateReason: 'not_planned', duplicateOf: 4338, title: 'qmd params', createdAt: '2024-08-29T00:00:00Z', summary: '' },
+	{ number: 4600, kind: 'issue', state: 'closed', stateReason: 'not_planned', title: 'Judged intended', createdAt: '2024-09-01T00:00:00Z', summary: '' },
+];
+const T4_LEDGER = ledgerOf([['S01', 'run a chunk', 'fail - Finding 1', 'params not found']]).replace('Result: params not found\n', 'Result: params not found\nIssue: #4338 fix did not hold\n');
+const t4 = (fields = {}, issue = {}) => render(rep({
+	findings: [fnd(1, {
+		verified: 'confirmed', design: 'The binder comment says the R session of a Quarto document.', known: [4338, 4492], intended: [4492],
+		dupes: [{ issue: 4338, why: 'the same steps' }], main: mainStep(2, 2), steps: CMP_STEPS, reproduced: { n: 2, m: 2 }, ...fields,
+	})],
+	verification: { failed: false, text: 'x', origin: { 1: 'inherited' } },
+}), { ledger: T4_LEDGER, knownIssues: { ...T4_KI, issues: [{ ...T4_ISSUE, ...issue }] }, issueRefs: T4_REFS, changeBase: USABLE, mainBuild: MAIN_BUILD });
+const kiCells = html => [...html.matchAll(/<span class="f-ki">([\s\S]*?<\/a>)<\/span>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
+const rowText = (html, n) => findingRow(html, n).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+test('test 4 finding 1: the row and the card both show only Partly fixed #4338', () => {
+	const html = t4();
+	assert.match(rowText(html, 1), /Partly fixed #4338/);
+	assert.doesNotMatch(rowText(html, 1), /4492|Fixes|Won|Related|Not fixed/);
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #4338']);
+});
+
+test('a design finding whose fix did not hold still gets its comparison line from its own replay', () => {
+	assert.equal(cardGroup(t4(), 1), 'Same as latest build');
+	// Counted as a bug, its Not fixed label says so, and the row files it under the latest build.
+	const bug = t4({ design: undefined }, { closes: true });
+	assert.equal(cardGroup(bug, 1), undefined);
+	assert.equal(groupOfRow(bug, 1), 'ex');
+});
+
+test('Fixes and Not fixed need a closing keyword in the PR body; Addresses is Partly fixed either way', () => {
+	assert.deepEqual(kiCells(card(t4({}, { closes: true }), 1)), ['Fixes #4338']);
+	assert.match(rowText(t4({}, { closes: true }), 1), /Fixes #4338/);
+	assert.deepEqual(kiCells(card(t4({ design: undefined }, { closes: true }), 1)), ['Not fixed #4338']);
+	assert.deepEqual(kiCells(card(t4({ design: undefined }), 1)), ['Partly fixed #4338']);
+	assert.match(rowText(t4({ design: undefined }), 1), /Partly fixed/);
+	assert.doesNotMatch(rowText(t4({ design: undefined }), 1), /Not fixed/);
+});
+
+test('an issue closed as not planned for its own reason is Won\'t fix?, but one closed as a duplicate is not', () => {
+	const html = t4({ known: [4338, 4492, 4600], intended: [4492, 4600] });
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #4338', 'Won&rsquo;t fix? #4600']);
+	assert.match(rowText(html, 1), /Partly fixed #4338 Won&rsquo;t fix\? #4600/);
+	assert.doesNotMatch(rowText(html, 1), /4492/);
+	// Without the close comment, #4492 is a plain not-planned issue again.
+	const refs = T4_REFS.map(r => (r.number === 4492 ? { ...r, duplicateOf: undefined } : r));
+	const plain = render(rep({ findings: [fnd(1, { verified: 'confirmed', design: 'x', known: [4338, 4492], intended: [4492] })], verification: { failed: false, text: 'x' } }), { ledger: T4_LEDGER, knownIssues: T4_KI, issueRefs: refs });
+	assert.deepEqual(kiCells(card(plain, 1)), ['Partly fixed #4338', 'Won&rsquo;t fix? #4492']);
+});
+
+test('an issue shows once, under its most specific label', () => {
+	const html = t4({ known: [4338], intended: [], dupes: [{ issue: 4338, why: 'x' }] });
+	assert.equal((card(html, 1).match(/#4338/g) ?? []).length, 1);
+	assert.equal((findingRow(html, 1).match(/4338/g) ?? []).length >= 1, true);
+	assert.doesNotMatch(rowText(html, 1), /Duplicate|Related/);
+});
+
+test('the agent prompt leaves out the PR\'s own issue and the duplicate folded into it', () => {
+	const text = promptText(t4(), 1);
+	assert.doesNotMatch(text ?? '', /#4492/);
+	assert.doesNotMatch(text ?? '', /Closed as not planned/);
+});
+
+const T6_ISSUE = { number: 13416, url: '', relation: 'fixes', closes: false, title: 'Quarto inline output execute metadata', state: 'open', createdAt: '2026-05-06T15:51:19Z', summary: '' };
+const T6_REFS = [
+	{ number: 13416, kind: 'issue', state: 'open', title: T6_ISSUE.title, createdAt: T6_ISSUE.createdAt, summary: '' },
+	{ number: 13500, kind: 'issue', state: 'open', title: 'Figure size in project', createdAt: '2026-06-01T00:00:00Z', summary: '' },
+];
+const t6 = (fields = {}, issue = {}, ledger = T4_LEDGER.replace('#4338', '#13416')) => render(rep({
+	findings: [fnd(1, {
+		verified: 'disputed', design: 'The commits cover the document only.', known: [13416],
+		byDesign: 'The PR body leaves project _quarto.yml for a follow-up and says Addresses #13416.',
+		dupes: [{ issue: 13416, why: 'the same project setting' }], ...fields,
+	})],
+	verification: { failed: false, text: 'x', origin: { 1: 'inherited' } },
+}), { ledger, knownIssues: { repo: 'posit-dev/positron', pr: 17718, fetchedAt: '', issues: [{ ...T6_ISSUE, ...issue }] }, issueRefs: T6_REFS, changeBase: USABLE, mainBuild: MAIN_BUILD });
+
+test('test 6 finding 1: an Intended row shows the PR\'s own Partly fixed label, same as its card', () => {
+	const html = t6();
+	assert.match(rowText(html, 1), /Partly fixed #13416/);
+	assert.doesNotMatch(rowText(html, 1), /Dupe|Similar|Related|Not fixed/);
+	assert.deepEqual(kiCells(card(html, 1)), ['Partly fixed #13416']);
+	const closing = t6({}, { closes: true });
+	assert.match(rowText(closing, 1), /Fixes #13416/);
+	assert.deepEqual(kiCells(card(closing, 1)), ['Fixes #13416']);
+});
+
+test('an Intended row with only a Dupe? or Similar? match shows the dash on the row and no label on the card', () => {
+	const html = t6({ known: [13500], dupes: [{ issue: 13500, why: 'x' }] }, {}, ledgerOf([['S01', 'run a chunk', 'fail - Finding 1', 'size ignored']]));
+	assert.match(findingRow(html, 1), /&mdash;/);
+	assert.doesNotMatch(rowText(html, 1), /13500|Dupe|Similar|Related/);
+	assert.deepEqual(kiCells(card(html, 1)), []);
+	assert.doesNotMatch(card(html, 1), /13500/);
 });

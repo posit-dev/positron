@@ -213,6 +213,31 @@ test('renderStepSummary leaves out the findings the page lists as known issues',
 	assert.match(renderStepSummary({ findings: [finding(1, 'major')] }, 'https://cdn.example/run', [1]), /\*\*No findings\*\*/);
 });
 
+test('renderStepSummary counts a finding marked possibly by design apart from the bugs', () => {
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), design(2)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [design(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 possibly by design\*\*$/m);
+});
+
+test('renderStepSummary counts a finding the verifier found intended apart from the bugs, even when disputed', () => {
+	const intended = n => ({ ...finding(n, 'minor'), verified: 'disputed', design: 'a comment hints at it', byDesign: 'R\'s ?locator says so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), intended(2), design(3)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [intended(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 intended\*\*$/m);
+	// The explorer's own settled case counts the same, with no verdict.
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), { ...finding(2, 'minor'), byDesign: 'the docs say so' }] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended\*\*$/m);
+});
+
+test('renderStepSummary leads with No findings when nothing counts as a bug', () => {
+	const tally = findings => renderStepSummary({ findings }, 'https://cdn.example/run').match(/^\*\*(.*)\*\*$/m)[1];
+	const intended = n => ({ ...finding(n, 'minor'), byDesign: 'the docs say so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.equal(tally([]), 'No findings');
+	assert.equal(tally([intended(1)]), 'No findings \u00b7 1 intended');
+	assert.equal(tally([design(1)]), 'No findings \u00b7 1 possibly by design');
+	assert.equal(tally([finding(1, 'minor'), intended(2)]), '1 minor \u00b7 1 intended');
+});
+
 test('renderStepSummary points at the artifact when nothing was published', () => {
 	const summary = renderStepSummary(SUMMARY, '');
 	// A dead link is worse than no link.
@@ -475,6 +500,8 @@ test('renderPrComment names the focus, so two runs on one head can be told apart
 test('renderPrComment says No findings for an empty table', () => {
 	const body = renderPrComment({ state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
 	assert.match(body, /^No findings$/m);
+	const intended = renderPrComment({ state: 'complete', report: { findings: [{ ...finding(1, 'minor'), byDesign: 'the docs say so' }] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
+	assert.match(intended, /^No findings \u00b7 1 intended$/m);
 });
 
 test('renderPrComment points at the artifact when the upload failed', () => {

@@ -543,18 +543,32 @@ export function renderGateSummary(testable, reason, note, cost) {
 /**
  * The per-severity breakdown ("2 moderate · 3 minor") of report.json's
  * findings, less `demoted`, the numbers of the ones the page lists as known
- * issues. The total only shows when there is nothing to break down: no
- * findings, or none with a severity.
+ * issues. A finding a source says is intended is not counted as a bug: one
+ * with `byDesign` (set by the explorer or the verifier) follows as
+ * "1 intended", one with only the explorer's `design` hint as "1 possibly by
+ * design". When none counts as a bug, it leads with "No findings". The total
+ * only shows when there is nothing to break down: no findings, or none with a
+ * severity.
  */
 function tallyFindings(report, demoted = []) {
-	const findings = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const shown = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const findings = shown.filter(f => !f.design && !f.byDesign);
 	const severityCounts = { major: 0, moderate: 0, minor: 0 };
 	for (const f of findings) {
 		if (f.severity in severityCounts) {
 			severityCounts[f.severity]++;
 		}
 	}
-	return formatTally(severityCounts, findings.length);
+	const intended = shown.filter(f => f.byDesign).length;
+	const design = shown.length - findings.length - intended;
+	if (!intended && !design) {
+		return formatTally(severityCounts, findings.length);
+	}
+	return [
+		formatTally(severityCounts, findings.length),
+		intended ? `${intended} intended` : '',
+		design ? `${design} possibly by design` : '',
+	].filter(Boolean).join(' \u00b7 ');
 }
 
 /** "2 moderate \u00b7 3 minor" from per-severity counts, or the total when no severity has any. */
