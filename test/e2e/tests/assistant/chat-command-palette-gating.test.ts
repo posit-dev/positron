@@ -27,8 +27,8 @@ test.use({
  *
  * Both switches are covered: an earlier version only flipped `chat.disableAIFeatures`,
  * so an `ai.enabled = false` regression (commands still showing) went uncaught.
- * `chat.disableAIFeatures` defaults to `true` in Positron, so the visible case opts
- * in explicitly.
+ * There is no "visible" case: without a chat extension, Positron shows no Chat
+ * commands even with AI on.
  *
  * @see https://github.com/posit-dev/positron/pull/14054 (single-command gating this extends)
  */
@@ -63,15 +63,4 @@ test.describe('Chat Command Palette Gating', { tag: [tags.ASSISTANT] }, () => {
 			await app.workbench.quickInput.closeQuickInput();
 		});
 	}
-
-	test('Chat category is visible when AI features are enabled', async function ({ app, settings }) {
-		await settings.set({ 'chat.disableAIFeatures': false, 'ai.enabled': true }, { reload: true });
-
-		await app.workbench.hotKeys.openCommandPalette();
-		await app.workbench.quickInput.type('>Chat: ');
-		await expect(
-			app.workbench.quickInput.quickInputResult.filter({ hasText: CHAT_CATEGORY_ROW }).first()
-		).toBeVisible({ timeout: 15000 });
-		await app.workbench.quickInput.closeQuickInput();
-	});
 });
