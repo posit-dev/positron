@@ -21,8 +21,6 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
-import { IOutlinePane } from '../../../contrib/outline/browser/outline.js';
-import { TimelinePaneId } from '../../../contrib/timeline/common/timeline.js';
 import { IViewsService } from '../../views/common/viewsService.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
@@ -30,7 +28,7 @@ import { IPaneCompositePartService } from '../../panecomposite/browser/panecompo
 import '../common/newUIConfiguration.js';
 import { PositronNewUIEnabledContext } from '../common/newUIContextKeys.js';
 import { isNewUIEnabled } from '../common/newUIStartup.js';
-import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, SHOW_MOVED_VIEW_MENU_WHEN } from '../common/newUIViewGroups.js';
+import { OUTLINE_VIEW_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, SHOW_MOVED_VIEW_MENU_WHEN, TIMELINE_VIEW_ID } from '../common/newUIViewGroups.js';
 
 /** The id of the command that shows or hides the right column. */
 export const TOGGLE_RIGHT_COLUMN_COMMAND_ID = 'positron.newUI.toggleRightColumn';
@@ -186,8 +184,8 @@ interface NewUIViewMove {
 
 /** Outline and Timeline leave Files and get a right column view group each. */
 const NEW_UI_VIEW_MOVES: readonly NewUIViewMove[] = [
-	{ viewId: IOutlinePane.Id, containerId: POSITRON_OUTLINE_CONTAINER_ID },
-	{ viewId: TimelinePaneId, containerId: POSITRON_TIMELINE_CONTAINER_ID },
+	{ viewId: OUTLINE_VIEW_ID, containerId: POSITRON_OUTLINE_CONTAINER_ID },
+	{ viewId: TIMELINE_VIEW_ID, containerId: POSITRON_TIMELINE_CONTAINER_ID },
 ];
 
 /** Registers a right column view group that holds one view moved out of Files. */
@@ -282,8 +280,8 @@ function registerShowMovedViewAction(id: string, title: ILocalizedString, viewId
 	});
 }
 
-registerShowMovedViewAction('positron.newUI.showOutline', localize2('positron.newUI.showOutline', "Show Outline"), IOutlinePane.Id, 1);
-registerShowMovedViewAction('positron.newUI.showTimeline', localize2('positron.newUI.showTimeline', "Show Timeline"), TimelinePaneId, 2);
+registerShowMovedViewAction('positron.newUI.showOutline', localize2('positron.newUI.showOutline', "Show Outline"), OUTLINE_VIEW_ID, 1);
+registerShowMovedViewAction('positron.newUI.showTimeline', localize2('positron.newUI.showTimeline', "Show Timeline"), TIMELINE_VIEW_ID, 2);
 
 /** Whether an element can still take focus: it is in the page and visible. */
 function isStillOnScreen(element: Element | null): element is HTMLElement {

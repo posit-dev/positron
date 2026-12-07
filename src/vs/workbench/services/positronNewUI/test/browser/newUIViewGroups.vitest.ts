@@ -11,7 +11,8 @@ import { ViewPaneContainer } from '../../../../browser/parts/views/viewPaneConta
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewDescriptor, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { PositronNewUIViewGroupsContribution } from '../../browser/newUI.contribution.js';
 import { setNewUIEnabled } from '../../common/newUIStartup.js';
-import { POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID } from '../../common/newUIViewGroups.js';
+import { FILES_VIEW_CONTAINER_ID, OUTLINE_VIEW_ID as COPIED_OUTLINE_VIEW_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, TIMELINE_VIEW_ID as COPIED_TIMELINE_VIEW_ID } from '../../common/newUIViewGroups.js';
+import { VIEWLET_ID as FILES_VIEWLET_ID } from '../../../../contrib/files/common/files.js';
 import { IOutlinePane } from '../../../../contrib/outline/browser/outline.js';
 import { TimelinePaneId } from '../../../../contrib/timeline/common/timeline.js';
 import { IViewsService } from '../../../views/common/viewsService.js';
@@ -116,5 +117,11 @@ describe('Show Outline and Show Timeline', () => {
 		await run('positron.newUI.showTimeline');
 
 		expect(openView.mock.calls).toEqual([[OUTLINE_VIEW_ID, true], [TIMELINE_VIEW_ID, true]]);
+	});
+});
+
+describe('New UI copies of view ids', () => {
+	test('match the ids the Files, Outline, and Timeline code exports', () => {
+		expect([FILES_VIEW_CONTAINER_ID, COPIED_OUTLINE_VIEW_ID, COPIED_TIMELINE_VIEW_ID]).toEqual([FILES_VIEWLET_ID, IOutlinePane.Id, TimelinePaneId]);
 	});
 });
