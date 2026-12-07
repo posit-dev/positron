@@ -2591,6 +2591,9 @@ importers:
       '@types/chai-as-promised':
         specifier: ^7.1.0
         version: 7.1.8
+      '@types/decompress':
+        specifier: ^4.2.7
+        version: 4.2.7
       '@types/download':
         specifier: ^8.0.1
         version: 8.0.5
@@ -2675,6 +2678,9 @@ importers:
       cross-spawn:
         specifier: ^6.0.5
         version: 6.0.6
+      decompress:
+        specifier: ^4.2.1
+        version: 4.2.1
       del:
         specifier: ^6.0.0
         version: 6.1.1
