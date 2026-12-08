@@ -209,6 +209,23 @@ describe('PositronReactSetupPagePane', () => {
 		await waitFor(() => expect(screen.getByText(/focused 1/)).toBeInTheDocument());
 	});
 
+	it('takes focus back when the focused element inside the page is removed', async () => {
+		const pane = await openPane();
+		pane.setVisible(true);
+		// eslint-disable-next-line no-restricted-syntax -- the page's container has no role or text of its own.
+		const container = document.querySelector<HTMLElement>('.test-setup-page')!;
+		const button = document.createElement('button');
+		container.appendChild(button);
+		button.focus();
+
+		// Chromium fires focusout on a focused element as it is removed; jsdom does not, so the
+		// test fires it the way Chromium does, while the element is still attached.
+		button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+		button.remove();
+
+		await waitFor(() => expect(container).toHaveFocus());
+	});
+
 	it('tells the page when it shows, each time', async () => {
 		const pane = await openPane();
 

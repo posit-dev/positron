@@ -116,6 +116,25 @@ export abstract class PositronReactSetupPagePane extends EditorPane implements I
 		// the page has nothing of its own to focus, such as an empty tree.
 		this._container = DOM.$(`.${className}`);
 		this._container.tabIndex = -1;
+
+		// When the element holding focus inside the page is removed, focus falls to the document
+		// body and keyboard input goes nowhere. The page takes focus back instead. This happens on
+		// the first open of a page whose tree loads empty: the tree's grid takes focus, then is
+		// replaced by the empty state.
+		this._register(DOM.addDisposableListener(this._container, DOM.EventType.FOCUS_OUT, e => {
+			const target = e.target;
+			if (e.relatedTarget || !DOM.isHTMLElement(target) || target === this._container) {
+				return;
+			}
+			// The element is still attached while its focusout runs, so check after it is removed.
+			queueMicrotask(() => {
+				const targetDocument = DOM.getWindow(this._container).document;
+				if (!target.isConnected && this._container.isConnected && this.isVisible() &&
+					(!targetDocument.activeElement || targetDocument.activeElement === targetDocument.body)) {
+					this._container.focus();
+				}
+			});
+		}));
 	}
 
 	//#endregion Constructor
