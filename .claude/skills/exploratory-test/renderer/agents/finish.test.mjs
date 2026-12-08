@@ -53,8 +53,8 @@ test('parseVerifyReply skips each entry it cannot read, and keeps the rest', () 
 		linked: [{ issue: 5678, severity: 'Moderate' }, { issue: 5301, severity: 'awful' }, { issue: '9', severity: 'minor' }],
 	}));
 	assert.deepEqual(Object.fromEntries(r.findings), {
-		1: { verified: 'confirmed', known: [15102], intended: [], feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
-		4: { verified: 'unresolved', known: [], intended: [14210], feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
+		1: { verified: 'confirmed', known: [15102], intended: [], byDesign: null, intent: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
+		4: { verified: 'unresolved', known: [], intended: [14210], byDesign: null, intent: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
 	});
 	assert.deepEqual([...r.linked], [[5678, 'moderate']]);
 	assert.deepEqual([...issueMatches(r, 'known')], [[1, [15102]]]);
@@ -81,6 +81,107 @@ test('applyVerification records the linked issues the run did not meet', () => {
 	assert.deepEqual(out.verification.linked, [{ issue: 20, severity: 'minor' }]);
 	assert.deepEqual(out.verification.unmet, [{ issue: 21, why: 'only the title fits' }]);
 	assert.equal(apply(REPORT, verdicts([1, 'confirmed'])).verification.unmet, undefined);
+});
+
+test('applyVerification marks a finding the verifier found intended with its source, and leaves the others alone', () => {
+	const out = apply(REPORT, verdicts([1, 'false positive', { byDesign: ' The settings doc says the panel closes on blur ' }], [2, 'confirmed', { byDesign: ' ' }]));
+	assert.equal(out.findings[0].byDesign, 'The settings doc says the panel closes on blur');
+	assert.equal(out.findings[0].verified, 'disputed');
+	assert.equal(out.findings[1].byDesign, undefined);
+});
+
+test('applyVerification ignores a verifier\'s byDesign given with any verdict but false positive', () => {
+	const out = apply(REPORT, verdicts([1, 'confirmed', { byDesign: 'The settings doc says so.' }], [2, 'unresolved', { byDesign: 'The settings doc says so.' }]));
+	assert.equal(out.findings[0].byDesign, undefined);
+	assert.equal(out.findings[1].byDesign, undefined);
+});
+
+test('parseVerifyReply reads an intent overturn only with a known target and a reason', () => {
+	const r = parseVerifyReply(reply(verdicts(
+		[1, 'confirmed', { intent: { to: 'Bug', reason: ' the docs cover only the console ' } }],
+		[2, 'false positive', { intent: { to: 'possibly by design', reason: 'a comment hints at it' } }],
+		[3, 'confirmed', { intent: { to: 'bug' } }],
+		[4, 'confirmed', { intent: { to: 'maybe', reason: 'x' } }],
+	)));
+	assert.deepEqual(r.findings.get(1).intent, { to: 'bug', reason: 'the docs cover only the console' });
+	assert.deepEqual(r.findings.get(2).intent, { to: 'design', reason: 'a comment hints at it' });
+	assert.equal(r.findings.get(3).intent, null);
+	assert.equal(r.findings.get(4).intent, null);
+});
+
+test('applyVerification lets the verifier overturn the explorer\'s Intended to a bug, or to Possibly by design', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The PR description says Escape cancels.', design: f.n === 1 ? 'A comment hints at it.' : undefined })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'The PR description covers the editor, not the viewer.' } }],
+		[2, 'false positive', { intent: { to: 'possibly by design', reason: 'The PR description only hints at this case.' } }],
+	));
+	const [bug, maybe] = out.findings;
+	assert.equal(bug.byDesign, undefined);
+	assert.equal(bug.design, undefined);
+	assert.deepEqual(bug.overturned, { byDesign: 'The PR description says Escape cancels.', to: 'bug', reason: 'The PR description covers the editor, not the viewer.' });
+	assert.equal(maybe.byDesign, undefined);
+	assert.equal(maybe.design, 'The PR description says Escape cancels.');
+	assert.equal(maybe.overturned.to, 'design');
+});
+
+test('applyVerification keeps an Intended the verifier does not overturn, and one it settles with its own source', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, byDesign: 'The docs say so.' })) };
+	const out = apply(report, verdicts([1, 'confirmed'], [2, 'false positive', { byDesign: 'The help page says so.', intent: { to: 'bug', reason: 'x' } }]));
+	assert.equal(out.findings[0].byDesign, 'The docs say so.');
+	assert.equal(out.findings[1].byDesign, 'The help page says so.');
+	assert.equal(out.findings[1].overturned, undefined);
+});
+
+test('applyVerification lets the verifier put a Possibly by design finding back in the count as a bug, and only as a bug', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: 'A comment hints at it.' })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'The comment is about another case.' } }],
+		[2, 'confirmed', { intent: { to: 'possibly by design', reason: 'x' } }],
+	));
+	const [bug, kept] = out.findings;
+	assert.equal(bug.design, undefined);
+	assert.deepEqual(bug.overturned, { design: 'A comment hints at it.', to: 'bug', reason: 'The comment is about another case.' });
+	assert.equal(kept.design, 'A comment hints at it.');
+	assert.equal(kept.overturned, undefined);
+});
+
+// The scope rule in verifier.md: each case is the reply the rule asks for, and what the page gets from it.
+const SCOPE_HINT = 'The PR summary limits the change to when inline output is on.';
+
+test('a Possibly by design finding outside the PR\'s stated scope, which main shares, stays one with its matches', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts([1, 'confirmed', { known: [4338] }]));
+	assert.equal(out.findings[0].design, SCOPE_HINT);
+	assert.deepEqual(out.findings[0].known, [4338]);
+	assert.equal(out.findings[0].overturned, undefined);
+});
+
+test('a Possibly by design finding goes back to a bug when it happens only in the change, or the PR states no narrower scope', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts(
+		[1, 'confirmed', { intent: { to: 'bug', reason: 'Main does not show it, so the change caused it.' } }],
+		[2, 'confirmed', { known: [4338], intent: { to: 'bug', reason: 'The PR states no narrower scope, and this is #4338\'s own example.' } }],
+	));
+	for (const f of out.findings) {
+		assert.equal(f.design, undefined);
+		assert.equal(f.overturned.to, 'bug');
+	}
+	assert.deepEqual(out.findings[1].known, [4338]);
+});
+
+test('a PR statement that names the gap outright makes a Possibly by design finding Intended', () => {
+	const report = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: SCOPE_HINT })) };
+	const out = apply(report, verdicts([1, 'false positive', { byDesign: 'The PR trade-offs say inline output off is not covered.' }]));
+	assert.equal(out.findings[0].byDesign, 'The PR trade-offs say inline output off is not covered.');
+	assert.equal(out.findings[0].overturned, undefined);
+});
+
+test('buildVerifyPrompt says an open issue or its linking word is no reason to call a finding a bug', () => {
+	const prompt = buildVerifyPrompt(VERIFIER, RUN).replace(/\s+/g, ' ');
+	assert.match(prompt, /An open linked issue, or "Addresses" instead of "Fixes", is never evidence/);
+	assert.match(prompt, /falls outside that limit and acts the same on main \(its `main`\), it stays possibly by design, with its `known` matches/);
+	assert.match(prompt, /It is a bug if it happens only in this change/);
+	assert.match(prompt, /including a trade-off that names the gap/);
 });
 
 test('parseVerifyReply keeps a confirmed duplicate only when it is a match with a reason', () => {
@@ -444,6 +545,23 @@ test('a finding with no fix files, or one in neither commit, is not Introduced w
 	assert.deepEqual(applyVerification(withMain(clean, clean), parseVerifyReply(reply(verdicts([1, 'confirmed']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after }).verification.origin, { 1: 'introduced' });
 }));
 
+test('a finding the verifier found intended gets an Origin too, and any other false positive none', () => withTmpDir('drift-', dir => {
+	const { repo, after } = driftRepo(dir);
+	const clean = { steps: [{ step: 2, n: 0, m: 3, saw: 'y', shots: ['shots/M.png'] }] };
+	const out = applyVerification(withMain(clean, clean), parseVerifyReply(reply(verdicts([1, 'false positive', { byDesign: 'The settings doc says so.' }], [2, 'false positive']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
+	assert.equal(out.verification.originReason, undefined);
+}));
+
+test('a finding the explorer marked intended and the verifier disputed gets an Origin, unless the verifier overturned it', () => withTmpDir('drift-', dir => {
+	const { repo, after } = driftRepo(dir);
+	const clean = { steps: [{ step: 2, n: 0, m: 3, saw: 'y', shots: ['shots/M.png'] }] };
+	const report = withMain(clean, clean);
+	report.findings = report.findings.map(f => ({ ...f, byDesign: 'The settings doc says so.' }));
+	const out = applyVerification(report, parseVerifyReply(reply(verdicts([1, 'false positive'], [2, 'false positive', { intent: { to: 'bug', reason: 'The doc covers another case.' } }]))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
+}));
+
 test('a main record lint rejects gives no Origin', () => withTmpDir('drift-', dir => {
 	const { repo, after } = driftRepo(dir);
 	const out = applyVerification(withMain({ steps: [{ step: 1, n: 0, m: 4, saw: 'x', shots: ['shots/M.png'] }] }, { missing: ['a'], steps: [{ step: 2, n: 2, m: 2, saw: 'y', shots: ['shots/M.png'], same: true }] }), parseVerifyReply(reply(verdicts([1, 'confirmed'], [2, 'confirmed']))), { mainBuild: { ...MAIN, commit: after }, repoRoot: repo, baseSha: after });
@@ -562,3 +680,31 @@ test('a replay that could not run is introduced when every fix file is new in th
 	assert.deepEqual(out.verification.origin, { 1: 'introduced' });
 	assert.deepEqual(out.verification.originReason, { 2: { reason: 'could not run', detail: 'the new panel is not there' } });
 }));
+
+// Test 4 of #17697: the verifier wrote that Finding 2 contradicts the PR, but sent no `intent`.
+const T4_NOTE = '**Finding 1:** Matches the report\'s cause.\n\n**Finding 2:** On Ready, `_load()` reads the dirty buffer. This contradicts the PR\'s stated trade-off "Params reload on save, not on unsaved edits".';
+const designed = { ...REPORT, findings: REPORT.findings.map(f => ({ ...f, design: 'The doc comment does not say.' })) };
+const intentGaps = (data, notes = T4_NOTE, report = designed) => checkGaps(report, parseVerifyReply(reply(data, notes)), { ledger: '', actionsLog: '' }).filter(g => g.kind === 'intent');
+
+test('checkGaps asks again when the notes say a by-design finding contradicts the PR but no intent overturns it', () => {
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed'])).map(g => g.n), [2]);
+	assert.match(checkMessage(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed']))), /for Finding 2 says the finding contradicts the PR.*send `intent` with `to: bug` and quote that statement/);
+	// Sent with the overturn, or about a finding the page already counts, there is nothing to ask.
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed', { intent: { to: 'bug', reason: 'The PR says params reload on save, not on unsaved edits.' } }])), []);
+	assert.deepEqual(intentGaps(verdicts([1, 'confirmed'], [2, 'confirmed']), T4_NOTE, REPORT), []);
+});
+
+test('checkGaps reads the contradiction only in that finding\'s own note, and not when negated', () => {
+	const none = verdicts([1, 'confirmed'], [2, 'confirmed']);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** This does not contradict the PR.'), []);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** It doesn\'t contradict the docs.'), []);
+	assert.deepEqual(intentGaps(none, '**Finding 2:** It contradicts the report\'s title.'), []);
+	assert.deepEqual(intentGaps(none, 'Finding 2 contradicts the PR.'), [], 'no per-finding section, no guess');
+	assert.deepEqual(intentGaps(none, '**Finding 1:** It contradicts a test in quarto.vitest.ts.\n\n**Finding 2:** Fine.').map(g => g.n), [1]);
+});
+
+test('buildVerifyPrompt says a statement of the opposite behavior needs an intent overturn, not just a note', () => {
+	const prompt = buildVerifyPrompt(VERIFIER, RUN).replace(/\s+/g, ' ');
+	assert.match(prompt, /\*\*When the PR \(title, summary, trade-offs\), a test or the docs state the opposite of a `design` or `byDesign` finding's behavior, send `intent` with `to: bug` and quote that statement in `reason`\.\*\*/);
+	assert.match(prompt, /A note that says so without `intent` leaves the finding off the bug count/);
+});

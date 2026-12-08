@@ -40,7 +40,12 @@ import {
     describeDepFiles,
     describeTool,
 } from './provider/autoCreateVenv';
-import { autoSyncUvEnv, autoInstallPixiEnv, showPixiNotInstalledWarning } from './provider/autoCreateLockFileEnv';
+import {
+    autoSyncUvEnv,
+    autoInstallPixiEnv,
+    hasUvProjectEnv,
+    showPixiNotInstalledWarning,
+} from './provider/autoCreateLockFileEnv';
 import { IPythonRuntimeManager } from '../../positron/manager';
 import { IActivatedEnvironmentLaunch } from '../../interpreter/contracts';
 import { getPixi } from '../common/environmentManagers/pixi';
@@ -133,6 +138,7 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
         knownFiles,
         nonGlobalPython,
         uvLockExists,
+        uvEnvExists,
         pixiLockExists,
         pixiEnvExists,
     ] = await Promise.all([
@@ -143,13 +149,14 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
         hasKnownFiles(workspace),
         isGlobalPythonSelected(workspace).then((isGlobal) => !isGlobal),
         fsapi.pathExists(path.join(workspace.uri.fsPath, 'uv.lock')),
+        hasUvProjectEnv(workspace),
         fsapi.pathExists(path.join(workspace.uri.fsPath, 'pixi.lock')),
         hasPixiEnv(workspace),
     ]);
     traceInfo(
         `CreateEnv Trigger - Gate for ${workspace.uri.fsPath}: venv=${venvExists} conda=${condaExists} reqs=${hasReqs} ` +
             `pyproject=${hasPyproject} knownFiles=${knownFiles} nonGlobalPython=${nonGlobalPython} ` +
-            `uvLock=${uvLockExists} pixiLock=${pixiLockExists} pixiEnv=${pixiEnvExists}`,
+            `uvLock=${uvLockExists} uvEnv=${uvEnvExists} pixiLock=${pixiLockExists} pixiEnv=${pixiEnvExists}`,
     );
 
     // uv.lock and pixi.lock name an authoritative tool for recreating the exact locked
@@ -158,6 +165,9 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
     // Python, so python.allowUvPythonInstall gates the uv prompt as it does elsewhere.
     // A pixi.lock without a .pixi/envs dir always prompts, whatever interpreter is selected
     // or other env files exist, since only pixi can recreate that environment.
+    // A uv.lock without a workspace env prompts even when a non-global interpreter (such as
+    // an affiliated runtime) is selected, since only uv sync recreates the locked environment.
+    // uv's environment is UV_PROJECT_ENVIRONMENT when set, so a workspace .venv doesn't count then.
     if (pixiLockExists && !pixiEnvExists) {
         const pixi = await getPixi();
         if (pixi) {
@@ -172,7 +182,7 @@ async function createEnvironmentCheckForWorkspace(uri: Uri): Promise<void> {
 
     const allowUvPythonInstall = getConfiguration('python').get<boolean>('allowUvPythonInstall') ?? true;
     // A pixi project with an existing pixi env shouldn't get the uv prompt either.
-    if (uvLockExists && !pixiLockExists && allowUvPythonInstall && !venvExists && !condaExists && !nonGlobalPython) {
+    if (uvLockExists && !pixiLockExists && allowUvPythonInstall && !uvEnvExists && !condaExists) {
         await showAutoCreatePrompt(CreateEnv.Trigger.uvSyncMessage, () =>
             autoSyncUvEnv(workspace, pythonRuntimeManager),
         );

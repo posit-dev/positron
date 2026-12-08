@@ -62,6 +62,19 @@ describe('consoleInputOptions', () => {
 			const options = createConsoleInputEditorOptions(configurationService);
 			expect(options.scrollbar?.alwaysConsumeMouseWheel).toBe(false);
 		});
+
+		it('enables inline suggestions from the console setting, keeping the other editor inline suggestion options', () => {
+			const service = new TestConfigurationService();
+			service.setUserConfiguration('editor', { inlineSuggest: { enabled: false, showToolbar: 'never' } });
+			service.setUserConfiguration('console', { inlineSuggestions: 'history' });
+			const history = createConsoleInputEditorOptions(service).inlineSuggest;
+			service.setUserConfiguration('console', { inlineSuggestions: 'off' });
+			const off = createConsoleInputEditorOptions(service).inlineSuggest;
+			expect({ history, off }).toEqual({
+				history: { enabled: true, showToolbar: 'never' },
+				off: { enabled: false, showToolbar: 'never' },
+			});
+		});
 	});
 
 	describe('createConsoleInputLineNumbersOptions', () => {

@@ -9,6 +9,7 @@
 
 import { join } from 'node:path';
 import { parseLedger, parseLogField, verifyText } from '../shared/ledger.mjs';
+import { bugCounts } from './page-common.mjs';
 import { basename, block, formatMinutes, inline, isDefaultsOnly, modelDisplayName, plainText, safeUrl, sentenceCase } from '../shared/text.mjs';
 
 const TEST_LEVEL = { unit: 'Unit', extension: 'Extension', e2e: 'E2E' };
@@ -81,7 +82,8 @@ function errorFromJson(e) {
 	return withMetaHtml({ source: e.source, meta, count, message: e.message, frames, raw });
 }
 
-function findingFromJson(f) {
+/** A finding as the page shows it. `ownPr` is the run's own PR, which is never one of its matches. */
+function findingFromJson(f, ownPr) {
 	const steps = (f.steps ?? []).map(stepFromJson);
 	const named = (f.preconditions ?? [])
 		.filter(p => p.text && !isDefaultsOnly(p.text))
@@ -106,12 +108,21 @@ function findingFromJson(f) {
 		verified: f.verified ?? null,
 		// The fields the verifier rewrote, such as `cause`; the page marks them.
 		corrected: f.corrected ?? [],
-		known: f.known ?? [],
+		// A match on the PR under test reads as another PR that may fix it, so it is dropped.
+		known: (f.known ?? []).filter(n => Number(n) !== ownPr),
 		intended: f.intended ?? [],
 		// The matches the verifier confirmed are the same bug, each with why.
-		dupes: f.dupes ?? [],
+		dupes: (f.dupes ?? []).filter(d => Number(d?.issue) !== ownPr),
 		// The finding replayed on a build of main, which decides its Origin.
 		main: f.main ?? null,
+		// The source that suggests the behavior is intended, when one does.
+		design: f.design ?? '',
+		designHtml: f.design ? inline(f.design) : '',
+		// The source that settles the behavior is intended, set by the explorer or the verifier.
+		byDesign: f.byDesign ?? '',
+		byDesignHtml: f.byDesign ? inline(f.byDesign) : '',
+		// The explorer's Intended or Possibly by design the verifier overturned, and why.
+		overturned: f.overturned ? { to: f.overturned.to, byDesignHtml: f.overturned.byDesign ? inline(f.overturned.byDesign) : '', designHtml: f.overturned.design ? inline(f.overturned.design) : '', reasonHtml: inline(f.overturned.reason) } : null,
 		// The explorer's opening sentence for the issue.
 		summaryHtml: f.summary ? inline(f.summary) : '',
 		observedHtml: f.observed ? inline(f.observed) : '',
@@ -132,6 +143,7 @@ function findingFromJson(f) {
 			cause: f.cause ?? '',
 			summary: f.summary ?? '',
 			impact: f.impact ?? '',
+			design: f.design ?? '',
 			corrected: f.corrected ?? [],
 			opening: f.summary ? { summary: f.summary, where: f.where ?? '' } : null,
 		},
@@ -169,28 +181,29 @@ export function reportFromJson(json, { ledger } = {}) {
 	const header = json.header ?? {};
 	// Worst first, then by number, so the numbers run in order within a severity.
 	const rank = { major: 0, moderate: 1, minor: 2 };
-	const findings = (json.findings ?? []).map(findingFromJson)
+	const ownPr = Number(header.pr?.number) || null;
+	const findings = (json.findings ?? []).map(f => findingFromJson(f, ownPr))
 		.sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3) || a.n - b.n);
 	const fromLedger = parseLedger(ledger);
 	const coverage = fromLedger ?? { exercised: [], notExercised: [], notExercisedListed: true };
 	fillStepErrors(findings, coverage);
-	const severityCounts = { major: 0, moderate: 0, minor: 0 };
-	for (const f of findings) {
-		if (f.severity in severityCounts) { severityCounts[f.severity]++; }
-	}
 	const pr = header.pr?.number && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(header.pr.repo ?? '')
 		? { number: header.pr.number, url: `https://github.com/${header.pr.repo}/pull/${header.pr.number}` }
 		: undefined;
 	const details = (header.details ?? []).map(d => ({ title: d.title, html: block(d.body) })).filter(d => d.html);
+	// A merge run names the PR head, as the comment title does, not the merge commit the agent saw.
+	const chipSha = header.mergedBaseSha && /^[0-9a-f]{7,40}$/.test(header.headSha ?? '') ? header.headSha.slice(0, 7) : header.sha;
 	return {
 		title: String(header.title ?? 'Exploratory test').replace(/^Exploratory test:\s*/i, ''),
-		chips: [header.branch, header.sha].filter(Boolean),
+		chips: [header.branch, chipSha].filter(Boolean),
+		// The commit the agent read: its line numbers are that tree's, a merge commit's on a merge run.
+		sourceSha: header.sha,
+		...(header.mergedBaseSha ? { merge: { mergedBaseSha: header.mergedBaseSha, mergedBaseRef: header.mergedBaseRef, mainBuildBehind: header.mainBuildBehind } } : {}),
 		pr,
 		leadHtml: leadHtml(header.result ?? ''),
 		scopeHtml: scopeHtml(header.tested ?? ''),
 		findings,
-		severityCounts,
-		findingCount: findings.length,
+		...bugCounts(findings),
 		coverage,
 		scenarios: scenarioCounts(coverage),
 		runDetails: withEnvironment(details.length ? details : null, fromLedger?.environment),

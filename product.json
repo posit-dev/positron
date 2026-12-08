@@ -100,10 +100,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2026.12.3",
+			"version": "2026.12.6",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "ef60a54b09f57de877b1eb04287a78892f182b5fc584688fdbb5150004e8ee5f",
+			"sha256": "cc16d3ba8b38669a1f05981b68c0e31c2d3860276bb381327a803ea97d240f83",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
@@ -256,7 +256,7 @@
 		},
 		{
 			"name": "posit.publisher",
-			"version": "2.12.0",
+			"version": "2.14.0",
 			"repo": "https://github.com/posit-dev/publisher",
 			"metadata": {
 				"id": "ccc4be7e-a835-4fcf-b439-79c25a0ae11e",

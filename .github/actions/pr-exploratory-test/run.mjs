@@ -14,12 +14,12 @@ import { skillVersion } from '../../../.claude/skills/exploratory-test/renderer/
 import { reportFromJson } from '../../../.claude/skills/exploratory-test/renderer/page/report-json.mjs';
 import { MAIN_REPLAY_OFF, readKnownIssues } from '../../../.claude/skills/exploratory-test/renderer/agents/finish.mjs';
 import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, readEnvironment, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
-import { ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
+import { commitsBehind, ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
 import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/shared/main-check.mjs';
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, exploreRepo, describeChange, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn } from './lib.mjs';
+import { buildTaskLine, cleanNote, exploreRepo, describeChange, mergeContext, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -29,11 +29,15 @@ const REPO_ROOT = mustEnv('REPO_ROOT').replaceAll('\\', '/');
 const EXPLORER_PATH = mustEnv('EXPLORER_PATH');
 const BASE_SHA = mustEnv('BASE_SHA');
 const HEAD_SHA = mustEnv('HEAD_SHA');
+const PR_HEAD_SHA = process.env.PR_HEAD_SHA ?? '';
+const MERGE = mergeContext({ headSha: HEAD_SHA, prHeadSha: PR_HEAD_SHA, baseSha: BASE_SHA, baseRef: process.env.BASE_REF ?? '' });
 const BRANCH = mustEnv('BRANCH');
 const CDP_PORT = mustEnv('CDP_PORT');
 const MODEL = process.env.MODEL || 'opus';
 // What the person asked to test; empty tests the diff.
 const FOCUS = process.env.FOCUS || '';
+// Model-written by the gate, so cleaned to one capped line.
+const PRIORITY = cleanNote(process.env.PRIORITY || '');
 // Unset leaves each model at its own default effort.
 const EFFORT = process.env.EFFORT || '';
 const MAX_TURNS = parsePosIntEnv('MAX_TURNS', 200, process.env.MAX_TURNS);
@@ -97,8 +101,8 @@ env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo
 `;
 
 // The agent runs the branch's own helpers, which may predate `fill --env`.
-const UI_SH = join(REPO_ROOT, '.claude/skills/drive-positron/scripts/ui.sh');
-const FILL_ENV = existsSync(UI_SH) && /--env VAR/.test(readFileSync(UI_SH, 'utf8'));
+const UI_SH = join(REPO_ROOT, WINDOWS_HELPERS_FILE);
+const FILL_ENV = existsSync(UI_SH) && readFileSync(UI_SH, 'utf8').includes(FILL_ENV_MARKER);
 
 const CI_TAIL = `
 
@@ -208,7 +212,7 @@ async function main() {
 		'',
 		`Checkout: \`${REPO_ROOT}\``,
 		`Branch under test: \`${BRANCH}\``,
-		`Head: \`${HEAD_SHA}\``,
+		MERGE?.headLine ?? `Head: \`${HEAD_SHA}\``,
 		`Base: \`${BASE_SHA}\``,
 		`Run directory: \`${WORK_DIR}\``,
 		'',
@@ -223,7 +227,7 @@ async function main() {
 		'',
 		'## Your task',
 		'',
-		buildTaskLine(FOCUS, upstream),
+		buildTaskLine(FOCUS, upstream, PRIORITY),
 		'',
 		...(knownBrief ? [knownBrief, ''] : []),
 		// The app arguments the workflow launched the PR instance with, which a packaged build needs too (--no-sandbox as root).
@@ -277,10 +281,16 @@ async function main() {
 	// gets one retry in the same session.
 	const explored = { model: cost.model, costUsd: cost.total_cost_usd, turns: cost.num_turns, maxTurns: MAX_TURNS, durationMs: cost.duration_ms };
 	const pr = /^\d+$/.test(process.env.PR_NUMBER ?? '') && exploreRepo(process.env) ? { pr: { repo: exploreRepo(process.env), number: Number(process.env.PR_NUMBER) } } : {};
+	// The daily build's lag only means something against main; a release branch has no daily to compare.
+	const countBehind = MERGE && MAIN_BUILD && process.env.BASE_REF === 'main';
+	const mainBuildBehind = countBehind ? commitsBehind(REPO_ROOT, MAIN_BUILD.commit, BASE_SHA) : null;
+	if (countBehind && mainBuildBehind === null) {
+		console.log(`[exploratory] could not count commits from the main build ${MAIN_BUILD.commit} to the base ${BASE_SHA}; the report leaves the count out.`);
+	}
 	const report = await completeRun(WORK_DIR, explored, {
 		repo: REPO_ROOT, base: BASE_SHA, head: HEAD_SHA, baseName: process.env.BASE_REF, runAgent, verify: VERIFY_ENABLED, model: VERIFY_MODEL,
-		branchCheck: `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
-		header: { ...pr, headSha: HEAD_SHA },
+		branchCheck: MERGE?.branchCheck ?? `CI compiled \`out/\` in this job from the ref under test (head \`${HEAD_SHA.slice(0, 10)}\`).`,
+		header: { ...pr, ...(MERGE?.header ?? { headSha: HEAD_SHA }), ...(mainBuildBehind === null ? {} : { mainBuildBehind }) },
 		log: line => console.log(`[pipeline] ${line}`),
 	});
 	// The explorer's alone when there is no report to carry the rest.
@@ -327,7 +337,7 @@ async function main() {
 		recordStats(shown.report, shown.demoted);
 		// index.html is what the published run directory's URL already points at.
 		try {
-			await writeRunPage(join(WORK_DIR, 'index.html'), parsed, { ...run, shown, skillVersion: skillVersion(), agentPrompts: AGENT_PROMPTS, base: REPORT_BASE_URL || WORK_DIR, diff: `${BASE_SHA.slice(0, 8)}...${HEAD_SHA.slice(0, 8)}`, startedAt: STARTED_AT });
+			await writeRunPage(join(WORK_DIR, 'index.html'), parsed, { ...run, shown, skillVersion: skillVersion(), agentPrompts: AGENT_PROMPTS, base: REPORT_BASE_URL || WORK_DIR, diff: `${BASE_SHA.slice(0, 8)}...${(PR_HEAD_SHA || HEAD_SHA).slice(0, 8)}`, startedAt: STARTED_AT });
 			// Warned rather than failed: the page still renders, with the missing files unlinked.
 			const { logs, files } = missingFiles(parsed, run.fileExists);
 			const missing = [...logs, ...files];

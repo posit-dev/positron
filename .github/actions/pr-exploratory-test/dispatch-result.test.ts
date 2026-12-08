@@ -85,6 +85,16 @@ test('expectedReportUrl needs a numeric run id and attempt', () => {
 	], ['https://positron-reports.tail00da2.ts.net/exploratory-report-7-2-sonnet-ubuntu-x64/', '', '', '']);
 });
 
+test('a Windows run takes only its own report URL, and an unknown OS is Linux', () => {
+	const winReport = REPORT.replace('ubuntu-x64', 'windows-x64');
+	const reportUrls = [winReport, REPORT].map(reportUrl => collect(dirWith({
+		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed' },
+		'explore-report-url-opus.json': { model: 'opus', reportUrl },
+	}), { models: ['opus'], os: 'windows' }).results.opus.reportUrl);
+	assert.deepEqual([...reportUrls, expectedReportUrl('7', '2', 'opus', 'linux'), expectedReportUrl('7', '2', 'opus', 'macos')],
+		[winReport, '', REPORT, REPORT]);
+});
+
 test('timed-out models and a cancelled run override the result files', () => {
 	const dir = dirWith({ 'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed' } });
 	assert.equal(collect(dir, { models: ['opus'], timedOutModels: new Set(['opus']) }).results.opus.state, 'job-timeout');

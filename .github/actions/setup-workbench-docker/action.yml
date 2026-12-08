@@ -7,9 +7,13 @@ inputs:
     required: false
     default: 'ubuntu24'
   install-mode:
-    description: 'Installation mode: "ci" for latest daily build or "ci-stable" for stable release'
+    description: 'Installation mode: "ci" for latest daily build or "ci-stable" for stable release. workbench-url overrides the build that this selects'
     required: false
     default: 'ci'
+  workbench-url:
+    description: 'Optional URL of the Workbench package to install. Empty installs the build that install-mode selects'
+    required: false
+    default: ''
   credentials:
     description: 'Optional managed credential to provision: "snowflake", "databricks", "azure", "aws", or empty for none'
     required: false
@@ -67,6 +71,20 @@ runs:
         echo "WB_TEST_IMAGE=${WB_TEST_IMAGE}" >> "$GITHUB_ENV"
         echo "Test container image: ${WB_TEST_IMAGE}"
 
+    # The installer logs a failed download and still exits 0, so a bad URL must stop here.
+    - name: Check the Workbench URL
+      if: inputs.workbench-url != ''
+      shell: bash
+      env:
+        WORKBENCH_URL: ${{ inputs.workbench-url }}
+        WB_OS: ${{ inputs.os }}
+      run: |
+        source docker/environments/wb-local/workbench-local-lib.sh
+        if ! wb_validate_wb_url "$WORKBENCH_URL" "$WB_OS" amd64; then
+          echo "::error::workbench-url is not a Workbench package that ${WB_OS} on amd64 can install: ${WORKBENCH_URL}"
+          exit 1
+        fi
+
     - name: Start Docker Compose Services
       shell: bash
       run: |
@@ -104,6 +122,8 @@ runs:
 
     - name: Install Workbench in container
       shell: bash
+      env:
+        WORKBENCH_URL: ${{ inputs.workbench-url }}
       run: |
         CREDENTIALS_FLAG=""
         if [ -n "${{ inputs.credentials }}" ]; then
@@ -114,6 +134,7 @@ runs:
           -e ARCH_SUFFIX=amd64 \
           -e WB_OS="${{ inputs.os }}" \
           -e WB_PASSWORD="${{ inputs.wb-password }}" \
+          -e WB_URL="${WORKBENCH_URL}" \
           -e DATABRICKS_URL_="${DATABRICKS_URL}" \
           -e DATABRICKS_CLIENT_ID_="${DATABRICKS_CLIENT_ID}" \
           -e SNOWFLAKE_ACCOUNT_="${SNOWFLAKE_ACCOUNT}" \

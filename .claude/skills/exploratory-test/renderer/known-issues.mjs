@@ -49,13 +49,15 @@ const SEVERITY_RANK = { major: 0, moderate: 1, minor: 2 };
  * (`Fixes #12`, `closes posit-dev/positron#12`, or a full issue URL), and the
  * ones that do not close it (`Addresses #12`, `Implements #12`). `Part of`
  * and `toward` are left out: they name an umbrella issue, not this PR's work.
- * Refs to other repos are left out: the run cannot check them.
+ * Refs to other repos are left out: the run cannot check them. With
+ * `closingOnly`, only the keywords that close the issue (fix, close, resolve).
  */
-export function closingRefs(body, repo = DEFAULT_REPO) {
+export function closingRefs(body, repo = DEFAULT_REPO, { closingOnly = false } = {}) {
 	const text = String(body ?? '');
 	const out = new Set();
 	const ref = String.raw`(?:#\d+|[\w.-]+\/[\w.-]+#\d+|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)`;
-	const re = new RegExp(String.raw`\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|address(?:e[sd])?|implement(?:s|ed)?)\b:?\s+(${ref}(?:(?:\s*,\s*|\s+and\s+)${ref})*)`, 'gi');
+	const verbs = String.raw`fix(?:e[sd])?|close[sd]?|resolve[sd]?` + (closingOnly ? '' : String.raw`|address(?:e[sd])?|implement(?:s|ed)?`);
+	const re = new RegExp(String.raw`\b(?:${verbs})\b:?\s+(${ref}(?:(?:\s*,\s*|\s+and\s+)${ref})*)`, 'gi');
 	for (const m of text.matchAll(re)) {
 		for (const r of m[1].matchAll(new RegExp(ref, 'g'))) {
 			const n = sameRepoNumber(r[0], repo);
@@ -392,11 +394,13 @@ async function github(path, auth, { retries = RATE_RETRIES } = {}) {
 	return res.json();
 }
 
-export function toIssue(raw, relation) {
+/** `closes`: a fix the PR body names with a closing keyword, not only `Addresses`. */
+export function toIssue(raw, relation, closes = false) {
 	return {
 		number: raw.number,
 		url: raw.html_url,
 		relation,
+		...(relation === 'fixes' ? { closes } : {}),
 		title: raw.title ?? '',
 		state: raw.state === 'closed' ? 'closed' : 'open',
 		// Completed or not_planned: a duplicate of one closed as not planned is a known won't fix.
@@ -410,6 +414,7 @@ export function toIssue(raw, relation) {
 export async function fetchKnownIssues(pr, repo = DEFAULT_REPO, { auth = token() } = {}) {
 	const pull = await github(`/repos/${repo}/pulls/${pr}`, auth);
 	const fixes = new Set(closingRefs(pull.body, repo));
+	const closes = new Set(closingRefs(pull.body, repo, { closingOnly: true }));
 	const refs = referencedNumbers(pull.body, repo).filter(n => n !== pr);
 	const q = encodeURIComponent(`repo:${repo} is:issue ${pr}`);
 	const search = await github(`/search/issues?q=${q}&per_page=${MAX_MENTIONS}`, auth);
@@ -424,7 +429,7 @@ export async function fetchKnownIssues(pr, repo = DEFAULT_REPO, { auth = token()
 	const issues = [...found.values()]
 		// A `#N` in the body can be a PR; only issues belong on the list.
 		.filter(raw => !raw.pull_request)
-		.map(raw => toIssue(raw, fixes.has(raw.number) ? 'fixes' : 'linked'))
+		.map(raw => toIssue(raw, fixes.has(raw.number) ? 'fixes' : 'linked', closes.has(raw.number)))
 		.sort((a, b) => (a.relation === b.relation ? a.number - b.number : a.relation === 'fixes' ? -1 : 1));
 	return { repo, pr, fetchedAt: new Date().toISOString(), issues };
 }
@@ -434,6 +439,24 @@ export function mentionedNumbers(text) {
 	return [...new Set([...(text ?? '').matchAll(/(?<![\w&#/])#(\d+)\b/g)].map(m => Number(m[1])))];
 }
 
+/**
+ * The issue a closed one was folded into, from a comment such as "Duplicate
+ * of #12" or "We're tracking this in #12", or null. Only same-repo issues
+ * other than `self` count.
+ */
+export function duplicateTarget(comments, self, repo = DEFAULT_REPO) {
+	const ref = String.raw`(?:#\d+|[\w.-]+\/[\w.-]+#\d+|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)`;
+	const re = new RegExp(String.raw`\b(?:duplicate\s+of|tracking\s+(?:this|it)\s+(?:over\s+)?in|tracked\s+(?:over\s+)?(?:in|by)):?\s+(${ref})`, 'i');
+	for (const c of comments ?? []) {
+		const m = re.exec(String(c?.body ?? ''));
+		const n = m ? sameRepoNumber(m[1], repo) : null;
+		if (n && n !== self) {
+			return n;
+		}
+	}
+	return null;
+}
+
 /** Each number's title, state and summary, as an issue or a PR; a number that fails is left out. */
 export async function fetchRefs(numbers, repo = DEFAULT_REPO, { auth = token() } = {}) {
 	const refs = [];
@@ -441,6 +464,17 @@ export async function fetchRefs(numbers, repo = DEFAULT_REPO, { auth = token() }
 		try {
 			const raw = await github(`/repos/${repo}/issues/${n}`, auth);
 			const issue = { ...toIssue(raw, 'mentioned'), kind: raw.pull_request ? 'pr' : 'issue' };
+			// Closed as a duplicate, or as not planned because another issue tracks it:
+			// the page lists that one instead. The last page of comments holds the close.
+			if (!raw.pull_request && ['not_planned', 'duplicate'].includes(raw.state_reason) && raw.comments > 0) {
+				try {
+					const page = Math.ceil(raw.comments / 100);
+					const target = duplicateTarget(await github(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page}`, auth), n, repo);
+					if (target) { issue.duplicateOf = target; }
+				} catch (err) {
+					console.warn(`known-issues: no comments for #${n}: ${err.message}`);
+				}
+			}
 			refs.push(raw.pull_request?.merged_at ? { ...issue, state: 'merged' } : issue);
 		} catch (err) {
 			console.warn(`known-issues: no preview for #${n}: ${err.message}`);

@@ -35,6 +35,8 @@ export const ICON = {
 	// A frame split down the middle, a picture each side: a step that compares two builds.
 	compare: '<svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect><path d="M8 3v10"></path><path d="M2.5 11l2-2 1.5 1.5"></path><path d="M9.5 11l2-2 2 2"></path></svg>',
 	photo: '<svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5"></path></svg>',
+	// The header's OS chip: a generic computer, no OS logos.
+	computer: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"></rect><path d="M5.5 14h5M8 11.5V14"></path></svg>',
 	// Leaves the report.
 	external: '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h6.5V10"></path><path d="M12.5 3.5L4 12"></path></svg>',
 	prev: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg>',
@@ -57,6 +59,27 @@ export function capitalize(text) {
 /** A finding's status, lowercase: the verifier's verdict over the run's own. */
 export function statusWord(f) {
 	return f.verified ?? (f.confirmed ? f.confirmed.toLowerCase() : null);
+}
+
+/**
+ * A finding's severity counts, less the ones a source says are intended:
+ * `byDesign` ("intended", set by the explorer or the verifier) and `design`
+ * ("possibly by design", the explorer's hint), which are counted apart.
+ */
+export function bugCounts(findings) {
+	const severityCounts = { major: 0, moderate: 0, minor: 0 };
+	let intended = 0;
+	let design = 0;
+	for (const f of findings) {
+		if (f.byDesign) {
+			intended++;
+		} else if (f.design) {
+			design++;
+		} else if (f.severity in severityCounts) {
+			severityCounts[f.severity]++;
+		}
+	}
+	return { severityCounts, findingCount: findings.length - intended - design, intendedCount: intended, designCount: design };
 }
 
 /** `/a/b`, `~/x` and URLs stand as written; anything else is relative to `base`. */

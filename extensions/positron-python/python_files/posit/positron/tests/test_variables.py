@@ -638,7 +638,7 @@ def variable(display_name: str, display_value: str, children: list[dict[str, Any
             id="pandas_series_with_duplicate_keys",
         ),
         pytest.param(
-            pd.DataFrame([range(4)], columns=["a", "b", "a", "b"]),
+            pd.DataFrame([range(4)], columns=["a", "b", "a", "b"]),  # pyright: ignore[reportArgumentType]  # pandas 2 inline types reject list columns
             lambda varname: variable(
                 varname,
                 "[1 rows x 4 columns] pandas.DataFrame",

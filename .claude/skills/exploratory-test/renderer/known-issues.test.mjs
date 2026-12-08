@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildKnownIssuesBrief, closingRefs, extractSummary, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
+import { buildKnownIssuesBrief, closingRefs, duplicateTarget, extractSummary, fetchRefs, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
 import { parseLedger } from './shared/ledger.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
@@ -233,4 +233,47 @@ test('pageIssueRefs fetches the report\'s matches, which are bare numbers, and s
 test('toIssue keeps why a closed issue was closed, so a won\'t fix is told from a fix', () => {
 	assert.equal(toIssue({ number: 1, state: 'closed', state_reason: 'not_planned' }, 'mentioned').stateReason, 'not_planned');
 	assert.equal(toIssue({ number: 2, state: 'open', state_reason: 'reopened' }, 'mentioned').stateReason, undefined);
+});
+
+test('closingRefs with closingOnly keeps fixes, closes and resolves, and drops Addresses and Implements', () => {
+	const body = 'Addresses #4338. Implements #5. Fixes #6, closes #7 and resolves posit-dev/positron#8.';
+	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [5, 6, 7, 8, 4338]);
+	assert.deepEqual(closingRefs(body, undefined, { closingOnly: true }).sort((a, b) => a - b), [6, 7, 8]);
+});
+
+test('toIssue marks whether a fix is closed by the PR, and only for a fix', () => {
+	assert.equal(toIssue({ number: 1, state: 'open' }, 'fixes', true).closes, true);
+	assert.equal(toIssue({ number: 1, state: 'open' }, 'fixes').closes, false);
+	assert.equal('closes' in toIssue({ number: 1, state: 'open' }, 'linked', true), false);
+});
+
+test('duplicateTarget reads the issue a close comment folds this one into', () => {
+	// #4492's close comment in test 4 of #17697.
+	assert.equal(duplicateTarget([{ body: 'Thanks! We\'re tracking this in https://github.com/posit-dev/positron/issues/4338' }], 4492), 4338);
+	assert.equal(duplicateTarget([{ body: 'hi' }, { body: 'Duplicate of #12' }], 3), 12);
+	assert.equal(duplicateTarget([{ body: 'This is tracked by posit-dev/positron#40.' }], 3), 40);
+	assert.equal(duplicateTarget([{ body: 'Tracking it over in #41' }], 3), 41);
+	// Another repo, the issue itself, or no pointer at all is not a duplicate.
+	assert.equal(duplicateTarget([{ body: 'Duplicate of other/repo#12' }], 3), null);
+	assert.equal(duplicateTarget([{ body: 'Duplicate of #3' }], 3), null);
+	assert.equal(duplicateTarget([{ body: 'Not something we plan to change, see #9.' }], 3), null);
+	assert.equal(duplicateTarget(undefined, 3), null);
+});
+
+test('fetchRefs reads the close comment only for an issue closed as not planned or a duplicate', async t => {
+	const issues = {
+		4492: { number: 4492, state: 'closed', state_reason: 'not_planned', comments: 3, title: 'qmd params' },
+		4600: { number: 4600, state: 'closed', state_reason: 'not_planned', comments: 0, title: 'no comments' },
+		4338: { number: 4338, state: 'open', comments: 50, title: 'RMD params' },
+	};
+	const asked = [];
+	t.mock.method(globalThis, 'fetch', async url => {
+		const path = new URL(url).pathname + new URL(url).search;
+		asked.push(path);
+		const body = path.includes('/comments') ? [{ body: 'We\'re tracking this in #4338' }] : issues[/issues\/(\d+)/.exec(path)[1]];
+		return { ok: true, json: async () => body, text: async () => '' };
+	});
+	const refs = await fetchRefs([4492, 4600, 4338], 'posit-dev/positron', { auth: '' });
+	assert.deepEqual(refs.map(r => [r.number, r.duplicateOf]), [[4492, 4338], [4600, undefined], [4338, undefined]]);
+	assert.deepEqual(asked.filter(p => p.includes('/comments')), ['/repos/posit-dev/positron/issues/4492/comments?per_page=100&page=1']);
 });

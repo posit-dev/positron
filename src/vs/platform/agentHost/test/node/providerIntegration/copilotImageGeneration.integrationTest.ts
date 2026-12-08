@@ -28,7 +28,11 @@ interface IChatRequest {
 	readonly tools?: readonly { readonly name?: string; readonly function?: { readonly name: string } }[];
 }
 
-suite('Agent Host Provider Integration — Copilot image generation', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot image generation', function () {
+suite.skip('Agent Host Provider Integration — Copilot image generation', function () {
+	// --- End Positron ---
 	this.timeout(120_000);
 	ensureNoDisposablesAreLeakedInTestSuite();
 

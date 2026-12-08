@@ -58,14 +58,16 @@ export function askedFindings(body) {
 
 /**
  * The PR's newest exploratory run, from the workflow's own comments (a
- * person's quote of one names a run they chose). Each run posts one comment
- * and edits it as it goes, so the newest comment is the newest run. Gives
+ * person's quote of one names a run they chose). A result is posted when its
+ * run ends, so a long run on an older commit can be the newest comment: a
+ * comment for `headSha`, the PR's head, wins over one for another commit. Gives
  * { run, model, report, sha } when that run has a report, { sha, problem }
  * when it has none, and null when the PR has no run.
  */
-export function latestRun(comments) {
-	const newest = comments
-		.filter(c => c.user?.login === 'github-actions[bot]' && c.body?.includes(COMMENT_MARKER))
+export function latestRun(comments, headSha = '') {
+	const ours = comments.filter(c => c.user?.login === 'github-actions[bot]' && c.body?.includes(COMMENT_MARKER));
+	const onHead = ours.filter(c => headSha && headSha.startsWith(c.body.match(SHA)?.[1] ?? ' '));
+	const newest = (onHead.length ? onHead : ours)
 		.reduce((a, c) => (!a || new Date(c.created_at) >= new Date(a.created_at) ? c : a), null);
 	if (!newest) {
 		return null;
@@ -170,6 +172,18 @@ async function listComments(repo, pr, token) {
 	return comments;
 }
 
+/** The PR's head commit, or '' when it cannot be read: the newest comment then decides. */
+async function prHead(repo, pr, token) {
+	try {
+		const res = await fetch(`https://api.github.com/repos/${repo}/pulls/${pr}`, {
+			headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
+		});
+		return res.ok ? String((await res.json()).head?.sha ?? '') : '';
+	} catch {
+		return '';
+	}
+}
+
 async function ask() {
 	const asked = askedFindings(process.env.COMMENT_BODY);
 	setOutput('asked', asked.join(' '));
@@ -178,7 +192,8 @@ async function ask() {
 	}
 	let found;
 	try {
-		found = latestRun(await listComments(process.env.GITHUB_REPOSITORY, process.env.PR, process.env.GH_TOKEN));
+		const { GITHUB_REPOSITORY: repo, PR: pr, GH_TOKEN: token } = process.env;
+		found = latestRun(await listComments(repo, pr, token), await prHead(repo, pr, token));
 	} catch (err) {
 		console.error(err);
 		setOutput('problem', 'the PR\'s comments could not be read to find its newest run.');
