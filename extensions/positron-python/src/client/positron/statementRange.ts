@@ -94,70 +94,54 @@ function matchDoctestPrompt(text: string): { indent: string; prompt: string } | 
 }
 
 /**
- * Find the `>>>` line that starts the doctest example to run for the given line.
- *
- * On a `>>>` line, that is the line itself. On a `...` line, it is the `>>>` line the
- * continuation belongs to. On any other line of a doctest block (expected output or a
- * blank line), it is the next `>>>` line in the same docstring, so that the cursor
- * steps through the examples after each one runs.
+ * Find the `>>>` line that a `...` continuation line belongs to.
  *
  * @param document The document to search
- * @param line The line the cursor is on
- * @returns The line number of the `>>>` line, or undefined if the line is not part of a doctest
+ * @param line The `...` line
+ * @param indent The indent of the `...` line
+ * @returns The line number of the `>>>` line, or undefined if there is none
  */
-function findDoctestStartLine(document: vscode.TextDocument, line: number): number | undefined {
-    const prompt = matchDoctestPrompt(document.lineAt(line).text);
-    if (prompt?.prompt === '>>>') {
-        return line;
-    }
-
-    if (prompt?.prompt === '...') {
-        // Walk up to the `>>>` line with the same indent.
-        for (let lineNum = line - 1; lineNum >= 0; lineNum -= 1) {
-            const previous = matchDoctestPrompt(document.lineAt(lineNum).text);
-            if (previous?.indent !== prompt.indent) {
-                return undefined;
-            }
-            if (previous.prompt === '>>>') {
-                return lineNum;
-            }
-        }
-        return undefined;
-    }
-
-    // Not a prompt line. It is part of a doctest only if a prompt line comes before it
-    // in the same docstring.
-    let inDoctest = false;
-    for (let lineNum = line; lineNum >= 0; lineNum -= 1) {
-        const text = document.lineAt(lineNum).text;
-        if (matchDoctestPrompt(text)) {
-            inDoctest = true;
-            break;
-        }
-        if (DOCSTRING_DELIMITER_REGEX.test(text)) {
-            break;
-        }
-    }
-    if (!inDoctest) {
-        return undefined;
-    }
-
-    // Move to the next `>>>` line in the same docstring.
-    for (let lineNum = line + 1; lineNum < document.lineCount; lineNum += 1) {
-        const text = document.lineAt(lineNum).text;
-        if (matchDoctestPrompt(text)?.prompt === '>>>') {
-            return lineNum;
-        }
-        if (DOCSTRING_DELIMITER_REGEX.test(text)) {
+function findDoctestStartLine(document: vscode.TextDocument, line: number, indent: string): number | undefined {
+    for (let lineNum = line - 1; lineNum >= 0; lineNum -= 1) {
+        const previous = matchDoctestPrompt(document.lineAt(lineNum).text);
+        if (previous?.indent !== indent) {
             return undefined;
+        }
+        if (previous.prompt === '>>>') {
+            return lineNum;
         }
     }
     return undefined;
 }
 
 /**
+ * Whether a line that is not a prompt line follows a doctest example in the same
+ * docstring, such as expected output, a blank line, or the closing quotes.
+ *
+ * @param document The document to search
+ * @param line The line to check
+ * @returns Whether a prompt line comes before the line in the same docstring
+ */
+function followsDoctestExample(document: vscode.TextDocument, line: number): boolean {
+    for (let lineNum = line - 1; lineNum >= 0; lineNum -= 1) {
+        const text = document.lineAt(lineNum).text;
+        if (matchDoctestPrompt(text)) {
+            return true;
+        }
+        if (DOCSTRING_DELIMITER_REGEX.test(text)) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
  * Determine the range of the doctest example at the given position, with the prompts
  * removed from the code to execute.
+ *
+ * On a line after an example that is not a prompt line, the range is that line alone,
+ * with no code. After an example runs, the cursor then moves to the next line, and
+ * steps line by line to the end of the docstring.
  *
  * @param document The document to search
  * @param position The position of the cursor
@@ -167,12 +151,21 @@ function provideDoctestStatementRange(
     document: vscode.TextDocument,
     position: vscode.Position,
 ): positron.StatementRange | undefined {
-    const startLine = findDoctestStartLine(document, position.line);
+    const prompt = matchDoctestPrompt(document.lineAt(position.line).text);
+    if (!prompt) {
+        if (followsDoctestExample(document, position.line)) {
+            return { code: '', range: document.lineAt(position.line).range };
+        }
+        return undefined;
+    }
+
+    const startLine =
+        prompt.prompt === '>>>' ? position.line : findDoctestStartLine(document, position.line, prompt.indent);
     if (startLine === undefined) {
         return undefined;
     }
 
-    const { indent } = matchDoctestPrompt(document.lineAt(startLine).text)!;
+    const { indent } = prompt;
 
     // Extend down over the `...` lines with the same indent.
     let endLine = startLine;

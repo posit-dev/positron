@@ -124,17 +124,28 @@ suite('PythonStatementRangeProvider', () => {
             assert.deepStrictEqual(await provideDoctestRange(8), multilineExample);
         });
 
-        test('runs the next example from an output line', async () => {
-            assert.deepStrictEqual(await provideDoctestRange(3), multilineExample);
+        test('returns only the line, with no code, for an output line', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(3), {
+                code: '',
+                range: [3, 0, 3, 5],
+                askedForServices: false,
+            });
         });
 
-        test('runs the next example from a blank line between examples', async () => {
-            assert.deepStrictEqual(await provideDoctestRange(4), multilineExample);
+        test('returns only the line, with no code, for a blank line between examples', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(4), {
+                code: '',
+                range: [4, 0, 4, 0],
+                askedForServices: false,
+            });
         });
 
-        test('falls back to the code provider after the last example', async () => {
-            const { askedForServices: asked } = await provideDoctestRange(10);
-            assert.strictEqual(asked, true);
+        test('returns only the line, with no code, for the closing quotes after an example', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(11), {
+                code: '',
+                range: [11, 0, 11, 7],
+                askedForServices: false,
+            });
         });
 
         test('falls back to the code provider outside the docstring', async () => {
