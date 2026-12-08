@@ -25,11 +25,7 @@ freezegun
 namedpipe; platform_system == "Windows"
 
 # typing for Django files
-# --- Start Positron ---
-# django-stubs 6.1.1 resolves `objects` through a ModelBase.__getattr__ overload
-# that pyright 1.1.308 mishandles. Unpin when we bump pyright.
-django-stubs<6.1.1
-# --- End Positron ---
+django-stubs
 
 coverage
 pytest-cov
