@@ -3,6 +3,8 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -30,10 +32,13 @@ vi.mock('../../browser/positronConsoleContext.js', () => ({
 }));
 
 /**
- * Mock the console's parts. These tests observe only when console instances mount.
+ * Mock the console's parts. These tests observe only when console instances mount and how wide
+ * the tab list is.
  */
 vi.mock('../../browser/components/actionBar.js', () => ({ ActionBar: () => null }));
-vi.mock('../../browser/components/consoleTabList.js', () => ({ ConsoleTabList: () => null }));
+vi.mock('../../browser/components/consoleTabList.js', () => ({
+	ConsoleTabList: ({ width }: { width: number }) => <div data-testid='console-tab-list' style={{ width }} />,
+}));
 vi.mock('../../browser/components/consoleInstance.js', async () => {
 	const { useEffect } = await import('react');
 	return {
@@ -81,5 +86,23 @@ describe('ConsoleCore', () => {
 		// One more mount, for the second console. The first console stays mounted.
 		expect({ mountsWithOneConsole, mountsWithTwoConsoles: consoleContext.consoleInstanceMounts })
 			.toEqual({ mountsWithOneConsole: 1, mountsWithTwoConsoles: 2 });
+	});
+
+	it('restores the tab list width the user chose when the console is created again', async () => {
+		consoleContext.positronConsoleInstances = [
+			stubInterface<IPositronConsoleInstance>({ sessionId: 'r' }),
+			stubInterface<IPositronConsoleInstance>({ sessionId: 'python' }),
+		];
+		const { unmount } = renderConsoleCore();
+
+		// Drag the splitter 40px to the right, narrowing the 120px tab list to 80px.
+		const sash = screen.getByTestId('vertical-splitter-sash');
+		sash.setPointerCapture = () => { };
+		await userEvent.setup().pointer({ keys: '[MouseLeft>]', target: sash, coords: { clientX: 480 } });
+		fireEvent.lostPointerCapture(sash, { clientX: 520 });
+		unmount();
+		renderConsoleCore();
+
+		expect(screen.getByTestId('console-tab-list')).toHaveStyle({ width: '80px' });
 	});
 });

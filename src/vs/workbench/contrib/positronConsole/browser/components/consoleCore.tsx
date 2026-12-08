@@ -20,12 +20,14 @@ import { positronClassNames } from '../../../../../base/common/positronUtilities
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { RuntimeStartupPhase } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
+import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { VerticalSplitter, VerticalSplitterResizeParams } from '../../../../../base/browser/ui/positronComponents/splitters/verticalSplitter.js';
 
 // Constants.
 const ACTION_BAR_HEIGHT = 28;
 const MINIMUM_CONSOLE_TAB_LIST_WIDTH = 60;
 const MINIMUM_CONSOLE_PANE_WIDTH = 120;
+const CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY = 'positron.console.tabListWidth';
 
 // ConsoleCoreProps interface.
 interface ConsoleCoreProps {
@@ -79,9 +81,14 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 
 		// Initialize the width for the console pane and console tab list if it hasn't been
 		if (consoleWidth === 0) {
-			setConsoleTabListWidth(MAXIMUM_CONSOLE_TAB_LIST_WIDTH);
+			// Restore the width the user last chose, as far as it fits
+			const storedWidth = services.storageService.getNumber(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, StorageScope.PROFILE);
+			const initialTabListWidth = storedWidth === undefined ?
+				MAXIMUM_CONSOLE_TAB_LIST_WIDTH :
+				Math.max(Math.min(storedWidth, props.width - MINIMUM_CONSOLE_PANE_WIDTH), MINIMUM_CONSOLE_TAB_LIST_WIDTH);
+			setConsoleTabListWidth(initialTabListWidth);
 			// Allocate the remaining width to the console pane
-			setConsolePaneWidth(props.width - MAXIMUM_CONSOLE_TAB_LIST_WIDTH);
+			setConsolePaneWidth(props.width - initialTabListWidth);
 		} else if (props.width >= consoleWidth) {
 			// Allocate any additional width to the console pane when parent width is increased
 			setConsolePaneWidth(props.width - consoleTabListWidth);
@@ -98,7 +105,7 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 
 		// Track the console width to accurately resize in future
 		setConsoleWidth(props.width);
-	}, [consolePaneWidth, consoleTabListWidth, consoleWidth, props.width, positronConsoleContext.consoleTabListVisible]);
+	}, [consolePaneWidth, consoleTabListWidth, consoleWidth, props.width, positronConsoleContext.consoleTabListVisible, services.storageService]);
 
 	/**
 	 * onBeginResize handler.
@@ -118,6 +125,7 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 		// Adjust the column widths.
 		setConsolePaneWidth(newConsolePaneWidth);
 		setConsoleTabListWidth(props.width - newConsolePaneWidth);
+		services.storageService.store(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, props.width - newConsolePaneWidth, StorageScope.PROFILE, StorageTarget.USER);
 	};
 
 	// If there are no console instances, render the empty console and return.
