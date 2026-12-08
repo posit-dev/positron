@@ -16,6 +16,7 @@ import { findCondaExe } from './provider-conda';
 import { PackagerMetadata, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { findPixiExe } from './provider-pixi';
 import { LOGGER } from './extension';
+import { collectROptions } from './r-options-settings';
 
 /**
  * Set speculative Conda environment variables. While it's preferable to capture
@@ -412,6 +413,13 @@ export async function createJupyterKernelSpec(
 		'--startup-file', `${startupFile}`,
 		'--session-mode', `${sessionMode}`,
 	];
+
+	// Pass the R options from Positron settings that the user set. Ark sets
+	// them before `.Rprofile` runs, so `.Rprofile` takes precedence.
+	const rOptions = collectROptions(config);
+	if (Object.keys(rOptions).length > 0) {
+		argv.push('--r-options', JSON.stringify(rOptions));
+	}
 
 	// Only create profile if requested in configuration
 	if (profile) {

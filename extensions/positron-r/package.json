@@ -260,6 +260,38 @@
             "default": false,
             "description": "%r.configuration.workspaceSymbols.includeCommentSections.description%"
           },
+          "positron.r.variables.showLastValue": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%r.configuration.variables.showLastValue.markdownDescription%"
+          },
+          "positron.r.inlinePlots.width": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.width.markdownDescription%"
+          },
+          "positron.r.inlinePlots.height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.height.markdownDescription%"
+          },
+          "positron.r.inlinePlots.pixelRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.pixelRatio.markdownDescription%"
+          },
           "positron.r.autoConvertFilePaths": {
             "type": "boolean",
             "default": true,
@@ -476,6 +508,44 @@
             "scope": "window",
             "type": "string",
             "markdownDescription": "%r.configuration.packageManagerRepository.description%"
+          },
+          "positron.r.graphics.ragg": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.graphics.ragg.markdownDescription%"
+          },
+          "positron.r.graphics.svglite": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.graphics.svglite.markdownDescription%"
+          },
+          "positron.r.errors.entrace": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.errors.entrace.markdownDescription%"
+          },
+          "positron.r.debugging.breakpointsInSourcedFiles": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.debugging.breakpointsInSourcedFiles.markdownDescription%"
+          },
+          "positron.r.debugging.filterDebugOutput": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.debugging.filterDebugOutput.markdownDescription%"
+          },
+          "positron.r.debugging.showHiddenFrames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fenced",
+                "internal"
+              ]
+            },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "%r.configuration.debugging.showHiddenFrames.markdownDescription%"
           }
         }
       }
