@@ -201,7 +201,8 @@ def test_snowflake_preview_object_returns_sql_string():
 
     assert preview is conn.cursor().execute().fetch_pandas_all()
     assert sql == (
-        '# FLIGHTS = con.execute(\'SELECT * FROM "DB"."PUBLIC"."FLIGHTS" LIMIT 1000;\').df()'
+        "# FLIGHTS = con.cursor()"
+        '.execute(\'SELECT * FROM "DB"."PUBLIC"."FLIGHTS" LIMIT 1000;\').fetch_pandas_all()'
         " # where con is your connection variable"
     )
 

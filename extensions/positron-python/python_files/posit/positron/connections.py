@@ -1156,7 +1156,10 @@ class SnowflakeConnection(Connection):
         query = f'SELECT * FROM "{database.name}"."{schema.name}"."{table.name}" LIMIT 1000;'
         var_name = var_name or "conn"
         preview = self.conn.cursor().execute(query).fetch_pandas_all()
-        sql = f"# {table.name} = {var_name}.execute({query!r}).df() # where {var_name} is your connection variable"
+        sql = (
+            f"# {table.name} = {var_name}.cursor().execute({query!r}).fetch_pandas_all()"
+            f" # where {var_name} is your connection variable"
+        )
         return preview, sql
 
     def list_object_types(self):
