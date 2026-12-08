@@ -5,7 +5,7 @@
 
 import type * as positron from 'positron';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { CancellationError } from '../../../../../base/common/errors.js';
+import { CancellationError, errorHandler, setUnexpectedErrorHandler } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ExtHostDataConnections } from '../../../common/positron/extHostDataConnections.js';
@@ -29,7 +29,7 @@ function createExtHost(proxyMethods: Partial<MainThreadDataConnectionsShape>) {
  * DTOs, so a test can call back into a node by its handle.
  */
 async function connectWithNodes(nodes: positron.DataConnectionNode[]) {
-	const { extHost, connectionHandle } = await connectWith(stubInterface<positron.DataConnection>({ getChildren: async () => nodes }));
+	const { extHost, connectionHandle } = await connectWith(createConnection({ getChildren: async () => nodes }));
 	const dtos = await extHost.$connectionGetChildren(connectionHandle);
 	return { extHost, connectionHandle, dtos };
 }
@@ -335,7 +335,7 @@ describe('ExtHostDataConnections parameter validation', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			...members,
 		});
 		return extHost;
@@ -366,7 +366,7 @@ describe('ExtHostDataConnections parameter validation', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			...members,
 		});
 
@@ -401,7 +401,7 @@ describe('ExtHostDataConnections per-connection languages', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: ['python', 'r', 'ggsql'],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			...members,
 		});
 		return { extHost, narrows: $registerDataConnectionDriver.mock.calls[0][1].narrowsLanguageIds };
@@ -445,7 +445,7 @@ describe('ExtHostDataConnections unregistering a driver', () => {
 			$removeDataConnectionDriver: removeDriver,
 		});
 		const disconnect = vi.fn(async () => { });
-		const connection = stubInterface<positron.DataConnection>({
+		const connection = createConnection({
 			getChildren: async () => [{ name: 'users', kind: 'table' as positron.DataConnectionNodeKind }],
 			disconnect,
 		});
@@ -497,7 +497,7 @@ describe('ExtHostDataConnections unregistering a driver', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			generateConnectionCode: async () => [{ id: name, label: name, code: '' }],
 		});
 		const stale = extHost.registerDriver(driver('old'));
@@ -656,5 +656,23 @@ describe('ExtHostDataConnections onDidChangeChildren', () => {
 		const { extHost, connectionHandle } = await connectWith(createConnection());
 
 		expect(() => extHost.$releaseConnection(connectionHandle)).not.toThrow();
+	});
+
+	it('still connects when subscribing to onDidChangeChildren throws', async () => {
+		// A driver that hands over the emitter rather than its event: calling it throws. The main
+		// thread must still get the handle, or it could never disconnect the open connection.
+		const unexpectedErrors: unknown[] = [];
+		const originalHandler = errorHandler.getUnexpectedErrorHandler();
+		setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
+		try {
+			const subscribe = (() => { throw new Error('not a function'); }) as unknown as positron.DataConnection['onDidChangeChildren'];
+			const { extHost, connectionHandle } = await connectWith(createConnection({ onDidChangeChildren: subscribe }));
+
+			expect(typeof connectionHandle).toBe('number');
+			expect(unexpectedErrors).toHaveLength(1);
+			expect(() => extHost.$releaseConnection(connectionHandle)).not.toThrow();
+		} finally {
+			setUnexpectedErrorHandler(originalHandler);
+		}
 	});
 });

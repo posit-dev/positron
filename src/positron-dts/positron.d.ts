@@ -3121,6 +3121,9 @@ declare module 'positron' {
 		 * it calls {@link getChildren} again, and `getChildren` on the nodes that are expanded, and
 		 * keeps them expanded. A connection whose contents the pane has not loaded yet ignores it,
 		 * since its first expand fetches fresh anyway.
+		 *
+		 * Only connections the pane opened are refreshed: the event does nothing for a connection
+		 * an extension opens itself through {@link dataConnections.connect}.
 		 */
 		onDidChangeChildren?: vscode.Event<void>;
 	}

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
@@ -687,6 +687,33 @@ describe('MainThreadDataConnections', () => {
 
 			mainThread.$onDidChangeConnectionChildren(7);
 			mainThread.$onDidChangeConnectionChildren(99);
+
+			expect(requestRefresh).not.toHaveBeenCalled();
+		});
+
+		it('ignores a handle with the same number from another extension host', async () => {
+			// Handle numbers count up per extension host, so a second host hands out 7 as well. Its
+			// connection is wrapped in an adapter over that host's own proxy, which is what `isFrom`
+			// tells apart from this main thread's: only a different proxy gets this past `instanceof`.
+			let otherDriver: IDataConnectionDriver | undefined;
+			const otherMainThread = disposables.add(new MainThreadDataConnections(
+				stubInterface<IExtHostContext>({
+					getProxy: (<T>() => stubInterface<ExtHostDataConnectionsShape>({ $driverConnect: async () => 7 }) as T) as IExtHostContext['getProxy'],
+				}),
+				stubInterface<IPositronDataConnectionsService>({
+					driverManager: stubInterface<IDataConnectionsDriverManager>({ registerDriver: driver => { otherDriver = driver; } }),
+					onDidChangeInstances: Event.None,
+					onDidChangeProfiles: Event.None,
+				}),
+				configurationService,
+				new NullLogService(),
+				stubInterface<IPositronConnectionsService>({ onDidChangeSessionConnectionCode: Event.None }),
+			));
+			otherMainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+			const otherHandle = await otherDriver!.connect('file', {});
+			instances.push(stubInterface<IDataConnectionInstance>({ profileId: 'discovered:duckdb:other', connectionHandle: otherHandle }));
+
+			mainThread.$onDidChangeConnectionChildren(7);
 
 			expect(requestRefresh).not.toHaveBeenCalled();
 		});
