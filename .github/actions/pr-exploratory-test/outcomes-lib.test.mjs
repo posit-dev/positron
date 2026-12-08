@@ -64,6 +64,7 @@ test('withHand sets a kept row\'s outcome by hand and leaves other rows alone', 
 test('parseResultComment marks a run the auto-run experiment started', () => {
 	const auto = `${RESULT}\n> Started automatically for the [auto-run experiment](https://github.com/posit-dev/positron/issues/16610). Was it useful?\n`;
 	assert.equal(parseResultComment(auto).trigger, 'auto');
+	assert.equal(parseResultComment(`${RESULT}<!-- exploratory-test:auto-run -->\n`).trigger, 'auto');
 });
 
 test('parseResultComment skips comments with no report: running, declined, cancelled, not ours', () => {
@@ -474,6 +475,8 @@ test('outcomeFindings takes the confirmed findings, less the ones the page liste
 	assert.deepEqual(outcomeFindings(report, { demoted: [{ finding: 2, issue: 16634 }] }).map(f => f.n), [1]);
 	// A run from before stats.json, or before it recorded demotions, keeps every confirmed finding.
 	assert.deepEqual(outcomeFindings(report, null).map(f => f.n), [1, 2]);
+	const intended = { findings: [...report.findings, { n: 4, verified: 'confirmed', byDesign: 'the docs say so' }, { n: 5, verified: 'confirmed', design: 'a comment hints at it' }] };
+	assert.deepEqual(outcomeFindings(intended, null).map(f => f.n), [1, 2]);
 });
 
 test('replyKey is the same for the same model and prompt, and differs when either changes', () => {

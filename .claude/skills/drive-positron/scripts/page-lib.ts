@@ -202,12 +202,17 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			const w = [...document.querySelectorAll<HTMLElement>(q.widget)].find(x => x.offsetParent !== null);
 			if (!w) { return []; }
 			return [...w.querySelectorAll<HTMLElement>(q.rows)].filter(r => r.offsetParent !== null)
-				.map(r => ({
-					index: Number(r.getAttribute(list.indexAttr)), label: clean(r.querySelector(label.name)),
-					// A recycled row can keep an earlier pick's description in a hidden element.
-					description: clean([...r.querySelectorAll(label.description)].find(d => d.getBoundingClientRect().height > 0)),
-					separator: !!r.querySelector(q.separatorRow),
-				}))
+				.map(r => {
+					// A recycled row keeps an earlier pick's description and detail in hidden elements:
+					// read only the shown ones, as panel.sh's session picker does.
+					const shown = (sel: string) => [...r.querySelectorAll(sel)].find(x => x.getBoundingClientRect().height > 0);
+					return {
+						index: Number(r.getAttribute(list.indexAttr)), label: clean(r.querySelector(label.name)),
+						// detail is the line under the label, such as an interpreter's path.
+						description: clean(shown(label.description)), detail: clean(shown(q.meta)),
+						separator: !!r.querySelector(q.separatorRow),
+					};
+				})
 				.filter(r => Number.isFinite(r.index) && !r.separator);
 		}, { q: s.quickInput, label: s.label, list: s.list }),
 		/** The focused row's index after the next paint: -1 for none, null when focus is outside the quick input. */
@@ -266,14 +271,23 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		shownAs: (r: { label: string; description: string }) => r.label + (r.description ? ' (' + r.description + ')' : ''),
 		/**
 		 * Whole-word match, so "R" skips "positron-python" but "4.5" matches "4.5.1".
-		 * Words are matched in the row as shownAs writes it, so words copied from "shown" match.
+		 * Words are matched in the row as shownAs writes it, so words copied from "shown" match;
+		 * with detail, in that and the row's detail line (an interpreter's path) after it.
 		 * Also matches without the picker's " \u00B7 reason" suffix, as a session's name reads.
 		 */
-		hasWords: (text: string) => {
+		hasWords: (text: string, detail = false) => {
 			const words = text.split(/\s+/).filter(Boolean)
 				.map(x => new RegExp('(^|[^\\w.-])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\w-])', 'i'));
-			return (r: { label: string; description: string }) => [r.description, r.description.split(/ \xB7 /)[0]]
-				.some(description => words.every(x => x.test(lib.shownAs({ label: r.label, description }))));
+			return (r: { label: string; description: string; detail?: string }) => [r.description, r.description.split(/ \xB7 /)[0]]
+				.some(description => words.every(x => x.test(lib.shownAs({ label: r.label, description }) + (detail && r.detail ? ' ' + r.detail : ''))));
+		},
+		/**
+		 * The rows holding text's words in label and description; when none does, the
+		 * rows that hold them with their detail line too, as the picker's own filter does.
+		 */
+		withWords: <R extends { label: string; description: string; detail?: string }>(rows: R[], text: string) => {
+			const f = rows.filter(lib.hasWords(text));
+			return f.length ? f : rows.filter(lib.hasWords(text, true));
 		},
 		/**
 		 * The one row matching exact (label, or "label (description)") or words; nth picks among several.
@@ -282,7 +296,6 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		 * no nth is given; the one that settled it is reported in settled.
 		 */
 		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[] }) => {
-			const words = lib.hasWords(m.words ?? '');
 			const shownAs = lib.shownAs;
 			// Each keeps the rows it prefers; it settles the match when one is left.
 			// Add a case here rather than an option beside them.
@@ -306,8 +319,9 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				await lib.sleep(150);
 			}
 			const match = (rs: typeof all) => {
-				let f = rs.filter(r => (m.exact !== undefined ? r.label === m.exact : words(r)) && inFolder(r));
-				if (!f.length && m.exact !== undefined) { f = rs.filter(r => shownAs(r) === m.exact && inFolder(r)); }
+				const near = rs.filter(r => inFolder(r));
+				let f = m.exact !== undefined ? near.filter(r => r.label === m.exact) : lib.withWords(near, m.words ?? '');
+				if (!f.length && m.exact !== undefined) { f = near.filter(r => shownAs(r) === m.exact); }
 				return f.sort((x, y) => x.index - y.index);
 			};
 			let found = match(all);
@@ -329,7 +343,8 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (m.nth && m.nth > found.length) { return { ok: false as const, error: `${found.length} row${found.length === 1 ? '' : 's'} match "${want}", so there is no row ${m.nth}`, ...how, ...show(found) }; }
 			if (found.length > 1 && !m.nth) { return { ok: false as const, error: `${found.length} rows match "${want}"${m.exact === undefined ? '; be more specific' : ''}`, ...how, ...show(found) }; }
 			const row = found[(m.nth || 1) - 1];
-			if (!walked) { return { ok: true as const, ...(settled ? { settled } : {}), row: { ...row, occurrence: found.slice(0, (m.nth || 1) - 1).filter(r => shownAs(r) === shownAs(row)).length } }; }
+			// clickRow counts among the drawn rows, and a row matched by its detail line can follow one that reads the same.
+			if (!walked) { return { ok: true as const, ...(settled ? { settled } : {}), row: { ...row, occurrence: all.filter(r => r.index < row.index && shownAs(r) === shownAs(row)).length } }; }
 			if (!await lib.scrollToRow(row.index)) { return { ok: false as const, error: `the row "${shownAs(row)}" is in the list but could not be scrolled into view`, walked: true, partial: true }; }
 			// clickRow counts among drawn rows only.
 			return { ok: true as const, walked: true, ...(settled ? { settled } : {}), row: { ...row, occurrence: (await lib.rows()).filter(r => r.index < row.index && shownAs(r) === shownAs(row)).length } };

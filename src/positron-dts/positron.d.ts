@@ -2611,6 +2611,22 @@ declare module 'positron' {
 		generateConnectionCode?(mechanismId: string, languageId: string, parameters: DataConnectionParameterValues): Thenable<ConnectionCodeVariant[]>;
 
 		/**
+		 * The languages one connection can generate code for, when that is fewer than the driver's
+		 * `supportedLanguageIds` (for example, a language that works with only one of the driver's
+		 * mechanisms). Positron offers Connect With only for these languages. Languages that are not
+		 * in `supportedLanguageIds` are ignored. When not implemented, every one of the driver's
+		 * `supportedLanguageIds` is offered.
+		 *
+		 * Positron calls this each time the user opens a connection's menu, so it must be fast. It
+		 * gets the saved parameter values without the secret ones.
+		 *
+		 * @param mechanismId The id of the mechanism the connection uses. One of this driver's
+		 *   `mechanisms`.
+		 * @param parameters The connection's parameter values, without the secret ones.
+		 */
+		getSupportedLanguageIds?(mechanismId: string, parameters: DataConnectionParameterValues): Thenable<string[]>;
+
+		/**
 		 * Produces a display-safe, redacted form of a stored secret parameter value, shown in the
 		 * configuration dialog when editing an existing connection (for example, masking the password
 		 * embedded in a connection string). Only called for secret parameters that render in plaintext
@@ -4269,7 +4285,46 @@ declare module 'positron' {
 		ProcessCreation = 'processCreation',
 	}
 
+	/**
+	 * Options for {@link environment.resolveTerminalEnvironment}.
+	 */
+	export interface ResolveTerminalEnvironmentOptions {
+		/**
+		 * The environment to start from. It is used as given: unlike terminals,
+		 * variables such as `ELECTRON_RUN_AS_NODE` and `VSCODE_*` aren't
+		 * removed, so remove them first when starting from `process.env`.
+		 */
+		baseEnv: { [key: string]: string | undefined };
+
+		/**
+		 * The workspace folder whose scoped contributions apply too. When
+		 * omitted, or not a folder open in the workspace, only contributions
+		 * that apply everywhere are used.
+		 */
+		workspaceFolder?: vscode.Uri;
+
+		/** The IDs of extensions whose contributions are left out. */
+		excludeExtensions?: readonly string[];
+	}
+
 	namespace environment {
+		/**
+		 * Add to an environment what terminals add to theirs, in the same order:
+		 * the `terminal.integrated.env.*` setting, `LANG` as
+		 * `terminal.integrated.detectLocale` decides, and the environment
+		 * variable changes extensions contribute, with the same precedence and
+		 * for the workspace folder. References such as `${env:HOME}` resolve
+		 * against `baseEnv`; one that can't be resolved is left as it is.
+		 *
+		 * The environment is for processes without shell integration, so
+		 * contributions terminals apply through shell integration are applied
+		 * directly. Variables that identify the terminal, such as
+		 * `TERM_PROGRAM`, aren't added.
+		 *
+		 * @returns `baseEnv` with these additions.
+		 */
+		export function resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }>;
+
 		/**
 		 * Get the environment variable contributions for the current session.
 		 *

@@ -132,6 +132,16 @@
 				"headSha": {
 					"type": "string"
 				},
+				"mergedBaseSha": {
+					"type": "string"
+				},
+				"mergedBaseRef": {
+					"type": "string"
+				},
+				"mainBuildBehind": {
+					"type": "integer",
+					"minimum": 0
+				},
 				"pr": {
 					"type": "object",
 					"properties": {
@@ -489,6 +499,26 @@
 					"impact": {
 						"$ref": "#/$defs/md",
 						"description": "How the bug affects users, in one or two sentences: who runs into it, what it costs them, and whether they would notice. It opens the GitHub issue filed from this finding."
+					},
+					"design": {
+						"$ref": "#/$defs/md",
+						"description": "Set only when a hint (a docstring or code comment, a commit message) suggests the behavior is intended but does not cover the exact case: that source and what it says, in one line. A source that settles it (a test that asserts it, the docs, a help page, a setting description, the PR description) goes in byDesign instead. The page marks the finding Possibly by design and leaves it out of the bug count."
+					},
+					"byDesign": {
+						"$ref": "#/$defs/md",
+						"description": "Set only when a source (a test that asserts it, the docs, a help page, a setting description, the PR description, an issue closed as intended) settles that the behavior is intended: that source and what it says, in one line. The explorer sets it, and the verifier sets, replaces or overturns it (see overturned). The page marks the finding Intended in place of its verdict, dims its severity and leaves it out of the bug count."
+					},
+					"overturned": {
+						"type": "object",
+						"description": "Set by the pipeline when the verifier found the explorer's byDesign source does not settle intent, or that a finding with only a design hint is a bug. The finding then follows the verifier: to design keeps that source as design (Possibly by design), to bug clears both.",
+						"required": ["to", "reason"],
+						"additionalProperties": false,
+						"properties": {
+							"byDesign": { "$ref": "#/$defs/md", "description": "The explorer's byDesign the verifier overturned." },
+							"design": { "$ref": "#/$defs/md", "description": "The explorer's design hint the verifier overturned to bug." },
+							"to": { "enum": ["design", "bug"], "description": "design when a hint remains, bug when the behavior is a bug." },
+							"reason": { "$ref": "#/$defs/md", "description": "Why the source does not settle it, in one line." }
+						}
 					},
 					"where": {
 						"$ref": "#/$defs/md",

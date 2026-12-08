@@ -184,8 +184,8 @@ A run that is not for a PR has no linked issues; do not spend turns searching
 GitHub, since the verifier does. If you already know of an issue that matches
 a finding, read it with `node <known-issues.mjs beside the renderer> --view N`,
 not `gh`, which has no login in CI. When its discussion settles that the
-behavior is intended, it is not a finding. Otherwise write the finding anyway
-and name the issue in its Cause (`Possibly #N`).
+behavior is intended, set the finding's `byDesign` to the issue and what it
+says. Otherwise name the issue in its Cause (`Possibly #N`).
 
 ## Before you write the ledger: the slips lint finds most
 
@@ -481,6 +481,30 @@ quick-input action, confirm in the action log that the intended command ran: a
 different row run in its place is a tool error, not a finding. A proven bug
 belongs in the report even if the change did not introduce it.
 
+Before you give a finding a severity, check that the behavior is not meant:
+
+1. The PR description and its linked issues: what it changes, and the gaps it admits.
+2. A test that asserts the behavior.
+3. The docs: Positron's, the R or Python help page (`?name`, `help(...)`), and the setting's description.
+4. The same behavior in R, Python, upstream VS Code or RStudio.
+5. The comments on the code the Cause names, and the commit that added it (`git blame`, then `git show`).
+
+Keep the finding either way. A test that asserts the behavior, docs that
+state it, or the PR saying so settles it: set `byDesign`. A weaker hint, such
+as a comment that does not cover the exact case, gets `design`. The hint must
+point toward the behavior being meant: a source that is silent on the case,
+or does not say either way, is no hint, and the finding is a bug. Either is one
+line that names the source and what it says ("The settings doc says the panel
+closes when it loses focus."). The page marks it Intended or Possibly by
+design and does not count it as a bug. A Cause never quotes code as
+deliberate while calling it a bug.
+
+When the PR's title, summary or trade-offs limit the change and the finding
+falls outside that limit, set `design` to that statement. When the PR names
+the gap outright, such as a trade-off that says a case is not covered, set
+`byDesign`. An open linked issue, or "Addresses" instead of "Fixes", is never
+evidence.
+
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
 alone. `observed` and `expected` say exactly what differed. `steps` prove it.
@@ -627,6 +651,8 @@ field it can have:
 	"feature": "<feature>",
 	"title": "<concise claim>",
 	"impact": "<how the bug affects users, in one or two sentences>",
+	"design": "<only when a hint suggests the behavior is intended but does not settle it: the source and what it says, in one line>",
+	"byDesign": "<only when a source settles that the behavior is intended: the source and what it says, in one line>",
 	"preconditions": [
 		{ "name": "<2 to 4 words, for Coverage, e.g. `slow.py`>", "text": "<the full line the finding shows, e.g. `slow.py`, which builds tables that are slow to summarize; the step that runs it comes first>" }
 	],

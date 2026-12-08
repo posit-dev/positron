@@ -44,15 +44,26 @@ export function encodedForms(value: string): { encoding: SecretEncoding; text: s
 	});
 }
 
-/** latin1 maps bytes 1:1, so searching a latin1 string works on any binary content. */
-export function toLatin1Needle(text: string): string {
-	return Buffer.from(text, 'utf8').toString('latin1');
+/**
+ * The byte patterns of `text` as UTF-8, UTF-16LE and UTF-16BE, each with the `***` that
+ * replaces it. latin1 maps bytes 1:1, so searching a latin1 string works on any binary content.
+ */
+export function latin1Needles(text: string): { pattern: string; mask: string }[] {
+	const utf16le = Buffer.from(text, 'utf16le');
+	return [
+		{ pattern: Buffer.from(text, 'utf8').toString('latin1'), mask: '***' },
+		// Some Windows tools write UTF-16, which the UTF-8 pattern cannot match.
+		{ pattern: utf16le.toString('latin1'), mask: '*\0*\0*\0' },
+		{ pattern: Buffer.from(utf16le).swap16().toString('latin1'), mask: '\0*\0*\0*' },
+	];
 }
 
 /** Replaces secret values with `***`. Returns the same Buffer when nothing matched. */
 export function scrubBuffer(data: Buffer, secrets: SecretValue[]): { data: Buffer; replaced: number } {
-	const needles = [...new Set(secrets.flatMap(s => encodedForms(s.value).map(f => toLatin1Needle(f.text))))]
-		.sort((a, b) => b.length - a.length);
+	const masks = new Map(secrets.flatMap(s => encodedForms(s.value))
+		.flatMap(f => latin1Needles(f.text))
+		.map(n => [n.pattern, n.mask]));
+	const needles = [...masks.keys()].sort((a, b) => b.length - a.length);
 
 	let text = data.toString('latin1');
 	let replaced = 0;
@@ -60,7 +71,7 @@ export function scrubBuffer(data: Buffer, secrets: SecretValue[]): { data: Buffe
 		const parts = text.split(needle);
 		if (parts.length > 1) {
 			replaced += parts.length - 1;
-			text = parts.join('***');
+			text = parts.join(masks.get(needle));
 		}
 	}
 	return replaced === 0 ? { data, replaced } : { data: Buffer.from(text, 'latin1'), replaced };

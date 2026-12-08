@@ -196,24 +196,10 @@ One line each in the coverage note, only for those the diff touches:
 
 - **Upstream isolation:** a file with a Microsoft header at `BASE` (including vscode-python files under `extensions/positron-python`) needs every edit inside `// --- Start Positron ---` / `// --- End Positron ---` markers, with a reason and the replaced code commented. Unmarked edits, or logic that could live in a new file, are findings.
 - **Where it runs:** `common/` imports no `browser/`, `node/`, or `electron-*/`; `browser/` uses no Node APIs. For the browser build and REH/Workbench: host-relative URLs, `localhost` vs `127.0.0.1`/`::1`, client-only paths, dynamic imports the server build doesn't bundle.
-- **Platforms:** use the signal table below. For each target a signal points to, write a line with its risk (`low` or `at risk`) and the code involved. Targets with no signal are `none` and need no line. Code you can show is wrong on a target is a finding. A risk you can't settle by reading is a `minor (platform)` question that names what to test and where.
+- **Platforms:** use the signal table in `.github/actions/pr-exploratory-test/platform-signals.md`, read in the tree under review, or with `git show origin/main:.github/actions/pr-exploratory-test/platform-signals.md` if the branch is older and lacks it. For each target a signal points to, write a line with its risk (`low` or `at risk`) and the code involved. Targets with no signal are `none` and need no line. Code you can show is wrong on a target is a finding. A risk you can't settle by reading is a `minor (platform)` question that names what to test and where.
 - **Release build:** built-in extension `activationEvents`, strings in `package.nls.json`, files packaging drops or wrongly ships, new `.js` files and `.eslint-allowed-javascript-files`.
 - **Contracts:** `positron.d.ts`, proposed APIs, and `positron/comms/*.json` schemas need regenerated code and a plan for Ark and the Python kernel.
 - **Failing safe:** a check the change relies on that can be skipped (nothing to verify against, an input that doesn't parse, an error swallowed by a fallback). Does the code stop, or continue as if it passed?
-
-Platform signals. Targets are Linux, Windows, web (Positron Server and Workbench), Remote SSH, WSL, and dev containers.
-
-| Signal in the diff | Targets at risk |
-|---|---|
-| Path building or comparison: `/` joined by hand, `fsPath` vs `path`, `path.sep`, drive letters and drive case, spaces, case-insensitive compares or filesystems, forward slashes users type in settings, `~` or `os.homedir()` | Windows, remotes |
-| Spawning processes: shell syntax and quoting, `.exe`/`.cmd`/`.bat` shims, `PATH` splitting (`:` vs `;`), signals, `chmod` or executable bits, symlinks | Windows, WSL |
-| Interpreter or tool discovery: `bin/python` vs `Scripts\python.exe`, the registry, conda/pyenv/uv locations, `R_HOME` | Windows, Linux |
-| Native binaries or architecture: ark, kcserver, pet, node-pty, x64 vs arm64 | Linux, Windows |
-| `electron-main`/`electron-browser` code, native dialogs, clipboard, menus, keybindings (Cmd vs Ctrl) | web: check the `browser` fallback |
-| URIs that assume `file:` or `localhost`, webviews, port forwarding, `asExternalUri`, proxies, auth, enforced settings | web, Remote SSH, WSL, dev containers |
-| Extension code that touches the local machine (`os`, `child_process`, fs) or sets `extensionKind` | Remote SSH, WSL, dev containers (the extension host is remote) |
-| Sizes tied to the default font: `em` values, fixed `px` heights around text (see 4b) | Windows, Linux (14px default vs 12px on macOS) |
-| CRLF vs LF in parsed text, file watchers, encodings | Windows |
 
 ### 4g. Accessibility of changed UI
 

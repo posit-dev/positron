@@ -68,10 +68,14 @@ export function shownPath(uri: UriParts | null | undefined, platform: NodeJS.Pla
 	return fsPath(uri, platform) ?? `${uri.scheme}://${uri.authority ?? ''}${uri.path}`;
 }
 
-/** Whether two file paths name the same file: on Windows, case and slash direction aside. */
-export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+/**
+ * Whether two file paths name the same file: on Windows, case and slash direction aside,
+ * and a path with no drive (`/tmp/ws`) is on the drive of `cwd`, as Windows resolves it.
+ */
+export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform, cwd?: string): boolean {
 	if (platform !== 'win32') { return a === b; }
-	return win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase();
+	const base = cwd ?? process.cwd();
+	return win32.resolve(base, a).toLowerCase() === win32.resolve(base, b).toLowerCase();
 }
 
 // makeLib's source with the registry as its argument, built once per command.

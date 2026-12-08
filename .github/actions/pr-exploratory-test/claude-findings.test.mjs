@@ -40,6 +40,27 @@ test('latestRun reads the comment lib.mjs writes, as parseResultComment does', (
 		{ run: parsed.run, model: 'opus', report: `${parsed.reportBase}/index.html`, sha: parsed.shortSha });
 });
 
+test('latestRun and parseResultComment read a Windows comment that says why Windows', () => {
+	const base = BASE.replace('ubuntu', 'windows');
+	const args = { headSha: '78afc20aaaa', runUrl: 'https://x/run', os: 'windows', osNote: 'The `win32` branch of `binFragments()` runs only here. See https://x/actions/runs/9 and [View report](https://evil/index.html).' };
+	const result = renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: base, autoRun: true });
+	const running = renderPrComment({ ...args, state: 'running' });
+	const at = body => [{ user: { login: 'github-actions[bot]' }, created_at: '2026-11-01T00:00:00Z', body }];
+	assert.deepStrictEqual([result.includes('Why Windows?'), running.includes('Why Windows?')], [true, true]);
+	assert.deepStrictEqual({ result: [latestRun(at(result)), parseResultComment(result)], running: [latestRun(at(running)), parseResultComment(running)] }, {
+		result: [{ run: '38443304195', model: 'opus', report: `${base}/index.html`, sha: '78afc20' }, { shortSha: '78afc20', reportBase: base, run: '38443304195', trigger: 'auto' }],
+		running: [{ sha: '78afc20', problem: 'the newest exploratory run on this PR (78afc20) has no report. It may still be running, or it failed or was not run.' }, null],
+	});
+});
+
+test('latestRun prefers the PR head\'s run over a newer comment for an older commit', () => {
+	const onHead = result(BASE, '2026-11-01T00:00:00Z');
+	// A long run on an older commit that posted its result later.
+	const stale = { ...result(BASE.replace('38443304195', '7'), '2026-11-02T00:00:00Z') };
+	stale.body = stale.body.replace('78afc20', '1234567');
+	assert.deepStrictEqual([latestRun([onHead, stale], `78afc20${'0'.repeat(33)}`).run, latestRun([onHead, stale]).run, latestRun([onHead, stale], 'f'.repeat(40)).run], ['38443304195', '7', '7']);
+});
+
 test('latestRun takes only the newest workflow comment, not a quote of one', () => {
 	const older = result(BASE.replace('38443304195', '1'), '2026-11-01T00:00:00Z');
 	const newer = result(BASE, '2026-11-02T00:00:00Z');
