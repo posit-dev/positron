@@ -73,9 +73,9 @@
 		"watch": "gulp watch-extension:positron-copilot-completions"
 	},
 	"dependencies": {
-		"@github/copilot-language-server": "1.565.3",
+		"@github/copilot-language-server": "1.578.0",
 		"minimatch": "^3.1.5",
-		"vscode-languageclient": "^9.0.1"
+		"vscode-languageclient": "^12.0.0"
 	},
 	"devDependencies": {
 		"@types/node": "^20.19.24",

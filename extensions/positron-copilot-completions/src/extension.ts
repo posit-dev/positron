@@ -20,7 +20,7 @@ import { AuthStatus, COPILOT_DOCUMENT_SELECTOR, CopilotLanguageClient, CopilotQu
 import { errorMessage, isCancellation } from './errors.js';
 import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
 import { CopilotInlineCompletionProvider } from './provider.js';
-import { createStatusTooltip, mergeQuota } from './quota.js';
+import { createStatusLabel, createStatusTooltip, mergeQuota } from './quota.js';
 
 /** Internal: opens the status bar item's menu. */
 const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
@@ -335,7 +335,11 @@ class CopilotCompletionsController implements vscode.Disposable {
 			return;
 		}
 		if (!this._gate.allowed) {
-			this._log.info('Copilot suggestions are not allowed (ai.enabled off or Copilot provider disabled).');
+			// Before the gate's first read finishes it says "not allowed" even
+			// when everything is on; it fires again once it knows.
+			if (this._gate.ready) {
+				this._log.info('Copilot suggestions are not allowed (ai.enabled off or Copilot provider disabled).');
+			}
 			await this.stop();
 			this._statusItem.hide();
 			return;
@@ -545,15 +549,28 @@ class CopilotCompletionsController implements vscode.Disposable {
 			this._statusItem.hide();
 			return;
 		}
+		let label: string;
 		if (this._signInPrompt) {
 			// Server updates may still show progress, but must not hide the
 			// way to sign in.
 			this._statusItem.text = status.busy ? '$(loading~spin)' : '$(copilot-warning)';
 			this._statusItem.tooltip = this._signInPrompt;
+			label = this._signInPrompt;
 		} else {
+			const name = vscode.l10n.t('GitHub Copilot Completions');
 			this._statusItem.text = status.busy ? '$(loading~spin)' : status.kind === StatusKind.Normal ? '$(copilot-dot)' : '$(copilot-warning)';
-			this._statusItem.tooltip = createStatusTooltip(status.message || vscode.l10n.t('GitHub Copilot Completions'), this._quota);
+			this._statusItem.tooltip = createStatusTooltip(status.message || name, this._quota);
+			// A server message may not say what it is about, so the label
+			// names the item first.
+			label = createStatusLabel(status.message ? vscode.l10n.t('{0}: {1}', name, status.message) : name, this._quota);
 		}
+		// The icons carry the busy and warning states, so say them in words.
+		if (status.busy) {
+			label = vscode.l10n.t('{0} (working)', label);
+		} else if (this._signInPrompt || status.kind !== StatusKind.Normal) {
+			label = vscode.l10n.t('Warning: {0}', label);
+		}
+		this._statusItem.accessibilityInformation = { label };
 		// The menu offers sign-in, the server's own action, and sign-out.
 		this._statusItem.command = SHOW_MENU_COMMAND;
 		this._statusItem.show();

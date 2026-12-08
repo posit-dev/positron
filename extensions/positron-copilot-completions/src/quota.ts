@@ -27,8 +27,50 @@ export function mergeQuota(previous: CopilotQuota | undefined, next: CopilotQuot
  * apply to the user's plan, if known.
  */
 export function createStatusTooltip(message: string, quota: CopilotQuota | undefined): string | vscode.MarkdownString {
-	if (!quota) {
+	const summary = summarizeQuota(quota);
+	if (!summary) {
 		return message;
+	}
+
+	const tooltip = new vscode.MarkdownString();
+	tooltip.appendText(message);
+	tooltip.appendMarkdown('\n\n');
+	for (const line of summary.buckets) {
+		tooltip.appendMarkdown('- ');
+		tooltip.appendText(line);
+		tooltip.appendMarkdown('\n');
+	}
+	if (summary.reset) {
+		tooltip.appendMarkdown('\n');
+		tooltip.appendText(summary.reset);
+	}
+	return tooltip;
+}
+
+/**
+ * The status bar item's screen reader label: the same content as the
+ * tooltip, as plain text. Without it, the label is built from the icon's
+ * name and the tooltip's markdown source.
+ */
+export function createStatusLabel(message: string, quota: CopilotQuota | undefined): string {
+	const summary = summarizeQuota(quota);
+	if (!summary) {
+		return message;
+	}
+	return [message, ...summary.buckets, ...(summary.reset ? [summary.reset] : [])].join(', ');
+}
+
+/** The quota lines shown for the user's plan, as plain text. */
+interface QuotaSummary {
+	/** One line per quota that applies to the plan. */
+	readonly buckets: string[];
+	/** When the limited quotas reset, if any are limited. */
+	readonly reset?: string;
+}
+
+function summarizeQuota(quota: CopilotQuota | undefined): QuotaSummary | undefined {
+	if (!quota) {
+		return undefined;
 	}
 
 	// Like the server's own quota warnings: Free plans are limited by chat
@@ -44,25 +86,16 @@ export function createStatusTooltip(message: string, quota: CopilotQuota | undef
 		];
 	const shown = buckets.filter((entry): entry is [string, QuotaSnapshot] => entry[1] !== undefined);
 	if (shown.length === 0) {
-		return message;
+		return undefined;
 	}
 
-	const tooltip = new vscode.MarkdownString();
-	tooltip.appendText(message);
-	tooltip.appendMarkdown('\n\n');
-	for (const [label, snapshot] of shown) {
-		tooltip.appendMarkdown('- ');
-		tooltip.appendText(describeSnapshot(label, snapshot));
-		tooltip.appendMarkdown('\n');
-	}
 	const resetDate = quota.resetDate && shown.some(([, snapshot]) => !snapshot.unlimited)
 		? formatDate(quota.resetDate)
 		: undefined;
-	if (resetDate) {
-		tooltip.appendMarkdown('\n');
-		tooltip.appendText(vscode.l10n.t('Resets on {0}', resetDate));
-	}
-	return tooltip;
+	return {
+		buckets: shown.map(([label, snapshot]) => describeSnapshot(label, snapshot)),
+		reset: resetDate ? vscode.l10n.t('Resets on {0}', resetDate) : undefined,
+	};
 }
 
 function describeSnapshot(label: string, snapshot: QuotaSnapshot): string {
@@ -83,8 +116,17 @@ function formatNumber(value: number): string {
 	return new Intl.NumberFormat(vscode.env.language, { maximumFractionDigits: 1 }).format(value);
 }
 
+/**
+ * Format the percentage of a quota left, rounded down so it never claims more
+ * than is left: 99.95% is "99%", not "100%". A remainder under 1% is "<1%"
+ * rather than "0%", which would read as used up.
+ */
 function formatPercent(percent: number): string {
-	return new Intl.NumberFormat(vscode.env.language, { style: 'percent', maximumFractionDigits: 0 }).format(percent / 100);
+	const format = new Intl.NumberFormat(vscode.env.language, { style: 'percent', maximumFractionDigits: 0 });
+	if (percent > 0 && percent < 1) {
+		return vscode.l10n.t('<{0}', format.format(0.01));
+	}
+	return format.format(Math.floor(percent) / 100);
 }
 
 function formatDate(value: string): string | undefined {

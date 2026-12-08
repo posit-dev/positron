@@ -9,7 +9,8 @@
  * vscode-languageclient reports the Stopped state in both cases. When it
  * restarts a crashed server it moves to Stopped and then, in the same tick, to
  * Starting. When it gives up (too many crashes, a connection that keeps
- * erroring, or a restart that fails) it stays Stopped. So a Stopped report
+ * erroring) it stays Stopped, and a restart that fails ends in StartFailed,
+ * which the caller treats the same. So a Stopped report
  * counts only if the client is still stopped once the current tick is over.
  *
  * Returns the function to call on each Stopped report. `onStoppedForGood` runs

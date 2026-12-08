@@ -28,6 +28,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 	readonly onDidChange = this._onDidChange.event;
 
 	private _providerEnabled = false;
+	private _ready = false;
 
 	constructor(log: vscode.LogOutputChannel) {
 		this._disposables.push(this._onDidChange);
@@ -35,12 +36,15 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 		positron.ai.isProviderEnabled(COPILOT_PROVIDER_ID).then(
 			enabled => {
 				this._providerEnabled = enabled;
+				this._ready = true;
 				this._onDidChange.fire();
 			},
 			err => {
 				// Fail closed: leave Copilot suggestions off. A later enablement
 				// change corrects it via the listener below.
 				log.error(`Failed to read Copilot provider enablement; leaving suggestions disabled: ${err}`);
+				this._ready = true;
+				this._onDidChange.fire();
 			}
 		);
 
@@ -48,6 +52,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 			positron.ai.onDidChangeProviderEnablement(e => {
 				if (e.id === COPILOT_PROVIDER_ID) {
 					this._providerEnabled = e.enabled;
+					this._ready = true;
 					this._onDidChange.fire();
 				}
 			}),
@@ -62,6 +67,15 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 	/** Whether suggestions are allowed right now. Read live; never cached. */
 	get allowed(): boolean {
 		return vscode.workspace.getConfiguration().get<boolean>(AI_ENABLED_KEY) === true && this._providerEnabled;
+	}
+
+	/**
+	 * Whether the first read of the provider enablement has finished. Until
+	 * then `allowed` is false whatever the settings say, and `onDidChange`
+	 * fires once the read finishes.
+	 */
+	get ready(): boolean {
+		return this._ready;
 	}
 
 	dispose(): void {
