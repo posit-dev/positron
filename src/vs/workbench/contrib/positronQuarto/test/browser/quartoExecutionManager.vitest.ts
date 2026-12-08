@@ -2364,6 +2364,25 @@ describe('QuartoExecutionManager', () => {
 			cellRange: Range,
 			externalMetadata?: Record<string, unknown>[],
 		) {
+			return captureMetadata(
+				documentLines,
+				(documentUri) => executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata),
+			);
+		}
+
+		// The same, through executeCells (the Run Cell path), which runs the
+		// whole cell.
+		async function runCellsAndCaptureMetadata(documentLines: string[]) {
+			return captureMetadata(
+				documentLines,
+				(documentUri, cell) => executionManager.executeCells(documentUri, [cell]),
+			);
+		}
+
+		async function captureMetadata(
+			documentLines: string[],
+			run: (documentUri: URI, cell: QuartoCodeCell) => Promise<void>,
+		) {
 			const documentUri = URI.file('/test-cell-metadata.qmd');
 			const cell: QuartoCodeCell = {
 				id: 'cell-metadata',
@@ -2386,7 +2405,7 @@ describe('QuartoExecutionManager', () => {
 
 			const executeSpy = vi.spyOn(mockSession, 'execute');
 
-			const executionPromise = executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata);
+			const executionPromise = run(documentUri, cell);
 			const executionId = await mockKernelManager.waitForExecution();
 			mockSession.receiveStateMessage({
 				parent_id: executionId,
@@ -2484,6 +2503,33 @@ describe('QuartoExecutionManager', () => {
 			expect(metadata).toBeDefined();
 			expect(metadata!['fig-width'], 'cell value should win').toBe(4);
 			expect(metadata!['output_pixel_ratio'], 'external-only key should pass through').toBe(2);
+		});
+
+		describe('figure sizes that are not numbers', () => {
+			const plainCell = ['```{python}', 'plot()', '```'];
+			const inchesCell = ['```{python}', '#| fig-width: 6in', 'plot()', '```'];
+
+			it('drops a non-number cell size so the cell runs at the default', async () => {
+				expect(await runCellAndCaptureMetadata(inchesCell, new Range(2, 1, 3, 100))).toBeUndefined();
+			});
+
+			it('keeps a valid height next to a dropped width', async () => {
+				const lines = ['```{python}', '#| fig-width: 6in', '#| fig-height: 3', 'plot()', '```'];
+				expect(await runCellAndCaptureMetadata(lines, new Range(2, 1, 4, 100))).toEqual({ 'fig-height': 3 });
+			});
+
+			it('drops a non-number size passed by an extension', async () => {
+				expect(await runCellAndCaptureMetadata(plainCell, new Range(2, 1, 2, 100), [{ 'fig-width': '5', label: 'x' }]))
+					.toEqual({ label: 'x' });
+			});
+
+			it('executeCells drops a non-number cell size', async () => {
+				expect(await runCellsAndCaptureMetadata(inchesCell)).toBeUndefined();
+			});
+
+			it('executeCells sends a number cell size as before', async () => {
+				expect(await runCellsAndCaptureMetadata(['```{python}', '#| fig-width: 3', 'plot()', '```'])).toEqual({ 'fig-width': 3 });
+			});
 		});
 	});
 
