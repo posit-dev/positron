@@ -418,7 +418,7 @@ export async function createJupyterKernelSpec(
 	// them before `.Rprofile` runs, so `.Rprofile` takes precedence.
 	const rOptions = collectROptions(config);
 	if (Object.keys(rOptions).length > 0) {
-		argv.push('--r-options', JSON.stringify(rOptions));
+		argv.push('--global-options', JSON.stringify(rOptions));
 	}
 
 	// Only create profile if requested in configuration

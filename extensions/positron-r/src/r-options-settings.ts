@@ -39,7 +39,7 @@ export const R_OPTION_SETTINGS: ReadonlyArray<{
 ];
 
 /**
- * Collect the R options to pass to ark with `--r-options`.
+ * Collect the R options to pass to ark with `--global-options`.
  *
  * Includes only the settings that the user set explicitly, so that ark's own
  * default applies to the rest. VS Code returns values from `settings.json`
