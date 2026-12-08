@@ -12,8 +12,6 @@ import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
-import { IViewsService } from '../../../../services/views/common/viewsService.js';
-import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../browser/positronDataConnectionsConfiguration.js';
 import { DatabaseFileEditorPage } from '../../browser/editor/databaseFileEditorPage.js';
 import { IDataConnectionDriver, IDataConnectionProfile } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { IDataConnectionsDriverManager } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionsDriverManager.js';
@@ -96,15 +94,15 @@ describe('DatabaseFileEditorPage', () => {
 	const onDidChangeProfiles = new Emitter<IDataConnectionProfile[]>();
 	const addUpdateProfile = vi.fn();
 	const revealConnection = vi.fn();
-	const openView = vi.fn(async (_id: string, _focus?: boolean) => null);
+	const showTree = vi.fn(async (_options?: { focus?: boolean }) => undefined);
 
 	const ctx = createTestContainer()
 		.withReactServices()
 		// The page spells the file the way the dialog's own file picker spells it, and matches
 		// saved connections against that spelling as well as the platform path.
 		.stub(ILabelService, { getUriLabel: () => RESOURCE_LABEL })
-		.stub(IViewsService, { openView })
 		.stub(IPositronDataConnectionsService, {
+			showTree,
 			driverManager: stubInterface<IDataConnectionsDriverManager>({
 				getDriver: () => registeredDriver,
 				activateDrivers: () => activation,
@@ -191,7 +189,7 @@ describe('DatabaseFileEditorPage', () => {
 		renderPage();
 		await user.click(screen.getByRole('button', { name: 'Open Data Connection' }));
 
-		expect(openView).toHaveBeenCalledWith(POSITRON_DATA_CONNECTIONS_VIEW_ID, true);
+		expect(showTree).toHaveBeenCalledWith({ focus: true });
 		expect(revealConnection).toHaveBeenCalledWith('conn-1');
 	});
 
@@ -299,7 +297,7 @@ describe('DatabaseFileEditorPage', () => {
 		await act(async () => { modalRender.mock.lastCall?.[0].props.onSave(configured); });
 
 		expect(addUpdateProfile).toHaveBeenCalledWith(configured);
-		expect(openView).toHaveBeenCalledWith(POSITRON_DATA_CONNECTIONS_VIEW_ID, true);
+		expect(showTree).toHaveBeenCalledWith({ focus: true });
 		expect(revealConnection).toHaveBeenCalledWith('conn-2');
 	});
 });
