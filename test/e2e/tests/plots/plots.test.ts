@@ -616,7 +616,14 @@ async function verifyPlotInNewWindow(app: Application, language: 'Python' | 'R',
 		await plots.waitForCurrentPlot();
 	});
 	await test.step('Open plot in new window', async () => {
-		await plots.openPlotIn('new window');
+		const [newWindow] = await Promise.all([
+			app.code.driver.currentPage.context().waitForEvent('page'),
+			plots.openPlotIn('new window')
+		]);
+		await newWindow.waitForLoadState('load');
+		// While an auxiliary window is open, the workbench treats it as the active
+		// window, so the command palette would open there instead of in the main window.
+		await newWindow.close();
 		await app.workbench.layouts.enterLayout('stacked');
 	});
 }

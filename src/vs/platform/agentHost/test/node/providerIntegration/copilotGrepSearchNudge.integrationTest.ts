@@ -17,7 +17,11 @@ import { createTestDirectory } from '../e2e/harness/testDirectories.js';
 import { createProviderSession } from '../providerIntegrationTestHelpers.js';
 import { getActionEnvelope, isActionNotification, startRealServer, stopServer, TestProtocolClient, type IServerHandle } from '../serverIntegrationTestHelpers.js';
 
-suite('Agent Host Provider Integration - Copilot grep search nudge', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration - Copilot grep search nudge', function () {
+suite.skip('Agent Host Provider Integration - Copilot grep search nudge', function () {
+	// --- End Positron ---
 	this.timeout(120_000);
 	ensureNoDisposablesAreLeakedInTestSuite();
 

@@ -31,7 +31,11 @@ interface IChatRequest {
  * query, so the host must not offer the tool while an organization managed
  * permission rule is active.
  */
-suite('Agent Host Provider Integration — Copilot managed semantic search', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot managed semantic search', function () {
+suite.skip('Agent Host Provider Integration — Copilot managed semantic search', function () {
+	// --- End Positron ---
 	this.timeout(120_000);
 	ensureNoDisposablesAreLeakedInTestSuite();
 

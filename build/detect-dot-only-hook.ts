@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import child_process from 'child_process';
-import { through } from './lib/streams.ts';
+import { PassThrough } from 'stream';
 
 export type DotOnlyHookReporter = (message: string, isError: boolean) => void;
 
@@ -12,9 +12,7 @@ export default function detectDotOnlyHook(reporter: DotOnlyHookReporter): NodeJS
 	// If SKIP_DOT_ONLY_CHECK is set, skip the check
 	if (process.env.SKIP_DOT_ONLY_CHECK) {
 		reporter('Skipping .only check for staged test files because SKIP_DOT_ONLY_CHECK is set\n', false);
-		return through(function () {
-			/* noop, important for the stream to end */
-		});
+		return endedStream();
 	}
 
 	try {
@@ -39,7 +37,15 @@ export default function detectDotOnlyHook(reporter: DotOnlyHookReporter): NodeJS
 		process.exit((error as { status?: number }).status);
 	}
 
-	return through(function () {
-		/* noop, important for the stream to end */
-	});
+	return endedStream();
+}
+
+/**
+ * Returns a stream with no data that ends once it is read. hygiene merges it with the other checks and waits for all
+ * of them to end before it stops the formatter's language server, which otherwise keeps the process running.
+ */
+function endedStream(): NodeJS.ReadWriteStream {
+	const stream = new PassThrough({ objectMode: true });
+	stream.end();
+	return stream;
 }

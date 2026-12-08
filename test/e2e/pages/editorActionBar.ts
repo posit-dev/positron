@@ -134,20 +134,32 @@ export class EditorActionBar {
 	 * Verify: Check that the "open in new window" contains the specified text
 	 * @param isWeb whether the test is running in the web or desktop app
 	 * @param text the text to verify in the new window
+	 * @param exact whether the text must match exactly
+	 * @param keepOpen leave the new window open and return it; the caller must close it
+	 * @returns the new window when `keepOpen` is set
 	 */
-	async verifyOpenInNewWindow(isWeb: boolean, text: string | RegExp, exact = true) {
-		if (!isWeb) {
-			await test.step(`Verify "open new window" contains: ${text}`, async () => {
-				const [newPage] = await Promise.all([
-					this.page.context().waitForEvent('page'),
-					this.clickButton('Move into new window')
-				]);
-				await newPage.waitForLoadState('load');
-				exact
-					? await expect(newPage.getByText(text, { exact: true })).toBeVisible()
-					: await expect(newPage.getByText(text)).toBeVisible();
-			});
+	async verifyOpenInNewWindow(isWeb: boolean, text: string | RegExp, exact = true, keepOpen = false): Promise<Page | undefined> {
+		if (isWeb) {
+			return undefined;
 		}
+		return await test.step(`Verify "open new window" contains: ${text}`, async () => {
+			const [newPage] = await Promise.all([
+				this.page.context().waitForEvent('page'),
+				this.clickButton('Move into new window')
+			]);
+			await newPage.waitForLoadState('load');
+			exact
+				? await expect(newPage.getByText(text, { exact: true })).toBeVisible()
+				: await expect(newPage.getByText(text)).toBeVisible();
+			if (keepOpen) {
+				return newPage;
+			}
+			// While an auxiliary window is open, the workbench treats it as the active
+			// window, so the command palette and other quick inputs open there instead
+			// of in the main window that the tests drive.
+			await newPage.close();
+			return undefined;
+		});
 	}
 
 	/**

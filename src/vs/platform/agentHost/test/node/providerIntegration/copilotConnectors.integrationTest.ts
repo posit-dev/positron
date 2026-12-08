@@ -292,7 +292,11 @@ suite('Copilot SDK Connector reconciliation', function () {
 	});
 });
 
-suite('Agent Host Copilot Connector tool calls (mock LLM)', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Copilot Connector tool calls (mock LLM)', function () {
+suite.skip('Agent Host Copilot Connector tool calls (mock LLM)', function () {
+	// --- End Positron ---
 	this.timeout(180_000);
 
 	const scenarioId = 'connector-tool-call';
