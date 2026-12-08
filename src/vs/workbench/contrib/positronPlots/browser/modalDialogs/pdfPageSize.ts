@@ -150,7 +150,7 @@ export function roundInches(value: number): number {
  * Gets the size of the Plot Pane preset in inches.
  * @param paneSize The Plot Pane size in pixels, if known.
  * @param intrinsic The plot's intrinsic size, if known.
- * @param pixelsPerInch The pixels per inch the plot's kernel draws at; see `kernelPixelsPerInch`.
+ * @param pixelsPerInch The pixels per inch the plot was drawn at; see `plotPixelsPerInch`.
  * @returns The pane size in inches, or the intrinsic size in inches, or the intrinsic size
  * in pixels converted to inches, or 7 x 5 inches when none of these is known. A size over
  * PDF_MAX_INCHES is scaled down to fit, keeping its shape; one still under PDF_MIN_INCHES
