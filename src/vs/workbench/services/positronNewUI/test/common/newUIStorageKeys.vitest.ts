@@ -21,16 +21,20 @@ describe('New UI storage keys', () => {
 			sideBarHidden: layoutStorageKey('workbench.', 'sideBar.hidden'),
 			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
 			rightColumnEmpty: layoutStorageKey('workbench.', 'auxiliaryBar.empty'),
+			zenModeActive: layoutStorageKey('workbench.', 'zenMode.active'),
+			zenModeExitInfo: layoutStorageKey('workbench.', 'zenMode.exitInfo'),
 		}).toEqual({
 			tabRow: 'workbench.panel.pinnedPanels',
 			panelHidden: 'workbench.panel.hidden',
 			sideBarHidden: 'workbench.sideBar.hidden',
 			sideBarSize: 'workbench.sideBar.size',
 			rightColumnEmpty: 'workbench.auxiliaryBar.empty',
+			zenModeActive: 'workbench.zenMode.active',
+			zenModeExitInfo: 'workbench.zenMode.exitInfo',
 		});
 	});
 
-	it('uses New UI keys with the New UI on, so opening or resizing a column leaves the user\'s values alone', () => {
+	it('uses New UI keys with the New UI on, so opening or resizing a column or entering Zen Mode leaves the user\'s values alone', () => {
 		setNewUIEnabled(true);
 		expect({
 			tabRow: windowStorageKey('workbench.panel.pinnedPanels'),
@@ -41,6 +45,8 @@ describe('New UI storage keys', () => {
 			rightColumnSize: layoutStorageKey('workbench.', 'auxiliaryBar.size'),
 			sideBarSize: layoutStorageKey('workbench.', 'sideBar.size'),
 			rightColumnEmpty: layoutStorageKey('workbench.', 'auxiliaryBar.empty'),
+			zenModeActive: layoutStorageKey('workbench.', 'zenMode.active'),
+			zenModeExitInfo: layoutStorageKey('workbench.', 'zenMode.exitInfo'),
 			panelSize: layoutStorageKey('workbench.', 'panel.size'),
 		}).toEqual({
 			tabRow: 'workbench.positronNewUI.panel.pinnedPanels',
@@ -51,6 +57,8 @@ describe('New UI storage keys', () => {
 			rightColumnSize: 'workbench.positronNewUI.auxiliaryBar.size',
 			sideBarSize: 'workbench.positronNewUI.sideBar.size',
 			rightColumnEmpty: 'workbench.positronNewUI.auxiliaryBar.empty',
+			zenModeActive: 'workbench.positronNewUI.zenMode.active',
+			zenModeExitInfo: 'workbench.positronNewUI.zenMode.exitInfo',
 			panelSize: 'workbench.panel.size',
 		});
 	});

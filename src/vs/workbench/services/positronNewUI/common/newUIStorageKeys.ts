@@ -46,6 +46,8 @@ const NEW_UI_LAYOUT_KEYS: ReadonlySet<string> = new Set([
 	'auxiliaryBar.lastNonMaximizedSize',
 	'auxiliaryBar.lastNonMaximizedVisibility',
 	'auxiliaryBar.empty',
+	'zenMode.active',
+	'zenMode.exitInfo',
 ]);
 
 /**
