@@ -25,6 +25,13 @@ import { createStatusTooltip, mergeQuota } from './quota.js';
 /** Internal: opens the status bar item's menu. */
 const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
 
+/**
+ * Global state key set when the user signs in to use completions and cleared
+ * when they sign out. While unset the status bar item stays hidden, so users
+ * who haven't chosen Copilot completions aren't shown a sign-in warning.
+ */
+const HAS_SIGNED_IN_KEY = 'copilotCompletions.hasSignedIn';
+
 /** Opens the Accounts menu's account list, where the user signs out of GitHub. */
 const MANAGE_ACCOUNTS_COMMAND = 'workbench.action.manageAccounts';
 
@@ -47,6 +54,11 @@ const QUOTA_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
  * the Accounts menu, and restarts when the session changes. With
  * `languageServer` it runs signed out until the user completes the server's
  * device flow.
+ *
+ * The status bar item appears only while the user is signed in to use
+ * completions, and warns when that sign-in has a problem (no Copilot access,
+ * a failed sign-in check, server errors). Signing out hides it again: Sign
+ * Out with `languageServer`, or signing out of GitHub with `accounts`.
  */
 class CopilotCompletionsController implements vscode.Disposable {
 	private readonly _disposables: vscode.Disposable[] = [];
@@ -184,7 +196,13 @@ class CopilotCompletionsController implements vscode.Disposable {
 		await this.update();
 		const client = this._client;
 		if (!client) {
-			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign in to.'));
+			if (this._gate.allowed) {
+				// The status bar item may be hidden (never signed in), so say
+				// so here rather than relying on it.
+				vscode.window.showErrorMessage(vscode.l10n.t('The GitHub Copilot language server is not running, so it cannot sign in. Check the log for details.'));
+			} else {
+				vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign in to.'));
+			}
 			return;
 		}
 		try {
@@ -218,6 +236,9 @@ class CopilotCompletionsController implements vscode.Disposable {
 			return;
 		}
 		this._log.info(`Signed out of the language server: ${JSON.stringify(status)}`);
+		// Signing out on purpose isn't an auth problem to warn about: hide the
+		// status bar item again until the next sign-in.
+		await this.setHasSignedIn(false);
 		if (this._client === client) {
 			this.applyAuthStatus(status);
 		}
@@ -327,6 +348,10 @@ class CopilotCompletionsController implements vscode.Disposable {
 			if (!session) {
 				this._log.info('No GitHub session from the Accounts menu; Copilot suggestions are off.');
 				await this.stop();
+				// No session means the user signed out of GitHub (or never
+				// signed in), not an auth problem: hide the status bar item
+				// until a session appears again.
+				await this.setHasSignedIn(false);
 				this.promptSignIn(vscode.l10n.t('Sign in to GitHub to use GitHub Copilot Completions'));
 				return;
 			}
@@ -376,6 +401,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._authKey = authKey;
 		if (auth.kind === 'accounts') {
 			this._signedInUser = auth.credentials.user;
+			await this.setHasSignedIn(true);
 			this.showStatus({ busy: false, kind: StatusKind.Normal, message: vscode.l10n.t('GitHub Copilot Completions: signed in as {0}', auth.credentials.user) });
 			void this.refreshQuota();
 		} else {
@@ -442,6 +468,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		if (status.status === 'OK') {
 			this._signInPrompt = undefined;
 			this._signedInUser = status.user ?? '';
+			void this.setHasSignedIn(true);
 			this.showStatus({ busy: false, kind: StatusKind.Normal, message: vscode.l10n.t('GitHub Copilot Completions: signed in as {0}', status.user ?? '') });
 			void this.refreshQuota();
 			return;
@@ -479,6 +506,28 @@ class CopilotCompletionsController implements vscode.Disposable {
 		client.dispose();
 	}
 
+	/** Whether the user has ever signed in to use completions. */
+	private get hasSignedIn(): boolean {
+		return this._context.globalState.get<boolean>(HAS_SIGNED_IN_KEY) === true;
+	}
+
+	/**
+	 * Record whether the user has signed in to use completions. The value is
+	 * readable as soon as this is called; the returned promise is the write
+	 * to disk.
+	 */
+	private async setHasSignedIn(value: boolean): Promise<void> {
+		if (this.hasSignedIn === value) {
+			return;
+		}
+		this._log.info(value ? 'Sign-in recorded; showing the status bar item.' : 'Signed out; hiding the status bar item.');
+		try {
+			await this._context.globalState.update(HAS_SIGNED_IN_KEY, value || undefined);
+		} catch (err) {
+			this._log.warn(`Failed to save ${HAS_SIGNED_IN_KEY}: ${err}`);
+		}
+	}
+
 	private showStatus(status: DidChangeStatusParams): void {
 		this._status = status;
 		this.renderStatus();
@@ -487,6 +536,13 @@ class CopilotCompletionsController implements vscode.Disposable {
 	private renderStatus(): void {
 		const status = this._status;
 		if (!status) {
+			return;
+		}
+		if (!this.hasSignedIn) {
+			// Users who never signed in to use completions haven't chosen
+			// Copilot, so a sign-in warning would only be noise. The Sign In
+			// command still works from the Command Palette.
+			this._statusItem.hide();
 			return;
 		}
 		if (this._signInPrompt) {
