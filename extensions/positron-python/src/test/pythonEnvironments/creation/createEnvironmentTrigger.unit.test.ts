@@ -410,11 +410,46 @@ suite('Create Environment Trigger', () => {
         hasKnownFilesStub.resolves(false);
         isGlobalPythonSelectedStub.resolves(true);
         pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, 'uv.lock')).resolves(true);
+        pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, '.venv', 'pyvenv.cfg')).resolves(true);
 
         await triggerCreateEnvironmentCheck(CreateEnvironmentCheckKind.Workspace, workspace1.uri);
 
         sinon.assert.notCalled(showInformationMessageStub);
         sinon.assert.notCalled(autoSyncUvEnvStub);
+    });
+
+    test('Should not show uv sync prompt when the UV_PROJECT_ENVIRONMENT env already exists', async () => {
+        const projectEnv = path.join(EXTENSION_ROOT_DIR_FOR_TESTS, 'uv-project-env');
+        sinon.stub(process, 'env').value({ ...process.env, UV_PROJECT_ENVIRONMENT: projectEnv });
+        shouldPromptToCreateEnvStub.returns(true);
+        hasVenvStub.resolves(false);
+        hasPrefixCondaEnvStub.resolves(false);
+        hasKnownFilesStub.resolves(false);
+        isGlobalPythonSelectedStub.resolves(false);
+        pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, 'uv.lock')).resolves(true);
+        pathExistsStub.withArgs(path.join(projectEnv, 'pyvenv.cfg')).resolves(true);
+
+        await triggerCreateEnvironmentCheck(CreateEnvironmentCheckKind.Workspace, workspace1.uri);
+
+        sinon.assert.notCalled(showInformationMessageStub);
+        sinon.assert.notCalled(autoSyncUvEnvStub);
+    });
+
+    test('Should show uv sync prompt when only a workspace .venv exists but UV_PROJECT_ENVIRONMENT points elsewhere', async () => {
+        const projectEnv = path.join(EXTENSION_ROOT_DIR_FOR_TESTS, 'uv-project-env');
+        sinon.stub(process, 'env').value({ ...process.env, UV_PROJECT_ENVIRONMENT: projectEnv });
+        shouldPromptToCreateEnvStub.returns(true);
+        hasVenvStub.resolves(true);
+        hasPrefixCondaEnvStub.resolves(false);
+        hasKnownFilesStub.resolves(false);
+        isGlobalPythonSelectedStub.resolves(true);
+        pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, 'uv.lock')).resolves(true);
+        pathExistsStub.withArgs(path.join(workspace1.uri.fsPath, '.venv', 'pyvenv.cfg')).resolves(true);
+        showInformationMessageStub.resolves(Common.bannerLabelYes);
+
+        await triggerCreateEnvironmentCheck(CreateEnvironmentCheckKind.Workspace, workspace1.uri);
+
+        sinon.assert.calledOnceWithExactly(autoSyncUvEnvStub, workspace1, pythonRuntimeManager);
     });
 
     test('Should show pixi install prompt when pixi.lock exists and no pixi env: user clicks create', async () => {
