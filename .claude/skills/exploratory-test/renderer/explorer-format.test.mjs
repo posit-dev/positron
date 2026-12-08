@@ -166,3 +166,8 @@ test('explorer.md ledger template parses into its scenarios, files and not-run l
 	assert.deepEqual(parsed.files.map(f => f.path), ['files/data.csv']);
 	assert.equal(parsed.notExercised.length, 2, 'a Not run entry and an already-filed skip');
 });
+
+test('explorer.md says a source silent on the case is no hint for design', () => {
+	const text = EXPLORER.replace(/\s+/g, ' ');
+	assert.match(text, /The hint must point toward the behavior being meant: a source that is silent on the case, or does not say either way, is no hint, and the finding is a bug\./);
+});

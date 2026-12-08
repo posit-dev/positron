@@ -22,14 +22,21 @@ import { IHistoryService } from '../../../services/history/common/history.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 
-export function mergeEnvironments(parent: IProcessEnvironment, other: ITerminalEnvironment | undefined): void {
+// --- Start Positron ---
+// Positron merges environments for the extension host's OS, which can differ from this one.
+// export function mergeEnvironments(parent: IProcessEnvironment, other: ITerminalEnvironment | undefined): void {
+export function mergeEnvironments(parent: IProcessEnvironment, other: ITerminalEnvironment | undefined, isWindowsEnv: boolean = isWindows): void {
+	// --- End Positron ---
 	if (!other) {
 		return;
 	}
 
 	// On Windows apply the new values ignoring case, while still retaining
 	// the case of the original key.
-	if (isWindows) {
+	// --- Start Positron ---
+	// if (isWindows) {
+	if (isWindowsEnv) {
+		// --- End Positron ---
 		for (const configKey in other) {
 			let actualKey = configKey;
 			for (const envKey in parent) {

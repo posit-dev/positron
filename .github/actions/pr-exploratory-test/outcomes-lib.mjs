@@ -116,10 +116,14 @@ export function parseCheck(text) {
 const evidenceOf = c => `${c.source}: ${c.reason}`;
 const decidedByOf = c => c.source.startsWith('issue') ? 'issue+model' : 'diff+model';
 
-/** The run's confirmed findings, less those its page listed as known issues (stats.json's `demoted`). */
+/**
+ * The run's confirmed findings, less those its page listed as known issues
+ * (stats.json's `demoted`) and those a source says are intended (`byDesign`
+ * or `design`), which the page does not count as bugs either.
+ */
 export function outcomeFindings(report, stats) {
 	const demoted = new Set((stats?.demoted ?? []).map(d => d.finding));
-	return (report.findings ?? []).filter(f => f.verified === 'confirmed' && !demoted.has(f.n));
+	return (report.findings ?? []).filter(f => f.verified === 'confirmed' && !f.byDesign && !f.design && !demoted.has(f.n));
 }
 
 /**

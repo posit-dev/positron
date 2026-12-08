@@ -70,6 +70,21 @@ function regressionTest(f) {
 }
 
 /**
+ * Why a finding may be intended, as `{ heading, body }`, or null when no source
+ * says so: `byDesign` (set by the explorer or the verifier) settles it, while
+ * `design` is only the explorer's hint.
+ */
+function intentNote(f) {
+	if (f.byDesign) {
+		return { heading: 'Intended', body: `A source says this behavior is intended: ${f.byDesign}` };
+	}
+	if (f.design) {
+		return { heading: 'Possibly by design', body: `A source suggests this behavior may be intended: ${f.design}` };
+	}
+	return null;
+}
+
+/**
  * The finding as a Markdown prompt an agent can be handed, from the same parsed
  * fields the card renders. A section with nothing in it is left out rather than
  * printed as an empty heading.
@@ -90,17 +105,22 @@ function buildAgentPrompt(f, report, options = {}) {
 			out.push(`### ${heading}`, safeLinks(body), '');
 		}
 	};
+	// First, so an agent asked to fix it sees the behavior may be meant.
+	const intent = intentNote(f);
+	if (intent) {
+		section(intent.heading, `${intent.body}\n\nDo not change intended behavior. If the source is right, there is nothing to fix.`);
+	}
 	// So the agent checks these before fixing or filing it again.
 	const dupes = new Set((f.dupes ?? []).map(d => d.issue));
 	const issueLine = n => {
 		const issue = options.ki?.byNumber.get(n);
 		return `- ${REPO_URL}/issues/${Number(n)}${issue ? ` (${issue.state === 'closed' ? 'closed' : 'open'}): ${issue.title}` : ''}`;
 	};
-	const matches = possiblyKnown(f, options.ki);
+	const { matches, wontFix } = findingIssues(f, options.ki, options.refs);
 	section('Possible duplicates', matches.filter(n => dupes.has(n)).map(issueLine).join('\n'));
 	section('Related issues', matches.filter(n => !dupes.has(n)).map(issueLine).join('\n'));
 	// A match on a not-planned issue: check it was not judged intended before fixing.
-	section('Closed as not planned', (f.intended ?? []).map(n => `- ${REPO_URL}/issues/${Number(n)}`).join('\n'));
+	section('Closed as not planned', wontFix.map(n => `- ${REPO_URL}/issues/${Number(n)}`).join('\n'));
 	section('Observed', capitalize(t.observed));
 	section('Expected', capitalize(t.expected));
 	section('Preconditions', t.preconditions.length === 1
@@ -324,8 +344,9 @@ function buildIssueBody(f, report, options = {}, { trim = 0 } = {}) {
 	}
 	if (failedFixes) {
 		// A fix that held in another scenario held in part, so it is partly fixed rather than not fixed.
-		const partly = failedFixes.filter(i => options.ki?.partly?.has(i.number));
-		const whole = failedFixes.filter(i => !options.ki?.partly?.has(i.number));
+		// So is one the PR only addresses: the finding may be the part it leaves.
+		const partly = failedFixes.filter(i => fixLabel(i, true, options.ki) === 'Partly fixed');
+		const whole = failedFixes.filter(i => fixLabel(i, true, options.ki) !== 'Partly fixed');
 		if (whole.length) {
 			out.unshift(`The fix for ${refs(whole)}${inPr} didn't hold.`, '');
 		}
@@ -343,6 +364,10 @@ function buildIssueBody(f, report, options = {}, { trim = 0 } = {}) {
 	// How the bug affects users; a report from before impact existed has its summary instead.
 	const legacy = opening ? [opening.summary, opening.where].filter(Boolean).map(capitalize).join('\n\n') : capitalize(t.summary ?? '');
 	section('Describe the issue', capitalize(t.impact ?? '') || legacy);
+	const intent = intentNote(f);
+	if (intent) {
+		section(intent.heading, intent.body);
+	}
 
 	const files = filesNamedIn(options.files ?? [], [...t.preconditions, ...t.steps].join('\n')).filter(file => file.kind !== 'missing');
 	const marked = new Set();
@@ -452,4 +477,42 @@ export function renderIssueBlock(f, issue) {
 /** The verifier's matches, less the finding's own issues. */
 export function possiblyKnown(f, ki) {
 	return ki ? ki.known.get(f.n) ?? [] : f.known ?? [];
+}
+
+/**
+ * The issue a closed one was folded into (its `duplicateOf`), 0 when it was
+ * closed as a duplicate of one the data does not name, or null.
+ */
+const duplicateOf = (n, refs) => {
+	const ref = refs?.byNumber?.get(n);
+	return ref?.duplicateOf ?? (ref?.stateReason === 'duplicate' ? 0 : null);
+};
+
+/**
+ * A finding's issues, each number once: `own`, the PR's linked issues it shows
+ * did not hold or came back; `wontFix`, the ones closed as not planned for a
+ * reason other than being a duplicate; and `matches`, the rest. An issue
+ * closed as a duplicate of one already listed is left out: the other stands
+ * for it. The card, its table row and the agent prompt all list these.
+ */
+export function findingIssues(f, ki, refs) {
+	const own = [...(ki?.fixFailed.get(f.n) ?? []), ...(ki?.cameBack.get(f.n) ?? [])].map(i => i.number);
+	const wontFix = (f.intended ?? []).filter(n => duplicateOf(n, refs) === null && !own.includes(n));
+	const matches = possiblyKnown(f, ki).filter(n => !own.includes(n) && !wontFix.includes(n));
+	const listed = new Set([...own, ...wontFix, ...matches]);
+	const keep = n => !listed.has(duplicateOf(n, refs));
+	return { own, wontFix: wontFix.filter(keep), matches: matches.filter(keep) };
+}
+
+/**
+ * How a finding names a linked fix it shows did not hold. Fixes or Not fixed
+ * only when the PR body closes the issue (fixes, closes, resolves); one it
+ * only addresses or links is Partly fixed, since the finding may be the part
+ * it leaves. A finding not counted as a bug says Fixes rather than Not fixed.
+ */
+export function fixLabel(issue, counted, ki) {
+	if (issue.closes !== true || (counted && ki?.partly?.has(issue.number))) {
+		return 'Partly fixed';
+	}
+	return counted ? 'Not fixed' : 'Fixes';
 }

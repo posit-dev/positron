@@ -1,0 +1,250 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { ResourceSet } from '../../../../base/common/map.js';
+import { isDefined } from '../../../../base/common/types.js';
+import { ICodeEditor, isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
+import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
+import { Range } from '../../../../editor/common/core/range.js';
+import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model.js';
+import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
+import { IModelService } from '../../../../editor/common/services/model.js';
+import { InlineCompletionsController } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
+import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from '../../../../editor/contrib/inlineCompletions/browser/model/positronInlineCompletions.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IPositronConsoleInstance, PositronConsoleState } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { inlineSuggestionsDelaySettingId, inlineSuggestionsMaxLinesSettingId, inlineSuggestionsMinCharactersSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../services/positronConsole/browser/positronConsoleService.js';
+import { IExecutionHistoryService, IInputHistoryEntry } from '../../../services/positronHistory/common/executionHistoryService.js';
+import { isForegroundDebugSession } from '../../debug/common/debug.js';
+import { CellUri } from '../../notebook/common/notebookCommon.js';
+import { findHistorySuggestions, findNextInput } from '../common/historySuggestion.js';
+import { findFileStatements, IActiveCursor } from './consoleFileStatements.js';
+
+/**
+ * Options for suggesting from Console input history.
+ */
+export interface IHistorySuggestionOptions {
+	/** Whether to suggest, before anything is typed, the command that usually follows the one just run */
+	readonly suggestNextCommand: boolean;
+
+	/** The most lines a suggestion can have */
+	readonly maxLines: number;
+
+	/** Whether to suggest statements from open files when history has no match */
+	readonly includeFiles: boolean;
+
+	/** The number of characters, not counting leading or trailing whitespace, that must be typed to search for suggestions */
+	readonly minPrefixLength: number;
+
+	/** The time to wait after typing stops before suggesting, in milliseconds */
+	readonly delayMs: number;
+
+	/** The time the Console's session started, in milliseconds since the Epoch; inputs run since then are suggested first */
+	readonly sessionStart: number;
+}
+
+/**
+ * Registers an inline completions provider that suggests completing the
+ * Console input with code run before or, when none matches, with statements
+ * from open files.
+ *
+ * @param languageFeaturesService The language features service.
+ * @param model The Console input's text model; the provider applies to it alone.
+ * @param getEntries Returns the history entries to suggest from, oldest first.
+ * @param getOptions Returns the options for suggesting.
+ * @param findFileStatements Finds statements in open files that complete a
+ * one-line prefix and have at most the given number of lines.
+ * @returns A disposable that unregisters the provider.
+ */
+export function registerHistoryInlineCompletionsProvider(
+	languageFeaturesService: ILanguageFeaturesService,
+	model: ITextModel,
+	getEntries: () => readonly IInputHistoryEntry[],
+	getOptions: () => IHistorySuggestionOptions,
+	findFileStatements: (prefix: string, maxLines: number, token: CancellationToken) => Promise<string[]>
+): IDisposable {
+	return languageFeaturesService.inlineCompletionsProvider.register(
+		{ scheme: model.uri.scheme, pattern: model.uri.fsPath, hasAccessToAllModels: true },
+		{
+			groupId: CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID,
+			get debounceDelayMs() {
+				return getOptions().delayMs;
+			},
+			provideInlineCompletions: async (textModel, position, _context, token) => {
+				const prefix = textModel.getValueInRange(
+					new Range(1, 1, position.lineNumber, position.column),
+					EndOfLinePreference.LF
+				);
+				const options = getOptions();
+				let suggestions: string[] = [];
+				if (prefix.trim().length >= options.minPrefixLength) {
+					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart);
+					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
+						suggestions = await findFileStatements(prefix, options.maxLines, token);
+					}
+				} else if (options.suggestNextCommand) {
+					// Until enough is typed to search history, suggest only the
+					// next command, and keep suggesting it as its start is typed.
+					const next = findNextInput(getEntries(), Date.now(), options.maxLines);
+					suggestions = next?.startsWith(prefix) ? [next] : [];
+				}
+				if (suggestions.length === 0) {
+					return undefined;
+				}
+				// Replace the whole input, so text after the cursor (such as an
+				// auto-closed bracket) is matched rather than duplicated.
+				const range = textModel.getFullModelRange();
+				return { items: suggestions.map(insertText => ({ insertText, range })) };
+			},
+			disposeInlineCompletions: () => { },
+		}
+	);
+}
+
+/**
+ * Gets the input history for a language, limited to entries from the current
+ * debug state (debug entries while debugging, others otherwise).
+ *
+ * @param executionHistoryService The execution history service.
+ * @param contextKeyService The context key service, for the debug state.
+ * @param languageId The language whose input history to get.
+ * @returns The matching input history entries, oldest first.
+ */
+export function getLanguageInputEntries(
+	executionHistoryService: IExecutionHistoryService,
+	contextKeyService: IContextKeyService,
+	languageId: string
+): IInputHistoryEntry[] {
+	const isDebugMode = isForegroundDebugSession(contextKeyService);
+	return executionHistoryService.getInputEntries(languageId).filter(entry => {
+		const isDebugEntry = !!entry.debug && entry.debug !== 'inactive';
+		return isDebugMode === isDebugEntry;
+	});
+}
+
+/**
+ * Suggests inline completions in a Console input from the Console language's
+ * input history and from open files, and suggests the next command when the
+ * input is empty and ready.
+ */
+export class ConsoleInlineSuggestions extends Disposable {
+	/**
+	 * Constructor.
+	 *
+	 * @param _editor The Console input editor.
+	 * @param _consoleInstance The Console the input belongs to.
+	 * @param _isSuggesting Returns whether suggestions are wanted right now.
+	 */
+	constructor(
+		private readonly _editor: ICodeEditor,
+		private readonly _consoleInstance: IPositronConsoleInstance,
+		private readonly _isSuggesting: () => boolean,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
+		@IContextKeyService private readonly _contextKeyService: IContextKeyService,
+		@IEditorService private readonly _editorService: IEditorService,
+		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
+		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
+		@IModelService private readonly _modelService: IModelService,
+	) {
+		super();
+
+		const model = _editor.getModel();
+		if (model) {
+			this._register(registerHistoryInlineCompletionsProvider(
+				_languageFeaturesService,
+				model,
+				() => this.getEntries(),
+				() => this.getOptions(),
+				(prefix, maxLines, token) => this.findFileStatements(prefix, maxLines, token)
+			));
+		}
+
+		// Suggestions are otherwise requested only as the user types.
+		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
+		this._register(_consoleInstance.onDidChangeState(() => this.suggestNextCommand()));
+	}
+
+	/**
+	 * Gets the history entries to suggest from.
+	 *
+	 * @returns The entries, oldest first; none when suggestions are not wanted.
+	 */
+	getEntries(): IInputHistoryEntry[] {
+		if (!this._isSuggesting()) {
+			return [];
+		}
+		return getLanguageInputEntries(
+			this._executionHistoryService,
+			this._contextKeyService,
+			this._consoleInstance.runtimeMetadata.languageId
+		);
+	}
+
+	/**
+	 * Gets the options for suggesting from the Console settings.
+	 *
+	 * @returns The options.
+	 */
+	getOptions(): IHistorySuggestionOptions {
+		const config = this._configurationService;
+		return {
+			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true,
+			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
+			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
+			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
+			delayMs: config.getValue<number>(inlineSuggestionsDelaySettingId),
+			sessionStart: this._consoleInstance.sessionMetadata.createdTimestamp,
+		};
+	}
+
+	/**
+	 * Finds statements that complete a prefix in the files open in editor tabs
+	 * and the cells of open notebooks, preferring those near the cursor in the
+	 * active editor.
+	 *
+	 * @param prefix The one-line prefix to complete.
+	 * @param maxLines The most lines a statement can have.
+	 * @param token The cancellation token.
+	 * @returns The statements; none when suggestions are not wanted.
+	 */
+	async findFileStatements(prefix: string, maxLines: number, token: CancellationToken): Promise<string[]> {
+		if (!this._isSuggesting()) {
+			return [];
+		}
+		const editor = this._editorService.activeTextEditorControl;
+		const model = isCodeEditor(editor) ? editor.getModel() : null;
+		const position = isCodeEditor(editor) ? editor.getPosition() : null;
+		const activeCursor: IActiveCursor | undefined = model && position ?
+			{ model, lineNumber: position.lineNumber } :
+			undefined;
+		const openResources = new ResourceSet(this._editorService.editors.map(e => e.resource).filter(isDefined));
+		return findFileStatements(
+			this._modelService.getModels().filter(m => openResources.has(CellUri.parse(m.uri)?.notebook ?? m.uri)),
+			this._languageFeaturesService,
+			this._consoleInstance.runtimeMetadata.languageId,
+			prefix,
+			maxLines,
+			activeCursor,
+			token
+		);
+	}
+
+	/**
+	 * Asks for an inline suggestion of the next command when the focused
+	 * input is empty and the Console is ready.
+	 */
+	private suggestNextCommand() {
+		if (this._consoleInstance.state === PositronConsoleState.Ready &&
+			this._editor.hasTextFocus() &&
+			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
+			this._editor.getModel()?.getValueLength() === 0) {
+			InlineCompletionsController.get(this._editor)?.model.get()?.trigger();
+		}
+	}
+}
