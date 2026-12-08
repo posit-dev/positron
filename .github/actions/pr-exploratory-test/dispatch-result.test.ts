@@ -111,6 +111,17 @@ test('a result file\'s counts become the tally, bad counts none', () => {
 	assert.equal(tallyFromResult({ model: 'opus', outcome: 'complete' }), '');
 });
 
+test('a result file\'s intended and possibly-by-design counts follow the tally, as in the PR comment', () => {
+	const none = { major: 0, moderate: 0, minor: 0 };
+	assert.equal(tallyFromResult({ findings: 0, intended: 0, design: 1, severity: none }), 'No findings \u00b7 1 possibly by design');
+	assert.equal(tallyFromResult({ findings: 2, intended: 1, design: 2, severity: { major: 1, moderate: 0, minor: 1 } }),
+		'1 major \u00b7 1 minor \u00b7 1 intended \u00b7 2 possibly by design');
+	// An older builds run sends neither count; a bad one counts as 0.
+	assert.equal(tallyFromResult({ findings: 1, severity: { major: 0, moderate: 1, minor: 0 } }), '1 moderate');
+	assert.equal(tallyFromResult({ findings: 0, intended: '1', design: -1, severity: none }), 'No findings');
+	assert.equal(tallyFromResult({ findings: 0, intended: 1.5, design: null, severity: none }), 'No findings');
+});
+
 test('collectResults carries the tally of each result file with counts', () => {
 	const dir = dirWith({
 		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed', findings: 1, severity: { major: 1, moderate: 0, minor: 0 } },

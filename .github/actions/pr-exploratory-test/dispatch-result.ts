@@ -9,7 +9,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { formatTally, reportLinkLine, resolveDispatchOutcome } from './lib.mjs';
+import { formatTallyWithIntended, reportLinkLine, resolveDispatchOutcome } from './lib.mjs';
 
 /** The models a run covers, from resolve's opus, sonnet or both. */
 export function modelsFor(model) {
@@ -53,14 +53,16 @@ const isCount = n => Number.isInteger(n) && n >= 0;
 
 /**
  * The findings tally from a result file's counts, or '' when any is not a
- * whole number or the severities add up to more than the total.
+ * whole number or the severities add up to more than the total. A missing or
+ * bad `intended` or `design` count (older builds runs send neither) is 0.
  */
 export function tallyFromResult(result) {
 	const severity = result?.severity;
 	const findings = result?.findings;
 	if (!isCount(findings) || !severity || !['major', 'moderate', 'minor'].every(s => isCount(severity[s]))) { return ''; }
 	if (severity.major + severity.moderate + severity.minor > findings) { return ''; }
-	return formatTally(severity, findings);
+	const extra = n => isCount(n) ? n : 0;
+	return formatTallyWithIntended(severity, findings, extra(result.intended), extra(result.design));
 }
 
 /**
