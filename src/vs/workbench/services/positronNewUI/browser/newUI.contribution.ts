@@ -16,6 +16,7 @@ import { ServicesAccessor } from '../../../../platform/instantiation/common/inst
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { ViewContainerLocation } from '../../../common/views.js';
+import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
@@ -117,7 +118,8 @@ registerWorkbenchContribution2(PositronNewUIStartupContribution.ID, PositronNewU
  * Shows the right column if it has a tab to show, or hides it.
  *
  * Hiding moves focus out of the column if it was inside: to the active
- * editor, or else to the left column's view. Otherwise the layout decides
+ * editor, or else to the left column's view if it shows, or else to the
+ * active editor group. Otherwise the layout decides
  * where focus goes. Showing focuses the column's active view. With no tab to
  * show, the column stays closed and the screen reader hears "No views to show".
  */
@@ -125,6 +127,7 @@ export function toggleRightColumn(accessor: ServicesAccessor): void {
 	const layoutService = accessor.get(IWorkbenchLayoutService);
 	const paneCompositePartService = accessor.get(IPaneCompositePartService);
 	const editorService = accessor.get(IEditorService);
+	const editorGroupsService = accessor.get(IEditorGroupsService);
 
 	if (layoutService.isVisible(Parts.AUXILIARYBAR_PART)) {
 		const container = layoutService.getContainer(mainWindow, Parts.AUXILIARYBAR_PART);
@@ -134,8 +137,10 @@ export function toggleRightColumn(accessor: ServicesAccessor): void {
 			const activeEditor = editorService.activeEditorPane;
 			if (activeEditor) {
 				activeEditor.focus();
-			} else {
+			} else if (layoutService.isVisible(Parts.SIDEBAR_PART)) {
 				paneCompositePartService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
+			} else {
+				editorGroupsService.activeGroup.focus();
 			}
 		}
 		return;

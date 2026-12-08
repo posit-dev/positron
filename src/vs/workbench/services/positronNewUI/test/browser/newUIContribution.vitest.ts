@@ -13,6 +13,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IVisibleEditorPane } from '../../../../common/editor.js';
 import { IPaneComposite } from '../../../../common/panecomposite.js';
 import { ViewContainerLocation } from '../../../../common/views.js';
+import { IEditorGroup, IEditorGroupsService } from '../../../editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../panecomposite/browser/panecomposite.js';
@@ -35,6 +36,7 @@ describe('New UI contribution', () => {
 	let focusEditor: Mock<() => void>;
 	let focusSidebarView: Mock<() => void>;
 	let focusRightColumnView: Mock<() => void>;
+	let focusEditorGroup: Mock<() => void>;
 	let activeEditor: IVisibleEditorPane | undefined;
 	let rightColumnTabs: string[];
 	let partVisibilityEmitter: Emitter<IPartVisibilityChangeEvent>;
@@ -61,6 +63,7 @@ describe('New UI contribution', () => {
 		focusEditor = vi.fn();
 		focusSidebarView = vi.fn();
 		focusRightColumnView = vi.fn();
+		focusEditorGroup = vi.fn();
 		activeEditor = undefined;
 		rightColumnTabs = ['console'];
 		partVisibilityEmitter = ctx.disposables.add(new Emitter<IPartVisibilityChangeEvent>());
@@ -73,6 +76,9 @@ describe('New UI contribution', () => {
 		inst.stub(IContextKeyService, contextKeyService);
 		inst.stub(IEditorService, stubInterface<IEditorService>({
 			get activeEditorPane() { return activeEditor; },
+		}));
+		inst.stub(IEditorGroupsService, stubInterface<IEditorGroupsService>({
+			get activeGroup() { return stubInterface<IEditorGroup>({ focus: focusEditorGroup }); },
 		}));
 		inst.stub(IPaneCompositePartService, stubInterface<IPaneCompositePartService>({
 			getActivePaneComposite: (location: ViewContainerLocation) => stubInterface<IPaneComposite>({
@@ -234,6 +240,19 @@ describe('New UI contribution', () => {
 			runToggle();
 
 			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), sidebar: focusSidebarView.mock.calls.length }).toEqual({ visible: false, sidebar: 1 });
+		});
+
+		it('toggleRightColumn hides and moves focus to the editor group when no editor is open and the left column is closed', () => {
+			visibleParts.delete(Parts.SIDEBAR_PART);
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			const button = document.createElement('button');
+			rightColumnElement.appendChild(button);
+			button.focus();
+
+			runToggle();
+
+			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), sidebar: focusSidebarView.mock.calls.length, editorGroup: focusEditorGroup.mock.calls.length })
+				.toEqual({ visible: false, sidebar: 0, editorGroup: 1 });
 		});
 
 		it('toggleRightColumn hides and focuses the editor', () => {
