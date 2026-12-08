@@ -22,6 +22,7 @@ import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCo
 
 // ConsoleTabListProps interface.
 interface ConsoleTabListProps {
+	readonly compact?: boolean;
 	readonly width: number;
 	readonly height: number;
 }
@@ -226,6 +227,7 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 			{consoleInstances.map((positronConsoleInstance) =>
 				<ConsoleTab
 					key={positronConsoleInstance.sessionId}
+					compact={props.compact}
 					hideSessionName={hideSessionNames}
 					hoverManager={hoverManager}
 					positronConsoleInstance={positronConsoleInstance}

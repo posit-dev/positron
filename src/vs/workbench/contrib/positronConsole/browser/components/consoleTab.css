@@ -38,6 +38,29 @@
 	position: relative;
 }
 
+/* A compact tab shows the session icon, with its status in the top-right corner */
+.tab-button--compact {
+	padding: 4px 0;
+}
+
+.tab-button--compact .tab-header {
+	justify-content: center;
+}
+
+/* Scaled rather than resized, so that image and font icon themes both grow */
+.tab-button--compact .tab-header .runtime-session-icon {
+	transform: scale(1.5);
+}
+
+/* The status icon is the header's only codicon */
+.tab-button--compact .tab-header > .codicon[class*='codicon-'] {
+	position: absolute;
+	top: 0;
+	right: 0;
+	z-index: 1;
+	font-size: 10px;
+}
+
 .tab-button:hover {
 	background-color: var(--vscode-list-hoverBackground);
 }

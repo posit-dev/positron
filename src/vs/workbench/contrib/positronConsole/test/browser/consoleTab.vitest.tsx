@@ -6,15 +6,16 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { IAction } from '../../../../../base/common/actions.js';
+import { Event } from '../../../../../base/common/event.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
-import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
-import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -461,4 +462,72 @@ describe('ConsoleTab', () => {
 			expect(actions.map(action => action.label)).toEqual(['Delete', 'Show Resource Monitor', '', 'Hide Tabs']);
 		});
 	});
+
+	describe('compact', () => {
+		function renderCompactTab(sessionId: string, hasSession = true) {
+			const instance = addActiveConsoleInstance(sessionId, 'My Python Session');
+			vi.spyOn(ctx.reactServices.runtimeSessionService, 'getSession')
+				.mockReturnValue(hasSession ? stubInterface<ILanguageRuntimeSession>({
+					sessionId,
+					getRuntimeState: () => RuntimeState.Idle,
+					onDidChangeRuntimeState: Event.None,
+					onDidUpdateResourceUsage: Event.None,
+				}) : undefined);
+			rtl.render(
+				<PositronConsoleContextProvider>
+					<ConsoleTab
+						compact={true}
+						hideSessionName={false}
+						hoverManager={hoverManager}
+						positronConsoleInstance={instance}
+						width={32}
+						onChangeSession={() => { }}
+						onSessionNameHiddenChange={() => { }}
+					/>
+				</PositronConsoleContextProvider>
+			);
+			return { user: userEvent.setup(), tab: screen.getByRole('tab', { name: 'My Python Session' }) };
+		}
+
+		async function openContextMenu(sessionId: string, hasSession = true) {
+			const { user, tab } = renderCompactTab(sessionId, hasSession);
+			await user.pointer({ keys: '[MouseRight]', target: tab });
+			return showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
+		}
+
+		it('shows the session status but not its name', () => {
+			renderCompactTab('compact-session-1');
+
+			expect(screen.getByTestId('runtime-status-idle')).toBeInTheDocument();
+			expect(screen.queryByText('My Python Session')).not.toBeInTheDocument();
+		});
+
+		it('offers the session name on hover', async () => {
+			const { user, tab } = renderCompactTab('compact-session-2');
+
+			await user.hover(tab);
+
+			expect(showHover).toHaveBeenCalledWith(tab, 'My Python Session');
+		});
+
+		it('renames through the Rename Interpreter Session command, which has room to prompt', async () => {
+			const executeCommand = vi.spyOn(ctx.reactServices.commandService, 'executeCommand').mockResolvedValue(undefined);
+			const actions = await openContextMenu('compact-session-3');
+			const rename = actions.find(action => action.id === 'workbench.action.positronConsole.renameConsoleSession');
+
+			await act(async () => {
+				await rename!.run();
+			});
+
+			expect(executeCommand).toHaveBeenCalledWith('workbench.action.language.runtime.renameSession', 'compact-session-3');
+			expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+		});
+
+		it('leaves Rename out of the menu when the console has no session for the command to rename', async () => {
+			const actions = await openContextMenu('compact-session-4', false);
+
+			expect(actions.map(action => action.label)).not.toContain('Rename...');
+		});
+	});
 });
+
