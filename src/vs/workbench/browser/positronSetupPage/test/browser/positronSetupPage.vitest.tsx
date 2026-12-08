@@ -226,6 +226,18 @@ describe('PositronReactSetupPagePane', () => {
 		await waitFor(() => expect(container).toHaveFocus());
 	});
 
+	it('unmounts the page when its tab closes, and renders it fresh when it opens again', async () => {
+		const pane = await openPane();
+		pane.focus();
+		await waitFor(() => expect(screen.getByText(/focused 1/)).toBeInTheDocument());
+
+		pane.clearInput();
+		expect(screen.queryByText(/focused/)).not.toBeInTheDocument();
+
+		await pane.setInput(ctx.disposables.add(new TestPageInput()), undefined, {}, CancellationToken.None);
+		expect(await screen.findByText(/focused 0/)).toBeInTheDocument();
+	});
+
 	it('tells the page when it shows, each time', async () => {
 		const pane = await openPane();
 

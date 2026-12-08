@@ -9,6 +9,7 @@ import { ReactElement } from 'react';
 // Other dependencies.
 import * as DOM from '../../../base/browser/dom.js';
 import { Emitter } from '../../../base/common/event.js';
+import { MutableDisposable } from '../../../base/common/lifecycle.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { IEditorOptions } from '../../../platform/editor/common/editor.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
@@ -57,9 +58,10 @@ export abstract class PositronReactSetupPagePane extends EditorPane implements I
 	private readonly _container: HTMLElement;
 
 	/**
-	 * The React renderer, created when the first input is set.
+	 * The React renderer. It is created when an input is set and disposed when the input is
+	 * cleared, so the page unmounts when its tab closes.
 	 */
-	private _reactRenderer?: PositronReactRenderer;
+	private readonly _reactRenderer = this._register(new MutableDisposable<PositronReactRenderer>());
 
 	private _width = 0;
 	private _height = 0;
@@ -167,13 +169,21 @@ export abstract class PositronReactSetupPagePane extends EditorPane implements I
 	): Promise<void> {
 		await super.setInput(input, options, context, token);
 
-		// A page's input holds no state, so the component is rendered once and kept across inputs.
-		// Keeping it mounted is also what keeps the page's own state, such as a tree's expanded
-		// rows, while the tab is hidden behind another one.
-		if (!this._reactRenderer) {
-			this._reactRenderer = this._register(new PositronReactRenderer(this._container));
-			this._reactRenderer.render(this.renderPage());
+		// A page's input holds no state, so the component is rendered once and kept until the
+		// input is cleared. Keeping it mounted is what keeps the page's own state, such as a tree's
+		// expanded rows, while the tab is hidden behind another one.
+		if (!this._reactRenderer.value) {
+			this._reactRenderer.value = new PositronReactRenderer(this._container);
+			this._reactRenderer.value.render(this.renderPage());
 		}
+	}
+
+	override clearInput(): void {
+		// The tab closed. The editor keeps this pane for the next time the page opens, so unmount
+		// the page now. A page left mounted would keep its listeners and take reveals meant for
+		// the next one.
+		this._reactRenderer.clear();
+		super.clearInput();
 	}
 
 	protected override setEditorVisible(visible: boolean): void {
