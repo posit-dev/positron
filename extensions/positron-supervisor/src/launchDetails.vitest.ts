@@ -51,7 +51,7 @@ describe('formatLaunchDetails', () => {
 			expect(text).not.toContain(canary);
 		}
 		expect(text).toContain('PYTHONHOME=/opt/does-not-exist');
-		expect(text).toMatch(/Set, value hidden \(12\):[^]*GITHUB_TOKEN/);
+		expect(text).toMatch(/<set> \(13\):[^]*GITHUB_TOKEN/);
 	});
 
 	test('prints no hidden value from the requested changes when the supervisor did not resolve them', () => {
@@ -78,8 +78,7 @@ describe('formatLaunchDetails', () => {
 			'Startup: in a login shell, after the command: export API_KEY=*** && module load python',
 			'Environment (1 variables):',
 			'  Inherited (1):',
-			'    Shown (1):',
-			'      PATH=/usr/bin',
+			'    PATH=/usr/bin',
 		].join('\n'));
 	});
 
@@ -116,13 +115,10 @@ describe('formatLaunchDetails', () => {
 			'    GITHUB_TOKEN=<set>',
 			'    PYTHONHOME=/opt/missing',
 			'  Inherited (5):',
-			'    Shown (2):',
-			'      HOME=/home/u',
-			'      LANG=C',
-			'    Set, value hidden (2):',
-			'      DATABASE_URL, EDITOR',
-			'    Empty (1):',
-			'      GIT_TEMPLATE_DIR',
+			'    HOME=/home/u',
+			'    LANG=C',
+			'    <set> (3):',
+			'      DATABASE_URL, EDITOR, GIT_TEMPLATE_DIR',
 		]);
 	});
 

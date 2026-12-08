@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { redactEnvValue, redactText } from './envRedaction';
+import { isSafeName, redactEnvValue, redactText } from './envRedaction';
 
 /**
  * Describes how a kernel was launched, for logging when it fails to start.
@@ -58,9 +58,8 @@ const NAME_LIST_WIDTH = 100;
  *
  * The environment is grouped by what set each variable (Positron, an
  * extension, the kernel spec, the interpreter definition), then the
- * variables inherited from Positron's own environment: those whose values
- * are shown, then the names of those that are set but hidden, then the
- * names of those that are empty.
+ * variables inherited from Positron's own environment: those known to be
+ * safe with their values, then the names of the rest.
  *
  * @param details The launch details.
  * @returns The text, one item per line.
@@ -151,35 +150,22 @@ function formatVariable(name: string, value: string, action: string): string {
 }
 
 /**
- * Formats the inherited variables: shown values one per line, then the
- * names of hidden and empty ones, packed.
+ * Formats the inherited variables: those known to be safe one per line with
+ * their values, then the names of all the others, packed.
  */
 function formatInherited(names: string[], env: Record<string, string>): string[] {
-	const shown: string[] = [];
-	const hidden: string[] = [];
-	const empty: string[] = [];
+	const lines: string[] = [];
+	const others: string[] = [];
 	for (const name of names) {
-		const value = redactEnvValue(name, env[name]);
-		if (value === '<empty>') {
-			empty.push(name);
-		} else if (value === '<set>') {
-			hidden.push(name);
+		if (isSafeName(name) && env[name] !== '') {
+			lines.push(`    ${name}=${redactEnvValue(name, env[name])}`);
 		} else {
-			shown.push(`${name}=${value}`);
+			others.push(name);
 		}
 	}
-	const lines: string[] = [];
-	if (shown.length > 0) {
-		lines.push(`    Shown (${shown.length}):`);
-		lines.push(...shown.map(entry => `      ${entry}`));
-	}
-	if (hidden.length > 0) {
-		lines.push(`    Set, value hidden (${hidden.length}):`);
-		lines.push(...wrapNames(hidden, '      '));
-	}
-	if (empty.length > 0) {
-		lines.push(`    Empty (${empty.length}):`);
-		lines.push(...wrapNames(empty, '      '));
+	if (others.length > 0) {
+		lines.push(`    <set> (${others.length}):`);
+		lines.push(...wrapNames(others, '      '));
 	}
 	return lines;
 }
