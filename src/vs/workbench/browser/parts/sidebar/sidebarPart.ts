@@ -39,6 +39,7 @@ import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
 import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+import { NEW_UI_SIDEBAR_CLASS, NewUISidebarAreas } from './positronNewUI/newUISidebarAreas.js';
 // --- End Positron ---
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
@@ -83,6 +84,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	private readonly activityBarPart = this._register(this.instantiationService.createInstance(ActivitybarPart, this.location, this));
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 	private readonly primarySideBarSashClassDisposable = this._register(new MutableDisposable());
+	// --- Start Positron ---
+	/** The view rows header and the footer row, while the New UI is on. */
+	private positronNewUIAreas: NewUISidebarAreas | undefined;
+	// --- End Positron ---
 
 	//#endregion
 
@@ -103,9 +108,17 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	) {
 		super(
 			Parts.SIDEBAR_PART,
-			{ hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			// --- Start Positron ---
-			// The New UI keeps its own last active tab.
+			// The New UI sizes the header and footer areas itself, and keeps its
+			// own last active tab.
+			// { hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
+			{
+				hasTitle: true,
+				trailingSeparator: false,
+				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
+				headerHeight: () => this.positronNewUIAreas?.headerHeight,
+				footerHeight: () => this.positronNewUIAreas?.footerHeight,
+			},
 			// SidebarPart.activeViewletSettingsKey,
 			windowStorageKey(SidebarPart.activeViewletSettingsKey),
 			// --- End Positron ---
@@ -149,6 +162,23 @@ export class SidebarPart extends AbstractPaneCompositePart {
 
 		this.registerActions();
 	}
+
+	// --- Start Positron ---
+	override create(parent: HTMLElement): void {
+		super.create(parent);
+
+		// With the New UI on, the activity bar is hidden, so the header and
+		// footer areas are free. The view rows and the footer row go there.
+		if (isNewUIEnabled()) {
+			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas));
+			this.positronNewUIAreas = areas;
+			parent.classList.add(NEW_UI_SIDEBAR_CLASS);
+			this.setHeaderArea(areas.header);
+			this.setFooterArea(areas.footer);
+			this._register(areas.onDidChangeHeight(() => this.positronRelayout()));
+		}
+	}
+	// --- End Positron ---
 
 	private onDidChangeAutoHideViewContainers(e: { before: number; after: number }): void {
 		// Only update if auto-hide is enabled and composite bar position is top/bottom
