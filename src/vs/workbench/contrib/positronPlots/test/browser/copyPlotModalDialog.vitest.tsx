@@ -15,6 +15,15 @@ import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolic
 import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
 import { heightInput, pick, rendered, resolutionButton, retype, setupPlotDialog, widthInput } from '../vitest/plotDialogTestUtils.js';
 
+// jsdom can't decode or draw images, so the resize is checked by what it is asked for.
+const { resizeRasterImage } = vi.hoisted(() => ({
+	resizeRasterImage: vi.fn((uri: string, pixels: IPlotSize) => Promise.resolve(`${uri}@${pixels.width}x${pixels.height}`)),
+}));
+vi.mock('../../browser/modalDialogs/resizeRasterImage.js', async importOriginal => ({
+	...await importOriginal<typeof import('../../browser/modalDialogs/resizeRasterImage.js')>(),
+	resizeRasterImage,
+}));
+
 describe('Copy Plot dialog', () => {
 	const notifyError = vi.fn();
 	const ctx = createTestContainer()
@@ -24,12 +33,14 @@ describe('Copy Plot dialog', () => {
 
 	const { state, createClient } = setupPlotDialog(() => ctx.reactServices);
 
-	async function open(options: { lastRenderSize?: IPlotSize; intrinsicSize?: IntrinsicSize; resolution?: number; language?: string; pixelsPerInch?: number } = {}) {
+	async function open(options: { lastRenderSize?: IPlotSize; intrinsicSize?: IntrinsicSize; resolution?: number; language?: string; pixelsPerInch?: number; scale?: number; lastRenderScale?: number } = {}) {
 		const { client, renderOnce } = createClient({
 			lastRenderSize: 'lastRenderSize' in options ? options.lastRenderSize : { width: 700, height: 500 },
 			intrinsicSize: options.intrinsicSize,
 			language: options.language,
 			pixelsPerInch: options.pixelsPerInch,
+			scale: options.scale,
+			lastRenderScale: options.lastRenderScale,
 		});
 		const onCopy = vi.fn(async (_uri: string) => { });
 		const onResolutionChange = vi.fn();
@@ -40,6 +51,44 @@ describe('Copy Plot dialog', () => {
 	}
 
 	const copyButton = () => screen.getByRole('button', { name: 'Copy' });
+	describe('scale', () => {
+		it('starts at the scale the plot is shown at, and copies at a new one at the exact size', async () => {
+			const { renderOnce, onCopy, user } = await open({ scale: 1.5 });
+			// The last render is the plot at its size and scale, so it is the preview.
+			expect(screen.getByRole('group', { name: /^Scale / })).toHaveAccessibleName('Scale 1.5x');
+			expect(renderOnce).not.toHaveBeenCalled();
+
+			await user.click(screen.getByRole('button', { name: 'Increase Scale' }));
+			expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1.75 });
+
+			await user.click(copyButton());
+			await act(async () => state.renders.at(-1)!.result.complete(rendered({ width: 700, height: 500 }, 'scaled', 1.75)));
+			await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('scaled@700x500'));
+			// Copy reused the preview's draw.
+			expect(renderOnce).toHaveBeenCalledTimes(1);
+		});
+
+		it('starts at 1x for a scaled plot shown unscaled at its intrinsic size', async () => {
+			await open({ scale: 1.5, lastRenderScale: 1 });
+
+			expect(screen.getByRole('group', { name: /^Scale / })).toHaveAccessibleName('Scale 1x');
+		});
+
+		it('stops at the smallest and largest scale, keeping focus on the button', async () => {
+			const { user } = await open({ scale: 0.25 });
+			const increase = screen.getByRole('button', { name: 'Increase Scale' });
+			expect(screen.getByRole('button', { name: 'Decrease Scale' })).toHaveAttribute('aria-disabled', 'true');
+			increase.focus();
+			for (let i = 0; i < 16; i++) {
+				await user.keyboard('{Enter}');
+			}
+			expect(screen.getByRole('group', { name: /^Scale / })).toHaveAccessibleName('Scale 4x');
+			// A natively disabled button would drop the focus in a browser (jsdom keeps it).
+			expect(increase).toHaveAttribute('aria-disabled', 'true');
+			expect(increase).toBeEnabled();
+		});
+	});
+
 	it('opens at the last render size without drawing', async () => {
 		const { renderOnce } = await open();
 		expect(widthInput()).toHaveValue(700);
@@ -70,7 +119,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce } = await open({ lastRenderSize: undefined });
 		expect(widthInput()).toHaveValue(640);
 		expect(heightInput()).toHaveValue(480);
-		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1, PlotRenderFormat.Png, { scale: 1 });
 	});
 
 	it('opens at 640 x 480 for a last render below the minimum', async () => {
@@ -99,7 +148,7 @@ describe('Copy Plot dialog', () => {
 			const { renderOnce, onResolutionChange, user } = await open();
 			expect(resolutionButton()).toHaveTextContent('2x');
 			await user.click(copyButton());
-			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png);
+			expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png, { scale: 1 });
 			expect(onResolutionChange).not.toHaveBeenCalled();
 			expect(resolutionButton()).toBeDisabled();
 		});
@@ -113,7 +162,7 @@ describe('Copy Plot dialog', () => {
 			expect(onResolutionChange).toHaveBeenCalledWith(1);
 			await user.click(copyButton());
 
-			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
+			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 			expect(state.renders).toHaveLength(2);
 			const previewRedraw = state.renders[1];
 			await act(async () => previewRedraw.result.complete(rendered({ width: 800, height: 500 }, 'redraw-1x')));
@@ -127,7 +176,7 @@ describe('Copy Plot dialog', () => {
 			await vi.waitFor(() => expect(copyButton()).toBeDisabled());
 
 			await pick(user, 'Resolution', '1x');
-			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
+			expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 			await act(async () => state.renders[1].result.complete(rendered({ width: 800, height: 500 }, 'preview-1x')));
 			await vi.waitFor(() => expect(copyButton()).toBeEnabled());
 		});
@@ -136,7 +185,7 @@ describe('Copy Plot dialog', () => {
 	it('copy uses the preview when it matches', async () => {
 		const { renderOnce, onCopy, user } = await open();
 		await retype(user, widthInput(), '800{Enter}');
-		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 800, height: 500 }, 'preview')));
 
 		await user.click(copyButton());
@@ -166,7 +215,7 @@ describe('Copy Plot dialog', () => {
 		await user.click(copyButton());
 
 		expect(renderOnce).toHaveBeenCalledOnce();
-		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1, PlotRenderFormat.Png);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 500, height: 400 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 500, height: 400 }, 'typed')));
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('typed'));
 	});
@@ -175,7 +224,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 
 		await user.click(copyButton());
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 700, height: 500 }, 'drawn')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('drawn'));
@@ -193,7 +242,7 @@ describe('Copy Plot dialog', () => {
 		expect(onCopy).not.toHaveBeenCalled();
 		expect(copyButton()).toBeEnabled();
 		expect(renderOnce).toHaveBeenCalledTimes(2);
-		expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 	});
 
 	it('a failed clipboard write shows its error and keeps the dialog open', async () => {
@@ -262,7 +311,7 @@ describe('Copy Plot dialog', () => {
 		const { renderOnce, onCopy, user } = await open();
 		await retype(user, widthInput(), '800{Enter}');
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		expect(onCopy).not.toHaveBeenCalled();
 		expect(copyButton()).toBeInTheDocument();
 	});
@@ -272,7 +321,7 @@ describe('Copy Plot dialog', () => {
 		screen.getByRole('button', { name: 'Resize plot' }).focus();
 		await user.keyboard('{ArrowRight}{Enter}');
 
-		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 710, height: 500 }, 1));
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 710, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 }));
 		await act(async () => state.renders[0].result.complete(rendered({ width: 710, height: 500 }, 'resized')));
 
 		await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith('resized'));

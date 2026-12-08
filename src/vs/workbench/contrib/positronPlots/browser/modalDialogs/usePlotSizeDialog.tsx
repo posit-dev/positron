@@ -18,17 +18,22 @@ import { IOneTimeRender } from '../../../../services/languageRuntime/common/posi
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
+import { DEFAULT_PLOT_SCALE } from '../../../../services/positronPlots/common/plotScale.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
 import { fitWithin, PlotPreviewStatus, PlotSizeCommitSource, PlotSizeEditorHandle, PlotSizeEditorProps } from './plotSizeEditor.js';
 import { MAX_PLOT_SIZE, MIN_PLOT_SIZE, maxDragSize, PlotSizeUnit } from './plotSizeLimits.js';
 import { IPlotPreview, usePlotPreview } from './usePlotPreview.js';
 import { plotPixelsPerInch } from './pdfPageSize.js';
+import { canResizeRasterImage, resizeRasterImage } from './resizeRasterImage.js';
+import { withUnscaledDensity } from './imageDensity.js';
 
 export interface PlotSizeDialogOptions {
 	plotClient: PlotClientInstance;
 	renderer: PositronModalReactRenderer;
 	/** The multiplier for previews and the final draw. */
 	resolution: number;
+	/** The scale for previews and the final draw; 1 where scale doesn't apply. See plotScale.ts. */
+	scale: number;
 	/** When true, previews and the final draw send no size. */
 	intrinsic?: boolean;
 	/** The height of the dialog's rows outside the size editor, kept free of the frame's drag room. */
@@ -120,7 +125,7 @@ const sameRequest = (requested: IPlotSize | undefined | null, wanted: IPlotSize 
  * Holds the sizing, preview and drawing logic shared by the plot size dialogs (Copy Plot, Save Plot).
  */
 export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialog {
-	const { plotClient, renderer, resolution, intrinsic = false, extraHeight = 0, unit } = options;
+	const { plotClient, renderer, resolution, scale, intrinsic = false, extraHeight = 0, unit } = options;
 	// The unit as of this render, for effects and callbacks that run later.
 	const unitRef = useRef(unit);
 	unitRef.current = unit;
@@ -178,7 +183,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		return () => observer.disconnect();
 	}, [renderer]);
 
-	const preview = usePlotPreview(plotClient, resolution);
+	const preview = usePlotPreview(plotClient, resolution, scale);
 	const status: PlotPreviewStatus = preview.status === 'unavailable' ? 'unavailable' : (runStatus ?? preview.status);
 	// Like a typed size that failed, an intrinsic size that failed would fail again on Save.
 	const valid = intrinsic ? status !== 'failed' : boxesValid;
@@ -207,14 +212,15 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	const requestPreview = preview.request;
 	const requestSizedPreview = (size: IPlotSize) => requestPreview(previewSize(size));
 
-	// The last render is the preview only when it is the opening size; otherwise draw one.
+	// The last render is the preview only when it is the opening size and scale; otherwise draw one.
 	const openedRef = useRef(false);
 	useEffect(() => {
 		if (!openedRef.current) {
 			openedRef.current = true;
 			if (intrinsic) {
 				requestPreview(undefined);
-			} else if (!sameSize(plotClient.lastRender?.size, previewSize(initialSize))) {
+			} else if (!sameSize(plotClient.lastRender?.size, previewSize(initialSize)) ||
+				(plotClient.lastRender?.scale ?? DEFAULT_PLOT_SCALE) !== scale) {
 				requestPreview(previewSize(initialSize));
 			}
 		}
@@ -236,15 +242,15 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs only when the mode changes
 	}, [unitMode]);
 
-	// A new resolution redraws the preview, which also clears a failure at the old one.
+	// A new resolution or scale redraws the preview, which also clears a failure at the old one.
 	// Turning intrinsic on draws with no size; turning it off draws the committed size again.
-	const lastPreviewRef = useRef({ resolution, intrinsic });
+	const lastPreviewRef = useRef({ resolution, scale, intrinsic });
 	useEffect(() => {
 		const last = lastPreviewRef.current;
-		if (last.resolution === resolution && last.intrinsic === intrinsic) {
+		if (last.resolution === resolution && last.scale === scale && last.intrinsic === intrinsic) {
 			return;
 		}
-		lastPreviewRef.current = { resolution, intrinsic };
+		lastPreviewRef.current = { resolution, scale, intrinsic };
 		intrinsicRef.current = intrinsic;
 		if (busyRef.current) {
 			return;
@@ -259,7 +265,7 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 			requestSizedPreview(size);
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- requestSizedPreview reads the unit through a ref
-	}, [resolution, intrinsic, maxSize, requestPreview]);
+	}, [resolution, scale, intrinsic, maxSize, requestPreview]);
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -286,19 +292,22 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	const draw = async (size: IPlotSize | undefined, format: PlotRenderFormat): Promise<string> => {
 		const current = unitRef.current;
 		if (format === PlotRenderFormat.Png && !current) {
-			if (preview.preview && sameRequest(preview.shownSize, size) && preview.preview.pixel_ratio === resolution) {
+			if (preview.preview && sameRequest(preview.shownSize, size) && preview.preview.pixel_ratio === resolution &&
+				(size === undefined || (preview.preview.scale ?? DEFAULT_PLOT_SCALE) === scale)) {
 				return preview.preview.uri;
 			}
-			if (preview.pending && sameRequest(preview.pending.size, size) && preview.pending.pixelRatio === resolution) {
+			if (preview.pending && sameRequest(preview.pending.size, size) && preview.pending.pixelRatio === resolution &&
+				preview.pending.scale === scale) {
 				// The preview hook already shows this draw's failure.
 				reusedPendingRef.current = true;
 				return (await preview.pending.render.promise).uri;
 			}
 		}
-		// A size in a unit's steps is drawn in that unit, e.g. a PDF page in inches.
+		// A size in a unit's steps is drawn in that unit, e.g. a PDF page in inches, which scale
+		// doesn't apply to.
 		const render = size && current
-			? plotClient.renderOnce({ width: size.width / current.editor.stepsPerUnit, height: size.height / current.editor.stepsPerUnit }, resolution, format, current.drawUnit)
-			: plotClient.renderOnce(size, resolution, format);
+			? plotClient.renderOnce({ width: size.width / current.editor.stepsPerUnit, height: size.height / current.editor.stepsPerUnit }, resolution, format, { unit: current.drawUnit })
+			: plotClient.renderOnce(size, resolution, format, { scale });
 		runRenderRef.current = render;
 		setRunStatus('waiting');
 		try {
@@ -328,8 +337,17 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 		const size = requestedSize();
 		let drawn = false;
 		try {
-			const uri = await draw(size, format);
+			const drawnUri = await draw(size, format);
 			drawn = true;
+			// A scaled image can be a pixel off the typed size; make it exact where the browser can.
+			const resizedUri = size && scale !== DEFAULT_PLOT_SCALE && canResizeRasterImage(format)
+				? await resizeRasterImage(drawnUri, {
+					width: Math.round(size.width * resolution),
+					height: Math.round(size.height * resolution),
+				}, DOM.getWindow(renderer.container))
+				: drawnUri;
+			// A scaled image records a DPI `scale` times too high; give it the DPI of scale 1.
+			const uri = scale !== DEFAULT_PLOT_SCALE ? withUnscaledDensity(drawnUri, resizedUri, scale) : resizedUri;
 			await onDrawn(uri);
 			renderer.dispose();
 		} catch (error) {

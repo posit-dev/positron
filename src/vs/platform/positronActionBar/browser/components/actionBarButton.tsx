@@ -39,6 +39,11 @@ type ActionBarButtonIconProps = {
 type ActionBarButtonCommonProps = {
 	readonly align?: 'left' | 'right';
 	readonly ariaLabel?: string;
+	/**
+	 * Marks the button unavailable but keeps it focusable, so a keyboard user who presses it
+	 * keeps their place and can still reach its tooltip. See `Button`'s `ariaDisabled`.
+	 */
+	readonly ariaDisabled?: boolean;
 	readonly border?: boolean;
 	readonly checked?: boolean;
 	readonly dataTestId?: string;
@@ -200,6 +205,7 @@ export const ActionBarButton = forwardRef<
 		return (
 			<Button
 				ref={buttonRef}
+				ariaDisabled={props.ariaDisabled}
 				ariaLabel={ariaLabel}
 				className={positronClassNames(
 					'action-bar-button',
@@ -229,6 +235,7 @@ export const ActionBarButton = forwardRef<
 			)}>
 				<Button
 					ref={buttonRef}
+					ariaDisabled={props.ariaDisabled}
 					ariaLabel={ariaLabel}
 					className='action-bar-button-action-button'
 					disabled={props.disabled}

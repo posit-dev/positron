@@ -8,12 +8,14 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IOneTimeRender, IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
+import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { PlotPreviewStatus } from './plotSizeEditor.js';
 
 export interface IPendingPreview {
 	/** Undefined draws at the plot's intrinsic size. */
 	size: IPlotSize | undefined;
 	pixelRatio: number;
+	scale: number;
 	render: IOneTimeRender;
 }
 
@@ -32,7 +34,7 @@ export interface IPlotPreview {
  * Draws the plot at requested sizes for the size dialog's preview. Only the latest
  * request is kept: a new request cancels the one before it.
  */
-export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: number): IPlotPreview {
+export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: number, scale: number): IPlotPreview {
 	const [preview, setPreview] = useState<IRenderedPlot | undefined>();
 	const [status, setStatus] = useState<PlotPreviewStatus>('idle');
 	const [pending, setPending] = useState<IPendingPreview | undefined>();
@@ -40,7 +42,7 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 	const [shownSize, setShownSize] = useState<IPlotSize | undefined | null>(null);
 
 	// Refs mirror the state so request() and the async work see current values.
-	const shownRef = useRef<{ size: IPlotSize | undefined; pixelRatio: number } | undefined>(undefined);
+	const shownRef = useRef<{ size: IPlotSize | undefined; pixelRatio: number; scale: number } | undefined>(undefined);
 	const pendingRef = useRef<IPendingPreview | undefined>(undefined);
 	const closedRef = useRef(false);
 
@@ -74,8 +76,8 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 			return;
 		}
 		// Compares requested sizes: an intrinsic draw reports its real size, not undefined.
-		const same = (other: { size: IPlotSize | undefined; pixelRatio: number } | undefined) =>
-			!!other && other.pixelRatio === pixelRatio &&
+		const same = (other: { size: IPlotSize | undefined; pixelRatio: number; scale: number } | undefined) =>
+			!!other && other.pixelRatio === pixelRatio && other.scale === scale &&
 			(size === undefined ? other.size === undefined :
 				other.size?.width === size.width && other.size?.height === size.height);
 		if (same(pendingRef.current)) {
@@ -93,8 +95,8 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 		}
 		cancelPending();
 
-		const render = plotClient.renderOnce(size, pixelRatio);
-		const entry: IPendingPreview = { size, pixelRatio, render };
+		const render = plotClient.renderOnce(size, pixelRatio, PlotRenderFormat.Png, { scale });
+		const entry: IPendingPreview = { size, pixelRatio, scale, render };
 		setPendingBoth(entry);
 		setStatus('waiting');
 
@@ -109,7 +111,7 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 				if (pendingRef.current !== entry) {
 					return;
 				}
-				shownRef.current = { size, pixelRatio };
+				shownRef.current = { size, pixelRatio, scale };
 				setPreview(result);
 				setShownSize(size);
 				setPendingBoth(undefined);
@@ -129,7 +131,7 @@ export function usePlotPreview(plotClient: PlotClientInstance, pixelRatio: numbe
 			}
 		};
 		void run();
-	}, [plotClient, pixelRatio, cancelPending]);
+	}, [plotClient, pixelRatio, scale, cancelPending]);
 
 	return { preview, status, failed, pending, shownSize, request };
 }

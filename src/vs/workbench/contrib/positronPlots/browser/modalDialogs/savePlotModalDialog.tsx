@@ -33,6 +33,8 @@ import { PdfPageInputs } from './pdfPageInputs.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { PlotSizeDialogUnit, usePlotSizeDialog } from './usePlotSizeDialog.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
+import { PlotScaleStepper } from './plotScaleStepper.js';
+import { DEFAULT_PLOT_SCALE } from '../../../../services/positronPlots/common/plotScale.js';
 import { PlotSizeUnit } from './plotSizeLimits.js';
 import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 
@@ -91,11 +93,12 @@ interface DirectoryState {
 }
 
 /**
- * Room for the rows Save adds around the size editor, at the 12px macOS font: Directory (47px),
- * Name/Format (49px), the intrinsic checkbox (18px), three 10px gaps, and 6px spare. The error
- * rows are not counted; the dialog measures its real height once shown.
+ * Room for the rows Save adds above the size editor, at the 12px macOS font: Directory (47px),
+ * Name/Format (49px), two 10px gaps, and 6px spare. The intrinsic checkbox shares the size
+ * editor's Maintain aspect ratio row. The error and note rows are not counted; the dialog
+ * measures its real height once shown.
  */
-const EXTRA_ROWS_HEIGHT = 150;
+const EXTRA_ROWS_HEIGHT = 122;
 
 /**
  * Room for the PDF page row (Size and Orientation): a labeled drop-down as tall as Format (49px)
@@ -153,6 +156,11 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		resolutions, DOM.getWindow(renderer.container).devicePixelRatio, options.suggestedResolution));
 	// Whether the user picked a resolution, rather than keeping the default.
 	const [resolutionPicked, setResolutionPicked] = useState(false);
+	// The save starts at the scale the plot is shown at, like Copy, which is 1 at the intrinsic
+	// size; changing it here doesn't change the plot's.
+	const [scale, setScale] = useState(() => plotClient.lastRender
+		? plotClient.lastRender.scale ?? DEFAULT_PLOT_SCALE
+		: plotClient.scale);
 	// The PDF page: the Plot Pane preset converts the pane's pixels at the pixels per inch the
 	// kernel drew the plot at, which is also what the PNG preview of a page is drawn at.
 	const [pixelsPerInch] = useState(() => plotPixelsPerInch(plotClient.lastRender, plotClient.metadata.language));
@@ -180,6 +188,11 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 
 	// Vector formats draw at 1: a larger pixel ratio would enlarge the page, not sharpen it.
 	const drawResolution = isRasterFormat(format) ? resolution : 1;
+	// Scale doesn't apply to a PDF or to the intrinsic size; see plotScale.ts.
+	const scaleUnavailableReason = format === PlotRenderFormat.Pdf
+		? localize('positron.savePlotModalDialog.scaleUnavailablePdf', "Scale doesn't apply to PDF.")
+		: useIntrinsic ? localize('positron.savePlotModalDialog.scaleUnavailableIntrinsic', "Scale doesn't apply at the intrinsic size. Turn off Use intrinsic size to use it.") : undefined;
+	const drawScale = scaleUnavailableReason ? DEFAULT_PLOT_SCALE : scale;
 
 	const saveHandler = async () => {
 		if (savingRef.current || dialog.disabled || !directory.valid || !name.valid) {
@@ -247,6 +260,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		plotClient,
 		renderer,
 		resolution: drawResolution,
+		scale: drawScale,
 		intrinsic: useIntrinsic,
 		extraHeight: EXTRA_ROWS_HEIGHT + PDF_PAGE_ROW_HEIGHT,
 		logLabel: 'Save Plot',
@@ -365,6 +379,11 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 						'positron.savePlotModalDialog.invalidNameError',
 						"Plot name cannot be empty."
 					)}</div>}
+					{/* The browser can't resize a TIFF to the exact size; see resizeRasterImage. */}
+					{format === PlotRenderFormat.Tiff && drawScale !== DEFAULT_PLOT_SCALE && <div className='save-plot-note'>{localize(
+						'positron.savePlotModalDialog.tiffScaleNote',
+						"At this scale, a TIFF can be a few pixels off the size below."
+					)}</div>}
 					{isPdf && <PdfPageInputs
 						disabled={dialog.busy || useIntrinsic}
 						orientation={pdfChoice.orientation}
@@ -410,6 +429,13 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 								}}
 							/>
 						</label>}
+						<PlotScaleStepper
+							disabled={dialog.busy || !!scaleUnavailableReason}
+							disabledReason={scaleUnavailableReason}
+							hoverManager={dialog.hoverManager}
+							scale={drawScale}
+							onChange={setScale}
+						/>
 					</PlotSizeEditor>
 				</div>
 			</ContentArea>

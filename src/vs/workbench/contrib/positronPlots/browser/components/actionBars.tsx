@@ -11,6 +11,7 @@ import { PropsWithChildren, useCallback, useEffect, useRef, useState } from 'rea
 
 // Other dependencies.
 import { localize } from '../../../../../nls.js';
+import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { ActionBarButton } from '../../../../../platform/positronActionBar/browser/components/actionBarButton.js';
 import { PositronActionBarContextProvider } from '../../../../../platform/positronActionBar/browser/positronActionBarContext.js';
 import { usePositronPlotsContext } from '../positronPlotsContext.js';
@@ -37,6 +38,8 @@ import { DEFAULT_ACTION_BAR_BUTTON_WIDTH, DEFAULT_ACTION_BAR_DROPDOWN_BUTTON_WID
 import { openPlotOriginFile } from '../plotUtils.js';
 import { buildCopyPlotActions, copyPlotToClipboardLabel } from './copyPlotActions.js';
 import { getWindow } from '../../../../../base/browser/dom.js';
+import { DEFAULT_PLOT_SCALE } from '../../../../services/positronPlots/common/plotScale.js';
+import { formatPlotScale, PLOT_SCALE_VALUE_WIDTH, PlotScaleControl, plotScaleLabel, plotScaleOverflowEntries } from './plotScaleControl.js';
 
 
 // Constants.
@@ -147,6 +150,10 @@ export const ActionBars = (props: PropsWithChildren<ActionBarsProps>) => {
 	const [activePolicyLabel, setActivePolicyLabel] = useState(() =>
 		plotClientForPolicy?.sizingPolicy.getName(plotClientForPolicy) ?? ''
 	);
+
+	// State for the plot's scale, and whether it applies: it doesn't at the intrinsic size.
+	const [plotScale, setPlotScale] = useState(() => plotClientForPolicy?.scale ?? DEFAULT_PLOT_SCALE);
+	const [scaleApplies, setScaleApplies] = useState(true);
 
 	// State for the remembered "Open in..." target. This is the user's explicit
 	// menu selection, persisted in the service so it survives remounts.
@@ -310,6 +317,8 @@ export const ActionBars = (props: PropsWithChildren<ActionBarsProps>) => {
 
 		const attachPolicy = (policy: IPositronPlotSizingPolicy) => {
 			const policyDisposables = new DisposableStore();
+			const updateScaleApplies = () => setScaleApplies(plotClientForPolicy.scaleApplies);
+			updateScaleApplies();
 
 			// If the intrinsic policy is active and the plot's intrinsic size has not been received,
 			// debounce the active policy label update to avoid flickering.
@@ -327,6 +336,7 @@ export const ActionBars = (props: PropsWithChildren<ActionBarsProps>) => {
 				policyDisposables.add(plotClientForPolicy.onDidSetIntrinsicSize(() => {
 					debounceTimeout?.dispose();
 					setActivePolicyLabel(policy.getName(plotClientForPolicy));
+					updateScaleApplies();
 				}));
 			}
 
@@ -340,6 +350,10 @@ export const ActionBars = (props: PropsWithChildren<ActionBarsProps>) => {
 			policyDisposables.dispose();
 			policyDisposables = attachPolicy(policy);
 		}));
+
+		// Track the selected plot's scale.
+		setPlotScale(plotClientForPolicy.scale);
+		disposables.add(plotClientForPolicy.onDidChangeScale(scale => setPlotScale(scale)));
 		return () => {
 			disposables.dispose();
 			policyDisposables.dispose();
@@ -813,6 +827,27 @@ export const ActionBars = (props: PropsWithChildren<ActionBarsProps>) => {
 				label: sizingPolicyLabel,
 				entries: sizingPolicyOverflowEntries
 			}
+		});
+	}
+
+	// Scale stepper.
+	if (enableSizingPolicy && plotClientForPolicy) {
+		// The stepper's value changes in place, so say the new one; selecting a plot doesn't announce it.
+		const setScale = (scale: number) => {
+			plotClientForPolicy.scale = scale;
+			status(formatPlotScale(scale));
+		};
+		leftActions.push({
+			fixedWidth: 2 * DEFAULT_ACTION_BAR_BUTTON_WIDTH + PLOT_SCALE_VALUE_WIDTH,
+			separator: false,
+			component: (
+				<PlotScaleControl disabled={!scaleApplies} scale={plotScale} onChange={setScale} />
+			),
+			overflowContextMenuSubmenu: {
+				icon: 'text-size',
+				label: localize('positron.plotScale.overflowLabel', "{0}: {1}", plotScaleLabel, formatPlotScale(scaleApplies ? plotScale : DEFAULT_PLOT_SCALE)),
+				entries: () => plotScaleOverflowEntries(plotScale, !scaleApplies, setScale),
+			},
 		});
 	}
 

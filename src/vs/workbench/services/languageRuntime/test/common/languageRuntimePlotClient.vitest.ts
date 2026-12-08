@@ -44,6 +44,7 @@ describe('Positron - PlotClientInstance', () => {
 	function createPlotClient(
 		metadata: Partial<IPositronPlotMetadata>,
 		sizingPolicy = stubInterface<IPositronPlotSizingPolicy>(),
+		execution: { eventParentId?: string; currentExecutionId?: () => string | undefined } = {},
 	): PlotClientInstance {
 		const intrinsicSizeEmitter = disposables.add(new Emitter<IntrinsicSize | undefined>());
 		const commProxy = stubInterface<PositronPlotCommProxy>({
@@ -51,7 +52,7 @@ describe('Positron - PlotClientInstance', () => {
 			onDidRenderUpdate: renderUpdateEmitter.event,
 			onDidShowPlot: showPlotEmitter.event,
 			onDidSetIntrinsicSize: intrinsicSizeEmitter.event,
-			eventParentId: undefined,
+			eventParentId: execution.eventParentId,
 			render: renderSpy,
 			renderOnce: renderOnceSpy,
 			getIntrinsicSize,
@@ -64,6 +65,7 @@ describe('Positron - PlotClientInstance', () => {
 			new TestConfigurationService(),
 			sizingPolicy,
 			fullMetadata,
+			execution.currentExecutionId,
 		));
 	}
 
@@ -108,17 +110,17 @@ describe('Positron - PlotClientInstance', () => {
 		client.renderOnce({ width: 640.7, height: 480.2 }, 2);
 
 		expect(renderOnceSpy).toHaveBeenCalledWith({
-			size: { width: 640, height: 480 }, unit: PlotUnit.Pixels, pixel_ratio: 2, format: PlotRenderFormat.Png,
+			size: { width: 640, height: 480 }, unit: PlotUnit.Pixels, pixel_ratio: 2, format: PlotRenderFormat.Png, scale: 1,
 		});
 	});
 
 	it('renderOnce sends an inch size as given, with its unit', () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA') });
 
-		client.renderOnce({ width: 7.25, height: 5.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		client.renderOnce({ width: 7.25, height: 5.5 }, 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
 
 		expect(renderOnceSpy).toHaveBeenCalledWith({
-			size: { width: 7.25, height: 5.5 }, unit: PlotUnit.Inches, pixel_ratio: 1, format: PlotRenderFormat.Pdf,
+			size: { width: 7.25, height: 5.5 }, unit: PlotUnit.Inches, pixel_ratio: 1, format: PlotRenderFormat.Pdf, scale: 1,
 		});
 	});
 
@@ -127,7 +129,7 @@ describe('Positron - PlotClientInstance', () => {
 
 		client.renderOnce(undefined, 1, PlotRenderFormat.Svg);
 
-		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, unit: PlotUnit.Pixels, pixel_ratio: 1, format: PlotRenderFormat.Svg });
+		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, unit: PlotUnit.Pixels, pixel_ratio: 1, format: PlotRenderFormat.Svg, scale: 1 });
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {
@@ -379,5 +381,171 @@ describe('Positron - PlotClientInstance', () => {
 
 		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
 		expect(getIntrinsicSize).toHaveBeenCalled();
+	});
+
+	describe('scale', () => {
+		const rendered = (scale: number): IRenderedPlot => ({
+			uri: `data:image/png;base64,S${scale}`, size: { width: 100, height: 100 },
+			pixel_ratio: 1, format: PlotRenderFormat.Png, scale, renderTimeMs: 0,
+		});
+
+		it('starts at 1 and reads a stored scale, ignoring an invalid one', () => {
+			expect([
+				createPlotClient({}).scale,
+				createPlotClient({ scale: 1.5 }).scale,
+				createPlotClient({ scale: 99 }).scale,
+			]).toEqual([1, 1.5, 1]);
+		});
+
+		it('stores a new scale in the metadata and fires once', () => {
+			const client = createPlotClient({});
+			const fired: number[] = [];
+			disposables.add(client.onDidChangeScale(scale => fired.push(scale)));
+
+			client.scale = 2;
+			client.scale = 2;
+
+			expect({ fired, stored: client.metadata.scale }).toEqual({ fired: [2], stored: 2 });
+		});
+
+		it('rejects an invalid scale', () => {
+			const client = createPlotClient({});
+			expect(() => client.scale = 0).toThrow('Invalid plot scale 0');
+		});
+
+		it('renders at the plot scale, and reuses the last render only at the same scale', async () => {
+			const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+			// The pre-render was drawn at scale 1, so it is reused at scale 1.
+			await client.render({ width: 100, height: 100 }, 1);
+			expect(renderSpy).not.toHaveBeenCalled();
+
+			client.scale = 2;
+			const render = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			expect(renderSpy.mock.calls[0][0].renderRequest.scale).toBe(2);
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await render;
+
+			await expect(client.render({ width: 100, height: 100 }, 1)).resolves.toEqual(rendered(2));
+			expect(renderSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not scale a render at the intrinsic size', async () => {
+			const client = createPlotClient({ scale: 2 });
+
+			client.render(undefined, 1);
+
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			expect(renderSpy.mock.calls[0][0].renderRequest.scale).toBe(1);
+		});
+
+		it('passes the scale to renderOnce', () => {
+			const client = createPlotClient({});
+
+			client.renderOnce({ width: 300, height: 200 }, 1, PlotRenderFormat.Png, { scale: 1.5 });
+
+			expect(renderOnceSpy).toHaveBeenCalledWith({
+				size: { width: 300, height: 200 }, unit: PlotUnit.Pixels, pixel_ratio: 1, format: PlotRenderFormat.Png, scale: 1.5,
+			});
+		});
+
+		it('draws a scaled plot again when a show event brings new content', async () => {
+			const client = createPlotClient({ scale: 2 });
+			const first = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await first;
+
+			showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+			expect(renderSpy.mock.calls[1][0].renderRequest).toEqual({
+				size: { width: 100, height: 100 }, pixel_ratio: 1, format: PlotRenderFormat.Png, scale: 2,
+			});
+		});
+
+		it('does not show a pre-render on a scaled plot; it draws again at its scale', async () => {
+			const client = createPlotClient({ scale: 2, pre_render: preRender('AAAA') });
+			expect(client.lastRender).toBeUndefined();
+
+			// Draw once so an update has a size and scale to draw again at.
+			const first = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await first;
+
+			const completed: string[] = [];
+			disposables.add(client.onDidCompleteRender(plot => completed.push(plot.uri)));
+			renderUpdateEmitter.fire({ pre_render: preRender('BBBB') });
+			showPlotEmitter.fire({ pre_render: preRender('CCCC') });
+
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+			expect({ completed, scale: renderSpy.mock.calls[1][0].renderRequest.scale }).toEqual({ completed: [], scale: 2 });
+		});
+
+		it('keeps the newest pre-render of a scaled plot without showing it', async () => {
+			// R sends one at scale 1 before locator() asks for a point; the plot view shows it then.
+			const client = createPlotClient({ scale: 2, pre_render: preRender('AAAA') });
+			const first = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await first;
+
+			const kept = [client.lastPreRender?.plot.uri];
+			const received: string[] = [];
+			disposables.add(client.onDidReceivePreRender(preRender => received.push(preRender.plot.uri)));
+			renderUpdateEmitter.fire({ pre_render: preRender('BBBB', { width: 80, height: 60 }) });
+
+			expect({ kept: [...kept, client.lastPreRender?.plot.uri], received, size: client.lastPreRender?.plot.size, shown: client.lastRender?.uri }).toEqual({
+				kept: ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB'],
+				received: ['data:image/png;base64,BBBB'],
+				size: { width: 80, height: 60 },
+				shown: 'data:image/png;base64,S2',
+			});
+		});
+
+		it('ties a pre-render to its event\'s parent, or to the current execution when the event has none', () => {
+			// Ark sends plot events with no parent header; locator() matches a pre-render to its request.
+			const withParent = createPlotClient({ scale: 2 }, undefined, { eventParentId: 'exec-1', currentExecutionId: () => 'exec-2' });
+			const withoutParent = createPlotClient({ scale: 2 }, undefined, { currentExecutionId: () => 'exec-2' });
+			renderUpdateEmitter.fire({ pre_render: preRender('BBBB') });
+
+			expect([withParent.lastPreRender?.executionId, withoutParent.lastPreRender?.executionId]).toEqual(['exec-1', 'exec-2']);
+		});
+
+		it('draws a scaled plot again only once for a show event that repeats the same content', async () => {
+			const client = createPlotClient({ scale: 2 });
+			const first = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await first;
+
+			showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+			renderSpy.mock.calls[1][0].complete(rendered(2));
+			showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+			await timeout(0);
+
+			expect(renderSpy).toHaveBeenCalledTimes(2);
+		});
+
+		it('draws a scaled plot again when a show event brings back content an update replaced', async () => {
+			const client = createPlotClient({ scale: 2 });
+			const first = client.render({ width: 100, height: 100 }, 1);
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+			renderSpy.mock.calls[0][0].complete(rendered(2));
+			await first;
+
+			showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
+			renderSpy.mock.calls[1][0].complete(rendered(2));
+			renderUpdateEmitter.fire({ pre_render: preRender('CCCC') });
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(3));
+			renderSpy.mock.calls[2][0].complete(rendered(3));
+			showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+
+			await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(4));
+		});
 	});
 });

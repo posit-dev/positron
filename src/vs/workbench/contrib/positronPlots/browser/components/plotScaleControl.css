@@ -1,0 +1,21 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.plot-scale-control {
+	display: flex;
+	align-items: center;
+}
+
+.plot-scale-control .plot-scale-value {
+	flex-shrink: 0;
+	overflow: hidden;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Dims like the action bar's disabled buttons beside it. */
+.plot-scale-control .plot-scale-value.disabled {
+	color: var(--vscode-positronActionBar-disabledForeground);
+}

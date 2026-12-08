@@ -1,0 +1,44 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.plot-scale-stepper {
+	display: flex;
+	flex-direction: column;
+}
+
+.plot-scale-stepper .plot-scale-stepper-controls {
+	display: flex;
+	align-items: center;
+	margin-top: var(--vscode-spacing-size40);
+}
+
+.plot-scale-stepper .plot-scale-stepper-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--vscode-spacing-size240);
+	height: var(--vscode-spacing-size240);
+	border-radius: var(--vscode-cornerRadius-small);
+	color: var(--vscode-foreground);
+}
+
+.plot-scale-stepper .plot-scale-stepper-button:not(.disabled):hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.plot-scale-stepper .plot-scale-stepper-button.disabled {
+	color: var(--vscode-disabledForeground);
+}
+
+.plot-scale-stepper .plot-scale-stepper-value {
+	/* Fits the longest value, "0.25x", so the buttons don't move as it steps. */
+	min-width: 3.5em;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.plot-scale-stepper .plot-scale-stepper-value.disabled {
+	color: var(--vscode-disabledForeground);
+}

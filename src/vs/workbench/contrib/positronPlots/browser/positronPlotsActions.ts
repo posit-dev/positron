@@ -23,7 +23,12 @@ import { EditorsOrder } from '../../../common/editor.js';
 import { PlotClientInstance } from '../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
+import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { DEFAULT_PLOT_SCALE, MAX_PLOT_SCALE, MIN_PLOT_SCALE, PLOT_SCALE_STEP, stepPlotScale } from '../../../services/positronPlots/common/plotScale.js';
+import { POSITRON_PLOTS_EDITOR_SCALE, POSITRON_PLOTS_EDITOR_SCALE_APPLIES } from '../../positronPlotsEditor/browser/positronPlotsEditor.js';
+import { formatPlotScale, plotScaleUnavailableTooltip } from './components/plotScaleControl.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 
 export enum PlotActionTarget {
 	VIEW = 'view',
@@ -716,7 +721,7 @@ export class PlotsSizingPolicyAction extends AbstractPlotsAction {
 					return;
 				}
 
-				this.getSizingPolicy(plotsService, editorService, () => {
+				this.getSizingPolicy(plotsService, plotId, () => {
 					if (!this.sizingPicker) {
 						return;
 					}
@@ -731,7 +736,8 @@ export class PlotsSizingPolicyAction extends AbstractPlotsAction {
 	}
 
 	override executeTargetAction(target: PlotActionTarget, plotsService: IPositronPlotsService, editorService: IEditorService, notificationService: INotificationService): void {
-		this.getSizingPolicy(plotsService, editorService, () => {
+		const editorPlotId = target === PlotActionTarget.VIEW ? undefined : this.getActiveEditorPlotId(editorService);
+		this.getSizingPolicy(plotsService, editorPlotId, () => {
 			if (!this.sizingPicker) {
 				return;
 			}
@@ -740,22 +746,24 @@ export class PlotsSizingPolicyAction extends AbstractPlotsAction {
 			if (selectedItem?.id) {
 				if (target === PlotActionTarget.VIEW) {
 					plotsService.selectSizingPolicy(selectedItem.id);
-				} else {
-					const plotId = this.getActiveEditorPlotId(editorService);
-					if (plotId) {
-						plotsService.setEditorSizingPolicy(plotId, selectedItem.id);
-					}
+				} else if (editorPlotId) {
+					plotsService.setEditorSizingPolicy(editorPlotId, selectedItem.id);
 				}
 			}
 		});
 	}
 
-	private getSizingPolicy(plotsService: IPositronPlotsService, editorService: IEditorService, onAccept: () => void): void {
+	/**
+	 * Shows the sizing policies for a plot, with its current one checked.
+	 *
+	 * @param editorPlotId The plot editor's plot, or undefined for the Plots pane's selected plot.
+	 */
+	private getSizingPolicy(plotsService: IPositronPlotsService, editorPlotId: string | undefined, onAccept: () => void): void {
 		if (!this.quickPickService) {
 			return;
 		}
 
-		const sizingItems = this.createSizingItems(plotsService);
+		const sizingItems = this.createSizingItems(plotsService, editorPlotId);
 		this.sizingPicker = this.quickPickService.createQuickPick();
 
 		this.sizingPicker.items = sizingItems;
@@ -949,4 +957,198 @@ export class ZoomTwoHundredAction extends PlotsEditorZoomAction {
 			],
 		});
 	}
+}
+
+/**
+ * A command that changes a plot's scale (see plotScale.ts), in the Plots pane or a plot editor.
+ * From a plot editor's toolbar, which passes the editor's resource, or with the focus in a plot
+ * editor, it changes that editor's plot. Otherwise it changes the only plot there is, or asks
+ * which one, as the other plot commands do.
+ */
+abstract class PlotsScaleAction extends AbstractPlotsAction {
+	static readonly SUBMENU_ID = MenuId.for('positronPlots.scaleSubmenu');
+
+	/** The scale to change the plot to from its current one. */
+	protected abstract nextScale(scale: number): number;
+
+	/**
+	 * Changes the scale of a plot.
+	 *
+	 * @param accessor The service accessor.
+	 * @param target The plot editor's resource when run from its toolbar, or which plot to change.
+	 */
+	override async run(accessor: ServicesAccessor, target?: URI | PlotActionTarget): Promise<void> {
+		const plotsService = accessor.get(IPositronPlotsService);
+		const editorService = accessor.get(IEditorService);
+		const notificationService = accessor.get(INotificationService);
+		if (URI.isUri(target)) {
+			this.changeScale(plotsService.getEditorInstance(target.path), notificationService, true);
+			return;
+		}
+		// A key pressed in a plot editor means that editor; the Command Palette takes the focus.
+		const focusedEditorPlotId = accessor.get(IWorkbenchLayoutService).hasFocus(Parts.EDITOR_PART)
+			? this.getActiveEditorPlotId(editorService) : undefined;
+		if (!target && focusedEditorPlotId) {
+			this.changeScale(plotsService.getEditorInstance(focusedEditorPlotId), notificationService, true);
+			return;
+		}
+		// With no plot that scales, say why for the pane's plot: there is none, or it's an image.
+		if (this.getItems(plotsService, editorService).length === 0) {
+			const panePlot = plotsService.positronPlotInstances.find(p => p.id === plotsService.selectedPlotId);
+			this.changeScale(panePlot, notificationService, false);
+			return;
+		}
+		return super.run(accessor, target);
+	}
+
+	override executeQuickPick(quickPick: IQuickPickItem, plotsService: IPositronPlotsService, editorService: IEditorService, notificationService: INotificationService): void {
+		if (quickPick.id === PlotActionTarget.VIEW) {
+			this.executeTargetAction(PlotActionTarget.VIEW, plotsService, editorService, notificationService);
+		} else if (quickPick.id) {
+			this.changeScale(plotsService.getEditorInstance(quickPick.id), notificationService, true);
+		}
+	}
+
+	override executeTargetAction(target: PlotActionTarget, plotsService: IPositronPlotsService, editorService: IEditorService, notificationService: INotificationService): void {
+		const editorPlotId = target === PlotActionTarget.ACTIVE_EDITOR ? this.getActiveEditorPlotId(editorService) : undefined;
+		const plot = editorPlotId
+			? plotsService.getEditorInstance(editorPlotId)
+			: plotsService.positronPlotInstances.find(p => p.id === plotsService.selectedPlotId);
+		this.changeScale(plot, notificationService, editorPlotId !== undefined);
+	}
+
+	protected override plotActionFilter(plotClient: IPositronPlotClient): boolean {
+		return plotClient instanceof PlotClientInstance;
+	}
+
+	/**
+	 * Changes a plot's scale, or says why it can't.
+	 *
+	 * @param inEditor Whether the plot is in a plot editor, which has no sizing menu.
+	 */
+	private changeScale(plot: IPositronPlotClient | undefined, notificationService: INotificationService, inEditor: boolean): void {
+		if (!plot) {
+			notificationService.info(localize('positronPlots.noPlotToScale', "There is no plot to scale. Select a plot in the Plots pane or a plot editor."));
+			return;
+		}
+		if (!(plot instanceof PlotClientInstance)) {
+			notificationService.info(localize('positronPlots.plotCannotScale', "This plot can't be scaled. Scale applies only to plots that R or Python draw at the plot's size."));
+			return;
+		}
+		if (!plot.scaleApplies) {
+			notificationService.info(inEditor ? plotScaleUnavailableInEditor : plotScaleUnavailableTooltip);
+			return;
+		}
+		const scale = this.nextScale(plot.scale);
+		if (scale === plot.scale) {
+			return;
+		}
+		plot.scale = scale;
+		status(formatPlotScale(scale));
+	}
+}
+
+/**
+ * Why Scale is off for a plot in a plot editor. The editor has no sizing menu; its plot's size is
+ * changed with the Change Plot Sizing Policy command.
+ */
+const plotScaleUnavailableInEditor = localize('positronPlots.scaleUnavailableInEditor', "Scale doesn't apply at the intrinsic size. Run Plots: Change Plot Sizing Policy to pick another size.");
+
+/** Builds the options of a scale command for the Command Palette; {@link registerScaleActions} adds it to the plot editor's Scale menu. */
+function scaleActionOptions(id: string, title: ILocalizedString): IAction2Options {
+	return { id, title, category, f1: true };
+}
+
+export class PlotsIncreaseScaleAction extends PlotsScaleAction {
+	static readonly ID = 'workbench.action.positronPlots.increaseScale';
+
+	constructor() {
+		super(scaleActionOptions(PlotsIncreaseScaleAction.ID, localize2('positronPlots.increaseScale', 'Increase Plot Scale')));
+	}
+
+	protected nextScale(scale: number): number {
+		return stepPlotScale(scale, 1);
+	}
+}
+
+export class PlotsDecreaseScaleAction extends PlotsScaleAction {
+	static readonly ID = 'workbench.action.positronPlots.decreaseScale';
+
+	constructor() {
+		super(scaleActionOptions(PlotsDecreaseScaleAction.ID, localize2('positronPlots.decreaseScale', 'Decrease Plot Scale')));
+	}
+
+	protected nextScale(scale: number): number {
+		return stepPlotScale(scale, -1);
+	}
+}
+
+export class PlotsResetScaleAction extends PlotsScaleAction {
+	static readonly ID = 'workbench.action.positronPlots.resetScale';
+
+	constructor() {
+		super(scaleActionOptions(PlotsResetScaleAction.ID, localize2('positronPlots.resetScale', 'Reset Plot Scale')));
+	}
+
+	protected nextScale(_scale: number): number {
+		return DEFAULT_PLOT_SCALE;
+	}
+}
+
+/**
+ * Registers the scale commands and the Scale menu in a dynamic plot editor's toolbar.
+ */
+export function registerScaleActions(): IDisposable {
+	const scaleApplies = POSITRON_PLOTS_EDITOR_SCALE_APPLIES.isEqualTo(true);
+	// The menu's items are off where the command would only show a message or do nothing.
+	const scaleMenuItem = (id: string, title: ILocalizedString, precondition: ContextKeyExpression | undefined, order: number) =>
+		MenuRegistry.appendMenuItem(PlotsScaleAction.SUBMENU_ID, {
+			command: { id, title, precondition: ContextKeyExpr.and(scaleApplies, precondition) },
+			when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+			group: '1_change',
+			order,
+		});
+	// The menu's first item names the current scale. It is always off: it only shows the value.
+	const valueItems: IDisposable[] = [];
+	for (let steps = MIN_PLOT_SCALE / PLOT_SCALE_STEP; steps <= MAX_PLOT_SCALE / PLOT_SCALE_STEP; steps++) {
+		const scale = steps * PLOT_SCALE_STEP;
+		valueItems.push(MenuRegistry.appendMenuItem(PlotsScaleAction.SUBMENU_ID, {
+			command: {
+				id: PlotsResetScaleAction.ID,
+				title: localize('positronPlots.scaleValue', "Scale: {0}", formatPlotScale(scale)),
+				precondition: ContextKeyExpr.false(),
+			},
+			when: ContextKeyExpr.and(DYNAMIC_PLOT_IS_ACTIVE_EDITOR, scaleApplies, POSITRON_PLOTS_EDITOR_SCALE.isEqualTo(scale)),
+			group: '0_value',
+		}));
+	}
+	valueItems.push(MenuRegistry.appendMenuItem(PlotsScaleAction.SUBMENU_ID, {
+		command: {
+			id: PlotsResetScaleAction.ID,
+			title: plotScaleUnavailableInEditor,
+			precondition: ContextKeyExpr.false(),
+		},
+		when: ContextKeyExpr.and(DYNAMIC_PLOT_IS_ACTIVE_EDITOR, scaleApplies.negate()),
+		group: '0_value',
+	}));
+	return combinedDisposable(
+		registerAction2(PlotsIncreaseScaleAction),
+		registerAction2(PlotsDecreaseScaleAction),
+		registerAction2(PlotsResetScaleAction),
+		...valueItems,
+		scaleMenuItem(PlotsIncreaseScaleAction.ID, localize2('positronPlots.increaseScale', 'Increase Plot Scale'),
+			ContextKeyExpr.smaller(POSITRON_PLOTS_EDITOR_SCALE.key, MAX_PLOT_SCALE), 1),
+		scaleMenuItem(PlotsDecreaseScaleAction.ID, localize2('positronPlots.decreaseScale', 'Decrease Plot Scale'),
+			POSITRON_PLOTS_EDITOR_SCALE.greater(MIN_PLOT_SCALE), 2),
+		scaleMenuItem(PlotsResetScaleAction.ID, localize2('positronPlots.resetScale', 'Reset Plot Scale'),
+			POSITRON_PLOTS_EDITOR_SCALE.notEqualsTo(DEFAULT_PLOT_SCALE), 3),
+		MenuRegistry.appendMenuItem(MenuId.EditorActionsLeft, {
+			title: localize2('positronPlots.scaleSubmenuTitle', 'Scale'),
+			submenu: PlotsScaleAction.SUBMENU_ID,
+			when: DYNAMIC_PLOT_IS_ACTIVE_EDITOR,
+			group: 'navigation',
+			order: 4,
+			icon: Codicon.textSize,
+		}),
+	);
 }

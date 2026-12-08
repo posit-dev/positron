@@ -26,6 +26,15 @@ import { PdfSizeChoice } from '../../browser/modalDialogs/pdfPageSize.js';
 import { SaveResolutionsConfigKey } from '../../browser/modalDialogs/saveResolution.js';
 import { heightInput, pick, rendered, resolutionButton, retype, setupPlotDialog, widthInput } from '../vitest/plotDialogTestUtils.js';
 
+// jsdom can't decode or draw images, so the resize is checked by what it is asked for.
+const { resizeRasterImage } = vi.hoisted(() => ({
+	resizeRasterImage: vi.fn((uri: string, pixels: IPlotSize) => Promise.resolve(`${uri}@${pixels.width}x${pixels.height}`)),
+}));
+vi.mock('../../browser/modalDialogs/resizeRasterImage.js', async importOriginal => ({
+	...await importOriginal<typeof import('../../browser/modalDialogs/resizeRasterImage.js')>(),
+	resizeRasterImage,
+}));
+
 const LOCK_NAME = 'Maintain aspect ratio';
 const INTRINSIC_NAME = 'Use intrinsic size';
 
@@ -37,6 +46,9 @@ interface OpenOptions {
 	format?: PlotRenderFormat;
 	suggestedResolution?: number;
 	keepRatio?: boolean;
+	scale?: number;
+	/** The scale the last render was drawn at; defaults to the plot's scale. */
+	lastRenderScale?: number;
 	suggestedPdfSize?: PdfSizeChoice;
 	/** The plot's language; defaults to R. */
 	language?: string;
@@ -79,7 +91,7 @@ function setupSaveDialog() {
 	async function open(options: OpenOptions = {}) {
 		const policy = options.policy ?? new PlotSizingPolicyAuto();
 		const lastRenderSize = options.lastRenderSize === undefined ? { width: 700, height: 500 } : options.lastRenderSize;
-		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize, language: options.language, pixelsPerInch: options.pixelsPerInch });
+		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize, scale: options.scale, lastRenderScale: options.lastRenderScale, language: options.language, pixelsPerInch: options.pixelsPerInch });
 		const onSave = vi.fn();
 		const onKeepRatioChange = vi.fn();
 		showSavePlotModalDialog({
@@ -141,13 +153,89 @@ const intrinsicSize: IntrinsicSize = { width: 6.3, height: 4.7, unit: PlotUnit.I
 describe('Save Plot dialog size', () => {
 	const { createClient, open, save } = setupSaveDialog();
 
+	describe('scale', () => {
+		const scaleGroup = () => screen.getByRole('group', { name: /^Scale / });
+		const increase = () => screen.getByRole('button', { name: 'Increase Scale' });
+
+		it('saves an SVG at the plot\'s scale', async () => {
+			const { renderOnce, onSave, user } = await open({ scale: 2 });
+
+			expect(scaleGroup()).toHaveTextContent('2x');
+			await save(user, onSave);
+
+			expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg, { scale: 2 });
+		});
+
+		it('turns scale off for PDF, saves at 1, and brings the scale back for another format', async () => {
+			const { renderOnce, onSave, user } = await open({ scale: 2, format: PlotRenderFormat.Png });
+
+			await pick(user, 'Format', 'PDF');
+			expect(scaleGroup()).toHaveTextContent('1x');
+			expect(scaleGroup()).toHaveAccessibleDescription(/Scale doesn.t apply to PDF/);
+			expect(increase()).toHaveAttribute('aria-disabled', 'true');
+
+			await pick(user, 'Format', 'PNG');
+			expect(scaleGroup()).toHaveTextContent('2x');
+			expect(increase()).not.toHaveAttribute('aria-disabled');
+
+			await pick(user, 'Format', 'PDF');
+			await save(user, onSave);
+			// A PDF page is drawn in inches, which scale doesn't apply to.
+			expect(renderOnce).toHaveBeenLastCalledWith(expect.anything(), 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
+		});
+
+		it('saves a scaled PNG at exactly the typed pixel size', async () => {
+			const { onSave, user } = await open({ scale: 1.5, format: PlotRenderFormat.Png, suggestedResolution: 2 });
+
+			await typeSize(user, 800, 600);
+			await save(user, onSave);
+
+			expect(resizeRasterImage).toHaveBeenCalledWith(expect.stringMatching(/^drawn-/), { width: 1600, height: 1200 }, expect.anything());
+			expect(onSave.mock.calls[0][0].uri).toMatch(/@1600x1200$/);
+		});
+
+		it('does not resize an image saved at scale 1', async () => {
+			const { onSave, user } = await open({ format: PlotRenderFormat.Png });
+
+			await save(user, onSave);
+
+			expect(resizeRasterImage).not.toHaveBeenCalled();
+		});
+
+		it('saves a scaled TIFF as drawn and says it can be a few pixels off', async () => {
+			const { onSave, user } = await open({ scale: 2, format: PlotRenderFormat.Tiff });
+
+			expect(screen.getByText('At this scale, a TIFF can be a few pixels off the size below.')).toBeInTheDocument();
+			await save(user, onSave);
+
+			expect(resizeRasterImage).not.toHaveBeenCalled();
+		});
+
+		it('turns scale off for the intrinsic size', async () => {
+			const { renderOnce, user } = await open({ scale: 2, policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Png });
+
+			expect(increase()).toHaveAttribute('aria-disabled', 'true');
+			expect(renderOnce).toHaveBeenLastCalledWith(undefined, expect.any(Number), PlotRenderFormat.Png, { scale: 1 });
+			await close(user);
+		});
+
+		it('starts at the scale the plot is shown at, like Copy, so leaving the intrinsic size keeps 1x', async () => {
+			const { user } = await open({ scale: 2, lastRenderScale: 1, policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Png });
+
+			await user.click(screen.getByRole('checkbox', { name: /intrinsic/i }));
+
+			expect(scaleGroup()).toHaveTextContent('1x');
+			await close(user);
+		});
+	});
+
 	it('honors the typed size under the Auto policy', async () => {
 		const { renderOnce, onSave, user } = await open();
 
 		await typeSize(user, 3270, 1772);
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 3270, height: 1772 }, 1, PlotRenderFormat.Svg);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3270, height: 1772 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 	});
 
 	it('honors the typed size under the Intrinsic policy when Use intrinsic size is unticked', async () => {
@@ -157,7 +245,7 @@ describe('Save Plot dialog size', () => {
 		await typeSize(user, 600, 400);
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 600, height: 400 }, 1, PlotRenderFormat.Svg);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 600, height: 400 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 	});
 
 	it('offers no Use intrinsic size when the plot has no intrinsic size', async () => {
@@ -174,7 +262,7 @@ describe('Save Plot dialog size', () => {
 		expect(widthInput()).toHaveValue(640);
 		expect(heightInput()).toHaveValue(480);
 		expect(screen.getByRole('checkbox', { name: LOCK_NAME, checked: false })).toBeInTheDocument();
-		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 640, height: 480 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		await close(user);
 	});
 
@@ -226,7 +314,7 @@ describe('Save Plot dialog size', () => {
 			await retype(user, widthInput(), '1400');
 			await save(user, onSave);
 
-			expect(renderOnce).toHaveBeenCalledWith({ width: 1400, height: 1000 }, 1, PlotRenderFormat.Svg);
+			expect(renderOnce).toHaveBeenCalledWith({ width: 1400, height: 1000 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 		});
 
 		it('reports a change to the lock', async () => {
@@ -248,7 +336,7 @@ describe('Save Plot dialog drawing', () => {
 		const { renderOnce, onSave, user } = await open();
 
 		await user.click(saveButton());
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 		await vi.waitFor(() => expect(screen.getByTestId('plot-size-status')).toHaveTextContent('Waiting for the console to finish...'));
 
 		const render = state.renders[0];
@@ -374,7 +462,7 @@ describe('Save Plot dialog drawing', () => {
 			policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, lastRenderSize: null, format: PlotRenderFormat.Png,
 		});
 
-		expect(renderOnce).toHaveBeenCalledWith(undefined, 2);
+		expect(renderOnce).toHaveBeenCalledWith(undefined, 2, PlotRenderFormat.Png, { scale: 1 });
 		expect(screen.getByRole('checkbox', { name: INTRINSIC_NAME, checked: true })).toBeInTheDocument();
 		const width = screen.getByRole('textbox', { name: 'Width' });
 		const height = screen.getByRole('textbox', { name: 'Height' });
@@ -425,16 +513,16 @@ describe('Save Plot dialog drawing', () => {
 
 	it('ticking Use intrinsic size cancels a sized preview that is still drawing', async () => {
 		const { renderOnce, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize });
-		expect(renderOnce).toHaveBeenLastCalledWith(undefined, 1);
+		expect(renderOnce).toHaveBeenLastCalledWith(undefined, 1, PlotRenderFormat.Png, { scale: 1 });
 
 		await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
-		expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenLastCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		const sized = state.renders[1];
 		await act(async () => sized.startedDeferred.complete());
 
 		await user.click(screen.getByRole('checkbox', { name: INTRINSIC_NAME }));
 		expect(sized.cancel).toHaveBeenCalled();
-		expect(renderOnce).toHaveBeenLastCalledWith(undefined, 1);
+		expect(renderOnce).toHaveBeenLastCalledWith(undefined, 1, PlotRenderFormat.Png, { scale: 1 });
 		expect(renderOnce).toHaveBeenCalledTimes(3);
 		await close(user);
 	});
@@ -459,11 +547,11 @@ describe('Save Plot dialog drawing', () => {
 		const { renderOnce, onSave, user } = await open({ keepRatio: false });
 
 		await retype(user, widthInput(), '800{Enter}');
-		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1);
+		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Png, { scale: 1 });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 800, height: 500 }, 'preview')));
 
 		await save(user, onSave);
-		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Svg);
+		expect(renderOnce).toHaveBeenLastCalledWith({ width: 800, height: 500 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ uri: 'drawn-1' }));
 	});
 
@@ -520,7 +608,7 @@ describe('Save Plot dialog resolution', () => {
 		expect(resolutionButton()).toHaveTextContent('2x');
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png, { scale: 1 });
 		// Saved at the default, which is reported as not picked, so it isn't remembered: a 1x
 		// default on a 1x monitor must not stick when the window moves to a 2x screen.
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 2, resolutionPicked: false }));
@@ -532,7 +620,7 @@ describe('Save Plot dialog resolution', () => {
 		await pick(user, 'Resolution', '3x');
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 3, PlotRenderFormat.Jpeg);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 3, PlotRenderFormat.Jpeg, { scale: 1 });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 3, resolutionPicked: true }));
 	});
 
@@ -542,7 +630,7 @@ describe('Save Plot dialog resolution', () => {
 		expect(resolutionButton()).toHaveTextContent('3x');
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 3, PlotRenderFormat.Png);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 3, PlotRenderFormat.Png, { scale: 1 });
 	});
 
 	it('ignores a remembered resolution that the setting no longer offers', async () => {
@@ -551,7 +639,7 @@ describe('Save Plot dialog resolution', () => {
 
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 2, PlotRenderFormat.Png, { scale: 1 });
 	});
 
 	it('offers the resolutions from the setting', async () => {
@@ -563,8 +651,9 @@ describe('Save Plot dialog resolution', () => {
 		await save(user, onSave);
 
 		// The PNG save reuses the preview drawn at 6x for the new resolution.
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 6);
-		expect(renderOnce).not.toHaveBeenCalledWith(expect.anything(), 6, PlotRenderFormat.Png);
+		expect(renderOnce.mock.calls.filter(call => call[1] === 6)).toEqual([
+			[{ width: 700, height: 500 }, 6, PlotRenderFormat.Png, { scale: 1 }],
+		]);
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 6 }));
 	});
 
@@ -582,7 +671,7 @@ describe('Save Plot dialog resolution', () => {
 		await pick(user, 'Format', 'SVG');
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg, { scale: 1 });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }));
 	});
 });
@@ -621,9 +710,9 @@ describe('Save Plot dialog PDF page', () => {
 
 		expect(widthInput()).toHaveValue(11);
 		expect(heightInput()).toHaveValue(8.5);
-		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1056, height: 816 }, 1));
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1056, height: 816 }, 1, PlotRenderFormat.Png, { scale: 1 }));
 		await save(user, onSave);
-		expect(renderOnce).toHaveBeenCalledWith({ width: 11, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 11, height: 8.5 }, 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: { preset: 'letter', orientation: 'landscape' } }));
 	});
 
@@ -641,7 +730,7 @@ describe('Save Plot dialog PDF page', () => {
 
 		await pick(user, 'Size', 'Letter');
 
-		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 2200, height: 1700 }, 1));
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 2200, height: 1700 }, 1, PlotRenderFormat.Png, { scale: 1 }));
 		await close(user);
 	});
 
@@ -651,7 +740,7 @@ describe('Save Plot dialog PDF page', () => {
 
 		await pick(user, 'Size', 'Letter');
 
-		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1100, height: 850 }, 1));
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1100, height: 850 }, 1, PlotRenderFormat.Png, { scale: 1 }));
 		await close(user);
 	});
 
@@ -664,7 +753,7 @@ describe('Save Plot dialog PDF page', () => {
 		expect(widthInput()).toHaveValue(8.5);
 		expect(heightInput()).toHaveValue(11);
 		await save(user, onSave);
-		expect(renderOnce).toHaveBeenCalledWith({ width: 8.5, height: 11 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 8.5, height: 11 }, 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: { preset: 'letter', orientation: 'portrait' } }));
 	});
 
@@ -677,7 +766,7 @@ describe('Save Plot dialog PDF page', () => {
 		expect(sizeButton()).toHaveTextContent('Custom');
 		await save(user, onSave);
 		// A5 landscape is 8.27 x 5.83 in.
-		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 5.83 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 5.83 }, 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
 			pdfSize: { preset: 'custom', orientation: 'portrait', width: 3.5, height: 5.83 },
 		}));
@@ -702,7 +791,7 @@ describe('Save Plot dialog PDF page', () => {
 		await retype(user, widthInput(), '3.5');
 		await save(user, onSave);
 
-		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 8.5 }, 1, PlotRenderFormat.Pdf, { unit: PlotUnit.Inches });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
 			pdfSize: { preset: 'custom', orientation: 'portrait', width: 3.5, height: 8.5 },
 		}));
@@ -738,7 +827,7 @@ describe('Save Plot dialog PDF page', () => {
 		expect(sizeButton()).toBeDisabled();
 		expect(radio('Portrait')).toBeDisabled();
 		await save(user, onSave);
-		expect(renderOnce).toHaveBeenCalledWith(undefined, 1, PlotRenderFormat.Pdf);
+		expect(renderOnce).toHaveBeenCalledWith(undefined, 1, PlotRenderFormat.Pdf, { scale: 1 });
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: undefined }));
 	});
 });

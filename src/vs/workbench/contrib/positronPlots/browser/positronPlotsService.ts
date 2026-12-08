@@ -1371,8 +1371,9 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			plot.metadata.zoom_level = zoomLevel;
 			this.storePlotMetadata(plot.metadata);
 		}));
-		// Editor plots aren't in the periodic save, so save a sizing change now to survive a reload.
+		// Editor plots aren't in the periodic save, so save a sizing or scale change now to survive a reload.
 		this._register(plot.onDidChangeSizingPolicy(() => this.storePlotMetadata(plot.metadata)));
+		this._register(plot.onDidChangeScale(() => this.storePlotMetadata(plot.metadata)));
 		this._editorPlots.set(metadata.id, plot);
 	}
 
@@ -2276,7 +2277,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			id: sizingPolicy.id,
 			size: sizingPolicy instanceof PlotSizingPolicyCustom ? sizingPolicy.size : undefined
 		};
-		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location, pre_render: preRender });
+		const plotClient = new PlotClientInstance(comm, this._configurationService, sizingPolicy ?? this._selectedSizingPolicy, { ...metadata, location: location, pre_render: preRender },
+			() => this.mostRecentExecutionId(metadata.session_id));
 
 		// For non-Python plots, the intrinsic size is only known after querying
 		// the backend. R plots rendered through Quarto report an intrinsic size
