@@ -15,6 +15,11 @@ interface ConsoleKeyEvent {
 }
 
 /**
+ * The KeyboardEvent.key values of modifier keys.
+ */
+const modifierKeys = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+
+/**
  * Determines whether a keydown in the console drives to the console input. A key that drives to
  * the input scrolls the console to the bottom and focuses the input, so the user can type there.
  *
@@ -22,6 +27,12 @@ interface ConsoleKeyEvent {
  * @returns true if the key drives to the input; otherwise, false.
  */
 export function drivesKeyToInput(e: ConsoleKeyEvent): boolean {
+	// A modifier key pressed alone types nothing. It is often the first key of a shortcut, for
+	// example Shift+Cmd+4 for a screenshot on macOS, so it must not scroll the console (#17657).
+	if (modifierKeys.has(e.key)) {
+		return false;
+	}
+
 	// Determine that a key is pressed without any modifiers.
 	const noModifierKey = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 
