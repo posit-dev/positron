@@ -245,8 +245,15 @@ export class NewUISidebarAreas extends Disposable {
 		);
 	}
 
-	/** Runs a Setup row's command. A failure shows an error, and focus stays on the row. */
+	/**
+	 * Opens a Setup row's view group and focuses it, or runs the row's command.
+	 * A failed command shows an error, and focus stays on the row.
+	 */
 	private async openSetupRow(row: SetupRowDefinition): Promise<void> {
+		if (row.containerId !== undefined) {
+			await this.openContainer(row.containerId, true);
+			return;
+		}
 		try {
 			await this._commandService.executeCommand(row.commandId);
 		} catch (error) {

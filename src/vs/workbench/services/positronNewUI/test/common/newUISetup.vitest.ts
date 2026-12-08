@@ -25,11 +25,12 @@ describe('New UI Setup rows', () => {
 	});
 
 	it('opens the setup pages, the providers dialog, and the Remote Explorer view group', () => {
-		expect(SETUP_ROWS.map(({ id, commandId, pageTypeId }) => ({ id, commandId, pageTypeId }))).toEqual([
-			{ id: 'dataConnections', commandId: 'positron.dataConnections.openPage', pageTypeId: 'workbench.input.positronDataConnectionsPage' },
-			{ id: 'aiProviders', commandId: 'workbench.action.positronAssistant.configureProvidersFromAccounts', pageTypeId: undefined },
-			{ id: 'remoteExplorer', commandId: 'workbench.view.remote', pageTypeId: undefined },
-			{ id: 'extensions', commandId: 'positron.extensions.openPage', pageTypeId: 'workbench.input.positronExtensionsPage' },
+		expect(SETUP_ROWS.map(({ id, commandId, containerId, pageTypeId }) => ({ id, commandId, containerId, pageTypeId }))).toEqual([
+			{ id: 'dataConnections', commandId: 'positron.dataConnections.openPage', containerId: undefined, pageTypeId: 'workbench.input.positronDataConnectionsPage' },
+			{ id: 'aiProviders', commandId: 'workbench.action.positronAssistant.configureProvidersFromAccounts', containerId: undefined, pageTypeId: undefined },
+			// Remote Explorer registers no command under its view group id, so its row opens the group.
+			{ id: 'remoteExplorer', commandId: undefined, containerId: 'workbench.view.remote', pageTypeId: undefined },
+			{ id: 'extensions', commandId: 'positron.extensions.openPage', containerId: undefined, pageTypeId: 'workbench.input.positronExtensionsPage' },
 		]);
 	});
 

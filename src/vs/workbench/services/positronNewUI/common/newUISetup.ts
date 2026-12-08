@@ -30,23 +30,26 @@ const POSITRON_EXTENSIONS_PAGE_TYPE_ID = 'workbench.input.positronExtensionsPage
 /** The rows of the Setup list at the bottom of the left column. */
 export type SetupRowId = 'dataConnections' | 'aiProviders' | 'remoteExplorer' | 'extensions';
 
+/**
+ * What a Setup row opens. Data Connections and Extensions run a command that
+ * opens their setup pages, and AI Providers runs one that opens the existing
+ * providers dialog. Remote Explorer opens its view group in the side bar.
+ */
+export type SetupRowTarget =
+	| { readonly commandId: string; readonly containerId?: undefined }
+	| { readonly containerId: string; readonly commandId?: undefined };
+
 /** One row of the Setup list. */
-export interface SetupRowDefinition {
+export type SetupRowDefinition = SetupRowTarget & {
 	readonly id: SetupRowId;
 	readonly label: ILocalizedString;
 	readonly icon: ThemeIcon;
-	/**
-	 * The command the row runs. Data Connections and Extensions open their
-	 * setup pages. AI Providers opens the existing providers dialog. Remote
-	 * Explorer opens its view group in the side bar.
-	 */
-	readonly commandId: string;
 	/**
 	 * The type id of the editor that holds this item's setup page. The row
 	 * shows as selected while that editor is active.
 	 */
 	readonly pageTypeId?: string;
-}
+};
 
 /** The Setup rows, in the order the list shows them. */
 export const SETUP_ROWS: readonly SetupRowDefinition[] = [
@@ -67,8 +70,7 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		id: 'remoteExplorer',
 		label: localize2('positron.newUI.setup.remoteExplorer', "Remote Explorer"),
 		icon: Codicon.remoteExplorer,
-		// Each view group registers a command, under its own id, that opens it.
-		commandId: REMOTE_CONTAINER_ID,
+		containerId: REMOTE_CONTAINER_ID,
 	},
 	{
 		id: 'extensions',
