@@ -6,6 +6,8 @@
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ISettableObservable, observableValue } from '../../../../base/common/observable.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { AI_ENABLED_KEY } from '../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -65,6 +67,7 @@ export class PositronNewFolderService extends Disposable implements IPositronNew
 	// Create the Positron New Folder service instance.
 	constructor(
 		@ICommandService private readonly _commandService: ICommandService,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IFileService private readonly _fileService: IFileService,
 		@ILogService private readonly _logService: ILogService,
 		@INotebookEditorService private readonly _notebookEditorService: INotebookEditorService,
@@ -181,6 +184,16 @@ export class PositronNewFolderService extends Disposable implements IPositronNew
 	 */
 	private async _applyLayout(): Promise<void> {
 		if (!this._newFolderConfig) {
+			return;
+		}
+
+		// Apply the Agent Layout if the user asked Posit Assistant to set up the folder, so the
+		// chat opens in the editor area.
+		if (this._newFolderConfig.generateWithAIPrompt &&
+			this._configurationService.getValue<boolean>(AI_ENABLED_KEY) === true &&
+			this._configurationService.getValue<boolean>('assistant.enabled') === true) {
+			this._logService.debug('[New folder startup] Applying agent layout for Generate with AI in new window');
+			await this._commandService.executeCommand('workbench.action.positronAgentLayout');
 			return;
 		}
 

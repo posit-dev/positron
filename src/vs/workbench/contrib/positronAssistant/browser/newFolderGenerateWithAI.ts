@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../nls.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -12,19 +12,24 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../services/positronNewFolder/common/positronNewFolder.js';
+import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { AI_ENABLED_KEY } from '../common/positronAIConfigurationKeys.js';
 import { openPositAssistantChat, POSIT_HAS_CHAT_MODELS_KEY } from './positAssistantChat.js';
 
 /**
- * Opens a new Posit Assistant chat with the prompt the user entered under Generate with AI in the
- * New Folder Flow typed into its input, once the new folder has finished starting up (after its
- * interpreter starts, for Python and R) and Posit Assistant has a model in this window. Opens the
+ * Submits the prompt the user entered under Generate with AI in the New Folder Flow to a new
+ * Posit Assistant chat, once the new folder has finished starting up (after its
+ * interpreter starts or fails to start, for Python and R) and Posit Assistant has a model in this
+ * window. Opens the
  * chat at most once, and only while Posit Assistant is on.
  */
 export class NewFolderGenerateWithAIContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronNewFolderGenerateWithAI';
 
-	/** Waits for the new folder startup to complete, then for Posit Assistant to have a model. */
+	/**
+	 * Waits for the new folder startup to complete or its interpreter to fail to start, then for
+	 * Posit Assistant to have a model.
+	 */
 	private readonly _listener = this._register(new MutableDisposable());
 
 	private readonly _hasChatModelsKeys = new Set([POSIT_HAS_CHAT_MODELS_KEY]);
@@ -36,6 +41,7 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IPositronNewFolderService private readonly _newFolderService: IPositronNewFolderService,
+		@IRuntimeSessionService runtimeSessionService: IRuntimeSessionService,
 	) {
 		super();
 
@@ -43,12 +49,23 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 			this._sendPromptWhenAssistantIsReady();
 			return;
 		}
-		this._listener.value = this._newFolderService.onDidChangeNewFolderStartupPhase(phase => {
+		const store = new DisposableStore();
+		this._listener.value = store;
+		const startupDone = () => {
+			this._listener.clear();
+			this._sendPromptWhenAssistantIsReady();
+		};
+		store.add(this._newFolderService.onDidChangeNewFolderStartupPhase(phase => {
 			if (phase === NewFolderStartupPhase.Complete) {
-				this._listener.clear();
-				this._sendPromptWhenAssistantIsReady();
+				startupDone();
 			}
-		});
+		}));
+		// The startup stays in RuntimeStartup when the interpreter fails to start.
+		store.add(runtimeSessionService.onDidFailStartRuntime(() => {
+			if (this._newFolderService.startupPhase === NewFolderStartupPhase.RuntimeStartup) {
+				startupDone();
+			}
+		}));
 	}
 
 	/**
@@ -89,9 +106,7 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 				prompt
 			),
 			target: 'new',
-			// Prefill rather than submit: in a new window Posit Assistant rejects a submitted prompt
-			// until it has restored the selected model, which it does not signal.
-			behavior: 'prefill',
+			behavior: 'submit',
 		});
 	}
 }

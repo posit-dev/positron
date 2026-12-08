@@ -14,6 +14,7 @@ import { TestNotificationService } from '../../../../../platform/notification/te
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../../services/positronNewFolder/common/positronNewFolder.js';
+import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { NewFolderGenerateWithAIContribution } from '../../browser/newFolderGenerateWithAI.js';
 import { POSIT_HAS_CHAT_MODELS_KEY } from '../../browser/positAssistantChat.js';
 import { AI_ENABLED_KEY } from '../../common/positronAIConfigurationKeys.js';
@@ -25,6 +26,7 @@ describe('NewFolderGenerateWithAIContribution', () => {
 	const onDidChangeContext = new Emitter<IContextKeyChangeEvent>();
 	let hasChatModels = true;
 	const executeCommand = vi.fn(async () => undefined);
+	const onDidFailStartRuntime = new Emitter<ILanguageRuntimeSession>();
 
 	const ctx = createLightTestContainer()
 		.stub(ICommandService, { executeCommand })
@@ -39,6 +41,9 @@ describe('NewFolderGenerateWithAIContribution', () => {
 			get startupPhase() { return startupPhase; },
 			onDidChangeNewFolderStartupPhase: onDidChangePhase.event,
 			get newFolderGenerateWithAIPrompt() { return prompt; },
+		}))
+		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
+			onDidFailStartRuntime: onDidFailStartRuntime.event,
 		}))
 		.build();
 
@@ -73,7 +78,7 @@ describe('NewFolderGenerateWithAIContribution', () => {
 			  [
 			    "posit-assistant.newChat",
 			    {
-			      "behavior": "prefill",
+			      "behavior": "submit",
 			      "prompt": "Set up this new folder for this project: a dashboard of sales data",
 			      "target": "new",
 			    },
@@ -98,6 +103,16 @@ describe('NewFolderGenerateWithAIContribution', () => {
 		hasChatModels = true;
 		onDidChangeContext.fire({ affectsSome: keys => keys.has(POSIT_HAS_CHAT_MODELS_KEY), allKeysContainedIn: () => false });
 		onDidChangeContext.fire({ affectsSome: keys => keys.has(POSIT_HAS_CHAT_MODELS_KEY), allKeysContainedIn: () => false });
+
+		expect(executeCommand).toHaveBeenCalledOnce();
+	});
+
+	it('opens the chat when the interpreter fails to start', () => {
+		create();
+		startupPhase = NewFolderStartupPhase.RuntimeStartup;
+		onDidChangePhase.fire(NewFolderStartupPhase.RuntimeStartup);
+		onDidFailStartRuntime.fire(stubInterface<ILanguageRuntimeSession>());
+		completeStartup();
 
 		expect(executeCommand).toHaveBeenCalledOnce();
 	});

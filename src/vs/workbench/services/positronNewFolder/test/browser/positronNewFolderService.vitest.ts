@@ -6,6 +6,8 @@
 import { Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -43,15 +45,23 @@ const CONFIG: NewFolderConfiguration = {
 };
 
 describe('PositronNewFolderService', () => {
+	let storedConfig = CONFIG;
+
+	beforeEach(() => {
+		storedConfig = CONFIG;
+	});
+
+	const executeCommand = vi.fn(async () => undefined);
 	const ctx = createLightTestContainer()
-		.stub(ICommandService, { executeCommand: vi.fn(async () => undefined) })
+		.stub(ICommandService, { executeCommand })
+		.stub(IConfigurationService, new TestConfigurationService({ ai: { enabled: true }, assistant: { enabled: true } }))
 		.stub(IFileService, {})
 		.stub(ILogService, new NullLogService())
 		.stub(INotebookEditorService, {})
 		.stub(INotebookKernelService, {})
 		.stub(INotificationService, new TestNotificationService())
 		.stub(IRuntimeSessionService, { onDidStartRuntime: Event.None })
-		.stub(IStorageService, { get: () => JSON.stringify(CONFIG), remove: vi.fn() })
+		.stub(IStorageService, { get: () => JSON.stringify(storedConfig), remove: vi.fn() })
 		.stub(IWorkspaceContextService, { getWorkspace: () => ({ folders: [{ uri: FOLDER }] }) })
 		.stub(IWorkspaceTrustManagementService, { isWorkspaceTrusted: () => true })
 		.build();
@@ -63,5 +73,14 @@ describe('PositronNewFolderService', () => {
 		await service.initNewFolder();
 
 		expect(service.newFolderGenerateWithAIPrompt).toBe('a dashboard of sales data');
+	});
+
+	it.each([true, false])('applies the Agent Layout when the user asked Posit Assistant to set up the new folder (new window: %s)', async openInNewWindow => {
+		storedConfig = { ...CONFIG, openInNewWindow };
+		const service = ctx.disposables.add(ctx.instantiationService.createInstance(PositronNewFolderService));
+
+		await service.initNewFolder();
+
+		expect(executeCommand).toHaveBeenCalledWith('workbench.action.positronAgentLayout');
 	});
 });
