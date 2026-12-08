@@ -2360,7 +2360,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 */
 	private launchDetailsPointer(): string {
 		return vscode.l10n.t(
-			'The command and environment used to start the kernel are in the {0} output channel.',
+			'The command and environment used to start the kernel are in the {0} output channel, under "Launch details".',
 			`${this.runtimeMetadata.languageName} Supervisor`);
 	}
 
