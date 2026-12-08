@@ -12,7 +12,6 @@ import { localize, localize2 } from '../../../../nls.js';
 import { Delayer } from '../../../../base/common/async.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
-import { Emitter, Event } from '../../../../base/common/event.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { ActionRunner, IAction, Separator } from '../../../../base/common/actions.js';
 import { DisposableStore, isDisposable } from '../../../../base/common/lifecycle.js';
@@ -42,8 +41,10 @@ import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/edit
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { openPositronSetupPage, PositronSetupPageInput, PositronSetupPageSerializer } from '../../../browser/positronSetupPage/positronSetupPage.js';
-import { IExtension, IExtensionsViewState, IExtensionsWorkbenchService } from '../../extensions/common/extensions.js';
+import { IExtension, IExtensionsWorkbenchService } from '../../extensions/common/extensions.js';
 import { Delegate, Renderer } from '../../extensions/browser/extensionsList.js';
+import { ExtensionsViewState } from '../../extensions/browser/extensionsViews.js';
+import { getAriaLabelForExtension } from '../../extensions/browser/extensionsViewer.js';
 import { ExtensionAction, getContextMenuActions, ManageExtensionAction } from '../../extensions/browser/extensionsActions.js';
 import { ExtensionsPageModel, ExtensionsPageState } from './extensionsPageModel.js';
 import { POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID, POSITRON_EXTENSIONS_PAGE_TYPE_ID } from '../common/extensionsPageIds.js';
@@ -83,31 +84,6 @@ export class ExtensionsPageInput extends PositronSetupPageInput {
 }
 
 /**
- * Tells the row renderer which row has focus, so a row can show its focused state. The upstream
- * Extensions view keeps the same state.
- */
-class ExtensionsPageViewState implements IExtensionsViewState {
-	private readonly _onFocus = new Emitter<IExtension>();
-	private readonly _onBlur = new Emitter<IExtension>();
-	private _focused: IExtension[] = [];
-
-	readonly onFocus: Event<IExtension> = this._onFocus.event;
-	readonly onBlur: Event<IExtension> = this._onBlur.event;
-	filters: { featureId?: string } = {};
-
-	onFocusChange(extensions: IExtension[]): void {
-		this._focused.forEach(extension => this._onBlur.fire(extension));
-		this._focused = extensions;
-		this._focused.forEach(extension => this._onFocus.fire(extension));
-	}
-
-	dispose(): void {
-		this._onFocus.dispose();
-		this._onBlur.dispose();
-	}
-}
-
-/**
  * ExtensionsPage class.
  * The editor pane for the Extensions page: a heading, a search box, and a list of extensions. With
  * an empty search box the list shows the installed extensions; with search text, the Marketplace's
@@ -115,7 +91,7 @@ class ExtensionsPageViewState implements IExtensionsViewState {
  */
 export class ExtensionsPage extends EditorPane {
 	private readonly _model: ExtensionsPageModel;
-	private readonly _viewState = this._register(new ExtensionsPageViewState());
+	private readonly _viewState = this._register(new ExtensionsViewState());
 	private readonly _searchDelayer = this._register(new Delayer<void>(SEARCH_DELAY_MS));
 	private readonly _contextMenuActionRunner = this._register(new ActionRunner());
 
@@ -184,9 +160,7 @@ export class ExtensionsPage extends EditorPane {
 				horizontalScrolling: false,
 				openOnSingleClick: true,
 				accessibilityProvider: {
-					getAriaLabel: (extension: IExtension | null) => extension
-						? localize('positron.extensionsPage.rowLabel', "{0}, {1}, {2}", extension.displayName, extension.version, extension.publisherDisplayName)
-						: '',
+					getAriaLabel: getAriaLabelForExtension,
 					getWidgetAriaLabel: () => localize('positron.extensionsPage.listLabel', "Extensions"),
 				},
 			}
