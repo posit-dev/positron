@@ -34,7 +34,7 @@ export function windowStorageKey(key: string): string {
  * `auxiliaryBar.empty` decides whether a new window opens the right column,
  * and the New UI's right column holds different tabs.
  */
-export const NEW_UI_LAYOUT_KEYS: ReadonlySet<string> = new Set([
+const NEW_UI_LAYOUT_KEYS: ReadonlySet<string> = new Set([
 	'sideBar.hidden',
 	'sideBar.size',
 	'panel.hidden',
@@ -52,7 +52,7 @@ export const NEW_UI_LAYOUT_KEYS: ReadonlySet<string> = new Set([
  * The right column's width the first time the New UI is on, in pixels. It
  * fits the Session, Plots, and Console tabs next to Console's toolbar.
  */
-export const NEW_UI_RIGHT_COLUMN_WIDTH = 460;
+const NEW_UI_RIGHT_COLUMN_WIDTH = 460;
 
 /**
  * The right column's width the first time the New UI is on: 460 pixels, or

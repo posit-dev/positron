@@ -69,8 +69,7 @@ import { DefaultAccountService } from '../services/accounts/browser/defaultAccou
 import { AccountPolicyService, IAccountPolicyGateService } from '../services/policies/common/accountPolicyService.js';
 import { MultiplexPolicyService } from '../../platform/policy/common/multiplexPolicyService.js';
 // --- Start Positron ---
-import { setNewUIEnabled } from '../services/positronNewUI/common/newUIStartup.js';
-import { NEW_UI_ENABLED_KEY } from '../services/positronNewUI/common/newUIConfiguration.js';
+import { initNewUIFromConfiguration } from '../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
 export class DesktopMain extends Disposable {
@@ -338,7 +337,7 @@ export class DesktopMain extends Disposable {
 		// --- Start Positron ---
 		// Record whether the New UI is on before any workbench service is
 		// created. Code that runs before services exist reads this value.
-		setNewUIEnabled(configurationService.getValue<boolean>(NEW_UI_ENABLED_KEY) === true);
+		initNewUIFromConfiguration(configurationService);
 		// --- End Positron ---
 
 		// Workspace Trust Service

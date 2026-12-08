@@ -134,7 +134,8 @@ export class PaneCompositeBar extends Disposable {
 		super();
 
 		// --- Start Positron ---
-		this.positronHadSavedState = this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) !== undefined;
+		// Only a tab row with a default order uses this, so skip the read otherwise.
+		this.positronHadSavedState = !this.options.positronDefaultOrder || this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) !== undefined;
 		// --- End Positron ---
 
 		this.dndHandler = new CompositeDragAndDrop(this.viewDescriptorService, this.location, this.options.orientation,
@@ -635,7 +636,7 @@ export class PaneCompositeBar extends Disposable {
 		// --- Start Positron ---
 		// A profile switch can land on a profile with no saved state for this
 		// tab row. Start it from the default order, as at startup.
-		if (!retainExisting && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined) {
+		if (!retainExisting && this.options.positronDefaultOrder && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined) {
 			this.positronApplyDefaultOrder();
 		}
 		// --- End Positron ---
