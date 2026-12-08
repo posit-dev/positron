@@ -15,7 +15,7 @@ test.describe('Managed Credentials - Databricks', {
 }, () => {
 	test('R - Verify DATABRICKS_HOST environment variable is set', { tag: [tags.ARK] }, async function ({ app, r, workbenchVersion }) {
 		// DATABRICKS_HOST is only available in Workbench 2026.04+
-		test.skip(!workbenchVersion?.isGreaterThan('2026.04'), 'DATABRICKS_HOST requires Workbench 2026.04+');
+		test.skip(!workbenchVersion?.isGreaterThanOrEqualTo('2026.04'), 'DATABRICKS_HOST requires Workbench 2026.04+');
 
 		await app.workbench.console.executeCode('R', 'Sys.getenv("DATABRICKS_HOST")');
 		const databricksHost = new URL(process.env.DATABRICKS_URL!).host;
