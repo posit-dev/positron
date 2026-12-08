@@ -38,7 +38,9 @@ dependencies = [
     "pytz",
     "scipy",
     "seaborn",
-    "snowflake-connector-python ; python_full_version < '3.15'",
+    # 5.3.0 has no Windows wheels or sdist, so it can't install on Windows CI.
+    # Drop the exclusion once PyPI has win_amd64 wheels for it.
+    "snowflake-connector-python !=5.3.0 ; python_full_version < '3.15'",
     "sqlalchemy",
     "syrupy",
     "torch ; python_full_version < '3.15'",
