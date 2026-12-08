@@ -24,7 +24,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			// the layout reads its values.
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental'],
-			description: localize('positron.newUI.enabled', "Show the bottom panel's views in the right column. Applies after a reload."),
+			description: localize('positron.newUI.enabled', "Use the experimental New UI, which rearranges the workbench layout. Applies after a reload."),
 		}
 	}
 });
