@@ -38,6 +38,7 @@ import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js
 import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
 import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
@@ -336,6 +337,13 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	}
 
 	async focusActivityBar(): Promise<void> {
+		// --- Start Positron ---
+		// The New UI hides the activity bar. Showing it here would write the
+		// user's activity bar setting.
+		if (isNewUIEnabled()) {
+			return;
+		}
+		// --- End Positron ---
 		if (this.configurationService.getValue(LayoutSettings.ACTIVITY_BAR_LOCATION) === ActivityBarPosition.HIDDEN) {
 			await this.configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, this.getRememberedActivityBarVisiblePosition());
 
@@ -363,6 +371,12 @@ export class SidebarPart extends AbstractPaneCompositePart {
 				});
 			}
 			run(): Promise<void> {
+				// --- Start Positron ---
+				// The New UI hides the activity bar, so keep the user's setting as it is.
+				if (isNewUIEnabled()) {
+					return Promise.resolve();
+				}
+				// --- End Positron ---
 				const value = that.configurationService.getValue(LayoutSettings.ACTIVITY_BAR_LOCATION) === ActivityBarPosition.HIDDEN ? that.getRememberedActivityBarVisiblePosition() : ActivityBarPosition.HIDDEN;
 				return that.configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, value);
 			}

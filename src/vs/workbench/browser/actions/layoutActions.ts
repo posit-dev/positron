@@ -44,6 +44,7 @@ import { PositronTopActionBarVisibleContext } from '../../common/contextkeys.js'
 import { positronCustomLayoutOptions } from '../../services/positronLayout/browser/positronCustomViews.js';
 import { PositronNewUIDisabledContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { filterActivityBarToggle } from '../../services/positronNewUI/common/newUIActivityBar.js';
 // --- End Positron ---
 
 // Register Icons
@@ -1587,7 +1588,7 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 			},
 			// --- Start Positron ---
 			// ...ToggleVisibilityActions.map(toQuickPickItem),
-			...toggleVisibilityActions.map(toQuickPickItem),
+			...filterActivityBarToggle(toggleVisibilityActions, ToggleActivityBarVisibilityActionId).map(toQuickPickItem),
 			// --- End Positron ---
 			{
 				type: 'separator',

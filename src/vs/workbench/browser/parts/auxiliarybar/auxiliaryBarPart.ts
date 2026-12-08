@@ -299,6 +299,13 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	}
 
 	protected shouldShowCompositeBar(): boolean {
+		// --- Start Positron ---
+		// The New UI reads the activity bar position as hidden, but the right
+		// column still needs its tabs.
+		if (isNewUIEnabled()) {
+			return true;
+		}
+		// --- End Positron ---
 		if (this.configuration.position === ActivityBarPosition.HIDDEN) {
 			return false;
 		}
