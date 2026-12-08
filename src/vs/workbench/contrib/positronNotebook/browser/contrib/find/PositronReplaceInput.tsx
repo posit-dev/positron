@@ -8,6 +8,7 @@ import { forwardRef, RefObject, useCallback, useEffect, useImperativeHandle, use
 
 // VS Code utilities.
 import { Delayer } from '../../../../../../base/common/async.js';
+import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 
 // Other dependencies.
 import { IReplaceInputOptions, ReplaceInput } from '../../../../../../base/browser/ui/findinput/replaceInput.js';
@@ -64,7 +65,6 @@ const ReplaceInputEffects = ({
 	preserveCase = false,
 	onKeyDown,
 	onPreserveCaseKeyDown,
-	onValueChange,
 	onPreserveCaseChange,
 	onFocus,
 	onBlur,
@@ -89,11 +89,10 @@ const ReplaceInputEffects = ({
 		delayer.trigger(updateHistory);
 	}), [replaceInput, onPreserveCaseChange, delayer, updateHistory]);
 
-	// Update value and trigger delayed history update on input
+	// Trigger delayed history update on input
 	useDisposableEffect(() => replaceInput.onInput(() => {
-		onValueChange(replaceInput.getValue());
 		delayer.trigger(updateHistory);
-	}), [replaceInput, onValueChange, delayer, updateHistory]);
+	}), [replaceInput, delayer, updateHistory]);
 
 	// Connect scalar props to replace input
 	useEffect(() => {
@@ -113,18 +112,22 @@ function useReplaceInput({
 	contextViewService,
 	contextKeyService,
 	value,
+	onValueChange,
 }: {
 	containerRef: RefObject<HTMLElement | null>;
 	replaceInputOptions: IReplaceInputOptions;
 	contextViewService: IContextViewService;
 	contextKeyService: IContextKeyService;
 	value?: string;
+	onValueChange: (value: string) => void;
 }): ReplaceInput | null {
 	const [replaceInput, setReplaceInput] = useState<ReplaceInput | null>(null);
 
 	// Capture initial options to avoid recreating ReplaceInput on prop changes
 	const initialOptionsRef = useRef(replaceInputOptions);
 	const initialValueRef = useRef(value);
+	const onValueChangeRef = useRef(onValueChange);
+	onValueChangeRef.current = onValueChange;
 
 	// Initialize ReplaceInput widget once on mount
 	useEffect(() => {
@@ -132,13 +135,17 @@ function useReplaceInput({
 			return;
 		}
 
-		const input = new ContextScopedReplaceInput(
+		const disposables = new DisposableStore();
+		const input = disposables.add(new ContextScopedReplaceInput(
 			containerRef.current,
 			contextViewService,
 			initialOptionsRef.current,
 			contextKeyService,
 			true, // showReplaceOptions (preserve case toggle)
-		);
+		));
+
+		// Subscribe before the next render, or text typed until then is lost
+		disposables.add(input.onInput(() => onValueChangeRef.current(input.getValue())));
 
 		// Set the initial value immediately to avoid a flicker waiting for the value effect
 		if (initialValueRef.current !== undefined) {
@@ -147,9 +154,7 @@ function useReplaceInput({
 
 		setReplaceInput(input);
 
-		return () => {
-			input.dispose();
-		};
+		return () => disposables.dispose();
 	}, [containerRef, contextKeyService, contextViewService]);
 
 	return replaceInput;
