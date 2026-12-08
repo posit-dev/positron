@@ -49,7 +49,8 @@ export function expectedReportUrl(runId, runAttempt, model, os = 'linux') {
 	return `${REPORT_HOST}/exploratory-report-${runId}-${runAttempt}-${model}-${osTag}/`;
 }
 
-const isCount = n => Number.isInteger(n) && n >= 0;
+// The cap keeps a run's own stats.json from putting an absurd number in the summary.
+const isCount = n => Number.isInteger(n) && n >= 0 && n <= 10000;
 
 /**
  * The findings tally from a result file's counts, or '' when any is not a

@@ -120,6 +120,9 @@ test('a result file\'s intended and possibly-by-design counts follow the tally, 
 	assert.equal(tallyFromResult({ findings: 1, severity: { major: 0, moderate: 1, minor: 0 } }), '1 moderate');
 	assert.equal(tallyFromResult({ findings: 0, intended: '1', design: -1, severity: none }), 'No findings');
 	assert.equal(tallyFromResult({ findings: 0, intended: 1.5, design: null, severity: none }), 'No findings');
+	// Over 10000 is not a real count.
+	assert.equal(tallyFromResult({ findings: 1e308, severity: none }), '');
+	assert.equal(tallyFromResult({ findings: 0, intended: 1e308, design: 10001, severity: none }), 'No findings');
 });
 
 test('collectResults carries the tally of each result file with counts', () => {
