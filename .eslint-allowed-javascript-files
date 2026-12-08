@@ -300,6 +300,13 @@ extensions/positron-python/.prettierrc.js
 extensions/positron-python/build/ci/scripts/spec_with_pid.js
 extensions/positron-python/build/constants.js
 extensions/positron-python/build/fail.js
+extensions/positron-python/build/releaseCompatibility/checks.js
+extensions/positron-python/build/releaseCompatibility/checks.test.js
+extensions/positron-python/build/releaseCompatibility/controller/index.js
+extensions/positron-python/build/releaseCompatibility/pack.js
+extensions/positron-python/build/releaseCompatibility/prepare.js
+extensions/positron-python/build/releaseCompatibility/run.js
+extensions/positron-python/build/releaseCompatibility/selfTest.js
 extensions/positron-python/build/util.js
 extensions/positron-python/build/webpack/common.js
 extensions/positron-python/build/webpack/loaders/externalizeDependencies.js

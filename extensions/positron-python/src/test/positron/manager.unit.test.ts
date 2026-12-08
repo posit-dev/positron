@@ -8,7 +8,7 @@ import * as assert from 'assert';
 // eslint-disable-next-line import/no-unresolved
 import * as positron from 'positron';
 import * as sinon from 'sinon';
-import { verify } from 'ts-mockito';
+import { verify, when } from 'ts-mockito';
 import * as TypeMoq from 'typemoq';
 import * as vscode from 'vscode';
 import { WorkspaceConfiguration } from 'vscode';
@@ -30,7 +30,7 @@ import * as workspaceScan from '../../client/positron/workspaceScan';
 import { IInterpreterService } from '../../client/interpreter/contracts';
 import { IInterpreterAutoSelectionService } from '../../client/interpreter/autoSelection/types';
 import { EnvironmentType, PythonEnvironment } from '../../client/pythonEnvironments/info';
-import { mockedPositronNamespaces } from '../vscode-mock';
+import { mockedPositronNamespaces, mockedVSCodeNamespaces } from '../vscode-mock';
 import { createTypeMoq } from '../mocks/helper';
 
 suite('Python runtime manager', () => {
@@ -512,7 +512,6 @@ suite('Python runtime manager - recommendedWorkspaceRuntime', () => {
     let serviceContainer: TypeMoq.IMock<IServiceContainer>;
     let interpreterService: TypeMoq.IMock<IInterpreterService>;
     let recommendStub: sinon.SinonStub;
-    const originalFolders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
 
     setup(() => {
         serviceContainer = createTypeMoq<IServiceContainer>();
@@ -526,9 +525,7 @@ suite('Python runtime manager - recommendedWorkspaceRuntime', () => {
 
     teardown(() => {
         sinon.restore();
-        if (originalFolders) {
-            Object.defineProperty(vscode.workspace, 'workspaceFolders', originalFolders);
-        }
+        when(mockedVSCodeNamespaces.workspace!.workspaceFolders).thenReturn(undefined);
     });
 
     test('is not saved as the workspace default by Positron', () => {
@@ -537,10 +534,9 @@ suite('Python runtime manager - recommendedWorkspaceRuntime', () => {
 
     test('returns the ranking recommendation for the first workspace folder, before and after discovery', async () => {
         const workspaceUri = vscode.Uri.file('/proj');
-        Object.defineProperty(vscode.workspace, 'workspaceFolders', {
-            value: [{ uri: workspaceUri }],
-            configurable: true,
-        });
+        when(mockedVSCodeNamespaces.workspace!.workspaceFolders).thenReturn([
+            { uri: workspaceUri },
+        ] as vscode.WorkspaceFolder[]);
         const metadata = { runtimeId: 'rec' } as positron.LanguageRuntimeMetadata;
         recommendStub.resolves(metadata);
 
@@ -557,10 +553,9 @@ suite('Python runtime manager - recommendedWorkspaceRuntime', () => {
 
     test('auto-selects the recommended interpreter for the workspace without starting a session', async () => {
         const workspaceUri = vscode.Uri.file('/proj');
-        Object.defineProperty(vscode.workspace, 'workspaceFolders', {
-            value: [{ uri: workspaceUri }],
-            configurable: true,
-        });
+        when(mockedVSCodeNamespaces.workspace!.workspaceFolders).thenReturn([
+            { uri: workspaceUri },
+        ] as vscode.WorkspaceFolder[]);
         const pythonPath = '/proj/.venv/bin/python';
         const interpreter = { path: pythonPath } as PythonEnvironment;
         recommendStub.resolves({ runtimeId: 'rec', runtimePath: pythonPath } as positron.LanguageRuntimeMetadata);
@@ -609,10 +604,9 @@ suite('Python runtime manager - pinnedWorkspaceRuntime', () => {
         serviceContainer.setup((s) => s.get(IInterpreterService)).returns(() => interpreterService.object);
         serviceContainer.setup((s) => s.get(IDisposableRegistry)).returns(() => disposableRegistry.object);
 
-        Object.defineProperty(vscode.workspace, 'workspaceFolders', {
-            value: [{ uri: folderUri, name: 'project', index: 0 }],
-            configurable: true,
-        });
+        when(mockedVSCodeNamespaces.workspace!.workspaceFolders).thenReturn([
+            { uri: folderUri, name: 'project', index: 0 },
+        ] as vscode.WorkspaceFolder[]);
 
         pythonConfig = createTypeMoq<WorkspaceConfiguration>();
         interpretersConfig = createTypeMoq<WorkspaceConfiguration>();
@@ -651,6 +645,7 @@ suite('Python runtime manager - pinnedWorkspaceRuntime', () => {
 
     teardown(() => {
         sinon.restore();
+        when(mockedVSCodeNamespaces.workspace!.workspaceFolders).thenReturn(undefined);
     });
 
     test('returns the pinned interpreter, not set to start right away', async () => {

@@ -229,13 +229,13 @@ class _Attr:
 
 
 class _PositronHTMLDoc(pydoc.HTMLDoc):
-    def document(self, object: Any, *args: Any):  # noqa: A002
+    def document(self, object: Any, name: str | None = None, *args: Any):  # noqa: A002
         # Handle numpy ufuncs, which don't return True for `inspect.isroutine` but which we still
         # want to document as routines.
         if is_numpy_ufunc(object):
-            return self.docroutine(object, *args)
+            return self.docroutine(object, name, *args)
 
-        return super().document(object, *args)
+        return super().document(object, name, *args)
 
     def page(self, title, contents):
         """Format an HTML page."""
@@ -296,9 +296,9 @@ class _PositronHTMLDoc(pydoc.HTMLDoc):
         lines.append("</section>")
         return "\n".join(lines)
 
-    def bigsection(self, *args):
+    def bigsection(self, title, *args):
         # This no longer does anything on top of `section`, we keep it for compatibility with pydoc
-        return self.section(*args)
+        return self.section(title, *args)
 
     # Heavily customized version of pydoc.HTMLDoc.docmodule
     def docmodule(self, object: ModuleType, *_):  # type: ignore reportIncompatibleMethodOverride  # noqa: A002
@@ -434,6 +434,7 @@ class _PositronHTMLDoc(pydoc.HTMLDoc):
         classes=None,
         methods=None,
         cl=None,
+        homecls=None,  # noqa: ARG002 (Python 3.13+ passes this; our docclass does not use it)
     ):
         """Produce HTML documentation for a function or method object."""
         if methods is None:
@@ -507,7 +508,7 @@ class _PositronHTMLDoc(pydoc.HTMLDoc):
             return f"<dl><dt>{decl}</dt>{doc}</dl>\n"
 
     # as is from pydoc.HTMLDoc to port Python 3.11 breaking CSS changes
-    def docdata(self, object, name=None, mod=None, cl=None):  # noqa: A002, ARG002
+    def docdata(self, object, name=None, mod=None, cl=None, *ignored):  # noqa: A002, ARG002
         """Produce html documentation for a data descriptor."""
         results = []
         push = results.append

@@ -1147,7 +1147,7 @@ class SnowflakeConnection(Connection):
             for row in res.fetchall()
         ]
 
-    def preview_object(self, path, var_name: str | None = None):
+    def preview_object(self, path: list[ObjectSchema], var_name: str | None = None):
         if len(path) != 3:
             raise ValueError(f"Path length must be 3, but got {len(path)}. Path: {path}")
 
@@ -1157,7 +1157,8 @@ class SnowflakeConnection(Connection):
         var_name = var_name or "conn"
         preview = self.conn.cursor().execute(query).fetch_pandas_all()
         sql = (
-            f"# {table.name} = {var_name}.execute({query!r}).df() # where {var_name} is your connection variable",
+            f"# {table.name} = {var_name}.cursor().execute({query!r}).fetch_pandas_all()"
+            f" # where {var_name} is your connection variable"
         )
         return preview, sql
 
@@ -1326,7 +1327,7 @@ class SQLServerConnection(Connection):
             # pyodbc returns rows as pyodbc.Row, which pandas cannot handle directly
             rows = [tuple(row) for row in rows]
 
-        preview_df = pd.DataFrame(rows, columns=cols)
+        preview_df = pd.DataFrame(rows, columns=cols)  # pyright: ignore[reportArgumentType]  # pandas 2 inline types reject list columns
 
         var_name = var_name or "conn"
         sql_string = (
