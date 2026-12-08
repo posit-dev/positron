@@ -32,6 +32,7 @@ import { IPaneCompositePartService } from '../../panecomposite/browser/panecompo
 import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { CustomPositronLayoutDescription } from '../../positronLayout/common/positronCustomViews.js';
 import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
+import { newUIStorageKey } from '../../positronNewUI/common/newUIStorageKeys.js';
 
 // A list of views we don't want shown in the UI. This will be for situations where we reimplement
 // the logic that the view would show in our own custom views or other parts of the UI. The matching
@@ -963,9 +964,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 	private getStoredViewCustomizationsValue(): string {
 		// --- Start Positron ---
-		// if (this.isSessionsWindow) {
-		if (this.isSessionsWindow || this.positronNewUI) {
-			// --- End Positron ---
+		// While the New UI is on, placement comes only from code. Only the
+		// badge states are kept, under a New UI key, so they survive a reload.
+		if (this.positronNewUI) {
+			return this.positronGetNewUIViewCustomizationsValue();
+		}
+		// --- End Positron ---
+		if (this.isSessionsWindow) {
 			return '{}';
 		}
 		return this.storageService.get(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE, '{}');
@@ -977,12 +982,28 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		}
 		// --- Start Positron ---
 		// While the New UI is on, the user's stored placement is left as it is.
+		// Only the badge states are saved, under a New UI key.
 		if (this.positronNewUI) {
+			this.positronSetNewUIViewCustomizationsValue(value);
 			return;
 		}
 		// --- End Positron ---
 		this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
+
+	// --- Start Positron ---
+	/** The New UI's saved view customizations: the badge states only. */
+	private positronGetNewUIViewCustomizationsValue(): string {
+		const stored = JSON.parse(this.storageService.get(newUIStorageKey(ViewDescriptorService.VIEWS_CUSTOMIZATIONS), StorageScope.PROFILE, '{}')) as Partial<IViewsCustomizations>;
+		return JSON.stringify({ viewContainerBadgeEnablementStates: stored.viewContainerBadgeEnablementStates ?? {} });
+	}
+
+	/** Saves the badge states from the view customizations under the New UI key. */
+	private positronSetNewUIViewCustomizationsValue(value: string): void {
+		const { viewContainerBadgeEnablementStates } = JSON.parse(value) as IViewsCustomizations;
+		this.storageService.store(newUIStorageKey(ViewDescriptorService.VIEWS_CUSTOMIZATIONS), JSON.stringify({ viewContainerBadgeEnablementStates }), StorageScope.PROFILE, StorageTarget.USER);
+	}
+	// --- End Positron ---
 
 	private getViewsByContainer(viewContainer: ViewContainer): IViewDescriptor[] {
 		const result = this.viewsRegistry.getViews(viewContainer).filter(viewDescriptor => {

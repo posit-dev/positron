@@ -104,6 +104,16 @@ describe('ViewDescriptorService with the New UI', () => {
 			expect(storage().keys(StorageScope.PROFILE, StorageTarget.USER)).toContain(VIEWS_CUSTOMIZATIONS);
 		});
 
+		it('saves badge states to the user\'s value, and writes no New UI key', () => {
+			const service = createService(false);
+			service.setViewContainerBadgeEnablementState(panelContainer.id, false);
+
+			expect({
+				userBadges: JSON.parse(storage().get(VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE)!).viewContainerBadgeEnablementStates,
+				newUIValue: storage().get(newUIStorageKey(VIEWS_CUSTOMIZATIONS), StorageScope.PROFILE),
+			}).toEqual({ userBadges: { [panelContainer.id]: false }, newUIValue: undefined });
+		});
+
 		it('follows placement saved by another window', () => {
 			const service = createService(false);
 			storeUserPlacement();
@@ -212,6 +222,26 @@ describe('ViewDescriptorService with the New UI', () => {
 
 			expect(placement(service).containerLocation).toBe(ViewContainerLocation.AuxiliaryBar);
 			expect(storage().get(VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE)).toBe(otherProfile);
+		});
+
+		it('keeps badge states under a New UI key across a reload, and nothing else', () => {
+			const stored = storeUserPlacement();
+			const firstWindow = createService(true);
+			tryMoves(firstWindow);
+			firstWindow.setViewContainerBadgeEnablementState(panelContainer.id, false);
+			firstWindow.dispose();
+
+			const reloaded = createService(true);
+
+			expect({
+				badgesEnabled: reloaded.getViewContainerBadgeEnablementState(panelContainer.id),
+				newUIValue: JSON.parse(storage().get(newUIStorageKey(VIEWS_CUSTOMIZATIONS), StorageScope.PROFILE)!),
+				userValue: storage().get(VIEWS_CUSTOMIZATIONS, StorageScope.PROFILE),
+			}).toEqual({
+				badgesEnabled: false,
+				newUIValue: { viewContainerBadgeEnablementStates: { [panelContainer.id]: false } },
+				userValue: stored,
+			});
 		});
 
 		it('leaves the user\'s placement as it was for the next window with the New UI off', () => {
