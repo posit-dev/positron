@@ -76,6 +76,132 @@ function expandRangeDownward(document: vscode.TextDocument, currentRange: vscode
     return endRange;
 }
 
+/** Matches a doctest prompt line, capturing its indent and the prompt (`>>>` or `...`). */
+const DOCTEST_PROMPT_REGEX = /^(?<indent>\s*)(?<prompt>>>>|\.\.\.)(?: |$)/;
+
+/** Matches a line that opens or closes a docstring. */
+const DOCSTRING_DELIMITER_REGEX = /"""|'''/;
+
+/**
+ * Get the indent and prompt of a doctest prompt line.
+ *
+ * @param text The line text
+ * @returns The indent and prompt, or undefined if the line is not a doctest prompt line
+ */
+function matchDoctestPrompt(text: string): { indent: string; prompt: string } | undefined {
+    const groups = text.match(DOCTEST_PROMPT_REGEX)?.groups;
+    return groups ? { indent: groups.indent, prompt: groups.prompt } : undefined;
+}
+
+/**
+ * Find the `>>>` line that starts the doctest example to run for the given line.
+ *
+ * On a `>>>` line, that is the line itself. On a `...` line, it is the `>>>` line the
+ * continuation belongs to. On any other line of a doctest block (expected output or a
+ * blank line), it is the next `>>>` line in the same docstring, so that the cursor
+ * steps through the examples after each one runs.
+ *
+ * @param document The document to search
+ * @param line The line the cursor is on
+ * @returns The line number of the `>>>` line, or undefined if the line is not part of a doctest
+ */
+function findDoctestStartLine(document: vscode.TextDocument, line: number): number | undefined {
+    const prompt = matchDoctestPrompt(document.lineAt(line).text);
+    if (prompt?.prompt === '>>>') {
+        return line;
+    }
+
+    if (prompt?.prompt === '...') {
+        // Walk up to the `>>>` line with the same indent.
+        for (let lineNum = line - 1; lineNum >= 0; lineNum -= 1) {
+            const previous = matchDoctestPrompt(document.lineAt(lineNum).text);
+            if (previous?.indent !== prompt.indent) {
+                return undefined;
+            }
+            if (previous.prompt === '>>>') {
+                return lineNum;
+            }
+        }
+        return undefined;
+    }
+
+    // Not a prompt line. It is part of a doctest only if a prompt line comes before it
+    // in the same docstring.
+    let inDoctest = false;
+    for (let lineNum = line; lineNum >= 0; lineNum -= 1) {
+        const text = document.lineAt(lineNum).text;
+        if (matchDoctestPrompt(text)) {
+            inDoctest = true;
+            break;
+        }
+        if (DOCSTRING_DELIMITER_REGEX.test(text)) {
+            break;
+        }
+    }
+    if (!inDoctest) {
+        return undefined;
+    }
+
+    // Move to the next `>>>` line in the same docstring.
+    for (let lineNum = line + 1; lineNum < document.lineCount; lineNum += 1) {
+        const text = document.lineAt(lineNum).text;
+        if (matchDoctestPrompt(text)?.prompt === '>>>') {
+            return lineNum;
+        }
+        if (DOCSTRING_DELIMITER_REGEX.test(text)) {
+            return undefined;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Determine the range of the doctest example at the given position, with the prompts
+ * removed from the code to execute.
+ *
+ * @param document The document to search
+ * @param position The position of the cursor
+ * @returns The statement range, or undefined if the position is not in a doctest
+ */
+function provideDoctestStatementRange(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+): positron.StatementRange | undefined {
+    const startLine = findDoctestStartLine(document, position.line);
+    if (startLine === undefined) {
+        return undefined;
+    }
+
+    const { indent } = matchDoctestPrompt(document.lineAt(startLine).text)!;
+
+    // Extend down over the `...` lines with the same indent.
+    let endLine = startLine;
+    while (endLine + 1 < document.lineCount) {
+        const next = matchDoctestPrompt(document.lineAt(endLine + 1).text);
+        if (next?.prompt !== '...' || next.indent !== indent) {
+            break;
+        }
+        endLine += 1;
+    }
+
+    // Remove the indent and the prompt (with the space after it, if any) from each line.
+    const lines: string[] = [];
+    for (let lineNum = startLine; lineNum <= endLine; lineNum += 1) {
+        lines.push(document.lineAt(lineNum).text.slice(indent.length + 4));
+    }
+    let code = lines.join('\n');
+
+    // Ensure that multiline statements end with a single newline.
+    if (lines.length > 1) {
+        code = `${code.trimEnd()}\n`;
+    }
+
+    return {
+        code,
+        range: new vscode.Range(new vscode.Position(startLine, indent.length), document.lineAt(endLine).range.end),
+    };
+}
+
 /*
  * Determine the range of the statement at the given position, using a Python script to parse the AST.
  * Adapted from `CodeExecutionHelper.normalizeLines`.
@@ -177,6 +303,11 @@ export class PythonStatementRangeProvider implements positron.StatementRangeProv
     ): Promise<positron.StatementRange | undefined> {
         if (this.shouldDecline?.(document)) {
             return undefined;
+        }
+        // Run the doctest example at the position, if there is one.
+        const doctestRange = provideDoctestStatementRange(document, position);
+        if (doctestRange) {
+            return doctestRange;
         }
         // Try to use the AST to get the statement range, fall back to a simpler regex-based approach.
         try {

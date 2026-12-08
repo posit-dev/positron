@@ -55,4 +55,91 @@ suite('PythonStatementRangeProvider', () => {
 
         assert.strictEqual(askedForServices, true);
     });
+
+    suite('doctests', () => {
+        const DOCTEST_LINES = [
+            'def add(a, b):', // 0
+            '    """', // 1
+            '    >>> add(1, 2)', // 2
+            '    3', // 3
+            '', // 4
+            '    >>> add(', // 5
+            '    ...     1,', // 6
+            '    ...', // 7
+            '    ...     2,', // 8
+            '    ... )', // 9
+            '    3', // 10
+            '    """', // 11
+            '    return a + b', // 12
+        ];
+
+        const doctestDocument = mock<vscode.TextDocument>({
+            lineCount: DOCTEST_LINES.length,
+            getText: () => DOCTEST_LINES.join('\n'),
+            lineAt: ((line: number) =>
+                mock<vscode.TextLine>({
+                    text: DOCTEST_LINES[line],
+                    range: new vscode.Range(line, 0, line, DOCTEST_LINES[line].length),
+                })) as vscode.TextDocument['lineAt'],
+        });
+
+        async function provideDoctestRange(line: number) {
+            const provider = new PythonStatementRangeProvider(serviceContainer);
+            const result = await provider.provideStatementRange(
+                doctestDocument,
+                new vscode.Position(line, 0),
+                new vscode.CancellationTokenSource().token,
+            );
+            return {
+                code: result?.code,
+                range: result && [
+                    result.range.start.line,
+                    result.range.start.character,
+                    result.range.end.line,
+                    result.range.end.character,
+                ],
+                askedForServices,
+            };
+        }
+
+        const multilineExample = {
+            code: 'add(\n    1,\n\n    2,\n)\n',
+            range: [5, 4, 9, 9],
+            askedForServices: false,
+        };
+
+        test('runs a single-line example without its prompt', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(2), {
+                code: 'add(1, 2)',
+                range: [2, 4, 2, 17],
+                askedForServices: false,
+            });
+        });
+
+        test('runs a multiline example from its first line', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(5), multilineExample);
+        });
+
+        test('runs a multiline example from a continuation line', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(8), multilineExample);
+        });
+
+        test('runs the next example from an output line', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(3), multilineExample);
+        });
+
+        test('runs the next example from a blank line between examples', async () => {
+            assert.deepStrictEqual(await provideDoctestRange(4), multilineExample);
+        });
+
+        test('falls back to the code provider after the last example', async () => {
+            const { askedForServices: asked } = await provideDoctestRange(10);
+            assert.strictEqual(asked, true);
+        });
+
+        test('falls back to the code provider outside the docstring', async () => {
+            const { askedForServices: asked } = await provideDoctestRange(12);
+            assert.strictEqual(asked, true);
+        });
+    });
 });
