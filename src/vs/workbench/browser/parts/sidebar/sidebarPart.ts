@@ -170,7 +170,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		// With the New UI on, the activity bar is hidden, so the header and
 		// footer areas are free. The view rows and the footer row go there.
 		if (isNewUIEnabled()) {
-			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas));
+			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas, this.contentArea, this));
 			this.positronNewUIAreas = areas;
 			parent.classList.add(NEW_UI_SIDEBAR_CLASS);
 			this.setHeaderArea(areas.header);
@@ -368,9 +368,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 
 	async focusActivityBar(): Promise<void> {
 		// --- Start Positron ---
-		// The New UI hides the activity bar. Showing it here would write the
-		// user's activity bar setting.
+		// The New UI hides the activity bar, and showing it here would write the
+		// user's activity bar setting. Focus the selected view row instead.
 		if (isNewUIEnabled()) {
+			this.positronNewUIAreas?.focusSelectedRow();
 			return;
 		}
 		// --- End Positron ---
