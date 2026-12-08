@@ -365,8 +365,11 @@ export class CopilotLanguageClient implements vscode.Disposable {
 		);
 		this._disposables.push(this.client, this._onDidChangeStatus, this._onDidChangeQuota, this._onDidStop);
 
+		// A restart that fails reports StartFailed rather than Stopped, and
+		// the server is just as stopped.
+		const isStopped = (state: State) => state === State.Stopped || state === State.StartFailed;
 		const reportStopped = createStopDetector(
-			() => this.client.state === State.Stopped,
+			() => isStopped(this.client.state),
 			() => {
 				if (!this._stopping) {
 					this._onDidStop.fire();
@@ -378,7 +381,7 @@ export class CopilotLanguageClient implements vscode.Disposable {
 				// Also after an automatic restart, so the new server knows the
 				// focused document.
 				this.sendDidFocus(vscode.window.activeTextEditor);
-			} else if (e.newState === State.Stopped && !this._stopping) {
+			} else if (isStopped(e.newState) && !this._stopping) {
 				reportStopped();
 			}
 		}));
