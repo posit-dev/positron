@@ -51,7 +51,7 @@ import { DapComm } from './DapComm';
 import { JupyterKernelStatus } from './jupyter/JupyterKernelStatus.js';
 import { OutputChannelFormatted, LogOutputChannelFormatted } from './OutputChannelFormatted';
 import { DEFINITION_ENV_RECORD_VAR, redactEnv, redactEnvValue, redactText } from './envRedaction';
-import { formatLaunchDetails, LaunchDetails } from './launchDetails';
+import { formatLaunchDetails, LaunchDetails, RequestedEnvAction } from './launchDetails';
 
 /** A change an interpreter definition makes to an environment variable. */
 type TerminalMutation = ReturnType<typeof getTerminalMutation>;
@@ -61,6 +61,17 @@ type TerminalMutation = ReturnType<typeof getTerminalMutation>;
  * details before logging what Positron knows on its own.
  */
 const LAUNCH_DETAILS_TIMEOUT_MS = 2000;
+
+/**
+ * Drops the source from a requested environment change, leaving the action
+ * the supervisor's API takes.
+ */
+function toVarAction({ action, name, value }: SourcedVarAction): VarAction {
+	return { action, name, value };
+}
+
+/** An environment variable action, with what asked for it. */
+type SourcedVarAction = VarAction & Pick<RequestedEnvAction, 'source'>;
 
 /**
  * The reason for a disconnection event.
@@ -320,32 +331,47 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 * @returns An array of environment variable actions
 	 */
 	async buildEnvVarActions(restart: boolean): Promise<VarAction[]> {
-		const varActions: Array<VarAction> = [];
+		const actions = await this.collectEnvVarActions(restart);
+		return actions.map(toVarAction);
+	}
+
+	/**
+	 * Builds the environment variable actions for the kernel, as
+	 * {@link buildEnvVarActions} does, noting what asked for each one so a
+	 * startup failure can say where each variable came from.
+	 *
+	 * @param restart Whether this is a restart or a new session
+	 * @returns The actions, in the order they are applied
+	 */
+	private async collectEnvVarActions(restart: boolean): Promise<SourcedVarAction[]> {
+		const varActions: Array<SourcedVarAction> = [];
+		const positronSource = 'Positron';
 
 		// Built-in variable POSITRON is always set to 1 to indicate that
 		// this is a Positron session.
 		varActions.push({
 			action: VarActionType.Replace, name: 'POSITRON',
-			value: '1'
+			value: '1', source: positronSource
 		});
 
 		// The Positron version.
 		varActions.push({
 			action: VarActionType.Replace, name: 'POSITRON_VERSION',
-			value: positron.version
+			value: positron.version, source: positronSource
 		});
 
 		// The long form of the Positron version (includes build number).
 		varActions.push({
 			action: VarActionType.Replace, name: 'POSITRON_LONG_VERSION',
-			value: `${positron.version}+${positron.buildNumber}`
+			value: `${positron.version}+${positron.buildNumber}`, source: positronSource
 		});
 
 		// The Positron mode (desktop or server)
 		varActions.push({
 			action: VarActionType.Replace,
 			name: 'POSITRON_MODE',
-			value: vscode.env.uiKind === vscode.UIKind.Desktop ? 'desktop' : 'server'
+			value: vscode.env.uiKind === vscode.UIKind.Desktop ? 'desktop' : 'server',
+			source: positronSource
 		});
 
 		// Start with the environment variables from any extension's
@@ -388,10 +414,11 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				}
 
 				// Construct the variable action and add it to the list
-				const varAction: VarAction = {
+				const varAction: SourcedVarAction = {
 					action: actionType,
 					name: action.name,
-					value: action.value
+					value: action.value,
+					source: `extension ${extensionId}`
 				};
 				varActions.push(varAction);
 			}
@@ -443,7 +470,12 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 					restored = value.slice(0, value.length - previous.value.length);
 				}
 				if (restored !== undefined) {
-					varActions.push({ action: VarActionType.Replace, name: key, value: restored });
+					// Some kernel specs copy Positron's whole environment;
+					// an entry that only restates it is not a change.
+					varActions.push({
+						action: VarActionType.Replace, name: key, value: restored,
+						source: restored === process.env[key] ? undefined : 'kernel spec'
+					});
 				}
 			}
 		}
@@ -458,6 +490,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			this._definitionEnv = await this.definitionEnvResolver(this._kernelSpec?.env);
 		}
 		const definitionEnvRecord: Record<string, TerminalMutation> = {};
+		const definitionSource = `interpreter definition "${this.runtimeMetadata.interpreterDefinition}"`;
 		for (const [name, value] of Object.entries(this._definitionEnv)) {
 			// Add only what the script added to the start or end of a
 			// variable (as with PATH), so other extensions' changes are kept.
@@ -468,13 +501,16 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				prepend: VarActionType.Prepend,
 				append: VarActionType.Append,
 			}[mutation.type];
-			varActions.push({ action, name, value: mutation.value });
+			varActions.push({ action, name, value: mutation.value, source: definitionSource });
 			definitionEnvRecord[name] = mutation;
 		}
 		// Record the changes in the kernel's environment, so a restart after
 		// the session is restored can undo them.
 		if (Object.keys(definitionEnvRecord).length > 0) {
-			varActions.push({ action: VarActionType.Replace, name: DEFINITION_ENV_RECORD_VAR, value: JSON.stringify(definitionEnvRecord) });
+			varActions.push({
+				action: VarActionType.Replace, name: DEFINITION_ENV_RECORD_VAR,
+				value: JSON.stringify(definitionEnvRecord), source: positronSource
+			});
 		}
 
 		return varActions;
@@ -495,7 +531,8 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 		// Save the kernel spec for later use
 		this._kernelSpec = kernelSpec;
-		const varActions = await this.buildEnvVarActions(false);
+		const requestedEnv = await this.collectEnvVarActions(false);
+		const varActions = requestedEnv.map(toVarAction);
 
 		let workingDir = this.metadata.workingDirectory;
 		if (!workingDir) {
@@ -600,7 +637,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			workingDirectory: workingDir,
 			startupEnvironment: startup_environment,
 			startupCommand: startup_environment_arg || undefined,
-			requestedEnv: varActions,
+			requestedEnv,
 		};
 		await this._api.newSession(session);
 
@@ -2017,22 +2054,23 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		}
 
 		try {
+			// Build the set of environment variables to pass to the kernel.
+			// This is done on every restart so that changes to extension
+			// environment contributions can be respected.
+			const requestedEnv = await this.collectEnvVarActions(true);
+
 			// Create the restart request
 			const restart: RestartSession = {
 				// Supply working directory if provided
 				working_directory: workingDirectory,
-
-				// Build the set of environment variables to pass to the kernel.
-				// This is done on every restart so that changes to extension
-				// environment contributions can be respected.
-				env: await this.buildEnvVarActions(true),
+				env: requestedEnv.map(toVarAction),
 			};
 			this._failedLaunchSession = undefined;
 			if (this._launchRequest) {
 				this._launchRequest = {
 					...this._launchRequest,
 					workingDirectory: workingDirectory ?? this._launchRequest.workingDirectory,
-					requestedEnv: restart.env ?? [],
+					requestedEnv,
 				};
 			}
 			await this._api.restartSession(this.metadata.sessionId, restart);
