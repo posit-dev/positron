@@ -118,7 +118,9 @@ describe('formatLaunchDetails', () => {
 			'    HOME=/home/u',
 			'    LANG=C',
 			'    <set> (3):',
-			'      DATABASE_URL, EDITOR, GIT_TEMPLATE_DIR',
+			'      DATABASE_URL',
+			'      EDITOR',
+			'      GIT_TEMPLATE_DIR',
 		]);
 	});
 
@@ -140,19 +142,5 @@ describe('formatLaunchDetails', () => {
 			'  Restating inherited values (1):',
 			'    HOME',
 		]);
-	});
-
-	test('wraps long lists of hidden names', () => {
-		const resolvedEnv: Record<string, string> = {};
-		for (let i = 0; i < 30; i++) {
-			resolvedEnv[`SOME_HIDDEN_VARIABLE_${String(i).padStart(2, '0')}`] = 'x';
-		}
-		const lines = formatLaunchDetails(details({ resolvedEnv })).split('\n');
-		const nameLines = lines.filter(line => line.includes('SOME_HIDDEN_VARIABLE_'));
-		expect(nameLines.length).toBeGreaterThan(1);
-		for (const line of nameLines) {
-			expect(line.length).toBeLessThanOrEqual(101);
-		}
-		expect(nameLines.join(' ').match(/SOME_HIDDEN_VARIABLE_/g)).toHaveLength(30);
 	});
 });

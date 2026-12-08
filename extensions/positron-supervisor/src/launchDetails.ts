@@ -49,9 +49,6 @@ export interface RequestedEnvAction {
 	source?: string;
 }
 
-/** The width at which lists of variable names are wrapped. */
-const NAME_LIST_WIDTH = 100;
-
 /**
  * Formats launch details as text for a log. Environment values are hidden
  * unless known to be safe, and the command line is redacted.
@@ -120,7 +117,7 @@ export function formatLaunchDetails(details: LaunchDetails): string {
 		const unsourced = details.requestedEnv.filter(action => !action.source);
 		if (unsourced.length > 0) {
 			lines.push(`  Restating inherited values (${unsourced.length}):`);
-			lines.push(...wrapNames(unsourced.map(action => action.name)));
+			lines.push(...unsourced.map(action => `    ${action.name}`));
 		}
 	}
 
@@ -150,8 +147,8 @@ function formatVariable(name: string, value: string, action: string): string {
 }
 
 /**
- * Formats the inherited variables: those known to be safe one per line with
- * their values, then the names of all the others, packed.
+ * Formats the inherited variables: those known to be safe with their
+ * values, then the names of all the others, one per line.
  */
 function formatInherited(names: string[], env: Record<string, string>): string[] {
 	const lines: string[] = [];
@@ -165,29 +162,7 @@ function formatInherited(names: string[], env: Record<string, string>): string[]
 	}
 	if (others.length > 0) {
 		lines.push(`    <set> (${others.length}):`);
-		lines.push(...wrapNames(others, '      '));
-	}
-	return lines;
-}
-
-/**
- * Packs names into comma-separated lines of about {@link NAME_LIST_WIDTH}
- * characters.
- */
-function wrapNames(names: string[], indent = '    '): string[] {
-	const lines: string[] = [];
-	let line = '';
-	for (const name of names) {
-		const next = line ? `${line}, ${name}` : name;
-		if (line && indent.length + next.length > NAME_LIST_WIDTH) {
-			lines.push(`${indent}${line},`);
-			line = name;
-		} else {
-			line = next;
-		}
-	}
-	if (line) {
-		lines.push(`${indent}${line}`);
+		lines.push(...others.map(name => `      ${name}`));
 	}
 	return lines;
 }
