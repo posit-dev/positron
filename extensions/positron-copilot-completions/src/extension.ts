@@ -17,6 +17,7 @@ import {
 	signInWithDeviceFlow,
 } from './auth.js';
 import { AuthStatus, COPILOT_DOCUMENT_SELECTOR, CopilotLanguageClient, CopilotQuota, CopilotServerAuth, DidChangeStatusParams, StatusKind } from './client.js';
+import { errorMessage, isCancellation } from './errors.js';
 import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
 import { CopilotInlineCompletionProvider } from './provider.js';
 import { createStatusTooltip, mergeQuota } from './quota.js';
@@ -50,7 +51,7 @@ const QUOTA_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 class CopilotCompletionsController implements vscode.Disposable {
 	private readonly _disposables: vscode.Disposable[] = [];
 	private readonly _gate: CopilotSuggestionsGate;
-	private readonly _exclusions = new AIExclusions();
+	private readonly _exclusions: AIExclusions;
 	private readonly _statusItem: vscode.StatusBarItem;
 
 	/** The running client; set only once it has started successfully. */
@@ -73,6 +74,11 @@ class CopilotCompletionsController implements vscode.Disposable {
 	 * when the server reports signed in without naming the user.
 	 */
 	private _signedInUser: string | undefined;
+	/**
+	 * Set while the language server's sign-in state couldn't be checked (for
+	 * example while offline). Checked again when the window regains focus.
+	 */
+	private _authStatusUnknown = false;
 	/** The last server status shown, kept to redraw the status bar when the quota changes. */
 	private _status: DidChangeStatusParams | undefined;
 	/** The signed-in user's plan and quotas, once known. */
@@ -89,6 +95,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		private readonly _log: vscode.LogOutputChannel,
 	) {
 		this._gate = new CopilotSuggestionsGate(_log);
+		this._exclusions = new AIExclusions(_log);
 		this._statusItem = vscode.window.createStatusBarItem('copilotCompletions.status', vscode.StatusBarAlignment.Right, 100);
 		this._statusItem.name = vscode.l10n.t('GitHub Copilot Completions');
 		this._disposables.push(this._gate, this._exclusions, this._statusItem);
@@ -111,7 +118,12 @@ class CopilotCompletionsController implements vscode.Disposable {
 			vscode.commands.registerCommand('copilotCompletions.showLog', () => this._log.show()),
 			vscode.commands.registerCommand(SHOW_MENU_COMMAND, () => this.showMenu()),
 			vscode.window.onDidChangeWindowState(state => {
-				if (state.focused && Date.now() - this._quotaFetchedAt > QUOTA_REFRESH_INTERVAL_MS) {
+				if (!state.focused) {
+					return;
+				}
+				if (this._authStatusUnknown && this._client) {
+					void this.checkAuthStatus(this._client);
+				} else if (Date.now() - this._quotaFetchedAt > QUOTA_REFRESH_INTERVAL_MS) {
 					void this.refreshQuota();
 				}
 			}),
@@ -154,7 +166,17 @@ class CopilotCompletionsController implements vscode.Disposable {
 
 	private async signIn(): Promise<void> {
 		if (getSignInMethod() === 'accounts') {
-			await signInToGitHub();
+			try {
+				await signInToGitHub();
+			} catch (err) {
+				if (isCancellation(err)) {
+					this._log.info(`GitHub sign-in was cancelled: ${errorMessage(err)}`);
+				} else {
+					this._log.error(`GitHub sign-in failed: ${err}`);
+					vscode.window.showErrorMessage(vscode.l10n.t('Signing in to GitHub failed: {0}', errorMessage(err)));
+				}
+				return;
+			}
 			await this.update();
 			return;
 		}
@@ -167,12 +189,12 @@ class CopilotCompletionsController implements vscode.Disposable {
 		}
 		try {
 			const status = await signInWithDeviceFlow(client, this._log);
-			if (status) {
+			if (status && this._client === client) {
 				this.applyAuthStatus(status);
 			}
 		} catch (err) {
 			this._log.error(`Device flow sign-in failed: ${err}`);
-			vscode.window.showErrorMessage(vscode.l10n.t('GitHub Copilot Completions sign-in failed: {0}', String(err)));
+			vscode.window.showErrorMessage(vscode.l10n.t('GitHub Copilot Completions sign-in failed: {0}', errorMessage(err)));
 		}
 	}
 
@@ -187,9 +209,18 @@ class CopilotCompletionsController implements vscode.Disposable {
 		if (!client) {
 			return;
 		}
-		const status = await client.signOut();
+		let status: AuthStatus;
+		try {
+			status = await client.signOut();
+		} catch (err) {
+			this._log.error(`Signing out of the language server failed: ${err}`);
+			vscode.window.showErrorMessage(vscode.l10n.t('GitHub Copilot Completions sign-out failed: {0}', errorMessage(err)));
+			return;
+		}
 		this._log.info(`Signed out of the language server: ${JSON.stringify(status)}`);
-		this.applyAuthStatus(status);
+		if (this._client === client) {
+			this.applyAuthStatus(status);
+		}
 	}
 
 	/**
@@ -199,7 +230,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 	private async showMenu(): Promise<void> {
 		const items: MenuItem[] = [];
 		const status = this._status;
-		if (this._signInPrompt) {
+		if (this._signInPrompt || this._authStatusUnknown) {
 			items.push({ label: `$(sign-in) ${vscode.l10n.t('Sign In')}`, run: () => this.signIn() });
 		} else if (status?.command) {
 			// The server's own action, such as "Learn More" on a quota error.
@@ -331,13 +362,10 @@ class CopilotCompletionsController implements vscode.Disposable {
 				this.renderStatus();
 			}
 		});
+		client.onDidStop(() => this.onServerStopped(client));
 		const started = Date.now();
-		let authStatus: AuthStatus | undefined;
 		try {
 			await client.start();
-			if (auth.kind === 'languageServer') {
-				authStatus = await client.checkStatus();
-			}
 		} catch (err) {
 			// Leave _client and _authKey unset so the next update retries.
 			await CopilotCompletionsController.stopClient(client);
@@ -350,14 +378,67 @@ class CopilotCompletionsController implements vscode.Disposable {
 			this._signedInUser = auth.credentials.user;
 			this.showStatus({ busy: false, kind: StatusKind.Normal, message: vscode.l10n.t('GitHub Copilot Completions: signed in as {0}', auth.credentials.user) });
 			void this.refreshQuota();
-		} else if (authStatus) {
-			this.applyAuthStatus(authStatus);
+		} else {
+			await this.checkAuthStatus(client);
 		}
+	}
+
+	/**
+	 * Ask the language server whether it is signed in. This goes to GitHub, so
+	 * it can fail while the server itself is fine (for example while offline).
+	 * A failure keeps the server running and is retried when the window
+	 * regains focus.
+	 */
+	private async checkAuthStatus(client: CopilotLanguageClient): Promise<void> {
+		let status: AuthStatus;
+		try {
+			status = await client.checkStatus();
+		} catch (err) {
+			if (this._client === client) {
+				this._log.warn(`Failed to check the language server's sign-in status: ${err}`);
+				this._authStatusUnknown = true;
+				this.showStatus({
+					busy: false,
+					kind: StatusKind.Warning,
+					message: vscode.l10n.t('GitHub Copilot Completions could not check your GitHub sign-in. It will try again when the window regains focus.'),
+				});
+			}
+			return;
+		}
+		if (this._client === client) {
+			this.applyAuthStatus(status);
+		}
+	}
+
+	/**
+	 * The running server stopped and vscode-languageclient won't restart it.
+	 * Drop the client so the status bar says so and the next update, or
+	 * Restart Language Server, starts a new one.
+	 */
+	private onServerStopped(client: CopilotLanguageClient): void {
+		if (this._disposed) {
+			return;
+		}
+		this._updating = this._updating.then(async () => {
+			if (this._client !== client) {
+				return;
+			}
+			this._log.error('The Copilot language server stopped and will not be restarted automatically.');
+			await this.stop();
+			this.showStatus({
+				busy: false,
+				kind: StatusKind.Error,
+				message: vscode.l10n.t('The GitHub Copilot language server stopped. Select to restart it or show the log.'),
+			});
+		}).catch(err => {
+			this._log.error(`Failed to clean up after the Copilot language server stopped: ${err}`);
+		});
 	}
 
 	/** Reflect the language server's own sign-in state in the status bar. */
 	private applyAuthStatus(status: AuthStatus): void {
 		this._log.info(`Language server auth status: ${JSON.stringify(status)}`);
+		this._authStatusUnknown = false;
 		if (status.status === 'OK') {
 			this._signInPrompt = undefined;
 			this._signedInUser = status.user ?? '';
@@ -385,6 +466,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._authKey = undefined;
 		this._signInPrompt = undefined;
 		this._signedInUser = undefined;
+		this._authStatusUnknown = false;
 		this._status = undefined;
 		this._quota = undefined;
 		if (client) {
@@ -393,7 +475,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 	}
 
 	private static async stopClient(client: CopilotLanguageClient): Promise<void> {
-		await client.client.stop().catch(() => undefined);
+		await client.stop().catch(() => undefined);
 		client.dispose();
 	}
 

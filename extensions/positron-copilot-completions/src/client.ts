@@ -21,9 +21,11 @@ import {
 	Range,
 	RequestType,
 	ServerOptions,
+	State,
 	TransportKind,
 } from 'vscode-languageclient/node';
 import { AIExclusions } from './gate.js';
+import { createStopDetector } from './stopDetector.js';
 
 //#region Protocol
 
@@ -274,6 +276,16 @@ export class CopilotLanguageClient implements vscode.Disposable {
 	 */
 	readonly onDidChangeQuota = this._onDidChangeQuota.event;
 
+	private readonly _onDidStop = new vscode.EventEmitter<void>();
+	/**
+	 * Fires when the server stopped and vscode-languageclient won't restart
+	 * it: after repeated crashes or connection errors, or a failed restart.
+	 * Not fired for {@link stop}.
+	 */
+	readonly onDidStop = this._onDidStop.event;
+	/** Set once {@link stop} is called, so the stop isn't reported as unexpected. */
+	private _stopping = false;
+
 	/**
 	 * Text documents vscode-languageclient has open, by URI, and whether each
 	 * was sent to the server (false while excluded from AI).
@@ -348,7 +360,25 @@ export class CopilotLanguageClient implements vscode.Disposable {
 			serverOptions,
 			clientOptions,
 		);
-		this._disposables.push(this.client, this._onDidChangeStatus, this._onDidChangeQuota);
+		this._disposables.push(this.client, this._onDidChangeStatus, this._onDidChangeQuota, this._onDidStop);
+
+		const reportStopped = createStopDetector(
+			() => this.client.state === State.Stopped,
+			() => {
+				if (!this._stopping) {
+					this._onDidStop.fire();
+				}
+			},
+		);
+		this._disposables.push(this.client.onDidChangeState(e => {
+			if (e.newState === State.Running) {
+				// Also after an automatic restart, so the new server knows the
+				// focused document.
+				this.sendDidFocus(vscode.window.activeTextEditor);
+			} else if (e.newState === State.Stopped && !this._stopping) {
+				reportStopped();
+			}
+		}));
 
 		this._disposables.push(
 			this.client.onNotification(DidChangeStatusNotification, params => {
@@ -372,9 +402,14 @@ export class CopilotLanguageClient implements vscode.Disposable {
 		);
 	}
 
-	async start(): Promise<void> {
-		await this.client.start();
-		this.sendDidFocus(vscode.window.activeTextEditor);
+	start(): Promise<void> {
+		return this.client.start();
+	}
+
+	/** Stop the server on purpose; {@link onDidStop} doesn't fire for it. */
+	stop(): Promise<void> {
+		this._stopping = true;
+		return this.client.stop();
 	}
 
 	/** Whether the server has this document (or notebook cell) open. */

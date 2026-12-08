@@ -3,10 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
-import minimatch from 'minimatch';
+import { compileExclusionPatterns, ExclusionMatcher, isPathExcluded } from './exclusionPatterns.js';
 
 /** Positron's AI main switch. */
 const AI_ENABLED_KEY = 'ai.enabled';
@@ -84,7 +83,8 @@ const INLINE_COMPLETION_EXCLUDES_KEY = 'positron.assistant.inlineCompletionExclu
  * one and not `aiExcludes`. Patterns without a '/' match the basename.
  *
  * The patterns are compiled once and recompiled when either setting changes,
- * since the check runs on every keystroke.
+ * since the check runs on every keystroke. Invalid entries are skipped and
+ * logged rather than failing the whole setting.
  */
 export class AIExclusions implements vscode.Disposable {
 	private readonly _disposables: vscode.Disposable[] = [];
@@ -92,43 +92,40 @@ export class AIExclusions implements vscode.Disposable {
 	/** Fires after the patterns change, once {@link isExcluded} reflects them. */
 	readonly onDidChange = this._onDidChange.event;
 
-	private _matchers: { basenameOnly: boolean; matcher: minimatch.IMinimatch }[] = [];
+	private _matchers: ExclusionMatcher[];
 
-	constructor() {
-		this._matchers = AIExclusions.compile();
+	constructor(private readonly _log: vscode.LogOutputChannel) {
+		this._matchers = this.compile();
 		this._disposables.push(
 			this._onDidChange,
 			vscode.workspace.onDidChangeConfiguration(e => {
 				if (e.affectsConfiguration(AI_EXCLUDES_KEY) || e.affectsConfiguration(INLINE_COMPLETION_EXCLUDES_KEY)) {
-					this._matchers = AIExclusions.compile();
+					this._matchers = this.compile();
 					this._onDidChange.fire();
 				}
 			}),
 		);
 	}
 
-	private static compile(): { basenameOnly: boolean; matcher: minimatch.IMinimatch }[] {
+	private compile(): ExclusionMatcher[] {
 		const config = vscode.workspace.getConfiguration();
 		// `inspect` separates user-written values from the contributed default.
 		// An empty array is still a user value ("exclude nothing").
-		const aiInspect = config.inspect<string[]>(AI_EXCLUDES_KEY);
-		const inlineInspect = config.inspect<string[]>(INLINE_COMPLETION_EXCLUDES_KEY);
+		const aiInspect = config.inspect<unknown>(AI_EXCLUDES_KEY);
+		const inlineInspect = config.inspect<unknown>(INLINE_COMPLETION_EXCLUDES_KEY);
 		const aiSetByUser = aiInspect?.globalValue !== undefined || aiInspect?.workspaceValue !== undefined;
 		const inlineSetByUser = inlineInspect?.globalValue !== undefined || inlineInspect?.workspaceValue !== undefined;
-		const patterns = config.get<string[]>(!aiSetByUser && inlineSetByUser ? INLINE_COMPLETION_EXCLUDES_KEY : AI_EXCLUDES_KEY) ?? [];
-		return patterns.map(pattern => ({
-			basenameOnly: !pattern.includes('/'),
-			matcher: new minimatch.Minimatch(pattern, { dot: true }),
-		}));
+		const key = !aiSetByUser && inlineSetByUser ? INLINE_COMPLETION_EXCLUDES_KEY : AI_EXCLUDES_KEY;
+		const { matchers, problems } = compileExclusionPatterns(config.get<unknown>(key));
+		for (const problem of problems) {
+			this._log.warn(`${key}: ${problem}`);
+		}
+		return matchers;
 	}
 
 	/** Whether the document at `uri` is excluded from AI features. */
 	isExcluded(uri: vscode.Uri): boolean {
-		if (this._matchers.length === 0) {
-			return false;
-		}
-		const basename = path.posix.basename(uri.path);
-		return this._matchers.some(({ basenameOnly, matcher }) => matcher.match(basenameOnly ? basename : uri.path));
+		return isPathExcluded(this._matchers, uri.path);
 	}
 
 	dispose(): void {
