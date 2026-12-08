@@ -247,6 +247,36 @@ async function buildSqliteServerBinding(): Promise<void> {
 }
 
 /**
+ * positron-data-driver-odbc depends on the native module odbc. Its install script (node-pre-gyp)
+ * downloads a prebuilt binary, but the root `nativeBuild` sets `npm_config_build_from_source`,
+ * which makes it compile from source instead. That needs the unixODBC headers (sql.h), which the
+ * macOS build machines don't have, and an x64 build on an arm64 Mac can't link against the
+ * host's unixODBC anyway. pnpm-workspace.yaml therefore skips odbc's install script, and this
+ * runs it without `npm_config_build_from_source`.
+ *
+ * The binary is N-API, so the same one loads in Electron and in the server's Node.js. Where no
+ * prebuilt binary exists (e.g. Linux arm64, Windows arm64), node-pre-gyp falls back to building
+ * from source. node-pre-gyp reads the architecture from `target_arch`, not `npm_config_arch`, so
+ * pass the target architecture of cross builds explicitly. It does nothing when the binary is
+ * already installed.
+ */
+async function installOdbcBinding(): Promise<void> {
+	const dir = 'extensions/positron-data-driver-odbc';
+	const linkedModuleDir = path.join(root, dir, 'node_modules', 'odbc');
+	if (!fs.existsSync(linkedModuleDir)) {
+		return;
+	}
+	const moduleDir = fs.realpathSync(linkedModuleDir);
+	const nodePreGyp = createRequire(path.join(moduleDir, 'package.json')).resolve('@mapbox/node-pre-gyp/bin/node-pre-gyp');
+	const childEnv: NodeJS.ProcessEnv = { ...process.env };
+	delete childEnv['npm_config_build_from_source'];
+	const targetArch = process.env['npm_config_arch'] || process.arch;
+
+	log(dir, `Installing the odbc binary (${process.platform}-${targetArch})...`);
+	await spawnAsync(process.execPath, [nodePreGyp, 'install', '--fallback-to-build', `--target_arch=${targetArch}`], { cwd: moduleDir, env: childEnv });
+}
+
+/**
  * Merges remote/package.json and remote/web/package.json into remote/reh-web/package.json, the
  * dependencies of the server build for the web. If both declare the same dependency, remote/web's
  * wins. Runs before the install of remote, whose workspace has remote/reh-web as a member.
@@ -548,6 +578,9 @@ async function main() {
 	// The SQLite data driver's native binding must also load in the server/remote extension host
 	// (plain Node, a different ABI than the desktop Electron host).
 	await buildSqliteServerBinding();
+	// The ODBC data driver's native binding, without building it from source where a prebuilt
+	// binary exists.
+	await installOdbcBinding();
 	// Build the ai-lib packages' dist/ (imported by Positron at compile time, and by the ESM package
 	// bundling below via ai-credentials/types).
 	await buildAiLib();

@@ -190,10 +190,13 @@ allowBuilds:
   # Build scripts of the dependencies of Positron's workspace members.
   # open-remote-ssh: a git dependency, built from source by its prepare script.
   simple-socks@https://codeload.github.com/jeanp413/simple-socks/tar.gz/2ac739301a82d6baff04804ed494436a026acb60: true
-  # positron-data-driver-sqlite and positron-data-driver-odbc: native modules that the extensions
-  # load. The postinstall also builds a Node.js copy of better-sqlite3 for the server.
+  # positron-data-driver-sqlite: a native module that the extension loads. The postinstall also
+  # builds a Node.js copy of better-sqlite3 for the server.
   better-sqlite3@12.11.1: true
-  odbc@2.6.0: true
+  # positron-data-driver-odbc: its install script would build from source (the root's
+  # `buildFromSource`), which needs the unixODBC headers. The postinstall installs it instead,
+  # downloading the prebuilt N-API binary where there is one (see installOdbcBinding).
+  odbc@2.6.0: false
   # ai-provider-bridge (devDependency) and vitest's vite.
   esbuild@0.25.12: true
   # Install scripts that only print messages, or set up packages that nothing here uses: keytar
