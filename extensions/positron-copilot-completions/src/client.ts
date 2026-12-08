@@ -356,7 +356,10 @@ export class CopilotLanguageClient implements vscode.Disposable {
 
 		this.client = new LanguageClient(
 			'githubCopilotLanguageServer',
-			'GitHub Copilot Language Server',
+			// The library adds "server" or "client" after this name in its
+			// messages ("The {name} server crashed..."), so it must not end in
+			// "Server" itself.
+			'GitHub Copilot Completions',
 			serverOptions,
 			clientOptions,
 		);

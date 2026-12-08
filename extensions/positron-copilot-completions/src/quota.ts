@@ -116,8 +116,17 @@ function formatNumber(value: number): string {
 	return new Intl.NumberFormat(vscode.env.language, { maximumFractionDigits: 1 }).format(value);
 }
 
+/**
+ * Format the percentage of a quota left, rounded down so it never claims more
+ * than is left: 99.95% is "99%", not "100%". A remainder under 1% is "<1%"
+ * rather than "0%", which would read as used up.
+ */
 function formatPercent(percent: number): string {
-	return new Intl.NumberFormat(vscode.env.language, { style: 'percent', maximumFractionDigits: 0 }).format(percent / 100);
+	const format = new Intl.NumberFormat(vscode.env.language, { style: 'percent', maximumFractionDigits: 0 });
+	if (percent > 0 && percent < 1) {
+		return vscode.l10n.t('<{0}', format.format(0.01));
+	}
+	return format.format(Math.floor(percent) / 100);
 }
 
 function formatDate(value: string): string | undefined {
