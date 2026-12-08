@@ -101,6 +101,18 @@ describe('with the New UI off', () => {
 		expect([...gated, ...paletteGated].filter(command => !termIsDirectPart(command.precondition)).map(command => command.id)).toEqual([]);
 	});
 
+	it('shows the panel items in View > Appearance and the layout menu, and hides them with the New UI on', () => {
+		/** The panel items in both menus, shown in a window with these context values, or all of them. */
+		const panelItems = (values?: Record<string, unknown>) => [MenuId.MenubarAppearanceMenu, MenuId.LayoutControlMenuSubmenu].flatMap(menu => MenuRegistry.getMenuItems(menu)
+			.filter(item => isIMenuItem(item)
+				? item.command.id === 'workbench.action.togglePanel'
+				: item.submenu === MenuId.PanelPositionMenu || item.submenu === MenuId.PanelAlignmentMenu)
+			.filter(item => !values || !item.when || item.when.evaluate(context(values)))
+			.map(item => `${menu.id}: ${isIMenuItem(item) ? item.command.id : item.submenu.id}`));
+		expect({ registered: panelItems().length, off: panelItems({}), on: panelItems({ [NEW_UI_KEY]: true }) })
+			.toEqual({ registered: 4, off: panelItems(), on: [] });
+	});
+
 	it('keeps the Secondary Side Bar commands enabled with the New UI on', () => {
 		const ids = [
 			'workbench.action.toggleAuxiliaryBar',

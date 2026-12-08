@@ -62,10 +62,18 @@ export class TogglePanelAction extends Action2 {
 			keybinding: { primary: KeyMod.CtrlCmd | KeyCode.KeyJ, weight: KeybindingWeight.WorkbenchContrib },
 			menu: [
 				{
+					// --- Start Positron ---
+					// The New UI has no bottom panel, so leave it out of the menu.
+					when: PositronNewUIDisabledContext,
+					// --- End Positron ---
 					id: MenuId.MenubarAppearanceMenu,
 					group: '2_workbench_layout',
 					order: 5
 				}, {
+					// --- Start Positron ---
+					// The New UI has no bottom panel, so leave it out of the menu.
+					when: PositronNewUIDisabledContext,
+					// --- End Positron ---
 					id: MenuId.LayoutControlMenuSubmenu,
 					group: '0_workbench_layout',
 					order: 4
@@ -221,6 +229,10 @@ const AlignPanelActionConfigs: PanelActionConfig<PanelAlignment>[] = [
 ];
 
 MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
+	// --- Start Positron ---
+	// The New UI has no bottom panel, so leave it out of the menu.
+	when: PositronNewUIDisabledContext,
+	// --- End Positron ---
 	submenu: MenuId.PanelPositionMenu,
 	title: localize('positionPanel', "Panel Position"),
 	group: '3_workbench_layout_move',
@@ -260,6 +272,10 @@ PositionPanelActionConfigs.forEach((positionPanelAction, index) => {
 });
 
 MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
+	// --- Start Positron ---
+	// The New UI has no bottom panel, so leave it out of the menu.
+	when: PositronNewUIDisabledContext,
+	// --- End Positron ---
 	submenu: MenuId.PanelAlignmentMenu,
 	title: localize('alignPanel', "Align Panel"),
 	group: '3_workbench_layout_move',
