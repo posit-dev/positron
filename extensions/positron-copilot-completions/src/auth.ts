@@ -58,10 +58,26 @@ const SCOPE_SETS: readonly (readonly string[])[] = [
  * Find an existing GitHub session from Positron's authentication service
  * without prompting. In remote SSH this resolves through the local (UI side)
  * GitHub auth provider, so the remote host never runs its own sign-in.
+ *
+ * Copilot accepts any token from the Accounts menu's GitHub app whatever its
+ * scopes, so a session created by another extension with other scopes is
+ * reused rather than asking the user to sign in to GitHub a second time.
  */
 export async function findGitHubSession(): Promise<vscode.AuthenticationSession | undefined> {
+	// Known scope sets first: without an account, the workbench answers with
+	// the account this extension last signed in with, if it has one.
 	for (const scopes of SCOPE_SETS) {
 		const session = await vscode.authentication.getSession(GITHUB_PROVIDER_ID, scopes, { silent: true });
+		if (session) {
+			return session;
+		}
+	}
+	// Then any session of any signed-in account. Empty scopes match every
+	// session the provider holds for the account, and naming the account is
+	// what lets the workbench pick one: GitHub supports several accounts, and
+	// without it two sessions for one account would return nothing.
+	for (const account of await vscode.authentication.getAccounts(GITHUB_PROVIDER_ID)) {
+		const session = await vscode.authentication.getSession(GITHUB_PROVIDER_ID, [], { account, silent: true });
 		if (session) {
 			return session;
 		}
