@@ -147,24 +147,21 @@ function formatVariable(name: string, value: string, action: string): string {
 }
 
 /**
- * Formats the inherited variables: those known to be safe with their
- * values, then the names of all the others, one per line.
+ * Formats the inherited variables, one per line: those whose values are
+ * shown first, then the rest as `<set>` or `<empty>`.
  */
 function formatInherited(names: string[], env: Record<string, string>): string[] {
-	const lines: string[] = [];
-	const others: string[] = [];
+	const shown: string[] = [];
+	const hidden: string[] = [];
 	for (const name of names) {
+		const entry = `    ${name}=${redactEnvValue(name, env[name])}`;
 		if (isSafeName(name) && env[name] !== '') {
-			lines.push(`    ${name}=${redactEnvValue(name, env[name])}`);
+			shown.push(entry);
 		} else {
-			others.push(name);
+			hidden.push(entry);
 		}
 	}
-	if (others.length > 0) {
-		lines.push(`    <set> (${others.length}):`);
-		lines.push(...others.map(name => `      ${name}`));
-	}
-	return lines;
+	return [...shown, ...hidden];
 }
 
 /**

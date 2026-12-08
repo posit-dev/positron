@@ -51,7 +51,7 @@ describe('formatLaunchDetails', () => {
 			expect(text).not.toContain(canary);
 		}
 		expect(text).toContain('PYTHONHOME=/opt/does-not-exist');
-		expect(text).toMatch(/<set> \(13\):[^]*GITHUB_TOKEN/);
+		expect(text).toContain('    GITHUB_TOKEN=<set>');
 	});
 
 	test('prints no hidden value from the requested changes when the supervisor did not resolve them', () => {
@@ -117,10 +117,9 @@ describe('formatLaunchDetails', () => {
 			'  Inherited (5):',
 			'    HOME=/home/u',
 			'    LANG=C',
-			'    <set> (3):',
-			'      DATABASE_URL',
-			'      EDITOR',
-			'      GIT_TEMPLATE_DIR',
+			'    DATABASE_URL=<set>',
+			'    EDITOR=<set>',
+			'    GIT_TEMPLATE_DIR=<empty>',
 		]);
 	});
 
