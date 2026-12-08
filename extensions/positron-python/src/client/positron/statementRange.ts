@@ -115,17 +115,19 @@ function findDoctestStartLine(document: vscode.TextDocument, line: number, inden
 }
 
 /**
- * Whether a line that is not a prompt line follows a doctest example in the same
+ * Whether a line that is not part of an example follows a doctest example in the same
  * docstring, such as expected output, a blank line, or the closing quotes.
+ *
+ * Only `>>>` lines count, since a line of `...` can also be an Ellipsis in code.
  *
  * @param document The document to search
  * @param line The line to check
- * @returns Whether a prompt line comes before the line in the same docstring
+ * @returns Whether a `>>>` line comes before the line in the same docstring
  */
 function followsDoctestExample(document: vscode.TextDocument, line: number): boolean {
     for (let lineNum = line - 1; lineNum >= 0; lineNum -= 1) {
         const text = document.lineAt(lineNum).text;
-        if (matchDoctestPrompt(text)) {
+        if (matchDoctestPrompt(text)?.prompt === '>>>') {
             return true;
         }
         if (DOCSTRING_DELIMITER_REGEX.test(text)) {
@@ -152,16 +154,18 @@ function provideDoctestStatementRange(
     position: vscode.Position,
 ): positron.StatementRange | undefined {
     const prompt = matchDoctestPrompt(document.lineAt(position.line).text);
-    if (!prompt) {
+    let startLine: number | undefined;
+    if (prompt) {
+        startLine =
+            prompt.prompt === '>>>' ? position.line : findDoctestStartLine(document, position.line, prompt.indent);
+    }
+
+    // Not in an example. This includes a line of `...` with no `>>>` above it, such
+    // as `...` in expected output.
+    if (!prompt || startLine === undefined) {
         if (followsDoctestExample(document, position.line)) {
             return { code: '', range: document.lineAt(position.line).range };
         }
-        return undefined;
-    }
-
-    const startLine =
-        prompt.prompt === '>>>' ? position.line : findDoctestStartLine(document, position.line, prompt.indent);
-    if (startLine === undefined) {
         return undefined;
     }
 

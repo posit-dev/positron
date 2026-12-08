@@ -73,20 +73,24 @@ suite('PythonStatementRangeProvider', () => {
             '    return a + b', // 12
         ];
 
-        const doctestDocument = mock<vscode.TextDocument>({
-            lineCount: DOCTEST_LINES.length,
-            getText: () => DOCTEST_LINES.join('\n'),
-            lineAt: ((line: number) =>
-                mock<vscode.TextLine>({
-                    text: DOCTEST_LINES[line],
-                    range: new vscode.Range(line, 0, line, DOCTEST_LINES[line].length),
-                })) as vscode.TextDocument['lineAt'],
-        });
+        function mockDocument(lines: string[]) {
+            return mock<vscode.TextDocument>({
+                lineCount: lines.length,
+                getText: () => lines.join('\n'),
+                lineAt: ((line: number) =>
+                    mock<vscode.TextLine>({
+                        text: lines[line],
+                        range: new vscode.Range(line, 0, line, lines[line].length),
+                    })) as vscode.TextDocument['lineAt'],
+            });
+        }
 
-        async function provideDoctestRange(line: number) {
+        const doctestDocument = mockDocument(DOCTEST_LINES);
+
+        async function provideDoctestRange(line: number, document = doctestDocument) {
             const provider = new PythonStatementRangeProvider(serviceContainer);
             const result = await provider.provideStatementRange(
-                doctestDocument,
+                document,
                 new vscode.Position(line, 0),
                 new vscode.CancellationTokenSource().token,
             );
@@ -150,6 +154,34 @@ suite('PythonStatementRangeProvider', () => {
 
         test('falls back to the code provider outside the docstring', async () => {
             const { askedForServices: asked } = await provideDoctestRange(12);
+            assert.strictEqual(asked, true);
+        });
+
+        test('returns only the line, with no code, for a `...` line in expected output', async () => {
+            const document = mockDocument([
+                'def f():', // 0
+                '    """', // 1
+                '    >>> f()', // 2
+                '    Traceback (most recent call last):', // 3
+                '        ...', // 4
+                '    ValueError', // 5
+                '    """', // 6
+            ]);
+            assert.deepStrictEqual(await provideDoctestRange(4, document), {
+                code: '',
+                range: [4, 0, 4, 11],
+                askedForServices: false,
+            });
+        });
+
+        test('falls back to the code provider after an Ellipsis body', async () => {
+            const document = mockDocument([
+                'def f():', // 0
+                '    ...', // 1
+                '', // 2
+                'x = 1', // 3
+            ]);
+            const { askedForServices: asked } = await provideDoctestRange(3, document);
             assert.strictEqual(asked, true);
         });
     });
