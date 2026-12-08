@@ -181,6 +181,22 @@ describe('New UI contribution', () => {
 			expect({ panelVisible: visibleParts.has(Parts.PANEL_PART), maximized: rightColumnMaximized }).toEqual({ panelVisible: false, maximized: true });
 		});
 
+		it('bottom panel re-hide keeps the right column maximized when the saved layout had the panel open', async () => {
+			rightColumnMaximized = true;
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			await createContribution();
+
+			// Leaving the maximized state shows the saved panel before the layout
+			// reports the change.
+			rightColumnMaximized = false;
+			visibleParts.add(Parts.PANEL_PART);
+			partVisibilityEmitter.fire({ partId: Parts.PANEL_PART, visible: true });
+			maximizedEmitter.fire();
+			await timeout(0);
+
+			expect({ panelVisible: visibleParts.has(Parts.PANEL_PART), maximized: rightColumnMaximized }).toEqual({ panelVisible: false, maximized: true });
+		});
+
 		it('does not maximize the right column when the user restored it earlier', async () => {
 			rightColumnMaximized = true;
 			await createContribution();

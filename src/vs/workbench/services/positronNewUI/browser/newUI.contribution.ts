@@ -45,6 +45,13 @@ export class PositronNewUIStartupContribution extends Disposable implements IWor
 	 */
 	private _rightColumnJustRestored = false;
 
+	/**
+	 * Whether the right column was maximized as of the last maximized-change
+	 * event. When leaving the maximized state brings back a saved bottom panel,
+	 * the panel shows before that event fires.
+	 */
+	private _rightColumnMaximized = false;
+
 	constructor(
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
@@ -64,8 +71,10 @@ export class PositronNewUIStartupContribution extends Disposable implements IWor
 			return;
 		}
 
+		this._rightColumnMaximized = this._layoutService.isAuxiliaryBarMaximized();
 		this._register(this._layoutService.onDidChangeAuxiliaryBarMaximized(() => {
-			if (!this._layoutService.isAuxiliaryBarMaximized()) {
+			this._rightColumnMaximized = this._layoutService.isAuxiliaryBarMaximized();
+			if (!this._rightColumnMaximized) {
 				this._rightColumnJustRestored = true;
 				queueMicrotask(() => this._rightColumnJustRestored = false);
 			}
@@ -86,7 +95,7 @@ export class PositronNewUIStartupContribution extends Disposable implements IWor
 	 */
 	private onDidShowBottomPanel(): void {
 		const focusedBefore = getActiveElement();
-		const remaximize = this._rightColumnJustRestored;
+		const remaximize = this._rightColumnJustRestored || (this._rightColumnMaximized && !this._layoutService.isAuxiliaryBarMaximized());
 		// Hide it outside the layout's own show call.
 		queueMicrotask(() => {
 			if (this._layoutService.isVisible(Parts.PANEL_PART)) {
