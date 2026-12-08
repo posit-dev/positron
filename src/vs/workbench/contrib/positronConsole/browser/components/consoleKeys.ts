@@ -1,0 +1,32 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/**
+ * The parts of a keydown event that decide whether the key drives to the console input.
+ */
+interface ConsoleKeyEvent {
+	readonly key: string;
+	readonly ctrlKey: boolean;
+	readonly metaKey: boolean;
+	readonly shiftKey: boolean;
+	readonly altKey: boolean;
+}
+
+/**
+ * Determines whether a keydown in the console drives to the console input. A key that drives to
+ * the input scrolls the console to the bottom and focuses the input, so the user can type there.
+ *
+ * @param e The keydown event.
+ * @returns true if the key drives to the input; otherwise, false.
+ */
+export function drivesKeyToInput(e: ConsoleKeyEvent): boolean {
+	// Determine that a key is pressed without any modifiers.
+	const noModifierKey = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+
+	// Shift key is pressed without other modifiers.
+	const onlyShiftKey = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+	return noModifierKey || onlyShiftKey;
+}

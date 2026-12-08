@@ -16,6 +16,7 @@ import * as DOM from '../../../../../base/browser/dom.js';
 import { ConsoleInstanceItems } from './consoleInstanceItems.js';
 import { SubmittingOverlay } from './submittingOverlay.js';
 import { isWheelScrollUp } from './consoleWheel.js';
+import { drivesKeyToInput } from './consoleKeys.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { disposableTimeout } from '../../../../../base/common/async.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
@@ -526,9 +527,6 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			!e.shiftKey &&
 			!e.altKey;
 
-		// Shift key is pressed without other modifiers.
-		const onlyShiftKey = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-
 		// Calculates the page height.
 		const pageHeight = () =>
 			Math.max(
@@ -632,7 +630,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		}
 
 		// Typing keys get driven to the input.
-		if (noModifierKey || onlyShiftKey) {
+		if (drivesKeyToInput(e)) {
 			scrollToBottom();
 			props.positronConsoleInstance.focusInput();
 			return;
