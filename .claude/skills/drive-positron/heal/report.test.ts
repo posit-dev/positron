@@ -43,6 +43,27 @@ test('the status has one line per job, and heal links its PR', () => {
 	assert.equal(statusText(night(), st()), '\u{1F7E2} Linux smoke \u00b7 10 passed\n\u26AA Heal \u00b7 nothing to fix\n\n\u2192 <https://run|see the run>');
 });
 
+test('a fix heals its smoke case only once verified, and a ready fix names a caveat', () => {
+	const linux = smoke({ passed: 9, failed: 1, rerun: true, held: ['a'] });
+	const lines = (n: Night) => statusLines(n, st({ linux }));
+	const fix = (extra: Partial<Finding> = {}) => f('a', { outcome: 'fixed', commit: 'abc', ...extra });
+	assert.deepEqual(
+		[
+			lines(night({ findings: [fix()], state: { gate: 'pass' } })),
+			lines(night({ findings: [fix()], state: { gate: 'fail' } })),
+			lines(night({ findings: [fix()], state: { gate: 'pass' }, jobFailed: 'Fixer' }))[0],
+			lines(night({ findings: [fix({ checksChanged: true, reviewVerdict: 'revise' })], state: { gate: 'pass' } }))[1],
+			lines(night({ findings: [fix({ reviewVerdict: 'revise' })], state: { gate: 'pass' } }))[1],
+		],
+		[
+			['\u{1F7E2} Linux smoke \u00b7 9 passed, 1 fixed by heal', '\u{1F527} Heal \u00b7 1 fix ready'],
+			['\u{1F534} Linux smoke \u00b7 1 failed, 9 passed', '\u{1F527} Heal \u00b7 1 fix not verified'],
+			'\u{1F534} Linux smoke \u00b7 1 failed, 9 passed',
+			'\u{1F527} Heal \u00b7 1 fix ready (changes the checks)',
+			'\u{1F527} Heal \u00b7 1 fix ready (review wants changes)',
+		]);
+});
+
 test('a smoke line says flaky, failed, not rerun and not launched apart', () => {
 	const line = (c: SmokeCounts | null) => statusLines(night(), st({ linux: c, healOn: false }))[0];
 	assert.deepEqual(

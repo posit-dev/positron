@@ -309,8 +309,11 @@ function healLine(n: Night, st: Status): string {
 	if (n.state.wholesale) { return `${WARN} Heal${DOT}no fixer ran: smoke broke wholesale`; }
 	if (n.state.scopeViolation) { return `${WARN} Heal${DOT}stopped: a fixer edited outside the skill`; }
 	const c = counts(n);
+	// A ready fix that changes the checks that judged it, or that the reviewer still wants changed, says so.
+	const fixes = n.findings.filter(kept);
+	const caveat = fixes.some(f => f.checksChanged) ? ' (changes the checks)' : fixes.some(f => f.reviewVerdict === 'revise') ? ' (review wants changes)' : '';
 	const parts = [
-		c.fixed ? `${s(c.fixed, 'fix', 'fixes')} ${unverified(n) === null ? 'ready' : 'not verified'}` : '',
+		c.fixed ? `${s(c.fixed, 'fix', 'fixes')} ${unverified(n) === null ? `ready${caveat}` : 'not verified'}` : '',
 		n.findings.some(f => f.outcome === 'flake') ? s(n.findings.filter(f => f.outcome === 'flake').length, 'flake') : '',
 		c.product ? s(c.product, 'product bug') : '',
 		c.rejected + c.notAttempted ? `${c.rejected + c.notAttempted} not fixed` : '',
@@ -324,7 +327,9 @@ function healLine(n: Night, st: Status): string {
 
 /** One status line per job: Linux smoke, Windows smoke when it ran, and heal. */
 export function statusLines(n: Night, st: Status): string[] {
-	const healed = new Set(n.findings.filter(f => kept(f) || f.outcome === 'resolved').map(title));
+	// A fix counts as healing its case only once it is verified; until then the case still reads as failed.
+	const verified = unverified(n) === null;
+	const healed = new Set(n.findings.filter(f => (verified && kept(f)) || f.outcome === 'resolved').map(title));
 	const flaked = new Set(n.findings.filter(f => f.outcome === 'flake').map(title));
 	// With heal on, the heal line says what broke; with it off, the Linux line must.
 	const linuxAfter = st.healOn ? null : n.jobFailed ? `the run broke at "${n.jobFailed}"` : n.problems?.length ? 'some report files were unreadable' : null;
