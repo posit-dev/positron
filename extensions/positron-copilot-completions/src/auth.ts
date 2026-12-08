@@ -66,9 +66,10 @@ export async function findGitHubSession(): Promise<vscode.AuthenticationSession 
 			return session;
 		}
 	}
-	// Neither silent nor createIfNone: returns undefined without prompting, but
-	// adds a "Sign in with GitHub to use ..." entry to the Accounts menu.
-	return vscode.authentication.getSession(GITHUB_PROVIDER_ID, SCOPE_SETS[0], {});
+	// No `getSession(..., {})` fallback here: that would add a "Sign in with
+	// GitHub to use ..." entry and badge to the Accounts menu for every user
+	// with AI on, Copilot or not. The status bar item offers sign-in instead.
+	return undefined;
 }
 
 /** Prompt the user to sign in to GitHub through Positron's Accounts flow. */
