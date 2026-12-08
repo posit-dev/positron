@@ -177,7 +177,7 @@ suite('positron-path-budget', () => {
 		test('prunes the Copilot language server agent SDK, keeps the server', () => {
 			assert.deepStrictEqual([
 				'node_modules/@github/copilot-language-server/dist/node_modules/zod/v4/index.js',
-				'node_modules/@github/copilot-language-server/dist/node_modules/@github/copilot-sdk/package.json',
+				'node_modules/@github/copilot-language-server/dist/node_modules/@microsoft/copilot-sdk/package.json',
 				'node_modules/@github/copilot-language-server/dist/policy-templates/win32/IDEGitHubCopilot.admx',
 				'node_modules/@github/copilot-language-server/dist/main.js',
 				'node_modules/@github/copilot-language-server/dist/compiled/darwin/arm64/keytar.node',
