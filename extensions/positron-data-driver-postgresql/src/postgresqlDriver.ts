@@ -447,6 +447,27 @@ function renderGgsqlCode(fields: PostgresConnectionFields): positron.ConnectionC
 	};
 }
 
+/** The languages that the driver can generate connection code for. */
+const SUPPORTED_LANGUAGE_IDS = ['python', 'r', 'ggsql'];
+
+/**
+ * The mechanisms that never have ggsql code, because renderGgsqlCode cannot express them as an ODBC
+ * string. A Local Server connection has no host, a client certificate connection always has
+ * certificate files, and a Workbench Entra ID connection always needs a token.
+ */
+const MECHANISMS_WITHOUT_GGSQL = new Set([LOCAL_SERVER_MECHANISM_ID, CERT_MECHANISM_ID, ENTRA_MECHANISM_ID]);
+
+/**
+ * Returns the languages that Connect With offers for a connection that uses the given mechanism. A
+ * connection string can also be one that ggsql cannot express (a socket host or certificate files),
+ * but it is secret, so it is not available here and ggsql stays offered.
+ */
+export function postgresqlConnectionLanguageIds(mechanismId: string): string[] {
+	return MECHANISMS_WITHOUT_GGSQL.has(mechanismId)
+		? SUPPORTED_LANGUAGE_IDS.filter(languageId => languageId !== 'ggsql')
+		: SUPPORTED_LANGUAGE_IDS;
+}
+
 /**
  * Generates the connection code variants for the given language from normalized fields. Returns an
  * empty array when the fields could not be built (a required parameter was missing), the language is
@@ -771,8 +792,11 @@ export function createPostgreSQLDriver(
 		name: 'PostgreSQL',
 		description: vscode.l10n.t('Connect to a PostgreSQL database server'),
 		iconSvg,
-		supportedLanguageIds: ['python', 'r', 'ggsql'],
+		supportedLanguageIds: SUPPORTED_LANGUAGE_IDS,
 		mechanisms,
+		async getSupportedLanguageIds(mechanismId: string): Promise<string[]> {
+			return postgresqlConnectionLanguageIds(mechanismId);
+		},
 		async connect(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnection> {
 			switch (mechanismId) {
 				case PASSWORD_MECHANISM_ID: {

@@ -5,8 +5,11 @@
 
 import * as assert from 'assert';
 import * as positron from 'positron';
+import * as vscode from 'vscode';
 import { PostgreSQLClient } from '../postgresqlClient.js';
 import { buildPgClient, connectionTarget, PostgreSQLConnection, PostgreSQLConnectionConfig } from '../postgresqlConnection.js';
+import { createPostgreSQLDriver } from '../postgresqlDriver.js';
+import { PostgresDataExplorerRpcHandler } from '../postgresqlDataExplorerRpcHandler.js';
 import { createSchemaNode } from '../postgresqlNodes.js';
 
 // Default config for tests -- not used to connect, just to construct.
@@ -790,5 +793,37 @@ suite('PostgreSQL SSL Options', () => {
 		assert.deepStrictEqual(
 			{ permissive: await sslOf({ ssl: true }), off: await sslOf({ ssl: false }) },
 			{ permissive: { rejectUnauthorized: false }, off: false });
+	});
+});
+
+suite('PostgreSQL Connect With Languages', () => {
+	// Complete, non-secret settings for each mechanism, so that code generation has what it needs.
+	const paramsByMechanism: Record<string, positron.DataConnectionParameterValues> = {
+		password: { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales' },
+		localServer: { user: 'alice', database: 'sales' },
+		clientCert: { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales', sslcert: '/certs/client.crt', sslkey: '/certs/client.key' },
+		'workbench-entra': { host: 'srv.postgres.database.azure.com', port: 5432, user: 'alice', database: 'sales' },
+		connectionString: { connectionString: 'postgresql://alice@db.example.com/sales' },
+	};
+
+	// Connect With must offer ggsql only for the mechanisms that get ggsql code, because choosing a
+	// language with no code shows an error.
+	test('offers ggsql only where ggsql code is generated', async () => {
+		const extension = vscode.extensions.getExtension('positron.positron-data-driver-postgresql')!;
+		const context = { extensionPath: extension.extensionPath } as vscode.ExtensionContext;
+		const driver = createPostgreSQLDriver(context, {} as PostgresDataExplorerRpcHandler);
+		const ggsql: Record<string, { offered: boolean; generated: boolean }> = {};
+		for (const [mechanismId, params] of Object.entries(paramsByMechanism)) {
+			const languageIds = await driver.getSupportedLanguageIds!(mechanismId, params);
+			const code = await driver.generateConnectionCode!(mechanismId, 'ggsql', params);
+			ggsql[mechanismId] = { offered: languageIds.includes('ggsql'), generated: code.length > 0 };
+		}
+		assert.deepStrictEqual(ggsql, {
+			password: { offered: true, generated: true },
+			localServer: { offered: false, generated: false },
+			clientCert: { offered: false, generated: false },
+			'workbench-entra': { offered: false, generated: false },
+			connectionString: { offered: true, generated: true },
+		});
 	});
 });
