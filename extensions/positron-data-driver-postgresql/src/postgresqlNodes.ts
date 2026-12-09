@@ -79,7 +79,7 @@ export function createSchemasGroupNode(client: PostgreSQLClient, host: IPostgres
 		kind: positron.DataConnectionNodeKind.GroupSchemas,
 		async getChildren() {
 			const result = await client.query(
-				`SELECT schema_name FROM information_schema.schemata WHERE schema_name <> 'information_schema' AND schema_name NOT LIKE 'pg\\_%' ORDER BY schema_name`
+				`SELECT schema_name FROM information_schema.schemata WHERE schema_name <> 'information_schema' AND left(schema_name, 3) <> 'pg_' ORDER BY schema_name`
 			);
 			return result.rows.map(row => createSchemaNode(client, host, database, row.schema_name));
 		},

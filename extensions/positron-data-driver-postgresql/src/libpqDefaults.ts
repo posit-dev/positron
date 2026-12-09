@@ -8,11 +8,92 @@
 // Connections pane must mean the same thing as the generated code.
 
 import { promises as fsPromises } from 'fs';
+import * as net from 'net';
+import * as os from 'os';
 import * as path from 'path';
 
 /** Whether a string is a PostgreSQL URL, which libpq recognizes by its scheme. */
 function isPostgresUrl(connectionString: string): boolean {
 	return /^postgres(?:ql)?:\/\//i.test(connectionString.trim());
+}
+
+/** Parses a PostgreSQL URL. Undefined when the string is not a URL or has another scheme. */
+function parsePostgresUrl(connectionString: string): URL | undefined {
+	try {
+		const url = new URL(connectionString);
+		return url.protocol === 'postgresql:' || url.protocol === 'postgres:' ? url : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The libpq keywords that pg reads with the same meaning. Every setting of a keyword/value string must
+ * be one of these or one of IGNORABLE_KEYWORDS, so that the pane connects where libpq would.
+ */
+const SUPPORTED_KEYWORDS = new Set([
+	'host', 'port', 'dbname', 'user', 'password', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert',
+	'application_name', 'fallback_application_name', 'options', 'client_encoding',
+]);
+
+/**
+ * The libpq keywords that pg ignores but that change neither the server it connects to nor its
+ * security: timeouts, keepalives, and TLS details that the server accepts either way.
+ */
+const IGNORABLE_KEYWORDS = new Set([
+	'connect_timeout', 'keepalives', 'keepalives_idle', 'keepalives_interval', 'keepalives_count',
+	'tcp_user_timeout', 'sslcompression', 'sslsni', 'sslnegotiation',
+]);
+
+/**
+ * The other keywords that libpq accepts (PostgreSQL 18). pg ignores them, and each one changes which
+ * server is used, how it is chosen, or how the connection is secured, so a string that sets one is
+ * rejected.
+ */
+const UNSUPPORTED_KEYWORDS = new Set([
+	'hostaddr', 'passfile', 'service', 'target_session_attrs', 'load_balance_hosts', 'require_auth',
+	'channel_binding', 'replication', 'gssencmode', 'requiressl', 'sslpassword', 'sslcertmode',
+	'sslcrl', 'sslcrldir', 'sslkeylogfile', 'requirepeer', 'ssl_min_protocol_version',
+	'ssl_max_protocol_version', 'min_protocol_version', 'max_protocol_version', 'krbsrvname', 'gsslib',
+	'gssdelegation', 'scram_client_key', 'scram_server_key', 'oauth_issuer', 'oauth_client_id',
+	'oauth_client_secret', 'oauth_scope',
+]);
+
+/** Why a keyword/value connection string cannot be used. */
+export type KeywordValueProblem =
+	// The string is not keyword/value syntax.
+	| { kind: 'syntax' }
+	// A keyword that libpq does not know, which libpq would also reject.
+	| { kind: 'unknownKeyword'; keyword: string }
+	// A libpq keyword that pg cannot carry (see UNSUPPORTED_KEYWORDS).
+	| { kind: 'unsupportedKeyword'; keyword: string }
+	// Several hosts or ports, for libpq's failover; pg connects to one host only.
+	| { kind: 'multipleHosts' };
+
+/**
+ * Finds why a keyword/value connection string cannot be converted to a URL that pg reads as libpq
+ * would. Undefined when it can be, or when the string is a URL.
+ */
+export function findKeywordValueProblem(connectionString: string): KeywordValueProblem | undefined {
+	if (isPostgresUrl(connectionString)) {
+		return undefined;
+	}
+	const settings = parseKeywordValueConnectionString(connectionString);
+	if (!settings) {
+		return { kind: 'syntax' };
+	}
+	for (const [keyword, value] of settings) {
+		if ((keyword === 'host' || keyword === 'port') && value.includes(',')) {
+			return { kind: 'multipleHosts' };
+		}
+		if (UNSUPPORTED_KEYWORDS.has(keyword)) {
+			return { kind: 'unsupportedKeyword', keyword };
+		}
+		if (!SUPPORTED_KEYWORDS.has(keyword) && !IGNORABLE_KEYWORDS.has(keyword)) {
+			return { kind: 'unknownKeyword', keyword };
+		}
+	}
+	return undefined;
 }
 
 /**
@@ -91,14 +172,15 @@ export function toUrlDatabasePath(database: string): string {
  * is returned unchanged. A libpq keyword/value string is converted to `postgresql:///<dbname>` with
  * every other setting as a query parameter, which both libpq and pg accept. Query parameters avoid
  * two problems with the host part of a URL: a socket directory cannot go there, and pg keeps the
- * brackets of an IPv6 host. Undefined when the string is neither form.
+ * brackets of an IPv6 host. Undefined when the string is neither form, or when it is a keyword/value
+ * string that pg cannot read as libpq would (see findKeywordValueProblem).
  */
 export function toPostgresUrl(connectionString: string): string | undefined {
 	if (isPostgresUrl(connectionString)) {
 		return connectionString;
 	}
 	const settings = parseKeywordValueConnectionString(connectionString);
-	if (!settings) {
+	if (!settings || findKeywordValueProblem(connectionString)) {
 		return undefined;
 	}
 	const url = new URL('postgresql:///');
@@ -115,80 +197,110 @@ export function toPostgresUrl(connectionString: string): string | undefined {
 /** The mask substituted for a password when redacting a connection string for display. */
 const REDACTED_PASSWORD = '****';
 
+/** The settings that hold a secret: the password, and the passphrase of the client key. */
+const SECRET_SETTINGS = ['password', 'sslpassword'];
+
 /**
- * Produces a display-safe form of a connection string by masking the embedded password, used as the
- * field placeholder when editing an existing connection-string connection. Handles the URL form
- * (postgresql://user:password@host/db, or a `password` query parameter) by parsing and re-serializing
- * with the password masked, and the key=value form (password=secret) by masking the password value in
- * place. A quoted or unquoted value can hold backslash escapes, as in libpq, so an escaped quote or
- * space does not end the masked value early. Returns the input
- * unchanged when no password is present.
+ * Produces a display-safe form of a connection string by masking its secrets (the password and the
+ * client key passphrase), used as the field placeholder when editing an existing connection-string
+ * connection. A URL (postgresql://user:password@host/db, with secrets also possible as query
+ * parameters) is parsed and re-serialized with the secrets masked. A URL that does not parse, such as
+ * one with several hosts, has the same parts masked in place. A keyword/value string has the values
+ * masked in place; a quoted or unquoted value can hold backslash escapes, as in libpq, so an escaped
+ * quote or space does not end the masked value early. Returns the input unchanged when it holds no
+ * secret.
  */
 export function redactConnectionString(connectionString: string): string {
-	// URL form: mask the password component, then re-serialize. Re-encoding is acceptable here since
-	// the result is only ever shown as a read-only placeholder, never used to connect.
-	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			if (!url.password && !url.searchParams.has('password')) {
-				return connectionString;
-			}
-			if (url.password) {
-				url.password = REDACTED_PASSWORD;
-			}
-			if (url.searchParams.has('password')) {
-				url.searchParams.set('password', REDACTED_PASSWORD);
-			}
-			return url.toString();
+	// Re-encoding is acceptable here since the result is only ever shown as a read-only placeholder,
+	// never used to connect.
+	const url = parsePostgresUrl(connectionString);
+	if (url) {
+		const secrets = SECRET_SETTINGS.filter(name => url.searchParams.has(name));
+		if (!url.password && secrets.length === 0) {
+			return connectionString;
 		}
-	} catch {
-		// Not a URL; fall through to DSN handling.
+		if (url.password) {
+			url.password = REDACTED_PASSWORD;
+		}
+		for (const name of secrets) {
+			url.searchParams.set(name, REDACTED_PASSWORD);
+		}
+		return url.toString();
 	}
 
-	// key=value DSN form: mask the value of any password / pgpassword key, preserving the rest.
+	if (isPostgresUrl(connectionString)) {
+		return connectionString
+			.replace(/^(?<prefix>\s*postgres(?:ql)?:\/\/[^:@/?#]*:)[^@/?#]*(?=@)/i, `$<prefix>${REDACTED_PASSWORD}`)
+			.replace(/(?<name>[?&](?:ssl)?password=)[^&#]*/gi, `$<name>${REDACTED_PASSWORD}`);
+	}
+
 	return connectionString.replace(
-		/\b(password|pgpassword)(\s*=\s*)('(?:[^'\\]|\\.)*'?|"[^"]*"|(?:\\.|[^\s\\])+)/gi,
-		`$1$2${REDACTED_PASSWORD}`
+		/\b(?<name>(?:ssl|pg)?password)(?<separator>\s*=\s*)(?:'(?:[^'\\]|\\.)*'?|"[^"]*"|(?:\\.|[^\s\\])+)/gi,
+		`$<name>$<separator>${REDACTED_PASSWORD}`
 	);
 }
 
 /**
- * Returns a URL connection string that asks pg to read `sslmode` with libpq semantics. pg 8 treats
+ * Returns the CA certificate file that libpq uses by default for `sslmode=verify-ca`: the file named
+ * by PGSSLROOTCERT, or else `~/.postgresql/root.crt` (`%APPDATA%\postgresql\root.crt` on Windows).
+ * Undefined when that file does not exist.
+ * @param exists Tells whether a path exists. Overridden in tests.
+ */
+export async function findDefaultRootCertificate(
+	exists: (candidate: string) => Promise<boolean> = pathExists
+): Promise<string | undefined> {
+	const candidate = process.env.PGSSLROOTCERT || (process.platform === 'win32'
+		? path.join(process.env.APPDATA ?? '', 'postgresql', 'root.crt')
+		: path.join(os.homedir(), '.postgresql', 'root.crt'));
+	return await exists(candidate) ? candidate : undefined;
+}
+
+/**
+ * Returns a URL connection string that asks pg to read `sslmode` as libpq does. pg 8 treats
  * `prefer`, `require` and `verify-ca` as `verify-full`, so a provider URL with `sslmode=require`
  * fails against a server whose certificate is not publicly trusted (Amazon RDS, for example), while
- * libpq connects. The `uselibpqcompat` parameter is read by pg's connection string parser and is not
- * sent to the server. A string that already sets it, or that is not a PostgreSQL URL, is returned
- * unchanged.
+ * libpq connects. The `uselibpqcompat` parameter turns on pg's libpq reading and is not sent to the
+ * server. It does not cover three cases, which are changed here:
+ * - `allow` (try without SSL, then with it) becomes `prefer` (try with SSL, then without it; see
+ *   withoutPreferredSsl), so that it connects to the same servers.
+ * - `verify-ca` with no `sslrootcert` gets libpq's default CA file. When there is none, libpq fails
+ *   and pg throws; it becomes `verify-full` instead, which pg used before and which also checks the
+ *   host name.
+ * - A server that refuses SSL under `prefer` (see withoutPreferredSsl).
+ * A string that already sets `uselibpqcompat`, or that is not a PostgreSQL URL, is returned unchanged.
+ * @param defaultRootCertificate libpq's default CA file, when it exists (see
+ *   findDefaultRootCertificate).
  */
-export function withLibpqSslModes(connectionString: string): string {
-	let url: URL;
-	try {
-		url = new URL(connectionString);
-	} catch {
+export function withLibpqSslModes(connectionString: string, defaultRootCertificate?: string): string {
+	const url = parsePostgresUrl(connectionString);
+	if (!url || url.searchParams.has('uselibpqcompat')) {
 		return connectionString;
 	}
-	if ((url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') || url.searchParams.has('uselibpqcompat')) {
-		return connectionString;
+	const sslmode = url.searchParams.get('sslmode');
+	if (sslmode === 'allow') {
+		url.searchParams.set('sslmode', 'prefer');
+	} else if (sslmode === 'verify-ca' && !url.searchParams.get('sslrootcert')) {
+		if (defaultRootCertificate) {
+			url.searchParams.set('sslrootcert', defaultRootCertificate);
+		} else {
+			url.searchParams.set('sslmode', 'verify-full');
+		}
 	}
 	url.searchParams.set('uselibpqcompat', 'true');
 	return url.toString();
 }
 
 /**
- * Returns a copy of a PostgreSQL URL with `sslmode=prefer` changed to `sslmode=disable`, for the
- * second attempt that libpq makes when the server refuses SSL under `prefer`. pg makes no second
- * attempt: with `uselibpqcompat`, `prefer` only skips the certificate check, so a server without SSL
- * ends the connection. Undefined for any other string, so that no other mode falls back to an
- * unencrypted connection.
+ * Returns a copy of a PostgreSQL URL with `sslmode=prefer` (or `allow`, which withLibpqSslModes reads
+ * as `prefer`) changed to `sslmode=disable`, for the second attempt that libpq makes when the server
+ * refuses SSL. pg makes no second attempt: with `uselibpqcompat`, `prefer` only skips the certificate
+ * check, so a server without SSL ends the connection. Undefined for any other string, so that no
+ * other mode falls back to an unencrypted connection.
  */
 export function withoutPreferredSsl(connectionString: string): string | undefined {
-	let url: URL;
-	try {
-		url = new URL(connectionString);
-	} catch {
-		return undefined;
-	}
-	if ((url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') || url.searchParams.get('sslmode') !== 'prefer') {
+	const url = parsePostgresUrl(connectionString);
+	const sslmode = url?.searchParams.get('sslmode');
+	if (!url || (sslmode !== 'prefer' && sslmode !== 'allow')) {
 		return undefined;
 	}
 	url.searchParams.set('sslmode', 'disable');
@@ -213,24 +325,77 @@ async function pathExists(candidate: string): Promise<boolean> {
 }
 
 /**
- * Finds the directory of the local server's Unix domain socket for the given port, the first of
- * `directories` that holds `.s.PGSQL.<port>`. libpq looks for the socket in its compiled-in
- * directory when no host is given, but pg connects over TCP to localhost instead. On Debian and
- * Ubuntu the default server configuration allows passwordless (peer) login only over the socket, so
- * without this the local-server mechanism fails there. Undefined when no socket is found.
+ * How long to wait for a Unix domain socket to accept a connection. A running local server accepts
+ * at once and a stale socket file is refused at once, so this bounds only a server that is hung.
+ */
+const SOCKET_CHECK_TIMEOUT_MS = 1_000;
+
+/**
+ * Whether a Unix domain socket accepts a connection. A socket file stays behind when a server stops
+ * without cleaning up (a crash, or an uninstall), and connecting to it fails. The check connects and
+ * closes at once, which the server logs as an incomplete startup packet.
+ */
+function socketAcceptsConnections(socketPath: string): Promise<boolean> {
+	return new Promise(resolve => {
+		const socket = net.connect({ path: socketPath });
+		const finish = (accepted: boolean) => {
+			socket.destroy();
+			resolve(accepted);
+		};
+		socket.setTimeout(SOCKET_CHECK_TIMEOUT_MS, () => finish(false));
+		socket.once('connect', () => finish(true));
+		socket.once('error', () => finish(false));
+	});
+}
+
+/**
+ * Finds the directory of the local server's Unix domain socket for the given port: the first of
+ * `directories` whose `.s.PGSQL.<port>` accepts a connection. libpq looks for the socket in its
+ * compiled-in directory when no host is given, but pg connects over TCP to localhost instead. On
+ * Debian and Ubuntu the default server configuration allows passwordless (peer) login only over the
+ * socket, so without this the local-server mechanism fails there. A socket file that refuses
+ * connections is skipped, so that a stale file does not hide a server that listens on TCP (in a
+ * container, for example). Undefined when no socket accepts a connection.
  * @param port The server port, which names the socket file.
  * @param directories The directories to look in, in order.
- * @param exists Tells whether a path exists. Overridden in tests.
+ * @param accepts Tells whether a socket accepts a connection. Overridden in tests.
  */
 export async function findLocalSocketDirectory(
 	port: number,
 	directories: readonly string[] = DEFAULT_SOCKET_DIRECTORIES,
-	exists: (candidate: string) => Promise<boolean> = pathExists
+	accepts: (socketPath: string) => Promise<boolean> = socketAcceptsConnections
 ): Promise<string | undefined> {
 	for (const directory of directories) {
-		if (await exists(path.join(directory, `.s.PGSQL.${port}`))) {
+		if (await accepts(path.join(directory, `.s.PGSQL.${port}`))) {
 			return directory;
 		}
 	}
 	return undefined;
+}
+
+/**
+ * Returns a PostgreSQL URL that connects through the local server's Unix domain socket when it names
+ * no host, as libpq does. pg connects over TCP to localhost instead, so a URL such as
+ * `postgresql:///sales` (or `dbname=sales`) would fail where the generated code connects. The socket
+ * directory goes in the `host` query parameter. The string is returned unchanged when it names a
+ * host, when PGHOST is set (pg reads it, as libpq does), or when no local socket accepts a connection.
+ * @param env The environment, for PGHOST and PGPORT. Overridden in tests.
+ * @param findSocket Finds the socket directory for a port. Overridden in tests.
+ */
+export async function withLocalSocketHost(
+	connectionString: string,
+	env: NodeJS.ProcessEnv = process.env,
+	findSocket: (port: number) => Promise<string | undefined> = findLocalSocketDirectory
+): Promise<string> {
+	const url = parsePostgresUrl(connectionString);
+	if (!url || url.hostname || url.searchParams.get('host') || env.PGHOST) {
+		return connectionString;
+	}
+	const port = Number(url.searchParams.get('port') || url.port || env.PGPORT) || 5432;
+	const directory = await findSocket(port);
+	if (!directory) {
+		return connectionString;
+	}
+	url.searchParams.set('host', directory);
+	return url.toString();
 }

@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import type { Client } from 'pg';
 import * as positron from 'positron';
 import { ConnectionOptions } from 'tls';
-import { toUrlDatabasePath, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults.js';
+import { findDefaultRootCertificate, toUrlDatabasePath, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults.js';
 import { PostgreSQLClient } from './postgresqlClient.js';
 import { createDatabasesGroupNode, createSchemasGroupNode, IPostgresConnectionHost } from './postgresqlNodes.js';
 import { IPostgresDataExplorerHost, POSTGRESQL_DATA_EXPLORER_PROVIDER_ID } from './postgresqlDataExplorerRpcHandler.js';
@@ -141,7 +141,9 @@ export async function buildPgClient(config: PostgreSQLConnectionConfig, database
 		const connectionString = database !== undefined
 			? withConnectionStringDatabase(config.connectionString, database)
 			: config.connectionString;
-		return new Client({ connectionString: withLibpqSslModes(connectionString), ...keepAlive });
+		// libpq's default CA file is looked up for each client, as libpq does on each connect.
+		const defaultRootCertificate = await findDefaultRootCertificate();
+		return new Client({ connectionString: withLibpqSslModes(connectionString, defaultRootCertificate), ...keepAlive });
 	}
 	return new Client({
 		host: config.host,

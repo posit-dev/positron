@@ -797,13 +797,15 @@ suite('PostgreSQL SSL Options', () => {
 });
 
 suite('PostgreSQL Connect With Languages', () => {
-	// Complete, non-secret settings for each mechanism, so that code generation has what it needs.
-	const paramsByMechanism: Record<string, positron.DataConnectionParameterValues> = {
-		password: { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales' },
-		localServer: { user: 'alice', database: 'sales' },
-		clientCert: { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales', sslcert: '/certs/client.crt', sslkey: '/certs/client.key' },
-		'workbench-entra': { host: 'srv.postgres.database.azure.com', port: 5432, user: 'alice', database: 'sales' },
-		connectionString: { connectionString: 'postgresql://alice@db.example.com/sales' },
+	// Complete, non-secret settings for each case, as [mechanism id, settings], so that code generation
+	// has what it needs.
+	const cases: Record<string, [string, positron.DataConnectionParameterValues]> = {
+		password: ['password', { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales' }],
+		passwordSocket: ['password', { host: '/var/run/postgresql', port: 5432, user: 'alice', database: 'sales' }],
+		localServer: ['localServer', { user: 'alice', database: 'sales' }],
+		clientCert: ['clientCert', { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales', sslcert: '/certs/client.crt', sslkey: '/certs/client.key' }],
+		entra: ['workbench-entra', { host: 'srv.postgres.database.azure.com', port: 5432, user: 'alice', database: 'sales' }],
+		connectionString: ['connectionString', { connectionString: 'postgresql://alice@db.example.com/sales' }],
 	};
 
 	// Connect With must offer ggsql only for the mechanisms that get ggsql code, because choosing a
@@ -813,16 +815,17 @@ suite('PostgreSQL Connect With Languages', () => {
 		const context = { extensionPath: extension.extensionPath } as vscode.ExtensionContext;
 		const driver = createPostgreSQLDriver(context, {} as PostgresDataExplorerRpcHandler);
 		const ggsql: Record<string, { offered: boolean; generated: boolean }> = {};
-		for (const [mechanismId, params] of Object.entries(paramsByMechanism)) {
+		for (const [name, [mechanismId, params]] of Object.entries(cases)) {
 			const languageIds = await driver.getSupportedLanguageIds!(mechanismId, params);
 			const code = await driver.generateConnectionCode!(mechanismId, 'ggsql', params);
-			ggsql[mechanismId] = { offered: languageIds.includes('ggsql'), generated: code.length > 0 };
+			ggsql[name] = { offered: languageIds.includes('ggsql'), generated: code.length > 0 };
 		}
 		assert.deepStrictEqual(ggsql, {
 			password: { offered: true, generated: true },
+			passwordSocket: { offered: false, generated: false },
 			localServer: { offered: false, generated: false },
 			clientCert: { offered: false, generated: false },
-			'workbench-entra': { offered: false, generated: false },
+			entra: { offered: false, generated: false },
 			connectionString: { offered: true, generated: true },
 		});
 	});

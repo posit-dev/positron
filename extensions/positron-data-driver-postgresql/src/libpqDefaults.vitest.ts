@@ -4,10 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
+import { createServer, Server } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { Client } from 'pg';
-import { findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults';
+import { findDefaultRootCertificate, findKeywordValueProblem, findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes, withLocalSocketHost, withoutPreferredSsl } from './libpqDefaults';
 
 describe('parseKeywordValueConnectionString', () => {
 	it('follows libpq quoting and escaping rules', () => {
@@ -28,6 +29,33 @@ describe('parseKeywordValueConnectionString', () => {
 	it('rejects strings that are not keyword/value settings', () => {
 		const invalid = ['', '   ', 'db.example.com', 'host', 'host=x =y', `password='unterminated`];
 		expect(invalid.map(parseKeywordValueConnectionString)).toEqual(invalid.map(() => undefined));
+	});
+});
+
+describe('findKeywordValueProblem', () => {
+	it('rejects settings that pg cannot read as libpq would', () => {
+		expect([
+			'host=h dbname=sales connect_timeout=10 application_name=positron',
+			'postgresql://h/sales?service=analytics',
+			'host=h dbname=sales hots=typo',
+			'Server=db.postgres.database.azure.com;Database=sales;Port=5432;User Id=alice;Password=secret;Ssl Mode=Require;',
+			'service=analytics dbname=sales',
+			'host=h sslpassword=secret sslkey=/k',
+			'host=a,b dbname=sales',
+			'host=h port=5432,5433',
+			`host=h dbname='unterminated`,
+		].map(findKeywordValueProblem)).toEqual([
+			undefined,
+			// A URL is not checked, so URLs that connected before still connect.
+			undefined,
+			{ kind: 'unknownKeyword', keyword: 'hots' },
+			{ kind: 'unknownKeyword', keyword: 'Server' },
+			{ kind: 'unsupportedKeyword', keyword: 'service' },
+			{ kind: 'unsupportedKeyword', keyword: 'sslpassword' },
+			{ kind: 'multipleHosts' },
+			{ kind: 'multipleHosts' },
+			{ kind: 'syntax' },
+		]);
 	});
 });
 
@@ -53,7 +81,7 @@ describe('toPostgresUrl', () => {
 	});
 
 	it('keeps URL-reserved characters in the database name', () => {
-		const names = ['sales+eu', 'a&b=c', 'a/b', 'a%2Bb', 'a;b,c:d@e$f', 'café'];
+		const names = ['sales+eu', 'a&b=c', 'a/b', 'a%2Bb', 'a;b,c:d@e$f', 'caf\u00e9'];
 		expect(names.map(name => pgSettingsFor(`host=h dbname='${name}'`).database)).toEqual(names);
 	});
 
@@ -66,9 +94,11 @@ describe('toPostgresUrl', () => {
 		expect({
 			url: toPostgresUrl('postgres://alice@db.example.com/sales'),
 			invalid: toPostgresUrl('db.example.com:5432/sales'),
+			unsupported: toPostgresUrl('service=analytics dbname=sales'),
 		}).toEqual({
 			url: 'postgres://alice@db.example.com/sales',
 			invalid: undefined,
+			unsupported: undefined,
 		});
 	});
 });
@@ -83,6 +113,9 @@ describe('redactConnectionString', () => {
 			`host=h password='hunter2\\' dbname=leaked' user=alice`,
 			`host=h password=hunter2\\ leaked user=alice`,
 			`host=h password='hunter2 unterminated`,
+			'host=h sslkey=/k sslpassword=hunter2',
+			'postgresql://db.example.com/sales?sslkey=/k&sslpassword=hunter2',
+			'postgresql://alice:hunter2@h1:5432,h2:5432/sales?sslpassword=hunter2&sslmode=require',
 		].map(redactConnectionString);
 		expect(redacted.filter(value => /hunter2|leaked/.test(value))).toEqual([]);
 	});
@@ -112,13 +145,36 @@ describe('withLibpqSslModes', () => {
 		});
 	});
 
+	it('reads allow as prefer, and gives verify-ca a CA file or else verify-full', async () => {
+		const directory = await mkdtemp(path.join(os.tmpdir(), 'pg-root-'));
+		try {
+			const rootCertificate = path.join(directory, 'root.crt');
+			await writeFile(rootCertificate, 'test CA');
+			const base = 'postgresql://alice@db.example.com/sales';
+			const sslOf = (connectionString: string) => new Client({ connectionString }).ssl as { ca?: string } | boolean;
+			expect({
+				allow: sslOf(withLibpqSslModes(`${base}?sslmode=allow`)),
+				verifyCaWithDefault: (sslOf(withLibpqSslModes(`${base}?sslmode=verify-ca`, rootCertificate)) as { ca?: string }).ca,
+				verifyCaWithout: sslOf(withLibpqSslModes(`${base}?sslmode=verify-ca`)),
+				allowFallback: new Client({ connectionString: withoutPreferredSsl(withLibpqSslModes(`${base}?sslmode=allow`)) }).ssl,
+			}).toEqual({
+				allow: { rejectUnauthorized: false },
+				verifyCaWithDefault: 'test CA',
+				verifyCaWithout: {},
+				allowFallback: false,
+			});
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	it('leaves strings it should not change as they are', () => {
 		const unchanged = [
 			'postgresql://db.example.com/sales?sslmode=require&uselibpqcompat=false',
 			'host=db.example.com dbname=sales',
 			'mysql://db.example.com/sales',
 		];
-		expect(unchanged.map(withLibpqSslModes)).toEqual(unchanged);
+		expect(unchanged.map(value => withLibpqSslModes(value))).toEqual(unchanged);
 	});
 });
 
@@ -136,30 +192,92 @@ describe('withoutPreferredSsl', () => {
 	});
 });
 
+describe('findDefaultRootCertificate', () => {
+	it('uses PGSSLROOTCERT, else the file in the home directory, when it exists', async () => {
+		const found = new Set(['/etc/ssl/pg-ca.crt', path.join(os.homedir(), '.postgresql', 'root.crt')]);
+		const exists = async (candidate: string) => found.has(candidate);
+		vi.stubEnv('PGSSLROOTCERT', '/etc/ssl/pg-ca.crt');
+		const fromEnvironment = await findDefaultRootCertificate(exists);
+		vi.stubEnv('PGSSLROOTCERT', '/missing.crt');
+		const missing = await findDefaultRootCertificate(exists);
+		vi.stubEnv('PGSSLROOTCERT', '');
+		const fromHome = await findDefaultRootCertificate(exists);
+		vi.unstubAllEnvs();
+		expect({ fromEnvironment, missing, fromHome: process.platform === 'win32' ? 'n/a' : fromHome }).toEqual({
+			fromEnvironment: '/etc/ssl/pg-ca.crt',
+			missing: undefined,
+			fromHome: process.platform === 'win32' ? 'n/a' : path.join(os.homedir(), '.postgresql', 'root.crt'),
+		});
+	});
+});
+
 describe('findLocalSocketDirectory', () => {
 	let root: string;
+	const servers: Server[] = [];
 	beforeEach(async () => {
 		root = await mkdtemp(path.join(os.tmpdir(), 'pg-socket-'));
 	});
 	afterEach(async () => {
+		await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))));
 		await rm(root, { recursive: true, force: true });
 	});
 
-	it('returns the first directory that holds the socket for the port', async () => {
+	// Listens on a Unix domain socket, as a running local server does.
+	const listen = async (socketPath: string) => {
+		const server = createServer(socket => socket.destroy());
+		servers.push(server);
+		await new Promise<void>(resolve => server.listen(socketPath, resolve));
+	};
+
+	it('returns the first directory whose socket for the port accepts a connection', async () => {
 		const [debian, mac, other] = ['debian', 'mac', 'other'].map(name => path.join(root, name));
 		await Promise.all([debian, mac, other].map(directory => mkdir(directory)));
+		// A stale socket file, left by a server that stopped without cleaning up.
 		await writeFile(path.join(mac, '.s.PGSQL.5432'), '');
-		await writeFile(path.join(other, '.s.PGSQL.5432'), '');
-		await writeFile(path.join(debian, '.s.PGSQL.5433'), '');
+		await listen(path.join(other, '.s.PGSQL.5432'));
+		await listen(path.join(debian, '.s.PGSQL.5433'));
 
 		expect({
 			port5432: await findLocalSocketDirectory(5432, [debian, mac, other]),
 			port5433: await findLocalSocketDirectory(5433, [debian, mac, other]),
 			port5434: await findLocalSocketDirectory(5434, [debian, mac, other]),
 		}).toEqual({
-			port5432: mac,
+			port5432: other,
 			port5433: debian,
 			port5434: undefined,
+		});
+	});
+});
+
+describe('withLocalSocketHost', () => {
+	// Finds a socket only for port 5433, and records the ports it is asked about.
+	const asked: number[] = [];
+	const findSocket = async (port: number) => {
+		asked.push(port);
+		return port === 5433 ? '/var/run/postgresql' : undefined;
+	};
+	const hostOf = async (connectionString: string, env: NodeJS.ProcessEnv = {}) =>
+		new Client({ connectionString: await withLocalSocketHost(connectionString, env, findSocket) }).host;
+
+	it('connects through the local socket only when the string names no host', async () => {
+		asked.length = 0;
+		expect({
+			noHost: await hostOf(toPostgresUrl('dbname=sales port=5433')!),
+			pgport: await hostOf('postgresql:///sales', { PGPORT: '5433' }),
+			noSocket: await hostOf('postgresql:///sales'),
+			host: await hostOf('postgresql://db.example.com:5433/sales'),
+			hostParameter: await hostOf(toPostgresUrl('host=db.example.com port=5433')!),
+			// pg reads PGHOST itself, so the string stays as it is.
+			pghost: await withLocalSocketHost('postgresql:///sales', { PGHOST: 'db.example.com', PGPORT: '5433' }, findSocket),
+			asked,
+		}).toEqual({
+			noHost: '/var/run/postgresql',
+			pgport: '/var/run/postgresql',
+			noSocket: 'localhost',
+			host: 'db.example.com',
+			hostParameter: 'db.example.com',
+			pghost: 'postgresql:///sales',
+			asked: [5433, 5433, 5432],
 		});
 	});
 });
