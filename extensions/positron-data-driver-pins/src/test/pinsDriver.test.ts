@@ -413,23 +413,34 @@ suite('Pins Driver mechanisms', () => {
 	test('publisher connect rejects sessions from a Publisher that is too old to share them', async () => {
 		// Before 2.13.36, Publisher ignored the server scope, returned every server's credential, and
 		// set no auth-scheme scope.
-		const otherServer: vscode.AuthenticationSession = { ...session('other-key', 'Key'), account: { id: 'https://other.example.com', label: 'other' } };
 		const noScheme: vscode.AuthenticationSession = { ...session('a-key', 'Key'), scopes: ['Publisher'] };
-		for (const stale of [otherServer, noScheme]) {
-			const seen: string[] = [];
-			const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
-				fetch: recordingFetch(seen),
-				getSession: async () => stale,
-			});
-			await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Update the Posit Publisher extension/);
-			assert.deepStrictEqual(seen, [], 'no request carries the wrong credential');
-		}
+		const seen: string[] = [];
+		const stale = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			fetch: recordingFetch(seen),
+			getSession: async () => noScheme,
+		});
+		await assert.rejects(async () => stale.connect('publisher', { serverUrl: 'https://c.example.com' }), /Update the Posit Publisher extension/);
+		assert.deepStrictEqual(seen, [], 'no request carries the wrong credential');
 
 		// That Publisher also cannot create a session for another extension.
 		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
 			getSession: async (_id, _scopes, o) => { if (o.createIfNone) { throw new Error('Not supported'); } return undefined; },
 		});
 		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Update the Posit Publisher extension/);
+	});
+
+	test('publisher connect rejects a session for a different server without blaming the Publisher version', async () => {
+		const otherServer: vscode.AuthenticationSession = { ...session('other-key', 'Key'), account: { id: 'https://other.example.com', label: 'other' } };
+		const seen: string[] = [];
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			fetch: recordingFetch(seen),
+			getSession: async () => otherServer,
+		});
+		await assert.rejects(
+			async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }),
+			(err: Error) => /returned a sign-in for https:\/\/other\.example\.com, not for https:\/\/c\.example\.com/.test(err.message) && !/Update the Posit Publisher/.test(err.message),
+		);
+		assert.deepStrictEqual(seen, [], 'no request carries the other server\'s credential');
 	});
 
 	test('envvar code-gen emits only the environment-variable board open', async () => {

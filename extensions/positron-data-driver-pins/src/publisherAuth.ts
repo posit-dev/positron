@@ -42,11 +42,14 @@ function publisherTooOldError(): Error {
 /**
  * Checks that a session is one this driver can use for the server. Publisher versions before 2.13.36
  * ignore the server scope and return sessions for every server, without an `auth-scheme:` scope; using
- * one would send another server's key, or an empty one.
+ * one would send another server's key, or an empty one. A session for another server is rejected too.
  */
 function checkSession(serverUrl: string, session: vscode.AuthenticationSession): vscode.AuthenticationSession {
-	if (!session.scopes.some(s => s.startsWith(AUTH_SCHEME_PREFIX)) || !sameServerUrl(session.account.id, serverUrl)) {
+	if (!session.scopes.some(s => s.startsWith(AUTH_SCHEME_PREFIX))) {
 		throw publisherTooOldError();
+	}
+	if (!sameServerUrl(session.account.id, serverUrl)) {
+		throw new Error(vscode.l10n.t('Posit Publisher returned a sign-in for {0}, not for {1}. Check the server URL in Posit Publisher, then connect again.', session.account.id, serverUrl));
 	}
 	return session;
 }
