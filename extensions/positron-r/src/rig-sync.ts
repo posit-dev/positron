@@ -5,6 +5,7 @@
 
 import * as positron from 'positron';
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFile, spawn } from 'child_process';
@@ -50,13 +51,40 @@ function rigFallbackPaths(): string[] {
 }
 
 /**
- * Finds the rig command: `rig` on the PATH, or else rig where it installs
+ * The rig executables in the PATH's folders, as absolute paths, in PATH
+ * order. Relative folders are left out: they would resolve against the
+ * current folder, which may be a repo that ships its own rig.
+ */
+async function rigOnPath(): Promise<string[]> {
+	const name = process.platform === 'win32' ? 'rig.exe' : 'rig';
+	const found: string[] = [];
+	for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+		if (!path.isAbsolute(dir)) {
+			continue;
+		}
+		const candidate = path.join(dir, name);
+		try {
+			await fs.promises.access(candidate, fs.constants.X_OK);
+			found.push(candidate);
+		} catch {
+			// Not in this folder.
+		}
+	}
+	return found;
+}
+
+/**
+ * Finds the rig command: rig on the PATH, or else rig where it installs
  * itself.
  *
- * @returns The command to run, or undefined if rig isn't installed.
+ * Returns an absolute path, never a bare `rig`. On Windows, a bare command
+ * resolves against the current folder before the PATH, so running it with
+ * the project folder as `cwd` could run a `rig.exe` from the repo.
+ *
+ * @returns The absolute path of rig, or undefined if rig isn't installed.
  */
 export async function findRig(): Promise<string | undefined> {
-	for (const candidate of ['rig', ...rigFallbackPaths()]) {
+	for (const candidate of [...await rigOnPath(), ...rigFallbackPaths()]) {
 		try {
 			await execFileAsync(candidate, ['--version']);
 			return candidate;
