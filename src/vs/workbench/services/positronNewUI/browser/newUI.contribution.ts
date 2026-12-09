@@ -11,17 +11,18 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { ViewContainerLocation } from '../../../common/views.js';
 import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import '../common/newUIConfiguration.js';
-import { PositronNewUIEnabledContext } from '../common/newUIContextKeys.js';
+import { PositronNewUIEnabledContext, PositronRightColumnTabFocusedContext } from '../common/newUIContextKeys.js';
 import { isNewUIEnabled } from '../common/newUIStartup.js';
 
 /** The id of the command that shows or hides the right column. */
@@ -180,6 +181,38 @@ registerAction2(class extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		toggleRightColumn(accessor);
+	}
+});
+
+/** The id of the command that closes the right column tab that has keyboard focus. */
+export const CLOSE_RIGHT_COLUMN_TAB_COMMAND_ID = 'positron.newUI.closeRightColumnTab';
+
+/**
+ * Closes the right column tab that has keyboard focus. Delete is the key the WAI-ARIA tabs pattern
+ * gives for closing a tab. On macOS it is Cmd+Backspace first, as for a terminal tab, since Mac
+ * laptop keyboards have no Delete key.
+ *
+ * The key is bound only while focus is in the right column's tab row with the New UI on.
+ */
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: CLOSE_RIGHT_COLUMN_TAB_COMMAND_ID,
+			title: localize2('positron.newUI.closeRightColumnTab', "Close Focused Right Column Tab"),
+			category: Categories.View,
+			f1: false,
+			precondition: PositronNewUIEnabledContext,
+			keybinding: {
+				primary: KeyCode.Delete,
+				mac: { primary: KeyMod.CtrlCmd | KeyCode.Backspace, secondary: [KeyCode.Delete] },
+				weight: KeybindingWeight.WorkbenchContrib,
+				when: ContextKeyExpr.and(PositronNewUIEnabledContext, PositronRightColumnTabFocusedContext),
+			},
+		});
+	}
+
+	run(): void {
+		PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)?.positronCloseFocusedTab();
 	}
 });
 

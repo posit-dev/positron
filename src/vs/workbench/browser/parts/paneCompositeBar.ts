@@ -8,10 +8,16 @@ import { ActionsOrientation } from '../../../base/browser/ui/actionbar/actionbar
 import { IActivityService } from '../../services/activity/common/activity.js';
 import { IWorkbenchLayoutService, Parts } from '../../services/layout/browser/layoutService.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable } from '../../../base/common/lifecycle.js';
+// --- Start Positron ---
+// import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable } from '../../../base/common/lifecycle.js';
+import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+// --- End Positron ---
 import { IColorTheme } from '../../../platform/theme/common/themeService.js';
 import { CompositeBar, ICompositeBarItem, CompositeDragAndDrop } from './compositeBar.js';
-import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
+// --- Start Positron ---
+// import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
+import { Dimension, isMouseEvent, trackFocus } from '../../../base/browser/dom.js';
+// --- End Positron ---
 import { createCSSRule } from '../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../base/browser/cssValue.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
@@ -33,6 +39,7 @@ import { IConfigurationService } from '../../../platform/configuration/common/co
 import { IViewsService } from '../../services/views/common/viewsService.js';
 // --- Start Positron ---
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { PositronRightColumnTabFocusedContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
 // --- End Positron ---
 
 interface IPlaceholderViewContainer {
@@ -93,6 +100,11 @@ export interface IPaneCompositeBarOptions {
 	 * applied once extensions register, without pinning anything.
 	 */
 	readonly positronDefaultOrder?: () => string[];
+	/**
+	 * Whether a tab can be closed, and stays closed until something opens its view group again.
+	 * Only the right column sets this, while the New UI is on.
+	 */
+	readonly positronClosableTabs?: boolean;
 	// --- End Positron ---
 }
 
@@ -173,6 +185,9 @@ export class PaneCompositeBar extends Disposable {
 			orientation: this.options.orientation,
 			activityHoverOptions: this.options.activityHoverOptions,
 			preventLoopNavigation: this.options.preventLoopNavigation,
+			// --- Start Positron ---
+			positronClosableTabs: this.options.positronClosableTabs,
+			// --- End Positron ---
 			openComposite: async (compositeId, preserveFocus) => {
 				return (await this.paneCompositePart.openPaneComposite(compositeId, !preserveFocus)) ?? null;
 			},
@@ -355,7 +370,19 @@ export class PaneCompositeBar extends Disposable {
 	}
 
 	create(parent: HTMLElement): HTMLElement {
-		return this.compositeBar.create(parent);
+		// --- Start Positron ---
+		// return this.compositeBar.create(parent);
+		const element = this.compositeBar.create(parent);
+		if (this.options.positronClosableTabs) {
+			// The key that closes a tab is bound only while focus is in the tab row.
+			const tabFocused = PositronRightColumnTabFocusedContext.bindTo(this.contextKeyService);
+			const focusTracker = this._register(trackFocus(element));
+			this._register(focusTracker.onDidFocus(() => tabFocused.set(true)));
+			this._register(focusTracker.onDidBlur(() => tabFocused.set(false)));
+			this._register(toDisposable(() => tabFocused.reset()));
+		}
+		return element;
+		// --- End Positron ---
 	}
 
 	private getCompositeActions(compositeId: string): { activityAction: ViewContainerActivityAction; pinnedAction: ToggleCompositePinnedAction; badgeAction: ToggleCompositeBadgeAction } {

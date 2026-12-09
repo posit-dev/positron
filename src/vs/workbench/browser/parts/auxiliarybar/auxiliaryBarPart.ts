@@ -233,6 +233,8 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			viewContainersWorkspaceStateKey: windowStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
 			// The right column starts with no saved tabs while the New UI is on.
 			positronDefaultOrder: isNewUIEnabled() ? getRightColumnStartingOrder : undefined,
+			// Right column tabs can be closed while the New UI is on.
+			positronClosableTabs: isNewUIEnabled(),
 			// --- End Positron ---
 			icon: !this.configuration.showLabels,
 			orientation: ActionsOrientation.HORIZONTAL,

@@ -1,0 +1,37 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The close button on a right column tab. */
+/* It always takes up its space, so a tab keeps its width when the button shows and hides. */
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab > .positron-tab-close {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
+	flex-shrink: 0;
+	width: 16px;
+	height: 16px;
+	margin-left: 4px;
+	border-radius: 4px;
+	font-size: 14px;
+	color: inherit;
+	cursor: pointer;
+	visibility: hidden;
+}
+
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab.checked > .positron-tab-close,
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab:hover > .positron-tab-close,
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab:focus-within > .positron-tab-close {
+	visibility: visible;
+}
+
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab > .positron-tab-close:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab > .positron-tab-close:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}

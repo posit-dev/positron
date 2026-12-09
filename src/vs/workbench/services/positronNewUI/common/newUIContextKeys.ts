@@ -15,3 +15,6 @@ export const PositronNewUIEnabledContext = new RawContextKey<boolean>('positronN
 
 /** True while the New UI is off. Hides commands that would open the bottom panel or move views. */
 export const PositronNewUIDisabledContext = PositronNewUIEnabledContext.negate();
+
+/** Whether keyboard focus is in the right column's tab row. Set only while the New UI is on. */
+export const PositronRightColumnTabFocusedContext = new RawContextKey<boolean>('positronNewUI.rightColumnTabFocused', false, localize('positron.newUI.rightColumnTabFocusedContext', "Whether keyboard focus is in the right column's tab row."));

@@ -31,6 +31,10 @@ import { Categories } from '../../../../platform/action/common/actionCommonCateg
 import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
 import { FilterViewPaneContainer } from '../../../browser/parts/views/viewsViewlet.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
+// --- Start Positron ---
+import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
+import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 import { ICommandActionTitle, ILocalizedString } from '../../../../platform/action/common/action.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IViewsService } from '../common/viewsService.js';
@@ -335,7 +339,17 @@ export class ViewsService extends Disposable implements IViewsService {
 						if (location === ViewContainerLocation.Sidebar) {
 							this.layoutService.setPartHidden(true, Parts.SIDEBAR_PART);
 						} else if (location === ViewContainerLocation.Panel || location === ViewContainerLocation.AuxiliaryBar) {
-							this.paneCompositeService.hideActivePaneComposite(location);
+							// --- Start Positron ---
+							// In the right column with the New UI on, closing a view group's only view
+							// closes the group's tab and leaves the column open. The last tab does not
+							// close, so the column is hidden for it, as upstream does.
+							// this.paneCompositeService.hideActivePaneComposite(location);
+							const closedTab = isNewUIEnabled() && location === ViewContainerLocation.AuxiliaryBar
+								&& PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)?.positronCloseTab(viewContainer.id, this.layoutService.hasFocus(Parts.AUXILIARYBAR_PART) ? 'content' : 'keep');
+							if (!closedTab) {
+								this.paneCompositeService.hideActivePaneComposite(location);
+							}
+							// --- End Positron ---
 						}
 
 						// The blur event doesn't fire on WebKit when the focused element is hidden,

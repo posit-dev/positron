@@ -42,6 +42,7 @@ import { HiddenItemStrategy, MenuWorkbenchToolBar } from '../../../platform/acti
 import { DeferredPromise } from '../../../base/common/async.js';
 // --- Start Positron ---
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { positronTabAfterClose } from './positronTabClose.js';
 // --- End Positron ---
 
 export enum CompositeBarPosition {
@@ -197,7 +198,16 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 			if (activeContainers.length) {
 				if (this.getActiveComposite()?.getId() === viewletDescriptor.id) {
 					const defaultViewletId = this.viewDescriptorService.getDefaultViewContainer(this.location)?.id;
-					const containerToOpen = activeContainers.filter(c => c.id === defaultViewletId)[0] || activeContainers[0];
+					// --- Start Positron ---
+					// In the right column with the New UI on, the tab next to the removed one takes
+					// over. The default view group may be one the user closed, and opening it would
+					// bring its tab back.
+					// const containerToOpen = activeContainers.filter(c => c.id === defaultViewletId)[0] || activeContainers[0];
+					const positronNextTabId = isNewUIEnabled() && this.partId === Parts.AUXILIARYBAR_PART
+						? positronTabAfterClose(this.getPinnedPaneCompositeIds(), viewletDescriptor.id)
+						: undefined;
+					const containerToOpen = activeContainers.filter(c => c.id === positronNextTabId)[0] || activeContainers.filter(c => c.id === defaultViewletId)[0] || activeContainers[0];
+					// --- End Positron ---
 					this.doOpenPaneComposite(containerToOpen.id);
 				}
 			} else {

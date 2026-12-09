@@ -9,7 +9,10 @@ import { IActivity } from '../../services/activity/common/activity.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { ActionBar, ActionsOrientation } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { CompositeActionViewItem, CompositeOverflowActivityAction, CompositeOverflowActivityActionViewItem, CompositeBarAction, ICompositeBar, ICompositeBarColors, IActivityHoverOptions } from './compositeBarActions.js';
-import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow } from '../../../base/browser/dom.js';
+// --- Start Positron ---
+// import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow } from '../../../base/browser/dom.js';
+import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow, getActiveElement } from '../../../base/browser/dom.js';
+// --- End Positron ---
 import { StandardMouseEvent } from '../../../base/browser/mouseEvent.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { Widget } from '../../../base/browser/ui/widget.js';
@@ -25,6 +28,7 @@ import { MutableDisposable } from '../../../base/common/lifecycle.js';
 // --- Start Positron ---
 import { reorderCompositeBarItems } from './positronCompositeBarReorder.js';
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { positronTabAfterClose } from './positronTabClose.js';
 // --- End Positron ---
 
 export interface ICompositeBarItem {
@@ -178,6 +182,15 @@ export interface ICompositeBarOptions {
 
 	readonly openComposite: (compositeId: string, preserveFocus?: boolean) => Promise<IComposite | null>;
 	readonly getDefaultCompositeId: () => string | undefined;
+
+	// --- Start Positron ---
+	/**
+	 * Whether a tab can be closed, and stays closed until something opens its view group again.
+	 * Each tab gets a close button. Opening a view group gives it a tab that stays, where upstream
+	 * shows a tab only until another view group opens.
+	 */
+	readonly positronClosableTabs?: boolean;
+	// --- End Positron ---
 }
 
 class CompositeBarDndCallbacks implements ICompositeDragAndDropObserverCallbacks {
@@ -326,7 +339,10 @@ export class CompositeBar extends Widget implements ICompositeBar {
 				const item = this.model.findItem(action.id);
 				return item && this.instantiationService.createInstance(
 					CompositeActionViewItem,
-					{ ...options, draggable: true, colors: this.options.colors, icon: this.options.icon, hoverOptions: this.options.activityHoverOptions, compact: this.options.compact },
+					// --- Start Positron ---
+					// { ...options, draggable: true, colors: this.options.colors, icon: this.options.icon, hoverOptions: this.options.activityHoverOptions, compact: this.options.compact },
+					{ ...options, draggable: true, colors: this.options.colors, icon: this.options.icon, hoverOptions: this.options.activityHoverOptions, compact: this.options.compact, positronClosable: this.options.positronClosableTabs },
+					// --- End Positron ---
 					action as CompositeBarAction,
 					item.pinnedAction,
 					item.toggleBadgeAction,
@@ -409,6 +425,12 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	}
 
 	activateComposite(id: string): void {
+		// --- Start Positron ---
+		// An opened view group gets a tab that stays.
+		if (this.options.positronClosableTabs && this.model.setPinned(id, true)) {
+			this.updateCompositeSwitcher();
+		}
+		// --- End Positron ---
 		const previousActiveItem = this.model.activeItem;
 		if (this.model.activate(id)) {
 			// Update if current composite is neither visible nor pinned
@@ -440,6 +462,12 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	}
 
 	unpin(compositeId: string): void {
+		// --- Start Positron ---
+		if (this.options.positronClosableTabs) {
+			this.positronCloseTab(compositeId, 'content');
+			return;
+		}
+		// --- End Positron ---
 		if (this.model.setPinned(compositeId, false)) {
 
 			this.updateCompositeSwitcher();
@@ -462,6 +490,68 @@ export class CompositeBar extends Widget implements ICompositeBar {
 			item.activityAction.activities = item.activityAction.activities;
 		}
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Closes a tab. When the tab was the active one, the tab that followed it takes over, or the
+	 * one before it when the closed tab was last in the row. Upstream opens the default view group
+	 * here, which would bring back a tab the user closed.
+	 *
+	 * The last tab does not close.
+	 * @param compositeId The id of the tab's view group.
+	 * @param focus Where keyboard focus goes afterward: into the view group that takes over, to
+	 * the tab that takes over, or nowhere.
+	 * @returns Whether the tab closed.
+	 */
+	positronCloseTab(compositeId: string, focus: 'content' | 'tabRow' | 'keep'): boolean {
+		const openTabIds = this.getPinnedCompositeIds();
+		// The tabs drawn in the row come first. A tab the row has no room for is still open, and
+		// can take over when the row shows no other tab.
+		const nextTabId = positronTabAfterClose(this.visibleComposites, compositeId) ?? positronTabAfterClose(openTabIds, compositeId);
+		if (!this.isPinned(compositeId) || nextTabId === undefined) {
+			return false;
+		}
+
+		const wasActive = this.model.activeItem?.id === compositeId;
+
+		this.model.setPinned(compositeId, false);
+		if (wasActive) {
+			this.model.deactivate();
+		}
+		this.updateCompositeSwitcher();
+
+		// Move focus to the next tab now. The closed tab's element is gone, so waiting would
+		// leave focus on the page body for a moment.
+		if (focus === 'tabRow') {
+			const index = this.visibleComposites.indexOf(nextTabId);
+			if (index !== -1) {
+				this.focus(index);
+			}
+		}
+		if (wasActive) {
+			this.options.openComposite(nextTabId, focus !== 'content');
+		}
+		return true;
+	}
+
+	/**
+	 * Closes the tab that has keyboard focus, and moves focus to the tab that takes over. Does
+	 * nothing when focus is not on a tab, such as on the overflow item.
+	 * @returns Whether a tab closed.
+	 */
+	positronCloseFocusedTab(): boolean {
+		const bar = this.compositeSwitcherBar;
+		if (!this.options.positronClosableTabs || !bar) {
+			return false;
+		}
+		const focused = getActiveElement();
+		const index = this.visibleComposites.findIndex((_, i) => {
+			const item = bar.viewItems[i];
+			return item instanceof CompositeActionViewItem && !!focused && !!item.element?.contains(focused);
+		});
+		return index !== -1 && this.positronCloseTab(this.visibleComposites[index], 'tabRow');
+	}
+	// --- End Positron ---
 
 	private resetActiveComposite(compositeId: string) {
 		const defaultCompositeId = this.options.getDefaultCompositeId();
