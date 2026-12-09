@@ -187,6 +187,7 @@ export class PaneCompositeBar extends Disposable {
 			preventLoopNavigation: this.options.preventLoopNavigation,
 			// --- Start Positron ---
 			positronClosableTabs: this.options.positronClosableTabs,
+			positronShowViewsList: focus => this.paneCompositePart.positronShowViewsList?.(focus),
 			// --- End Positron ---
 			openComposite: async (compositeId, preserveFocus) => {
 				return (await this.paneCompositePart.openPaneComposite(compositeId, !preserveFocus)) ?? null;
@@ -420,7 +421,11 @@ export class PaneCompositeBar extends Disposable {
 
 			// Pin it by default if it is new
 			const cachedViewContainer = this.cachedViewContainers.filter(({ id }) => id === viewContainer.id)[0];
-			if (!cachedViewContainer) {
+			// --- Start Positron ---
+			// With closable tabs, a new view group has no tab until it is opened.
+			// if (!cachedViewContainer) {
+			if (!cachedViewContainer && !this.options.positronClosableTabs) {
+				// --- End Positron ---
 				this.compositeBar.pin(viewContainer.id);
 			}
 
@@ -634,7 +639,12 @@ export class PaneCompositeBar extends Disposable {
 						id: viewContainer.id,
 						name: typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.value,
 						order: compositeItem.order,
-						pinned: compositeItem.pinned,
+						// --- Start Positron ---
+						// With closable tabs, a profile with no saved tabs starts with none. The
+						// tabs of the profile the user left do not carry over.
+						// pinned: compositeItem.pinned,
+						pinned: compositeItem.pinned && !(this.options.positronClosableTabs && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined),
+						// --- End Positron ---
 						visible: compositeItem.visible,
 					});
 				} else {
@@ -642,7 +652,11 @@ export class PaneCompositeBar extends Disposable {
 						id: viewContainer.id,
 						name: typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.value,
 						order: viewContainer.order,
-						pinned: true,
+						// --- Start Positron ---
+						// With closable tabs, a new view group has no tab until it is opened.
+						// pinned: true,
+						pinned: !this.options.positronClosableTabs,
+						// --- End Positron ---
 						visible: !this.shouldBeHidden(viewContainer),
 					});
 				}
@@ -661,6 +675,9 @@ export class PaneCompositeBar extends Disposable {
 		this.compositeBar.setCompositeBarItems(newCompositeItems);
 
 		// --- Start Positron ---
+		// Another window can close the tab of the view group this window shows.
+		this.compositeBar.positronCloseActiveWithoutTab();
+
 		// A profile switch can land on a profile with no saved state for this
 		// tab row. Start it from the default order, as at startup.
 		if (!retainExisting && this.options.positronDefaultOrder && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined) {

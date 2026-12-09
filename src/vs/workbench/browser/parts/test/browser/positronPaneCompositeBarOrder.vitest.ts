@@ -68,7 +68,7 @@ describe('PaneCompositeBar positronDefaultOrder', () => {
 		return [...containers].map(container => container.id);
 	}
 
-	async function createBar(defaultOrder?: () => string[]): Promise<PaneCompositeBar> {
+	async function createBar(defaultOrder?: () => string[], closableTabs?: boolean): Promise<PaneCompositeBar> {
 		const options: IPaneCompositeBarOptions = {
 			partContainerClass: 'test',
 			pinnedViewContainersKey: PINNED_KEY,
@@ -84,6 +84,7 @@ describe('PaneCompositeBar positronDefaultOrder', () => {
 			fillExtraContextMenuActions: () => { },
 			colors: () => ({}),
 			positronDefaultOrder: defaultOrder,
+			positronClosableTabs: closableTabs,
 		};
 		const part = stubInterface<IPaneCompositePart>({
 			onDidPaneCompositeOpen: Event.None as Event<IPaneComposite>,
@@ -136,5 +137,32 @@ describe('PaneCompositeBar positronDefaultOrder', () => {
 		const bar = await createBar();
 
 		expect(shownOrder(bar)).toEqual([a, b, c]);
+	});
+
+	describe('with closable tabs, as in the right column with the New UI on', () => {
+		it('first start has no tabs, and still saves the default order', async () => {
+			const [a, b, c] = ids();
+			const bar = await createBar(() => [c, a, b], true);
+
+			expect({ tabs: shownOrder(bar), saved: savedOrder() }).toEqual({ tabs: [], saved: [c, a, b] });
+		});
+
+		it('restores the tabs the user left open', async () => {
+			const [a, b, c] = ids();
+			ctx.get(IStorageService).store(PINNED_KEY, JSON.stringify([b, c, a].map(id => ({ id, pinned: id !== c, visible: true }))), StorageScope.PROFILE, StorageTarget.USER);
+			const bar = await createBar(() => [c, a, b], true);
+
+			expect(shownOrder(bar)).toEqual([b, a]);
+		});
+
+		it('profile switch does not pin tabs', async () => {
+			const [a, b, c] = ids();
+			ctx.get(IStorageService).store(PINNED_KEY, JSON.stringify([b, c, a].map(id => ({ id, pinned: true, visible: true }))), StorageScope.PROFILE, StorageTarget.USER);
+			const bar = await createBar(() => [c, a, b], true);
+
+			ctx.get(IStorageService).remove(PINNED_KEY, StorageScope.PROFILE);
+
+			expect({ tabs: shownOrder(bar), saved: savedOrder() }).toEqual({ tabs: [], saved: [c, a, b] });
+		});
 	});
 });

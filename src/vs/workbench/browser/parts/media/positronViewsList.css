@@ -1,0 +1,92 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The list starts at the top left. The upstream empty message is centered. */
+.monaco-workbench .pane-composite-part.empty .empty-pane-message-area.positron-views-list-area {
+	align-items: flex-start;
+	justify-content: flex-start;
+}
+
+.positron-views-list-area .positron-views-list {
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	padding: 8px 12px;
+	overflow-y: auto;
+}
+
+.positron-views-list .positron-views-list-heading {
+	margin: 8px 0 4px;
+	padding: 0 8px;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+/* Two columns when the part is wide enough, read down the first and then the second. */
+.positron-views-list .positron-views-list-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	columns: 150px 2;
+	column-gap: 8px;
+}
+
+.positron-views-list .positron-views-list-rows > li {
+	break-inside: avoid;
+}
+
+.positron-views-list .positron-views-list-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	width: 100%;
+	height: 26px;
+	min-width: 0;
+	margin: 0;
+	padding: 0 8px;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.positron-views-list .positron-views-list-row:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-views-list .positron-views-list-row:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.positron-views-list .positron-new-ui-row-icon {
+	flex-shrink: 0;
+	min-width: 16px;
+}
+
+/* An extension's icon is an image, drawn as a mask so it takes the text color. */
+.positron-views-list .positron-new-ui-row-icon.uri-icon {
+	width: 16px;
+	height: 16px;
+	background-color: currentColor;
+	mask-size: 16px;
+	mask-position: center;
+	mask-repeat: no-repeat;
+	-webkit-mask-size: 16px;
+	-webkit-mask-position: center;
+	-webkit-mask-repeat: no-repeat;
+}
+
+.positron-views-list .positron-views-list-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

@@ -65,7 +65,7 @@ interface NewUIViewListProps {
 }
 
 /** Draws a view group's icon. Extensions give a URI, drawn as a mask in the text color. */
-const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
+export const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
 	if (ThemeIcon.isThemeIcon(icon)) {
 		return <span aria-hidden='true' className={`positron-new-ui-row-icon ${ThemeIcon.asClassName(icon)}`} />;
 	}

@@ -4,11 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { getActiveElement, isAncestorOfActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize2 } from '../../../../nls.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -121,8 +120,8 @@ registerWorkbenchContribution2(PositronNewUIStartupContribution.ID, PositronNewU
  * Hiding moves focus out of the column if it was inside: to the active
  * editor, or else to the left column's view if it shows, or else to the
  * active editor group. Otherwise the layout decides
- * where focus goes. Showing focuses the column's active view. With no tab to
- * show, the column stays closed and the screen reader hears "No views to show".
+ * where focus goes. Showing focuses the column's active view. With no tab
+ * open, it focuses the first row of the column's views list.
  */
 export function toggleRightColumn(accessor: ServicesAccessor): void {
 	const layoutService = accessor.get(IWorkbenchLayoutService);
@@ -146,12 +145,8 @@ export function toggleRightColumn(accessor: ServicesAccessor): void {
 		}
 		return;
 	}
-	if (paneCompositePartService.getVisiblePaneCompositeIds(ViewContainerLocation.AuxiliaryBar).length === 0) {
-		status(localize('positron.newUI.noViewsToShow', "No views to show"));
-		return;
-	}
 	layoutService.setPartHidden(false, Parts.AUXILIARYBAR_PART);
-	paneCompositePartService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)?.focus();
+	layoutService.focusPart(Parts.AUXILIARYBAR_PART);
 }
 
 /**

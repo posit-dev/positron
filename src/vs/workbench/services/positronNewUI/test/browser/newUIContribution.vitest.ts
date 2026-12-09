@@ -12,7 +12,6 @@ import { createLightTestContainer } from '../../../../../test/vitest/lightTestCo
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IVisibleEditorPane } from '../../../../common/editor.js';
 import { IPaneComposite } from '../../../../common/panecomposite.js';
-import { ViewContainerLocation } from '../../../../common/views.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { IPartVisibilityChangeEvent, IWorkbenchLayoutService, Parts } from '../../../layout/browser/layoutService.js';
@@ -20,9 +19,6 @@ import { IPaneCompositePartService } from '../../../panecomposite/browser/paneco
 import { DEFAULT_COMMANDS_TO_SKIP_SHELL } from '../../../../contrib/terminal/common/terminal.js';
 import { PositronNewUIStartupContribution, TOGGLE_RIGHT_COLUMN_COMMAND_ID, toggleRightColumn } from '../../browser/newUI.contribution.js';
 import { setNewUIEnabled } from '../../common/newUIStartup.js';
-
-const { mockStatus } = vi.hoisted(() => ({ mockStatus: vi.fn() }));
-vi.mock('../../../../../base/browser/ui/aria/aria.js', () => ({ status: mockStatus, alert: vi.fn() }));
 
 describe('New UI contribution', () => {
 	const ctx = createLightTestContainer().build();
@@ -35,10 +31,9 @@ describe('New UI contribution', () => {
 	let setAuxiliaryBarMaximized: Mock<(maximized: boolean) => boolean>;
 	let focusEditor: Mock<() => void>;
 	let focusSidebarView: Mock<() => void>;
-	let focusRightColumnView: Mock<() => void>;
+	let focusPart: Mock<(part: Parts) => void>;
 	let focusEditorGroup: Mock<() => void>;
 	let activeEditor: IVisibleEditorPane | undefined;
-	let rightColumnTabs: string[];
 	let partVisibilityEmitter: Emitter<IPartVisibilityChangeEvent>;
 	let maximizedEmitter: Emitter<void>;
 	let rightColumnElement: HTMLElement;
@@ -62,15 +57,13 @@ describe('New UI contribution', () => {
 		});
 		focusEditor = vi.fn();
 		focusSidebarView = vi.fn();
-		focusRightColumnView = vi.fn();
+		focusPart = vi.fn();
 		focusEditorGroup = vi.fn();
 		activeEditor = undefined;
-		rightColumnTabs = ['console'];
 		partVisibilityEmitter = ctx.disposables.add(new Emitter<IPartVisibilityChangeEvent>());
 		maximizedEmitter = ctx.disposables.add(new Emitter<void>());
 		rightColumnElement = document.createElement('div');
 		document.body.appendChild(rightColumnElement);
-		mockStatus.mockClear();
 
 		const inst = ctx.instantiationService;
 		inst.stub(IContextKeyService, contextKeyService);
@@ -81,15 +74,13 @@ describe('New UI contribution', () => {
 			get activeGroup() { return stubInterface<IEditorGroup>({ focus: focusEditorGroup }); },
 		}));
 		inst.stub(IPaneCompositePartService, stubInterface<IPaneCompositePartService>({
-			getActivePaneComposite: (location: ViewContainerLocation) => stubInterface<IPaneComposite>({
-				focus: location === ViewContainerLocation.AuxiliaryBar ? focusRightColumnView : focusSidebarView,
-			}),
-			getVisiblePaneCompositeIds: () => rightColumnTabs,
+			getActivePaneComposite: () => stubInterface<IPaneComposite>({ focus: focusSidebarView }),
 		}));
 		inst.stub(IWorkbenchLayoutService, stubInterface<IWorkbenchLayoutService>({
 			get whenRestored() { return layoutRestored.p; },
 			isVisible: ((part: Parts) => visibleParts.has(part)) as IWorkbenchLayoutService['isVisible'],
 			setPartHidden,
+			focusPart: focusPart as IWorkbenchLayoutService['focusPart'],
 			isAuxiliaryBarMaximized: () => rightColumnMaximized,
 			setAuxiliaryBarMaximized,
 			onDidChangePartVisibility: partVisibilityEmitter.event,
@@ -271,31 +262,15 @@ describe('New UI contribution', () => {
 			input.remove();
 		});
 
-		it('toggleRightColumn shows and focuses the view', () => {
+		it('toggleRightColumn shows the column and focuses it, with or without an open tab', () => {
 			runToggle();
 
-			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), focused: focusRightColumnView.mock.calls.length }).toEqual({ visible: true, focused: 1 });
+			// The layout decides what gets focus: the active view group, or the views list.
+			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), focused: focusPart.mock.calls }).toEqual({ visible: true, focused: [[Parts.AUXILIARYBAR_PART]] });
 		});
 
 		it('runs from the terminal, which does not send the key to the shell', () => {
 			expect(DEFAULT_COMMANDS_TO_SKIP_SHELL).toContain(TOGGLE_RIGHT_COLUMN_COMMAND_ID);
-		});
-
-		it('toggleRightColumn with no tabs announces', () => {
-			rightColumnTabs = [];
-			const input = document.createElement('input');
-			document.body.appendChild(input);
-			input.focus();
-
-			runToggle();
-
-			expect({
-				visible: visibleParts.has(Parts.AUXILIARYBAR_PART),
-				setPartHidden: setPartHidden.mock.calls.length,
-				focused: document.activeElement === input,
-				announced: mockStatus.mock.calls,
-			}).toEqual({ visible: false, setPartHidden: 0, focused: true, announced: [['No views to show']] });
-			input.remove();
 		});
 	});
 });

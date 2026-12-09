@@ -695,7 +695,11 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 				: localize('hide', "Hide '{0}'", this.compositeBarActionItem.name);
 			// --- End Positron ---
 			this.toggleCompositePinnedAction.checked = false;
-			this.toggleCompositePinnedAction.enabled = this.compositeBar.getPinnedCompositeIds().length > 1;
+			// --- Start Positron ---
+			// The last closable tab can close, because the views list then shows.
+			// this.toggleCompositePinnedAction.enabled = this.compositeBar.getPinnedCompositeIds().length > 1;
+			this.toggleCompositePinnedAction.enabled = !!this.options.positronClosable || this.compositeBar.getPinnedCompositeIds().length > 1;
+			// --- End Positron ---
 		} else {
 			this.toggleCompositePinnedAction.label = localize('keep', "Keep '{0}'", this.compositeBarActionItem.name);
 			this.toggleCompositePinnedAction.enabled = true;
