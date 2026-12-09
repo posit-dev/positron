@@ -25,7 +25,10 @@ import { IExtensionSetting, ISearchResult, ISetting, ISettingMatch, SettingMatch
 import { IUserDataProfileService } from '../../../services/userDataProfile/common/userDataProfile.js';
 import { AGENTS_WINDOW_SETTING_TAG, ENABLE_EXTENSION_TOGGLE_SETTINGS, ENABLE_LANGUAGE_FILTER, EXP_ASSIGNMENT_SETTING_TAG, MODIFIED_SETTING_TAG, POLICY_SETTING_TAG, REQUIRE_TRUSTED_WORKSPACE_SETTING_TAG, compareTwoNullableNumbers, wordifyKey } from '../common/preferences.js';
 import { SettingsTarget } from './preferencesWidgets.js';
-import { ITOCEntry, tocData } from './settingsLayout.js';
+// --- Start Positron ---
+// import { ITOCEntry, tocData } from './settingsLayout.js';
+import { CHAT_SETTINGS_SHOWN_IN_FEATURES, ITOCEntry, tocData } from './settingsLayout.js';
+// --- End Positron ---
 import { IExperimentalSettingsService } from '../../../services/configuration/common/experimentalSettings.js';
 
 export const ONLINE_SERVICES_SETTING_TAG = 'usesOnlineServices';
@@ -529,6 +532,13 @@ export class SettingsTreeSettingElement extends SettingsTreeElement {
 					return true;
 				}
 			}
+			// --- Start Positron ---
+			// Positron hides the Chat category and shows some of its settings under
+			// Features instead; the chat view's settings filter still includes them.
+			if (CHAT_SETTINGS_SHOWN_IN_FEATURES.some(setting => createSettingMatchRegExp(setting).test(this.setting.key))) {
+				return true;
+			}
+			// --- End Positron ---
 		}
 
 		const features = tocData.children!.find(child => child.id === 'features');

@@ -26,17 +26,42 @@ export interface ITOCEntry<T> {
 	children?: ITOCEntry<T>[];
 	settings?: Array<T>;
 	hide?: boolean;
+	// --- Start Positron ---
+	/**
+	 * With `hide`, the entry still claims the settings it matches, so later
+	 * entries can't show them and they aren't logged as missing from the
+	 * layout. Search leaves them out unless the query targets them; see
+	 * `SettingsEditor2.shouldShowHiddenSetting`.
+	 */
+	claimWhenHidden?: boolean;
+	// --- End Positron ---
 }
+
+// --- Start Positron ---
+const MCP_SETTINGS: readonly string[] = ['mcp', 'chat.mcp.*', 'mcp.*'];
+
+/**
+ * Settings from the hidden Chat category that Positron shows under Features
+ * instead. The chat view's `@feature:chat` filter still includes them.
+ */
+export const CHAT_SETTINGS_SHOWN_IN_FEATURES: readonly string[] = [ChatAIDisabledSettingId, ...MCP_SETTINGS];
+// --- End Positron ---
 
 const COMMONLY_USED_SETTINGS: readonly string[] = [
 	'editor.fontSize',
 	'editor.formatOnSave',
 	'files.autoSave',
-	'GitHub.copilot-chat.manageExtension',
+	// --- Start Positron ---
+	// Positron ships no chat agent and nothing registers the Copilot Chat
+	// setting, so neither belongs among the most used settings.
+	// 'GitHub.copilot-chat.manageExtension',
+	// --- End Positron ---
 	'editor.defaultFormatter',
 	'editor.fontFamily',
 	'editor.wordWrap',
-	'chat.agent.maxRequests',
+	// --- Start Positron ---
+	// 'chat.agent.maxRequests',
+	// --- End Positron ---
 	'files.exclude',
 	'workbench.colorTheme',
 	'editor.tabSize',
@@ -180,6 +205,15 @@ export const tocData: ITOCEntry<string> = {
 		{
 			id: 'chat',
 			label: localize('chat', "Chat"),
+			// --- Start Positron ---
+			// Positron ships no chat agent, so the chat view and inline chat are
+			// off unless `chat.disableAIFeatures` is false and an extension
+			// provides a default chat participant, which is unsupported. Hide the
+			// category and keep its settings out of search; the chat view's
+			// Configure > Settings action (`@feature:chat`) still lists them.
+			hide: true,
+			claimWhenHidden: true,
+			// --- End Positron ---
 			children: [
 				{
 					id: 'chat/agent',
@@ -240,11 +274,15 @@ export const tocData: ITOCEntry<string> = {
 						'chat.extensionTools.*'
 					]
 				},
-				{
-					id: 'chat/mcp',
-					label: localize('chatMcp', "MCP"),
-					settings: ['mcp', 'chat.mcp.*', 'mcp.*']
-				},
+				// --- Start Positron ---
+				// Moved to Features > MCP, since the Chat entry is hidden. See
+				// CHAT_SETTINGS_SHOWN_IN_FEATURES.
+				// {
+				// 	id: 'chat/mcp',
+				// 	label: localize('chatMcp', "MCP"),
+				// 	settings: ['mcp', 'chat.mcp.*', 'mcp.*']
+				// },
+				// --- End Positron ---
 				{
 					id: 'chat/context',
 					label: localize('chatContext', "Context"),
@@ -278,7 +316,11 @@ export const tocData: ITOCEntry<string> = {
 					id: 'chat/miscellaneous',
 					label: localize('chatMiscellaneous', "Miscellaneous"),
 					settings: [
-						ChatAIDisabledSettingId,
+						// --- Start Positron ---
+						// Moved to Features > AI, since the Chat entry is hidden. See
+						// CHAT_SETTINGS_SHOWN_IN_FEATURES.
+						// ChatAIDisabledSettingId,
+						// --- End Positron ---
 						'chat.allowAnonymousAccess'
 					]
 				},
@@ -292,7 +334,12 @@ export const tocData: ITOCEntry<string> = {
 				{
 					id: 'features/ai',
 					label: localize('positron.ai', "AI"),
-					settings: ['ai.*', 'git.suggestions.*']
+					settings: ['ai.*', 'git.suggestions.*', ChatAIDisabledSettingId]
+				},
+				{
+					id: 'features/mcp',
+					label: localize('positron.mcp', "MCP"),
+					settings: [...MCP_SETTINGS]
 				},
 				// --- End Positron ---
 				{
@@ -497,6 +544,19 @@ export const tocData: ITOCEntry<string> = {
 			id: 'interpreters',
 			label: localize('interpreters', "Interpreters"),
 			settings: ['interpreters.*']
+		},
+		{
+			// Claims the chat settings that no earlier entry took, so they are
+			// hidden like the Chat category, out of search, and not logged as
+			// missing from the layout. Upstream gives these no entry, including
+			// all the agent host settings (the agent host isn't supported in
+			// Positron). It sits outside Chat so `@feature:chat` doesn't list
+			// them, as upstream doesn't. Keep it last so it takes only leftovers.
+			id: 'chatUnplaced',
+			label: localize('positron.chatUnplaced', "Other Chat"),
+			settings: ['chat.*'],
+			hide: true,
+			claimWhenHidden: true
 		}
 		// --- End Positron ---
 	]
