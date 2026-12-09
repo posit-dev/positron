@@ -9,6 +9,7 @@ import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { azurePostgresEndpoint } from './azureClouds.js';
+import { findLocalSocketDirectory } from './libpqDefaults.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
 import { azureTokenProvider, cachedAzureTokenFailure, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
@@ -834,12 +835,18 @@ export function createPostgreSQLDriver(
 				case LOCAL_SERVER_MECHANISM_ID: {
 					// Nothing is required: a blank database targets the whole server (so databases become
 					// the top-level nodes), a blank user defaults to the operating system account, and a
-					// blank socket directory lets pg use its default.
+					// blank socket directory is found in the default socket locations. If PGHOST is set,
+					// or no socket is found, the host stays undefined and pg uses PGHOST or TCP on
+					// localhost (a server in a container, for example, often has no local socket).
+					let socketDirectory = isNonEmptyString(params.socketDirectory) ? params.socketDirectory : undefined;
+					if (!socketDirectory && !process.env.PGHOST) {
+						socketDirectory = await findLocalSocketDirectory(Number(process.env.PGPORT) || 5432);
+					}
 
 					// Create the connection. No password, port, or SSL: this mechanism is local-socket only.
 					const connection = new PostgreSQLConnection({
 						kind: 'fields',
-						host: isNonEmptyString(params.socketDirectory) ? params.socketDirectory : undefined,
+						host: socketDirectory,
 						user: isNonEmptyString(params.user) ? params.user : os.userInfo().username,
 						database: isNonEmptyString(params.database) ? params.database : undefined,
 					}, dataExplorerHandler, logger);

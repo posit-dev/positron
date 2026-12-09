@@ -7,6 +7,7 @@ import { readFileSync } from 'fs';
 import type { Client } from 'pg';
 import * as positron from 'positron';
 import { ConnectionOptions } from 'tls';
+import { withLibpqSslModes } from './libpqDefaults.js';
 import { PostgreSQLClient } from './postgresqlClient.js';
 import { createDatabasesGroupNode, createSchemasGroupNode, IPostgresConnectionHost } from './postgresqlNodes.js';
 import { IPostgresDataExplorerHost, POSTGRESQL_DATA_EXPLORER_PROVIDER_ID } from './postgresqlDataExplorerRpcHandler.js';
@@ -136,8 +137,8 @@ function withConnectionStringDatabase(connectionString: string, database: string
 
 /**
  * Builds the underlying pg client from the connection config, optionally scoped to a specific
- * database. A connection string is parsed and applied by the pg client itself (including SSL);
- * otherwise the client is built from the individual fields. TCP keepalive is enabled so an idle
+ * database. A connection string is parsed and applied by the pg client itself (including SSL, with
+ * libpq's meaning of `sslmode`); otherwise the client is built from the individual fields. TCP keepalive is enabled so an idle
  * socket stays warm and a dead peer is detected quickly.
  *
  * pg is imported here rather than at the top of the module so that loading it is paid for by the
@@ -160,7 +161,7 @@ export async function buildPgClient(config: PostgreSQLConnectionConfig, database
 		const connectionString = database !== undefined
 			? withConnectionStringDatabase(config.connectionString, database)
 			: config.connectionString;
-		return new Client({ connectionString, ...keepAlive });
+		return new Client({ connectionString: withLibpqSslModes(connectionString), ...keepAlive });
 	}
 	return new Client({
 		host: config.host,
