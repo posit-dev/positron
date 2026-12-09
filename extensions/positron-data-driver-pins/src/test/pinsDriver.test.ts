@@ -329,10 +329,17 @@ suite('Pins Driver mechanisms', () => {
 	});
 
 	test('publisher connect explains a missing Publisher extension', async () => {
-		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
-			getSession: async () => { throw new Error(`No authentication provider 'posit-connect' is currently registered.`); },
-		});
-		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Install or enable the Posit Publisher extension/);
+		// A disabled or uninstalled Publisher gets the timeout; the other message comes when a
+		// registration event fires without the provider.
+		for (const message of [
+			`Timed out waiting for authentication provider 'posit-connect' to register.`,
+			`No authentication provider 'posit-connect' is currently registered.`,
+		]) {
+			const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+				getSession: async () => { throw new Error(message); },
+			});
+			await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://c.example.com' }), /Install or enable the Posit Publisher extension/);
+		}
 	});
 
 	/** Like recordingFetch, but Connect rejects requests that carry the given Authorization header. */

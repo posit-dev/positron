@@ -57,8 +57,9 @@ function checkSession(serverUrl: string, session: vscode.AuthenticationSession):
  */
 function mapProviderError(err: unknown): unknown {
 	const detail = err instanceof Error ? err.message : String(err);
-	// VS Code rejects with this message when no extension has registered the provider.
-	if (/No authentication provider/i.test(detail)) {
+	// VS Code rejects with one of these when no extension has registered the provider. A disabled or
+	// uninstalled Publisher gets the timeout, after VS Code waits for the provider to register.
+	if (/No authentication provider|Timed out waiting for authentication provider/i.test(detail)) {
 		return new Error(vscode.l10n.t('Posit Publisher is not available. Install or enable the Posit Publisher extension to sign in with it.'));
 	}
 	// Publisher versions before 2.13.36 cannot create a session for another extension.
