@@ -65,8 +65,10 @@ const CORE_PROVIDER_IDS: Partial<Record<ModelProvider, string>> = {
  * tests run against one of those installed releases; `ProviderManager` picks it by
  * seeing it open.
  *
- * The modal is frozen in releases that have shipped, so this needs no upkeep. Every
- * method expects the modal to be open already and leaves it closed.
+ * The modal's markup is frozen in those releases (the selectors here match
+ * `release/2026.09` and `release/2026.10`), so it won't drift the way a current page
+ * object does. The shared sign-in helpers it calls still change on main. Every method
+ * expects the modal to be open already and leaves it closed.
  */
 export class CoreProviderModal {
 	private modal: DynamicModals;
@@ -81,13 +83,11 @@ export class CoreProviderModal {
 	}
 
 	/**
-	 * A footer button by its label, matched as a substring. That also matches the
-	 * in-flight "Connecting..." label, which is harmless here: the click lands while
-	 * the button still reads "Connect", and there is only one primary button so there
-	 * is no strict-mode collision.
+	 * A footer button by its exact label. A substring match is not enough: the Connect
+	 * view of a provider in the error state has a "Disconnect" button beside "Connect".
 	 */
 	private footerButton(label: string) {
-		return this.modal.dialogBox.locator(`button.positron-button:has-text("${label}")`);
+		return this.modal.dialogBox.getByRole('button', { name: label, exact: true });
 	}
 
 	private row(provider: ModelProvider) {
@@ -161,7 +161,13 @@ export class CoreProviderModal {
 				// The banner is cleared synchronously when Connect is clicked and set again
 				// only on rejection, so by the time the assertion above has given up this
 				// text is settled rather than left over from the previous attempt.
-				const message = (await errorMessage.textContent().catch(() => null))?.trim() ?? '';
+				// Read without waiting: with no banner, the default wait would hold the failure back.
+				const message = (await errorMessage.textContent({ timeout: 1000 }).catch(() => null))?.trim() ?? '';
+
+				// The connect can land between the assertion giving up and here.
+				if (await connectedView.isVisible()) {
+					return;
+				}
 
 				if (canRetry && attempt < CONNECT_RETRIES && TRANSIENT_CONNECT_ERROR.test(message)) {
 					annotateTransientConnect(provider, attempt + 1, message);
@@ -183,6 +189,14 @@ export class CoreProviderModal {
 
 	async login(provider: ModelProvider, options: LoginModelProviderOptions = {}) {
 		const { timeout = 15000 } = options;
+
+		// Positron's device-code dialog shows the code but not where to enter it, so the
+		// login URL is built from the auth host. Assistant's panel supplies the URL itself.
+		if (getProviderAuthType(provider) === 'oauth') {
+			const { verificationUrl, authHostEnvVar } = getOAuthConfig(provider);
+			const missingAuthHost = !verificationUrl && authHostEnvVar !== undefined && !process.env[authHostEnvVar];
+			test.skip(missingAuthHost, `${provider} sign-in through Positron's modal needs ${authHostEnvVar} in the environment`);
+		}
 
 		await test.step(`Connect to ${provider} in Positron's provider modal`, async () => {
 			await this.withModal(timeout, async () => {
@@ -274,6 +288,8 @@ export class CoreProviderModal {
 		await test.step(`Disconnect ${provider} in Positron's provider modal`, async () => {
 			await this.withModal(timeout, async () => {
 				// Not connected (already signed out, or never connected): nothing to do.
+				// A provider under "needs attention" is left as it is too, credential included;
+				// Assistant's panel clears those, and this does not.
 				if ((await this.providerSection(provider)) !== 'connected') {
 					await this.close();
 					return;

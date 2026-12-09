@@ -87,13 +87,26 @@ export class ProviderManager {
 	private async openSurface(timeout = 45000): Promise<ProviderSurface> {
 		// The palette hides the command until Assistant sees AI turn on, so retry until it's registered and shown.
 		let surface: ProviderSurface | undefined;
+		// The command is not awaited to its end: it can stay pending for as long as Positron's own modal
+		// is open. It is also never started again while a run is still going. A second palette run would
+		// type into the first one's quick input, and a second run on a Positron that is still setting up
+		// its providers opens a second copy of its modal.
+		let running: Promise<void> | undefined;
 		await expect(async () => {
-			// The command is not awaited to its end: it can stay pending for as long as Positron's own modal is open.
-			const command = this.runConfigureProvidersCommand();
-			command.catch(() => { });
+			if (!running) {
+				const run = this.runConfigureProvidersCommand();
+				const settled = () => {
+					if (running === run) {
+						running = undefined;
+					}
+				};
+				run.then(settled, settled);
+				running = run;
+			}
 			surface = await Promise.race([
 				this.surface(10000),
-				command.then(() => new Promise<never>(() => { })),
+				// A run that fails (the command isn't registered yet) ends the attempt; one that finishes leaves it to the wait.
+				running.then(() => new Promise<never>(() => { })),
 			]);
 		}).toPass({ timeout });
 		return surface!;
