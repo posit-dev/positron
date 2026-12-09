@@ -45,6 +45,7 @@
 
   "extensions/authentication/": ["@:assistant"],
   "extensions/next-edit-suggestions/": ["@:assistant"],
+  "extensions/positron-copilot-completions/": ["@:assistant"],
   "extensions/positron-connections/": ["@:connections"],
   "extensions/positron-notebooks/": ["@:positron-notebooks"],
   "extensions/positron-reticulate/": ["@:reticulate"],
