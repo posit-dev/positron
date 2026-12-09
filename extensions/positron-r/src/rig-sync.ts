@@ -15,6 +15,7 @@ import { RRuntimeManager } from './runtime-manager';
 import { arePathsSameFile } from './path-utils.js';
 import { RIG_INSTALL_URL, parseRigMode, parseRigSyncError, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
 import { RSessionManager } from './session-manager';
+import { RSession } from './session';
 import { rigWorkspaceFolder, rigWorkspaceRoot } from './workspace-root.js';
 
 const execFileAsync = promisify(execFile);
@@ -294,8 +295,16 @@ export class RigProjectSync implements vscode.Disposable {
 		}
 		const session = await RSessionManager.instance.getConsoleSession();
 		const runsProjectR = session !== undefined && arePathsSameFile(session.runtimeMetadata.runtimePath, runtime.runtimePath);
-		if (session && runsProjectR && session.kernelSpec?.env?.['RVENV'] === rigEnvironment(root)['RVENV']) {
-			return;
+		if (session && runsProjectR) {
+			const rvenv = await sessionRvenv(session);
+			if (rvenv === undefined) {
+				// Without knowing, don't offer to replace a console that may
+				// already be right: that would lose its state for nothing.
+				return;
+			}
+			if (rvenv === rigEnvironment(root).RVENV) {
+				return;
+			}
 		}
 
 		if (!session) {
@@ -329,6 +338,25 @@ export class RigProjectSync implements vscode.Disposable {
 			LOGGER.info(`[rigSync] Starting a new console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
 			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
 		}
+	}
+}
+
+/**
+ * The `RVENV` a console's R runs with: from its kernel spec when the session
+ * was created in this window, or else from R itself. A session restored
+ * after a window reload has no kernel spec.
+ *
+ * @returns The value, '' if it isn't set, or undefined if R can't say.
+ */
+async function sessionRvenv(session: RSession): Promise<string | undefined> {
+	if (session.kernelSpec) {
+		return session.kernelSpec.env?.RVENV ?? '';
+	}
+	try {
+		return (await session.getEnvVars(['RVENV'])).RVENV ?? '';
+	} catch (err) {
+		LOGGER.warn(`[rigSync] Could not get RVENV from the R console: ${err}`);
+		return undefined;
 	}
 }
 
