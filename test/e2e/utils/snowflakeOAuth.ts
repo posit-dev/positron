@@ -3,10 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Browser, BrowserContext, chromium } from '@playwright/test';
+import { Browser, BrowserContext, chromium, expect, Page } from '@playwright/test';
 import { Logger } from '../infra/logger.js';
 import { BrowserLaunchShim } from './browserLaunchShim.js';
-import { completeOktaSignIn, OktaPasskeyCredentials } from './oktaSignIn.js';
+import { completeOktaSignIn, OktaPasskeyCredentials, readPositronServiceAccountCredentials } from './oktaSignIn.js';
 
 // The data connections Snowflake driver's External Browser sign-in.
 //
@@ -15,9 +15,9 @@ import { completeOktaSignIn, OktaPasskeyCredentials } from './oktaSignIn.js';
 // Okta service account's. The Okta steps themselves live in oktaSignIn.ts; what is
 // Snowflake-specific is only which URL is captured and what "done" looks like.
 //
-// (Posit Workbench's Session Credentials widget reaches Snowflake by a different route -- an OAuth
-// client against Snowflake, which does show Snowflake's native username/password form. That flow
-// lives in dashboard.page.ts and shares nothing with this one.)
+// (Posit Workbench reaches Snowflake by a different route -- an OAuth client against Snowflake,
+// which does show Snowflake's native username/password form. That flow is
+// completeWorkbenchSnowflakeSignIn at the end of this file and shares nothing with this one.)
 
 /**
  * Completes the sign-in for the data connections driver's External Browser mechanism, which
@@ -104,4 +104,66 @@ export async function completeSnowflakeSdkOAuth(
 	// trigger resolved back when the twisty began loading. What actually proves the connect
 	// succeeded is the caller's next expand, which cannot render until the metadata query returns.
 	await pending;
+}
+
+/**
+ * Completes the Snowflake sign-in that Workbench starts for a managed credential, on a page the
+ * caller already put in front of Snowflake's authorize endpoint, then closes that page.
+ */
+export async function completeWorkbenchSnowflakeSignIn(oauthPage: Page, logger: Logger, label: string): Promise<void> {
+	// Snowflake shows its native username/password form first, but the account federates to
+	// Okta and the Positron service account has no Snowflake password, so take the SSO hop.
+	// From there the flow is the same Okta sign-in the other providers drive and lives in the
+	// shared helper. What is Snowflake-specific is the tail: an "Allow" consent screen that may
+	// appear the first time a client is authorized, then the redirect to Workbench's callback.
+	const oktaButton = oauthPage.getByRole('button', { name: /sign in using okta/i })
+		.or(oauthPage.getByText(/sign in using okta/i));
+	await expect(oktaButton.first()).toBeVisible({ timeout: 15000 });
+	await oktaButton.first().click();
+
+	// Match on the path: Snowflake's own authorize URL carries the callback in its query string.
+	const atWorkbenchCallback = (url: URL) => url.pathname.includes('oauth_redirect_callback');
+	const finishAtSnowflake = async (signInPage: Page) => {
+		const allowButton = signInPage.getByRole('button', { name: 'Allow' });
+		try {
+			await expect(allowButton).toBeVisible({ timeout: 8000 });
+			await allowButton.click();
+			logger.log('Clicked Snowflake "Allow" authorization button');
+		} catch {
+			logger.log('No Snowflake "Allow" button shown, proceeding...');
+		}
+		await signInPage.waitForURL(atWorkbenchCallback, { timeout: 20000 });
+	};
+
+	// A second sign-in in the same browser context finds the Okta session still open, and Okta
+	// sends the page back to Snowflake without showing its form.
+	const oktaForm = oauthPage.locator('#input28');
+	const pastOkta = oauthPage.getByRole('button', { name: 'Allow' });
+	await expect.poll(async () => oauthPage.isClosed()
+		|| atWorkbenchCallback(new URL(oauthPage.url()))
+		|| await oktaForm.or(pastOkta).first().isVisible(), { timeout: 30000 }).toBe(true);
+
+	let reachedCallback = false;
+	if (!oauthPage.isClosed() && await oktaForm.isVisible()) {
+		reachedCallback = await completeOktaSignIn(oauthPage, {
+			logger,
+			label,
+			credentials: readPositronServiceAccountCredentials(),
+			afterOtp: finishAtSnowflake,
+		});
+	} else if (!oauthPage.isClosed()) {
+		logger.log(`[${label}] Okta session still open; no Okta sign-in needed`);
+		reachedCallback = await finishAtSnowflake(oauthPage).then(() => true, () => false);
+	}
+
+	try {
+		if (reachedCallback) {
+			await oauthPage.waitForTimeout(2000);
+		}
+		if (!oauthPage.isClosed()) {
+			await oauthPage.close();
+		}
+	} catch {
+		logger.log('Snowflake OAuth page closed or timed out (may be expected)');
+	}
 }
