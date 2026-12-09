@@ -27,6 +27,8 @@ import { EditableCodeEditor, EditableCodeEditorWidget } from '../../../../browse
 import { TwoButtonFooter } from '../../../../browser/positronComponents/positronDynamicModalDialog/components/twoButtonFooter.js';
 import { PositronDynamicModalDialog } from '../../../../browser/positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
 import { IDataConnectionCodeVariant, IDataConnectionDriver, isSecretParameter, resolveDataConnectionMechanism } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDriver.js';
+import { groupBesideSetupPage } from '../../../../browser/positronSetupPage/positronSetupPage.js';
+import { POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 
 // The width of the Connect Data Connection With dialog.
 const CONNECT_DATA_CONNECTION_WITH_WIDTH = 800;
@@ -235,7 +237,7 @@ export const ConnectDataConnectionWith = (props: PropsWithChildren<ConnectDataCo
 				contents: code,
 				languageId: props.languageId,
 				options: { pinned: true },
-			} satisfies IUntitledTextResourceEditorInput);
+			} satisfies IUntitledTextResourceEditorInput, groupBesideSetupPage(services.editorService, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID));
 		} catch (err) {
 			services.notificationService.error(localize(
 				'positron.connectDataConnectionWith.createScriptFailed',
