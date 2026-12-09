@@ -9,6 +9,9 @@ import { Toasts } from './dialog-toasts';
 import { HotKeys } from './hotKeys';
 import { QuickAccess } from './quickaccess';
 import { escapeRegExp } from '../utils/strings';
+import { driverCanExecuteCommands } from '../utils/driverCommand';
+
+const DEV_BUILD_CHECK_COMMAND = 'posit-assistant.checkForDevBuildUpdate';
 
 // Webview frame selectors (Posit Assistant renders inside a VS Code webview)
 const OUTER_FRAME = '.webview';
@@ -990,7 +993,7 @@ export class PositAssistant {
 		// reload confirms the new build is the one running.
 		while (true) {
 			// 2. Trigger the dev-build update check command and wait for its result.
-			await quickaccess.runCommand('posit-assistant.checkForDevBuildUpdate');
+			await this.startDevBuildCheck(quickaccess);
 			try {
 				await toasts.waitForAppear(checkResult, { timeout: toastTimeout });
 			} catch {
@@ -1027,6 +1030,40 @@ export class PositAssistant {
 			if (!required) {
 				return true;
 			}
+		}
+	}
+
+	/**
+	 * Starts the dev-build update check, by command id where the test driver can run one. The
+	 * palette runs its top match for the typed id, and just after a reload onto a new Assistant
+	 * build it lists other Assistant commands before this one, so it ran the wrong command.
+	 *
+	 * Returns once the command has started, not when it finishes: an Assistant build can keep
+	 * the command pending until its update prompt is answered.
+	 */
+	private async startDevBuildCheck(
+		quickaccess: { runCommand: (command: string) => Promise<unknown> },
+		timeout = 15000,
+	): Promise<void> {
+		if (!await driverCanExecuteCommands(this.code.driver.currentPage)) {
+			await quickaccess.runCommand(DEV_BUILD_CHECK_COMMAND);
+			return;
+		}
+
+		// An unregistered command is rejected at once, so one still pending after this has started.
+		const startedAfter = 2000;
+		const deadline = Date.now() + timeout;
+		while (true) {
+			const command = this.code.driver.executeCommand(DEV_BUILD_CHECK_COMMAND);
+			const started = await Promise.race([
+				command.then(() => true, () => false),
+				new Promise<boolean>(resolve => setTimeout(() => resolve(true), startedAfter)),
+			]);
+			if (started || Date.now() >= deadline) {
+				return;
+			}
+			// Assistant hasn't registered the command yet.
+			await new Promise(resolve => setTimeout(resolve, 1000));
 		}
 	}
 
