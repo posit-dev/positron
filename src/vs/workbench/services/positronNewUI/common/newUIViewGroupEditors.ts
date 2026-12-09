@@ -1,0 +1,96 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+// The ids below are exported from contrib files, which this layer cannot
+// import. The tests check them against the real constants.
+
+/** The Session view group. */
+export const SESSION_CONTAINER_ID = 'workbench.panel.positronSession';
+
+/** The History view group. */
+export const HISTORY_CONTAINER_ID = 'workbench.panel.positronHistory';
+
+/** The Terminal view group. Upstream has its own way to show a terminal in an editor tab. */
+export const TERMINAL_CONTAINER_ID = 'terminal';
+
+/** The view groups that can show in an editor tab. Each one was checked there by hand. */
+export const EDITOR_TAB_VIEW_GROUP_IDS: readonly string[] = [SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID];
+
+/** The id of the command that moves a right column view group to an editor tab. */
+export const MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID = 'positron.newUI.moveViewGroupToEditor';
+
+/** The id of the command that moves a view group from its editor tab back to the right column. */
+export const MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID = 'positron.newUI.moveViewGroupToRightColumn';
+
+/** The scheme of the resource that names a view group's editor tab. */
+export const VIEW_GROUP_EDITOR_SCHEME = 'positron-view-group';
+
+/**
+ * Whether a view group can show in an editor tab: only with the New UI on,
+ * and only the view groups on the list.
+ */
+export function canViewGroupShowInEditorTab(newUI: boolean, groupId: string): boolean {
+	return newUI && EDITOR_TAB_VIEW_GROUP_IDS.includes(groupId);
+}
+
+/** The storage key that remembers which editor groups held only view group tabs. Workspace scope. */
+export const VIEW_ONLY_EDITOR_GROUPS_KEY = 'workbench.positronNewUI.viewOnlyEditorGroups';
+
+/** What is remembered about the editor groups that held only view group tabs. */
+export interface ViewOnlyEditorGroups {
+	/** The ids of the editor groups whose tabs were all view group tabs. */
+	readonly groupIds: readonly number[];
+	/** How many editor groups there were. */
+	readonly groupCount: number;
+}
+
+/** An editor group, as the two functions below need it. */
+export interface EditorGroupSummary {
+	readonly id: number;
+	/** How many tabs the editor group has. */
+	readonly tabCount: number;
+	/** How many of them are view group tabs. */
+	readonly viewGroupTabCount: number;
+}
+
+/** Works out what to remember from the editor groups as they are now. */
+export function viewOnlyEditorGroups(groups: readonly EditorGroupSummary[]): ViewOnlyEditorGroups {
+	return {
+		groupIds: groups.filter(group => group.tabCount > 0 && group.viewGroupTabCount === group.tabCount).map(group => group.id),
+		groupCount: groups.length,
+	};
+}
+
+/** Reads the remembered value. Undefined when there is none or it is not in the expected form. */
+export function parseViewOnlyEditorGroups(raw: string | undefined): ViewOnlyEditorGroups | undefined {
+	if (!raw) {
+		return undefined;
+	}
+	try {
+		const value = JSON.parse(raw);
+		if (Array.isArray(value?.groupIds) && value.groupIds.every((id: unknown) => typeof id === 'number') && typeof value.groupCount === 'number') {
+			return { groupIds: value.groupIds, groupCount: value.groupCount };
+		}
+	} catch {
+		// Not JSON. Treat it as absent.
+	}
+	return undefined;
+}
+
+/**
+ * The editor groups to remove after a restart. A view group tab is not saved
+ * with the editor layout, so an editor group that held only such tabs comes
+ * back empty. It is removed when it is on the remembered list, is empty, and
+ * is not the only editor group. When the number of editor groups changed
+ * since the list was written, the list is stale and nothing is removed.
+ */
+export function editorGroupsToRemove(remembered: ViewOnlyEditorGroups | undefined, restored: readonly EditorGroupSummary[]): number[] {
+	if (!remembered || remembered.groupCount !== restored.length) {
+		return [];
+	}
+	const remove = restored.filter(group => group.tabCount === 0 && remembered.groupIds.includes(group.id)).map(group => group.id);
+	// The last editor group always stays.
+	return remove.length === restored.length ? remove.slice(1) : remove;
+}

@@ -7,9 +7,11 @@ import test, { expect, Locator } from '@playwright/test';
 import { Code } from '../infra/code';
 import { QuickAccess } from './quickaccess';
 
-const RIGHT_COLUMN = '.part.auxiliarybar';
+const RIGHT_COLUMN = '[id="workbench.parts.auxiliarybar"]';
 const TAB = '.composite-bar .action-item[role="tab"]';
 const VIEWS_LIST = '.positron-views-list';
+const VIEW_GROUP_IN_EDITOR_TAB = '.positron-view-group-editor';
+const EDITOR_AREA = '[id="workbench.parts.editor"]';
 const SIDE_BAR_VIEW_HEADER = '.part.sidebar .pane-header';
 const EDITOR_AREA_WITH_FOCUS = '.part.editor:focus-within';
 
@@ -51,6 +53,14 @@ export class NewUIRightColumn {
 
 	/** The headers of the views in the side bar's open view group. */
 	get sideBarViewHeaders(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR_VIEW_HEADER); }
+
+	/** The content of a view group that shows in an editor tab. */
+	get viewGroupInEditorTab(): Locator { return this.code.driver.currentPage.locator(VIEW_GROUP_IN_EDITOR_TAB); }
+
+	/** The editor tab of a view group. */
+	editorTab(name: string | RegExp): Locator {
+		return this.code.driver.currentPage.locator(EDITOR_AREA).getByRole('tab', { name, exact: true });
+	}
 
 	constructor(private code: Code, private quickaccess: QuickAccess) { }
 

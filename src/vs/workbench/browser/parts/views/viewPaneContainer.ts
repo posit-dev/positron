@@ -1163,6 +1163,30 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 		return assertReturnsDefined(this.paneview).getPaneSize(pane);
 	}
 
+	// --- Start Positron ---
+	private positronHosted = false;
+
+	/**
+	 * Says whether this view group shows in an editor tab. There it has no part title
+	 * to merge a single view into, so each view keeps its own header and toolbar.
+	 */
+	positronSetHosted(hosted: boolean): void {
+		if (this.positronHosted === hosted) {
+			return;
+		}
+		this.positronHosted = hosted;
+		if (hosted) {
+			// A view the merge expanded stays expanded. With one view its header cannot
+			// expand it again.
+			this.lastMergedCollapsedPane = undefined;
+		}
+		if (this.paneItems.length > 0) {
+			this.updateViewHeaders();
+		}
+		this.updateTitleArea();
+	}
+	// --- End Positron ---
+
 	private updateViewHeaders(): void {
 		if (this.isViewMergedWithContainer()) {
 			if (this.paneItems[0].pane.isExpanded()) {
@@ -1194,6 +1218,11 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 	}
 
 	isViewMergedWithContainer(): boolean {
+		// --- Start Positron ---
+		if (this.positronHosted) {
+			return false;
+		}
+		// --- End Positron ---
 		if (!(this.options.mergeViewWithContainerWhenSingleView && this.paneItems.length === 1)) {
 			return false;
 		}

@@ -1,0 +1,139 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { Registry } from '../../../../../platform/registry/common/platform.js';
+import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { IEditorPaneRegistry } from '../../../../browser/editor.js';
+import { EditorExtensions } from '../../../../common/editor.js';
+import { POSITRON_HISTORY_VIEW_ID } from '../../../../services/positronHistory/common/positronHistory.js';
+import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
+import { HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, SESSION_CONTAINER_ID, TERMINAL_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { POSITRON_SESSION_VIEW_ID } from '../../../positronSession/browser/positronSessionContainer.js';
+import { TERMINAL_VIEW_ID } from '../../../terminal/common/terminal.js';
+import { PositronViewGroupEditorContribution, removeViewOnlyEditorGroups } from '../../browser/positronViewGroupEditor.contribution.js';
+import { PositronViewGroupEditorInput } from '../../browser/positronViewGroupEditorInput.js';
+
+/** A storage service that records what is read, written, and removed. */
+function recordingStorage(initial: Record<string, string>) {
+	const values = new Map(Object.entries(initial));
+	const calls: string[] = [];
+	const service = stubInterface<IStorageService>({
+		get: ((key: string) => { calls.push(`get ${key}`); return values.get(key); }) as IStorageService['get'],
+		store: (key: string) => { calls.push(`store ${key}`); },
+		remove: (key: string) => { calls.push(`remove ${key}`); values.delete(key); },
+	});
+	return { service, calls };
+}
+
+/** An editor groups service over the given groups, each with an id and a tab count. */
+function editorGroups(groups: { id: number; count: number }[]) {
+	let current = groups.map(({ id, count }) => stubInterface<IEditorGroup>({ id, count, editors: [] }));
+	const removed: number[] = [];
+	const service = stubInterface<IEditorGroupsService>({
+		whenRestored: Promise.resolve(),
+		get groups() { return current; },
+		get count() { return current.length; },
+		getGroup: id => current.find(group => group.id === id),
+		removeGroup: group => {
+			const id = typeof group === 'number' ? group : group.id;
+			removed.push(id);
+			current = current.filter(candidate => candidate.id !== id);
+		},
+	});
+	return { service, removed };
+}
+
+function registered() {
+	return {
+		moveToEditor: !!CommandsRegistry.getCommand(MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID),
+		moveToRightColumn: !!CommandsRegistry.getCommand(MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID),
+		editorPane: !!Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).getEditorPane(new PositronViewGroupEditorInput('test', 'Test', undefined)),
+	};
+}
+
+describe('view groups in editor tabs, startup', () => {
+	afterEach(() => setNewUIEnabled(false));
+
+	it('setting off, nothing remembered: one storage read, nothing registered, no service created', async () => {
+		const storage = recordingStorage({});
+		const groups = editorGroups([{ id: 1, count: 2 }, { id: 2, count: 0 }]);
+		const instantiationService = stubInterface<IInstantiationService>();
+
+		const contribution = new PositronViewGroupEditorContribution(storage.service, groups.service, instantiationService);
+		await Promise.resolve();
+		contribution.dispose();
+
+		expect({ storage: storage.calls, removedGroups: groups.removed, registered: registered() }).toEqual({
+			storage: [`get ${VIEW_ONLY_EDITOR_GROUPS_KEY}`],
+			removedGroups: [],
+			registered: { moveToEditor: false, moveToRightColumn: false, editorPane: false },
+		});
+	});
+
+	it('setting off, an editor group remembered: the empty split is removed and the key is cleared', async () => {
+		const storage = recordingStorage({ [VIEW_ONLY_EDITOR_GROUPS_KEY]: JSON.stringify({ groupIds: [2], groupCount: 2 }) });
+		const groups = editorGroups([{ id: 1, count: 2 }, { id: 2, count: 0 }]);
+
+		const remembered = await removeViewOnlyEditorGroups(storage.service, groups.service);
+
+		expect({ remembered, storage: storage.calls, removedGroups: groups.removed }).toEqual({
+			remembered: true,
+			storage: [`get ${VIEW_ONLY_EDITOR_GROUPS_KEY}`, `remove ${VIEW_ONLY_EDITOR_GROUPS_KEY}`],
+			removedGroups: [2],
+		});
+	});
+
+	it('editor group count differs, or the remembered group has tabs: nothing is removed', async () => {
+		const countDiffers = editorGroups([{ id: 1, count: 2 }, { id: 2, count: 0 }, { id: 3, count: 0 }]);
+		const hasTabs = editorGroups([{ id: 1, count: 2 }, { id: 2, count: 1 }]);
+		const raw = JSON.stringify({ groupIds: [2], groupCount: 2 });
+
+		await removeViewOnlyEditorGroups(recordingStorage({ [VIEW_ONLY_EDITOR_GROUPS_KEY]: raw }).service, countDiffers.service);
+		await removeViewOnlyEditorGroups(recordingStorage({ [VIEW_ONLY_EDITOR_GROUPS_KEY]: raw }).service, hasTabs.service);
+
+		expect({ countDiffers: countDiffers.removed, hasTabs: hasTabs.removed }).toEqual({ countDiffers: [], hasTabs: [] });
+	});
+
+	it('setting on: the editor pane and both commands are registered, and removed with the contribution', async () => {
+		setNewUIEnabled(true);
+		const instantiationService = stubInterface<IInstantiationService>({ invokeFunction: (() => ({ saveViewOnlyEditorGroups: () => { } })) as IInstantiationService['invokeFunction'] });
+
+		const contribution = new PositronViewGroupEditorContribution(recordingStorage({}).service, editorGroups([{ id: 1, count: 0 }]).service, instantiationService);
+		const whileOn = registered();
+		await Promise.resolve();
+		contribution.dispose();
+
+		expect({ whileOn, afterDispose: registered() }).toEqual({
+			whileOn: { moveToEditor: true, moveToRightColumn: true, editorPane: true },
+			afterDispose: { moveToEditor: false, moveToRightColumn: false, editorPane: false },
+		});
+	});
+});
+
+describe('view group editor tab', () => {
+	it('has no saved form and cannot be reopened or split', () => {
+		const input = new PositronViewGroupEditorInput(SESSION_CONTAINER_ID, 'Session', undefined);
+		const other = new PositronViewGroupEditorInput(SESSION_CONTAINER_ID, 'Session', undefined);
+
+		expect({
+			untyped: input.toUntyped(),
+			canReopen: input.canReopen(),
+			sameGroupMatches: input.matches(other),
+			groupId: PositronViewGroupEditorInput.groupIdOf(input.resource),
+		}).toEqual({ untyped: undefined, canReopen: false, sameGroupMatches: true, groupId: SESSION_CONTAINER_ID });
+		input.dispose();
+		other.dispose();
+	});
+});
+
+describe('New UI copies of view group ids', () => {
+	it('match the ids the Session, History, and Terminal code exports', () => {
+		expect([SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID, TERMINAL_CONTAINER_ID]).toEqual([POSITRON_SESSION_VIEW_ID, POSITRON_HISTORY_VIEW_ID, TERMINAL_VIEW_ID]);
+	});
+});

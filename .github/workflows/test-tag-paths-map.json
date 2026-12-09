@@ -6,6 +6,7 @@
   "src/vs/workbench/services/positronPlots/": ["@:plots"],
   "src/vs/workbench/services/views/": ["@:console", "@:plots", "@:layouts"],
   "src/vs/workbench/contrib/positronVariables/": ["@:variables"],
+  "src/vs/workbench/contrib/positronViewGroupEditor/": ["@:layouts"],
   "src/vs/workbench/services/positronVariables/": ["@:variables"],
   "src/vs/workbench/contrib/positronConnections/": ["@:connections"],
   "src/vs/workbench/services/positronConnections/": ["@:connections"],

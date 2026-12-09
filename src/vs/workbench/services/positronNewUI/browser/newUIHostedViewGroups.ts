@@ -1,0 +1,86 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Emitter, Event } from '../../../../base/common/event.js';
+import { PaneComposite } from '../../../browser/panecomposite.js';
+
+/** A right column view group's content, built and ready to be put into a parent element. */
+export interface IPositronBuiltViewGroup {
+	readonly composite: PaneComposite;
+	readonly element: HTMLElement;
+}
+
+/**
+ * What the right column does for the code that shows its view groups in
+ * editor tabs. The right column sets this when it is created with the New UI
+ * on.
+ */
+export interface IPositronViewGroupSource {
+	/** The view group ids the right column knows. */
+	groupIds(): string[];
+	/**
+	 * Builds a view group's content if it is not built yet. It does not make
+	 * the view group the active tab. Undefined if the right column has no
+	 * such view group.
+	 */
+	build(groupId: string): IPositronBuiltViewGroup | undefined;
+	/** Closes the view group's tab, if it has one. The next tab or the views list shows. */
+	closeTab(groupId: string): void;
+	/** Opens the view group as a right column tab. */
+	open(groupId: string, focus: boolean): Promise<PaneComposite | undefined>;
+}
+
+/**
+ * What the code that shows view groups in editor tabs does for the parts and
+ * the views service. It is set when the first view group moves to an editor
+ * tab.
+ */
+export interface IPositronViewGroupHost {
+	/** Whether the view group is in an editor tab now. */
+	isHosted(groupId: string): boolean;
+	/** Whether the view group's editor tab is the visible tab of its editor group. */
+	isVisible(groupId: string): boolean;
+	/** Shows the view group's editor tab. */
+	reveal(groupId: string, focus: boolean): void;
+	/** Closes the view group's editor tab. The view group ends up closed. */
+	close(groupId: string): void;
+	/**
+	 * Takes the view group's element out of its editor tab at once and closes
+	 * the tab. The right column calls this just before it disposes a view
+	 * group that was removed.
+	 */
+	release(groupId: string): void;
+}
+
+/**
+ * Connects the right column with the code that shows its view groups in
+ * editor tabs. The parts cannot take that code as a service: the service
+ * that creates the parts would then depend on a service that depends on it.
+ *
+ * With the New UI off, nothing sets `source` or `host`, so every question
+ * here answers "not hosted".
+ */
+class PositronHostedViewGroups {
+	source: IPositronViewGroupSource | undefined;
+	host: IPositronViewGroupHost | undefined;
+
+	private readonly _onDidChangeVisibility = new Emitter<{ readonly groupId: string; readonly visible: boolean }>();
+	/** Fires when a hosted view group's editor tab shows or hides. */
+	readonly onDidChangeVisibility: Event<{ readonly groupId: string; readonly visible: boolean }> = this._onDidChangeVisibility.event;
+
+	isHosted(groupId: string): boolean {
+		return this.host?.isHosted(groupId) ?? false;
+	}
+
+	isVisible(groupId: string): boolean {
+		return this.host?.isVisible(groupId) ?? false;
+	}
+
+	fireVisibility(groupId: string, visible: boolean): void {
+		this._onDidChangeVisibility.fire({ groupId, visible });
+	}
+}
+
+export const positronHostedViewGroups = new PositronHostedViewGroups();
