@@ -523,6 +523,19 @@ suite('PostgreSQL Driver Tests', () => {
 			connectionTarget({ kind: 'fields', host: '/var/run/postgresql', port: 5432, database: 'sales', user: 'alice' }),
 			'the local socket');
 	});
+
+	test('connectionTarget reports where pg connects for a field config with no host', () => {
+		const noHost: PostgreSQLConnectionConfig = { kind: 'fields', user: 'alice' };
+		assert.deepStrictEqual({
+			tcp: connectionTarget(noHost, {}),
+			pghost: connectionTarget(noHost, { PGHOST: 'db.example.com', PGPORT: '5433' }),
+			pghostSocket: connectionTarget(noHost, { PGHOST: '/var/run/postgresql' }),
+		}, {
+			tcp: 'localhost:5432',
+			pghost: 'db.example.com:5433',
+			pghostSocket: 'the local socket',
+		});
+	});
 });
 
 suite('PostgreSQL Server Mode Tests', () => {

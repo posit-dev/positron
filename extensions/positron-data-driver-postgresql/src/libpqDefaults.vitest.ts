@@ -8,7 +8,7 @@ import { createServer, Server } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { Client } from 'pg';
-import { findDefaultRootCertificate, findKeywordValueProblem, findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes, withLocalSocketHost, withoutPreferredSsl } from './libpqDefaults';
+import { findConnectionStringProblem, findDefaultRootCertificate, findLocalSocketDirectory, findMissingRootCertificate, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withDefaultUser, withLibpqSslModes, withLocalSocketHost, withoutPreferredSsl } from './libpqDefaults';
 
 describe('parseKeywordValueConnectionString', () => {
 	it('follows libpq quoting and escaping rules', () => {
@@ -32,11 +32,14 @@ describe('parseKeywordValueConnectionString', () => {
 	});
 });
 
-describe('findKeywordValueProblem', () => {
+describe('findConnectionStringProblem', () => {
 	it('rejects settings that pg cannot read as libpq would', () => {
 		expect([
 			'host=h dbname=sales connect_timeout=10 application_name=positron',
 			'postgresql://h/sales?service=analytics',
+			'postgresql://al,ice:se,cret@h/sales',
+			'postgresql://alice:secret@a:5432,b:5432/sales',
+			'postgresql://h/sales?host=a,b',
 			'host=h dbname=sales hots=typo',
 			'Server=db.postgres.database.azure.com;Database=sales;Port=5432;User Id=alice;Password=secret;Ssl Mode=Require;',
 			'service=analytics dbname=sales',
@@ -44,10 +47,14 @@ describe('findKeywordValueProblem', () => {
 			'host=a,b dbname=sales',
 			'host=h port=5432,5433',
 			`host=h dbname='unterminated`,
-		].map(findKeywordValueProblem)).toEqual([
+		].map(findConnectionStringProblem)).toEqual([
 			undefined,
-			// A URL is not checked, so URLs that connected before still connect.
+			// A URL is checked only for several hosts, so URLs that connected before still connect.
 			undefined,
+			// A comma in the user name or password is literal.
+			undefined,
+			{ kind: 'multipleHosts' },
+			{ kind: 'multipleHosts' },
 			{ kind: 'unknownKeyword', keyword: 'hots' },
 			{ kind: 'unknownKeyword', keyword: 'Server' },
 			{ kind: 'unsupportedKeyword', keyword: 'service' },
@@ -278,6 +285,54 @@ describe('withLocalSocketHost', () => {
 			hostParameter: 'db.example.com',
 			pghost: 'postgresql:///sales',
 			asked: [5433, 5433, 5432],
+		});
+	});
+});
+
+describe('withDefaultUser', () => {
+	const userOf = (connectionString: string) => new Client({ connectionString }).user;
+
+	it('names the operating system account only when the string names no user', () => {
+		const withRoot = (connectionString: string, env: NodeJS.ProcessEnv = {}) => withDefaultUser(connectionString, env, () => 'root');
+		expect({
+			url: userOf(withRoot('postgresql://localhost/local_shop')),
+			keywordValue: userOf(withRoot(toPostgresUrl('dbname=local_shop')!)),
+			urlUser: withRoot('postgresql://alice@localhost/local_shop'),
+			userParameter: withRoot(toPostgresUrl('dbname=local_shop user=alice')!),
+			// pg reads PGUSER itself, so the string stays as it is.
+			pguser: withRoot('postgresql://localhost/local_shop', { PGUSER: 'alice' }),
+			noAccount: withDefaultUser('postgresql://localhost/local_shop', {}, () => undefined),
+		}).toEqual({
+			url: 'root',
+			keywordValue: 'root',
+			urlUser: 'postgresql://alice@localhost/local_shop',
+			userParameter: toPostgresUrl('dbname=local_shop user=alice'),
+			pguser: 'postgresql://localhost/local_shop',
+			noAccount: 'postgresql://localhost/local_shop',
+		});
+	});
+});
+
+describe('findMissingRootCertificate', () => {
+	const selfSigned = Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+	const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+	const missing = async () => false;
+
+	it('names the default CA file only when verify-ca failed without one', async () => {
+		vi.stubEnv('PGSSLROOTCERT', '/certs/root.crt');
+		const verifyCa = 'postgresql://h/sales?sslmode=verify-ca';
+		expect({
+			missing: await findMissingRootCertificate(verifyCa, selfSigned, missing),
+			present: await findMissingRootCertificate(verifyCa, selfSigned, async () => true),
+			sslrootcert: await findMissingRootCertificate(`${verifyCa}&sslrootcert=/ca.pem`, selfSigned, missing),
+			verifyFull: await findMissingRootCertificate('postgresql://h/sales?sslmode=verify-full', selfSigned, missing),
+			otherError: await findMissingRootCertificate(verifyCa, refused, missing),
+		}).toEqual({
+			missing: '/certs/root.crt',
+			present: undefined,
+			sslrootcert: undefined,
+			verifyFull: undefined,
+			otherError: undefined,
 		});
 	});
 });

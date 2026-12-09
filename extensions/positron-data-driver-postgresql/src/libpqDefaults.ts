@@ -17,6 +17,20 @@ function isPostgresUrl(connectionString: string): boolean {
 	return /^postgres(?:ql)?:\/\//i.test(connectionString.trim());
 }
 
+/**
+ * Whether a PostgreSQL URL names several hosts or ports, for libpq's failover: a comma in the host
+ * part (`postgresql://a:5432,b:5432/sales`), which new URL() rejects, or in the `host` or `port`
+ * query parameter. The user name and password are left out, because a comma there is literal.
+ */
+function urlHasMultipleHosts(connectionString: string): boolean {
+	const authority = /^\s*postgres(?:ql)?:\/\/(?<authority>[^/?#]*)/i.exec(connectionString)?.groups?.authority ?? '';
+	if (authority.slice(authority.lastIndexOf('@') + 1).includes(',')) {
+		return true;
+	}
+	const url = parsePostgresUrl(connectionString);
+	return ['host', 'port'].some(name => url?.searchParams.get(name)?.includes(','));
+}
+
 /** Parses a PostgreSQL URL. Undefined when the string is not a URL or has another scheme. */
 function parsePostgresUrl(connectionString: string): URL | undefined {
 	try {
@@ -59,8 +73,8 @@ const UNSUPPORTED_KEYWORDS = new Set([
 	'oauth_client_secret', 'oauth_scope',
 ]);
 
-/** Why a keyword/value connection string cannot be used. */
-export type KeywordValueProblem =
+/** Why a connection string cannot be used. */
+export type ConnectionStringProblem =
 	// The string is not keyword/value syntax.
 	| { kind: 'syntax' }
 	// A keyword that libpq does not know, which libpq would also reject.
@@ -71,12 +85,13 @@ export type KeywordValueProblem =
 	| { kind: 'multipleHosts' };
 
 /**
- * Finds why a keyword/value connection string cannot be converted to a URL that pg reads as libpq
- * would. Undefined when it can be, or when the string is a URL.
+ * Finds why a connection string cannot be given to pg so that pg reads it as libpq would. Undefined
+ * when it can be. A keyword/value string is checked setting by setting. A URL is checked only for
+ * several hosts or ports, which pg cannot parse, so URLs that connected before still connect.
  */
-export function findKeywordValueProblem(connectionString: string): KeywordValueProblem | undefined {
+export function findConnectionStringProblem(connectionString: string): ConnectionStringProblem | undefined {
 	if (isPostgresUrl(connectionString)) {
-		return undefined;
+		return urlHasMultipleHosts(connectionString) ? { kind: 'multipleHosts' } : undefined;
 	}
 	const settings = parseKeywordValueConnectionString(connectionString);
 	if (!settings) {
@@ -173,14 +188,14 @@ export function toUrlDatabasePath(database: string): string {
  * every other setting as a query parameter, which both libpq and pg accept. Query parameters avoid
  * two problems with the host part of a URL: a socket directory cannot go there, and pg keeps the
  * brackets of an IPv6 host. Undefined when the string is neither form, or when it is a keyword/value
- * string that pg cannot read as libpq would (see findKeywordValueProblem).
+ * string that pg cannot read as libpq would (see findConnectionStringProblem).
  */
 export function toPostgresUrl(connectionString: string): string | undefined {
 	if (isPostgresUrl(connectionString)) {
 		return connectionString;
 	}
 	const settings = parseKeywordValueConnectionString(connectionString);
-	if (!settings || findKeywordValueProblem(connectionString)) {
+	if (!settings || findConnectionStringProblem(connectionString)) {
 		return undefined;
 	}
 	const url = new URL('postgresql:///');
@@ -241,18 +256,58 @@ export function redactConnectionString(connectionString: string): string {
 }
 
 /**
- * Returns the CA certificate file that libpq uses by default for `sslmode=verify-ca`: the file named
- * by PGSSLROOTCERT, or else `~/.postgresql/root.crt` (`%APPDATA%\postgresql\root.crt` on Windows).
- * Undefined when that file does not exist.
+ * The CA certificate file that libpq uses by default for `sslmode=verify-ca`: the file named by
+ * PGSSLROOTCERT, or else `~/.postgresql/root.crt` (`%APPDATA%\postgresql\root.crt` on Windows).
+ */
+function defaultRootCertificatePath(): string {
+	return process.env.PGSSLROOTCERT || (process.platform === 'win32'
+		? path.join(process.env.APPDATA ?? '', 'postgresql', 'root.crt')
+		: path.join(os.homedir(), '.postgresql', 'root.crt'));
+}
+
+/**
+ * Returns libpq's default CA certificate file (see defaultRootCertificatePath). Undefined when that
+ * file does not exist.
  * @param exists Tells whether a path exists. Overridden in tests.
  */
 export async function findDefaultRootCertificate(
 	exists: (candidate: string) => Promise<boolean> = pathExists
 ): Promise<string | undefined> {
-	const candidate = process.env.PGSSLROOTCERT || (process.platform === 'win32'
-		? path.join(process.env.APPDATA ?? '', 'postgresql', 'root.crt')
-		: path.join(os.homedir(), '.postgresql', 'root.crt'));
+	const candidate = defaultRootCertificatePath();
 	return await exists(candidate) ? candidate : undefined;
+}
+
+/**
+ * The Node.js error codes for a server certificate that did not verify: one that no trusted CA
+ * signed, or one that does not name the host.
+ */
+const CERTIFICATE_ERROR_CODES = new Set([
+	'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+	'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED',
+	'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+/**
+ * Returns the CA certificate file that a failed connection needed, when the server certificate did
+ * not verify because a URL with `sslmode=verify-ca` names no CA file and libpq's default CA file does
+ * not exist. withLibpqSslModes then verifies against the trusted CAs instead, and Node's error for
+ * that suggests a Node.js option, which the user cannot set. libpq instead names the file it looked
+ * for. Undefined for any other failure.
+ * @param exists Tells whether a path exists. Overridden in tests.
+ */
+export async function findMissingRootCertificate(
+	connectionString: string,
+	error: unknown,
+	exists: (candidate: string) => Promise<boolean> = pathExists
+): Promise<string | undefined> {
+	const url = parsePostgresUrl(connectionString);
+	const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+	if (!url || url.searchParams.get('sslmode') !== 'verify-ca' || url.searchParams.get('sslrootcert') ||
+		url.searchParams.has('uselibpqcompat') || !code || !CERTIFICATE_ERROR_CODES.has(code)) {
+		return undefined;
+	}
+	const candidate = defaultRootCertificatePath();
+	return await exists(candidate) ? undefined : candidate;
 }
 
 /**
@@ -397,5 +452,40 @@ export async function withLocalSocketHost(
 		return connectionString;
 	}
 	url.searchParams.set('host', directory);
+	return url.toString();
+}
+
+/** The operating system account, or undefined when the system has no entry for it. */
+function operatingSystemUser(): string | undefined {
+	try {
+		return os.userInfo().username || undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Returns a PostgreSQL URL that names the operating system account as the user when it names no user,
+ * as libpq does. pg uses the USER environment variable (USERNAME on Windows) instead, which is not set
+ * in every environment (a container that runs as root, for example), and pg then connects with no
+ * user and fails. The user goes in the `user` query parameter. The string is returned unchanged when
+ * it names a user, or when PGUSER is set (pg reads it, as libpq does).
+ * @param env The environment, for PGUSER. Overridden in tests.
+ * @param defaultUser Returns the operating system account. Overridden in tests.
+ */
+export function withDefaultUser(
+	connectionString: string,
+	env: NodeJS.ProcessEnv = process.env,
+	defaultUser: () => string | undefined = operatingSystemUser
+): string {
+	const url = parsePostgresUrl(connectionString);
+	if (!url || url.username || url.searchParams.get('user') || env.PGUSER) {
+		return connectionString;
+	}
+	const user = defaultUser();
+	if (!user) {
+		return connectionString;
+	}
+	url.searchParams.set('user', user);
 	return url.toString();
 }

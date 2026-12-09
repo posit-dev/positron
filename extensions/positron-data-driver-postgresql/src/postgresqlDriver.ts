@@ -9,7 +9,7 @@ import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { azurePostgresEndpoint } from './azureClouds.js';
-import { findKeywordValueProblem, findLocalSocketDirectory, KeywordValueProblem, redactConnectionString, toPostgresUrl, withLocalSocketHost } from './libpqDefaults.js';
+import { ConnectionStringProblem, findConnectionStringProblem, findLocalSocketDirectory, redactConnectionString, toPostgresUrl, withDefaultUser, withLocalSocketHost } from './libpqDefaults.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
 import { azureTokenProvider, cachedAzureTokenFailure, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
@@ -688,7 +688,7 @@ function requireAzureEndpoint(params: positron.DataConnectionParameterValues): {
 }
 
 /** The error message for a connection string that cannot be used. */
-function keywordValueProblemMessage(problem: KeywordValueProblem): string {
+function connectionStringProblemMessage(problem: ConnectionStringProblem): string {
 	switch (problem.kind) {
 		case 'unknownKeyword':
 			return vscode.l10n.t("The connection string has a setting that PostgreSQL does not recognize: {0}. Enter a URL that starts with postgresql://, or keyword=value settings such as host=localhost dbname=mydb.", problem.keyword);
@@ -946,14 +946,15 @@ export function createPostgreSQLDriver(
 					if (!isNonEmptyString(params.connectionString)) {
 						throw new Error(vscode.l10n.t('Connection string is required'));
 					}
-					const problem = findKeywordValueProblem(params.connectionString);
+					const problem = findConnectionStringProblem(params.connectionString);
 					const postgresUrl = toPostgresUrl(params.connectionString);
 					if (problem || !postgresUrl) {
-						throw new Error(keywordValueProblemMessage(problem ?? { kind: 'syntax' }));
+						throw new Error(connectionStringProblemMessage(problem ?? { kind: 'syntax' }));
 					}
 
-					// With no host, libpq uses the local socket; pg would use TCP on localhost.
-					const connectionString = await withLocalSocketHost(postgresUrl);
+					// With no host, libpq uses the local socket; pg would use TCP on localhost. With no
+					// user, libpq uses the operating system account; pg would use the USER variable.
+					const connectionString = withDefaultUser(await withLocalSocketHost(postgresUrl));
 
 					// Create the connection.
 					const connection = new PostgreSQLConnection({ kind: 'connectionString', connectionString }, dataExplorerHandler, logger);
