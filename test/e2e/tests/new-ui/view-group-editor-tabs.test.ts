@@ -17,6 +17,8 @@ test.use({
 const MOVE_TO_EDITOR_COMMAND = 'positron.newUI.moveViewGroupToEditor';
 const SESSION_GROUP_ID = 'workbench.panel.positronSession';
 const CONSOLE_GROUP_ID = 'workbench.panel.positronConsole';
+const HELP_GROUP_ID = 'workbench.panel.positronHelp';
+const PROBLEMS_GROUP_ID = 'workbench.panel.markers';
 
 test.describe('New UI: View Groups in Editor Tabs', {
 	tag: [tags.LAYOUTS]
@@ -124,6 +126,91 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 		await rightColumn.expectOpenTabs(['Console', 'Session']);
 		await expect(rightColumn.editorTab('Console')).toHaveCount(0);
+	});
+
+	test('Hiding the right column keeps a view group in an editor tab on screen', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
+		await expect(rightColumn.viewGroupInEditorTab.getByRole('heading', { name: 'Variables' })).toBeVisible();
+
+		await rightColumn.toggleColumn();
+		await expect(rightColumn.column).toBeHidden();
+		await expect(rightColumn.viewGroupInEditorTab.getByRole('heading', { name: 'Variables' })).toBeVisible();
+
+		await rightColumn.toggleColumn();
+		await rightColumn.expectOpenTabs(['Console']);
+	});
+
+	test('Problems moves to an editor tab and back', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await rightColumn.pickFromOpenViewMenu('Problems');
+
+		await test.step('Problems shows in an editor tab with its filter box', async () => {
+			await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, PROBLEMS_GROUP_ID);
+			await expect(rightColumn.editorTab('Problems')).toHaveAttribute('aria-selected', 'true');
+			await expect(rightColumn.viewGroupInEditorTab.getByText('No problems have been detected in the workspace.')).toBeVisible();
+			await expect(rightColumn.viewGroupInEditorTab.getByRole('textbox', { name: /Filter/ })).toBeVisible();
+			await rightColumn.expectOpenTabs(['Console', 'Session']);
+		});
+
+		await test.step('Move View to Right Column opens Problems there again', async () => {
+			await app.workbench.contextMenu.triggerAndClick({
+				menuTrigger: rightColumn.editorTab('Problems'),
+				menuTriggerButton: 'right',
+				menuItemLabel: 'Move View to Right Column',
+			});
+			await expect(rightColumn.editorTab('Problems')).toHaveCount(0);
+			await rightColumn.expectActiveTab('Problems');
+			await expect(rightColumn.column.getByText('No problems have been detected in the workspace.')).toBeVisible();
+		});
+	});
+
+	test('Help in an editor tab keeps its page over the tab when the editor area moves', async ({ app, page, python, executeCode }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		// The Help page is web content that is positioned over the view, not inside it.
+		const helpPage = page.locator('.webview').last();
+
+		/** Checks that the Help page lies inside the view group's editor tab. */
+		const expectHelpPageInsideEditorTab = async () => {
+			await expect(async () => {
+				const tab = await rightColumn.viewGroupInEditorTab.boundingBox();
+				const content = await helpPage.boundingBox();
+				expect(tab).not.toBeNull();
+				expect(content).not.toBeNull();
+				expect(content!.x).toBeGreaterThanOrEqual(tab!.x - 1);
+				expect(content!.y).toBeGreaterThanOrEqual(tab!.y - 1);
+				expect(content!.x + content!.width).toBeLessThanOrEqual(tab!.x + tab!.width + 1);
+				expect(content!.y + content!.height).toBeLessThanOrEqual(tab!.y + tab!.height + 1);
+				expect(content!.width).toBeGreaterThan(50);
+			}).toPass({ timeout: 15000 });
+		};
+
+		await executeCode('Python', 'help(print)', { maximizeConsole: false });
+		await expect(rightColumn.tab('Help')).toBeVisible();
+
+		await test.step('The Help page moves with Help into the editor tab', async () => {
+			await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, HELP_GROUP_ID);
+			await expect(rightColumn.editorTab('Help')).toHaveAttribute('aria-selected', 'true');
+			await expectHelpPageInsideEditorTab();
+		});
+
+		await test.step('The Help page follows when the side bar hides and the editor area moves left', async () => {
+			await app.workbench.quickaccess.runCommand('workbench.action.toggleSidebarVisibility');
+			await expectHelpPageInsideEditorTab();
+			await app.workbench.quickaccess.runCommand('workbench.action.toggleSidebarVisibility');
+			await expectHelpPageInsideEditorTab();
+		});
+
+		await test.step('The Help page hides behind another editor tab and goes back to the right column', async () => {
+			await app.workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
+			await expect(helpPage).toBeHidden();
+			await rightColumn.editorTab('Help').click();
+			await expectHelpPageInsideEditorTab();
+			await app.workbench.quickaccess.runCommand('positron.newUI.moveViewGroupToRightColumn');
+			await rightColumn.expectActiveTab('Help');
+			await expect(helpPage).toBeVisible();
+		});
 	});
 
 	test('A view group in an editor tab comes back in the same editor group after a reload', async ({ app, hotKeys }) => {

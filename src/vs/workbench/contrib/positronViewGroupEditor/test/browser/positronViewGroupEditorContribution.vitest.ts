@@ -10,10 +10,17 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IEditorPaneRegistry } from '../../../../browser/editor.js';
 import { EditorExtensions } from '../../../../common/editor.js';
+import { OUTPUT_VIEW_ID } from '../../../../services/output/common/output.js';
 import { POSITRON_HISTORY_VIEW_ID } from '../../../../services/positronHistory/common/positronHistory.js';
+import { POSITRON_PLOTS_CONTAINER_ID } from '../../../../services/positronPlots/common/positronPlots.js';
+import { TUNNEL_VIEW_CONTAINER_ID } from '../../../../services/remote/common/remoteExplorerService.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import { HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, SESSION_CONTAINER_ID, TERMINAL_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, TERMINAL_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY, VIEWER_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { DEBUG_PANEL_ID } from '../../../debug/common/debug.js';
+import { Markers } from '../../../markers/common/markers.js';
+import { POSITRON_HELP_VIEW_ID } from '../../../positronHelp/browser/positronHelpService.js';
+import { POSITRON_PREVIEW_VIEW_ID } from '../../../positronPreview/browser/positronPreviewSevice.js';
 import { POSITRON_SESSION_VIEW_ID } from '../../../positronSession/browser/positronSessionContainer.js';
 import { TERMINAL_VIEW_ID } from '../../../terminal/common/terminal.js';
 import { PositronViewGroupEditorContribution, removeViewOnlyEditorGroups } from '../../browser/positronViewGroupEditor.contribution.js';
@@ -151,7 +158,29 @@ describe('view group editor tab', () => {
 });
 
 describe('New UI copies of view group ids', () => {
-	it('match the ids the Session, History, and Terminal code exports', () => {
-		expect([SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID, TERMINAL_CONTAINER_ID]).toEqual([POSITRON_SESSION_VIEW_ID, POSITRON_HISTORY_VIEW_ID, TERMINAL_VIEW_ID]);
+	it('match the ids the view groups\' own code exports', () => {
+		expect({
+			session: SESSION_CONTAINER_ID,
+			history: HISTORY_CONTAINER_ID,
+			help: HELP_CONTAINER_ID,
+			plots: PLOTS_CONTAINER_ID,
+			viewer: VIEWER_CONTAINER_ID,
+			problems: PROBLEMS_CONTAINER_ID,
+			output: OUTPUT_CONTAINER_ID,
+			debugConsole: DEBUG_CONSOLE_CONTAINER_ID,
+			ports: PORTS_CONTAINER_ID,
+			terminal: TERMINAL_CONTAINER_ID,
+		}).toEqual({
+			session: POSITRON_SESSION_VIEW_ID,
+			history: POSITRON_HISTORY_VIEW_ID,
+			help: POSITRON_HELP_VIEW_ID,
+			plots: POSITRON_PLOTS_CONTAINER_ID,
+			viewer: POSITRON_PREVIEW_VIEW_ID,
+			problems: Markers.MARKERS_CONTAINER_ID,
+			output: OUTPUT_VIEW_ID,
+			debugConsole: DEBUG_PANEL_ID,
+			ports: TUNNEL_VIEW_CONTAINER_ID,
+			terminal: TERMINAL_VIEW_ID,
+		});
 	});
 });

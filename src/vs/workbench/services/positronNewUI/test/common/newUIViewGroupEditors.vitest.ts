@@ -3,20 +3,46 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { DEBUG_CONTAINER_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID } from '../../common/newUIViewGroups.js';
 import { canViewGroupShowInEditorTab, editorGroupsToRemove, EDITOR_TAB_VIEW_GROUP_IDS, HISTORY_CONTAINER_ID, hostedViewGroupsToRestore, parseHostedViewGroups, parseViewOnlyEditorGroups, SESSION_CONTAINER_ID, viewOnlyEditorGroups } from '../../common/newUIViewGroupEditors.js';
 
 describe('canViewGroupShowInEditorTab', () => {
 	it('setting off: no view group can show in an editor tab', () => {
-		expect(EDITOR_TAB_VIEW_GROUP_IDS.map(id => canViewGroupShowInEditorTab(false, id))).toEqual([false, false]);
+		expect(EDITOR_TAB_VIEW_GROUP_IDS.filter(id => canViewGroupShowInEditorTab(false, id))).toEqual([]);
 	});
 
 	it('setting on: only the view groups on the list can', () => {
 		expect({
-			session: canViewGroupShowInEditorTab(true, SESSION_CONTAINER_ID),
-			history: canViewGroupShowInEditorTab(true, HISTORY_CONTAINER_ID),
+			onTheList: EDITOR_TAB_VIEW_GROUP_IDS.filter(id => canViewGroupShowInEditorTab(true, id)),
 			console: canViewGroupShowInEditorTab(true, 'workbench.panel.positronConsole'),
 			terminal: canViewGroupShowInEditorTab(true, 'terminal'),
-		}).toEqual({ session: true, history: true, console: false, terminal: false });
+			chat: canViewGroupShowInEditorTab(true, 'workbench.panel.chat'),
+			outline: canViewGroupShowInEditorTab(true, POSITRON_OUTLINE_CONTAINER_ID),
+			timeline: canViewGroupShowInEditorTab(true, POSITRON_TIMELINE_CONTAINER_ID),
+			runAndDebug: canViewGroupShowInEditorTab(true, DEBUG_CONTAINER_ID),
+			fromAnExtension: canViewGroupShowInEditorTab(true, 'workbench.view.extension.someExtension'),
+		}).toEqual({
+			onTheList: [
+				'workbench.panel.positronSession',
+				'workbench.panel.positronHistory',
+				'workbench.panel.positronHelp',
+				'workbench.panel.positronPlotsContainer',
+				'workbench.panel.positronPreview',
+				'workbench.panel.markers',
+				'workbench.panel.output',
+				'workbench.panel.repl',
+				'~remote.forwardedPortsContainer',
+				'workbench.viewContainer.positronPackages',
+				'workbench.view.extension.test',
+			],
+			console: false,
+			terminal: false,
+			chat: false,
+			outline: false,
+			timeline: false,
+			runAndDebug: false,
+			fromAnExtension: false,
+		});
 	});
 });
 

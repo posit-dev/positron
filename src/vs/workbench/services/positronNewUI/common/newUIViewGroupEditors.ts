@@ -3,6 +3,8 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { PACKAGES_CONTAINER_ID, TESTING_CONTAINER_ID } from './newUIViewGroups.js';
+
 // The ids below are exported from contrib files, which this layer cannot
 // import. The tests check them against the real constants.
 
@@ -12,11 +14,54 @@ export const SESSION_CONTAINER_ID = 'workbench.panel.positronSession';
 /** The History view group. */
 export const HISTORY_CONTAINER_ID = 'workbench.panel.positronHistory';
 
+/** The Help view group. */
+export const HELP_CONTAINER_ID = 'workbench.panel.positronHelp';
+
+/** The Plots view group. */
+export const PLOTS_CONTAINER_ID = 'workbench.panel.positronPlotsContainer';
+
+/** The Viewer view group. */
+export const VIEWER_CONTAINER_ID = 'workbench.panel.positronPreview';
+
+/** The Problems view group. */
+export const PROBLEMS_CONTAINER_ID = 'workbench.panel.markers';
+
+/** The Output view group. */
+export const OUTPUT_CONTAINER_ID = 'workbench.panel.output';
+
+/** The Debug Console view group. */
+export const DEBUG_CONSOLE_CONTAINER_ID = 'workbench.panel.repl';
+
+/** The Ports view group. */
+export const PORTS_CONTAINER_ID = '~remote.forwardedPortsContainer';
+
 /** The Terminal view group. Upstream has its own way to show a terminal in an editor tab. */
 export const TERMINAL_CONTAINER_ID = 'terminal';
 
-/** The view groups that can show in an editor tab. Each one was checked there by hand. */
-export const EDITOR_TAB_VIEW_GROUP_IDS: readonly string[] = [SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID];
+/**
+ * The view groups that can show in an editor tab. Each one was checked there
+ * by hand. These stay off the list:
+ * - Terminal and Chat: upstream gives each its own editor form.
+ * - Console: not checked yet.
+ * - Outline and Timeline: they show the active editor's file, and in an
+ *   editor tab they are the active editor.
+ * - Run and Debug: its start control is drawn by the right column, not by
+ *   the view group.
+ * - View groups from extensions: none was available to check.
+ */
+export const EDITOR_TAB_VIEW_GROUP_IDS: readonly string[] = [
+	SESSION_CONTAINER_ID,
+	HISTORY_CONTAINER_ID,
+	HELP_CONTAINER_ID,
+	PLOTS_CONTAINER_ID,
+	VIEWER_CONTAINER_ID,
+	PROBLEMS_CONTAINER_ID,
+	OUTPUT_CONTAINER_ID,
+	DEBUG_CONSOLE_CONTAINER_ID,
+	PORTS_CONTAINER_ID,
+	PACKAGES_CONTAINER_ID,
+	TESTING_CONTAINER_ID,
+];
 
 /** The id of the command that moves a right column view group to an editor tab. */
 export const MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID = 'positron.newUI.moveViewGroupToEditor';

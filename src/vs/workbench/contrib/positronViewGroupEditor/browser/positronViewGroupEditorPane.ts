@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/positronViewGroupEditor.css';
-import { Dimension, show } from '../../../../base/browser/dom.js';
+import { $, append, Dimension, show } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -43,9 +43,10 @@ export class PositronViewGroupEditorPane extends EditorPane {
 	}
 
 	protected override createEditor(parent: HTMLElement): void {
-		this.container = parent;
 		// Pane header styles apply only inside a part's content, which carries these classes.
-		parent.classList.add('positron-view-group-editor', 'part', 'auxiliarybar');
+		// The element is a child of the editor's own element, so that the style that hides
+		// the right column can be turned off for it without touching how an editor tab hides.
+		this.container = append(parent, $('.positron-view-group-editor.part.auxiliarybar'));
 	}
 
 	override async setInput(input: EditorInput, options: IEditorOptions | undefined, context: IEditorOpenContext, token: CancellationToken): Promise<void> {

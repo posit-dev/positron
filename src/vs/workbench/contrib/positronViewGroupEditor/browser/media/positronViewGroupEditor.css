@@ -10,6 +10,12 @@
 	color: var(--vscode-sideBar-foreground);
 }
 
+/* Hiding the right column hides everything with the right column's classes. A view group in an editor tab stays. */
+.monaco-workbench.noauxiliarybar .part.auxiliarybar.positron-view-group-editor {
+	display: block !important;
+	visibility: inherit !important;
+}
+
 .positron-view-group-editor > .composite {
 	height: 100%;
 }
