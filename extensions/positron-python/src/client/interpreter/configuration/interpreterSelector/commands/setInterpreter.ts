@@ -12,6 +12,7 @@ import { inject, injectable } from 'inversify';
 import { cloneDeep } from 'lodash';
 import * as path from 'path';
 import {
+    ConfigurationTarget,
     l10n,
     QuickInputButton,
     QuickInputButtons,
@@ -19,6 +20,7 @@ import {
     QuickPickItem,
     QuickPickItemKind,
     ThemeIcon,
+    WorkspaceFolder,
 } from 'vscode';
 import { IApplicationShell, ICommandManager, IWorkspaceService } from '../../../../common/application/types';
 import { Commands, Octicons, ThemeIcons } from '../../../../common/constants';
@@ -69,6 +71,9 @@ import { CreateEnvironmentResult } from '../../../../pythonEnvironments/creation
 
 export type InterpreterStateArgs = { path?: string; workspace: Resource };
 export type QuickPickType = IInterpreterQuickPickItem | ISpecialQuickPickItem | QuickPickItem;
+type SetInterpreterQuickPickParams = InterpreterQuickPickParams & {
+    createEnvironmentWorkspaceFolder?: WorkspaceFolder;
+};
 
 function isInterpreterQuickPickItem(item: QuickPickType): item is IInterpreterQuickPickItem {
     return 'interpreter' in item;
@@ -171,7 +176,7 @@ export class SetInterpreterCommand extends BaseInterpreterSelectorCommand implem
         input: IMultiStepInput<InterpreterStateArgs>,
         state: InterpreterStateArgs,
         filter?: (i: PythonEnvironment) => boolean,
-        params?: InterpreterQuickPickParams,
+        params?: SetInterpreterQuickPickParams,
     ): Promise<void | InputStep<InterpreterStateArgs>> {
         // If the list is refreshing, it's crucial to maintain sorting order at all
         // times so that the visible items do not change.
@@ -265,6 +270,9 @@ export class SetInterpreterCommand extends BaseInterpreterSelectorCommand implem
                 this.commandManager.executeCommand(Commands.Create_Environment, {
                     showBackButton: false,
                     selectEnvironment: true,
+                    ...(params?.createEnvironmentWorkspaceFolder
+                        ? { workspaceFolder: params.createEnvironmentWorkspaceFolder }
+                        : {}),
                 }),
             ).catch(noop)) as CreateEnvironmentResult | undefined;
             state.path = createdEnv?.path;
@@ -628,15 +636,22 @@ export class SetInterpreterCommand extends BaseInterpreterSelectorCommand implem
         return Promise.resolve();
     }
 
-    /**
-     * @returns true when an interpreter was set, undefined if the user cancelled the quickpick.
-     */
+    /** Selects within the supplied resource's workspace, or prompts for a target when omitted. */
     @captureTelemetry(EventName.SELECT_INTERPRETER)
     public async setInterpreter(options?: {
         hideCreateVenv?: boolean;
         showBackButton?: boolean;
+        resource?: Resource;
     }): Promise<SelectEnvironmentResult | undefined> {
-        const targetConfig = await this.getConfigTargets();
+        const folder = options?.resource ? this.workspaceService.getWorkspaceFolder(options.resource) : undefined;
+        if (options?.resource && !folder) {
+            throw new Error(
+                l10n.t('Open the requested resource in a workspace folder before selecting an interpreter.'),
+            );
+        }
+        const targetConfig = folder
+            ? [{ folderUri: folder.uri, configTarget: ConfigurationTarget.WorkspaceFolder }]
+            : await this.getConfigTargets();
         if (!targetConfig) {
             return;
         }
@@ -650,6 +665,7 @@ export class SetInterpreterCommand extends BaseInterpreterSelectorCommand implem
                     this._pickInterpreter(input, s, undefined, {
                         showCreateEnvironment: !options?.hideCreateVenv,
                         showBackButton: options?.showBackButton,
+                        ...(folder ? { createEnvironmentWorkspaceFolder: folder } : {}),
                     }),
                 interpreterState,
             );

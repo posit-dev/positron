@@ -620,7 +620,10 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 				this.startQueuedRenderIfNeeded();
 			});
 
-			this._commProxy.render(request);
+			// The request may have been cancelled while it waited.
+			if (!request.isComplete) {
+				this._commProxy.render(request);
+			}
 		}, delay);
 	}
 

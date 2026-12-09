@@ -38,6 +38,7 @@ from .backend import Backend
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from IPython.core.formatters import DisplayFormatter
     from IPython.core.interactiveshell import InteractiveShell
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ _selected_formats: set[str] = {"png"}
 def _formatters(shell: InteractiveShell):
     """The shell's mime-to-formatter mapping, asserting the display formatter exists."""
     assert shell.display_formatter is not None
-    return shell.display_formatter.formatters
+    return cast("DisplayFormatter", shell.display_formatter).formatters
 
 
 def _display_figure(

@@ -194,6 +194,123 @@ export function parseGate(text) {
 }
 
 /**
+ * Parses the gate agent's Windows answer line.
+ *
+ * Expects `WINDOWS: YES - <note>` or `WINDOWS: NO`. Returns null when the line
+ * is absent, unclear, or a YES with no note; callers then keep the default OS.
+ */
+export function parseWindows(text) {
+	if (typeof text !== 'string') {
+		return null;
+	}
+	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith('WINDOWS:'));
+	if (!line) {
+		return null;
+	}
+	const rest = line.slice(line.indexOf(':') + 1).trim();
+	if (/^NO\b/i.test(rest)) {
+		return { windows: false, note: '' };
+	}
+	if (/^YES\b/i.test(rest)) {
+		const note = rest.replace(/^YES\s*[-:]?\s*/i, '').trim();
+		// A YES with no stated reason is an excuse, not a decision.
+		return note ? { windows: true, note } : null;
+	}
+	return null;
+}
+
+/** Submodule paths that hold the Ark binary, which is built separately for each OS. */
+const ARK_SUBMODULES = ['extensions/positron-r/ark'];
+
+/**
+ * The Windows note when a changed path is an Ark submodule, else ''. A bump
+ * of one is a new binary for Windows, so the model is not asked.
+ */
+export function windowsByRule(entries) {
+	const hit = entries.find(e => ARK_SUBMODULES.includes(e.path));
+	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
+}
+
+/** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
+export const WINDOWS_HELPERS_FILE = '.claude/skills/drive-positron/scripts/ui.sh';
+
+/** Text in that file's `fill` usage line that shows the helpers have `fill --env` (#17664). */
+export const FILL_ENV_MARKER = '--env VAR';
+
+/** The decline when the gate's answer is Windows but the branch's helpers are too old for a Windows run. */
+const OLD_HELPERS_WINDOWS_REASON = 'This change behaves differently on Windows, but this branch\'s test helpers are older than the Windows fixes. Merge main into the branch and comment /explore again.';
+
+/**
+ * The gate's decline reason when `windows` says Windows but the branch's
+ * helpers predate the Windows fixes, else ''. `readHelpers` returns the text of
+ * `WINDOWS_HELPERS_FILE`, or null when it cannot be read: a missing file, or one
+ * without the `fill --env` usage line that came with #17664, is too old. An
+ * error in the check itself is logged and keeps the run: a gate bug must not skip one.
+ */
+export function windowsHelpersDecline(windows, readHelpers, log = console.error) {
+	try {
+		if (!windows?.windows) {
+			return '';
+		}
+		const text = readHelpers();
+		return typeof text === 'string' && text.includes(FILL_ENV_MARKER) ? '' : OLD_HELPERS_WINDOWS_REASON;
+	} catch (err) {
+		log(`[gate] could not check the branch's helpers, so the Windows answer stands: ${err}`);
+		return '';
+	}
+}
+
+/**
+ * What the gate does with its Windows answer once the branch's helpers are
+ * checked. Old helpers decline a PR into main, whose author can merge main; a
+ * PR into any other branch cannot, so it runs on Linux, with a `note` for the
+ * summary. `baseRef` empty means main.
+ */
+export function settleWindows(windows, readHelpers, baseRef = '', log = console.error) {
+	const reason = windowsHelpersDecline(windows, readHelpers, log);
+	if (!reason) {
+		return { decline: '', windows, note: '' };
+	}
+	if ((baseRef || 'main') === 'main') {
+		return { decline: reason, windows, note: '' };
+	}
+	return { decline: '', windows: { windows: false, note: '' }, note: `The change behaves differently on Windows, but this branch's test helpers are older than the Windows fixes and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
+}
+
+/** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
+export function cleanNote(note) {
+	return String(note).replace(/\s+/g, ' ').trim().slice(0, 500);
+}
+
+/**
+ * The prompt block that asks the gate its second question: does the changed
+ * code behave differently on Windows. `signals` is the platform table.
+ */
+export function windowsQuestion(signals) {
+	return [
+		'Then answer a second question: does the changed code behave differently on Windows than on Linux? Answer YES only for code that a Windows user would see behave differently. Whether you can reach that code here is not part of this question; the question above decides that.',
+		'',
+		'- A version bump of a native binary (Kallichore, Ark, PET, ruff, pyrefly) is YES, and so is a change to a submodule path that holds one, such as `extensions/positron-r/ark`. A bump of an extension that is the same on every OS is NO.',
+		'- A shared code path that Linux also runs is NO.',
+		'- "This may ship" is not evidence. Name the code that behaves differently, or answer NO.',
+		'- A PR tag written as `@:win` on a change that is not a version bump is a hint to look harder, not a rule. Version bumps carry that tag by default, so ignore it on a bump.',
+		'- Code that runs only on Windows is TESTABLE, with WINDOWS: YES. Do not decline it for running on another platform.',
+		'',
+		'Look for these signals, using only the rows of this table that name Windows, plus explicit `isWindows` and `win32` branches:',
+		'',
+		signals,
+		'',
+		'Write it on the second line of your reply, after the GATE line:',
+		'',
+		'WINDOWS: YES - <the code that behaves differently on Windows>',
+		'',
+		'or',
+		'',
+		'WINDOWS: NO',
+	].join('\n');
+}
+
+/**
  * Whether a path can change what a user sees. Tests, docs and this harness's
  * own files cannot, so a diff made only of them is declined before the model
  * is asked: the model has been known to wave a test-only diff through.
@@ -272,17 +389,35 @@ export function describeChange({ git, base, head }) {
 }
 
 /**
+ * What a PR run says about its head when CI tests the PR's merge commit: `headSha`
+ * is the merge commit, `prHeadSha` the PR head. Null for a branch run (no PR head).
+ */
+export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
+	if (!prHeadSha) {
+		return null;
+	}
+	const base = baseRef ? `\`${baseRef}\`` : 'the base branch';
+	return {
+		headLine: `Head: \`${headSha}\` (PR head \`${prHeadSha}\` merged with ${base} at \`${baseSha}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${headSha.slice(0, 10)}\`: PR head \`${prHeadSha.slice(0, 10)}\` merged with ${base} at \`${baseSha.slice(0, 10)}\`.`,
+		header: { headSha: prHeadSha, mergedBaseSha: baseSha, mergedBaseRef: baseRef },
+	};
+}
+
+/**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
  * licenses, provider keys); without this list the gate waves through changes
  * only reachable there and the explorer files the missing service as a bug.
  * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
- * The gate rules for the Linux run, so it reads ENVIRONMENT.
+ * `eitherOs` is the gate's: it rules before the OS is chosen, so it reads the
+ * Linux text with Windows offered as the other machine (GATE_ENVIRONMENT).
  */
-export function environment(platform, { fillEnv = true, missing = [] } = {}) {
+export function environment(platform, { fillEnv = true, missing = [], eitherOs = false } = {}) {
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows. The Windows machine has the same languages and services.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
@@ -320,7 +455,7 @@ export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 			: '- Redshift (private network) and any database not listed above.',
 		'- Posit AI and Bedrock as Assistant model providers (no sign-in for either). Posit Assistant itself is available, as above.',
 		'- GitHub sign-in, and so GitHub Copilot: the run has no GitHub account to sign in with.',
-		windows ? '- Linux and macOS.' : '- Windows and macOS.',
+		eitherOs ? '- macOS.' : windows ? '- Linux and macOS.' : '- Windows and macOS.',
 		'- Extensions only on Microsoft\'s Marketplace, such as Pylance: Positron installs from the Open VSX mirror instead.',
 		'',
 		// #17356: an agent's PR said ggsql was unavailable where it worked, and the judge took that to mean this run.
@@ -328,7 +463,8 @@ export function environment(platform, { fillEnv = true, missing = [] } = {}) {
 	].join('\n');
 }
 
-export const ENVIRONMENT = environment('linux', { fillEnv: false });
+/** What the gate is told: the Linux run, with Windows as the other machine it can choose. */
+export const GATE_ENVIRONMENT = environment('linux', { fillEnv: false, eitherOs: true });
 
 /**
  * The name of each `$VAR` environment() promises that `env` leaves unset or empty.
@@ -407,18 +543,38 @@ export function renderGateSummary(testable, reason, note, cost) {
 /**
  * The per-severity breakdown ("2 moderate · 3 minor") of report.json's
  * findings, less `demoted`, the numbers of the ones the page lists as known
- * issues. The total only shows when there is nothing to break down: no
- * findings, or none with a severity.
+ * issues. A finding a source says is intended is not counted as a bug: one
+ * with `byDesign` (set by the explorer or the verifier) follows as
+ * "1 intended", one with only the explorer's `design` hint as "1 possibly by
+ * design". When none counts as a bug, it leads with "No findings". The total
+ * only shows when there is nothing to break down: no findings, or none with a
+ * severity.
  */
 function tallyFindings(report, demoted = []) {
-	const findings = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const shown = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const findings = shown.filter(f => !f.design && !f.byDesign);
 	const severityCounts = { major: 0, moderate: 0, minor: 0 };
 	for (const f of findings) {
 		if (f.severity in severityCounts) {
 			severityCounts[f.severity]++;
 		}
 	}
-	return formatTally(severityCounts, findings.length);
+	const intended = shown.filter(f => f.byDesign).length;
+	const design = shown.length - findings.length - intended;
+	return formatTallyWithIntended(severityCounts, findings.length, intended, design);
+}
+
+/**
+ * `formatTally`, then " · N intended" and " · N possibly by design" for the
+ * findings a source says are intended. Shared by the PR comment and the job
+ * summaries so they say the same thing.
+ */
+export function formatTallyWithIntended(severityCounts, findingCount, intended = 0, design = 0) {
+	return [
+		formatTally(severityCounts, findingCount),
+		intended > 0 ? `${intended} intended` : '',
+		design > 0 ? `${design} possibly by design` : '',
+	].filter(Boolean).join(' \u00b7 ');
 }
 
 /** "2 moderate \u00b7 3 minor" from per-severity counts, or the total when no severity has any. */
@@ -453,7 +609,7 @@ export function renderStepSummary(report, baseUrl, demoted = []) {
 }
 
 /** The exact reason the helpers check gives; the comment shows it when no `reason` is passed. */
-export const OUTDATED_HELPERS_REASON = 'this branch predates the drive-positron helper update that exploratory runs need. Rebase it onto main and comment /explore again.';
+export const OUTDATED_HELPERS_REASON = 'this branch predates the drive-positron helper update that exploratory runs need. Merge main into it (or rebase it onto main) and comment /explore again.';
 
 /** Points at the run artifact; a positron-builds run says only org members can open it. */
 function artifactLine(runUrl, buildsRun) {
@@ -585,65 +741,98 @@ export function turnCapWarning({ numTurns, maxTurns }) {
 	return `::warning title=Exploratory run near the turn cap::Used ${numTurns} of ${maxTurns} turns. A run that reaches the cap can end without a report.`;
 }
 
-const AUTO_RUN_EXPERIMENT = 'https://github.com/posit-dev/positron/issues/16610';
+/** The OS names the PR comment title shows, by the `os` input. */
+const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
 
-/** Says a run nobody asked for was started on purpose, and once there is a report, asks how it did. */
-function autoRunNote(hasReport) {
-	const started = `Started automatically for the [auto-run experiment](${AUTO_RUN_EXPERIMENT}).`;
-	return hasReport
-		? `\n> ${started} Was it useful? React with \u{1F44D} or \u{1F44E} on this comment, and answer "Is this finding right?" on each finding in the report.`
-		: `\n> ${started}`;
+/** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
+const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };
+
+/** Hidden in an automatic run's report comment, so the outcomes page can tell it from a `/explore` run. */
+export const AUTO_RUN_MARKER = '<!-- exploratory-test:auto-run -->';
+
+/** Says a run nobody asked for was started ('Started') or turned down ('Checked') automatically. */
+function autoRunNote(verb) {
+	return `\n> ${verb} automatically when this PR became ready for review.`;
+}
+
+/**
+ * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
+ * is not on Windows or there is no note. The note is model text from the PR's
+ * own words, so it is cleaned as a decline reason is and held to one line.
+ */
+function whyWindows(os, note) {
+	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
+	if (!text) {
+		return '';
+	}
+	const safe = text
+		// The note starts its own line. A heading or list marker counts only before whitespace, so `**bold**` stays.
+		.replace(/^(?:#{1,6}(?=\s|$)|[+*-](?=\s|$)|>|`{3,}|~{3,}|(?<rule>[-*_])(?:\s*\k<rule>){2,}\s*$)/, '\\$&')
+		.replace(/^\d+(?=[.)](?:\s|$))/, '$&\\')
+		// test-exploratory.yml's busy_run reads a newline then `Focus: ` as a focused run.
+		.replace(/^(?=Focus: )/, '\u200b');
+	return `\n<details><summary>Why Windows?</summary>\n\n${safe}\n\n</details>`;
 }
 
 /**
  * The body of the PR comment: a title with the head it tested, the finding
  * tally, and a link to the report or run. A push after `/explore` makes the result stale,
  * and the SHA is how a reader tells. `focus` tells apart runs on the same head.
+ * `os` (`windows` or `linux`) is named after the SHA; any other value, and the
+ * `declined` state, show none. `osNote` is the gate's reason for picking
+ * Windows, shown collapsed after the result on a Windows run that went ahead
+ * (not `declined`, `refused` or `outdated`); empty, or any other OS, shows none.
  *
  * `state` is a runOutcome value, `running`, `declined` (the gate said no, and
  * `reason` says why), `refused` (the gate would not check this run, for example
  * because the PR moved on; `reason` says why), `outdated` (the branch predates the tooling the run
  * needs, and `reason` says what to do), `cancelled`, `job-timeout` (the explore job hit
- * its limit), `scan-failed` (the secret scan blocked publishing; `scanUrl` links the
+ * its limit, which depends on `os`), `scan-failed` (the secret scan blocked publishing; `scanUrl` links the
  * scan job and nothing from the run is shown), or empty when the agent
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
-	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}`;
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
+	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
+	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	const comment = (lines, hasReport = false) => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(autoRun ? [autoRunNote(hasReport)] : [])].join('\n')}\n`;
+	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
+	// An auto-run's comment says it was automatic, except its report, which carries a hidden marker instead.
+	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
-		return comment(['Off exploring, back soon\u2026', run]);
+		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
 	}
 	if (state === 'declined') {
 		// Nobody asked for an auto-run, so say how to get one: a focus skips the check.
 		const override = autoRun ? ['', 'If that is wrong, comment `/explore <what to test>` to run it anyway. Naming what to test skips this check.'] : [];
 		// The gate's model read the PR's own text, and this is posted as the bot.
-		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override]);
+		return comment([`Not run: the pre-flight check declined this change: ${cleanReason(reason) || 'no reason recorded.'}`, run, ...override], autoRunNote('Checked'));
 	}
 	if (state === 'refused') {
-		return comment([`Not run: ${reason || 'the pre-flight check refused this run.'}`, run]);
+		// Cleaned as a decline is: on an auto-run this is posted where nobody asked for a run.
+		return comment([`Not run: ${cleanReason(reason) || 'the pre-flight check refused this run.'}`, run], autoRunNote('Checked'));
 	}
 	if (state === 'outdated') {
 		return comment([`Not run: ${reason || OUTDATED_HELPERS_REASON}`, run]);
 	}
 	if (state === 'cancelled') {
-		return comment(['Cancelled before the agent produced a report.', run]);
+		return comment(['Cancelled before the agent produced a report.', run], autoRunNote('Started'));
 	}
 	if (state === 'job-timeout') {
-		return comment(['Stopped at the 90-minute job limit before the agent produced a report.', run]);
+		// Any OS but Windows is the default, Linux.
+		const limit = os === 'windows' ? JOB_LIMIT_MINUTES.windows : JOB_LIMIT_MINUTES.linux;
+		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run], autoRunNote('Started'));
 	}
 	if (state === 'scan-failed') {
-		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run]);
+		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run], autoRunNote('Started'));
 	}
 	if (report && (state === 'complete' || state === 'partial' || state === 'timed-out')) {
 		const lines = [tallyFindings(report, demoted)];
 		if (state === 'partial') { lines.push('_Partial run: the agent hit the turn cap, so coverage is incomplete._'); }
 		if (state === 'timed-out') { lines.push('_Partial run: the agent was stopped at its time limit, so coverage is incomplete._'); }
 		lines.push(baseUrl ? `[View report \u2192](${baseUrl}/index.html)` : artifactLine(runUrl, buildsRun));
-		return comment(lines, true);
+		return comment(lines, AUTO_RUN_MARKER);
 	}
 	const why = state === 'partial' ? 'The agent hit the turn cap before writing a report.'
 		: state === 'timed-out' ? 'The agent was stopped at its time limit before writing a report.'
@@ -651,7 +840,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 				: failure?.repo ? `The run failed at \`${failure.step}\` in ${failure.repo}. Only posit-dev org members can open this log.`
 					: failure ? `The run failed at the \`${failure.step}\` step of \`${failure.job}\`, before the agent produced a report.`
 						: 'The run failed before the agent produced a report.';
-	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run]);
+	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run], autoRunNote('Started'));
 }
 
 /** The first failed step of the run's jobs (the jobs API list), and a link to its log; null when no step failed. */
@@ -668,12 +857,24 @@ export function failedStep(jobs) {
 /**
  * The brief's opening instruction. With no focus the target is the diff; a
  * focus is what the person asked to test, so it replaces the diff as the
- * target and the diff stays in the brief as context.
+ * target and the diff stays in the brief as context. A `priority` (the gate's
+ * note on what behaves differently on this OS) with no focus keeps the diff as
+ * the target and asks for that to be tested first; a focus wins over it.
  */
-export function buildTaskLine(focus, upstream = null) {
+export function buildTaskLine(focus, upstream = null, priority = '') {
 	const asked = String(focus ?? '').trim();
+	const first = String(priority ?? '').trim();
 	if (!asked && upstream) {
 		return `This branch merges upstream Code OSS ${upstream.from} to ${upstream.to}. Upstream's own changes were tested upstream; your target is Positron on top of them. Read the Positron blocks and Positron files listed above to see what Positron builds on the changed code, then explore those Positron features (and Positron UI built on upstream parts the merge rewrote) as a user, and report genuine problems. Upstream behavior Positron does not alter is out of scope.`;
+	}
+	if (!asked && first) {
+		return [
+			'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.',
+			'',
+			'Test this first, because it behaves differently on this OS, then test the other changes:',
+			'',
+			`> ${first}`,
+		].join('\n');
 	}
 	if (!asked) {
 		return 'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.';

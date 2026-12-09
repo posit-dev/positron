@@ -40,11 +40,15 @@ inputs:
     required: false
     default: ""
   base-ref:
-    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names"
+    description: "Explore mode: the base branch's name, which the Findings table's Origin tooltip names. Gate mode: old helpers decline a Windows answer only for a PR into main"
     required: false
     default: ""
   head-sha:
-    description: "Explore and gate modes: head SHA. Comment mode shows it when given"
+    description: "Explore and gate modes: the commit that is checked out. Comment mode shows it when given"
+    required: false
+    default: ""
+  pr-head-sha:
+    description: "Explore mode: the PR head, when head-sha is the PR's merge commit. Empty for a branch run."
     required: false
     default: ""
   model:
@@ -53,6 +57,18 @@ inputs:
     default: "opus"
   focus:
     description: "Explore and summary modes: what the person asked to test. Replaces the diff as the target; empty tests the diff."
+    required: false
+    default: ""
+  priority:
+    description: "Explore mode: a note on what behaves differently on this OS, to test first. Ignored when focus is set."
+    required: false
+    default: ""
+  os:
+    description: "Comment mode: the OS of the run (windows or linux), named in the comment title. Empty names none."
+    required: false
+    default: ""
+  os-note:
+    description: "Comment mode: the gate's reason for picking Windows, shown collapsed in the comment on a Windows run. Empty shows none."
     required: false
     default: ""
   effort:
@@ -120,7 +136,7 @@ inputs:
     required: false
     default: ""
   comment-id:
-    description: "Comment mode: the comment to edit; empty posts a new one"
+    description: "Comment mode: the run's comment. 'running' edits it; 'result' posts a new comment and deletes it. Empty posts a new one"
     required: false
     default: ""
   auto-run:
@@ -132,7 +148,7 @@ outputs:
     description: "Explore mode: complete, partial or no-report; empty if the run crashed"
     value: ${{ steps.agent.outputs.outcome }}
   comment-id:
-    description: "Comment mode: the id of the comment posted or edited"
+    description: "Comment mode: the id of the comment posted, edited or posted in its place"
     value: ${{ steps.agent.outputs.comment_id }}
   testable:
     description: "Gate mode: false when the gate declined the run"
@@ -143,6 +159,12 @@ outputs:
   cost:
     description: "Gate mode: the gate's cost in USD"
     value: ${{ steps.agent.outputs.cost }}
+  windows:
+    description: "Gate mode: true when the changed code behaves differently on Windows"
+    value: ${{ steps.agent.outputs.windows }}
+  windows_note:
+    description: "Gate mode: the code that behaves differently on Windows, on one line"
+    value: ${{ steps.agent.outputs.windows_note }}
 runs:
   using: composite
   steps:
@@ -208,8 +230,12 @@ runs:
         BASE_SHA: ${{ inputs.base-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        PR_HEAD_SHA: ${{ inputs.pr-head-sha }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
+        PRIORITY: ${{ inputs.priority }}
+        EXPLORE_OS: ${{ inputs.os }}
+        EXPLORE_OS_NOTE: ${{ inputs.os-note }}
         EFFORT: ${{ inputs.effort }}
         MAX_TURNS: ${{ inputs.max-turns }}
         TIME_LIMIT: ${{ inputs.time-limit }}

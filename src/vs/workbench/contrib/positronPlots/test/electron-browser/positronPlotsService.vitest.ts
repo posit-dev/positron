@@ -277,6 +277,18 @@ describe('Positron - Plots Service', () => {
 		expect(JSON.parse(stored!).pre_render).toBeUndefined();
 	});
 
+	it('plot client: takes its name and kind from comm_open before the metadata reply', async () => {
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+		const client = new TestRuntimeClientInstance('plot1', RuntimeClientType.Plot);
+		// A busy kernel doesn't answer get_metadata until the cell finishes.
+		client.rpcHandler = vi.fn(() => new Promise<never>(() => { }));
+		session.receiveClientCreatedMessage(client, { data: { name: 'matplotlib 1', kind: 'matplotlib' } });
+
+		const plot = plotsService.positronPlotInstances[0] as PlotClientInstance;
+		expect(plot.metadata.name).toBe('matplotlib 1');
+		expect(plot.metadata.kind).toBe('matplotlib');
+	});
+
 	it('sizing policy: a stored custom size keeps its own width and height', () => {
 		plotsService.setCustomPlotSize({ width: 500, height: 200 });
 

@@ -203,22 +203,24 @@ function extractConnectionVariableName(code: string): string | undefined {
  * @param profile The data connection profile.
  * @param mechanismId The id of the mechanism the profile was configured with.
  * @param driver The registered driver for the profile.
+ * @param supportedLanguageIds The languages this connection can generate code for.
  * @param logService The log service.
  * @param requestedLanguageId The only language to generate code for. Omitted, every language the
- * driver supports is generated -- one round trip to the driver each, which is why the catalog
+ * connection supports is generated -- one round trip to the driver each, which is why the catalog
  * (getConnections) asks for none of them.
  */
 async function getLanguagePayloads(
 	profile: IDataConnectionProfile,
 	mechanismId: string,
 	driver: IDataConnectionDriver,
+	supportedLanguageIds: readonly string[],
 	logService: ILogService,
 	requestedLanguageId?: string,
 ): Promise<Record<string, IDataConnectionCodeLanguageResult>> {
 	const languages: Record<string, IDataConnectionCodeLanguageResult> = {};
 	const languageIds = requestedLanguageId === undefined
-		? driver.metadata.supportedLanguageIds
-		: driver.metadata.supportedLanguageIds.includes(requestedLanguageId) ? [requestedLanguageId] : [];
+		? supportedLanguageIds
+		: supportedLanguageIds.includes(requestedLanguageId) ? [requestedLanguageId] : [];
 
 	await Promise.all(languageIds.map(async languageId => {
 		// The profile's own parameterValues never contains a value the mechanism declares secret -- a
@@ -283,12 +285,13 @@ export async function getDataConnections(accessor: ServicesAccessor): Promise<ID
 		const mechanismId = driver ? resolveMechanismId(driver, profile) : profile.mechanismId;
 
 		const parameterValues = await dataConnectionsService.getDisplayParameterValues(profile);
+		// A driver can support a language for only some of its connections, so ask about this one.
+		const languageIds = await driver?.getSupportedLanguageIds(mechanismId, profile.parameterValues);
 
 		return {
 			profileId: profile.id,
 			connected: dataConnectionsService.getInstanceForProfile(profile.id) !== undefined,
-			summary: formatConnectionSummary(
-				profile, mechanismId, driver?.metadata.supportedLanguageIds, parameterValues),
+			summary: formatConnectionSummary(profile, mechanismId, languageIds, parameterValues),
 		};
 	}));
 }
@@ -423,15 +426,18 @@ export async function getDataConnectionCode(
 		return { available: false, reason: 'no-driver' };
 	}
 
-	const languages = await getLanguagePayloads(profile, resolveMechanismId(driver, profile), driver, logService, args?.languageId);
+	// A driver can support a language for only some of its connections, so ask about this one.
+	const mechanismId = resolveMechanismId(driver, profile);
+	const supportedLanguageIds = await driver.getSupportedLanguageIds(mechanismId, profile.parameterValues);
+	const languages = await getLanguagePayloads(profile, mechanismId, driver, supportedLanguageIds, logService, args?.languageId);
 	if (Object.keys(languages).length === 0) {
 		// Either the requested language isn't supported, or generation failed (which
-		// getLanguagePayloads has already logged). Naming what the driver does support lets the
+		// getLanguagePayloads has already logged). Naming what the connection does support lets the
 		// caller retry the first case without another round trip to find out.
 		return {
 			available: false,
 			reason: 'no-code',
-			supportedLanguageIds: [...driver.metadata.supportedLanguageIds],
+			supportedLanguageIds: [...supportedLanguageIds],
 		};
 	}
 

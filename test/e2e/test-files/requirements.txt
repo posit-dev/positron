@@ -34,6 +34,8 @@ great-tables
 gradio
 marimo
 fastapi
+# opentelemetry-api 1.46.0 breaks fastapi 0.165.1 (every request returns 500). Remove once fastapi ships a fix.
+opentelemetry-api<1.46
 dash
 flask
 seaborn

@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// Posts or edits the PR comment for one `/explore` run. The body comes from
+// Posts, edits or replaces the PR comment for one `/explore` run. The body comes from
 // renderPrComment in lib.mjs; this file is only the GitHub I/O around it.
 
 import { appendFileSync } from 'node:fs';
@@ -32,8 +32,7 @@ async function gh(fetchImpl, token, path, init = {}) {
 
 /**
  * Edits the comment this run posted, or posts one. Each /explore owns a comment,
- * so the running comment becomes that run's result and earlier runs' results
- * stay where they were.
+ * so earlier runs' results stay where they were.
  */
 export async function postOrEditComment({ fetchImpl, token, repo, prNumber, commentId, body }) {
 	const payload = { body: JSON.stringify({ body }) };
@@ -48,6 +47,22 @@ export async function postOrEditComment({ fetchImpl, token, repo, prNumber, comm
 /** Deletes a PR comment. Throws when GitHub refuses. */
 export async function deleteComment({ fetchImpl, token, repo, commentId }) {
 	await gh(fetchImpl, token, `/repos/${repo}/issues/comments/${commentId}`, { method: 'DELETE' });
+}
+
+/**
+ * Posts a run's result as a new comment, then deletes its running comment.
+ * GitHub notifies on a new comment and never on an edit, so this is how the
+ * author hears that the run ended. A failed delete only leaves a stale comment.
+ */
+export async function replaceComment({ fetchImpl, token, repo, prNumber, commentId, body }) {
+	const posted = await postOrEditComment({ fetchImpl, token, repo, prNumber, commentId: '', body });
+	try {
+		await deleteComment({ fetchImpl, token, repo, commentId });
+	} catch (err) {
+		console.log(`[comment] could not delete the running comment ${commentId}: ${err.message}`);
+		return posted;
+	}
+	return { action: 'replaced', id: posted.id };
 }
 
 /**
@@ -147,15 +162,20 @@ async function main() {
 		headSha: process.env.HEAD_SHA || '',
 		reason: process.env.DECLINE_REASON || '',
 		focus: process.env.FOCUS || '',
+		os: process.env.EXPLORE_OS || '',
+		osNote: process.env.EXPLORE_OS_NOTE || '',
 		autoRun: process.env.AUTO_RUN === 'true',
 		failure,
 	});
-	const { action, id } = await postOrEditComment({
+	const commentId = process.env.COMMENT_ID || '';
+	// A result replaces the running comment; an update while running edits it.
+	const post = commentId && state !== 'running' ? replaceComment : postOrEditComment;
+	const { action, id } = await post({
 		fetchImpl: fetch,
 		token: process.env.GH_TOKEN,
 		repo: process.env.GITHUB_REPOSITORY,
 		prNumber: process.env.PR_NUMBER,
-		commentId: process.env.COMMENT_ID || '',
+		commentId,
 		body,
 	});
 	if (process.env.GITHUB_OUTPUT) {
@@ -163,8 +183,8 @@ async function main() {
 	}
 	console.log(`[comment] ${action} ${id} (${state || 'failed'})`);
 	// This run now speaks for itself on the PR, so the judge's earlier "no" is
-	// stale. Removed here, not when the auto-run is started: a run the gate
-	// refuses posts nothing, and the note is then all the PR has.
+	// stale. Removed here, not when the auto-run is started: most runs the gate
+	// refuses post nothing, and the note is then all the PR has.
 	const removed = await removeDeclinedNote({ fetchImpl: fetch, token: process.env.GH_TOKEN, repo: process.env.GITHUB_REPOSITORY, prNumber: process.env.PR_NUMBER });
 	if (removed) {
 		console.log(`[comment] removed the declined note, comment ${removed}`);
