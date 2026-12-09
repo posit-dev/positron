@@ -146,22 +146,30 @@ export class PositronViewsListView extends Disposable {
 		this._tabStopRef.current?.focus();
 	}
 
-	/** Draws the list again. The part calls this when its tab order changes. */
-	render(): void {
-		this._modelListeners.clear();
+	/** The part's view groups that have views to show, in tab row order. */
+	rows(): PositronViewsListRow[] {
 		const rows: PositronViewsListRow[] = [];
 		for (const container of this._viewDescriptorService.getViewContainersByLocation(this._location)) {
 			const model = this._viewDescriptorService.getViewContainerModel(container);
-			this._modelListeners.add(model.onDidChangeActiveViewDescriptors(() => this.render()));
-			this._modelListeners.add(model.onDidChangeContainerInfo(() => this.render()));
 			// A view group with no views to show has no tab either.
 			if (model.activeViewDescriptors.length > 0) {
 				rows.push({ id: container.id, title: model.title, icon: model.icon, builtIn: !container.extensionId });
 			}
 		}
+		return orderViewsListRows(rows, this._getTabOrder());
+	}
+
+	/** Draws the list again. The part calls this when its tab order changes. */
+	render(): void {
+		this._modelListeners.clear();
+		for (const container of this._viewDescriptorService.getViewContainersByLocation(this._location)) {
+			const model = this._viewDescriptorService.getViewContainerModel(container);
+			this._modelListeners.add(model.onDidChangeActiveViewDescriptors(() => this.render()));
+			this._modelListeners.add(model.onDidChangeContainerInfo(() => this.render()));
+		}
 		this._renderer.render(
 			<PositronViewsList
-				rows={orderViewsListRows(rows, this._getTabOrder())}
+				rows={this.rows()}
 				tabStopRef={this._tabStopRef}
 				onOpenRow={this._openGroup}
 			/>

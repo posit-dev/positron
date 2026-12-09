@@ -45,7 +45,16 @@ export class NewUIRightColumn {
 	/** The rows of the views list, in order. */
 	get viewsListRows(): Locator { return this.viewsList.getByRole('button'); }
 
+	/** The button after the tabs that opens a menu of view groups. */
+	get openViewButton(): Locator { return this.column.getByRole('button', { name: 'Open View', exact: true }); }
+
 	constructor(private code: Code, private quickaccess: QuickAccess) { }
+
+	/** A view group's item in the open Open View menu. */
+	openViewMenuItem(name: string): Locator {
+		// A checked item's name starts with its check mark.
+		return this.code.driver.currentPage.getByRole('menuitemcheckbox', { name: new RegExp(`^[^A-Za-z]*${name}$`) });
+	}
 
 	/** The tab of a view group. */
 	tab(name: string): Locator {
@@ -125,6 +134,20 @@ export class NewUIRightColumn {
 		await test.step(`Open ${name} from the right column's views list`, async () => {
 			await this.viewsListRow(name).click();
 			await this.expectActiveTab(name);
+		});
+	}
+
+	/**
+	 * Action: Pick a view group from the Open View menu.
+	 * @param name The view group to pick.
+	 */
+	async pickFromOpenViewMenu(name: string): Promise<void> {
+		await test.step(`Pick ${name} from the Open View menu`, async () => {
+			await this.openViewButton.click();
+			// A mouse click on a menu item does not reach it reliably, so pick with the keyboard.
+			await this.openViewMenuItem(name).hover();
+			await this.openViewMenuItem(name).press('Enter');
+			await expect(this.openViewMenuItem(name)).toBeHidden();
 		});
 	}
 

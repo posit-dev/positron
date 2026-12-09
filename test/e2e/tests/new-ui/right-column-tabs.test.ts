@@ -131,6 +131,45 @@ test.describe('New UI: Right Column Tabs', {
 		await rightColumn.expectViewsListShown();
 	});
 
+	test('Open View menu checks the open tabs and opens a view group', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await test.step('The menu checks the view groups with an open tab', async () => {
+			await rightColumn.openViewButton.click();
+			await expect(rightColumn.openViewMenuItem('Help')).toBeChecked();
+			await expect(rightColumn.openViewMenuItem('Console')).toBeChecked();
+			await expect(rightColumn.openViewMenuItem('Plots')).not.toBeChecked();
+			await page.keyboard.press('Escape');
+		});
+
+		await test.step('Picking an unchecked view group opens it', async () => {
+			await rightColumn.pickFromOpenViewMenu('Plots');
+			await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
+			await rightColumn.expectActiveTab('Plots');
+		});
+
+		await test.step('Picking a checked view group shows it and does not close it', async () => {
+			await rightColumn.pickFromOpenViewMenu('Help');
+			await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
+			await rightColumn.expectActiveTab('Help');
+		});
+
+		await test.step('Escape closes the menu and returns focus to the button', async () => {
+			await rightColumn.openViewButton.click();
+			await expect(rightColumn.openViewMenuItem('Help')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(rightColumn.openViewMenuItem('Help')).toBeHidden();
+			await expect(rightColumn.openViewButton).toBeFocused();
+		});
+
+		await test.step('The button stays when no tab is open', async () => {
+			await rightColumn.closeAllTabs();
+			await expect(rightColumn.openViewButton).toBeVisible();
+			await rightColumn.pickFromOpenViewMenu('Help');
+			await rightColumn.expectOpenTabs(['Help']);
+		});
+	});
+
 	test('Closing a view group\'s only view closes its tab and keeps the column', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
