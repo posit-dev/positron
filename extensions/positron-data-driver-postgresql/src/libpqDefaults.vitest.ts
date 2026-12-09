@@ -52,6 +52,11 @@ describe('toPostgresUrl', () => {
 		});
 	});
 
+	it('keeps URL-reserved characters in the database name', () => {
+		const names = ['sales+eu', 'a&b=c', 'a/b', 'a%2Bb', 'a;b,c:d@e$f', 'café'];
+		expect(names.map(name => pgSettingsFor(`host=h dbname='${name}'`).database)).toEqual(names);
+	});
+
 	it('passes other settings through as query parameters', () => {
 		const url = new URL(toPostgresUrl('host=h sslmode=require application_name=positron')!);
 		expect(Object.fromEntries(url.searchParams)).toEqual({ host: 'h', sslmode: 'require', application_name: 'positron' });

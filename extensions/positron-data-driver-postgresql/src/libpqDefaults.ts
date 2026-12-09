@@ -77,6 +77,16 @@ export function parseKeywordValueConnectionString(connectionString: string): Map
 }
 
 /**
+ * Returns the URL path that pg reads back as the given database name. pg decodes the path with
+ * decodeURI, which leaves reserved escapes such as %2B encoded, so the name is encoded with encodeURI
+ * to keep characters such as + and & literal. Only ? and # are escaped beyond that, because they would
+ * end the path; pg cannot decode those two, so a name that contains one does not round-trip.
+ */
+export function toUrlDatabasePath(database: string): string {
+	return `/${encodeURI(database).replace(/[?#]/g, character => encodeURIComponent(character))}`;
+}
+
+/**
  * Returns a connection string in the PostgreSQL URL form, which is the only form pg can parse. A URL
  * is returned unchanged. A libpq keyword/value string is converted to `postgresql:///<dbname>` with
  * every other setting as a query parameter, which both libpq and pg accept. Query parameters avoid
@@ -94,7 +104,7 @@ export function toPostgresUrl(connectionString: string): string | undefined {
 	const url = new URL('postgresql:///');
 	for (const [keyword, value] of settings) {
 		if (keyword === 'dbname') {
-			url.pathname = `/${encodeURIComponent(value)}`;
+			url.pathname = toUrlDatabasePath(value);
 		} else {
 			url.searchParams.set(keyword, value);
 		}

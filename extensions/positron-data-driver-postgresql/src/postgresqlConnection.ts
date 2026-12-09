@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import type { Client } from 'pg';
 import * as positron from 'positron';
 import { ConnectionOptions } from 'tls';
-import { withLibpqSslModes } from './libpqDefaults.js';
+import { toUrlDatabasePath, withLibpqSslModes } from './libpqDefaults.js';
 import { PostgreSQLClient } from './postgresqlClient.js';
 import { createDatabasesGroupNode, createSchemasGroupNode, IPostgresConnectionHost } from './postgresqlNodes.js';
 import { IPostgresDataExplorerHost, POSTGRESQL_DATA_EXPLORER_PROVIDER_ID } from './postgresqlDataExplorerRpcHandler.js';
@@ -111,7 +111,7 @@ function connectionStringHasDatabase(connectionString: string): boolean {
  */
 function withConnectionStringDatabase(connectionString: string, database: string): string {
 	const url = new URL(connectionString);
-	url.pathname = `/${encodeURIComponent(database)}`;
+	url.pathname = toUrlDatabasePath(database);
 	return url.toString();
 }
 
