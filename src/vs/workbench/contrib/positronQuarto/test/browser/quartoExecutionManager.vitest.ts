@@ -2366,13 +2366,13 @@ describe('QuartoExecutionManager', () => {
 		) {
 			return captureMetadata(
 				documentLines,
-				(documentUri) => executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata),
+				documentUri => executionManager.executeInlineCells(documentUri, [cellRange], undefined, externalMetadata),
 			);
 		}
 
 		// The same, through executeCells (the Run Cell path), which runs the
 		// whole cell.
-		async function runCellsAndCaptureMetadata(documentLines: string[]) {
+		async function executeCellsAndCaptureMetadata(documentLines: string[]) {
 			return captureMetadata(
 				documentLines,
 				(documentUri, cell) => executionManager.executeCells(documentUri, [cell]),
@@ -2524,11 +2524,11 @@ describe('QuartoExecutionManager', () => {
 			});
 
 			it('executeCells drops a non-number cell size', async () => {
-				expect(await runCellsAndCaptureMetadata(inchesCell)).toBeUndefined();
+				expect(await executeCellsAndCaptureMetadata(inchesCell)).toBeUndefined();
 			});
 
 			it('executeCells sends a number cell size as before', async () => {
-				expect(await runCellsAndCaptureMetadata(['```{python}', '#| fig-width: 3', 'plot()', '```'])).toEqual({ 'fig-width': 3 });
+				expect(await executeCellsAndCaptureMetadata(['```{python}', '#| fig-width: 3', 'plot()', '```'])).toEqual({ 'fig-width': 3 });
 			});
 		});
 	});

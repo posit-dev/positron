@@ -15,8 +15,8 @@ describe('mergeExecutionMetadata', () => {
 	it('passes layout through unchanged', () => expect(mergeExecutionMetadata({ layout })).toEqual(layout));
 	it('drops a non-number winner without showing the level below', () =>
 		expect(mergeExecutionMetadata({ external: { 'fig-width': 6 }, cell: { 'fig-width': '6in' } })).toBeUndefined());
-	it.each([['auto'], [null], ['5'], [NaN], [Infinity]])('drops fig sizes of %s from any source', v =>
-		expect(mergeExecutionMetadata({ external: { 'fig-width': v, 'fig-height': v, label: 'x' } })).toEqual({ label: 'x' }));
+	it.each([['auto'], [null], ['5'], [NaN], [Infinity]])('drops fig sizes of %s from any source', value =>
+		expect(mergeExecutionMetadata({ external: { 'fig-width': value, 'fig-height': value, label: 'x' } })).toEqual({ label: 'x' }));
 	it('keeps a valid height next to a dropped width', () =>
 		expect(mergeExecutionMetadata({ cell: { 'fig-width': '6in', 'fig-height': 3 } })).toEqual({ 'fig-height': 3 }));
 	it('keeps zero and negatives for the kernel to ignore', () =>
