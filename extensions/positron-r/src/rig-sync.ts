@@ -249,9 +249,7 @@ export class RigProjectSync implements vscode.Disposable {
 		if (choice === showLog) {
 			LOGGER.show();
 		} else if (choice === openTerminal) {
-			const terminal = vscode.window.createTerminal({ name: 'rig', cwd: rigWorkspaceRoot() });
-			terminal.show();
-			terminal.sendText(`${rig.includes(' ') ? `"${rig}"` : rig} proj sync`);
+			await runSyncInTerminal(rig, rigWorkspaceRoot());
 		}
 	}
 
@@ -358,6 +356,68 @@ async function sessionRvenv(session: RSession): Promise<string | undefined> {
 		LOGGER.warn(`[rigSync] Could not get RVENV from the R console: ${err}`);
 		return undefined;
 	}
+}
+
+/** How long to wait for a new terminal's shell integration. */
+const SHELL_INTEGRATION_TIMEOUT = 5_000;
+
+/**
+ * Runs `rig proj sync` in a new terminal, where rig can ask for a password.
+ *
+ * With shell integration, `executeCommand` quotes rig's path for whatever
+ * shell runs. Without it, the command is typed in, quoted for the shell the
+ * terminal reports: PowerShell needs the call operator before a quoted path.
+ *
+ * @param rig The absolute path of rig.
+ * @param cwd The folder to run the sync in.
+ */
+async function runSyncInTerminal(rig: string, cwd: string | undefined): Promise<void> {
+	const terminal = vscode.window.createTerminal({ name: 'rig', cwd });
+	terminal.show();
+	const shellIntegration = terminal.shellIntegration ?? await waitForShellIntegration(terminal);
+	if (shellIntegration) {
+		shellIntegration.executeCommand(rig, ['proj', 'sync']);
+		return;
+	}
+	LOGGER.info('[rigSync] The terminal has no shell integration, so the sync command is typed in');
+	terminal.sendText(`${quoteCommand(rig, terminal.state.shell)} proj sync`);
+}
+
+/**
+ * The terminal's shell integration once it is ready, or undefined if it
+ * isn't ready in time, e.g. because it is turned off.
+ */
+function waitForShellIntegration(terminal: vscode.Terminal): Promise<vscode.TerminalShellIntegration | undefined> {
+	return new Promise(resolve => {
+		const timer = setTimeout(() => {
+			listener.dispose();
+			resolve(undefined);
+		}, SHELL_INTEGRATION_TIMEOUT);
+		const listener = vscode.window.onDidChangeTerminalShellIntegration(e => {
+			if (e.terminal === terminal) {
+				clearTimeout(timer);
+				listener.dispose();
+				resolve(e.shellIntegration);
+			}
+		});
+	});
+}
+
+/**
+ * A command's path as the shell needs it at the start of a command line:
+ * quoted if it has a space, and in PowerShell, the default shell on Windows,
+ * after the call operator, since PowerShell reads a quoted string as a value,
+ * not a command.
+ *
+ * @param command The command's path.
+ * @param shell The shell, from `Terminal.state.shell`, if known.
+ */
+function quoteCommand(command: string, shell: string | undefined): string {
+	if (!command.includes(' ')) {
+		return command;
+	}
+	const isPowerShell = shell === 'pwsh' || (shell === undefined && process.platform === 'win32');
+	return isPowerShell ? `& "${command}"` : `"${command}"`;
 }
 
 /**
