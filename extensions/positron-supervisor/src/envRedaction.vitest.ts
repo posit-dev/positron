@@ -65,6 +65,15 @@ describe('redactEnvValue', () => {
 		expect(redactEnvValue('PYTHON_KEYRING_PASSWORD', 'abc')).toBe('<set>');
 	});
 
+	test.each([
+		'R_ACCESSKEY',
+		'R_PRIVKEY',
+		'PYTHON_SIGNINGKEY',
+		'PYTHONACCESSKEY',
+	])('hides %s, whose name ends in KEY', name => {
+		expect(redactEnvValue(name, 'canary-value')).toBe('<set>');
+	});
+
 	test('masks URL credentials in a safe variable', () => {
 		expect(redactEnvValue('PYTHONPATH', 'https://ghp_abc@host/x')).toBe('https://***@host/x');
 	});

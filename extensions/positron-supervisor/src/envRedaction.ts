@@ -156,7 +156,9 @@ export function isSensitiveName(name: string): boolean {
 	if (SENSITIVE_SUBSTRINGS.some(word => upper.includes(word))) {
 		return true;
 	}
-	return upper.split('_').some(segment => SENSITIVE_SEGMENTS.has(segment));
+	// A part ending in KEY is a key of some kind (`ACCESSKEY`, `PRIVKEY`,
+	// `SIGNINGKEY`), while one starting with it usually isn't (`KEYCHAIN_PATH`).
+	return upper.split('_').some(segment => SENSITIVE_SEGMENTS.has(segment) || segment.endsWith('KEY'));
 }
 
 /**
