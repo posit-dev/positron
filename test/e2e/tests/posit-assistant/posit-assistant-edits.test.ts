@@ -24,6 +24,7 @@ test.describe('Posit Assistant: Edit Review', {
 }, () => {
 
 	// Reviewing Assistant's edits in the editor is Positron's side of the feature, first shipped in 2026.12 (#17329).
+	// 2026.12.0 dailies before build 145 lack it too, and are not worth a build-number check.
 	test.skip(positronOlderThan('2026.12'), 'Edit review in the editor needs Positron 2026.12 or later');
 
 	test.beforeAll(async function ({ app, settings }) {

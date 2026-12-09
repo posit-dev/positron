@@ -919,13 +919,14 @@ export class PositAssistant {
 	 * Enables the Posit Assistant auto dev-build update check, triggers the
 	 * `posit-assistant.checkForDevBuildUpdate` command, and drives the resulting
 	 * toast flow: clicks "Update Now" on the first toast, then clicks "Reload"
-	 * on the follow-up toast to reload Positron. After a reload it checks again,
-	 * so it returns once the running Assistant reports itself up to date.
+	 * on the follow-up toast to reload Positron.
 	 *
-	 * Without a current dev build (the check failed, gave no answer, or the update
-	 * didn't take) the tests carry on with the installed Assistant. Set
-	 * `POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD=true` to fail instead, for runs
-	 * whose point is the latest Assistant.
+	 * When the check fails or gives no answer, the tests carry on with the installed
+	 * Assistant. A started install that fails or never reports back throws.
+	 *
+	 * Set `POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD=true` for runs whose point is the
+	 * latest Assistant. A check that fails or gives no answer then throws too, and after
+	 * the reload the check runs once more and must report Assistant up to date.
 	 *
 	 * Note: this is for Posit Assistant (not Positron Assistant).
 	 *
@@ -938,6 +939,9 @@ export class PositAssistant {
 	 * @param options.writeSetting Write the setting through the settings fixture
 	 *   (default: true). Pass false on Workbench, where the fixture can't reach the
 	 *   container's settings file; set it with `extraSettings` instead.
+	 * @param options.afterReload Runs after the reload that applies an update, for a
+	 *   window that needs more than the reload to be usable again (an SSH window
+	 *   reconnecting, say).
 	 * @returns Whether a dev build was installed and the window reloaded.
 	 */
 	async checkForDevBuildUpdate(
@@ -950,9 +954,9 @@ export class PositAssistant {
 		quickaccess: {
 			runCommand: (command: string, options?: { exactLabelMatch?: boolean }) => Promise<any>;
 		},
-		options: { toastTimeout?: number; waitForReady?: boolean; writeSetting?: boolean } = {},
+		options: { toastTimeout?: number; waitForReady?: boolean; writeSetting?: boolean; afterReload?: () => Promise<void> } = {},
 	): Promise<boolean> {
-		const { toastTimeout = 30000, waitForReady = true, writeSetting = true } = options;
+		const { toastTimeout = 30000, waitForReady = true, writeSetting = true, afterReload } = options;
 
 		// A local Assistant checkout is the build under test; don't replace it with a dev build.
 		if (process.env.POSITRON_E2E_ASSISTANT_PATH) {
@@ -982,8 +986,8 @@ export class PositAssistant {
 			return reloaded;
 		};
 
-		// One round settles it when Assistant is already current. An update takes two: the
-		// check after the reload confirms the new build is the one running.
+		// One round, unless the dev build is required: then a second check after the
+		// reload confirms the new build is the one running.
 		while (true) {
 			// 2. Trigger the dev-build update check command and wait for its result.
 			await quickaccess.runCommand('posit-assistant.checkForDevBuildUpdate');
@@ -1018,7 +1022,11 @@ export class PositAssistant {
 			//    host took over 15s on Windows.
 			await new HotKeys(this.code).reloadWindowWith(() => toasts.clickButton('Reload', { notificationFilter: reloadPrompt }), waitForReady);
 			console.log(`[checkForDevBuildUpdate] Installed Posit Assistant dev build ${commit} and reloaded.`);
+			await afterReload?.();
 			reloaded = true;
+			if (!required) {
+				return true;
+			}
 		}
 	}
 

@@ -27,5 +27,14 @@ export function positronOlderThan(version: string, build = process.env.BUILD): b
 		return false;
 	}
 	const underTest = getPositronVersion(build)?.positronVersion;
-	return underTest !== undefined && CalendarVersion.parse(underTest).isLessThan(version);
+	if (underTest === undefined) {
+		return false;
+	}
+	let installed: CalendarVersion;
+	try {
+		installed = CalendarVersion.parse(underTest);
+	} catch {
+		return false;
+	}
+	return installed.isLessThan(version);
 }

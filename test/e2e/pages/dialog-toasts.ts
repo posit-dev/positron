@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import test, { expect, Locator } from '@playwright/test';
+import test, { errors, expect, Locator } from '@playwright/test';
 import { Code } from '../infra/code.js';
 
 // How long `waitForAppear` watches before scrolling the notification center back to its newest entry.
@@ -70,22 +70,40 @@ export class Toasts {
 		// list only renders the rows in view and keeps its scroll position, so once it holds
 		// more notifications than fit, a new one (added at the top) can land outside the DOM.
 		const deadline = Date.now() + timeout;
+		const scrollToNewest = async () => {
+			// Skipped while the center is open, so a long wait doesn't add a step per slice.
+			if (!await this.notificationsCenter.isVisible()) {
+				await this.openNotificationCenter();
+			}
+			await this.notificationsCenter.locator('.monaco-list').press('Home', { timeout: 2000 }).catch(() => { });
+		};
 		while (true) {
+			await scrollToNewest();
 			const slice = Math.min(CENTER_SCROLL_INTERVAL, Math.max(deadline - Date.now(), 1));
 			try {
-				await this.openNotificationCenter();
-				await this.notificationsCenter.locator('.monaco-list').press('Home', { timeout: 2000 }).catch(() => { });
 				await Promise.race([
 					toastLocator.first().waitFor({ state: 'attached', timeout: slice }),
 					centerLocator.first().waitFor({ state: 'attached', timeout: slice }),
 				]);
 				break;
 			} catch (error) {
-				if (Date.now() < deadline) {
+				// Only a slice that ran out is worth another look; a closed window, say, is not.
+				const timedOut = error instanceof errors.TimeoutError;
+				if (timedOut && Date.now() < deadline) {
 					continue;
+				}
+				// One last look, for a notification that arrived above the view during the final slice.
+				if (timedOut) {
+					await scrollToNewest();
+					if (await toastLocator.count() > 0 || await centerLocator.count() > 0) {
+						break;
+					}
 				}
 				// Left open, the center intercepts clicks on whatever dialog opens next.
 				await this.closeNotificationCenter().catch(() => { });
+				if (!timedOut) {
+					throw error;
+				}
 				throw new Error(`No notification${title ? ` matching ${title}` : ''} appeared within ${timeout}ms`, { cause: error });
 			}
 		}
