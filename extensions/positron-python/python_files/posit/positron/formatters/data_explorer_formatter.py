@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-_TABLE_TYPES = [
+_TABLE_TYPES: list[tuple[str, Literal["pandas", "polars"]]] = [
     ("pandas.DataFrame", "pandas"),
     ("pandas.core.frame.DataFrame", "pandas"),
     ("pandas.Series", "pandas"),

@@ -12,7 +12,8 @@ import { createDeferred } from '../../../common/utils/async';
 import { Common, CreateEnv, Interpreters } from '../../../common/utils/localize';
 import { traceError, traceLog } from '../../../logging';
 import { CreateEnvironmentProgress } from '../types';
-import { getVenvExecutable, showPositronErrorMessageWithLogs } from '../common/commonUtils';
+import { getVenvPath, showPositronErrorMessageWithLogs } from '../common/commonUtils';
+import * as fsapi from '../../../common/platform/fs-paths';
 import { withProgress, showWarningMessage } from '../../../common/vscodeApis/windowApis';
 import { launch } from '../../../common/vscodeApis/browserApis';
 import { ensureUvInstalled, showUvInstallError } from '../../common/environmentManagers/uvPythonInstaller';
@@ -75,7 +76,23 @@ function waitForToolCommand(
 }
 
 /**
- * Runs `uv sync` at the workspace root and selects the resulting `.venv` as the active
+ * Returns the environment directory `uv sync` populates for the workspace: UV_PROJECT_ENVIRONMENT
+ * when set (a relative path resolves against the workspace root), otherwise the workspace's `.venv`.
+ */
+function getUvProjectEnvPath(workspace: WorkspaceFolder): string {
+    const projectEnv = process.env.UV_PROJECT_ENVIRONMENT;
+    return projectEnv ? path.resolve(workspace.uri.fsPath, projectEnv) : getVenvPath(workspace);
+}
+
+/**
+ * Checks whether the environment `uv sync` populates for the workspace already exists.
+ */
+export async function hasUvProjectEnv(workspace: WorkspaceFolder): Promise<boolean> {
+    return fsapi.pathExists(path.join(getUvProjectEnvPath(workspace), 'pyvenv.cfg'));
+}
+
+/**
+ * Runs `uv sync` at the workspace root and selects the resulting environment as the active
  * runtime. Returns whether it succeeded.
  */
 export async function syncUvEnv(
@@ -87,7 +104,10 @@ export async function syncUvEnv(
         async (progress: CreateEnvironmentProgress, token: CancellationToken) => {
             progress.report({ message: CreateEnv.Venv.creating });
             try {
-                const venvPython = getVenvExecutable(workspace);
+                const envPath = getUvProjectEnvPath(workspace);
+                const venvPython = isWindows()
+                    ? path.join(envPath, 'Scripts', 'python.exe')
+                    : path.join(envPath, 'bin', 'python');
                 // Hold the creation flag until the console has started, so the new-environment
                 // prompt does not offer a second console for this environment (#16584).
                 const runtimeId = await holdCreatingEnvironment(async () => {

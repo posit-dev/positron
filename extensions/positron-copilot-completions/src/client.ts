@@ -334,6 +334,13 @@ export class CopilotLanguageClient implements vscode.Disposable {
 				configurationSection: ['http', 'github-enterprise', 'telemetry'],
 			},
 			middleware: {
+				// The server advertises `inlineCompletionProvider`, so
+				// vscode-languageclient (10+) registers its own inline completion
+				// provider beside ours. Suggestions come from our provider via
+				// `textDocument/copilotSuggest`; without this, every request also
+				// sends `textDocument/inlineCompletion`, fetching a second
+				// completion that bypasses our gate.
+				provideInlineCompletionItems: () => undefined,
 				// Keep files matched by `aiExcludes` off the server entirely. Track
 				// what was sent so a change to the exclusions can open or close
 				// exactly the documents whose state flipped.

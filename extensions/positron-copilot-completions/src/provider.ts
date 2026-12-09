@@ -6,6 +6,7 @@
 import * as vscode from 'vscode';
 import { CopilotLanguageClient, SuggestItem, SuggestReason } from './client.js';
 import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
+import { isInsertionAtCursor } from './ghostText.js';
 
 /** How long the cursor must rest before asking for a next edit there. */
 const CARET_MOVE_DELAY_MS = 300;
@@ -136,8 +137,13 @@ export class CopilotInlineCompletionProvider implements vscode.InlineCompletionI
 		if (suggestion.kind === 'edit' && suggestion.presentation === 'diff') {
 			const si = suggestion.items[0];
 			const item = toItem(si);
-			item.isInlineEdit = true;
-			item.showInlineEditMenu = true;
+			// Show an edit that only inserts at the cursor as ghost text. As an
+			// inline edit, Tab on an empty line would indent instead of accept.
+			const replacedText = document.getText(p2c.asRange(si.range));
+			if (!isInsertionAtCursor(si.range, position, replacedText, si.text)) {
+				item.isInlineEdit = true;
+				item.showInlineEditMenu = true;
+			}
 			this._suggestions.set(item, { kind: 'edit', item: si });
 			return new vscode.InlineCompletionList([item]);
 		}

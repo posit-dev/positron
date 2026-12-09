@@ -561,13 +561,19 @@ function tallyFindings(report, demoted = []) {
 	}
 	const intended = shown.filter(f => f.byDesign).length;
 	const design = shown.length - findings.length - intended;
-	if (!intended && !design) {
-		return formatTally(severityCounts, findings.length);
-	}
+	return formatTallyWithIntended(severityCounts, findings.length, intended, design);
+}
+
+/**
+ * `formatTally`, then " · N intended" and " · N possibly by design" for the
+ * findings a source says are intended. Shared by the PR comment and the job
+ * summaries so they say the same thing.
+ */
+export function formatTallyWithIntended(severityCounts, findingCount, intended = 0, design = 0) {
 	return [
-		formatTally(severityCounts, findings.length),
-		intended ? `${intended} intended` : '',
-		design ? `${design} possibly by design` : '',
+		formatTally(severityCounts, findingCount),
+		intended > 0 ? `${intended} intended` : '',
+		design > 0 ? `${design} possibly by design` : '',
 	].filter(Boolean).join(' \u00b7 ');
 }
 
