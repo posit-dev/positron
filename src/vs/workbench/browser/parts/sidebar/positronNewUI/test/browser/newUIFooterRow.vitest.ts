@@ -3,9 +3,12 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { InMemoryStorageService, StorageScope, StorageTarget } from '../../../../../../../platform/storage/common/storage.js';
+import { Event } from '../../../../../../../base/common/event.js';
+import { InMemoryStorageService, IStorageService, StorageScope, StorageTarget } from '../../../../../../../platform/storage/common/storage.js';
+import { createTestContainer } from '../../../../../../../test/vitest/positronTestContainer.js';
+import { IActivityService } from '../../../../../../services/activity/common/activity.js';
 import { AccountsActivityActionViewItem, isAccountsActionVisible, simpleActivityContextMenuActions } from '../../../../globalCompositeBar.js';
-import { isNewUIAccountsVisible, NEW_UI_ACCOUNTS_VISIBILITY_KEY } from '../../newUIFooterRow.js';
+import { isNewUIAccountsVisible, NEW_UI_ACCOUNTS_VISIBILITY_KEY, NewUIFooterRow } from '../../newUIFooterRow.js';
 
 describe('New UI footer row', () => {
 	let storageService: InMemoryStorageService;
@@ -51,5 +54,21 @@ describe('New UI footer row', () => {
 			footer: isNewUIAccountsVisible(storageService),
 			activityBar: isAccountsActionVisible(storageService),
 		}).toEqual({ footer: true, activityBar: false });
+	});
+});
+
+describe('New UI footer row app menu', () => {
+	const ctx = createTestContainer()
+		.withWorkbenchServices()
+		.stub(IActivityService, { onDidChangeActivity: Event.None, getActivity: () => [] })
+		.build();
+
+	it('holds the app menu in a .menubar element, which menubar.css needs to open the menu over the window', () => {
+		// Accounts is hidden so the test needs no authentication services.
+		ctx.get(IStorageService).store(NEW_UI_ACCOUNTS_VISIBILITY_KEY, false, StorageScope.PROFILE, StorageTarget.USER);
+		const row = ctx.disposables.add(ctx.instantiationService.createInstance(NewUIFooterRow));
+
+		// The app menu's holder has no role or text of its own until the menu bar is drawn.
+		expect(row.element.firstElementChild).toHaveClass('positron-new-ui-menubar', 'menubar');
 	});
 });

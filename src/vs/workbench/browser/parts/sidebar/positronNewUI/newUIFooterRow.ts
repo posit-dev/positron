@@ -99,7 +99,9 @@ export class NewUIFooterRow extends Disposable {
 	) {
 		super();
 
-		this._menubarContainer = append(this.element, $('.positron-new-ui-menubar'));
+		// menubar.css positions the open menu with `.menubar` rules. Without
+		// the class, the menu is laid out inside this row instead of over the window.
+		this._menubarContainer = append(this.element, $('.positron-new-ui-menubar.menubar'));
 		this.updateMenubar();
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration(MenuSettings.MenuBarVisibility)) {
