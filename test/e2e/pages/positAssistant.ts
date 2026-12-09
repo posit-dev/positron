@@ -919,7 +919,13 @@ export class PositAssistant {
 	 * Enables the Posit Assistant auto dev-build update check, triggers the
 	 * `posit-assistant.checkForDevBuildUpdate` command, and drives the resulting
 	 * toast flow: clicks "Update Now" on the first toast, then clicks "Reload"
-	 * on the follow-up toast to reload Positron.
+	 * on the follow-up toast to reload Positron. After a reload it checks again,
+	 * so it returns once the running Assistant reports itself up to date.
+	 *
+	 * Without a current dev build (the check failed, gave no answer, or the update
+	 * didn't take) the tests carry on with the installed Assistant. Set
+	 * `POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD=true` to fail instead, for runs
+	 * whose point is the latest Assistant.
 	 *
 	 * Note: this is for Posit Assistant (not Positron Assistant).
 	 *
@@ -958,42 +964,62 @@ export class PositAssistant {
 			await settings.set({ 'assistant.autoDevBuildUpdateCheck': true }, { waitForReady });
 		}
 
-		// 2. Trigger the dev-build update check command.
-		await quickaccess.runCommand('posit-assistant.checkForDevBuildUpdate');
-
 		const toasts = new Toasts(this.code);
 		const updateAvailable = /newer Posit Assistant dev build is available/i;
+		const upToDate = /Posit Assistant is up to date/i;
 		// Assistant answers the check with exactly one of these.
 		const checkResult = /newer Posit Assistant dev build is available|Posit Assistant is up to date|Posit Assistant dev build update check failed/i;
+		const reloadPrompt = /Posit Assistant has been updated\. You must reload Positron/i;
+		const installResult = /Posit Assistant has been updated\. You must reload Positron|Posit Assistant dev build update failed/i;
 
-		// 3. Wait for the check's result. Anything but "newer dev build available"
-		//    (up to date, check failed, or no answer) is a no-op; log which one it was.
-		try {
-			await toasts.waitForAppear(checkResult, { timeout: toastTimeout });
-		} catch {
-			console.log(`[checkForDevBuildUpdate] No result from the update check within ${toastTimeout}ms; keeping the installed Posit Assistant.`);
-			return false;
+		const required = process.env.POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD === 'true';
+		let reloaded = false;
+		const giveUp = (reason: string): boolean => {
+			if (required) {
+				throw new Error(`[checkForDevBuildUpdate] ${reason}, and POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD is set.`);
+			}
+			console.log(`[checkForDevBuildUpdate] ${reason}; keeping the installed Posit Assistant.`);
+			return reloaded;
+		};
+
+		// One round settles it when Assistant is already current. An update takes two: the
+		// check after the reload confirms the new build is the one running.
+		while (true) {
+			// 2. Trigger the dev-build update check command and wait for its result.
+			await quickaccess.runCommand('posit-assistant.checkForDevBuildUpdate');
+			try {
+				await toasts.waitForAppear(checkResult, { timeout: toastTimeout });
+			} catch {
+				return giveUp(`No result from the update check within ${toastTimeout}ms`);
+			}
+			const message = await this.readNotification(checkResult);
+			console.log(`[checkForDevBuildUpdate] ${message}`);
+			if (upToDate.test(message)) {
+				return reloaded;
+			}
+			if (!updateAvailable.test(message)) {
+				return giveUp('The update check failed');
+			}
+			if (reloaded) {
+				return giveUp('Posit Assistant still reports a newer dev build after updating');
+			}
+			const commit = message.match(/commit (?<commit>[0-9a-f]+)/i)?.groups?.commit ?? 'unknown';
+
+			// 3. Install the build; Assistant answers with a reload prompt or its error.
+			await toasts.clickButton('Update Now', { notificationFilter: updateAvailable });
+			await toasts.waitForAppear(installResult, { timeout: toastTimeout });
+			const outcome = await this.readNotification(installResult);
+			if (!reloadPrompt.test(outcome)) {
+				throw new Error(`[checkForDevBuildUpdate] ${outcome}`);
+			}
+
+			// 4. Reload onto the new build. A visible .monaco-workbench is not enough
+			//    afterwards: the provider modal opened against a still-starting extension
+			//    host took over 15s on Windows.
+			await new HotKeys(this.code).reloadWindowWith(() => toasts.clickButton('Reload', { notificationFilter: reloadPrompt }), waitForReady);
+			console.log(`[checkForDevBuildUpdate] Installed Posit Assistant dev build ${commit} and reloaded.`);
+			reloaded = true;
 		}
-
-		const message = await this.readNotification(checkResult);
-		console.log(`[checkForDevBuildUpdate] ${message}`);
-		if (!updateAvailable.test(message)) {
-			return false;
-		}
-
-		await toasts.clickButton('Update Now', { notificationFilter: updateAvailable });
-
-		// 4. Wait for the follow-up "reload to apply changes" toast and click "Reload".
-		//    A visible .monaco-workbench is not enough afterwards: the provider modal
-		//    opened against a still-starting extension host took over 15s on Windows.
-		await toasts.waitForAppear(/Posit Assistant has been updated\. You must reload Positron/i, { timeout: toastTimeout });
-		await new HotKeys(this.code).reloadWindowWith(
-			() => toasts.clickButton('Reload', { notificationFilter: /Posit Assistant has been updated\. You must reload Positron/i }),
-			waitForReady,
-		);
-		const commit = message.match(/commit (?<commit>[0-9a-f]+)/i)?.groups?.commit ?? 'unknown';
-		console.log(`[checkForDevBuildUpdate] Installed Posit Assistant dev build ${commit} and reloaded.`);
-		return true;
 	}
 
 	/**

@@ -6,6 +6,9 @@
 import test, { expect, Locator } from '@playwright/test';
 import { Code } from '../infra/code.js';
 
+// How long `waitForAppear` watches before scrolling the notification center back to its newest entry.
+const CENTER_SCROLL_INTERVAL = 3000;
+
 export class Toasts {
 
 	public get toastNotification(): Locator { return this.code.driver.currentPage.locator('.notification-toast'); }
@@ -59,20 +62,32 @@ export class Toasts {
 			: this.toastNotification;
 
 		// Also check notification center (in smoke test mode, toasts are disabled)
-		await this.openNotificationCenter();
 		const centerLocator = title
 			? this.notificationsCenter.locator('.notification-list-item').filter({ hasText: title })
 			: this.notificationsCenter.locator('.notification-list-item');
 
-		try {
-			await Promise.race([
-				toastLocator.first().waitFor({ state: 'attached', timeout }),
-				centerLocator.first().waitFor({ state: 'attached', timeout }),
-			]);
-		} catch (error) {
-			// Left open, the center intercepts clicks on whatever dialog opens next.
-			await this.closeNotificationCenter().catch(() => { });
-			throw error;
+		// Wait in slices, scrolling the center's list back to the top before each one. The
+		// list only renders the rows in view and keeps its scroll position, so once it holds
+		// more notifications than fit, a new one (added at the top) can land outside the DOM.
+		const deadline = Date.now() + timeout;
+		while (true) {
+			const slice = Math.min(CENTER_SCROLL_INTERVAL, Math.max(deadline - Date.now(), 1));
+			try {
+				await this.openNotificationCenter();
+				await this.notificationsCenter.locator('.monaco-list').press('Home', { timeout: 2000 }).catch(() => { });
+				await Promise.race([
+					toastLocator.first().waitFor({ state: 'attached', timeout: slice }),
+					centerLocator.first().waitFor({ state: 'attached', timeout: slice }),
+				]);
+				break;
+			} catch (error) {
+				if (Date.now() < deadline) {
+					continue;
+				}
+				// Left open, the center intercepts clicks on whatever dialog opens next.
+				await this.closeNotificationCenter().catch(() => { });
+				throw new Error(`No notification${title ? ` matching ${title}` : ''} appeared within ${timeout}ms`, { cause: error });
+			}
 		}
 
 		await this.closeNotificationCenter();

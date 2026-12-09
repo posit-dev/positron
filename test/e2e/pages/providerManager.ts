@@ -72,12 +72,16 @@ export class ProviderManager {
 	}
 
 	/**
-	 * Runs the configure providers command by id when the test driver is there, and through the
-	 * command palette otherwise: Workbench builds don't include the driver (`window.driver`).
+	 * Runs the configure providers command by id when the test driver can do that, and through the
+	 * command palette otherwise. The driver (`window.driver`) ships inside the app: Workbench builds
+	 * don't include it, and releases before 2026.08 have it without `executeCommand`.
 	 */
 	private async runConfigureProvidersCommand(): Promise<void> {
-		const hasDriver = await this.code.driver.currentPage.evaluate(() => Reflect.has(window, 'driver'));
-		if (hasDriver) {
+		const canExecuteCommand = await this.code.driver.currentPage.evaluate(() => {
+			const driver: { executeCommand?: unknown } | undefined = Reflect.get(window, 'driver');
+			return typeof driver?.executeCommand === 'function';
+		});
+		if (canExecuteCommand) {
 			await this.code.driver.executeCommand(CONFIGURE_PROVIDERS_COMMAND);
 		} else {
 			await this.quickaccess.runCommand(CONFIGURE_PROVIDERS_COMMAND);
