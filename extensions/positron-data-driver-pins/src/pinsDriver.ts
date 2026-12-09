@@ -37,6 +37,15 @@ function isNonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0;
 }
 
+/** Whether a normalized server URL parses and names a host. */
+function hasHost(serverUrl: string): boolean {
+	try {
+		return new URL(serverUrl).host !== '';
+	} catch {
+		return false;
+	}
+}
+
 /** The bare default board-open snippet for a language, or undefined for an unsupported language. */
 function boardOpenCode(languageId: string): string | undefined {
 	switch (languageId) {
@@ -253,10 +262,15 @@ export function createPinsDriver(
 					return connectWithClient(client);
 				}
 				case PUBLISHER_MECHANISM_ID: {
-					if (!isNonEmptyString(params.serverUrl)) {
+					if (!isNonEmptyString(params.serverUrl) || params.serverUrl.trim() === '') {
 						throw new Error(vscode.l10n.t('Server URL is required'));
 					}
 					const serverUrl = normalizeServerUrl(params.serverUrl);
+					// Publisher ignores a scope that is not a URL and returns every server's credential,
+					// so a URL with no host (such as `https://`) must stop here.
+					if (!hasHost(serverUrl)) {
+						throw new Error(vscode.l10n.t('Server URL is not valid: {0}', params.serverUrl.trim()));
+					}
 					const connectWithSession = (session: vscode.AuthenticationSession) => {
 						logger?.info(`Using the Posit Publisher sign-in "${session.account.label}" for ${serverUrl}`);
 						const auth = new PublisherSessionAuthenticator(serverUrl, session, getSessionFn);

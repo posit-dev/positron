@@ -325,7 +325,7 @@ export class ConnectClient {
 	private async _get(url: string, accept: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<Response> {
 		this._logger?.trace(`GET ${url}`);
 		// Outside the try below, so a credential failure is not reported as an unreachable server.
-		await this._auth.prepare?.();
+		await this._prepareAuth();
 		const controller = new AbortController();
 		const timeout = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
 		let response: Response;
@@ -364,6 +364,32 @@ export class ConnectClient {
 			throw error;
 		}
 		return response;
+	}
+
+	/**
+	 * Runs the authenticator's {@link RequestAuthenticator.prepare} step, if it has one. The step gets
+	 * the API timeout even when the request has none, because it fetches a credential, not a large
+	 * body. A failure is logged here, because the request's own error logging never sees it.
+	 */
+	private async _prepareAuth(): Promise<void> {
+		if (!this._auth.prepare) {
+			return;
+		}
+		let timeout: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				this._auth.prepare(),
+				new Promise<never>((_, reject) => {
+					timeout = setTimeout(() => reject(new Error(`Timed out getting the credential for the Connect server at ${this._serverUrl}.`)), DEFAULT_TIMEOUT_MS);
+				}),
+			]);
+		} catch (err) {
+			const detail = err instanceof Error ? err.message : String(err);
+			this._logger?.error(`Could not get the credential for ${this._serverUrl}: ${detail}`);
+			throw err;
+		} finally {
+			clearTimeout(timeout);
+		}
 	}
 
 	/** Maps a non-2xx response to a clear error, distinguishing auth, not-found, and other failures. */

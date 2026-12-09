@@ -80,7 +80,7 @@ function mapProviderError(err: unknown): unknown {
  * holding on to the first one.
  */
 export class PublisherSessionAuthenticator implements RequestAuthenticator {
-	readonly authFailureHint = 'Your Posit Connect sign-in in Posit Publisher may have expired or been removed. Connect again to sign in.';
+	readonly authFailureHint = vscode.l10n.t('Your Posit Connect sign-in in Posit Publisher may have expired, or your account may not have access. To sign in again, connect again.');
 
 	/**
 	 * @param _serverUrl The normalized Connect server URL, passed to Publisher as a scope.

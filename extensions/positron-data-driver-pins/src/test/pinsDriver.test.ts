@@ -342,6 +342,17 @@ suite('Pins Driver mechanisms', () => {
 		}
 	});
 
+	test('publisher connect rejects a blank server URL or one with no host, without asking Publisher', async () => {
+		// Publisher ignores a scope that is not a URL and returns every server's credential.
+		let asked = false;
+		const driver = createPinsDriver(fakeContext(), fakeDataExplorerHandler(), fakeCache(), undefined, {
+			getSession: async () => { asked = true; return session('a-key', 'Key'); },
+		});
+		await assert.rejects(async () => driver.connect('publisher', { serverUrl: '   ' }), /Server URL is required/);
+		await assert.rejects(async () => driver.connect('publisher', { serverUrl: 'https://' }), /Server URL is not valid: https:\/\//);
+		assert.strictEqual(asked, false);
+	});
+
 	/** Like recordingFetch, but Connect rejects requests that carry the given Authorization header. */
 	function rejectingFetch(seen: string[], rejected: string): typeof fetch {
 		const inner = recordingFetch(seen);
