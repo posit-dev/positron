@@ -45,6 +45,10 @@ import { MicrotaskDelay } from '../../../../base/common/symbols.js';
 interface IActionViewItemWithMinimumWidth extends IActionViewItem {
 	getMinimumWidth(): number | undefined;
 }
+// --- Start Positron ---
+import { windowStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 interface IAuxiliaryBarPartConfiguration {
 	position: ActivityBarPosition;
@@ -120,7 +124,11 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 				trailingSeparator: true,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
 			},
-			AuxiliaryBarPart.activeViewSettingsKey,
+			// --- Start Positron ---
+			// The New UI keeps its own last active tab.
+			// AuxiliaryBarPart.activeViewSettingsKey,
+			windowStorageKey(AuxiliaryBarPart.activeViewSettingsKey),
+			// --- End Positron ---
 			ActiveAuxiliaryContext.bindTo(contextKeyService),
 			AuxiliaryBarFocusContext.bindTo(contextKeyService),
 			'auxiliarybar',
@@ -298,9 +306,18 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		const $this = this;
 		return {
 			partContainerClass: 'auxiliarybar',
-			pinnedViewContainersKey: AuxiliaryBarPart.pinnedViewsKey,
-			placeholderViewContainersKey: AuxiliaryBarPart.placeholdeViewContainersKey,
-			viewContainersWorkspaceStateKey: AuxiliaryBarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While the New UI is on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: AuxiliaryBarPart.pinnedViewsKey,
+			// placeholderViewContainersKey: AuxiliaryBarPart.placeholdeViewContainersKey,
+			// viewContainersWorkspaceStateKey: AuxiliaryBarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: windowStorageKey(AuxiliaryBarPart.pinnedViewsKey),
+			placeholderViewContainersKey: windowStorageKey(AuxiliaryBarPart.placeholdeViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
+			// The right column starts with no saved tabs while the New UI is on.
+			positronDefaultOrder: isNewUIEnabled() ? getRightColumnStartingOrder : undefined,
+			// --- End Positron ---
 			icon: !this.configuration.showLabels,
 			orientation: ActionsOrientation.HORIZONTAL,
 			recomputeSizes: true,
@@ -366,6 +383,13 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	}
 
 	protected shouldShowCompositeBar(): boolean {
+		// --- Start Positron ---
+		// The New UI reads the activity bar position as hidden, but the right
+		// column still needs its tabs.
+		if (isNewUIEnabled()) {
+			return true;
+		}
+		// --- End Positron ---
 		if (this.configuration.position === ActivityBarPosition.HIDDEN) {
 			return false;
 		}

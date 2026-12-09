@@ -22,6 +22,7 @@ import contextlib
 import logging
 from binascii import b2a_base64
 from functools import partial
+from numbers import Real
 from typing import TYPE_CHECKING, cast
 
 import matplotlib
@@ -86,6 +87,13 @@ def _display_figure(
     that, Positron attaches the intended logical size as metadata when rendering at a
     device pixel ratio other than 1.
     """
+    # The notebook backend applies the output's pixel ratio only here, by drawing at the
+    # figure's dpi (or a `dpi` from `set_matplotlib_formats`) times the ratio. The figure
+    # keeps its own dpi, so a `fig.set_dpi()` is drawn at the dpi the user set.
+    ratio = getattr(fig.canvas, "output_pixel_ratio", 1)
+    dpi = print_figure_kwargs.get("dpi", fig.dpi)
+    if ratio != 1 and isinstance(dpi, Real):
+        print_figure_kwargs = {**print_figure_kwargs, "dpi": dpi * ratio}
     # `bbox_inches="tight"` is `print_figure`'s own default; deliberately not passed
     # here so a user-supplied `bbox_inches` in `print_figure_kwargs` can't collide
     # with a duplicate keyword.
@@ -105,7 +113,7 @@ def _display_figure(
 
     metadata = {}
     pixel_size = _PIXEL_SIZE_BY_FORMAT.get(format_)
-    if pixel_size is not None and (ratio := fig.canvas.device_pixel_ratio) != 1:
+    if pixel_size is not None and ratio != 1:
         w, h = pixel_size(cast("bytes", data))
         metadata["width"] = int(w) / ratio
         metadata["height"] = int(h) / ratio

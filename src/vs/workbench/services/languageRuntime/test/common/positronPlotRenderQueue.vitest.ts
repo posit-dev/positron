@@ -107,6 +107,21 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		expect(commRender).toHaveBeenCalledExactlyOnceWith({ width: 11, height: 8.5, unit: PlotUnit.Inches }, 1, PlotRenderFormat.Pdf, true);
 	});
 
+	it('carries the kernel\'s pixels per inch onto the rendered plot', async () => {
+		const render = queue.queueOneTimeRender(request(300), comm);
+		await timeout(0);
+		renderResults[0].complete({ ...result, pixels_per_inch: 150 });
+
+		expect((await render.promise).pixelsPerInch).toBe(150);
+	});
+
+	it('leaves pixels per inch unset when the kernel sends none', async () => {
+		const render = queue.queueOneTimeRender(request(300), comm);
+		await drain();
+
+		expect((await render.promise).pixelsPerInch).toBeUndefined();
+	});
+
 	it('tells the runtime which renders are previews', async () => {
 		const renders = [
 			queue.queueOneTimeRender(request(100), comm).promise,

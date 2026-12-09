@@ -53,6 +53,9 @@ import { renderAsPlaintext } from '../../../../base/browser/markdownRenderer.js'
 import { fixSettingLinks } from '../../preferences/common/preferencesModels.js';
 import { IExperimentalSettingsService } from '../common/experimentalSettings.js';
 import { isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
+// --- Start Positron ---
+import { overrideActivityBarInspect, overrideActivityBarValue } from '../../positronNewUI/common/newUIActivityBar.js';
+// --- End Positron ---
 
 function getLocalUserConfigurationScopes(userDataProfile: IUserDataProfile, hasRemote: boolean): ConfigurationScope[] | undefined {
 	const isDefaultProfile = userDataProfile.isDefault || userDataProfile.useDefaultFlags?.settings;
@@ -451,7 +454,11 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 	getValue(arg1?: unknown, arg2?: unknown): unknown {
 		const section = typeof arg1 === 'string' ? arg1 : undefined;
 		const overrides = isConfigurationOverrides(arg1) ? arg1 : isConfigurationOverrides(arg2) ? arg2 : undefined;
-		return this._configuration.getValue(section, overrides);
+		// --- Start Positron ---
+		// The New UI hides the activity bar without writing to the user's settings.
+		// return this._configuration.getValue(section, overrides);
+		return overrideActivityBarValue(section, this._configuration.getValue(section, overrides));
+		// --- End Positron ---
 	}
 
 	updateValue(key: string, value: unknown): Promise<void>;
@@ -530,7 +537,11 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 	}
 
 	inspect<T>(key: string, overrides?: IConfigurationOverrides): IConfigurationValue<T> {
-		return this._configuration.inspect<T>(key, overrides);
+		// --- Start Positron ---
+		// The New UI hides the activity bar. Only the winning value changes.
+		// return this._configuration.inspect<T>(key, overrides);
+		return overrideActivityBarInspect(key, this._configuration.inspect<T>(key, overrides));
+		// --- End Positron ---
 	}
 
 	keys(): {

@@ -22,6 +22,10 @@ import { IComposite } from '../../common/composite.js';
 import { CompositeDragAndDropData, CompositeDragAndDropObserver, IDraggedCompositeData, ICompositeDragAndDrop, Before2D, toggleDropEffect, ICompositeDragAndDropObserverCallbacks } from '../dnd.js';
 import { Gesture, EventType as TouchEventType, GestureEvent } from '../../../base/browser/touch.js';
 import { MutableDisposable } from '../../../base/common/lifecycle.js';
+// --- Start Positron ---
+import { reorderCompositeBarItems } from './positronCompositeBarReorder.js';
+import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 export interface ICompositeBarItem {
 
@@ -120,6 +124,15 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 				return dragData.id !== targetCompositeId;
 			}
 
+			// --- Start Positron ---
+			// While views cannot move (the New UI), a drop on the other column
+			// would do nothing, so do not show a drop marker for it. With the New
+			// UI off, drops work as upstream has them.
+			if (isNewUIEnabled() && !this.viewDescriptorService.canMoveViews()) {
+				return false;
+			}
+			// --- End Positron ---
+
 			return true;
 		} else {
 
@@ -130,6 +143,13 @@ export class CompositeDragAndDrop implements ICompositeDragAndDrop {
 			if (!viewDescriptor?.canMoveView) {
 				return false;
 			}
+
+			// --- Start Positron ---
+			// ... while views cannot move (the New UI)
+			if (isNewUIEnabled() && !this.viewDescriptorService.canMoveViews()) {
+				return false;
+			}
+			// --- End Positron ---
 
 			// ... to create a view container
 			return true;
@@ -278,6 +298,19 @@ export class CompositeBar extends Widget implements ICompositeBar {
 
 		this.updateCompositeSwitcher(true);
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Puts the named composites in this order, keeping each one's pinned and
+	 * visible state. Unlike `move`, it does not pin anything. Unlike
+	 * `setCompositeBarItems`, it fires `onDidChange`, so the order is saved.
+	 * A bar that has not been drawn yet only updates its model.
+	 */
+	setOrder(ids: readonly string[]): void {
+		this.model.positronReorder(ids);
+		this.updateCompositeSwitcher();
+	}
+	// --- End Positron ---
 
 	getPinnedComposites(): ICompositeBarItem[] {
 		return this.model.pinnedItems;
@@ -732,6 +765,12 @@ class CompositeBarModel {
 	get visibleItems(): ICompositeBarModelItem[] {
 		return this.items.filter(item => item.visible);
 	}
+
+	// --- Start Positron ---
+	positronReorder(ids: readonly string[]): void {
+		this._items = reorderCompositeBarItems(this._items, ids);
+	}
+	// --- End Positron ---
 
 	get pinnedItems(): ICompositeBarModelItem[] {
 		return this.items.filter(item => item.visible && item.pinned);

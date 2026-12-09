@@ -9,10 +9,8 @@ import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IPositronDataConnectionsService } from '../../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
-import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../browser/positronDataConnectionsConfiguration.js';
 import { DataConnectionNodeDetailsPage } from '../../browser/editor/dataConnectionNodeDetailsPage.js';
 import { DataConnectionNodeDetailsEditorInput, IDataConnectionNodeDetailsTarget } from '../../browser/editor/dataConnectionNodeDetailsEditorInput.js';
 import { IDataConnectionNodeDetailsDTO, IDataConnectionNodeDetailsSectionDTO } from '../../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
@@ -94,8 +92,8 @@ describe('DataConnectionNodeDetailsPage', () => {
 	// the defaults, as in a fresh profile. Built before the renderer so the container's leak check
 	// runs after RTL has unmounted the page: afterEach hooks run in reverse, and the page holds its
 	// input subscription until unmount.
-	// A breadcrumb opens the pane and asks the service to reveal its node.
-	const openView = vi.fn(async () => undefined);
+	// A breadcrumb shows the tree and asks the service to reveal its node.
+	const showTree = vi.fn(async () => undefined);
 	const revealConnection = vi.fn();
 	// The Open in Data Explorer button has the pane's tree find and open the node, opening the pane
 	// first only when it has no tree.
@@ -105,8 +103,7 @@ describe('DataConnectionNodeDetailsPage', () => {
 	const ctx = createTestContainer()
 		.withReactServices()
 		.stub(IConfigurationService, new TestConfigurationService({ editor: {} }))
-		.stub(IViewsService, { openView })
-		.stub(IPositronDataConnectionsService, { revealConnection, hasNodeOpener, openNodeInDataExplorer })
+		.stub(IPositronDataConnectionsService, { revealConnection, hasNodeOpener, openNodeInDataExplorer, showTree })
 		.stub(INotificationService, { error: notifyError })
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
@@ -173,7 +170,7 @@ describe('DataConnectionNodeDetailsPage', () => {
 			await user.click(screen.getByRole('button', { name: 'ERP_DUMP' }));
 
 			// Focus stays in the editor, for every breadcrumb alike.
-			expect(openView).toHaveBeenCalledWith(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+			expect(showTree).toHaveBeenCalledWith();
 			expect(revealConnection).toHaveBeenLastCalledWith('conn-1', {
 				nodePath: TARGET.nodePath.slice(0, 4),
 				openDetails: true,
@@ -192,7 +189,7 @@ describe('DataConnectionNodeDetailsPage', () => {
 			await user.click(screen.getByRole('button', { name: 'Open in Data Explorer' }));
 
 			await vi.waitFor(() => expect(openNodeInDataExplorer).toHaveBeenCalledWith('conn-1', TARGET.nodePath, 'CHAOS_MODEL'));
-			expect(openView).not.toHaveBeenCalled();
+			expect(showTree).not.toHaveBeenCalled();
 		});
 
 		it('opens the pane first when it has no tree to find the node', async () => {
@@ -203,7 +200,7 @@ describe('DataConnectionNodeDetailsPage', () => {
 			await user.click(screen.getByRole('button', { name: 'Open in Data Explorer' }));
 
 			await vi.waitFor(() => expect(openNodeInDataExplorer).toHaveBeenCalled());
-			expect(openView).toHaveBeenCalledWith(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+			expect(showTree).toHaveBeenCalledWith();
 		});
 
 		it('says so when no tree arrived to open the node', async () => {

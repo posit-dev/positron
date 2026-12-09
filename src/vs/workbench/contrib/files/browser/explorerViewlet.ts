@@ -5,6 +5,9 @@
 
 import './media/explorerviewlet.css';
 import { localize, localize2 } from '../../../../nls.js';
+// --- Start Positron ---
+import { newUIExplorerMnemonic, newUIExplorerTitle } from './positronExplorerTitle.js';
+// --- End Positron ---
 import { mark } from '../../../../base/common/performance.js';
 import { VIEWLET_ID, VIEW_ID, IFilesConfiguration, ExplorerViewletVisibleContext } from '../common/files.js';
 import { IViewletViewOptions } from '../../../browser/parts/views/viewsViewlet.js';
@@ -252,12 +255,23 @@ export class ExplorerViewPaneContainer extends ViewPaneContainer {
 
 const viewContainerRegistry = Registry.as<IViewContainersRegistry>(Extensions.ViewContainersRegistry);
 
+// --- Start Positron ---
+// With the New UI on, the Explorer is called "Files" everywhere a user sees its
+// name: its title row, the Command Palette, and the View menu.
+const positronExplorerTitle = newUIExplorerTitle(localize2('explore', "Explorer"), localize2('positron.newUI.files', "Files"));
+const explorerMnemonic = localize({ key: 'miViewExplorer', comment: ['&& denotes a mnemonic'] }, "&&Explorer");
+const filesMnemonic = localize({ key: 'positron.newUI.miViewFiles', comment: ['&& denotes a mnemonic'] }, "&&Files");
+// --- End Positron ---
+
 /**
  * Explorer viewlet container.
  */
 export const VIEW_CONTAINER: ViewContainer = viewContainerRegistry.registerViewContainer({
 	id: VIEWLET_ID,
-	title: localize2('explore', "Explorer"),
+	// --- Start Positron ---
+	// title: localize2('explore', "Explorer"),
+	title: positronExplorerTitle,
+	// --- End Positron ---
 	ctorDescriptor: new SyncDescriptor(ExplorerViewPaneContainer),
 	storageId: 'workbench.explorer.views.state',
 	icon: explorerViewIcon,
@@ -266,8 +280,12 @@ export const VIEW_CONTAINER: ViewContainer = viewContainerRegistry.registerViewC
 	order: 0,
 	openCommandActionDescriptor: {
 		id: VIEWLET_ID,
-		title: localize2('explore', "Explorer"),
-		mnemonicTitle: localize({ key: 'miViewExplorer', comment: ['&& denotes a mnemonic'] }, "&&Explorer"),
+		// --- Start Positron ---
+		// title: localize2('explore', "Explorer"),
+		// mnemonicTitle: localize({ key: 'miViewExplorer', comment: ['&& denotes a mnemonic'] }, "&&Explorer"),
+		title: positronExplorerTitle,
+		get mnemonicTitle() { return newUIExplorerMnemonic(explorerMnemonic, filesMnemonic); },
+		// --- End Positron ---
 		keybindings: { primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyE },
 		order: 0
 	},

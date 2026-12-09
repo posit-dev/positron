@@ -28,6 +28,7 @@ const panelIcon = registerIcon('panel-layout-icon', Codicon.layoutPanel, localiz
 const panelOffIcon = registerIcon('panel-layout-icon-off', Codicon.layoutPanelOff, localize('togglePanelOnIcon', 'Icon to toggle the panel on when it is off.'));
 
 // --- Start Positron ---
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 const positronMaximizePanelIcon = registerIcon('positron-maximize-panel', Codicon.chromeMaximize, localize('maximizeIcon', 'Icon to maximize a panel.'));
 const positronMinimizePanelIcon = registerIcon('positron-minimize-panel', Codicon.chromeMinimize, localize('minimizeIcon', 'Icon to minimize a panel.'));
 const positronRestorePanelIcon = registerIcon('positron-restore-panel', Codicon.chromeRestore, localize('restoreIcon', 'Icon to restore a panel.'));
@@ -42,6 +43,10 @@ export class TogglePanelAction extends Action2 {
 		super({
 			id: TogglePanelAction.ID,
 			title: TogglePanelAction.LABEL,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			toggled: {
 				condition: PanelVisibleContext,
 				title: localize('closePanel', 'Hide Panel'),
@@ -57,10 +62,18 @@ export class TogglePanelAction extends Action2 {
 			keybinding: { primary: KeyMod.CtrlCmd | KeyCode.KeyJ, weight: KeybindingWeight.WorkbenchContrib },
 			menu: [
 				{
+					// --- Start Positron ---
+					// The New UI has no bottom panel, so leave it out of the menu.
+					when: PositronNewUIDisabledContext,
+					// --- End Positron ---
 					id: MenuId.MenubarAppearanceMenu,
 					group: '2_workbench_layout',
 					order: 5
 				}, {
+					// --- Start Positron ---
+					// The New UI has no bottom panel, so leave it out of the menu.
+					when: PositronNewUIDisabledContext,
+					// --- End Positron ---
 					id: MenuId.LayoutControlMenuSubmenu,
 					group: '0_workbench_layout',
 					order: 4
@@ -137,6 +150,10 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.focusPanel',
 			title: localize2('focusPanel', "Focus into Panel"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true,
 		});
 	}
@@ -216,7 +233,11 @@ MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
 	title: localize('positionPanel', "Panel Position"),
 	group: '3_workbench_layout_move',
 	order: 4,
-	when: IsSessionsWindowContext.negate()
+	// --- Start Positron ---
+	// The New UI has no bottom panel, so leave it out of the menu.
+	// when: IsSessionsWindowContext.negate()
+	when: ContextKeyExpr.and(IsSessionsWindowContext.negate(), PositronNewUIDisabledContext)
+	// --- End Positron ---
 });
 
 PositionPanelActionConfigs.forEach((positionPanelAction, index) => {
@@ -228,6 +249,10 @@ PositionPanelActionConfigs.forEach((positionPanelAction, index) => {
 				id,
 				title,
 				category: Categories.View,
+				// --- Start Positron ---
+				// The New UI has no bottom panel.
+				precondition: PositronNewUIDisabledContext,
+				// --- End Positron ---
 				f1: true
 			});
 		}
@@ -248,6 +273,10 @@ PositionPanelActionConfigs.forEach((positionPanelAction, index) => {
 });
 
 MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
+	// --- Start Positron ---
+	// The New UI has no bottom panel, so leave it out of the menu.
+	when: PositronNewUIDisabledContext,
+	// --- End Positron ---
 	submenu: MenuId.PanelAlignmentMenu,
 	title: localize('alignPanel', "Align Panel"),
 	group: '3_workbench_layout_move',
@@ -263,6 +292,10 @@ AlignPanelActionConfigs.forEach(alignPanelAction => {
 				title,
 				category: Categories.View,
 				toggled: when.negate(),
+				// --- Start Positron ---
+				// The New UI has no bottom panel.
+				precondition: PositronNewUIDisabledContext,
+				// --- End Positron ---
 				f1: true
 			});
 		}
@@ -290,6 +323,10 @@ registerAction2(class extends SwitchCompositeViewAction {
 			id: 'workbench.action.previousPanelView',
 			title: localize2('previousPanelView', "Previous Panel View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		}, ViewContainerLocation.Panel, -1);
 	}
@@ -301,6 +338,10 @@ registerAction2(class extends SwitchCompositeViewAction {
 			id: 'workbench.action.nextPanelView',
 			title: localize2('nextPanelView', "Next Panel View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		}, ViewContainerLocation.Panel, 1);
 	}
@@ -321,6 +362,8 @@ registerAction2(class extends Action2 {
 			f1: true,
 			icon: maximizeIcon,
 			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
 			toggled: { condition: PanelMaximizedContext, icon: maximizeIcon, tooltip: localize('restoresPanel', "Restore Panel Size") },
 			menu: [{
 				id: MenuId.PanelTitle,
@@ -379,7 +422,7 @@ registerAction2(class extends Action2 {
 			icon: positronMinimizePanelIcon,
 			// This action is only enabled when the panel position is bottom and the panel alignment
 			// is center.
-			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center')),
+			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center'), PositronNewUIDisabledContext),
 			menu: [{
 				id: MenuId.PanelTitle,
 				group: 'navigation',
@@ -420,7 +463,7 @@ registerAction2(class extends Action2 {
 			icon: positronRestorePanelIcon,
 			// This action is only enabled when the panel position is bottom and the panel alignment
 			// is center.
-			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center')),
+			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center'), PositronNewUIDisabledContext),
 			menu: [{
 				id: MenuId.PanelTitle,
 				group: 'navigation',
@@ -461,7 +504,7 @@ registerAction2(class extends Action2 {
 			icon: positronMaximizePanelIcon,
 			// This action is only enabled when the panel position is bottom and the panel alignment
 			// is center.
-			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center')),
+			precondition: ContextKeyExpr.and(PanelPositionContext.isEqualTo('bottom'), PanelAlignmentContext.isEqualTo('center'), PositronNewUIDisabledContext),
 			menu: [{
 				id: MenuId.PanelTitle,
 				group: 'navigation',
@@ -503,6 +546,10 @@ MenuRegistry.appendMenuItems([
 			when:
 				ContextKeyExpr.and(
 					IsAuxiliaryWindowContext.negate(),
+					// --- Start Positron ---
+					// The New UI has no bottom panel.
+					PositronNewUIDisabledContext,
+					// --- End Positron ---
 					ContextKeyExpr.or(
 						ContextKeyExpr.equals('config.workbench.layoutControl.type', 'toggles'),
 						ContextKeyExpr.equals('config.workbench.layoutControl.type', 'both')
@@ -548,6 +595,10 @@ class MovePanelToSidePanelAction extends MoveViewsBetweenPanelsAction {
 			id: MovePanelToSidePanelAction.ID,
 			title: localize2('movePanelToSecondarySideBar', "Move Panel Views To Secondary Side Bar"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: false
 		});
 	}
@@ -560,6 +611,10 @@ export class MovePanelToSecondarySideBarAction extends MoveViewsBetweenPanelsAct
 			id: MovePanelToSecondarySideBarAction.ID,
 			title: localize2('movePanelToSecondarySideBar', "Move Panel Views To Secondary Side Bar"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -578,6 +633,10 @@ class MoveSidePanelToPanelAction extends MoveViewsBetweenPanelsAction {
 			id: MoveSidePanelToPanelAction.ID,
 			title: localize2('moveSidePanelToPanel', "Move Secondary Side Bar Views To Panel"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: false
 		});
 	}
@@ -591,6 +650,10 @@ export class MoveSecondarySideBarToPanelAction extends MoveViewsBetweenPanelsAct
 			id: MoveSecondarySideBarToPanelAction.ID,
 			title: localize2('moveSidePanelToPanel', "Move Secondary Side Bar Views To Panel"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI has no bottom panel.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}

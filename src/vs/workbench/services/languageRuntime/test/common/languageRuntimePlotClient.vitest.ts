@@ -76,6 +76,16 @@ describe('Positron - PlotClientInstance', () => {
 		getIntrinsicSize = vi.fn(() => Promise.resolve(undefined));
 	});
 
+	it('carries the pre-render\'s pixels per inch onto lastRender', () => {
+		const client = createPlotClient({ pre_render: { ...preRender('AAAA'), pixels_per_inch: 200 } });
+		expect(client.lastRender?.pixelsPerInch).toBe(200);
+	});
+
+	it('leaves pixels per inch unset when the pre-render has none', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		expect(client.lastRender?.pixelsPerInch).toBeUndefined();
+	});
+
 	it('renderOnce does not change lastRender or fire events', async () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA') });
 		const before = client.lastRender;

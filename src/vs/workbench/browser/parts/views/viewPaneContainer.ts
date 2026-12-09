@@ -42,6 +42,9 @@ import { COMPACT_FLOATING_PANEL_MARGIN, FLOATING_PANEL_MARGIN, isHorizontal, IWo
 import { IBaseActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { ViewContainerMenuActions } from './viewMenuActions.js';
+// --- Start Positron ---
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+// --- End Positron ---
 
 export const ViewsSubMenu = new MenuId('Views');
 MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
@@ -379,7 +382,12 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 
 
 		this.viewContainer = container;
-		this.visibleViewsStorageId = `${id}.numberOfVisibleViews`;
+		// --- Start Positron ---
+		// While the New UI is on, the view group's visible view count is saved
+		// under a New UI name. The New UI moves views out of some view groups.
+		// this.visibleViewsStorageId = `${id}.numberOfVisibleViews`;
+		this.visibleViewsStorageId = windowStorageKey(`${id}.numberOfVisibleViews`);
+		// --- End Positron ---
 		this.visibleViewsCountFromCache = this.storageService.getNumber(this.visibleViewsStorageId, StorageScope.WORKSPACE, undefined);
 		this.viewContainerModel = this.viewDescriptorService.getViewContainerModel(container);
 	}

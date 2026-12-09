@@ -3,6 +3,8 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+
 // The id of the Data Connections view container and view. Defined in the service's interfaces
 // rather than here, because the service opens its own view and the services layer cannot import
 // from contrib. Re-exported so the parts of the feature that live in this layer -- the contribution
@@ -38,3 +40,8 @@ export const POSITRON_DATA_CONNECTIONS_TREE_SHOW_SINGLE_SCHEMA_KEY = 'dataConnec
 // itself. The setting's own minimum has to be 0 to leave room for the inherit sentinel, so this is
 // what keeps 1, 2, and 3 out: at those widths the indent guides tile into a solid bar.
 export const POSITRON_DATA_CONNECTIONS_MINIMUM_INDENT_WIDTH = 4;
+
+// Context key that is true when the Data Connections pane is on (dataConnections.enabled). Set once
+// at startup, because turning the setting on or off takes a reload, so the Data Connections page and
+// the Setup row that opens it follow the window's view registration rather than the live setting.
+export const PositronDataConnectionsEnabledContext = new RawContextKey<boolean>('positronDataConnections.enabled', false);

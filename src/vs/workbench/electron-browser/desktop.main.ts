@@ -75,6 +75,9 @@ import { IDefaultAccountService } from '../../platform/defaultAccount/common/def
 import { DefaultAccountService } from '../services/accounts/browser/defaultAccount.js';
 import { AccountPolicyService, IAccountPolicyGateService } from '../services/policies/common/accountPolicyService.js';
 import { MultiplexPolicyService } from '../../platform/policy/common/multiplexPolicyService.js';
+// --- Start Positron ---
+import { initNewUIFromConfiguration } from '../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 export class DesktopMain extends Disposable {
 
@@ -347,6 +350,12 @@ export class DesktopMain extends Disposable {
 		if (this.configuration.agentsMode) {
 			await agentsModeService.setActive(true);
 		}
+
+		// --- Start Positron ---
+		// Record whether the New UI is on before any workbench service is
+		// created. Code that runs before services exist reads this value.
+		initNewUIFromConfiguration(configurationService);
+		// --- End Positron ---
 
 		// Workspace Trust Service
 		const canonicalUriService = this._register(new CanonicalUriService());

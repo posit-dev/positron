@@ -15,9 +15,11 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { PositronPlotsViewPane } from './positronPlotsView.js';
 import { PositronPlotsService } from './positronPlotsService.js';
-import { IPositronPlotsService, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
-import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution } from '../../../common/contributions.js';
-import { Extensions as ViewContainerExtensions, IViewsRegistry } from '../../../common/views.js';
+import { IPositronPlotsService, POSITRON_PLOTS_CONTAINER_ID, POSITRON_PLOTS_LOCATION_CONTEXT, POSITRON_PLOTS_VIEW_ID, PlotsDisplayLocation } from '../../../services/positronPlots/common/positronPlots.js';
+import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { Extensions as ViewContainerExtensions, IViewContainersRegistry, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
+import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { MenuRegistry, registerAction2, MenuId, ISubmenuItem } from '../../../../platform/actions/common/actions.js';
 import { registerEditorCopyActions, PlotsCopyAtCustomSizeAction, PlotsActiveEditorSaveAction, PlotsClearAction, PlotsEditorZoomAction, PlotsCopyAction, PlotsEditorAction, PlotsGalleryInNewWindowAction, PlotsNextAction, PlotsPopoutAction, PlotsPreviousAction, PlotsRefreshAction, PlotsSaveAction, PlotsSizingPolicyAction, ZoomFiftyAction, ZoomOneHundredAction, ZoomSeventyFiveAction, ZoomToFitAction, ZoomTwoHundredAction } from './positronPlotsActions.js';
 import { POSITRON_SESSION_CONTAINER } from '../../positronSession/browser/positronSessionContainer.js';
@@ -64,6 +66,48 @@ Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry).registerViews
 	],
 	POSITRON_SESSION_CONTAINER
 );
+
+/**
+ * With the New UI on, moves the Plots view into its own view group in the
+ * right column, so it is never grouped with Variables. With the New UI off,
+ * it does nothing and Plots stays in the Session view group.
+ *
+ * This runs at startup rather than at file load, because whether the New UI
+ * is on is known only after the settings service loads.
+ */
+export class PositronPlotsViewRegistration implements IWorkbenchContribution {
+	static readonly ID = 'workbench.contrib.positronPlotsViewRegistration';
+
+	constructor() {
+		if (!isNewUIEnabled()) {
+			return;
+		}
+		const viewsRegistry = Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry);
+		const plotsView = viewsRegistry.getView(POSITRON_PLOTS_VIEW_ID);
+		if (plotsView) {
+			viewsRegistry.moveViews([plotsView], registerPlotsContainer());
+		}
+	}
+}
+
+/** Registers the view group that holds only Plots, in the right column. */
+function registerPlotsContainer(): ViewContainer {
+	return Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry).registerViewContainer(
+		{
+			id: POSITRON_PLOTS_CONTAINER_ID,
+			title: localize2('positron.plotsContainer', "Plots"),
+			icon: positronPlotViewIcon,
+			order: 2,
+			ctorDescriptor: new SyncDescriptor(ViewPaneContainer, [POSITRON_PLOTS_CONTAINER_ID, { mergeViewWithContainerWhenSingleView: true }]),
+			storageId: POSITRON_PLOTS_CONTAINER_ID,
+			hideIfEmpty: true,
+		},
+		ViewContainerLocation.AuxiliaryBar,
+		{ doNotRegisterOpenCommand: true }
+	);
+}
+
+registerWorkbenchContribution2(PositronPlotsViewRegistration.ID, PositronPlotsViewRegistration, WorkbenchPhase.BlockStartup);
 
 class PositronPlotsContribution extends Disposable implements IWorkbenchContribution {
 	constructor(
