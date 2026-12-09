@@ -5,15 +5,14 @@
 
 /*
  * The sizes here are in newUISetupList.tsx too, which computes the footer height from them.
- * The rows match the view rows. The side padding is the view list's margin, border, and
- * padding added up, so the Setup icons line up with the view row icons.
+ * The rows match the view rows. The side padding matches the Manage and Accounts row below.
  */
 .positron-new-ui-setup {
 	display: flex;
 	flex-direction: column;
 	flex-shrink: 0;
 	box-sizing: border-box;
-	padding: 4px 13px;
+	padding: 4px;
 	border-top: 1px solid var(--vscode-sideBarSectionHeader-border, transparent);
 }
 
