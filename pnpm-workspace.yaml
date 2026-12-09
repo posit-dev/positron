@@ -137,6 +137,11 @@ minimumReleaseAgeExclude:
   - typescript
   - vscode-*-languageservice
   - vscode-textmate
+  # --- Start Positron ---
+  # npm audit fix from main (#17707): positron-dev-containers needs tar 8.1.4, published
+  # 2026-12-06. Exempts this exact version only; drop the entry once it is older than 7 days.
+  - tar@8.1.4
+  # --- End Positron ---
 strictDepBuilds: true
 sideEffectsCache: false
 verifyDepsBeforeRun: false

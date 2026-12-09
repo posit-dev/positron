@@ -1227,6 +1227,9 @@ from ._vendor.pydantic import BaseModel, Field, StrictBool, StrictFloat, StrictI
 						yield `]`;
 					}
 					yield ' = Field(\n';
+					if (isOptional(param)) {
+						yield `        default=None,\n`;
+					}
 					yield `        description="${param.description}",\n`;
 					yield `    )\n\n`;
 				}
