@@ -134,6 +134,9 @@ export class RigProjectSync implements vscode.Disposable {
 				watcher.onDidChange(() => this.onDidSync()),
 			);
 		}
+		// The prompt doesn't run in Restricted Mode, so offer it when the user
+		// trusts the folder later in the session.
+		this._disposables.push(vscode.workspace.onDidGrantWorkspaceTrust(() => this.promptToSync()));
 	}
 
 	dispose(): void {
@@ -258,7 +261,9 @@ export class RigProjectSync implements vscode.Disposable {
 	 * elsewhere, e.g. in a terminal.
 	 */
 	private async onDidSync(): Promise<void> {
-		if (this._syncing) {
+		// In Restricted Mode, R can't start until the user trusts the folder,
+		// so offering to start it would do nothing visible.
+		if (this._syncing || !vscode.workspace.isTrusted) {
 			return;
 		}
 		await this.switchToProjectR(true);
