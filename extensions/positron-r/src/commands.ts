@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import * as positron from 'positron';
+import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { generateDirectInjectionId, PromiseHandles } from './util';
@@ -22,7 +23,7 @@ import { getEnvironmentHealth, logErrorTo } from './environmentHealth';
 import { LOGGER } from './extension.js';
 import { printInterpreterSettingsInfo } from './interpreter-settings.js';
 import { UnsavedScriptFiles } from './unsavedScripts';
-import { rigProjectState } from './rig-project.js';
+import { readRigProject, rigProjectState } from './rig-project.js';
 import { findRig, RigProjectSync } from './rig-sync.js';
 import { rigWorkspaceRoot } from './workspace-root.js';
 
@@ -277,6 +278,15 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 					return root ? rigProjectState(root) : 'none';
 				},
 				rigFound: async () => (await findRig()) !== undefined,
+				cfgR: async () => {
+					const root = rigWorkspaceRoot();
+					const project = root ? await readRigProject(root) : undefined;
+					if (!project) {
+						return undefined;
+					}
+					const exists = await fs.promises.access(project.rBinary).then(() => true, () => false);
+					return { rMinor: project.rMinor, rBinary: project.rBinary, exists };
+				},
 				projectR: () => runtimeManager.rigProjectRInstallation(),
 			})),
 

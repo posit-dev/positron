@@ -463,6 +463,21 @@ suite('environment health: rig project', () => {
 			['warn', 'Trust this workspace to set up its rig project environment.', 'workbench.trust.manage']);
 	});
 
+	test('a synced project without its R offers to sync when that R is missing, and diagnostics when it is rejected', () => {
+		const missing = { rMinor: '4.6', rBinary: r46.binpath, exists: false };
+		const rejected = { ...missing, exists: true };
+		const items = [
+			probeRigProject({ synced: true, trusted: true, rigFound: true, cfgR: missing, selectedR: r45, isSameFile }),
+			probeRigProject({ synced: true, trusted: false, rigFound: true, cfgR: missing, selectedR: r45, isSameFile }),
+			probeRigProject({ synced: true, trusted: true, rigFound: true, cfgR: rejected, selectedR: r45, isSameFile }),
+		];
+		assert.deepStrictEqual(items.map(item => [item.status, item.detail, item.fix?.commandId]), [
+			['warn', 'The project needs R 4.6, which is not installed.', 'r.rigProjectSync'],
+			['warn', 'Trust this workspace to set up its rig project environment.', 'workbench.trust.manage'],
+			['warn', 'The project needs R 4.6, but Positron can\'t use the R at /opt/R/4.6/bin/R.', 'positron.startupDiagnostics.show'],
+		]);
+	});
+
 	test('a synced project warns when another R is selected', () => {
 		const other = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r45, isSameFile });
 		const same = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r46, isSameFile });

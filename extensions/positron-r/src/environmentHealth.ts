@@ -219,6 +219,8 @@ function diagnosticsFix(): HealthItemFix {
  * @param deps.trusted Whether the workspace is trusted. The sync installs the
  *   packages the repo's lock file names, so it only runs in a trusted one.
  * @param deps.rigFound Whether the rig command is installed.
+ * @param deps.cfgR The R that a synced project's `.rvenv/rvenv.cfg` names:
+ *   its minor version, its path, and whether that path exists.
  * @param deps.projectR The R the project needs, if it can start here.
  * @param deps.selectedR The R Positron would use now, if any.
  */
@@ -226,17 +228,20 @@ export function probeRigProject(deps: {
 	synced: boolean;
 	trusted: boolean;
 	rigFound: boolean;
+	cfgR?: { rMinor: string; rBinary: string; exists: boolean };
 	projectR?: { version: string; binpath: string };
 	selectedR?: { version: string; binpath: string };
 	isSameFile: (path1: string, path2: string) => boolean;
 }): HealthItem {
 	const id = 'rigProject';
+	// The sync runs only in a trusted workspace, so there the fix is to trust it.
+	const trustItem = () => healthItem(id, 'warn', {
+		detail: vscode.l10n.t('Trust this workspace to set up its rig project environment.'),
+		fix: { commandId: 'workbench.trust.manage', label: vscode.l10n.t('Manage Workspace Trust') },
+	});
 	if (!deps.synced) {
 		if (deps.rigFound && !deps.trusted) {
-			return healthItem(id, 'warn', {
-				detail: vscode.l10n.t('Trust this workspace to set up its rig project environment.'),
-				fix: { commandId: 'workbench.trust.manage', label: vscode.l10n.t('Manage Workspace Trust') },
-			});
+			return trustItem();
 		}
 		return deps.rigFound ?
 			healthItem(id, 'warn', {
@@ -247,6 +252,28 @@ export function probeRigProject(deps: {
 				detail: vscode.l10n.t('Install rig to set up this project.'),
 				learnMoreUrl: RIG_INSTALL_URL,
 			});
+	}
+	// Without the R the project needs, another R starts, and rig keeps the
+	// project library off with it.
+	if (!deps.projectR && deps.cfgR) {
+		if (deps.cfgR.exists) {
+			// Installed, but Positron rejected it, e.g. it is excluded in the
+			// settings or broken. The sync wouldn't change that; the log says
+			// why.
+			return healthItem(id, 'warn', {
+				detail: vscode.l10n.t("The project needs R {0}, but Positron can't use the R at {1}.", deps.cfgR.rMinor, deps.cfgR.rBinary),
+				fix: diagnosticsFix(),
+			});
+		}
+		// `rig proj sync` installs the R the project needs, in a trusted
+		// workspace.
+		if (!deps.trusted) {
+			return trustItem();
+		}
+		return healthItem(id, 'warn', {
+			detail: vscode.l10n.t('The project needs R {0}, which is not installed.', deps.cfgR.rMinor),
+			fix: { commandId: 'r.rigProjectSync', label: vscode.l10n.t('Sync rig Project') },
+		});
 	}
 	if (deps.projectR && deps.selectedR && !deps.isSameFile(deps.projectR.binpath, deps.selectedR.binpath)) {
 		return healthItem(id, 'warn', {
@@ -530,6 +557,11 @@ export interface RigProjectHealthInputs {
 	state(): Promise<RigProjectState>;
 	/** Whether the rig command is installed. */
 	rigFound(): Promise<boolean>;
+	/**
+	 * The R the synced project's `.rvenv/rvenv.cfg` names: its minor
+	 * version, its path, and whether that path exists.
+	 */
+	cfgR(): Promise<{ rMinor: string; rBinary: string; exists: boolean } | undefined>;
 	/** The R the synced project needs, if it can start here. */
 	projectR(): Promise<RInstallation | undefined>;
 }
@@ -582,6 +614,7 @@ export async function getEnvironmentHealth(
 				synced,
 				trusted: vscode.workspace.isTrusted,
 				rigFound: synced || await rig.rigFound(),
+				cfgR: synced ? await rig.cfgR() : undefined,
 				projectR: synced ? await rig.projectR() : undefined,
 				selectedR: target,
 				isSameFile: arePathsSameFile,
