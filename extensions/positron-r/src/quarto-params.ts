@@ -9,7 +9,7 @@ import * as yaml from 'js-yaml';
  * Tags whose values are R expressions. Their values are kept as written, as
  * `{ "!expr": "Sys.Date()" }`, so that they compare by their code.
  */
-const R_EXPRESSION_TAGS = ['!r', '!expr'].map(tag => new yaml.Type(tag, {
+const R_EXPRESSION_TAGS = ['!expr'].map(tag => new yaml.Type(tag, {
 	kind: 'scalar',
 	construct: (code: string) => ({ [tag]: code }),
 }));
