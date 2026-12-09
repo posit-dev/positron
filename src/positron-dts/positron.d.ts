@@ -3122,6 +3122,11 @@ declare module 'positron' {
 		 * keeps them expanded. A connection whose contents the pane has not loaded yet ignores it,
 		 * since its first expand fetches fresh anyway.
 		 *
+		 * Do not fire it from inside {@link getChildren} or in response to the pane's own reads,
+		 * such as a metadata cache that refreshes while `getChildren` runs. Each fire re-fetches
+		 * the loaded rows, so a fire during that fetch queues another one, and the pane reloads
+		 * the connection without end.
+		 *
 		 * Only connections the pane opened are refreshed: the event does nothing for a connection
 		 * an extension opens itself through {@link dataConnections.connect}.
 		 */
