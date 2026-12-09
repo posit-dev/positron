@@ -14,6 +14,7 @@ import { TestNotificationService } from '../../../../../platform/notification/te
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../../services/positronNewFolder/common/positronNewFolder.js';
+import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { NewFolderGenerateWithAIContribution } from '../../browser/newFolderGenerateWithAI.js';
 import { POSIT_HAS_CHAT_MODELS_KEY } from '../../browser/positAssistantChat.js';
@@ -41,6 +42,7 @@ describe('NewFolderGenerateWithAIContribution', () => {
 			get startupPhase() { return startupPhase; },
 			onDidChangeNewFolderStartupPhase: onDidChangePhase.event,
 			get newFolderGenerateWithAIPrompt() { return prompt; },
+			get newFolderRuntimeMetadata() { return stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }); },
 		}))
 		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
 			onDidFailStartRuntime: onDidFailStartRuntime.event,
@@ -54,6 +56,7 @@ describe('NewFolderGenerateWithAIContribution', () => {
 		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
 		configurationService.setUserConfiguration(AI_ENABLED_KEY, true);
 		configurationService.setUserConfiguration('assistant.enabled', true);
+		configurationService.setUserConfiguration('interpreters.startupBehavior', 'auto');
 	});
 
 	function create() {
@@ -112,9 +115,25 @@ describe('NewFolderGenerateWithAIContribution', () => {
 		startupPhase = NewFolderStartupPhase.RuntimeStartup;
 		onDidChangePhase.fire(NewFolderStartupPhase.RuntimeStartup);
 		onDidFailStartRuntime.fire(stubInterface<ILanguageRuntimeSession>());
-		completeStartup();
 
 		expect(executeCommand).toHaveBeenCalledOnce();
+	});
+
+	it.each(['manual', 'disabled'])('opens the chat once startup waits for an interpreter whose startup behavior is %s', startupBehavior => {
+		(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration('interpreters.startupBehavior', startupBehavior);
+		create();
+		startupPhase = NewFolderStartupPhase.RuntimeStartup;
+		onDidChangePhase.fire(NewFolderStartupPhase.RuntimeStartup);
+
+		expect(executeCommand).toHaveBeenCalledOnce();
+	});
+
+	it('waits for the interpreter to start when its startup behavior starts it', () => {
+		create();
+		startupPhase = NewFolderStartupPhase.RuntimeStartup;
+		onDidChangePhase.fire(NewFolderStartupPhase.RuntimeStartup);
+
+		expect(executeCommand).not.toHaveBeenCalled();
 	});
 
 	it('does not open a chat without a prompt', () => {

@@ -13,23 +13,21 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../services/positronNewFolder/common/positronNewFolder.js';
 import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { LanguageStartupBehavior } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { AI_ENABLED_KEY } from '../common/positronAIConfigurationKeys.js';
 import { openPositAssistantChat, POSIT_HAS_CHAT_MODELS_KEY } from './positAssistantChat.js';
 
 /**
  * Submits the prompt the user entered under Generate with AI in the New Folder Flow to a new
- * Posit Assistant chat, once the new folder has finished starting up (after its
- * interpreter starts or fails to start, for Python and R) and Posit Assistant has a model in this
- * window. Opens the
- * chat at most once, and only while Posit Assistant is on.
+ * Posit Assistant chat, once the new folder has finished starting up and Posit Assistant has a
+ * model in this window. For Python and R, startup is done once the interpreter starts or fails to
+ * start, or right away when `interpreters.startupBehavior` will not start it. Opens the chat at
+ * most once, and only while Posit Assistant is on.
  */
 export class NewFolderGenerateWithAIContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronNewFolderGenerateWithAI';
 
-	/**
-	 * Waits for the new folder startup to complete or its interpreter to fail to start, then for
-	 * Posit Assistant to have a model.
-	 */
+	/** Waits for the new folder startup to be done, then for Posit Assistant to have a model. */
 	private readonly _listener = this._register(new MutableDisposable());
 
 	private readonly _hasChatModelsKeys = new Set([POSIT_HAS_CHAT_MODELS_KEY]);
@@ -45,7 +43,7 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 	) {
 		super();
 
-		if (this._newFolderService.startupPhase === NewFolderStartupPhase.Complete) {
+		if (this._isStartupDone(this._newFolderService.startupPhase)) {
 			this._sendPromptWhenAssistantIsReady();
 			return;
 		}
@@ -56,7 +54,7 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 			this._sendPromptWhenAssistantIsReady();
 		};
 		store.add(this._newFolderService.onDidChangeNewFolderStartupPhase(phase => {
-			if (phase === NewFolderStartupPhase.Complete) {
+			if (this._isStartupDone(phase)) {
 				startupDone();
 			}
 		}));
@@ -66,6 +64,24 @@ export class NewFolderGenerateWithAIContribution extends Disposable implements I
 				startupDone();
 			}
 		}));
+	}
+
+	/**
+	 * Whether the new folder startup is far enough along to send the prompt: it is complete, or
+	 * it is waiting for an interpreter that `interpreters.startupBehavior` will not start.
+	 */
+	private _isStartupDone(phase: NewFolderStartupPhase): boolean {
+		if (phase === NewFolderStartupPhase.Complete) {
+			return true;
+		}
+		const languageId = this._newFolderService.newFolderRuntimeMetadata?.languageId;
+		if (phase !== NewFolderStartupPhase.RuntimeStartup || !languageId) {
+			return false;
+		}
+		const startupBehavior = this._configurationService.getValue<LanguageStartupBehavior>(
+			'interpreters.startupBehavior', { overrideIdentifier: languageId });
+		return startupBehavior === LanguageStartupBehavior.Manual ||
+			startupBehavior === LanguageStartupBehavior.Disabled;
 	}
 
 	/**
