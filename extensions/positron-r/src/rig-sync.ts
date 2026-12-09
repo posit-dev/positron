@@ -160,6 +160,13 @@ export class RigProjectSync implements vscode.Disposable {
 		if (!root || this._syncing) {
 			return;
 		}
+		// The sync installs the packages the repo's lock file names, so it must
+		// not run in Restricted Mode. The command's enablement doesn't cover
+		// this: executeCommand, as the Welcome page's fix uses, ignores it.
+		if (!vscode.workspace.isTrusted) {
+			LOGGER.info('[rigSync] Not running `rig proj sync`: the workspace is not trusted');
+			return;
+		}
 		const rig = await findRig();
 		if (!rig) {
 			const installRig = vscode.l10n.t('Install rig');

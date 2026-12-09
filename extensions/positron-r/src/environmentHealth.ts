@@ -219,12 +219,15 @@ const RIG_INSTALL_URL = 'https://github.com/r-lib/rig#installation';
  * without the project library, just not with the project's packages.
  *
  * @param deps.synced Whether the project has a usable `.rvenv/rvenv.cfg`.
+ * @param deps.trusted Whether the workspace is trusted. The sync installs the
+ *   packages the repo's lock file names, so it only runs in a trusted one.
  * @param deps.rigFound Whether the rig command is installed.
  * @param deps.projectR The R the project needs, if it can start here.
  * @param deps.selectedR The R Positron would use now, if any.
  */
 export function probeRigProject(deps: {
 	synced: boolean;
+	trusted: boolean;
 	rigFound: boolean;
 	projectR?: { version: string; binpath: string };
 	selectedR?: { version: string; binpath: string };
@@ -232,6 +235,12 @@ export function probeRigProject(deps: {
 }): HealthItem {
 	const id = 'rigProject';
 	if (!deps.synced) {
+		if (deps.rigFound && !deps.trusted) {
+			return healthItem(id, 'warn', {
+				detail: vscode.l10n.t('Trust this workspace to set up its rig project environment.'),
+				fix: { commandId: 'workbench.trust.manage', label: vscode.l10n.t('Manage Workspace Trust') },
+			});
+		}
 		return deps.rigFound ?
 			healthItem(id, 'warn', {
 				detail: vscode.l10n.t('Run `rig proj sync` to install the packages in rproj.lock.'),
@@ -574,6 +583,7 @@ export async function getEnvironmentHealth(
 			const synced = rigState === 'synced';
 			return probeRigProject({
 				synced,
+				trusted: vscode.workspace.isTrusted,
 				rigFound: synced || await rig.rigFound(),
 				projectR: synced ? await rig.projectR() : undefined,
 				selectedR: target,

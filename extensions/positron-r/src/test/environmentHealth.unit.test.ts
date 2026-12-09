@@ -449,16 +449,23 @@ suite('environment health: rig project', () => {
 	const r45 = { version: '4.5.2', binpath: '/opt/R/4.5/bin/R' };
 
 	test('an unsynced project offers to sync, or to install rig', () => {
-		const withRig = probeRigProject({ synced: false, rigFound: true, isSameFile });
-		const withoutRig = probeRigProject({ synced: false, rigFound: false, isSameFile });
+		const withRig = probeRigProject({ synced: false, trusted: true, rigFound: true, isSameFile });
+		const withoutRig = probeRigProject({ synced: false, trusted: true, rigFound: false, isSameFile });
 		assert.deepStrictEqual(
 			[[withRig.status, withRig.fix?.commandId], [withoutRig.status, withoutRig.fix, withoutRig.learnMoreUrl]],
 			[['warn', 'r.rigProjectSync'], ['warn', undefined, 'https://github.com/r-lib/rig#installation']]);
 	});
 
+	test('an unsynced project in an untrusted workspace asks for trust, not a sync', () => {
+		const item = probeRigProject({ synced: false, trusted: false, rigFound: true, isSameFile });
+		assert.deepStrictEqual(
+			[item.status, item.detail, item.fix?.commandId],
+			['warn', 'Trust this workspace to set up its rig project environment.', 'workbench.trust.manage']);
+	});
+
 	test('a synced project warns when another R is selected', () => {
-		const other = probeRigProject({ synced: true, rigFound: true, projectR: r46, selectedR: r45, isSameFile });
-		const same = probeRigProject({ synced: true, rigFound: true, projectR: r46, selectedR: r46, isSameFile });
+		const other = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r45, isSameFile });
+		const same = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r46, isSameFile });
 		assert.deepStrictEqual(
 			[[other.status, other.detail, other.fix?.commandId], [same.status, same.fix]],
 			[['warn', 'The project needs R 4.6.0, but R 4.5.2 is selected.', 'r.selectRigProjectR'], ['pass', undefined]]);
