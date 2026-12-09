@@ -24,6 +24,8 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			// the layout reads its values.
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental'],
+			// Hidden from the Settings editor. It still works from settings.json.
+			included: false,
 			description: localize('positron.newUI.enabled', "Use the experimental New UI, which rearranges the workbench layout. Applies after a reload."),
 		}
 	}
