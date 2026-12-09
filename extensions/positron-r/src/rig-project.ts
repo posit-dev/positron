@@ -7,6 +7,10 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { isParentPath } from './path-utils';
+
+/** Where to read how to install rig. */
+export const RIG_INSTALL_URL = 'https://github.com/r-lib/rig#installation';
 
 /**
  * A rig project's environment folder, relative to the project root. `rig proj
@@ -184,6 +188,26 @@ export function parseRigMode(stdout: string): string | undefined {
  */
 export function rigSyncArgs(mode: string | undefined): string[] {
 	return mode === 'user' ? ['proj', 'sync'] : ['proj', 'sync', '--no-install-r'];
+}
+
+/**
+ * Whether a session works in the rig project at `root`, so it should get the
+ * project's library. A console always does: it starts in the first
+ * workspace folder, which is the project root. A notebook does when its file
+ * is inside the project, or, for an untitled notebook, when its working
+ * folder is.
+ *
+ * @param root The rig project's root.
+ * @param notebook The session's notebook, or undefined for a console.
+ * @param notebook.path The notebook's path, if it is a file on this machine.
+ * @param notebook.workingDirectory The notebook session's working folder.
+ */
+export function isInRigProject(root: string, notebook?: { path?: string; workingDirectory?: string }): boolean {
+	if (!notebook) {
+		return true;
+	}
+	const location = notebook.path ?? notebook.workingDirectory;
+	return location !== undefined && isParentPath(location, root);
 }
 
 /**

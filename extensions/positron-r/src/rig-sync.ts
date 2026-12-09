@@ -13,24 +13,14 @@ import { promisify } from 'util';
 import { LOGGER } from './extension';
 import { RRuntimeManager } from './runtime-manager';
 import { arePathsSameFile } from './path-utils.js';
-import { parseRigMode, parseRigSyncError, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
+import { RIG_INSTALL_URL, parseRigMode, parseRigSyncError, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
 import { RSessionManager } from './session-manager';
+import { rigWorkspaceFolder, rigWorkspaceRoot } from './workspace-root.js';
 
 const execFileAsync = promisify(execFile);
 
 /** The setting that turns the prompt to sync a rig project on or off. */
 const SYNC_PROMPT_SETTING = 'rigProject.syncPrompt';
-
-/** Where to read how to install rig. */
-export const RIG_INSTALL_URL = 'https://github.com/r-lib/rig#installation';
-
-/**
- * The first workspace folder, if it is on this machine.
- */
-function workspaceRoot(): string | undefined {
-	const folder = vscode.workspace.workspaceFolders?.[0];
-	return folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : undefined;
-}
 
 /**
  * The places rig installs itself, for when it isn't on the PATH Positron
@@ -125,8 +115,8 @@ export class RigProjectSync implements vscode.Disposable {
 	private _syncing = false;
 
 	constructor(private readonly _manager: RRuntimeManager) {
-		const folder = vscode.workspace.workspaceFolders?.[0];
-		if (folder && folder.uri.scheme === 'file') {
+		const folder = rigWorkspaceFolder();
+		if (folder) {
 			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '.rvenv/rvenv.cfg'));
 			this._disposables.push(
 				watcher,
@@ -148,7 +138,7 @@ export class RigProjectSync implements vscode.Disposable {
 	 * synced, once per session.
 	 */
 	async promptToSync(): Promise<void> {
-		const root = workspaceRoot();
+		const root = rigWorkspaceRoot();
 		if (this._prompted || !root || !vscode.workspace.isTrusted) {
 			return;
 		}
@@ -187,7 +177,7 @@ export class RigProjectSync implements vscode.Disposable {
 	 * offers to start the project's R when it succeeds.
 	 */
 	async sync(): Promise<void> {
-		const root = workspaceRoot();
+		const root = rigWorkspaceRoot();
 		if (!root || this._syncing) {
 			return;
 		}
@@ -249,7 +239,7 @@ export class RigProjectSync implements vscode.Disposable {
 		if (choice === showLog) {
 			LOGGER.show();
 		} else if (choice === openTerminal) {
-			const terminal = vscode.window.createTerminal({ name: 'rig', cwd: workspaceRoot() });
+			const terminal = vscode.window.createTerminal({ name: 'rig', cwd: rigWorkspaceRoot() });
 			terminal.show();
 			terminal.sendText(`${rig.includes(' ') ? `"${rig}"` : rig} proj sync`);
 		}
@@ -284,7 +274,7 @@ export class RigProjectSync implements vscode.Disposable {
 	 *   loses its state.
 	 */
 	async switchToProjectR(ask: boolean): Promise<void> {
-		const root = workspaceRoot();
+		const root = rigWorkspaceRoot();
 		const runtime = await this._manager.rigProjectRuntime();
 		if (!root || !runtime) {
 			return;

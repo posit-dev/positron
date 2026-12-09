@@ -23,7 +23,8 @@ import { getRTerminalEnvironmentMutations, isROnPath } from './r-process-environ
 import { RSessionManager } from './session-manager';
 import { choosePinnedR, chooseStartupR, firstListedR, InFlightLookup, listedRPath } from './startup-choice.js';
 import { arePathsSameFile, followLink } from './path-utils.js';
-import { RigProject, matchesRMinor, readRigProject, rigEnvironment } from './rig-project.js';
+import { RigProject, isInRigProject, matchesRMinor, readRigProject, rigEnvironment } from './rig-project.js';
+import { rigWorkspaceRoot } from './workspace-root.js';
 
 /**
  * Whether the R binary at a path is the current R. The current R's path has
@@ -369,11 +370,11 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * The synced rig project in the first workspace folder, if any.
 	 */
 	private async rigProject(): Promise<RigProject | undefined> {
-		const folder = vscode.workspace.workspaceFolders?.[0];
-		if (!folder || folder.uri.scheme !== 'file') {
+		const root = rigWorkspaceRoot();
+		if (!root) {
 			return undefined;
 		}
-		return readRigProject(folder.uri.fsPath, message => LOGGER.warn(`[rigProject] ${message}`));
+		return readRigProject(root, message => LOGGER.warn(`[rigProject] ${message}`));
 	}
 
 	/**
@@ -535,7 +536,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 				rBinaryPath: metadataExtra.binpath,
 				rArchitecture: metadataExtra.arch,
 				packagerMetadata: metadataExtra.packagerMetadata,
-				extraEnv: await this.rigEnvironmentFor(metadataExtra.binpath),
+				extraEnv: await this.rigEnvironmentFor(metadataExtra.binpath, sessionMetadata),
 			});
 		const session = new RSession(runtimeMetadata,
 			sessionMetadata,
@@ -550,15 +551,27 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 	/**
 	 * The environment variables rig's `.rvenv/bin/R` wrapper sets, if the
-	 * workspace is a rig project and the session's R is the R the project
-	 * names. Another R gets none: its minor version may not match the
-	 * project library.
+	 * workspace is a rig project, the session works in the project, and the
+	 * session's R is the R the project names. Another R gets none: its minor
+	 * version may not match the project library. A session for a notebook in
+	 * another folder gets none either, so it keeps the site library and
+	 * doesn't install packages into this project.
 	 *
 	 * @param binpath The session's R binary.
+	 * @param sessionMetadata The session's metadata, for its notebook.
 	 */
-	private async rigEnvironmentFor(binpath: string | undefined): Promise<Record<string, string> | undefined> {
+	private async rigEnvironmentFor(binpath: string | undefined, sessionMetadata: positron.RuntimeSessionMetadata): Promise<Record<string, string> | undefined> {
 		const project = await this.rigProject();
 		if (!project || !binpath || !arePathsSameFile(project.rBinary, binpath)) {
+			return undefined;
+		}
+		const notebookUri = sessionMetadata.notebookUri;
+		const notebook = notebookUri && {
+			path: notebookUri.scheme === 'file' ? notebookUri.fsPath : undefined,
+			workingDirectory: sessionMetadata.workingDirectory,
+		};
+		if (!isInRigProject(project.root, notebook)) {
+			LOGGER.info(`[createSession] Not setting rig's project environment: the session is outside the project at ${project.root}`);
 			return undefined;
 		}
 		LOGGER.info(`[createSession] Setting rig's project environment for R at ${binpath}`);

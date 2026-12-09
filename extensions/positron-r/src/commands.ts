@@ -24,6 +24,7 @@ import { printInterpreterSettingsInfo } from './interpreter-settings.js';
 import { UnsavedScriptFiles } from './unsavedScripts';
 import { rigProjectState } from './rig-project.js';
 import { findRig, RigProjectSync } from './rig-sync.js';
+import { rigWorkspaceRoot } from './workspace-root.js';
 
 /** Backs the "run file" gesture for unsaved (untitled) R scripts. */
 let unsavedScripts: UnsavedScriptFiles;
@@ -272,8 +273,8 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		vscode.commands.registerCommand('r.getEnvironmentHealth',
 			async () => getEnvironmentHealth(logErrorTo(LOGGER), {
 				state: async () => {
-					const folder = vscode.workspace.workspaceFolders?.[0];
-					return folder && folder.uri.scheme === 'file' ? rigProjectState(folder.uri.fsPath) : 'none';
+					const root = rigWorkspaceRoot();
+					return root ? rigProjectState(root) : 'none';
 				},
 				rigFound: async () => (await findRig()) !== undefined,
 				projectR: () => runtimeManager.rigProjectRInstallation(),

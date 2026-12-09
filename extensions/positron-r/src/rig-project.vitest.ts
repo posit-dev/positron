@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { matchesRMinor, parseRigMode, parseRigSyncError, parseRvenvCfg, readRigProject, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project';
+import { isInRigProject, matchesRMinor, parseRigMode, parseRigSyncError, parseRvenvCfg, readRigProject, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project';
 
 /** A `rvenv.cfg` the way `rig proj sync` writes it. */
 const CFG = `# Managed by rig (rig proj sync). Do not edit, \`rig proj sync\` rewrites it.
@@ -109,6 +109,22 @@ describe('rigEnvironment', () => {
 			R_LIBS_SITE: '/nonexistent/rvenv-no-site',
 			R_REPOSITORIES: 'C:/Users/me/proj/.rvenv/etc/repositories',
 		});
+	});
+});
+
+describe('isInRigProject', () => {
+	const root = path.join(path.sep, 'work', 'proj');
+	const other = path.join(path.sep, 'work', 'other');
+
+	it('includes a console, and a notebook by its file or else its working folder', () => {
+		expect([
+			isInRigProject(root),
+			isInRigProject(root, { path: path.join(root, 'analysis', 'a.ipynb'), workingDirectory: other }),
+			isInRigProject(root, { path: path.join(other, 'a.ipynb'), workingDirectory: root }),
+			isInRigProject(root, { path: path.join(path.sep, 'work', 'proj2', 'a.ipynb') }),
+			isInRigProject(root, { workingDirectory: root }),
+			isInRigProject(root, {}),
+		]).toEqual([true, true, false, false, true, false]);
 	});
 });
 

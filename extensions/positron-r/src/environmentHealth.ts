@@ -15,7 +15,7 @@ import { MINIMUM_R_VERSION } from './constants';
 import { ReasonRejected, RInstallation } from './r-installation';
 import { compareRInstallations } from './startup-choice';
 import { arePathsSameFile } from './path-utils';
-import { RigProjectState } from './rig-project';
+import { RIG_INSTALL_URL, RigProjectState } from './rig-project';
 
 /** Architecture vocabulary used by the ark binary sniffers. */
 export type ArkArch = 'arm64' | 'x64';
@@ -209,9 +209,6 @@ function diagnosticsFix(): HealthItemFix {
 		label: vscode.l10n.t('Show Runtime Startup Diagnostics'),
 	};
 }
-
-/** Where to read how to install rig. */
-const RIG_INSTALL_URL = 'https://github.com/r-lib/rig#installation';
 
 /**
  * Checks a rig project's environment: whether `rig proj sync` has set it up,
