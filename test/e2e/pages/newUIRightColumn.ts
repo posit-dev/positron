@@ -10,6 +10,7 @@ import { QuickAccess } from './quickaccess';
 const RIGHT_COLUMN = '.part.auxiliarybar';
 const TAB = '.composite-bar .action-item[role="tab"]';
 const VIEWS_LIST = '.positron-views-list';
+const SIDE_BAR_VIEW_HEADER = '.part.sidebar .pane-header';
 const EDITOR_AREA_WITH_FOCUS = '.part.editor:focus-within';
 
 const PROBLEMS_STATUS_BAR_ENTRY = '[id="status.problems"]';
@@ -47,6 +48,9 @@ export class NewUIRightColumn {
 
 	/** The button after the tabs that opens a menu of view groups. */
 	get openViewButton(): Locator { return this.column.getByRole('button', { name: 'Open View', exact: true }); }
+
+	/** The headers of the views in the side bar's open view group. */
+	get sideBarViewHeaders(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR_VIEW_HEADER); }
 
 	constructor(private code: Code, private quickaccess: QuickAccess) { }
 

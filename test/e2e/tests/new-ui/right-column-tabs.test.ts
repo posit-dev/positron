@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { join } from 'path';
 import { test, expect, tags } from '../_test.setup';
 
 test.use({
@@ -14,7 +15,7 @@ test.use({
 	}
 });
 
-const BUILT_IN_VIEW_GROUPS = ['Session', 'Help', 'Plots', 'Viewer', 'History', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports'];
+const BUILT_IN_VIEW_GROUPS = ['Session', 'Help', 'Plots', 'Viewer', 'History', 'Outline', 'Timeline', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports', 'Run and Debug', 'Packages', 'Testing'];
 
 test.describe('New UI: Right Column Tabs', {
 	tag: [tags.LAYOUTS]
@@ -79,9 +80,9 @@ test.describe('New UI: Right Column Tabs', {
 			await page.keyboard.press('ArrowDown');
 			await expect(rightColumn.viewsListRow('Help')).toBeFocused();
 			await page.keyboard.press('End');
-			await expect(rightColumn.viewsListRow('Ports')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Testing')).toBeFocused();
 			await page.keyboard.press('ArrowUp');
-			await expect(rightColumn.viewsListRow('Debug Console')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Packages')).toBeFocused();
 			await page.keyboard.press('Home');
 			await expect(rightColumn.viewsListRow('Session')).toBeFocused();
 		});
@@ -198,5 +199,42 @@ test.describe('New UI: Right Column Tabs', {
 		await rightColumn.tab('Console').click();
 		await rightColumn.expectActiveTab('Console');
 		await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
+	});
+
+	test('Outline and Timeline open in the right column and leave Files', async ({ app, openFile }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await test.step('Files in the side bar holds only the folder tree', async () => {
+			await expect(rightColumn.sideBarViewHeaders).toHaveCount(1);
+			// The header is hidden while Files holds one view, so read its label, not its accessible name.
+			await expect(rightColumn.sideBarViewHeaders).toHaveAttribute('aria-label', /^Explorer Section/);
+		});
+
+		await test.step('Outline opens as a tab and shows the outline of the open file', async () => {
+			await openFile('README.md');
+			await rightColumn.closeAllTabs();
+			await rightColumn.openFromViewsList('Outline');
+			await expect(rightColumn.column.getByRole('treeitem', { name: /Contents/ })).toBeVisible();
+		});
+
+		await test.step('Timeline opens as a tab', async () => {
+			await rightColumn.pickFromOpenViewMenu('Timeline');
+			await rightColumn.expectOpenTabs(['Outline', 'Timeline']);
+			await rightColumn.expectActiveTab('Timeline');
+		});
+	});
+
+	test('Starting a debug session opens Run and Debug in the right column', async ({ app, python, openFile }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await openFile(join('workspaces', 'chinook-db-py', 'chinook-sqlite.py'));
+		await app.workbench.debug.setBreakpointOnLine(6);
+		await app.workbench.debug.startDebugging();
+
+		await rightColumn.expectActiveTab('Run and Debug');
+		await expect(rightColumn.column.getByRole('button', { name: 'Call Stack Section' })).toBeVisible();
+
+		await app.workbench.debug.stop();
+		await app.workbench.debug.clearBreakpoints();
 	});
 });
