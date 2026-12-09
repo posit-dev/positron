@@ -711,6 +711,9 @@
 		"ms-foundry": [
 			"posit.assistant"
 		],
+		"posit-connect": [
+			"positron.positron-data-driver-pins"
+		],
 		"bedrock": [
 			"positron.authentication",
 			"posit.assistant"
