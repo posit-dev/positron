@@ -320,8 +320,8 @@
 		},
 		{
 			"name": "posit.assistant",
-			"version": "1.15.1",
-			"sha256": "75e48a8393b505987c5157e812c89d8a00b1c8ac27d573253b796834ac0171d7",
+			"version": "1.16.0",
+			"sha256": "f502a59e07b8bdb5a88c75f12ef9eaadb03a8295406f26394260a813ccc135d6",
 			"metadata": {
 				"publisherId": "090804ff-7eb2-4fbd-bb61-583e34f2b070",
 				"displayName": "Posit Assistant"
