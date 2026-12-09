@@ -47,10 +47,15 @@ async function main() {
 
 	if (fs.existsSync(positronIssuerPath)) {
 		// Get the connection token from the set of server arguments (it's the first one after --connection-token).
-		const connectionTokenIndex = serverArgs.indexOf('--connection-token');
+		let connectionTokenIndex = serverArgs.indexOf('--connection-token');
 		if (connectionTokenIndex === -1) {
-			console.error('No --connection-token found in server arguments.');
-			process.exit(1);
+			if (serverArgs.includes('--connection-token-file') || serverArgs.includes('--without-connection-token')) {
+				console.error('The Positron license issuer needs the connection token passed with --connection-token.');
+				process.exit(1);
+			}
+			// No token given (e.g. the browser integration tests): pick one, as the server itself would.
+			serverArgs.push('--connection-token', require('crypto').randomUUID());
+			connectionTokenIndex = serverArgs.length - 2;
 		}
 		const connectionToken = serverArgs[connectionTokenIndex + 1];
 
