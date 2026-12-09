@@ -8,7 +8,6 @@ import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { URI } from '../../../../../base/common/uri.js';
 import { Event } from '../../../../../base/common/event.js';
-import { IDisposable } from '../../../../../base/common/lifecycle.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
@@ -24,6 +23,11 @@ import { NewFolderFlowStep } from '../../interfaces/newFolderFlowEnums.js';
 import { FolderNameLocationStep } from '../../components/steps/folderNameLocationStep.js';
 import { FlowDialogProvider } from '../../components/flowStep.js';
 import { CAN_CREATE_FOLDER_IN_COMMAND } from '../../../utils/createFolder.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { AI_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
+import { POSIT_HAS_CHAT_MODELS_KEY } from '../../../../contrib/positronAssistant/browser/positAssistantChat.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 
 const PARENT_FOLDER = URI.file('/cloud');
 const WRITABLE_FOLDER = URI.file('/home/astrid');
@@ -33,7 +37,7 @@ const NO_PERMISSION = 'You don\'t have permission to create a folder in this loc
  * Selects the folder template, which the step cannot set itself. The provider never disposes the
  * state it creates, so the test takes ownership of it here.
  */
-const SelectTemplate = (props: { template: FolderTemplate; onState: (state: IDisposable) => void }) => {
+const SelectTemplate = (props: { template: FolderTemplate; onState: (state: ReturnType<typeof useNewFolderFlowContext>) => void }) => {
 	const context = useNewFolderFlowContext();
 	useEffect(() => {
 		props.onState(context);
@@ -63,8 +67,14 @@ describe('FolderNameLocationStep', () => {
 	 * which also exists.
 	 * @param template The folder template.
 	 * @param writable The extension host's answer to whether the user can write to the location.
+	 * @param aiEnabled The value of the AI main switch. Posit Assistant's own setting is on.
+	 * @param hasChatModels Whether Posit Assistant has a model.
 	 */
-	function renderStep(template: FolderTemplate, writable: boolean) {
+	function renderStep(template: FolderTemplate, writable: boolean, aiEnabled = true, hasChatModels = true) {
+		ctx.get(IContextKeyService).createKey(POSIT_HAS_CHAT_MODELS_KEY, hasChatModels);
+		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+		configurationService.setUserConfiguration(AI_ENABLED_KEY, aiEnabled);
+		configurationService.setUserConfiguration('assistant.enabled', true);
 		ctx.instantiationService.stub(IFileService, {
 			exists: async (resource: URI) =>
 				resource.path === PARENT_FOLDER.path || resource.path === WRITABLE_FOLDER.path,
@@ -82,12 +92,13 @@ describe('FolderNameLocationStep', () => {
 
 		const next = vi.fn();
 		const accept = vi.fn();
+		let state: ReturnType<typeof useNewFolderFlowContext> | undefined;
 		rtl.render(
 			<NewFolderFlowContextProvider
 				initialStep={NewFolderFlowStep.FolderNameLocation}
 				parentFolder={PARENT_FOLDER}
 			>
-				<SelectTemplate template={template} onState={state => ctx.disposables.add(state)} />
+				<SelectTemplate template={template} onState={s => state = ctx.disposables.add(s)} />
 				{/* The step renders into a dialog, which reaches into its renderer only for key */}
 				{/* and resize events. */}
 				<FlowDialogProvider
@@ -100,11 +111,12 @@ describe('FolderNameLocationStep', () => {
 				</FlowDialogProvider>
 			</NewFolderFlowContextProvider>
 		);
-		return { next, accept, executeCommand };
+		return { next, accept, executeCommand, getState: () => state!.getState() };
 	}
 
 	const folderName = () => screen.getByRole('textbox', { name: /Enter the name of your new/ });
 	const location = () => screen.getByRole('textbox', { name: /Select the location of your new/ });
+	const generateWithAI = /Posit Assistant will help set it up/;
 
 	it('explains under the location, before Next, that the location is not writable, and disables Next', async () => {
 		const user = userEvent.setup();
@@ -182,5 +194,35 @@ describe('FolderNameLocationStep', () => {
 		expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: 'Next' }));
 		await vi.waitFor(() => expect(next).toHaveBeenCalledWith(NewFolderFlowStep.PythonEnvironment));
+	});
+
+	it('keeps the trimmed Generate with AI prompt in the flow state', async () => {
+		const user = userEvent.setup();
+		const { getState } = renderStep(FolderTemplate.PythonProject, true);
+
+		await user.type(screen.getByRole('textbox', { name: generateWithAI }), '  a dashboard of sales data ');
+
+		expect(getState().generateWithAIPrompt).toBe('a dashboard of sales data');
+	});
+
+	it('does not offer Generate with AI while AI is off', () => {
+		renderStep(FolderTemplate.PythonProject, true, false);
+
+		expect(screen.queryByRole('textbox', { name: generateWithAI })).not.toBeInTheDocument();
+	});
+
+	it('does not offer Generate with AI while Posit Assistant has no model', () => {
+		renderStep(FolderTemplate.PythonProject, true, true, false);
+
+		expect(screen.queryByRole('textbox', { name: generateWithAI })).not.toBeInTheDocument();
+	});
+
+	it('does not offer Generate with AI for an Empty Project', async () => {
+		const user = userEvent.setup();
+		renderStep(FolderTemplate.EmptyProject, true);
+		// The template is selected after the first render, so render again with it set.
+		await user.type(folderName(), 'my-project');
+
+		expect(screen.queryByRole('textbox', { name: generateWithAI })).not.toBeInTheDocument();
 	});
 });
