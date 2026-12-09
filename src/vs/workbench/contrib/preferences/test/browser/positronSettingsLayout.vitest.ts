@@ -19,9 +19,9 @@ import { resolveSettingsTree } from '../../browser/settingsTree.js';
 import { SettingsTreeGroupElement, SettingsTreeSettingElement } from '../../browser/settingsTreeModels.js';
 
 /**
- * Positron ships no chat agent, so the Settings editor hides the Chat category. A few of its
- * settings move under Features instead: `chat.disableAIFeatures` to AI, and the MCP settings to
- * MCP. Chat settings that upstream gives no entry, including all the agent host settings, are
+ * Positron ships no chat agent, so the Settings editor hides the Chat category. Its MCP settings
+ * move to Features > MCP. `chat.disableAIFeatures` stays hidden in Chat: Positron defaults it to
+ * `true`, so under Features > AI it would read as "AI is off". Chat settings that upstream gives no entry, including all the agent host settings, are
  * hidden too. Hidden settings must still be claimed by the layout, or the Settings editor logs
  * them as missing from it.
  */
@@ -95,7 +95,7 @@ describe('Positron settings layout', () => {
 		'issueReporter.foo',
 	];
 
-	it('hides the Chat category but keeps the AI and MCP settings', () => {
+	it('hides the Chat category but keeps the MCP settings', () => {
 		const { tree, leftoverSettings, hiddenEntries } = resolveSettingsTree(tocData, [makeGroup(keys)], undefined, new NullLogService());
 
 		expect({
@@ -111,7 +111,7 @@ describe('Positron settings layout', () => {
 				'chat.fontSize': [],
 				'chat.agent.maxRequests': [],
 				'chat.allowAnonymousAccess': [],
-				'chat.disableAIFeatures': ['features/ai'],
+				'chat.disableAIFeatures': [],
 				'chat.agentHost.otel.enabled': [],
 				'chat.terminal.agentHost.enabled': [],
 				'chat.remoteAgentHosts': [],
@@ -138,7 +138,7 @@ describe('Positron settings layout', () => {
 		expect([...leftoverSettings].map(s => s.key)).toEqual(['editor.foo']);
 	});
 
-	it('keeps the moved settings in the chat view settings filter, without unplaced chat settings', () => {
+	it('keeps the hidden and moved settings in the chat view settings filter, without unplaced chat settings', () => {
 		expect(Object.fromEntries([
 			'chat.fontSize',
 			'inlineChat.finishOnType',

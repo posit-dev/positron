@@ -39,15 +39,15 @@ describe('shouldShowHiddenSetting', () => {
 	}
 
 	it('hides only the settings in hidden entries', () => {
-		expect([...hiddenKeys]).toEqual(['chat.fontSize', 'chat.agentHost.otel.enabled']);
+		expect([...hiddenKeys]).toEqual(['chat.fontSize', 'chat.disableAIFeatures', 'chat.agentHost.otel.enabled']);
 	});
 
 	it('shows hidden settings only when the query targets them', () => {
-		const visible = ['chat.disableAIFeatures', 'mcp', 'editor.fontSize'];
+		const visible = ['mcp', 'editor.fontSize'];
 		expect({
 			text: shown('font size'),
 			partialKey: shown('chat.font'),
-			fullKey: shown('chat.fontSize'),
+			fullKey: shown('chat.disableAIFeatures'),
 			id: shown('@id:chat.agentHost.otel.enabled', { idFilters: ['chat.agentHost.otel.enabled'] }),
 			featureChat: shown('@feature:chat', { featureFilters: ['chat'] }),
 			modified: shown('@modified', { tagFilters: ['modified'] }),
@@ -56,7 +56,7 @@ describe('shouldShowHiddenSetting', () => {
 		}).toEqual({
 			text: visible,
 			partialKey: visible,
-			fullKey: ['chat.fontSize', ...visible],
+			fullKey: ['chat.disableAIFeatures', ...visible],
 			id: ['chat.agentHost.otel.enabled', ...visible],
 			featureChat: keys,
 			modified: keys,

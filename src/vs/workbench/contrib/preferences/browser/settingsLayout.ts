@@ -38,13 +38,11 @@ export interface ITOCEntry<T> {
 }
 
 // --- Start Positron ---
-const MCP_SETTINGS: readonly string[] = ['mcp', 'chat.mcp.*', 'mcp.*'];
-
 /**
- * Settings from the hidden Chat category that Positron shows under Features
- * instead. The chat view's `@feature:chat` filter still includes them.
+ * The MCP settings, which Positron moves from the hidden Chat category to
+ * Features > MCP. The chat view's `@feature:chat` filter still includes them.
  */
-export const CHAT_SETTINGS_SHOWN_IN_FEATURES: readonly string[] = [ChatAIDisabledSettingId, ...MCP_SETTINGS];
+export const MCP_SETTINGS: readonly string[] = ['mcp', 'chat.mcp.*', 'mcp.*'];
 // --- End Positron ---
 
 const COMMONLY_USED_SETTINGS: readonly string[] = [
@@ -276,7 +274,7 @@ export const tocData: ITOCEntry<string> = {
 				},
 				// --- Start Positron ---
 				// Moved to Features > MCP, since the Chat entry is hidden. See
-				// CHAT_SETTINGS_SHOWN_IN_FEATURES.
+				// MCP_SETTINGS.
 				// {
 				// 	id: 'chat/mcp',
 				// 	label: localize('chatMcp', "MCP"),
@@ -316,11 +314,7 @@ export const tocData: ITOCEntry<string> = {
 					id: 'chat/miscellaneous',
 					label: localize('chatMiscellaneous', "Miscellaneous"),
 					settings: [
-						// --- Start Positron ---
-						// Moved to Features > AI, since the Chat entry is hidden. See
-						// CHAT_SETTINGS_SHOWN_IN_FEATURES.
-						// ChatAIDisabledSettingId,
-						// --- End Positron ---
+						ChatAIDisabledSettingId,
 						'chat.allowAnonymousAccess'
 					]
 				},
@@ -334,7 +328,7 @@ export const tocData: ITOCEntry<string> = {
 				{
 					id: 'features/ai',
 					label: localize('positron.ai', "AI"),
-					settings: ['ai.*', 'git.suggestions.*', ChatAIDisabledSettingId]
+					settings: ['ai.*', 'git.suggestions.*']
 				},
 				{
 					id: 'features/mcp',

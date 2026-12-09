@@ -27,7 +27,7 @@ import { AGENTS_WINDOW_SETTING_TAG, ENABLE_EXTENSION_TOGGLE_SETTINGS, ENABLE_LAN
 import { SettingsTarget } from './preferencesWidgets.js';
 // --- Start Positron ---
 // import { ITOCEntry, tocData } from './settingsLayout.js';
-import { CHAT_SETTINGS_SHOWN_IN_FEATURES, ITOCEntry, tocData } from './settingsLayout.js';
+import { ITOCEntry, MCP_SETTINGS, tocData } from './settingsLayout.js';
 // --- End Positron ---
 import { IExperimentalSettingsService } from '../../../services/configuration/common/experimentalSettings.js';
 
@@ -533,9 +533,9 @@ export class SettingsTreeSettingElement extends SettingsTreeElement {
 				}
 			}
 			// --- Start Positron ---
-			// Positron hides the Chat category and shows some of its settings under
+			// Positron hides the Chat category and shows its MCP settings under
 			// Features instead; the chat view's settings filter still includes them.
-			if (CHAT_SETTINGS_SHOWN_IN_FEATURES.some(setting => createSettingMatchRegExp(setting).test(this.setting.key))) {
+			if (MCP_SETTINGS.some(setting => createSettingMatchRegExp(setting).test(this.setting.key))) {
 				return true;
 			}
 			// --- End Positron ---
