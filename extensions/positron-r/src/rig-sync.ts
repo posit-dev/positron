@@ -114,6 +114,14 @@ export class RigProjectSync implements vscode.Disposable {
 	/** Whether Positron is running `rig proj sync`, so the watcher stays quiet. */
 	private _syncing = false;
 
+	/**
+	 * The modification time of the `.rvenv/rvenv.cfg` that a sync Positron
+	 * ran wrote. That sync offers the project's R itself, so the watcher's
+	 * event for this file, which can arrive after the sync is done, is
+	 * ignored.
+	 */
+	private _syncedCfgMtime: number | undefined;
+
 	constructor(private readonly _manager: RRuntimeManager) {
 		const folder = rigWorkspaceFolder();
 		if (folder) {
@@ -217,6 +225,7 @@ export class RigProjectSync implements vscode.Disposable {
 			await this.reportSyncFailure(result.stderr, rig, args.includes('--no-install-r'));
 			return;
 		}
+		this._syncedCfgMtime = await rvenvCfgMtime(root);
 		await this.switchToProjectR(false);
 	}
 
@@ -254,6 +263,10 @@ export class RigProjectSync implements vscode.Disposable {
 		// In Restricted Mode, R can't start until the user trusts the folder,
 		// so offering to start it would do nothing visible.
 		if (this._syncing || !vscode.workspace.isTrusted) {
+			return;
+		}
+		const root = rigWorkspaceRoot();
+		if (root && this._syncedCfgMtime !== undefined && await rvenvCfgMtime(root) === this._syncedCfgMtime) {
 			return;
 		}
 		await this.switchToProjectR(true);
@@ -316,6 +329,18 @@ export class RigProjectSync implements vscode.Disposable {
 			LOGGER.info(`[rigSync] Starting a new console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
 			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
 		}
+	}
+}
+
+/**
+ * The modification time of a rig project's `.rvenv/rvenv.cfg`, or undefined
+ * if it can't be read.
+ */
+async function rvenvCfgMtime(root: string): Promise<number | undefined> {
+	try {
+		return (await fs.promises.stat(path.join(root, '.rvenv', 'rvenv.cfg'))).mtimeMs;
+	} catch {
+		return undefined;
 	}
 }
 
