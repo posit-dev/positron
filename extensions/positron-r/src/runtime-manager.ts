@@ -267,10 +267,13 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 			}
 			const pinOnly = isDefinitionsOnlyDiscovery() || await isModulePinned();
 			const projectLookup = this.rigProjectStartupR();
-			const pinnedLookup = this.pinnedRInstallation();
+			// Look up the pin only if `chooseStartupR` asks: it doesn't when
+			// the project's R wins, and a module pin's lookup can be slow or
+			// fail.
+			let pinnedLookup: Promise<RInstallation | undefined> | undefined;
 			const choice = await chooseStartupR({
 				projectR: () => projectLookup,
-				pinnedR: () => pinnedLookup,
+				pinnedR: () => pinnedLookup ??= this.pinnedRInstallation(),
 				manualStartup: vscode.workspace.getConfiguration('interpreters', { languageId: 'r' }).get<string>('startupBehavior') === 'manual',
 				pinOnly,
 				looksLikeRProject,
@@ -282,7 +285,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 				return undefined;
 			}
 			const project = await projectLookup;
-			const pinned = await pinnedLookup;
+			const pinned = choice.installation === project ? undefined : await pinnedLookup;
 			const which = choice.installation === project ? `R ${project.version}, which the rig project needs,` :
 				choice.installation === pinned ? `the pinned R ${pinned.version}` : `R ${choice.installation.version}`;
 			const when = choice.startupBehavior === 'implicit' ? 'when R is needed' :
