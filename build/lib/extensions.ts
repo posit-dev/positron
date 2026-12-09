@@ -369,6 +369,12 @@ function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string, 
 	const packagedDependenciesByExtension: Record<string, string[]> = {
 		'git': ['@vscode/fs-copyfile'],
 		'copilot': ['@github/copilot', '@vscode/copilot-typescript-server-plugin'],
+		// --- Start Positron ---
+		// The extension forks the language server from node_modules at
+		// runtime, so the package (and its native crypt32*.node and
+		// dist/compiled/**/*.node files) must ship next to the bundle.
+		'positron-copilot-completions': ['@github/copilot-language-server'],
+		// --- End Positron ---
 	};
 	const packagedDependencies = packagedDependenciesByExtension[extensionName] ?? [];
 

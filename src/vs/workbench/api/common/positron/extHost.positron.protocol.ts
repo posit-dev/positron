@@ -402,6 +402,14 @@ export interface MainThreadDataConnectionsShape extends IDisposable {
 	 * when none has been seen. Rejects when the Data Connections feature is off.
 	 */
 	$getSessionConnectionCode(sessionId: string): Promise<string | undefined>;
+
+	/**
+	 * Called by the ext host when a connection's `onDidChangeChildren` fires: its contents changed.
+	 * The main thread asks the Data Connections pane to re-fetch what it has loaded for the
+	 * connection. Ignored for a handle that is not one of the user's live connections.
+	 * @param connectionHandle The handle $driverConnect returned for the connection.
+	 */
+	$onDidChangeConnectionChildren(connectionHandle: number): void;
 }
 
 /**

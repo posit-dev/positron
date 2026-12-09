@@ -8,8 +8,9 @@ import * as extHostProtocol from './extHost.positron.protocol.js';
 import { IDataConnectionCodeVariantDTO, IDataConnectionDriverMetadataDTO, IDataConnectionParameterValidationDTO, IDataConnectionDriverSummaryDTO, IDataConnectionLineageDTO, IDataConnectionLineageEdgeDTO, IDataConnectionLineageObjectDTO, IDataConnectionLineageRequestDTO, IDataConnectionNodeDetailsDTO, IDataConnectionNodeDetailsSectionDTO, IDataConnectionNodeDTO, IDataConnectionParameterDTO, IDataConnectionSummaryDTO, IDiscoveredDataConnectionDTO } from '../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { CancellationError } from '../../../../base/common/errors.js';
+import { CancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { DisposableMap, IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { Disposable } from '../extHostTypes.js';
 
@@ -197,6 +198,9 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 	 */
 	private readonly _retained = new Map<number, Set<number>>();
 
+	/** Connection handle -> subscription to the connection's onDidChangeChildren, if it has one. */
+	private readonly _childrenListeners = new DisposableMap<number, IDisposable>();
+
 	/** Fires when the user's connections change; see {@link onDidChangeConnections}. */
 	private readonly _onDidChangeConnections = new Emitter<void>();
 
@@ -370,6 +374,19 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 		const handle = this._nextConnectionHandle++;
 		this._connections.set(handle, connection);
 		this._nodes.set(handle, new Map());
+
+		// A connection whose contents change while it is open asks the pane to re-fetch them.
+		// This calls extension code, which can throw (a driver passing the emitter rather than its
+		// event, say). The connection is already open and the main thread has no handle for it yet,
+		// so a throw here would leak it: carry on without the listener instead.
+		try {
+			const childrenListener = connection.onDidChangeChildren?.(() => this._proxy.$onDidChangeConnectionChildren(handle));
+			if (childrenListener) {
+				this._childrenListeners.set(handle, childrenListener);
+			}
+		} catch (e) {
+			onUnexpectedError(e);
+		}
 
 		return handle;
 	}
@@ -618,6 +635,7 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 
 	/** Frees a connection handle and all its associated node handles. */
 	$releaseConnection(connectionHandle: number): void {
+		this._childrenListeners.deleteAndDispose(connectionHandle);
 		this._connections.delete(connectionHandle);
 		this._nodes.delete(connectionHandle);
 		this._retained.delete(connectionHandle);
