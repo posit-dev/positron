@@ -10,7 +10,7 @@ test.use({
 });
 
 test.describe('Workbench Extension', {
-	tag: [tags.WORKBENCH, tags.EXTENSIONS],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S, tags.EXTENSIONS],
 }, () => {
 
 	test('Verify Posit Workbench status bar item', async function ({ app }) {

@@ -71,6 +71,7 @@ Two things behave differently than on macOS or Linux:
 | `npm run pwb -- logs [svc]` | Tail logs: `rserver` (default), `connect`, or a container name. |
 | `npm run pwb -- shell [svc]` | Open a shell in a container: `test` (default), `postgres`, or `connect`. |
 | `npm run pwb -- --os=<os>` | Host OS for the test container: `ubuntu24` (default), `rocky9` or `opensuse15`. |
+| `npm run pwb -- --launcher=k8s` | Start each session as a pod in a local k3d cluster. See [Sessions in Kubernetes pods](#sessions-in-kubernetes-pods). |
 | `npm run pwb -- stop` | Pause the stack (containers stopped, volumes kept). |
 | `npm run pwb -- down` | Tear the stack down (removes containers and volumes). |
 
@@ -249,6 +250,45 @@ fixed host ports.
 Once a stack exists, a bare `npm run pwb` **stays on whatever OS it already is**,
 so resuming a Rocky stack doesn't silently rebuild it as Ubuntu. Pass `--os`
 (or set `WB_OS`) to move it deliberately.
+
+## Sessions in Kubernetes pods
+
+By default, Workbench starts each Positron session as a process in the `test` container (the Local launcher). With `--launcher=k8s`, Workbench starts each session as a pod in a single-node Kubernetes cluster (the Kubernetes launcher). Workbench itself stays in the `test` container.
+
+```bash
+npm run pwb -- --launcher=k8s --workbench=daily --positron=daily
+```
+
+Prerequisite: [k3d](https://k3d.io) on the host (`brew install k3d`). The host does not need `kubectl`: the cluster node has it.
+
+What the flag adds to the stack:
+
+- A k3d cluster named `wb-k8s`, on the Docker network of the compose stack. Its one node is the container `k3d-wb-k8s-server-0`.
+- Two Docker volumes that the `test` container and the cluster node both mount: `wb-local-home` at `/home` and `wb-local-rstudio-server` at `/usr/lib/rstudio-server`. Each pod mounts the same two paths. Thus a pod has the same home directories, the same Workbench session components, and the same Positron build as the `test` container. The Positron commit in the pod always matches the commit of the browser client, because both come from the same files.
+- A session image, `wb-local/session:<tag>`. It is the image of the `test` container with one change (`chmod 711 /root`), so the session user can use the Python installations under `/root`. The script builds the image and loads it into the cluster. The first load takes about 3 minutes.
+- The namespace `positron-sessions`, with a service account for the launcher ([k8s-launcher.yaml](k8s-launcher.yaml)).
+- The launcher configuration in `/etc/rstudio` of the `test` container ([configure-k8s-launcher.sh](configure-k8s-launcher.sh)).
+
+To see the session pods:
+
+```bash
+docker exec k3d-wb-k8s-server-0 kubectl -n positron-sessions get pods
+```
+
+To run the e2e tests that have the `@:workbench-k8s` tag:
+
+```bash
+npx playwright test --project e2e-workbench --grep '@:workbench-k8s' --workers 1
+```
+
+Limits:
+
+- A pod resolves the names `postgres`, `connect` and `test` to the addresses that these containers had when the script created the cluster. If a container gets a new address later, delete the cluster (`npm run pwb -- down`) and start again.
+- A test that changes the machine of the session with `docker exec test` changes the `test` container, not the pod.
+- Only `--os=ubuntu24` is tested.
+- A change of launcher mode recreates the `test` container, so Workbench and Positron get reinstalled. When a stack exists, `npm run pwb` without the flag keeps the launcher mode of that stack. `WB_LAUNCHER=k8s` in `.env` has the same effect as the flag.
+
+`npm run pwb -- stop` also stops the cluster, and `npm run pwb -- down` deletes it.
 
 ## Managed credentials
 

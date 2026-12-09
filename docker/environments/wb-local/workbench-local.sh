@@ -17,7 +17,16 @@ WB_SCRIPTS=(install-workbench.sh ensure-connect-token.sh positronDownload.sh get
 # service restart below. See wb_os_* in workbench-local-lib.sh.
 WB_OS="${WB_OS:-ubuntu24}"
 
-wb_compose() { docker compose -f "${COMPOSE_FILE}" "$@"; }
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/workbench-local-k8s.sh"
+
+wb_compose() {
+	if [ "$(wb_launcher_mode)" = k8s ]; then
+		docker compose -f "${COMPOSE_FILE}" -f "${WB_K8S_OVERLAY}" "$@"
+	else
+		docker compose -f "${COMPOSE_FILE}" "$@"
+	fi
+}
 
 # Scope to this compose project's services, not a stray container of the same name.
 wb_stack_up() { wb_compose ps --services --filter status=running 2>/dev/null | grep -q '^test$'; }
@@ -70,8 +79,9 @@ wb_schedule_ttl() {
 	nohup bash -c '
 		sleep "$1"
 		[ "$(docker inspect -f "{{.Id}}" test 2>/dev/null || true)" = "$2" ] \
-			&& docker compose -f "$3" stop >/dev/null 2>&1
-	' _ "$((minutes * 60))" "$cid" "$COMPOSE_FILE" >/dev/null 2>&1 &
+			&& docker compose -f "$3" stop >/dev/null 2>&1 \
+			&& docker stop "$4" >/dev/null 2>&1
+	' _ "$((minutes * 60))" "$cid" "$COMPOSE_FILE" "$WB_K8S_NODE" >/dev/null 2>&1 &
 	echo $! > "$WB_TTL_PIDFILE"
 	disown 2>/dev/null || true
 }
@@ -658,7 +668,7 @@ cmd_install() {
 cmd_up() {
 	# Default to a 60-minute auto-stop (override with --ttl N / WB_TTL_MINUTES,
 	# disable with --no-ttl). Collect everything else for cmd_install.
-	local ttl="${WB_TTL_MINUTES:-60}" reinstall=0 os_flag="" build_src=""
+	local ttl="${WB_TTL_MINUTES:-60}" reinstall=0 os_flag="" build_src="" launcher_flag=""
 	local passthru=() vsixes=() v
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -668,6 +678,7 @@ cmd_up() {
 			--ttl=*)     ttl="${1#--ttl=}" ;;
 			--os)        shift; os_flag="${1:-}" ;;
 			--os=*)      os_flag="${1#--os=}" ;;
+			--launcher=*) launcher_flag="${1#--launcher=}" ;;
 			--positron-build=*)
 				build_src="${1#--positron-build=}"
 				[ -n "$build_src" ] || { wb_parse_build_source ""; exit 1; } ;;
@@ -701,6 +712,14 @@ cmd_up() {
 	# Validate before anything slow happens -- a typo here otherwise surfaces as
 	# a confusing Docker or package-manager error minutes later.
 	wb_os_valid "${WB_OS}" || exit 1
+	# Same precedence as the OS: the flag, then .env, then the stack that exists.
+	[ -n "$launcher_flag" ] && WB_LAUNCHER="$launcher_flag"
+	WB_LAUNCHER="$(wb_launcher_mode)"; export WB_LAUNCHER
+	case "$WB_LAUNCHER" in
+		local) : ;;
+		k8s)   wb_k8s_require_tools ;;
+		*)     echo "Invalid --launcher value: '${WB_LAUNCHER}' (expected: local or k8s)" >&2; exit 1 ;;
+	esac
 	# Drives the `image:` in the compose file. Changing it makes Compose recreate
 	# the test container, which wipes the in-container install, so switching OS
 	# always costs a reinstall (reported below rather than left to look spurious).
@@ -824,6 +843,15 @@ cmd_up() {
 		echo "  to   ${WB_TEST_IMAGE}"
 		echo "This recreates the container, so Workbench and Positron get reinstalled."
 	fi
+	# The two launcher modes have different volumes, so a switch also recreates the
+	# container. A cluster from the other mode holds the old volumes.
+	local running_launcher
+	running_launcher="$(WB_LAUNCHER="" wb_launcher_mode)"
+	if [ -n "$running_image" ] && [ "$running_launcher" != "$WB_LAUNCHER" ]; then
+		echo "Switching the launcher from ${running_launcher} to ${WB_LAUNCHER}."
+		echo "This recreates the container, so Workbench and Positron get reinstalled."
+		[ "$running_launcher" = k8s ] && wb_k8s_down
+	fi
 	# --remove-orphans clears a leftover container from a prior run under a
 	# different service name that would otherwise hold the same ports.
 	wb_compose up -d --remove-orphans
@@ -842,6 +870,7 @@ cmd_up() {
 	wb_fetch_scripts
 	if wb_installed && [ "$reinstall" -eq 0 ]; then
 		wb_ensure_workbench
+		[ "$WB_LAUNCHER" = k8s ] && wb_k8s_up
 		[ -n "$build_src" ] && wb_apply_positron_build
 		for v in ${vsixes[@]+"${vsixes[@]}"}; do wb_install_vsix "$v"; done
 		wb_print_ready
@@ -852,21 +881,22 @@ cmd_up() {
 	fi
 	cmd_install ${passthru[@]+"${passthru[@]}"}
 	wb_ensure_workbench
+	[ "$WB_LAUNCHER" = k8s ] && wb_k8s_up
 	[ -n "$build_src" ] && wb_apply_positron_build
 	for v in ${vsixes[@]+"${vsixes[@]}"}; do wb_install_vsix "$v"; done
 	# The installer printed its own summary; reprint it when something changed
 	# after it.
-	if [ -n "$build_src" ] || [ "${#vsixes[@]}" -gt 0 ]; then
+	if [ -n "$build_src" ] || [ "${#vsixes[@]}" -gt 0 ] || [ "$WB_LAUNCHER" = k8s ]; then
 		wb_print_ready
 	fi
 	wb_schedule_ttl "$ttl"
 	wb_print_ttl "$ttl"
 }
 
-cmd_stop() { wb_cancel_ttl; wb_compose stop; echo ""; echo "Paused (volumes preserved). Resume with 'npm run pwb'"; }
+cmd_stop() { wb_cancel_ttl; wb_k8s_stop; wb_compose stop; echo ""; echo "Paused (volumes preserved). Resume with 'npm run pwb'"; }
 # -v removes the named volumes (postgres-data, connect-data, connect_tokens)
 # too; without it they leak and a later run reuses stale Postgres/Connect state.
-cmd_down() { wb_cancel_ttl; wb_compose down --remove-orphans --volumes; echo ""; echo "Stack torn down. Next 'npm run pwb' will reinstall."; }
+cmd_down() { wb_cancel_ttl; wb_k8s_down; wb_compose down --remove-orphans --volumes; echo ""; echo "Stack torn down. Next 'npm run pwb' will reinstall."; }
 
 wb_versions() {
 	local wb pos
@@ -945,6 +975,7 @@ wb_print_ready() {
 	printf 'Workbench version:   %s\n' "$wb"
 	[ -n "$src" ] && printf 'Workbench build:     %s\n' "$src"
 	[ -n "$creds" ] && printf 'Credentials:         %s\n' "$creds"
+	wb_k8s_print_status
 	printf 'Workbench URL:       %s  (user1 / WB_PASSWORD)\n' "http://localhost:8787"
 	printf 'Connect URL:         %s\n' "http://localhost:3939"
 	echo ''
@@ -997,6 +1028,11 @@ USAGE
                              a stack exists, a bare 'npm run pwb' stays on its OS.
                              opensuse15 is x86_64-only upstream, so on Apple Silicon it
                              runs as an emulated amd64 container (slow, but correct).
+  npm run pwb -- --launcher=k8s
+                             Start each session as a pod in a local k3d cluster, in place
+                             of a process in the test container (--launcher=local, the
+                             default). Needs k3d. Switching recreates the container, so it
+                             reinstalls. WB_LAUNCHER in .env does the same.
   npm run pwb -- --credentials=<type>
                              Install with a managed data source: databricks, snowflake,
                              azure, or aws (set the provider's vars in .env first).
@@ -1050,7 +1086,7 @@ main() {
 	case "$sub" in
 		up)          cmd_up "$@" ;;
 		# Flag-style invocations (no explicit "up") route to cmd_up with the flag.
-		--reinstall|--ttl|--ttl=*|--no-ttl|--os|--os=*|--credentials=*|--workbench=*|--positron=*|--positron-build=*|--vsix=*) cmd_up "$sub" "$@" ;;
+		--reinstall|--ttl|--ttl=*|--no-ttl|--os|--os=*|--launcher=*|--credentials=*|--workbench=*|--positron=*|--positron-build=*|--vsix=*) cmd_up "$sub" "$@" ;;
 		status)      cmd_status "$@" ;;
 		logs)        cmd_logs "$@" ;;
 		shell)       cmd_shell "$@" ;;
