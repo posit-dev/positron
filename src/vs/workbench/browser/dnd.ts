@@ -521,6 +521,20 @@ export class CompositeDragAndDropObserver extends Disposable {
 		this.transferData.setData([type === 'view' ? new DraggedViewIdentifier(id) : new DraggedCompositeIdentifier(id)], type === 'view' ? DraggedViewIdentifier.prototype : DraggedCompositeIdentifier.prototype);
 	}
 
+	// --- Start Positron ---
+	/**
+	 * Ends the drag of a view group tab that was dropped on a target this
+	 * observer does not know, such as the editor area. The drop closes the
+	 * dragged tab, and a removed element gets no drag end event.
+	 */
+	positronEndCompositeDrag(eventData: DragEvent): void {
+		const data = this.readDragData('composite');
+		if (data) {
+			this.onDragEnd.fire({ eventData, dragAndDropData: data });
+		}
+	}
+	// --- End Positron ---
+
 	registerTarget(element: HTMLElement, callbacks: ICompositeDragAndDropObserverCallbacks): IDisposable {
 		const disposableStore = new DisposableStore();
 		disposableStore.add(new DragAndDropObserver(element, {

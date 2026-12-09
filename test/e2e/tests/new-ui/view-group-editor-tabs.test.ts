@@ -88,6 +88,35 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		});
 	});
 
+	test('Session moves to an editor tab and back by drag and drop', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		const editorArea = page.locator('.part.editor .editor-group-container').first();
+
+		await test.step('Dropping the Session tab on the editor area opens it in an editor tab', async () => {
+			await rightColumn.dragAndDrop(rightColumn.tab('Session'), editorArea);
+			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
+			await rightColumn.expectOpenTabs(['Console']);
+			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+		});
+
+		await test.step('Dropping the editor tab on the right column opens Session there', async () => {
+			await rightColumn.dragAndDrop(rightColumn.editorTab('Session'), rightColumn.column);
+			await expect(rightColumn.editorTab('Session')).toHaveCount(0);
+			await rightColumn.expectOpenTabs(['Console', 'Session']);
+			await rightColumn.expectActiveTab('Session');
+			await expect(rightColumn.column.getByText('Variables created in your session appear here.')).toBeVisible();
+		});
+	});
+
+	test('Dropping a tab that is not on the list on the editor area opens nothing', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.dragAndDrop(rightColumn.tab('Console'), page.locator('.part.editor .editor-group-container').first());
+
+		await rightColumn.expectOpenTabs(['Console', 'Session']);
+		await expect(rightColumn.editorTab('Console')).toHaveCount(0);
+	});
+
 	test('A view group that is not on the list stays in the right column', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 

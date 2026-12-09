@@ -18,3 +18,17 @@
 .positron-view-group-editor .monaco-pane-view .pane > .pane-header.expanded > .actions {
 	display: initial;
 }
+
+/* The right column shows the editor drop color while a view group's editor tab is dragged over it. */
+.monaco-workbench .part.auxiliarybar.positron-view-group-drop-target {
+	position: relative;
+}
+
+.monaco-workbench .part.auxiliarybar.positron-view-group-drop-target::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	pointer-events: none;
+	background-color: var(--vscode-editorGroup-dropBackground);
+}

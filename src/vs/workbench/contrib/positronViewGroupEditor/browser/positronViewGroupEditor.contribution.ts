@@ -31,6 +31,7 @@ import { editorGroupsToRemove, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_G
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
 import { PositronViewGroupEditorPane } from './positronViewGroupEditorPane.js';
 import { IPositronViewGroupEditorService, PositronViewGroupEditorService, summarizeEditorGroups } from './positronViewGroupEditorService.js';
+import { PositronViewGroupRightColumnDropContribution } from './positronViewGroupRightColumnDrop.js';
 
 registerSingleton(IPositronViewGroupEditorService, PositronViewGroupEditorService, InstantiationType.Delayed);
 
@@ -201,3 +202,4 @@ export class PositronViewGroupEditorContribution extends Disposable implements I
 }
 
 registerWorkbenchContribution2(PositronViewGroupEditorContribution.ID, PositronViewGroupEditorContribution, WorkbenchPhase.BlockRestore);
+registerWorkbenchContribution2(PositronViewGroupRightColumnDropContribution.ID, PositronViewGroupRightColumnDropContribution, WorkbenchPhase.AfterRestored);

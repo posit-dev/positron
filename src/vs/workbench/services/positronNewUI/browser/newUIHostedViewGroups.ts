@@ -5,6 +5,7 @@
 
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { PaneComposite } from '../../../browser/panecomposite.js';
+import { IEditorGroup } from '../../editor/common/editorGroupsService.js';
 
 /** A right column view group's content, built and ready to be put into a parent element. */
 export interface IPositronBuiltViewGroup {
@@ -38,6 +39,13 @@ export interface IPositronViewGroupSource {
  * tab.
  */
 export interface IPositronViewGroupHost {
+	/** Whether the view group can show in an editor tab. */
+	canMoveToEditor(groupId: string): boolean;
+	/**
+	 * Moves a view group from the right column into an editor tab and focuses it.
+	 * @param editorGroup The editor group to open the tab in. The active one by default.
+	 */
+	moveToEditor(groupId: string, editorGroup?: IEditorGroup): Promise<boolean>;
 	/** Whether the view group is in an editor tab now. */
 	isHosted(groupId: string): boolean;
 	/** Whether the view group's editor tab is the visible tab of its editor group. */
@@ -76,6 +84,10 @@ class PositronHostedViewGroups {
 
 	isVisible(groupId: string): boolean {
 		return this.host?.isVisible(groupId) ?? false;
+	}
+
+	canMoveToEditor(groupId: string): boolean {
+		return this.host?.canMoveToEditor(groupId) ?? false;
 	}
 
 	fireVisibility(groupId: string, visible: boolean): void {

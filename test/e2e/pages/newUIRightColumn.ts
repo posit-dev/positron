@@ -225,4 +225,23 @@ export class NewUIRightColumn {
 			await expect(this.code.driver.currentPage.locator(EDITOR_AREA_WITH_FOCUS)).toBeVisible();
 		});
 	}
+
+	/**
+	 * Action: Drag an element and drop it on the middle of another one. The
+	 * pointer moves in small steps, because a drop target in the workbench
+	 * accepts a drop only after it saw the pointer move over it.
+	 */
+	async dragAndDrop(source: Locator, target: Locator): Promise<void> {
+		await test.step('Drag and drop', async () => {
+			const page = this.code.driver.currentPage;
+			const box = await target.boundingBox();
+			if (!box) {
+				throw new Error('The drop target is not visible');
+			}
+			await source.hover();
+			await page.mouse.down();
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+			await page.mouse.up();
+		});
+	}
 }
