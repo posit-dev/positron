@@ -78,6 +78,7 @@
 		"vscode-languageclient": "^12.0.0"
 	},
 	"devDependencies": {
+		"@types/minimatch": "^3.0.3",
 		"@types/node": "^20.19.24",
 		"@types/vscode": "^1.108.0"
 	}
