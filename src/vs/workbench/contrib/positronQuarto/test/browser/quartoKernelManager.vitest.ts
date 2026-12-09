@@ -12,7 +12,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { InMemoryStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { INotification, INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { INotification, INotificationHandle, INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { TestRuntimeStartupService } from '../../../../services/runtimeStartup/test/common/testRuntimeStartupService.js';
 import { ILanguageRuntimeExit, ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeStartupPhase, LanguageRuntimeStartupBehavior, LanguageRuntimeSessionLocation, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, INotebookLanguageRuntimeSession, IRuntimeSessionService, IStartNewRuntimeSessionOptions, IUpdateNotebookSessionUriOptions, RuntimeStartMode, IRuntimeSessionStartReason, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -83,6 +83,13 @@ describe('QuartoKernelManager', () => {
 	let startupPhase: RuntimeStartupPhase;
 	let startupPhaseEmitter: Emitter<RuntimeStartupPhase>;
 	let notifications: INotification[];
+	let closedNotifications: INotification[];
+	let notificationHandles: INotificationHandle[];
+	let onShutdownFailure: (() => void) | undefined;
+	let warnings: string[];
+	let shutdownFailure: Error | undefined;
+	let deletedSessionIds: string[];
+	let deletedBeforeStart: string[][];
 
 	// Mutable state for mocks that tests can override
 	let primaryLanguage: string;
@@ -124,6 +131,13 @@ describe('QuartoKernelManager', () => {
 		startupPhase = RuntimeStartupPhase.Complete;
 		startupPhaseEmitter = disposables.add(new Emitter());
 		notifications = [];
+		closedNotifications = [];
+		notificationHandles = [];
+		onShutdownFailure = undefined;
+		warnings = [];
+		shutdownFailure = undefined;
+		deletedSessionIds = [];
+		deletedBeforeStart = [];
 		primaryLanguage = 'python';
 		registeredRuntimes = [pythonRuntime1, pythonRuntime2, rRuntime1];
 
@@ -147,6 +161,7 @@ describe('QuartoKernelManager', () => {
 
 		const mockRuntimeSessionService = stubInterface<IRuntimeSessionService>({
 			async startNewRuntimeSession(runtimeId: string, _name: string, _mode: LanguageRuntimeSessionMode, notebookUri: URI | undefined, startReason: IRuntimeSessionStartReason, _startMode?: RuntimeStartMode, _activate?: boolean, options?: IStartNewRuntimeSessionOptions) {
+				deletedBeforeStart.push([...deletedSessionIds]);
 				startedRuntimeIds.push(runtimeId);
 				lastStartedNotebookUri = notebookUri;
 				startReasons.push(startReason);
@@ -174,7 +189,20 @@ describe('QuartoKernelManager', () => {
 			},
 			getNotebookSessionForNotebookUri(uri: URI) { return notebookSessions.get(uri.toString()); },
 			getActiveSessions() { return activeSessions; },
-			async shutdownNotebookSession(uri: URI) { shutdownUris.push(uri); },
+			async shutdownNotebookSession(uri: URI) {
+				shutdownUris.push(uri);
+				if (shutdownFailure) {
+					onShutdownFailure?.();
+					throw shutdownFailure;
+				}
+			},
+			async deleteSession(sessionId: string) {
+				// Deleting a session takes a moment; a kernel must not start
+				// before it finishes.
+				await timeout(0);
+				deletedSessionIds.push(sessionId);
+				return true;
+			},
 			async restartSession() { return restartResult; },
 			onDidStartRuntime: startRuntimeEmitter.event,
 		});
@@ -230,11 +258,20 @@ describe('QuartoKernelManager', () => {
 			mockEditorService,
 			new NullLogService(),
 			stubInterface<INotificationService>({
-				warn: vi.fn(),
+				warn: vi.fn((message: string) => { warnings.push(message); }),
 				info: vi.fn(),
 				notify: vi.fn((notification: INotification) => {
 					notifications.push(notification);
-					return stubInterface();
+					const onDidClose = disposables.add(new Emitter<void>());
+					const handle = stubInterface<INotificationHandle>({
+						onDidClose: onDidClose.event,
+						close() {
+							closedNotifications.push(notification);
+							onDidClose.fire();
+						},
+					});
+					notificationHandles.push(handle);
+					return handle;
 				}),
 			}),
 			new TestConfigurationService(),
@@ -744,6 +781,194 @@ describe('QuartoKernelManager', () => {
 			}
 
 			expect(startedRuntimeIds.length).toBe(2);
+		});
+	});
+
+	describe('when the old kernel does not shut down in time during a kernel change', () => {
+		const waitingMessage = 'Waiting for Python 3.11 to shut down before starting Python 3.12.';
+		let oldSessionEnd: Emitter<ILanguageRuntimeExit>;
+		let oldSessionState: RuntimeState;
+		let forceQuit: () => Promise<void>;
+		let forceQuitCalls: number;
+
+		beforeEach(async () => {
+			oldSessionEnd = disposables.add(new Emitter<ILanguageRuntimeExit>());
+			oldSessionState = RuntimeState.Exiting;
+			forceQuitCalls = 0;
+			forceQuit = async () => { oldSessionEnd.fire(stubInterface<ILanguageRuntimeExit>({})); };
+			announcedSessions.set('session-0', stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'session-0',
+				runtimeMetadata: pythonRuntime1,
+				metadata: stubInterface<ILanguageRuntimeSession['metadata']>({ notebookUri: docUri, sessionMode: LanguageRuntimeSessionMode.Notebook }),
+				getRuntimeState: () => oldSessionState,
+				onDidChangeRuntimeState: Event.None,
+				onDidCompleteStartup: Event.None,
+				onDidEncounterStartupFailure: Event.None,
+				onDidEndSession: oldSessionEnd.event,
+				async shutdown(_reason: RuntimeExitReason) { /* no-op */ },
+				forceQuit() {
+					forceQuitCalls++;
+					return forceQuit();
+				},
+			}));
+			oldSessionState = RuntimeState.Idle;
+			await kernelManager.ensureKernelForDocument(docUri);
+			oldSessionState = RuntimeState.Exiting;
+			startedRuntimeIds.length = 0;
+			shutdownFailure = new Error('Timed out waiting for runtime to finish exiting.');
+		});
+
+		function endOldSession() {
+			oldSessionState = RuntimeState.Exited;
+			oldSessionEnd.fire(stubInterface<ILanguageRuntimeExit>({}));
+		}
+
+		async function runForceQuit() {
+			const action = notifications[0]?.actions?.primary?.[0];
+			expect(action?.id).toBe('quartoKernel.forceQuit');
+			await action?.run();
+		}
+
+		it('waits for the old kernel to end, then starts the new one', async () => {
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+			const whileWaiting = {
+				started: [...startedRuntimeIds],
+				state: kernelManager.getKernelState(docUri),
+				tracked: kernelManager.getSessionForDocument(docUri)?.sessionId,
+				notifications: notifications.map(n => ({ message: n.message, progress: n.progress })),
+				warnings: [...warnings],
+			};
+
+			endOldSession();
+			const session = await changed;
+
+			expect({
+				whileWaiting,
+				started: startedRuntimeIds,
+				deleted: deletedBeforeStart.at(-1),
+				closed: closedNotifications.length,
+				session: session?.sessionId,
+			}).toEqual({
+				whileWaiting: {
+					started: [],
+					state: QuartoKernelState.ShuttingDown,
+					tracked: 'session-0',
+					notifications: [{ message: waitingMessage, progress: { infinite: true } }],
+					warnings: [],
+				},
+				started: [pythonRuntime2.runtimeId],
+				deleted: ['session-0'],
+				closed: 1,
+				session: 'session-1',
+			});
+		});
+
+		it('starts at once when the old kernel ended as the shutdown timed out', async () => {
+			// The end event fires just before the service reports the timeout.
+			onShutdownFailure = endOldSession;
+			await kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+
+			expect({ started: startedRuntimeIds, notifications: notifications.length, warnings })
+				.toEqual({ started: [pythonRuntime2.runtimeId], notifications: 0, warnings: [] });
+		});
+
+		it('waits for the end event even when the old kernel already reports Exited', async () => {
+			// `Exited` can come before the end event, and the session keeps
+			// the document's notebook URI until the end event.
+			oldSessionState = RuntimeState.Exited;
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+			const startedBeforeEnd = [...startedRuntimeIds];
+
+			oldSessionEnd.fire(stubInterface<ILanguageRuntimeExit>({}));
+			await changed;
+
+			expect({ startedBeforeEnd, started: startedRuntimeIds })
+				.toEqual({ startedBeforeEnd: [], started: [pythonRuntime2.runtimeId] });
+		});
+
+		it('force-quits the old kernel, then starts the new one', async () => {
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+
+			await runForceQuit();
+			await changed;
+
+			expect({ forceQuitCalls, started: startedRuntimeIds })
+				.toEqual({ forceQuitCalls: 1, started: [pythonRuntime2.runtimeId] });
+		});
+
+		it('does not start the new kernel when the old one cannot be force-quit', async () => {
+			forceQuit = async () => { throw new Error('process not found'); };
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+
+			await runForceQuit();
+			const session = await changed;
+
+			expect({ session, started: startedRuntimeIds, warnings }).toEqual({
+				session: undefined,
+				started: [],
+				warnings: ['Failed to shut down Python 3.11 while switching to Python 3.12: process not found'],
+			});
+		});
+
+		it('a second kernel change during the wait replaces the first', async () => {
+			const first = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+			const second = kernelManager.changeKernelForDocument(docUri, rRuntime1.runtimeId);
+			await timeout(0);
+
+			endOldSession();
+			const [firstSession, secondSession] = await Promise.all([first, second]);
+
+			expect({
+				first: firstSession,
+				second: secondSession?.sessionId,
+				started: startedRuntimeIds,
+				notifications: notifications.length,
+			}).toEqual({ first: undefined, second: 'session-1', started: [rRuntime1.runtimeId], notifications: 1 });
+		});
+
+		it('does not start a kernel for a document closed during the wait', async () => {
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+
+			editorlessUris = [docUri];
+			closeEditorEmitter.fire(stubInterface<IEditorCloseEvent>({ editor: stubInterface<EditorInput>({ resource: docUri }) }));
+			await timeout(150);
+			endOldSession();
+			const session = await changed;
+
+			expect({ session, started: startedRuntimeIds, deleted: deletedSessionIds, warnings })
+				.toEqual({ session: undefined, started: [], deleted: ['session-0'], warnings: [] });
+		});
+
+		it('shows the wait again when a cell runs after the notification was closed', async () => {
+			const changed = kernelManager.changeKernelForDocument(docUri, pythonRuntime2.runtimeId);
+			await timeout(0);
+
+			// The user closes the notification.
+			notificationHandles[0].close();
+			const ensured = kernelManager.ensureKernelForDocument(docUri);
+			await timeout(0);
+			const shownAgain = notifications.map(n => n.message);
+
+			endOldSession();
+			const [changedSession, ensuredSession] = await Promise.all([changed, ensured]);
+
+			expect({
+				shownAgain,
+				changed: changedSession?.sessionId,
+				ensured: ensuredSession?.sessionId,
+				started: startedRuntimeIds,
+			}).toEqual({
+				shownAgain: [waitingMessage, waitingMessage],
+				changed: 'session-1',
+				ensured: 'session-1',
+				started: [pythonRuntime2.runtimeId],
+			});
 		});
 	});
 

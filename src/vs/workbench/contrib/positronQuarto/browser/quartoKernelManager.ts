@@ -7,12 +7,13 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { DeferredPromise, raceTimeout } from '../../../../base/common/async.js';
 import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
 import { toAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
+import { INotificationHandle, INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { localize } from '../../../../nls.js';
 import {
@@ -21,6 +22,7 @@ import {
 	RuntimeStartMode,
 	SessionStartReasonId,
 } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { FORCE_QUIT_GRACE_MS } from '../../../services/runtimeSession/common/runtimeSession.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeStartupPhase, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
@@ -147,6 +149,30 @@ interface DocumentKernelInfo {
 	startupCancellation: CancellationTokenSource | undefined;
 }
 
+/**
+ * A session that did not end within the shutdown grace period while the
+ * document's kernel was being changed. The session stays tracked for the
+ * document until it ends.
+ */
+interface PendingSessionEnd {
+	/** Resolves true when the session ends, false when it cannot be stopped. */
+	readonly ended: Promise<boolean>;
+
+	/** Shows the wait notification again if the user closed it. */
+	reveal(): void;
+
+	/** Stops waiting, as if the session could not be stopped. */
+	cancel(): void;
+}
+
+/**
+ * A kernel change that is waiting for the document's old session to end.
+ */
+interface PendingKernelChange {
+	readonly cancellation: CancellationTokenSource;
+	readonly result: Promise<ILanguageRuntimeSession | undefined>;
+}
+
 /** Storage key for persisted kernel selections. */
 const STORAGE_KEY_KERNEL_BINDINGS = 'positronQuarto.kernelBindings';
 
@@ -170,6 +196,12 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	 * URI, until the untitled editor closes.
 	 */
 	private readonly _savedAsTargets = new ResourceMap<URI>();
+
+	/** Old sessions still shutting down after a kernel change, by document. */
+	private readonly _pendingSessionEnds = new ResourceMap<PendingSessionEnd>();
+
+	/** Kernel changes waiting for the old session to end, by document. */
+	private readonly _pendingKernelChanges = new ResourceMap<PendingKernelChange>();
 
 	/** Pending cleanup timeouts, tracked so they can be cancelled on dispose */
 	private readonly _pendingCleanupTimeouts = new Set<ReturnType<typeof setTimeout>>();
@@ -642,6 +674,24 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		token?: CancellationToken,
 		options?: { silent?: boolean }
 	): Promise<ILanguageRuntimeSession | undefined> {
+		// An old session that is still shutting down holds the document's
+		// notebook URI, so nothing can start until it ends. Use the kernel the
+		// pending change starts, if any.
+		const pendingChange = this._pendingKernelChanges.get(documentUri);
+		const pendingEnd = this._pendingSessionEnds.get(documentUri);
+		pendingEnd?.reveal();
+		if (pendingChange) {
+			const changed = await pendingChange.result;
+			if (changed) {
+				return changed;
+			}
+		} else if (pendingEnd) {
+			await pendingEnd.ended;
+		}
+		if (token?.isCancellationRequested) {
+			return undefined;
+		}
+
 		// Check for existing session in our tracking
 		const existing = this._documentKernels.get(documentUri);
 		if (existing?.session) {
@@ -725,12 +775,32 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	/**
 	 * Try to shut down the kernel for a document, throwing any errors to the caller.
 	 *
+	 * If a kernel change is waiting for the document's old session to end,
+	 * this cancels the change and waits for that session instead.
+	 *
 	 * @param documentUri The URI of the document whose kernel should be shut down.
 	 *
 	 * @returns A promise that resolves when the kernel has been shut down, or
 	 * rejects if an error occurs during shutdown.
 	 */
 	async tryShutdownKernelForDocument(documentUri: URI): Promise<void> {
+		const pendingEnd = this._pendingSessionEnds.get(documentUri);
+		if (pendingEnd) {
+			this._pendingKernelChanges.get(documentUri)?.cancellation.cancel();
+			await pendingEnd.ended;
+			return;
+		}
+		await this._shutdownKernel(documentUri, false);
+	}
+
+	/**
+	 * Shut down the kernel for a document.
+	 *
+	 * @param documentUri The URI of the document whose kernel should be shut down.
+	 * @param keepLiveSession Whether to keep tracking a session that is still
+	 * running when the shutdown fails, so the caller can wait for it to end.
+	 */
+	private async _shutdownKernel(documentUri: URI, keepLiveSession: boolean): Promise<void> {
 		const info = this._documentKernels.get(documentUri);
 		if (!info) {
 			return;
@@ -754,24 +824,45 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 				RuntimeExitReason.Shutdown,
 				'Quarto kernel shutdown',
 			);
-		} finally {
-			// For cleanup, we want to. dispose of listeners, then fire the state-change
-			// event while the _documentKernels entry is still present, then delete the entry.
-			// _setKernelState must run before _documentKernels.delete so that the state change
-			// event fires.
-			info.disposables.dispose();
-			if (info.session) {
-				this._documentsWithEndedSession.add(documentUri);
+		} catch (error) {
+			// The session listener clears `info.session` when the session
+			// ends, so a session that is still set has not ended.
+			if (!keepLiveSession || !info.session) {
+				this._releaseDocumentKernel(documentUri, info);
 			}
-			this._setKernelState(documentUri, QuartoKernelState.None);
-			this._documentKernels.delete(documentUri);
+			throw error;
 		}
+		this._releaseDocumentKernel(documentUri, info);
+	}
+
+	/**
+	 * Stop tracking a document's kernel after its session has shut down.
+	 */
+	private _releaseDocumentKernel(documentUri: URI, info: DocumentKernelInfo): void {
+		// Dispose of listeners, then fire the state-change event while the
+		// _documentKernels entry is still present, then delete the entry.
+		// _setKernelState must run before _documentKernels.delete so that the
+		// state change event fires.
+		info.disposables.dispose();
+		if (this._documentKernels.get(documentUri) !== info) {
+			return;
+		}
+		if (info.session) {
+			this._documentsWithEndedSession.add(documentUri);
+		}
+		this._setKernelState(documentUri, QuartoKernelState.None);
+		this._documentKernels.delete(documentUri);
 	}
 
 	async restartKernelForDocument(
 		documentUri: URI,
 		token?: CancellationToken
 	): Promise<ILanguageRuntimeSession | undefined> {
+		// The old session of a kernel change is shutting down; use the new one.
+		if (this._pendingSessionEnds.has(documentUri)) {
+			return this.ensureKernelForDocument(documentUri, token);
+		}
+
 		const info = this._documentKernels.get(documentUri);
 		if (info?.session) {
 			const sessionId = info.session.sessionId;
@@ -815,26 +906,220 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		this._kernelBindings.set(documentUri.toString(), runtimeId);
 		this._persistKernelBindings();
 
-		// Shut down any existing session; if this fails, warn but continue
-		// so that the user can still switch to the new kernel.
-		const oldRuntimeName = this._documentKernels.get(documentUri)?.session?.runtimeMetadata.runtimeName;
+		// A newer change replaces one that is still waiting for the old session.
+		this._pendingKernelChanges.get(documentUri)?.cancellation.cancel();
+		const cancellation = new CancellationTokenSource();
+		const result = this._changeKernel(documentUri, runtime, cancellation.token);
+		const change: PendingKernelChange = { cancellation, result };
+		this._pendingKernelChanges.set(documentUri, change);
 		try {
-			await this.tryShutdownKernelForDocument(documentUri);
-		} catch (error) {
-			this._logService.error(`[QuartoKernelManager] Failed to shut down existing kernel for ${documentUri.toString()}:`, error);
-			this._notificationService.warn(
-				localize(
-					'quartoKernel.shutdownFailed',
-					"Failed to shut down {0} while switching to {1}: {2}",
-					oldRuntimeName ?? 'the previous kernel',
-					runtime.runtimeName,
-					toErrorMessage(error)
-				)
-			);
+			return await result;
+		} finally {
+			if (this._pendingKernelChanges.get(documentUri) === change) {
+				this._pendingKernelChanges.delete(documentUri);
+			}
+			cancellation.dispose();
+		}
+	}
+
+	/**
+	 * Stop the document's kernel, then start the given runtime.
+	 *
+	 * An old session that does not end within the shutdown grace period is
+	 * waited for, because it holds the document's notebook URI until it ends
+	 * and a new kernel cannot start before then. How long a kernel takes to
+	 * exit depends on its cleanup and the hardware, so the wait offers a
+	 * forced quit instead of a longer timeout.
+	 */
+	private async _changeKernel(
+		documentUri: URI,
+		runtime: ILanguageRuntimeMetadata,
+		token: CancellationToken
+	): Promise<ILanguageRuntimeSession | undefined> {
+		if (!await this._stopKernelForChange(documentUri, runtime)) {
+			return undefined;
+		}
+		if (token.isCancellationRequested) {
+			this._logService.debug(`[QuartoKernelManager] Kernel change cancelled for ${documentUri.toString()}`);
+			return undefined;
+		}
+		return this._startKernelOrShowError(documentUri, token, runtime);
+	}
+
+	/**
+	 * Stop the document's kernel before a kernel change.
+	 *
+	 * @returns Whether the new kernel can start: false when the old session
+	 * could not be stopped.
+	 */
+	private async _stopKernelForChange(documentUri: URI, runtime: ILanguageRuntimeMetadata): Promise<boolean> {
+		// An earlier change is already waiting for the old session.
+		const pendingEnd = this._pendingSessionEnds.get(documentUri);
+		if (pendingEnd) {
+			pendingEnd.reveal();
+			return pendingEnd.ended;
 		}
 
-		// Start a new session with the specified runtime
-		return this._startKernelOrShowError(documentUri, undefined, runtime);
+		const info = this._documentKernels.get(documentUri);
+		const oldSession = info?.session;
+		try {
+			await this._shutdownKernel(documentUri, true);
+			return true;
+		} catch (error) {
+			if (info && oldSession && info.session === oldSession &&
+				this._documentKernels.get(documentUri) === info) {
+				this._logService.info(
+					`[QuartoKernelManager] ${oldSession.runtimeMetadata.runtimeName} did not shut down in time ` +
+					`for ${documentUri.toString()}; waiting for it to exit: ${toErrorMessage(error)}`);
+				return this._waitForSessionEnd(documentUri, info, oldSession, runtime).ended;
+			}
+
+			// The old session ended as the shutdown gave up waiting for it.
+			if (oldSession && !info?.session) {
+				this._logService.debug(`[QuartoKernelManager] ${oldSession.runtimeMetadata.runtimeName} ended as its shutdown timed out for ${documentUri.toString()}`);
+				return true;
+			}
+
+			// Warn but continue so that the user can still switch to the new
+			// kernel.
+			this._logService.error(`[QuartoKernelManager] Failed to shut down existing kernel for ${documentUri.toString()}:`, error);
+			this._showShutdownFailed(oldSession, runtime, error);
+			return true;
+		}
+	}
+
+	/**
+	 * Wait for an old session that did not shut down in time to end. Shows a
+	 * notification with a Force Quit action while waiting.
+	 *
+	 * @param documentUri The document the session belongs to.
+	 * @param info The document's kernel info, which stays tracked until the
+	 * session ends.
+	 * @param session The session to wait for.
+	 * @param runtime The runtime that starts once the session ends.
+	 */
+	private _waitForSessionEnd(
+		documentUri: URI,
+		info: DocumentKernelInfo,
+		session: ILanguageRuntimeSession,
+		runtime: ILanguageRuntimeMetadata
+	): PendingSessionEnd {
+		const disposables = new DisposableStore();
+		const ended = new DeferredPromise<boolean>();
+		let notification: INotificationHandle | undefined;
+		let forceQuitting = false;
+
+		// Wait for the end event, not the Exited state: the session keeps the
+		// notebook URI until the end event.
+		disposables.add(session.onDidEndSession(() => ended.complete(true)));
+
+		const forceQuit = async () => {
+			if (forceQuitting || ended.isSettled) {
+				return;
+			}
+			forceQuitting = true;
+			try {
+				// An exited session is ending already; do not force it.
+				if (session.getRuntimeState() !== RuntimeState.Exited) {
+					await session.forceQuit();
+				}
+				const didEnd = await raceTimeout(ended.p, FORCE_QUIT_GRACE_MS);
+				if (!didEnd && !ended.isSettled) {
+					throw new Error(`${session.runtimeMetadata.runtimeName} did not exit after a forced quit.`);
+				}
+			} catch (error) {
+				this._logService.error(`[QuartoKernelManager] Failed to force quit ${session.sessionId}:`, error);
+				this._showShutdownFailed(session, runtime, error);
+				ended.complete(false);
+			}
+		};
+
+		const reveal = () => {
+			if (notification || ended.isSettled) {
+				return;
+			}
+			const handle = this._notificationService.notify({
+				severity: Severity.Info,
+				message: localize(
+					'quartoKernel.waitingForShutdown',
+					"Waiting for {0} to shut down before starting {1}.",
+					session.runtimeMetadata.runtimeName,
+					runtime.runtimeName
+				),
+				progress: { infinite: true },
+				actions: {
+					primary: [
+						toAction({
+							id: 'quartoKernel.forceQuit',
+							label: localize('quartoKernel.forceQuit', "Force Quit"),
+							run: () => forceQuit(),
+						})
+					]
+				}
+			});
+			notification = handle;
+			disposables.add(Event.once(handle.onDidClose)(() => {
+				if (notification === handle) {
+					notification = undefined;
+				}
+			}));
+		};
+
+		// Clean up before anything waiting on the session goes on: deleting
+		// the session clears the document's notebook URI in the session
+		// service, which must happen before a new kernel registers there.
+		const cleanedUp = ended.p.then(async didEnd => {
+			notification?.close();
+			disposables.dispose();
+			if (didEnd) {
+				this._releaseDocumentKernel(documentUri, info);
+
+				// Remove the exited session, as a completed shutdown does, so
+				// that its console instance (if any) is cleaned up too.
+				try {
+					await this._runtimeSessionService.deleteSession(session.sessionId);
+				} catch (error) {
+					this._logService.debug(`[QuartoKernelManager] Could not delete session ${session.sessionId}: ${toErrorMessage(error)}`);
+				}
+			}
+			if (this._pendingSessionEnds.get(documentUri) === pending) {
+				this._pendingSessionEnds.delete(documentUri);
+			}
+			return didEnd;
+		});
+
+		const pending: PendingSessionEnd = {
+			ended: cleanedUp,
+			reveal,
+			cancel: () => {
+				notification?.close();
+				disposables.dispose();
+				ended.complete(false);
+			},
+		};
+		this._pendingSessionEnds.set(documentUri, pending);
+		reveal();
+
+		return pending;
+	}
+
+	/**
+	 * Warn that the old kernel did not shut down during a kernel change.
+	 */
+	private _showShutdownFailed(
+		oldSession: ILanguageRuntimeSession | undefined,
+		runtime: ILanguageRuntimeMetadata,
+		error: unknown
+	): void {
+		this._notificationService.warn(
+			localize(
+				'quartoKernel.shutdownFailed',
+				"Failed to shut down {0} while switching to {1}: {2}",
+				oldSession?.runtimeMetadata.runtimeName ?? 'the previous kernel',
+				runtime.runtimeName,
+				toErrorMessage(error)
+			)
+		);
 	}
 
 	getPreferredRuntimeForDocument(documentUri: URI): ILanguageRuntimeMetadata | undefined {
@@ -1354,6 +1639,14 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			clearTimeout(handle);
 		}
 		this._pendingCleanupTimeouts.clear();
+
+		// Stop waiting for old sessions and cancel the changes waiting on them
+		for (const [, change] of this._pendingKernelChanges) {
+			change.cancellation.cancel();
+		}
+		for (const [, pendingEnd] of this._pendingSessionEnds) {
+			pendingEnd.cancel();
+		}
 
 		// Shutdown all sessions
 		for (const [, info] of this._documentKernels) {
