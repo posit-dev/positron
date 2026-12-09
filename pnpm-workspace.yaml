@@ -228,6 +228,11 @@ overrides:
   qs@<6.14.1: ^6.14.1
   request>form-data: ^4.0.0
   '@jupyterlab/apputils>sanitize-html': ^2.17.7
+  # Positron pins @playwright/test at the root (1.64.0), and CI installs browsers for that version only.
+  # Upstream's test/integration/browser and test/unit ask for ^1.61.1, which pnpm resolves to their own
+  # 1.61.1, so the browser integration and unit tests launched a Chromium that was never downloaded.
+  # Only @playwright/test: overriding playwright itself would also move @vscode/test-web and @playwright/cli.
+  '@playwright/test': 1.64.0
   # --- End Positron ---
   kerberos@2.1.1>node-addon-api: 7.1.0
   koffi: 3.2.1

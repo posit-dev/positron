@@ -170,6 +170,7 @@ overrides:
   qs@<6.14.1: ^6.14.1
   request>form-data: ^4.0.0
   '@jupyterlab/apputils>sanitize-html': ^2.17.7
+  '@playwright/test': 1.64.0
   kerberos@2.1.1>node-addon-api: 7.1.0
   koffi: 3.2.1
   serialize-javascript: ^7.0.3
@@ -3176,8 +3177,8 @@ importers:
   scripts:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.61.1
+        specifier: 1.64.0
+        version: 1.64.0
       '@vscode/test-electron':
         specifier: ^2.4.0
         version: 2.4.0
@@ -3215,8 +3216,8 @@ importers:
   test/componentFixtures/playwright:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.61.1
+        specifier: 1.64.0
+        version: 1.64.0
       '@types/node':
         specifier: 24.x
         version: 24.12.4
@@ -3224,8 +3225,8 @@ importers:
   test/integration/browser:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.61.1
+        specifier: 1.64.0
+        version: 1.64.0
       '@types/minimist':
         specifier: ^1.2.1
         version: 1.2.1
@@ -3257,8 +3258,8 @@ importers:
   test/monaco:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.61.1
+        specifier: 1.64.0
+        version: 1.64.0
       '@types/chai':
         specifier: ^4.2.14
         version: 4.2.14
@@ -3342,8 +3343,8 @@ importers:
   test/unit:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.61.1
+        specifier: 1.64.0
+        version: 1.64.0
       '@types/glob':
         specifier: ^5.0.38
         version: 5.0.38
@@ -5458,7 +5459,7 @@ packages:
   '@midleman/github-actions-reporter@1.10.1':
     resolution: {integrity: sha512-G0kTVd8LyylE8fCvQd3CjNXbGAlCb5MO58sgKC1/PCqejz8OiVec8w5kprWFq+JRps4SkPtM4RImwO4iFHzbMQ==}
     peerDependencies:
-      '@playwright/test': ^1.42.1
+      '@playwright/test': 1.64.0
 
   '@modelcontextprotocol/sdk@1.32.2':
     resolution: {integrity: sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==}
@@ -6011,11 +6012,6 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  '@playwright/test@1.61.1':
-    resolution: {integrity: sha512-8nKv6+0RJSL9FE4jYOEGXnPeM/Hg12qZpmqzZjRh3qM0Y7c3z1mrOTfFLids72RDQYVh9WpLEfR5WdpNX4fkig==}
-    engines: {node: '>=18'}
-    hasBin: true
-
   '@playwright/test@1.64.0':
     resolution: {integrity: sha512-oTN9FNYuN6bqQMwiho6jJKLCG2/QOYCixGXuCjRmzOq23eODeukuY2XiAVoVpAECbuezMt1MHQjAiQxK8F+Y+g==}
     engines: {node: '>=20'}
@@ -6030,7 +6026,7 @@ packages:
   '@posit-dev/playwright-reporter@0.55.4':
     resolution: {integrity: sha512-QwhK58u/eSy6K1ThzO/VkeqO+BbXhnco6/uP6m1oghCzAOA4nTUT0k/ewOtseSvaIz1uTT/E4oxHYKV4FIdFzg==}
     peerDependencies:
-      '@playwright/test': '>=1.40.0'
+      '@playwright/test': 1.64.0
 
   '@react-aria/focus@3.22.0':
     resolution: {integrity: sha512-ZfDOVuVhqDsM9mkNji3QUZ/d40JhlVgXrDkrfXylM1035QCrcTHN7m2DpbE95sU2A8EQb4wikvt5jM6K/73BPg==}
@@ -19253,10 +19249,6 @@ snapshots:
     dependencies:
       playwright: 1.64.0-alpha-1790635538000
       playwright-core: 1.64.0-alpha-1790635538000
-
-  '@playwright/test@1.61.1':
-    dependencies:
-      playwright: 1.61.1
 
   '@playwright/test@1.64.0':
     dependencies:
