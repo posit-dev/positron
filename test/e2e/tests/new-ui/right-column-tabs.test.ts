@@ -1,0 +1,163 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { test, expect, tags } from '../_test.setup';
+
+test.use({
+	suiteId: __filename,
+	extraSettings: {
+		'workbench.experimental.newUI': true,
+		// Keeps a macOS keychain prompt from blocking local runs.
+		'assistant.enabled': false,
+	}
+});
+
+const BUILT_IN_VIEW_GROUPS = ['Session', 'Help', 'Plots', 'Viewer', 'History', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports'];
+
+test.describe('New UI: Right Column Tabs', {
+	tag: [tags.LAYOUTS]
+}, () => {
+
+	// The tab row is Help, Console, with Console active. The row has room for about three tabs
+	// at the test window's size, so no test opens more than that.
+	test.beforeEach(async ({ app }) => {
+		await app.workbench.newUIRightColumn.resetTabs(['Help', 'Console']);
+	});
+
+	test('Close button closes the active tab and the neighboring tab takes over', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		// Console is last in the row, so the tab before it takes over.
+		await rightColumn.closeTab('Console');
+		await rightColumn.expectOpenTabs(['Help']);
+		await rightColumn.expectActiveTab('Help');
+
+		// Help is first in the row, so the tab after it takes over.
+		await rightColumn.openViewGroup('Console');
+		await rightColumn.tab('Help').click();
+		await rightColumn.expectActiveTab('Help');
+		await rightColumn.closeTab('Help');
+		await rightColumn.expectOpenTabs(['Console']);
+		await rightColumn.expectActiveTab('Console');
+	});
+
+	test('Keyboard closes tabs and moves focus to what takes over', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await test.step('Delete on the focused tab closes it', async () => {
+			await rightColumn.tab('Console').focus();
+			await page.keyboard.press('Delete');
+			await rightColumn.expectOpenTabs(['Help']);
+			await rightColumn.expectActiveTab('Help');
+			await expect(rightColumn.tab('Help')).toBeFocused();
+		});
+
+		await test.step('Tab reaches the close button and Enter closes the last tab', async () => {
+			await page.keyboard.press('Tab');
+			await expect(rightColumn.closeButton('Help')).toBeFocused();
+			await page.keyboard.press('Enter');
+			await rightColumn.expectViewsListShown();
+			await expect(rightColumn.viewsListRows.first()).toBeFocused();
+		});
+	});
+
+	test('Views list shows with no open tab and opens a view group', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.closeAllTabs();
+		await rightColumn.expectViewsListShown();
+
+		await test.step('The list has a row for each built-in view group', async () => {
+			await expect(rightColumn.viewsList.getByRole('heading', { name: 'Built In' })).toBeVisible();
+			await expect(rightColumn.viewsListRows).toHaveText(BUILT_IN_VIEW_GROUPS);
+		});
+
+		await test.step('Arrow keys, Home and End move between rows', async () => {
+			await rightColumn.viewsListRows.first().focus();
+			await page.keyboard.press('ArrowDown');
+			await expect(rightColumn.viewsListRow('Help')).toBeFocused();
+			await page.keyboard.press('End');
+			await expect(rightColumn.viewsListRow('Ports')).toBeFocused();
+			await page.keyboard.press('ArrowUp');
+			await expect(rightColumn.viewsListRow('Debug Console')).toBeFocused();
+			await page.keyboard.press('Home');
+			await expect(rightColumn.viewsListRow('Session')).toBeFocused();
+		});
+
+		await test.step('Enter opens the focused row as a tab', async () => {
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Enter');
+			await rightColumn.expectOpenTabs(['Help']);
+			await rightColumn.expectActiveTab('Help');
+			await expect(rightColumn.viewsList).toBeHidden();
+		});
+
+		await test.step('A click opens a row as a tab', async () => {
+			await rightColumn.closeTab('Help');
+			await rightColumn.openFromViewsList('Console');
+			await rightColumn.expectOpenTabs(['Console']);
+		});
+	});
+
+	test('Open tabs and the views list come back after a reload', async ({ app, hotKeys }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.tab('Help').click();
+		await rightColumn.expectActiveTab('Help');
+
+		await hotKeys.reloadWindow(true);
+		await rightColumn.expectOpenTabs(['Help', 'Console']);
+		await rightColumn.expectActiveTab('Help');
+
+		await rightColumn.closeAllTabs();
+		await hotKeys.reloadWindow(true);
+		await rightColumn.expectViewsListShown();
+	});
+
+	test('Hiding the column from the views list moves focus to the editor area', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.closeAllTabs();
+		await rightColumn.viewsListRows.first().focus();
+
+		await rightColumn.toggleColumn();
+		await expect(rightColumn.column).toBeHidden();
+		await rightColumn.expectFocusInEditorArea();
+
+		await rightColumn.toggleColumn();
+		await expect(rightColumn.column).toBeVisible();
+		await rightColumn.expectViewsListShown();
+	});
+
+	test('Closing a view group\'s only view closes its tab and keeps the column', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.toggleProblemsFromStatusBar();
+		await rightColumn.expectOpenTabs(['Help', 'Console', 'Problems']);
+		await rightColumn.expectActiveTab('Problems');
+
+		// The second click closes the Problems view, the only view in its group.
+		await rightColumn.toggleProblemsFromStatusBar();
+		await rightColumn.expectOpenTabs(['Help', 'Console']);
+		await rightColumn.expectActiveTab('Console');
+		await expect(rightColumn.column).toBeVisible();
+	});
+
+	test('A new plot reopens the closed Plots tab and the tab stays', async ({ app, python, executeCode }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		// Plots has no tab at the start.
+		await rightColumn.expectOpenTabs(['Help', 'Console']);
+
+		await executeCode('Python', 'import matplotlib.pyplot as plt; plt.plot([1, 2, 3]); plt.show()', { maximizeConsole: false });
+		await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
+		await rightColumn.tab('Plots').click();
+		await app.workbench.plots.waitForCurrentPlot();
+
+		await rightColumn.tab('Console').click();
+		await rightColumn.expectActiveTab('Console');
+		await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
+	});
+});
