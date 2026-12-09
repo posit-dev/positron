@@ -515,8 +515,12 @@ class FigureCanvasPositron(FigureCanvasAgg):
         self._first_render_completed = True
 
     def render(self, size: RenderSize | None, pixel_ratio: float, format_: str) -> bytes:
-        # Set the device pixel ratio to the requested value.
-        self._set_device_pixel_ratio(pixel_ratio)  # type: ignore
+        # Draw at the figure's own dpi, scaled by the pixel ratio only for this render, and put the
+        # figure back at its own size afterwards, so a render never changes the user's figure.
+        # Applying the ratio with `_set_device_pixel_ratio` would rebuild `figure.dpi` from the dpi
+        # the figure was created with, dropping a later `fig.set_dpi()`.
+        dpi = self.figure.dpi
+        saved_size = tuple(self.figure.get_size_inches())
 
         # Check if user has set layout engine for their plot. If layout engine is not "tight",
         # the resulting size may differ slightly from the request size. However, the layout engine
@@ -541,8 +545,8 @@ class FigureCanvasPositron(FigureCanvasAgg):
             bbox_inches = None
         else:
             # If a specific size is requested, resize the image accordingly.
-            width_in = size.width * self.device_pixel_ratio / self.figure.dpi
-            height_in = size.height * self.device_pixel_ratio / self.figure.dpi
+            width_in = size.width / dpi
+            height_in = size.height / dpi
             self.figure.set_size_inches(width_in, height_in, forward=False)
 
             # Also disable the tight bounding box to guarantee the size of the image.
@@ -553,10 +557,13 @@ class FigureCanvasPositron(FigureCanvasAgg):
             self.print_figure(
                 figure_buffer,
                 format=format_,
-                dpi=self.figure.dpi,
+                dpi=dpi * pixel_ratio,
                 bbox_inches=bbox_inches,
             )
             rendered = figure_buffer.getvalue()
+
+        # Restore the figure's size before hashing, so later draws are compared at the same size.
+        self.figure.set_size_inches(*saved_size, forward=False)
 
         # NOTE: For some reason, setting the layout engine earlier then calling print_figure
         #  requires this redraw before calculating the hash else the next draw() call will
@@ -565,9 +572,8 @@ class FigureCanvasPositron(FigureCanvasAgg):
         self._previous_hash = self._hash_buffer_rgba()
         self._first_render_completed = True
 
-        # `figure.dpi` is scaled by the device pixel ratio during a render, so divide it out
-        # to report the figure's own dpi. A dpi can be a numpy scalar, which the comm rejects.
-        self.pixels_per_inch = float(self.figure.dpi / self.device_pixel_ratio)
+        # A dpi can be a numpy scalar, which the comm rejects.
+        self.pixels_per_inch = float(dpi)
 
         return rendered
 
