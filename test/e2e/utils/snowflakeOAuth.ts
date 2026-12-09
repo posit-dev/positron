@@ -139,12 +139,17 @@ export async function completeWorkbenchSnowflakeSignIn(oauthPage: Page, logger: 
 	// sends the page back to Snowflake without showing its form.
 	const oktaForm = oauthPage.locator('#input28');
 	const pastOkta = oauthPage.getByRole('button', { name: 'Allow' });
-	await expect.poll(async () => oauthPage.isClosed()
-		|| atWorkbenchCallback(new URL(oauthPage.url()))
-		|| await oktaForm.or(pastOkta).first().isVisible(), { timeout: 30000 }).toBe(true);
+	// The tab can close itself between two checks; a rejected isVisible() must not fail the poll.
+	try {
+		await expect.poll(async () => oauthPage.isClosed()
+			|| atWorkbenchCallback(new URL(oauthPage.url()))
+			|| await oktaForm.or(pastOkta).first().isVisible().catch(() => false), { timeout: 30000 }).toBe(true);
+	} catch {
+		logger.log(`[${label}] Sign-in page reached no expected state; the caller's check decides`);
+	}
 
 	let reachedCallback = false;
-	if (!oauthPage.isClosed() && await oktaForm.isVisible()) {
+	if (!oauthPage.isClosed() && await oktaForm.isVisible().catch(() => false)) {
 		reachedCallback = await completeOktaSignIn(oauthPage, {
 			logger,
 			label,

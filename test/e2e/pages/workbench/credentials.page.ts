@@ -45,6 +45,9 @@ export class CredentialsPage {
 			// activated", so retry until the external website prompt shows.
 			const openButton = this.page.getByRole('dialog').getByRole('button', { name: 'Open', exact: true });
 			await expect(async () => {
+				if (await openButton.isVisible()) {
+					return;
+				}
 				// The row's action bar renders only while the row is selected or hovered.
 				await roleRow.click();
 				await roleRow.getByRole('button', { name: 'Activate in Session' }).click();
