@@ -126,21 +126,31 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		await expect(rightColumn.editorTab('Console')).toHaveCount(0);
 	});
 
-	test('An editor group that held only a view group tab is removed after a reload', async ({ app, hotKeys }) => {
+	test('A view group in an editor tab comes back in the same editor group after a reload', async ({ app, hotKeys }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await test.step('Session is alone in a second editor group', async () => {
 			await app.workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
 			await app.workbench.quickaccess.runCommand('workbench.action.newGroupRight');
 			await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
-			await expect(rightColumn.editorTab(/^Session/)).toBeVisible();
+			await expect(rightColumn.editorTab(/^Session, Editor Group 2/)).toBeVisible();
 			await app.workbench.editors.expectEditorGroupCount(2);
 		});
 
-		await test.step('After a reload the tab is gone, and so is the editor group it left empty', async () => {
+		await test.step('After a reload Session is in its editor tab again, with its content', async () => {
+			await hotKeys.reloadWindow(true);
+			await expect(rightColumn.editorTab(/^Session, Editor Group 2/)).toHaveAttribute('aria-selected', 'true');
+			await app.workbench.editors.expectEditorGroupCount(2);
+			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+			await rightColumn.expectOpenTabs(['Console']);
+		});
+
+		await test.step('Closing the tab and reloading leaves Session closed and one editor group', async () => {
+			await rightColumn.editorTab(/^Session, Editor Group 2/).click();
+			await app.workbench.quickaccess.runCommand('workbench.action.closeActiveEditor');
+			await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
 			await hotKeys.reloadWindow(true);
 			await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
-			await app.workbench.editors.expectEditorGroupCount(1);
 			await rightColumn.expectOpenTabs(['Console']);
 		});
 	});

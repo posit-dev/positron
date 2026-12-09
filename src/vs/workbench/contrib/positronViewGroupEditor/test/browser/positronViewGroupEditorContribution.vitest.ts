@@ -100,9 +100,27 @@ describe('view groups in editor tabs, startup', () => {
 		expect({ countDiffers: countDiffers.removed, hasTabs: hasTabs.removed }).toEqual({ countDiffers: [], hasTabs: [] });
 	});
 
+	it('setting on: the view group tabs are put back before the empty editor groups are removed', async () => {
+		setNewUIEnabled(true);
+		const storage = recordingStorage({ [VIEW_ONLY_EDITOR_GROUPS_KEY]: JSON.stringify({ groupIds: [2], groupCount: 2 }) });
+		const groups = editorGroups([{ id: 1, count: 2 }, { id: 2, count: 0 }]);
+		const steps: string[] = [];
+		const service = {
+			restoreViewGroupTabs: async () => { steps.push(`restore tabs, removed so far: ${groups.removed.length}`); },
+			saveViewOnlyEditorGroups: () => { steps.push(`track editor groups, removed so far: ${groups.removed.length}`); },
+		};
+		const instantiationService = stubInterface<IInstantiationService>({ invokeFunction: (() => service) as IInstantiationService['invokeFunction'] });
+
+		const contribution = new PositronViewGroupEditorContribution(storage.service, groups.service, instantiationService);
+		await vi.waitFor(() => expect(steps).toHaveLength(2));
+		contribution.dispose();
+
+		expect(steps).toEqual(['restore tabs, removed so far: 0', 'track editor groups, removed so far: 1']);
+	});
+
 	it('setting on: the editor pane and both commands are registered, and removed with the contribution', async () => {
 		setNewUIEnabled(true);
-		const instantiationService = stubInterface<IInstantiationService>({ invokeFunction: (() => ({ saveViewOnlyEditorGroups: () => { } })) as IInstantiationService['invokeFunction'] });
+		const instantiationService = stubInterface<IInstantiationService>({ invokeFunction: (() => ({ restoreViewGroupTabs: async () => { }, saveViewOnlyEditorGroups: () => { } })) as IInstantiationService['invokeFunction'] });
 
 		const contribution = new PositronViewGroupEditorContribution(recordingStorage({}).service, editorGroups([{ id: 1, count: 0 }]).service, instantiationService);
 		const whileOn = registered();

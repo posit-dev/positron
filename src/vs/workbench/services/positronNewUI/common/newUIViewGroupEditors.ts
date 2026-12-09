@@ -94,3 +94,55 @@ export function editorGroupsToRemove(remembered: ViewOnlyEditorGroups | undefine
 	// The last editor group always stays.
 	return remove.length === restored.length ? remove.slice(1) : remove;
 }
+
+/** The storage key that remembers which view groups are in editor tabs. Workspace scope. Used only with the New UI on. */
+export const HOSTED_VIEW_GROUPS_KEY = 'workbench.positronNewUI.hostedViewGroups';
+
+/** Where a view group's editor tab is. */
+export interface HostedViewGroupEntry {
+	/** The view group. */
+	readonly groupId: string;
+	/** The editor group that holds the tab. */
+	readonly editorGroupId: number;
+	/** The tab's position in its editor group. */
+	readonly index: number;
+	/** Whether the tab is the one its editor group shows. */
+	readonly active: boolean;
+}
+
+/** Reads the remembered editor tabs of view groups. Empty when there are none or the value is not in the expected form. */
+export function parseHostedViewGroups(raw: string | undefined): HostedViewGroupEntry[] {
+	if (!raw) {
+		return [];
+	}
+	try {
+		const value = JSON.parse(raw);
+		if (Array.isArray(value)) {
+			return value
+				.filter(entry => typeof entry?.groupId === 'string' && typeof entry.editorGroupId === 'number' && typeof entry.index === 'number' && typeof entry.active === 'boolean')
+				.map(({ groupId, editorGroupId, index, active }) => ({ groupId, editorGroupId, index, active }));
+		}
+	} catch {
+		// Not JSON. Treat it as absent.
+	}
+	return [];
+}
+
+/**
+ * The view group editor tabs to open again after a restart, in the order to
+ * open them. Tabs open from left to right within an editor group, so that
+ * each one lands on its old position. A view group that can no longer show
+ * in an editor tab is left out, and so is a second entry for one view group.
+ */
+export function hostedViewGroupsToRestore(newUI: boolean, remembered: readonly HostedViewGroupEntry[]): HostedViewGroupEntry[] {
+	const seen = new Set<string>();
+	return remembered
+		.filter(entry => {
+			if (!canViewGroupShowInEditorTab(newUI, entry.groupId) || seen.has(entry.groupId)) {
+				return false;
+			}
+			seen.add(entry.groupId);
+			return true;
+		})
+		.sort((a, b) => a.editorGroupId - b.editorGroupId || a.index - b.index);
+}

@@ -13,9 +13,9 @@ import { IViewDescriptorService } from '../../../common/views.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
-import { IPositronViewGroupHost, positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
+import { IPositronViewGroupHost, IPositronViewGroupTabPlacement, positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
-import { canViewGroupShowInEditorTab, EditorGroupSummary, VIEW_ONLY_EDITOR_GROUPS_KEY, viewOnlyEditorGroups } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { canViewGroupShowInEditorTab, EditorGroupSummary, HOSTED_VIEW_GROUPS_KEY, HostedViewGroupEntry, hostedViewGroupsToRestore, parseHostedViewGroups, VIEW_ONLY_EDITOR_GROUPS_KEY, viewOnlyEditorGroups } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
 
 export const IPositronViewGroupEditorService = createDecorator<IPositronViewGroupEditorService>('positronViewGroupEditorService');
@@ -38,9 +38,10 @@ export interface IPositronViewGroupEditorService {
 	 * it. Its right column tab closes. If the view group is in an editor tab
 	 * already, that tab shows.
 	 * @param editorGroup The editor group to open the tab in. The active one by default.
+	 * @param placement Puts the tab at a known position without moving focus. Used after a restart.
 	 * @returns Whether the view group is in an editor tab afterward.
 	 */
-	moveToEditor(groupId: string, editorGroup?: IEditorGroup): Promise<boolean>;
+	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement): Promise<boolean>;
 
 	/**
 	 * Moves a view group from its editor tab back to the right column and
@@ -51,6 +52,13 @@ export interface IPositronViewGroupEditorService {
 
 	/** Writes down which editor groups hold only view group tabs, for the cleanup at the next start. */
 	saveViewOnlyEditorGroups(): void;
+
+	/**
+	 * Opens the editor tabs of the view groups that were in editor tabs when
+	 * the window closed. Focus does not move. Call it once, after the editor
+	 * groups are restored.
+	 */
+	restoreViewGroupTabs(): Promise<void>;
 }
 
 /** Summarizes the editor groups for the cleanup rules. */
@@ -70,6 +78,8 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 	private readonly inputListeners = this._register(new DisposableMap<string, DisposableStore>());
 	/** The hosted view groups whose editor tab is the visible tab of its editor group. */
 	private readonly visible = new Set<string>();
+	/** True while the tabs from before the restart are opened. Nothing is saved until all are open. */
+	private restoring = false;
 
 	constructor(
 		@IEditorService private readonly editorService: IEditorService,
@@ -91,7 +101,10 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 				this.visible.delete(groupId);
 			}
 		}));
-		this._register(this.editorService.onDidEditorsChange(() => this.saveViewOnlyEditorGroups()));
+		this._register(this.editorService.onDidEditorsChange(() => {
+			this.saveViewOnlyEditorGroups();
+			this.saveViewGroupTabs();
+		}));
 		this._register(this.editorGroupsService.onDidAddGroup(() => this.saveViewOnlyEditorGroups()));
 		this._register(this.editorGroupsService.onDidRemoveGroup(() => this.saveViewOnlyEditorGroups()));
 	}
@@ -108,9 +121,9 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		return this.hosted.has(groupId) && this.visible.has(groupId);
 	}
 
-	async moveToEditor(groupId: string, editorGroup?: IEditorGroup): Promise<boolean> {
+	async moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement): Promise<boolean> {
 		if (this.hosted.has(groupId)) {
-			this.reveal(groupId, true);
+			this.reveal(groupId, !placement);
 			return true;
 		}
 		if (!this.canMoveToEditor(groupId)) {
@@ -138,14 +151,25 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		source.closeTab(groupId);
 		this.setHeadersShown(built.composite, true);
 
-		// A maximized right column hides the editor area.
-		this.showEditorArea();
-		const pane = await this.editorService.openEditor(input, { pinned: true }, editorGroup ?? this.editorGroupsService.activeGroup);
+		const targetGroup = editorGroup ?? this.editorGroupsService.activeGroup;
+		if (placement) {
+			// After a restart the layout and the focus stay as they were restored.
+			await this.editorService.openEditor(input, { pinned: true, index: placement.index, inactive: !placement.active, preserveFocus: true }, targetGroup);
+			if (targetGroup.contains(input)) {
+				return true;
+			}
+		} else {
+			// A maximized right column hides the editor area.
+			this.showEditorArea();
+		}
+		const pane = placement ? undefined : await this.editorService.openEditor(input, { pinned: true }, targetGroup);
 		if (!pane) {
 			// The open failed or was cancelled. Put the view group back where it was.
 			if (this.hosted.get(groupId)?.input === input) {
 				input.dispose();
-				await source.open(groupId, true);
+				if (!placement) {
+					await source.open(groupId, true);
+				}
 			}
 			return false;
 		}
@@ -218,6 +242,42 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 			this.storageService.remove(VIEW_ONLY_EDITOR_GROUPS_KEY, StorageScope.WORKSPACE);
 		} else {
 			this.storageService.store(VIEW_ONLY_EDITOR_GROUPS_KEY, JSON.stringify(value), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		}
+	}
+
+	async restoreViewGroupTabs(): Promise<void> {
+		if (!isNewUIEnabled()) {
+			return;
+		}
+		const remembered = hostedViewGroupsToRestore(isNewUIEnabled(), parseHostedViewGroups(this.storageService.get(HOSTED_VIEW_GROUPS_KEY, StorageScope.WORKSPACE)));
+		this.restoring = true;
+		try {
+			for (const entry of remembered) {
+				// An editor group that is gone sends the tab to the active editor group.
+				await this.moveToEditor(entry.groupId, this.editorGroupsService.getGroup(entry.editorGroupId), { index: entry.index, active: entry.active });
+			}
+		} finally {
+			this.restoring = false;
+		}
+		this.saveViewGroupTabs();
+	}
+
+	/** Writes down where each view group's editor tab is, to open it again after a restart. */
+	private saveViewGroupTabs(): void {
+		if (this.restoring) {
+			return;
+		}
+		const entries: HostedViewGroupEntry[] = [];
+		for (const [groupId, { input }] of this.hosted) {
+			const editorGroup = this.editorGroupsService.groups.find(candidate => candidate.contains(input));
+			if (editorGroup) {
+				entries.push({ groupId, editorGroupId: editorGroup.id, index: editorGroup.getIndexOfEditor(input), active: editorGroup.activeEditor === input });
+			}
+		}
+		if (entries.length === 0) {
+			this.storageService.remove(HOSTED_VIEW_GROUPS_KEY, StorageScope.WORKSPACE);
+		} else {
+			this.storageService.store(HOSTED_VIEW_GROUPS_KEY, JSON.stringify(entries), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		}
 	}
 

@@ -180,8 +180,8 @@ export class PositronViewGroupEditorContribution extends Disposable implements I
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super();
-		const cleanup = removeViewOnlyEditorGroups(storageService, editorGroupsService);
 		if (!isNewUIEnabled()) {
+			void removeViewOnlyEditorGroups(storageService, editorGroupsService);
 			return;
 		}
 
@@ -192,12 +192,24 @@ export class PositronViewGroupEditorContribution extends Disposable implements I
 		this._register(registerAction2(MoveViewGroupToEditorAction));
 		this._register(registerAction2(MoveViewGroupToRightColumnAction));
 
-		// Start tracking editor groups once the old value was used.
-		void cleanup.then(() => {
-			if (!this._store.isDisposed) {
-				instantiationService.invokeFunction(accessor => accessor.get(IPositronViewGroupEditorService)).saveViewOnlyEditorGroups();
-			}
-		});
+		void this.restore(storageService, editorGroupsService, instantiationService);
+	}
+
+	/**
+	 * Puts the view groups back into their editor tabs, then removes the
+	 * editor groups that are still empty, then starts tracking editor groups.
+	 */
+	private async restore(storageService: IStorageService, editorGroupsService: IEditorGroupsService, instantiationService: IInstantiationService): Promise<void> {
+		await editorGroupsService.whenRestored;
+		if (this._store.isDisposed) {
+			return;
+		}
+		const service = instantiationService.invokeFunction(accessor => accessor.get(IPositronViewGroupEditorService));
+		await service.restoreViewGroupTabs();
+		await removeViewOnlyEditorGroups(storageService, editorGroupsService);
+		if (!this._store.isDisposed) {
+			service.saveViewOnlyEditorGroups();
+		}
 	}
 }
 

@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { canViewGroupShowInEditorTab, editorGroupsToRemove, EDITOR_TAB_VIEW_GROUP_IDS, HISTORY_CONTAINER_ID, parseViewOnlyEditorGroups, SESSION_CONTAINER_ID, viewOnlyEditorGroups } from '../../common/newUIViewGroupEditors.js';
+import { canViewGroupShowInEditorTab, editorGroupsToRemove, EDITOR_TAB_VIEW_GROUP_IDS, HISTORY_CONTAINER_ID, hostedViewGroupsToRestore, parseHostedViewGroups, parseViewOnlyEditorGroups, SESSION_CONTAINER_ID, viewOnlyEditorGroups } from '../../common/newUIViewGroupEditors.js';
 
 describe('canViewGroupShowInEditorTab', () => {
 	it('setting off: no view group can show in an editor tab', () => {
@@ -65,5 +65,36 @@ describe('editorGroupsToRemove', () => {
 
 	it('editor group count differs: nothing is removed', () => {
 		expect(editorGroupsToRemove({ groupIds: [2], groupCount: 3 }, [withTabs(1), empty(2)])).toEqual([]);
+	});
+});
+
+describe('view group editor tabs remembered across a restart', () => {
+	const session = { groupId: SESSION_CONTAINER_ID, editorGroupId: 2, index: 1, active: false };
+	const history = { groupId: HISTORY_CONTAINER_ID, editorGroupId: 2, index: 0, active: true };
+
+	it('reads only well-formed entries', () => {
+		expect({
+			nothing: parseHostedViewGroups(undefined),
+			notJson: parseHostedViewGroups('{'),
+			notAList: parseHostedViewGroups('{"groupId":"a"}'),
+			mixed: parseHostedViewGroups(JSON.stringify([session, { groupId: 'x' }, null, { ...history, extra: 1 }])),
+		}).toEqual({ nothing: [], notJson: [], notAList: [], mixed: [session, history] });
+	});
+
+	it('setting off: nothing is opened again', () => {
+		expect(hostedViewGroupsToRestore(false, [session, history])).toEqual([]);
+	});
+
+	it('opens tabs from left to right within an editor group', () => {
+		const inFirstGroup = { ...session, editorGroupId: 1, index: 3 };
+
+		expect(hostedViewGroupsToRestore(true, [session, history])).toEqual([history, session]);
+		expect(hostedViewGroupsToRestore(true, [history, inFirstGroup])).toEqual([inFirstGroup, history]);
+	});
+
+	it('leaves out a view group that cannot show in an editor tab, and a second entry for one view group', () => {
+		const consoleTab = { groupId: 'workbench.panel.positronConsole', editorGroupId: 1, index: 0, active: true };
+
+		expect(hostedViewGroupsToRestore(true, [consoleTab, session, { ...session, index: 5 }])).toEqual([session]);
 	});
 });
