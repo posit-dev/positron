@@ -15,9 +15,26 @@ interface ConsoleKeyEvent {
 }
 
 /**
- * The KeyboardEvent.key values of modifier keys.
+ * The KeyboardEvent.key values of the modifier keys in the UI Events spec, plus 'OS', which
+ * Firefox before version 118 reports for the Windows or Super key.
  */
-const modifierKeys = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+const modifierKeys = new Set([
+	'Alt',
+	'AltGraph',
+	'CapsLock',
+	'Control',
+	'Fn',
+	'FnLock',
+	'Hyper',
+	'Meta',
+	'NumLock',
+	'OS',
+	'ScrollLock',
+	'Shift',
+	'Super',
+	'Symbol',
+	'SymbolLock',
+]);
 
 /**
  * Determines whether a keydown in the console drives to the console input. A key that drives to
@@ -33,11 +50,7 @@ export function drivesKeyToInput(e: ConsoleKeyEvent): boolean {
 		return false;
 	}
 
-	// Determine that a key is pressed without any modifiers.
-	const noModifierKey = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
-
-	// Shift key is pressed without other modifiers.
-	const onlyShiftKey = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-
-	return noModifierKey || onlyShiftKey;
+	// Shift is allowed, because it types capitals and symbols. Any other modifier makes the key
+	// a shortcut.
+	return !e.ctrlKey && !e.metaKey && !e.altKey;
 }

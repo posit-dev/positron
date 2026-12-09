@@ -38,4 +38,11 @@ describe('drivesKeyToInput', () => {
 			drivesKeyToInput(keyDown('CapsLock')),
 		]).toEqual([false, false, false, false, false, false]);
 	});
+
+	// Lock and function keys set no modifier flags, so only the key value tells them apart from
+	// a typing key.
+	test('a lock or function key pressed alone does not drive to the input', () => {
+		const keys = ['Fn', 'FnLock', 'Hyper', 'NumLock', 'OS', 'ScrollLock', 'Super', 'Symbol', 'SymbolLock'];
+		expect(keys.filter(key => drivesKeyToInput(keyDown(key)))).toEqual([]);
+	});
 });
