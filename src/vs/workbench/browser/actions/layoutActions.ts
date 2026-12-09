@@ -42,6 +42,8 @@ import { IEditorGroupsService } from '../../services/editor/common/editorGroupsS
 import { PositronToggleTopActionBarVisibilityAction } from '../parts/positronTopActionBar/positronTopActionBarActions.js';
 import { PositronTopActionBarVisibleContext } from '../../common/contextkeys.js';  // eslint-disable-line no-duplicate-imports
 import { positronCustomLayoutOptions } from '../../services/positronLayout/browser/positronCustomViews.js';
+import { PositronNewUIDisabledContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
+import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
 // Register Icons
@@ -799,6 +801,10 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.resetViewLocations',
 			title: localize2('resetViewLocations', "Reset View Locations"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI locks every view in place.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -818,6 +824,10 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.moveView',
 			title: localize2('moveView', "Move View"),
 			category: Categories.View,
+			// --- Start Positron ---
+			// The New UI locks every view in place.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -964,7 +974,11 @@ class MoveFocusedViewAction extends Action2 {
 			id: 'workbench.action.moveFocusedView',
 			title: localize2('moveFocusedView', "Move Focused View"),
 			category: Categories.View,
-			precondition: FocusedViewContext.notEqualsTo(''),
+			// --- Start Positron ---
+			// The New UI locks every view in place.
+			// precondition: FocusedViewContext.notEqualsTo(''),
+			precondition: ContextKeyExpr.and(FocusedViewContext.notEqualsTo(''), PositronNewUIDisabledContext),
+			// --- End Positron ---
 			f1: true
 		});
 	}
@@ -1124,7 +1138,11 @@ registerAction2(class extends Action2 {
 			title: localize2('resetFocusedViewLocation', "Reset Focused View Location"),
 			category: Categories.View,
 			f1: true,
-			precondition: FocusedViewContext.notEqualsTo('')
+			// --- Start Positron ---
+			// The New UI locks every view in place.
+			// precondition: FocusedViewContext.notEqualsTo('')
+			precondition: ContextKeyExpr.and(FocusedViewContext.notEqualsTo(''), PositronNewUIDisabledContext)
+			// --- End Positron ---
 		});
 	}
 
@@ -1535,8 +1553,12 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 			);
 		}
 
-		return [
-			// --- Start Positron ---
+		// --- Start Positron ---
+		// The New UI has no bottom panel and no layout presets. The picker runs
+		// its items through executeCommand, which skips preconditions, so leave
+		// out the presets heading, the Panel toggle, and the Panel Alignment items.
+		const newUI = isNewUIEnabled();
+		const layoutPresetItems: QuickPickItem[] = newUI ? [] : [
 			{
 				type: 'separator',
 				label: localize('positronLayouts', "Layout Presets"),
@@ -1544,22 +1566,42 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 			...positronCustomLayoutOptions.filter(layout =>
 				layout.precondition.evaluate(contextKeyService.getContext(null))
 			),
-			// --- End Positron ---
-			{
-				type: 'separator',
-				label: localize('toggleVisibility', "Visibility")
-			},
-			...ToggleVisibilityActions.map(toQuickPickItem),
-			{
-				type: 'separator',
-				label: localize('sideBarPosition', "Primary Side Bar Position")
-			},
-			...MoveSideBarActions.map(toQuickPickItem),
+		];
+		const toggleVisibilityActions = newUI ? ToggleVisibilityActions.filter(item => item.id !== TogglePanelAction.ID) : ToggleVisibilityActions;
+		const panelAlignmentItems: QuickPickItem[] = newUI ? [] : [
 			{
 				type: 'separator',
 				label: localize('panelAlignment', "Panel Alignment")
 			},
 			...AlignPanelActions.map(toQuickPickItem),
+		];
+		// --- End Positron ---
+
+		return [
+			// --- Start Positron ---
+			...layoutPresetItems,
+			// --- End Positron ---
+			{
+				type: 'separator',
+				label: localize('toggleVisibility', "Visibility")
+			},
+			// --- Start Positron ---
+			// ...ToggleVisibilityActions.map(toQuickPickItem),
+			...toggleVisibilityActions.map(toQuickPickItem),
+			// --- End Positron ---
+			{
+				type: 'separator',
+				label: localize('sideBarPosition', "Primary Side Bar Position")
+			},
+			...MoveSideBarActions.map(toQuickPickItem),
+			// --- Start Positron ---
+			// {
+			// 	type: 'separator',
+			// 	label: localize('panelAlignment', "Panel Alignment")
+			// },
+			// ...AlignPanelActions.map(toQuickPickItem),
+			...panelAlignmentItems,
+			// --- End Positron ---
 			{
 				type: 'separator',
 				label: localize('quickOpen', "Quick Input Position")
@@ -1673,7 +1715,13 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 					resetSetting('window.menuBarVisibility');
 				}
 
-				commandService.executeCommand('workbench.action.alignPanelCenter');
+				// --- Start Positron ---
+				// The New UI has no bottom panel, so leave its alignment alone.
+				// commandService.executeCommand('workbench.action.alignPanelCenter');
+				if (!isNewUIEnabled()) {
+					commandService.executeCommand('workbench.action.alignPanelCenter');
+				}
+				// --- End Positron ---
 				commandService.executeCommand('workbench.action.alignQuickInputTop');
 			}
 		}));

@@ -84,6 +84,7 @@
   "src/vs/workbench/services/positronHistory/": [],
   "src/vs/workbench/services/positronIPyWidgets/": ["@:positron-notebooks"],
   "src/vs/workbench/services/positronLayout/": ["@:layouts"],
+  "src/vs/workbench/services/positronNewUI/": ["@:layouts"],
   "src/vs/workbench/services/positronMemoryUsage/": ["@:variables"],
   "src/vs/workbench/services/positronNewFolder/": ["@:new-folder-flow"],
   "src/vs/workbench/services/positronTopActionBar/": ["@:top-action-bar"],
