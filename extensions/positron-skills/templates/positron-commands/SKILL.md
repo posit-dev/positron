@@ -1,10 +1,10 @@
 ---
 name: positron-commands
 description: >
-  Act on the Positron IDE or check what's installed: panes and layout, opening
-  files and data, the Viewer, interpreters and sessions, packages, Python
-  setup, web apps (Shiny, Streamlit, etc.), Data Connections, notebook cells,
-  and help. Not for running code.
+  Act on the Positron IDE: panes and layout, opening or viewing files 
+  or data, a URL or app shown in the Viewer, interpreters and sessions, 
+  packages, Python setup, web apps (Shiny, Streamlit, etc.), Data/Database 
+  Connections, notebook cells, and help. Not for running code.
 ---
 
 # Positron IDE commands
