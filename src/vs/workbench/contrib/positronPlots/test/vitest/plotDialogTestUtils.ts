@@ -36,6 +36,8 @@ export interface FakePlotOptions {
 	intrinsicSize?: IntrinsicSize;
 	/** The plot's language; defaults to R. */
 	language?: string;
+	/** The pixels per inch the kernel reported with the last render; undefined for none. */
+	pixelsPerInch?: number;
 }
 
 /**
@@ -63,7 +65,7 @@ export function setupPlotDialog(getServices: () => PositronReactServices) {
 		state.closeEmitter.dispose();
 	});
 
-	function createClient({ lastRenderSize, intrinsicSize, language = 'r' }: FakePlotOptions) {
+	function createClient({ lastRenderSize, intrinsicSize, language = 'r', pixelsPerInch }: FakePlotOptions) {
 		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat, _unit?: PlotUnit) => {
 			const render = new FakeRender();
 			state.renders.push(render);
@@ -71,7 +73,9 @@ export function setupPlotDialog(getServices: () => PositronReactServices) {
 		});
 		const client = stubInterface<PlotClientInstance>({
 			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language, name: 'plot', zoom_level: ZoomLevel.Fit },
-			lastRender: lastRenderSize ? rendered(lastRenderSize, 'last') : undefined,
+			// A plot drawn at its intrinsic size has a last render with no size.
+			lastRender: lastRenderSize ? { ...rendered(lastRenderSize, 'last'), pixelsPerInch }
+				: pixelsPerInch !== undefined ? { pixel_ratio: 1, uri: 'last', renderTimeMs: 0, pixelsPerInch } : undefined,
 			intrinsicSize,
 			renderOnce,
 			onDidClose: state.closeEmitter.event,

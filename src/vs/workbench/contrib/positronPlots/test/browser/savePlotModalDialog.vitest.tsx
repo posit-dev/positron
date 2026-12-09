@@ -40,6 +40,8 @@ interface OpenOptions {
 	suggestedPdfSize?: PdfSizeChoice;
 	/** The plot's language; defaults to R. */
 	language?: string;
+	/** The pixels per inch the kernel reported with the last render. */
+	pixelsPerInch?: number;
 }
 
 /** Sets up the services and a fake plot client whose one-time renders the tests settle by hand. */
@@ -77,7 +79,7 @@ function setupSaveDialog() {
 	async function open(options: OpenOptions = {}) {
 		const policy = options.policy ?? new PlotSizingPolicyAuto();
 		const lastRenderSize = options.lastRenderSize === undefined ? { width: 700, height: 500 } : options.lastRenderSize;
-		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize, language: options.language });
+		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize, language: options.language, pixelsPerInch: options.pixelsPerInch });
 		const onSave = vi.fn();
 		const onKeepRatioChange = vi.fn();
 		showSavePlotModalDialog({
@@ -387,6 +389,21 @@ describe('Save Plot dialog drawing', () => {
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 2 }));
 	});
 
+	// The frame shows the intrinsic size in pixels. The test container caps the frame at 100 px,
+	// so the plot is 0.4 x 0.3 in to show unscaled.
+	it.each([
+		['the reported pixels per inch', 'python', 200, '80px', '60px'],
+		['R\'s 96 without a reported value', 'r', undefined, '38px', '29px'],
+	])('Use intrinsic size shows pixels at %s', async (_name, language, pixelsPerInch, width, height) => {
+		const { user } = await open({
+			policy: new PlotSizingPolicyIntrinsic(), lastRenderSize: null, format: PlotRenderFormat.Png, language, pixelsPerInch,
+			intrinsicSize: { width: 0.4, height: 0.3, unit: PlotUnit.Inches, source: 'Matplotlib' },
+		});
+
+		expect(screen.getByTestId('plot-size-frame')).toHaveStyle({ width, height });
+		await close(user);
+	});
+
 	it('Enter in a fixed intrinsic size box saves', async () => {
 		const { onSave, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Png });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 1, height: 1 }, 'drawn')));
@@ -608,6 +625,24 @@ describe('Save Plot dialog PDF page', () => {
 		await save(user, onSave);
 		expect(renderOnce).toHaveBeenCalledWith({ width: 11, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: { preset: 'letter', orientation: 'landscape' } }));
+	});
+
+	it('PDF Plot Pane preset uses the kernel-reported pixels per inch', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf, language: 'python', pixelsPerInch: 200 });
+
+		expect(widthInput()).toHaveValue(3.5);
+		expect(heightInput()).toHaveValue(2.5);
+		await close(user);
+	});
+
+	// Letter landscape is 11 x 8.5 in: 2200 x 1700 px at 200 px per inch.
+	it('PDF preview renders at inches x reported pixels per inch', async () => {
+		const { renderOnce, user } = await open({ format: PlotRenderFormat.Pdf, language: 'python', pixelsPerInch: 200 });
+
+		await pick(user, 'Size', 'Letter');
+
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 2200, height: 1700 }, 1));
+		await close(user);
 	});
 
 	// Letter landscape is 1100 x 850 px at Python's 100 px per inch.
