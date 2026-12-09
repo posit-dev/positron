@@ -103,7 +103,7 @@ async function rigMode(rig: string): Promise<string | undefined> {
 }
 
 /**
- * Sets up a rig project's environment, offers to, and offers to start the
+ * Offers to set up a rig project's environment, and offers to start the
  * project's R with that environment when it is ready.
  */
 export class RigProjectSync implements vscode.Disposable {
