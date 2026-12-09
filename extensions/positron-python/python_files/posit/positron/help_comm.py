@@ -218,6 +218,7 @@ class ShowHelpParams(BaseModel):
     )
 
     search_id: Optional[StrictStr] = Field(
+        default=None,
         description="Identifier of the UI search that requested this navigation, if any. Omit for console help and other help navigation. The frontend ignores identifiers that are no longer current.",
     )
 

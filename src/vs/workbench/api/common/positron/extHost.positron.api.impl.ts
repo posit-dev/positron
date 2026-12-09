@@ -464,6 +464,10 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 			 */
 			getEnvironmentContributions(filter?: positron.EnvironmentContributionFilter): Thenable<Record<string, positron.EnvironmentVariableAction[]>> {
 				return extHostEnvironment.getEnvironmentContributions(filter);
+			},
+
+			resolveTerminalEnvironment(options: positron.ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }> {
+				return extHostEnvironment.resolveTerminalEnvironment(options);
 			}
 		};
 

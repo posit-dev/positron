@@ -166,8 +166,6 @@ async function main() {
 		osNote: process.env.EXPLORE_OS_NOTE || '',
 		autoRun: process.env.AUTO_RUN === 'true',
 		failure,
-		mergedBaseSha: process.env.MERGED_BASE_SHA || '',
-		baseRef: process.env.BASE_REF || '',
 	});
 	const commentId = process.env.COMMENT_ID || '';
 	// A result replaces the running comment; an update while running edits it.

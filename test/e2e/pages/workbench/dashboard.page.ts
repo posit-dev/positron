@@ -7,7 +7,8 @@ import { expect, BrowserContext } from '@playwright/test';
 import { Code } from '../../infra/code.js';
 import { QuickInput } from '../quickInput.js';
 import { completeDatabricksOktaSignIn } from '../../utils/databricksOAuth.js';
-import { completeOktaSignIn, readPositronServiceAccountCredentials } from '../../utils/oktaSignIn.js';
+import { readPositronServiceAccountCredentials } from '../../utils/oktaSignIn.js';
+import { completeWorkbenchSnowflakeSignIn } from '../../utils/snowflakeOAuth.js';
 
 export const AWS_MANAGED_ROLE_NAME = 'positron-redshift-dev-test-access';
 
@@ -310,43 +311,7 @@ export class DashboardPage {
 			snowflakeWidget.click(),
 		]);
 
-		// Snowflake shows its native username/password form first, but the account federates to
-		// Okta and the Positron service account has no Snowflake password, so take the SSO hop.
-		// From there the flow is the same Okta sign-in the other providers drive and lives in the
-		// shared helper. What is Snowflake-specific is the tail: an "Allow" consent screen that may
-		// appear the first time a client is authorized, then the redirect to Workbench's callback.
-		const oktaButton = oauthPage.getByRole('button', { name: /sign in using okta/i })
-			.or(oauthPage.getByText(/sign in using okta/i));
-		await expect(oktaButton.first()).toBeVisible({ timeout: 15000 });
-		await oktaButton.first().click();
-
-		const reachedCallback = await completeOktaSignIn(oauthPage, {
-			logger: this.code.logger,
-			label: 'Workbench/Snowflake',
-			credentials: readPositronServiceAccountCredentials(),
-			afterOtp: async signInPage => {
-				const allowButton = signInPage.getByRole('button', { name: 'Allow' });
-				try {
-					await expect(allowButton).toBeVisible({ timeout: 8000 });
-					await allowButton.click();
-					this.code.logger.log('Clicked Snowflake "Allow" authorization button');
-				} catch {
-					this.code.logger.log('No Snowflake "Allow" button shown, proceeding...');
-				}
-				await signInPage.waitForURL(/oauth_redirect_callback|localhost:8787/, { timeout: 20000 });
-			},
-		});
-
-		try {
-			if (reachedCallback) {
-				await oauthPage.waitForTimeout(2000);
-			}
-			if (!oauthPage.isClosed()) {
-				await oauthPage.close();
-			}
-		} catch {
-			this.code.logger.log('Snowflake OAuth page closed or timed out (may be expected)');
-		}
+		await completeWorkbenchSnowflakeSignIn(oauthPage, this.code.logger, 'Workbench/Snowflake');
 
 		await this.ensureCredentialSelected('Snowflake');
 		this.code.logger.log('Snowflake OAuth setup complete');

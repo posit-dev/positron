@@ -13,7 +13,7 @@ import { PositronPlotCommProxy } from './positronPlotCommProxy.js';
 import { PlotSizingPolicyCustom } from '../../positronPlots/common/sizingPolicyCustom.js';
 import { PlotSizingPolicyAuto } from '../../positronPlots/common/sizingPolicyAuto.js';
 import { PlotSizingPolicyIntrinsic } from '../../positronPlots/common/sizingPolicyIntrinsic.js';
-import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from './positronPlotRenderQueue.js';
+import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest, reportedPixelsPerInch } from './positronPlotRenderQueue.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IAgentAttribution } from '../../positronConsole/common/positronConsoleCodeExecution.js';
 
@@ -37,6 +37,7 @@ function plotResultToRenderedPlot(preRender: PlotResult & { settings: NonNullabl
 		pixel_ratio: preRender.settings.pixel_ratio,
 		format: preRender.settings.format,
 		renderTimeMs: 0,
+		pixelsPerInch: reportedPixelsPerInch(preRender),
 	};
 }
 

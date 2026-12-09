@@ -46,6 +46,7 @@ export interface NewFolderFlowState {
 	readonly pythonEnvProviderName: string | undefined;
 	readonly installIpykernel: boolean | undefined;
 	useRenv: boolean | undefined;
+	generateWithAIPrompt: string | undefined;
 }
 
 /**
@@ -101,6 +102,9 @@ export class NewFolderFlowStateManager
 	// R-specific state.
 	private _useRenv: boolean | undefined;
 	private _minimumRVersion: string | undefined;
+
+	// What the user asked Posit Assistant to set up in the new folder.
+	private _generateWithAIPrompt: string | undefined;
 
 	// The steps in the New Folder Flow.
 	private _steps: NewFolderFlowStep[];
@@ -450,6 +454,22 @@ export class NewFolderFlowStateManager
 	}
 
 	/**
+	 * Gets the prompt to send to Posit Assistant once the new folder opens.
+	 * @returns The prompt, or undefined if the user did not enter one.
+	 */
+	get generateWithAIPrompt(): string | undefined {
+		return this._generateWithAIPrompt;
+	}
+
+	/**
+	 * Sets the prompt to send to Posit Assistant once the new folder opens.
+	 * @param value The prompt.
+	 */
+	set generateWithAIPrompt(value: string | undefined) {
+		this._generateWithAIPrompt = value;
+	}
+
+	/**
 	 * Gets the Conda Python version.
 	 * @returns The Conda Python version.
 	 */
@@ -674,6 +694,10 @@ export class NewFolderFlowStateManager
 			condaPythonVersion: this._condaPythonVersion,
 			uvPythonVersion: this._uvPythonVersion,
 			useRenv: this._useRenv,
+			// An Empty Project has no prompt field, so drop one entered for another template.
+			generateWithAIPrompt: this._folderTemplate === FolderTemplate.EmptyProject ?
+				undefined :
+				this._generateWithAIPrompt?.trim() || undefined,
 		} satisfies NewFolderFlowState;
 	}
 

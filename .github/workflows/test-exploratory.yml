@@ -1126,7 +1126,6 @@ jobs:
           state=failed
           report_url=""
           scan_url=""
-          base_sha=""
           if [ "$REFUSED" = "true" ]; then
             state=refused
           elif [ "$DECLINED" = "true" ]; then
@@ -1134,7 +1133,6 @@ jobs:
           elif [ -n "$RESULTS" ]; then
             state=$(jq -r --arg m "$MODEL" '.[$m].state // "failed"' <<<"$RESULTS" 2>/dev/null) || state=failed
             report_url=$(jq -r --arg m "$MODEL" '.[$m].reportUrl // ""' <<<"$RESULTS" 2>/dev/null) || report_url=""
-            base_sha=$(jq -r --arg m "$MODEL" '.[$m].baseSha // ""' <<<"$RESULTS" 2>/dev/null) || base_sha=""
             if [ -n "$SCAN_URLS" ]; then
               scan_url=$(jq -r --arg m "$MODEL" '.[$m] // ""' <<<"$SCAN_URLS" 2>/dev/null) || scan_url=""
             fi
@@ -1142,14 +1140,12 @@ jobs:
           [[ "$state" =~ ^[a-z-]+$ ]] || state=failed
           [[ "$report_url" =~ ^https://[^[:space:]]+$ ]] || report_url=""
           [[ "$scan_url" =~ ^https://[^[:space:]]+$ ]] || scan_url=""
-          [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || base_sha=""
           {
             echo "model=$MODEL"
             echo "state=$state"
             echo "outcome=$([ "$state" = failed ] || echo "$state")"
             echo "report_url=$report_url"
             echo "scan_url=$scan_url"
-            echo "base_sha=$base_sha"
           } >> "$GITHUB_OUTPUT"
           echo "Outcome for $MODEL: $state"
 
@@ -1212,8 +1208,6 @@ jobs:
           # Empty when no run started, as for a decline: the title then names no OS.
           os: ${{ needs.dispatch.outputs.os }}
           os-note: ${{ needs.worthiness.outputs.os_note }}
-          merged-base-sha: ${{ steps.result.outputs.base_sha }}
-          base-ref: ${{ needs.resolve.outputs.base_ref || 'main' }}
 
       # rocket only when the agent finished on its own, +1 when the gate
       # declined. A partial run (turn cap), a job timeout, a failed scan and a

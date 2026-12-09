@@ -9,7 +9,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPlotSize } from '../../positronPlots/common/sizingPolicy.js';
 import { ILanguageRuntimeSession } from '../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from './languageRuntimeService.js';
-import { PlotRenderFormat, PlotUnit, PositronPlotComm, IntrinsicSize, PlotMetadata } from './positronPlotComm.js';
+import { PlotRenderFormat, PlotUnit, PositronPlotComm, IntrinsicSize, PlotMetadata, PlotResult } from './positronPlotComm.js';
 import { padBase64 } from './utils.js';
 
 /**
@@ -44,6 +44,21 @@ export interface IRenderedPlot {
 
 	/** The time to render the plot. */
 	renderTimeMs: number;
+
+	/**
+	 * The pixels per inch, at a pixel ratio of 1, the kernel drew the plot at, if it said.
+	 * Used to convert the plot's pixel size to inches.
+	 */
+	pixelsPerInch?: number;
+}
+
+/**
+ * Gets the pixels per inch a kernel reported with a rendered plot.
+ * @param result The kernel's render result.
+ * @returns The reported value, or undefined if the kernel sent none (it may send null).
+ */
+export function reportedPixelsPerInch(result: PlotResult): number | undefined {
+	return typeof result.pixels_per_inch === 'number' ? result.pixels_per_inch : undefined;
 }
 
 /**
@@ -526,7 +541,8 @@ export class PositronPlotRenderQueue extends Disposable {
 						pixel_ratio: operationRequest.pixel_ratio!,
 						format: operationRequest.format,
 						uri,
-						renderTimeMs
+						renderTimeMs,
+						pixelsPerInch: reportedPixelsPerInch(response),
 					};
 					queuedOperation.operation.complete(renderResult);
 				}).catch((err) => {

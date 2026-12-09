@@ -540,6 +540,7 @@ import './contrib/positronIPyWidgets/browser/positronIPyWidgets.contribution.js'
 import './contrib/positronNewProject/browser/positronNewProject.contribution.js';
 import './contrib/positronKeybindings/browser/positronKeybindings.contribution.js';
 import './contrib/positronQuarto/browser/positronQuarto.contribution.js';
+import './contrib/positronExtensionsPage/browser/positronExtensionsPage.contribution.js';
 import './contrib/runtimeSession/browser/foregroundSessionContribution.js';
 
 // Workbench services
@@ -563,4 +564,5 @@ import './contrib/positronAssistant/browser/positronAssistantService.js';
 import './services/positronMemoryUsage/browser/positronMemoryUsageService.js';
 import './services/positronMemoryUsage/common/positronMemoryUsage.contribution.js';
 import './services/positronFileTransfer/browser/positronFileTransferService.js';
+import './services/positronNewUI/browser/newUI.contribution.js';
 // --- End Positron ---
