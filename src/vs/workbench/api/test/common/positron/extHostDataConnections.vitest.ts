@@ -661,11 +661,11 @@ describe('ExtHostDataConnections onDidChangeChildren', () => {
 	it('still connects when subscribing to onDidChangeChildren throws', async () => {
 		// A driver that hands over the emitter rather than its event: calling it throws. The main
 		// thread must still get the handle, or it could never disconnect the open connection.
-		const unexpectedErrors: unknown[] = [];
+		const unexpectedErrors: Error[] = [];
 		const originalHandler = errorHandler.getUnexpectedErrorHandler();
 		setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
 		try {
-			const subscribe = (() => { throw new Error('not a function'); }) as unknown as positron.DataConnection['onDidChangeChildren'];
+			const subscribe: positron.DataConnection['onDidChangeChildren'] = () => { throw new Error('not a function'); };
 			const { extHost, connectionHandle } = await connectWith(createConnection({ onDidChangeChildren: subscribe }));
 
 			expect(typeof connectionHandle).toBe('number');
