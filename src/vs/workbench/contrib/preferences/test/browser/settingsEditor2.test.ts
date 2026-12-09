@@ -418,8 +418,13 @@ suite('SettingsEditor2', () => {
 		});
 
 		test('assignment filter includes advanced settings in the resolved TOC and category filtering', async () => {
-			const settingKey = 'chat.detectParticipant.enabled';
-			const { editor, assignments, settingsModel, viewState, treeFilter } = createEditor('', true, [settingKey, 'chat.detectParticipant.unassigned']);
+			// --- Start Positron ---
+			// Positron hides the Chat category, so use a setting in a visible nested category.
+			// const settingKey = 'chat.detectParticipant.enabled';
+			// const { editor, assignments, settingsModel, viewState, treeFilter } = createEditor('', true, [settingKey, 'chat.detectParticipant.unassigned']);
+			const settingKey = 'mcp.test.assigned';
+			const { editor, assignments, settingsModel, viewState, treeFilter } = createEditor('', true, [settingKey, 'mcp.test.unassigned']);
+			// --- End Positron ---
 			await editor['onConfigUpdate']();
 			const hiddenInitially = !settingsModel.getElementsByName(settingKey)?.length;
 			assignments.setAssignment(settingKey, true);
@@ -433,8 +438,14 @@ suite('SettingsEditor2', () => {
 			const searchModel = editor['searchResultModel']!;
 			const assigned = searchModel.root.children[0];
 			assert.ok(assigned instanceof SettingsTreeSettingElement);
-			const chat = settingsModel.root.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'chat');
-			const context = chat?.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'chat/context');
+			// --- Start Positron ---
+			// const chat = settingsModel.root.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'chat');
+			// const context = chat?.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'chat/context');
+			const features = settingsModel.root.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'features');
+			const mcp = features?.children.find((child): child is SettingsTreeGroupElement => child instanceof SettingsTreeGroupElement && child.id === 'features/mcp');
+			// Upstream's lines below call the nested category `context`.
+			const context = mcp;
+			// --- End Positron ---
 			const categoryVisible = context ? treeFilter.filter(context, TreeVisibility.Visible) : false;
 			viewState.categoryFilter = context ?? settingsModel.root;
 			const categoryContainsAssignment = treeFilter.filter(assigned, TreeVisibility.Visible);
