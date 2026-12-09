@@ -40,6 +40,7 @@ import { IViewsService } from '../../services/views/common/viewsService.js';
 // --- Start Positron ---
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
 import { PositronRightColumnTabFocusedContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
+import { PositronRecentSavedValues } from './positronRecentSavedValues.js';
 // --- End Positron ---
 
 interface IPlaceholderViewContainer {
@@ -127,6 +128,8 @@ export class PaneCompositeBar extends Disposable {
 	// --- Start Positron ---
 	/** Whether the tab row had saved state when it was created. */
 	private positronHadSavedState: boolean;
+	/** The tab states this window saved a moment ago. Only with closable tabs. */
+	private positronRecentSavedTabs: PositronRecentSavedValues | undefined;
 	// --- End Positron ---
 
 	constructor(
@@ -147,6 +150,7 @@ export class PaneCompositeBar extends Disposable {
 
 		// --- Start Positron ---
 		// Only a tab row with a default order uses this, so skip the read otherwise.
+		this.positronRecentSavedTabs = this.options.positronClosableTabs ? new PositronRecentSavedValues() : undefined;
 		this.positronHadSavedState = !this.options.positronDefaultOrder || this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) !== undefined;
 		// --- End Positron ---
 
@@ -612,6 +616,16 @@ export class PaneCompositeBar extends Disposable {
 			return;
 		}
 
+		// --- Start Positron ---
+		// The main process reports this window's own saves back to it, a little late. After two
+		// quick tab changes, the first save can arrive here after the second, and taking it would
+		// undo the second change: a tab that just opened would close again. Keep the newer state.
+		if (this.positronRecentSavedTabs?.has(this.getStoredPinnedViewContainersValue())) {
+			this.setStoredPinnedViewContainersValue(this.pinnedViewContainersValue);
+			return;
+		}
+		// --- End Positron ---
+
 		this._placeholderViewContainersValue = undefined;
 		this._pinnedViewContainersValue = undefined;
 		this._cachedViewContainers = undefined;
@@ -810,6 +824,9 @@ export class PaneCompositeBar extends Disposable {
 	}
 
 	private setStoredPinnedViewContainersValue(value: string): void {
+		// --- Start Positron ---
+		this.positronRecentSavedTabs?.add(value);
+		// --- End Positron ---
 		this.storageService.store(this.options.pinnedViewContainersKey, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
 

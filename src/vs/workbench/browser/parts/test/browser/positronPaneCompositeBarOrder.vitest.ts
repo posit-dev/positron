@@ -155,6 +155,43 @@ describe('PaneCompositeBar positronDefaultOrder', () => {
 			expect(shownOrder(bar)).toEqual([b, a]);
 		});
 
+		it('keeps the newer tabs when its own earlier save arrives late', async () => {
+			const [a, b, c] = ids();
+			const storage = ctx.get(IStorageService);
+			const saved = (pinned: string[]) => JSON.stringify([a, b, c].map(id => ({ id, pinned: pinned.includes(id), visible: true })));
+			storage.store(PINNED_KEY, saved([a, b]), StorageScope.PROFILE, StorageTarget.USER);
+			const bar = await createBar(undefined, true);
+			// The tab row saves its state only once it is drawn.
+			const parent = document.createElement('div');
+			document.body.appendChild(parent);
+			ctx.disposables.add({ dispose: () => parent.remove() });
+			bar.create(parent);
+			bar.layout(500, 30);
+			// Two quick changes: close a, then close b.
+			const close = (id: string) => bar.getContextMenuActions().find(action => action.id === id)?.run();
+			close(a);
+			const firstSave = storage.get(PINNED_KEY, StorageScope.PROFILE)!;
+			close(b);
+			const secondSave = storage.get(PINNED_KEY, StorageScope.PROFILE)!;
+
+			// The main process reports the first save back after the second was made.
+			storage.store(PINNED_KEY, firstSave, StorageScope.PROFILE, StorageTarget.USER);
+
+			expect({ differ: firstSave !== secondSave, tabs: shownOrder(bar), restored: storage.get(PINNED_KEY, StorageScope.PROFILE) === secondSave })
+				.toEqual({ differ: true, tabs: [], restored: true });
+		});
+
+		it('takes a change that another window saved', async () => {
+			const [a, b, c] = ids();
+			const storage = ctx.get(IStorageService);
+			storage.store(PINNED_KEY, JSON.stringify([a, b, c].map(id => ({ id, pinned: id === a, visible: true }))), StorageScope.PROFILE, StorageTarget.USER);
+			const bar = await createBar(undefined, true);
+
+			storage.store(PINNED_KEY, JSON.stringify([a, b, c].map(id => ({ id, pinned: id !== a, visible: true }))), StorageScope.PROFILE, StorageTarget.USER);
+
+			expect(shownOrder(bar)).toEqual([b, c]);
+		});
+
 		it('profile switch does not pin tabs', async () => {
 			const [a, b, c] = ids();
 			ctx.get(IStorageService).store(PINNED_KEY, JSON.stringify([b, c, a].map(id => ({ id, pinned: true, visible: true }))), StorageScope.PROFILE, StorageTarget.USER);
