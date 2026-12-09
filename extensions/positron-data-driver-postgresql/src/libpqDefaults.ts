@@ -10,6 +10,138 @@
 import { promises as fsPromises } from 'fs';
 import * as path from 'path';
 
+/** Whether a string is a PostgreSQL URL, which libpq recognizes by its scheme. */
+function isPostgresUrl(connectionString: string): boolean {
+	return /^postgres(?:ql)?:\/\//i.test(connectionString.trim());
+}
+
+/**
+ * Parses a libpq keyword/value connection string (`host=localhost dbname='my db'`) into its
+ * settings, following libpq's rules: settings are separated by whitespace, spaces around `=` are
+ * optional, a value in single quotes can be empty or hold spaces, and a backslash escapes the next
+ * character in quoted and unquoted values. A repeated keyword keeps its last value. Undefined when
+ * the string is empty or is not valid keyword/value syntax.
+ */
+export function parseKeywordValueConnectionString(connectionString: string): Map<string, string> | undefined {
+	const settings = new Map<string, string>();
+	let i = 0;
+	const length = connectionString.length;
+	const skipSpace = () => {
+		while (i < length && /\s/.test(connectionString[i])) {
+			i++;
+		}
+	};
+	for (skipSpace(); i < length; skipSpace()) {
+		const keywordStart = i;
+		while (i < length && connectionString[i] !== '=' && !/\s/.test(connectionString[i])) {
+			i++;
+		}
+		const keyword = connectionString.slice(keywordStart, i);
+		skipSpace();
+		if (!keyword || connectionString[i] !== '=') {
+			return undefined;
+		}
+		i++;
+		skipSpace();
+		let value = '';
+		if (connectionString[i] === '\'') {
+			i++;
+			for (; ;) {
+				if (i >= length) {
+					// Unterminated quoted value.
+					return undefined;
+				}
+				const char = connectionString[i++];
+				if (char === '\'') {
+					break;
+				}
+				if (char === '\\' && i < length) {
+					value += connectionString[i++];
+				} else {
+					value += char;
+				}
+			}
+		} else {
+			while (i < length && !/\s/.test(connectionString[i])) {
+				const char = connectionString[i++];
+				if (char === '\\' && i < length) {
+					value += connectionString[i++];
+				} else {
+					value += char;
+				}
+			}
+		}
+		settings.set(keyword, value);
+	}
+	return settings.size > 0 ? settings : undefined;
+}
+
+/**
+ * Returns a connection string in the PostgreSQL URL form, which is the only form pg can parse. A URL
+ * is returned unchanged. A libpq keyword/value string is converted to `postgresql:///<dbname>` with
+ * every other setting as a query parameter, which both libpq and pg accept. Query parameters avoid
+ * two problems with the host part of a URL: a socket directory cannot go there, and pg keeps the
+ * brackets of an IPv6 host. Undefined when the string is neither form.
+ */
+export function toPostgresUrl(connectionString: string): string | undefined {
+	if (isPostgresUrl(connectionString)) {
+		return connectionString;
+	}
+	const settings = parseKeywordValueConnectionString(connectionString);
+	if (!settings) {
+		return undefined;
+	}
+	const url = new URL('postgresql:///');
+	for (const [keyword, value] of settings) {
+		if (keyword === 'dbname') {
+			url.pathname = `/${encodeURIComponent(value)}`;
+		} else {
+			url.searchParams.set(keyword, value);
+		}
+	}
+	return url.toString();
+}
+
+/** The mask substituted for a password when redacting a connection string for display. */
+const REDACTED_PASSWORD = '****';
+
+/**
+ * Produces a display-safe form of a connection string by masking the embedded password, used as the
+ * field placeholder when editing an existing connection-string connection. Handles the URL form
+ * (postgresql://user:password@host/db, or a `password` query parameter) by parsing and re-serializing
+ * with the password masked, and the key=value form (password=secret) by masking the password value in
+ * place. A quoted or unquoted value can hold backslash escapes, as in libpq, so an escaped quote or
+ * space does not end the masked value early. Returns the input
+ * unchanged when no password is present.
+ */
+export function redactConnectionString(connectionString: string): string {
+	// URL form: mask the password component, then re-serialize. Re-encoding is acceptable here since
+	// the result is only ever shown as a read-only placeholder, never used to connect.
+	try {
+		const url = new URL(connectionString);
+		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
+			if (!url.password && !url.searchParams.has('password')) {
+				return connectionString;
+			}
+			if (url.password) {
+				url.password = REDACTED_PASSWORD;
+			}
+			if (url.searchParams.has('password')) {
+				url.searchParams.set('password', REDACTED_PASSWORD);
+			}
+			return url.toString();
+		}
+	} catch {
+		// Not a URL; fall through to DSN handling.
+	}
+
+	// key=value DSN form: mask the value of any password / pgpassword key, preserving the rest.
+	return connectionString.replace(
+		/\b(password|pgpassword)(\s*=\s*)('(?:[^'\\]|\\.)*'?|"[^"]*"|(?:\\.|[^\s\\])+)/gi,
+		`$1$2${REDACTED_PASSWORD}`
+	);
+}
+
 /**
  * Returns a URL connection string that asks pg to read `sslmode` with libpq semantics. pg 8 treats
  * `prefer`, `require` and `verify-ca` as `verify-full`, so a provider URL with `sslmode=require`

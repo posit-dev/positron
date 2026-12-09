@@ -7,7 +7,85 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { Client } from 'pg';
-import { findLocalSocketDirectory, withLibpqSslModes } from './libpqDefaults';
+import { findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes } from './libpqDefaults';
+
+describe('parseKeywordValueConnectionString', () => {
+	it('follows libpq quoting and escaping rules', () => {
+		const settings = parseKeywordValueConnectionString(
+			`host=db.example.com port = 5433  dbname='my db' user=al\\ ice password='it\\'s \\\\ secret' options='' user=bob`
+		);
+		expect(Object.fromEntries(settings!)).toEqual({
+			host: 'db.example.com',
+			port: '5433',
+			dbname: 'my db',
+			// A repeated keyword keeps its last value.
+			user: 'bob',
+			password: 'it\'s \\ secret',
+			options: '',
+		});
+	});
+
+	it('rejects strings that are not keyword/value settings', () => {
+		const invalid = ['', '   ', 'db.example.com', 'host', 'host=x =y', `password='unterminated`];
+		expect(invalid.map(parseKeywordValueConnectionString)).toEqual(invalid.map(() => undefined));
+	});
+});
+
+describe('toPostgresUrl', () => {
+	// The settings pg connects with, which must be what the user wrote.
+	const pgSettingsFor = (connectionString: string) => {
+		const { connectionParameters: p } = new Client({ connectionString: toPostgresUrl(connectionString) }) as unknown as {
+			connectionParameters: { host: string; port: number; user: string; password: string; database: string };
+		};
+		return { host: p.host, port: p.port, user: p.user, password: p.password, database: p.database };
+	};
+
+	it('converts keyword/value strings into URLs that pg reads correctly', () => {
+		expect({
+			tcp: pgSettingsFor(`host=db.example.com port=5433 dbname='my db' user=alice password='p@ss w/rd?#&'`),
+			socket: pgSettingsFor('host=/var/run/postgresql user=alice dbname=sales'),
+			ipv6: pgSettingsFor('host=::1 dbname=sales user=alice'),
+		}).toEqual({
+			tcp: { host: 'db.example.com', port: 5433, user: 'alice', password: 'p@ss w/rd?#&', database: 'my db' },
+			socket: { host: '/var/run/postgresql', port: 5432, user: 'alice', password: null, database: 'sales' },
+			ipv6: { host: '::1', port: 5432, user: 'alice', password: null, database: 'sales' },
+		});
+	});
+
+	it('passes other settings through as query parameters', () => {
+		const url = new URL(toPostgresUrl('host=h sslmode=require application_name=positron')!);
+		expect(Object.fromEntries(url.searchParams)).toEqual({ host: 'h', sslmode: 'require', application_name: 'positron' });
+	});
+
+	it('returns URLs unchanged and rejects anything else', () => {
+		expect({
+			url: toPostgresUrl('postgres://alice@db.example.com/sales'),
+			invalid: toPostgresUrl('db.example.com:5432/sales'),
+		}).toEqual({
+			url: 'postgres://alice@db.example.com/sales',
+			invalid: undefined,
+		});
+	});
+});
+
+describe('redactConnectionString', () => {
+	it('masks the password wherever the connection string carries it', () => {
+		const redacted = [
+			'postgresql://alice:hunter2@db.example.com/sales',
+			'postgresql://db.example.com/sales?user=alice&password=hunter2',
+			`host=h password=hunter2 dbname=sales`,
+			`host=h password='hunter2 has spaces' dbname=sales`,
+			`host=h password='hunter2\\' dbname=leaked' user=alice`,
+			`host=h password=hunter2\\ leaked user=alice`,
+			`host=h password='hunter2 unterminated`,
+		].map(redactConnectionString);
+		expect(redacted.filter(value => /hunter2|leaked/.test(value))).toEqual([]);
+	});
+
+	it('leaves a connection string with no password unchanged', () => {
+		expect(redactConnectionString('host=h dbname=sales')).toBe('host=h dbname=sales');
+	});
+});
 
 describe('withLibpqSslModes', () => {
 	// The SSL options pg derives from a connection string, which is what reaches the TLS socket.

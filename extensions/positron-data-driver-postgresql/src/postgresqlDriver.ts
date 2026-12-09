@@ -9,7 +9,7 @@ import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { azurePostgresEndpoint } from './azureClouds.js';
-import { findLocalSocketDirectory } from './libpqDefaults.js';
+import { findLocalSocketDirectory, redactConnectionString, toPostgresUrl } from './libpqDefaults.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
 import { azureTokenProvider, cachedAzureTokenFailure, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
@@ -414,7 +414,7 @@ function renderDbiCode(fields: PostgresConnectionFields): positron.ConnectionCod
  * Returns undefined for connections psqlODBC cannot express, rather than emitting a directive that
  * silently connects somewhere else:
  *
- * - No host means the local-server mechanism's Unix domain socket. Omitting `Servername` does not
+ * - No host, or a host that is a directory path, means a Unix domain socket. Omitting `Servername` does not
  *   produce a socket connection; psqlODBC falls back to TCP on localhost, which is a different
  *   server with different authentication.
  * - Any of the certificate paths are libpq keywords. psqlODBC accepts `sslmode` but not
@@ -425,7 +425,7 @@ function renderDbiCode(fields: PostgresConnectionFields): positron.ConnectionCod
  */
 function renderGgsqlCode(fields: PostgresConnectionFields): positron.ConnectionCodeVariant | undefined {
 	// An Entra ID token cannot be fetched from inside an ODBC connection string either.
-	if (!fields.host || fields.sslrootcert || fields.sslcert || fields.sslkey || fields.entraResource) {
+	if (!fields.host || fields.host.startsWith('/') || fields.sslrootcert || fields.sslcert || fields.sslkey || fields.entraResource) {
 		return undefined;
 	}
 	const dsn = buildOdbcConnectionString([
@@ -586,67 +586,34 @@ function certConnectionFields(params: positron.DataConnectionParameterValues): P
 }
 
 /**
- * Parses a libpq URL connection string into normalized fields so the same renderers can generate
- * code for it. Only the URL form (postgresql:// or postgres://) is understood; key=value DSN strings
- * return undefined (they are still handed to the client verbatim at connect time, but cannot be
- * turned into structured code). A missing database is allowed (the connection targets the whole
- * server). Returns undefined when the string does not parse or is not a PostgreSQL URL.
+ * Parses a connection string into normalized fields so the same renderers can generate code for it.
+ * A libpq keyword/value string is first converted to a URL, as at connect time. The host, port, user
+ * and password can be in the URL or in its query parameters; a query parameter wins, as it does in
+ * pg. A missing database is allowed (the connection targets the whole server). Returns undefined when
+ * the string is not a PostgreSQL connection string.
  */
 function parseConnectionString(connectionString: string): PostgresConnectionFields | undefined {
+	const postgresUrl = toPostgresUrl(connectionString);
 	let url: URL;
 	try {
-		url = new URL(connectionString);
+		url = new URL(postgresUrl ?? '');
 	} catch {
 		return undefined;
 	}
-	if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
-		return undefined;
-	}
+	const query = (name: string) => url.searchParams.get(name) || undefined;
 	const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+	const port = query('port') ?? url.port;
 	return {
-		host: url.hostname || undefined,
-		port: url.port ? Number(url.port) : undefined,
-		user: url.username ? decodeURIComponent(url.username) : undefined,
-		password: url.password ? decodeURIComponent(url.password) : undefined,
+		host: query('host') ?? (url.hostname || undefined),
+		port: port ? Number(port) : undefined,
+		user: query('user') ?? (url.username ? decodeURIComponent(url.username) : undefined),
+		password: query('password') ?? (url.password ? decodeURIComponent(url.password) : undefined),
 		database: database || undefined,
 		sslmode: url.searchParams.get('sslmode') ?? undefined,
 		sslrootcert: url.searchParams.get('sslrootcert') ?? undefined,
 		sslcert: url.searchParams.get('sslcert') ?? undefined,
 		sslkey: url.searchParams.get('sslkey') ?? undefined,
 	};
-}
-
-/** The mask substituted for a password when redacting a connection string for display. */
-const REDACTED_PASSWORD = '****';
-
-/**
- * Produces a display-safe form of a connection string by masking the embedded password, used as the
- * field placeholder when editing an existing connection-string connection. Handles the URL form
- * (postgresql://user:password@host/db) by parsing and re-serializing with the password masked, and
- * the key=value DSN form (password=secret) by masking the password value in place. Returns the input
- * unchanged when no password is present.
- */
-function redactConnectionString(connectionString: string): string {
-	// URL form: mask the password component, then re-serialize. Re-encoding is acceptable here since
-	// the result is only ever shown as a read-only placeholder, never used to connect.
-	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			if (!url.password) {
-				return connectionString;
-			}
-			url.password = REDACTED_PASSWORD;
-			return url.toString();
-		}
-	} catch {
-		// Not a URL; fall through to DSN handling.
-	}
-
-	// key=value DSN form: mask the value of any password / pgpassword key, preserving the rest.
-	return connectionString.replace(
-		/\b(password|pgpassword)(\s*=\s*)('[^']*'|"[^"]*"|\S+)/gi,
-		`$1$2${REDACTED_PASSWORD}`
-	);
 }
 
 // --- Connect-time validators ---
@@ -915,10 +882,14 @@ export function createPostgreSQLDriver(
 					return connection;
 				}
 				case CONNECTION_STRING_MECHANISM_ID: {
-					// The connection string is the only parameter and is handed to the client verbatim.
-					const connectionString = params.connectionString;
-					if (!isNonEmptyString(connectionString)) {
+					// The connection string is the only parameter. pg parses only URLs, so a libpq
+					// keyword/value string is converted to a URL first.
+					if (!isNonEmptyString(params.connectionString)) {
 						throw new Error(vscode.l10n.t('Connection string is required'));
+					}
+					const connectionString = toPostgresUrl(params.connectionString);
+					if (!connectionString) {
+						throw new Error(vscode.l10n.t("The connection string is not valid. Enter a URL that starts with postgresql://, or keyword=value settings such as host=localhost dbname=mydb."));
 					}
 
 					// Create the connection.

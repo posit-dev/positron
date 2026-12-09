@@ -63,7 +63,8 @@ export interface PostgreSQLFieldConfig {
  * discriminant makes the two mutually exclusive by construction.
  */
 export type PostgreSQLConnectionConfig =
-	// A libpq connection string (URL or key=value DSN), handed to the pg client as-is.
+	// A PostgreSQL URL, handed to the pg client. The driver converts a libpq keyword/value string to
+	// this form first (see toPostgresUrl), because pg parses only URLs.
 	| { kind: 'connectionString'; connectionString: string }
 	| ({ kind: 'fields' } & PostgreSQLFieldConfig);
 
@@ -92,47 +93,26 @@ function buildSslConfig(config: PostgreSQLFieldConfig): boolean | ConnectionOpti
 }
 
 /**
- * Determines whether a libpq connection string names a database. The URL form
- * (postgresql://host/dbname) carries the database in the path; the key=value DSN form carries it in a
- * `dbname` or `database` key. When neither is present the connection targets the whole server, so
- * databases are browsable as the top-level nodes.
+ * Determines whether a PostgreSQL URL names a database, in its path (postgresql://host/dbname), which
+ * is where pg reads it. When it names none, the connection targets the whole server, so databases are
+ * browsable as the top-level nodes.
  */
 function connectionStringHasDatabase(connectionString: string): boolean {
 	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			return url.pathname.replace(/^\//, '').length > 0;
-		}
+		return new URL(connectionString).pathname.replace(/^\//, '').length > 0;
 	} catch {
-		// Not a URL; fall through to DSN handling.
+		return false;
 	}
-	// key=value DSN form: look for a non-empty dbname / database value.
-	return /\b(?:dbname|database)\s*=\s*(?:'[^']+'|"[^"]+"|\S+)/i.test(connectionString);
 }
 
 /**
- * Returns a copy of a libpq connection string scoped to the given database, used to build a
- * per-database client in server mode. Rewrites the path of a URL-form string, or replaces/appends the
- * `dbname` key of a key=value DSN string.
+ * Returns a copy of a PostgreSQL URL scoped to the given database, used to build a per-database client
+ * in server mode.
  */
 function withConnectionStringDatabase(connectionString: string, database: string): string {
-	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			url.pathname = `/${encodeURIComponent(database)}`;
-			return url.toString();
-		}
-	} catch {
-		// Not a URL; fall through to DSN handling.
-	}
-	// key=value DSN form: replace an existing dbname/database key, or append one if none is present.
-	if (/\b(?:dbname|database)\s*=/i.test(connectionString)) {
-		return connectionString.replace(
-			/\b(?:dbname|database)(\s*=\s*)(?:'[^']*'|"[^"]*"|\S+)/i,
-			`dbname$1'${database.replace(/'/g, '\\\'')}'`
-		);
-	}
-	return `${connectionString} dbname='${database.replace(/'/g, '\\\'')}'`;
+	const url = new URL(connectionString);
+	url.pathname = `/${encodeURIComponent(database)}`;
+	return url.toString();
 }
 
 /**
