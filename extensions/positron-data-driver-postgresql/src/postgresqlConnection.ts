@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import type { Client } from 'pg';
 import * as positron from 'positron';
 import { ConnectionOptions } from 'tls';
-import { toUrlDatabasePath, withLibpqSslModes } from './libpqDefaults.js';
+import { toUrlDatabasePath, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults.js';
 import { PostgreSQLClient } from './postgresqlClient.js';
 import { createDatabasesGroupNode, createSchemasGroupNode, IPostgresConnectionHost } from './postgresqlNodes.js';
 import { IPostgresDataExplorerHost, POSTGRESQL_DATA_EXPLORER_PROVIDER_ID } from './postgresqlDataExplorerRpcHandler.js';
@@ -233,10 +233,17 @@ export class PostgreSQLConnection implements positron.DataConnection, IPostgresC
 	/**
 	 * Builds a reconnecting client, optionally scoped to a specific database (used to create
 	 * per-database clients in server mode). The returned wrapper rebuilds its underlying pg client from
-	 * the same config on reconnect.
+	 * the same config on reconnect. A connection string with `sslmode=prefer` also gets a factory
+	 * without SSL, used when the server refuses SSL.
 	 */
 	private _buildClient(database?: string): PostgreSQLClient {
-		return new PostgreSQLClient(() => buildPgClient(this._config, database));
+		const config = this._config;
+		const plaintext = config.kind === 'connectionString' ? withoutPreferredSsl(config.connectionString) : undefined;
+		return new PostgreSQLClient(() => buildPgClient(config, database), {
+			createPlaintextPgClient: plaintext !== undefined
+				? () => buildPgClient({ kind: 'connectionString', connectionString: plaintext }, database)
+				: undefined,
+		});
 	}
 
 	/**

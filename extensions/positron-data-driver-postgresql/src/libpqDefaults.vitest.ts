@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { Client } from 'pg';
-import { findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes } from './libpqDefaults';
+import { findLocalSocketDirectory, parseKeywordValueConnectionString, redactConnectionString, toPostgresUrl, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults';
 
 describe('parseKeywordValueConnectionString', () => {
 	it('follows libpq quoting and escaping rules', () => {
@@ -119,6 +119,20 @@ describe('withLibpqSslModes', () => {
 			'mysql://db.example.com/sales',
 		];
 		expect(unchanged.map(withLibpqSslModes)).toEqual(unchanged);
+	});
+});
+
+describe('withoutPreferredSsl', () => {
+	it('turns off SSL only for sslmode=prefer', () => {
+		const base = 'postgresql://alice@db.example.com/sales';
+		const fallback = withoutPreferredSsl(`${base}?sslmode=prefer&uselibpqcompat=true`);
+		expect({
+			pgSsl: new Client({ connectionString: fallback }).ssl,
+			others: [`${base}`, `${base}?sslmode=require`, `${base}?sslmode=verify-full`, 'host=h sslmode=prefer'].map(withoutPreferredSsl),
+		}).toEqual({
+			pgSsl: false,
+			others: [undefined, undefined, undefined, undefined],
+		});
 	});
 });
 

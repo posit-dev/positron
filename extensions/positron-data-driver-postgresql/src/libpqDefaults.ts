@@ -175,6 +175,27 @@ export function withLibpqSslModes(connectionString: string): string {
 }
 
 /**
+ * Returns a copy of a PostgreSQL URL with `sslmode=prefer` changed to `sslmode=disable`, for the
+ * second attempt that libpq makes when the server refuses SSL under `prefer`. pg makes no second
+ * attempt: with `uselibpqcompat`, `prefer` only skips the certificate check, so a server without SSL
+ * ends the connection. Undefined for any other string, so that no other mode falls back to an
+ * unencrypted connection.
+ */
+export function withoutPreferredSsl(connectionString: string): string | undefined {
+	let url: URL;
+	try {
+		url = new URL(connectionString);
+	} catch {
+		return undefined;
+	}
+	if ((url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') || url.searchParams.get('sslmode') !== 'prefer') {
+		return undefined;
+	}
+	url.searchParams.set('sslmode', 'disable');
+	return url.toString();
+}
+
+/**
  * The directories where PostgreSQL servers put their Unix domain socket by default. Debian, Ubuntu
  * and RHEL builds use /var/run/postgresql (/run/postgresql on newer systems, where /var/run links to
  * /run). macOS builds (Homebrew, Postgres.app) and builds from source use /tmp.

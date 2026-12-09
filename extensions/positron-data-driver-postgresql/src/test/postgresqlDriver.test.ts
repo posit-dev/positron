@@ -740,7 +740,7 @@ suite('PostgreSQL Reconnecting Client', () => {
 				end: async () => { },
 				on: () => { },
 			} as any;
-		}, async () => { });
+		}, { sleep: async () => { } });
 		return { client, state };
 	}
 
