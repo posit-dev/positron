@@ -6,7 +6,7 @@
 import { localize } from '../../../../nls.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { raceTimeout } from '../../../../base/common/async.js';
-import { Disposable, DisposableStore, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -154,6 +154,9 @@ export class PositronDataExplorerService extends Disposable implements IPositron
 	 * A map of the data explorer runtimes keyed by session ID.
 	 */
 	private readonly _dataExplorerRuntimes = new Map<string, DataExplorerRuntime>();
+
+	/** Waits for reattached sessions to become idle, keyed by session ID. */
+	private readonly _idleWaiters = this._register(new DisposableMap<string>());
 
 	/**
 	 * The Positron data explorer instances keyed by data explorer client instance identifier.
@@ -557,11 +560,12 @@ export class PositronDataExplorerService extends Disposable implements IPositron
 	private async attachSession(session: ILanguageRuntimeSession) {
 		if (this._dataExplorerRuntimes.has(session.sessionId) &&
 			session.getRuntimeState() !== RuntimeState.Idle) {
-			const disposable = this._register(
+			// Replace any waiter from an earlier attach that never saw Idle.
+			this._idleWaiters.set(session.sessionId,
 				session.onDidChangeRuntimeState(async newState => {
 					if (newState === RuntimeState.Idle) {
 						// If the runtime is idle, we can add the data explorer session.
-						disposable.dispose();
+						this._idleWaiters.deleteAndDispose(session.sessionId);
 						await this.addDataExplorerSession(session);
 					}
 				}));
@@ -603,9 +607,7 @@ export class PositronDataExplorerService extends Disposable implements IPositron
 			}
 
 			// Dispose the old DataExplorerRuntime if it exists and create a new
-			// one below; even if the session IDs match, the session's event
-			// handlers may need to be reattached (e.g. if the extension host
-			// restarted)
+			// one below.
 			const dataExplorerRuntime = this._dataExplorerRuntimes.get(session.sessionId);
 			dataExplorerRuntime?.dispose();
 			this._dataExplorerRuntimes.delete(session.sessionId);
