@@ -668,9 +668,15 @@ describe('ExtHostDataConnections onDidChangeChildren', () => {
 			const subscribe: positron.DataConnection['onDidChangeChildren'] = () => { throw new Error('not a function'); };
 			const { extHost, connectionHandle } = await connectWith(createConnection({ onDidChangeChildren: subscribe }));
 
-			expect(typeof connectionHandle).toBe('number');
-			expect(unexpectedErrors).toHaveLength(1);
-			expect(() => extHost.$releaseConnection(connectionHandle)).not.toThrow();
+			extHost.$releaseConnection(connectionHandle);
+
+			expect({
+				handle: typeof connectionHandle,
+				unexpectedErrors: unexpectedErrors.map(error => error.message),
+			}).toEqual({
+				handle: 'number',
+				unexpectedErrors: ['not a function'],
+			});
 		} finally {
 			setUnexpectedErrorHandler(originalHandler);
 		}
