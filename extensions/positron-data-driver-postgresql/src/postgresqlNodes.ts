@@ -67,6 +67,11 @@ export function createDatabaseNode(host: IPostgresConnectionHost, database: stri
  * Creates the root "Schemas" group node. Lists every non-system schema as a child schema node.
  * `database` is the database the schemas live in (undefined in single-database mode), threaded down
  * to previews so their datasets stay unique across databases.
+ *
+ * System schemas are `information_schema` and every schema whose name starts with `pg_`. PostgreSQL
+ * reserves that prefix, so no user schema can have it. The prefix also covers the per-backend
+ * `pg_temp_N` and `pg_toast_temp_N` schemas, which stay in the catalog after their sessions end and
+ * which a privileged role (such as the default role on Supabase) sees in large numbers.
  */
 export function createSchemasGroupNode(client: PostgreSQLClient, host: IPostgresPreviewHost, database: string | undefined): positron.DataConnectionNode {
 	return {
@@ -74,7 +79,7 @@ export function createSchemasGroupNode(client: PostgreSQLClient, host: IPostgres
 		kind: positron.DataConnectionNodeKind.GroupSchemas,
 		async getChildren() {
 			const result = await client.query(
-				`SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast') ORDER BY schema_name`
+				`SELECT schema_name FROM information_schema.schemata WHERE schema_name <> 'information_schema' AND schema_name NOT LIKE 'pg\\_%' ORDER BY schema_name`
 			);
 			return result.rows.map(row => createSchemaNode(client, host, database, row.schema_name));
 		},
