@@ -1006,6 +1006,36 @@ describe('QuartoKernelManager', () => {
 				.toEqual({ startsBeforeComplete: 0, started: [pythonRuntime2.runtimeId] });
 		});
 
+		describe('in an untrusted workspace', () => {
+			// The session service refuses notebook sessions until the
+			// workspace is trusted.
+			const untrustedError = 'Cannot start a notebook session in an untrusted workspace.';
+
+			it('shows the trust error at once when a cell runs', async () => {
+				startupPhase = RuntimeStartupPhase.AwaitingTrust;
+				startFailure = new Error(untrustedError);
+
+				await kernelManager.ensureKernelForDocument(docUri);
+
+				expect(notifications.map(n => n.message))
+					.toEqual([`Failed to start kernel for 'doc.qmd': ${untrustedError}`]);
+			});
+
+			it('stops waiting for startup when startup reaches the trust prompt', async () => {
+				startupPhase = RuntimeStartupPhase.Initializing;
+				startFailure = new Error(untrustedError);
+				const ensured = kernelManager.ensureKernelForDocument(docUri);
+				await timeout(0);
+
+				startupPhase = RuntimeStartupPhase.AwaitingTrust;
+				startupPhaseEmitter.fire(RuntimeStartupPhase.AwaitingTrust);
+				await ensured;
+
+				expect(notifications.map(n => n.message))
+					.toEqual([`Failed to start kernel for 'doc.qmd': ${untrustedError}`]);
+			});
+		});
+
 		it('starts nothing when cancelled while waiting for runtime startup', async () => {
 			const cts = disposables.add(new CancellationTokenSource());
 			const ensured = kernelManager.ensureKernelForDocument(docUri, cts.token);

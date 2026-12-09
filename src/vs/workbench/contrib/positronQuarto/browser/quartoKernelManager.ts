@@ -1177,10 +1177,16 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	 * because the extension host has not registered its session manager for
 	 * a runtime loaded from the discovery cache, and a session for the
 	 * document may still be restoring.
+	 *
+	 * In an untrusted workspace, startup stays at `AwaitingTrust` until the
+	 * user trusts the workspace. Do not wait there: the start fails with an
+	 * error that tells the user the workspace is not trusted.
 	 * @returns false if the token was cancelled while waiting.
 	 */
 	private async _waitForRuntimeStartup(token?: CancellationToken): Promise<boolean> {
-		if (this._languageRuntimeService.startupPhase === RuntimeStartupPhase.Complete) {
+		const isSettled = (phase: RuntimeStartupPhase) =>
+			phase === RuntimeStartupPhase.Complete || phase === RuntimeStartupPhase.AwaitingTrust;
+		if (isSettled(this._languageRuntimeService.startupPhase)) {
 			return true;
 		}
 		this._logService.debug('[QuartoKernelManager] Waiting for runtime startup to complete');
@@ -1188,7 +1194,7 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		try {
 			await new Promise<void>(resolve => {
 				disposables.add(this._languageRuntimeService.onDidChangeRuntimeStartupPhase(phase => {
-					if (phase === RuntimeStartupPhase.Complete) {
+					if (isSettled(phase)) {
 						resolve();
 					}
 				}));
