@@ -67,6 +67,22 @@ async function isModulePinned(): Promise<boolean> {
 	return (await getDefaultInterpreter())?.kind === 'module';
 }
 
+/**
+ * Where `positron.r.interpreters.default` is set, for the log: undefined if
+ * it isn't set. The extension API has no `policyValue`: a value a policy or
+ * `POSITRON_ENFORCED_SETTINGS` on Posit Workbench enforces arrives as
+ * `defaultValue`, since the setting's own default is null.
+ */
+function defaultRSource(): string | undefined {
+	const inspected = vscode.workspace.getConfiguration().inspect<string>(POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY);
+	const isSet = (value: string | undefined) => typeof value === 'string' && value !== '';
+	if (isSet(inspected?.defaultValue)) {
+		return `enforced by an administrator as '${inspected?.defaultValue}'`;
+	}
+	const value = inspected?.workspaceFolderValue ?? inspected?.workspaceValue ?? inspected?.globalValue;
+	return isSet(value) ? `set to '${value}'` : undefined;
+}
+
 export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 	private readonly onDidDiscoverRuntimeEmitter = new vscode.EventEmitter<positron.LanguageRuntimeMetadata>();
@@ -247,10 +263,10 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		try {
 			if (afterDiscovery) {
 				return await this.recommendationAfterDiscovery(
-					await this.rigProjectRInstallation() ?? await this.pinnedRInstallation());
+					await this.rigProjectStartupR() ?? await this.pinnedRInstallation());
 			}
 			const pinOnly = isDefinitionsOnlyDiscovery() || await isModulePinned();
-			const projectLookup = this.rigProjectRInstallation();
+			const projectLookup = this.rigProjectStartupR();
 			const pinnedLookup = this.pinnedRInstallation();
 			const choice = await chooseStartupR({
 				projectR: () => projectLookup,
@@ -338,7 +354,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * so Positron says the project needs it.
 	 */
 	async pinnedWorkspaceRuntime(): Promise<positron.LanguageRuntimeMetadata | undefined> {
-		const project = await this.rigProjectRInstallation();
+		const project = await this.rigProjectStartupR();
 		if (project) {
 			LOGGER.info(`[pinnedWorkspaceRuntime] R ${project.version} at ${project.binpath} is needed by the rig project in this workspace`);
 			return makeMetadata(project, positron.LanguageRuntimeStartupBehavior.Implicit);
@@ -375,6 +391,21 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 			return undefined;
 		}
 		return readRigProject(root, message => LOGGER.warn(`[rigProject] ${message}`));
+	}
+
+	/**
+	 * The R the workspace's rig project needs, for choosing which R starts.
+	 * It takes precedence over `positron.r.interpreters.default`, even an
+	 * enforced one: the project's config is more specific. The log says so,
+	 * to make clear why this R started.
+	 */
+	private async rigProjectStartupR(): Promise<RInstallation | undefined> {
+		const inst = await this.rigProjectRInstallation();
+		const source = inst && defaultRSource();
+		if (inst && source) {
+			LOGGER.info(`[rigProject] R ${inst.version} at ${inst.binpath}, which the rig project's .rvenv/rvenv.cfg names, takes precedence over '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}', which is ${source}`);
+		}
+		return inst;
 	}
 
 	/**
