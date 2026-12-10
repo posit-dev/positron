@@ -45,6 +45,17 @@ describe('New UI view list', () => {
 		]);
 	});
 
+	it('shows a row\'s shortcut next to its name, and keeps it out of the accessible name', () => {
+		renderList([{ ...TOP_ROWS[0], shortcut: 'Shift+Cmd+E' }, TOP_ROWS[1]], 'files');
+
+		const files = screen.getByRole('tab', { name: 'Files' });
+		expect({
+			title: files.title,
+			shortcutHidden: screen.getByText('Shift+Cmd+E').getAttribute('aria-hidden'),
+			searchTitle: screen.getByRole('tab', { name: 'Search' }).title,
+		}).toEqual({ title: 'Files (Shift+Cmd+E)', shortcutHidden: 'true', searchTitle: 'Search' });
+	});
+
 	it('keeps one tab stop on the first row when no group is active', () => {
 		renderList(TOP_ROWS, undefined);
 

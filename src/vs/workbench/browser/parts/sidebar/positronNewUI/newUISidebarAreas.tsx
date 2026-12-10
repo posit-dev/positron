@@ -109,8 +109,11 @@ export class NewUISidebarAreas extends Disposable {
 			this._workspaceContextService.onDidChangeWorkbenchState,
 			this._workspaceContextService.onDidChangeWorkspaceFolders,
 			this._workspaceContextService.onDidChangeWorkspaceName,
-			this._keybindingService.onDidUpdateKeybindings,
 		)(() => this.renderTop()));
+		this._register(this._keybindingService.onDidUpdateKeybindings(() => {
+			this.renderTop();
+			this.renderViewList();
+		}));
 
 		// The view rows and More.
 		const viewListContainer = append(this.header, $('.positron-new-ui-view-list-container'));
@@ -210,6 +213,7 @@ export class NewUISidebarAreas extends Disposable {
 				title: model?.title ?? containerId,
 				icon: model?.icon,
 				temporary: containerId === temporaryId,
+				shortcut: this._keybindingService.lookupKeybinding(container?.openCommandActionDescriptor?.id ?? containerId)?.getLabel() ?? undefined,
 			};
 		});
 

@@ -50,6 +50,8 @@ export interface NewUIViewRow {
 	readonly icon: ThemeIcon | URI | undefined;
 	/** Whether this is the temporary row, for a view group without a row of its own. */
 	readonly temporary: boolean;
+	/** The keyboard shortcut that opens the view group, as the user reads it. Undefined when it has none. */
+	readonly shortcut?: string;
 }
 
 interface NewUIViewListProps {
@@ -136,11 +138,12 @@ export const NewUIViewList = ({ rows, activeContainerId, onOpenRow, onOpenMore, 
 							id={viewRowElementId(row.containerId, row.temporary)}
 							role='tab'
 							tabIndex={row.containerId === tabStopId ? 0 : -1}
-							title={row.title}
+							title={row.shortcut ? localize('positron.newUI.rowTitle', "{0} ({1})", row.title, row.shortcut) : row.title}
 							onClick={() => onOpenRow(row.containerId, selected)}
 						>
 							<RowIcon icon={row.icon} />
 							<span className='positron-new-ui-row-label'>{row.title}</span>
+							{row.shortcut && <span aria-hidden='true' className='positron-new-ui-row-shortcut'>{row.shortcut}</span>}
 						</button>
 					);
 				})}
