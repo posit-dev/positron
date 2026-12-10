@@ -11,7 +11,7 @@ import { ActionBar, ActionsOrientation } from '../../../base/browser/ui/actionba
 import { CompositeActionViewItem, CompositeOverflowActivityAction, CompositeOverflowActivityActionViewItem, CompositeBarAction, ICompositeBar, ICompositeBarColors, IActivityHoverOptions } from './compositeBarActions.js';
 // --- Start Positron ---
 // import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow } from '../../../base/browser/dom.js';
-import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow, getActiveElement } from '../../../base/browser/dom.js';
+import { Dimension, $, addDisposableListener, EventType, EventHelper, isAncestor, getWindow, getActiveElement, isHTMLElement } from '../../../base/browser/dom.js';
 // --- End Positron ---
 import { StandardMouseEvent } from '../../../base/browser/mouseEvent.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
@@ -29,6 +29,7 @@ import { MutableDisposable } from '../../../base/common/lifecycle.js';
 import { reorderCompositeBarItems } from './positronCompositeBarReorder.js';
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
 import { positronTabAfterClose } from './positronTabClose.js';
+import { PositronTabRowScroller } from './positronTabRowScroll.js';
 // --- End Positron ---
 
 export interface ICompositeBarItem {
@@ -279,6 +280,9 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	private dimension: Dimension | undefined;
 
 	private compositeSwitcherBar: ActionBar | undefined;
+	// --- Start Positron ---
+	private positronTabRowScroller: PositronTabRowScroller | undefined;
+	// --- End Positron ---
 	private compositeOverflowAction = this._register(new MutableDisposable<CompositeOverflowActivityAction>());
 	private compositeOverflowActionViewItem = this._register(new MutableDisposable<CompositeOverflowActivityActionViewItem>());
 
@@ -365,6 +369,15 @@ export class CompositeBar extends Widget implements ICompositeBar {
 			triggerKeys: { keyDown: true }
 		}));
 
+		// --- Start Positron ---
+		// The scroller wraps the list of tabs and not the whole bar, so the style rules that
+		// expect the bar as a direct child of its container still match.
+		const positronTabList = this.compositeSwitcherBar.getContainer().firstElementChild;
+		if (this.options.positronClosableTabs && isHTMLElement(positronTabList)) {
+			this.positronTabRowScroller = this._register(new PositronTabRowScroller(positronTabList));
+		}
+		// --- End Positron ---
+
 		// Contextmenu for composites
 		this._register(addDisposableListener(parent, EventType.CONTEXT_MENU, e => this.showContextMenu(getWindow(parent), e)));
 		this._register(Gesture.addTarget(parent));
@@ -393,6 +406,11 @@ export class CompositeBar extends Widget implements ICompositeBar {
 			// Do not layout if not visible. Otherwise the size measurment would be computed wrongly
 			return;
 		}
+
+		// --- Start Positron ---
+		// A closable tab row scrolls once its tabs need more than this width.
+		this.positronTabRowScroller?.setMaxWidth(dimension.width);
+		// --- End Positron ---
 
 		if (this.compositeSizeInBar.size === 0) {
 			// Compute size of each composite by getting the size from the css renderer
@@ -461,6 +479,9 @@ export class CompositeBar extends Widget implements ICompositeBar {
 			if (this.visibleComposites.indexOf(id) === - 1 || (!!this.model.activeItem && !this.model.activeItem.pinned) || (previousActiveItem && !previousActiveItem.pinned)) {
 				this.updateCompositeSwitcher();
 			}
+			// --- Start Positron ---
+			this.positronRevealActiveTab();
+			// --- End Positron ---
 		}
 	}
 
@@ -704,7 +725,11 @@ export class CompositeBar extends Widget implements ICompositeBar {
 		let maxVisible = compositesToShow.length;
 		const totalComposites = compositesToShow.length;
 		let size = 0;
-		const limit = this.options.orientation === ActionsOrientation.VERTICAL ? this.dimension.height : this.dimension.width;
+		// --- Start Positron ---
+		// A closable tab row scrolls, so every tab stays in the row.
+		// const limit = this.options.orientation === ActionsOrientation.VERTICAL ? this.dimension.height : this.dimension.width;
+		const limit = this.positronTabRowScroller ? Number.POSITIVE_INFINITY : this.options.orientation === ActionsOrientation.VERTICAL ? this.dimension.height : this.dimension.width;
+		// --- End Positron ---
 
 		// Add composites while they fit
 		for (let i = 0; i < compositesToShow.length; i++) {
@@ -805,10 +830,22 @@ export class CompositeBar extends Widget implements ICompositeBar {
 			compositeSwitcherBar.push(this.compositeOverflowAction.value, { label: false, icon: true });
 		}
 
+		// --- Start Positron ---
+		this.positronRevealActiveTab();
+		// --- End Positron ---
+
 		if (!donotTrigger) {
 			this._onDidChange.fire();
 		}
 	}
+
+	// --- Start Positron ---
+	/** Scrolls a closable tab row so the active tab is in view. */
+	private positronRevealActiveTab(): void {
+		const index = this.model.activeItem ? this.visibleComposites.indexOf(this.model.activeItem.id) : -1;
+		this.positronTabRowScroller?.reveal(index);
+	}
+	// --- End Positron ---
 
 	private getOverflowingComposites(): { id: string; name?: string }[] {
 		let overflowingIds = this.model.visibleItems.filter(item => item.pinned).map(item => item.id);

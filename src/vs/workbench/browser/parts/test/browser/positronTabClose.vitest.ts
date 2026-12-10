@@ -7,7 +7,9 @@ import { screen } from '@testing-library/react';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { addPositronTabCloseButton, positronTabAfterClose } from '../../positronTabClose.js';
+import { Codicon } from '../../../../../base/common/codicons.js';
+import { URI } from '../../../../../base/common/uri.js';
+import { addPositronTabCloseButton, positronTabAfterClose, setPositronTabIcon } from '../../positronTabClose.js';
 
 describe('positronTabAfterClose', () => {
 	it('picks the tab that followed, or the one before when the closed tab was last', () => {
@@ -87,5 +89,25 @@ describe('addPositronTabCloseButton', () => {
 	it('goes away with its tab item', () => {
 		disposables.clear();
 		expect(screen.queryByRole('button', { name: 'Close Plots' })).not.toBeInTheDocument();
+	});
+});
+
+describe('setPositronTabIcon', () => {
+	it('shows one icon before the name, replaces it, and removes it', () => {
+		const tab = document.createElement('li');
+		tab.appendChild(document.createElement('a')).className = 'action-label';
+		const icons = () => Array.from(tab.children).map(child => `${child.className}${child.getAttribute('aria-hidden') ? ' (hidden from screen readers)' : ''}`);
+
+		setPositronTabIcon(tab, Codicon.graph);
+		const themeIcon = icons();
+		setPositronTabIcon(tab, URI.parse('file:///icon.svg'));
+		const imageIcon = icons();
+		setPositronTabIcon(tab, undefined);
+
+		expect({ themeIcon, imageIcon, none: icons() }).toEqual({
+			themeIcon: ['positron-tab-icon codicon codicon-graph (hidden from screen readers)', 'action-label'],
+			imageIcon: ['positron-tab-icon uri-icon (hidden from screen readers)', 'action-label'],
+			none: ['action-label'],
+		});
 	});
 });

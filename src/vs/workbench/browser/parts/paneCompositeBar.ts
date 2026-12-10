@@ -501,7 +501,11 @@ export class PaneCompositeBar extends Disposable {
 			}
 		}
 
-		return { id, name, classNames, iconUrl, keybindingId };
+		// --- Start Positron ---
+		// A closable tab shows its name with the view group's icon before it, as an editor tab does.
+		// return { id, name, classNames, iconUrl, keybindingId };
+		return this.options.positronClosableTabs ? { id, name, classNames, iconUrl, keybindingId, positronTabIcon: icon } : { id, name, classNames, iconUrl, keybindingId };
+		// --- End Positron ---
 	}
 
 	private showOrHideViewContainer(viewContainer: ViewContainer): void {

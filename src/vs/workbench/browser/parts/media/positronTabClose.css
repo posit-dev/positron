@@ -11,11 +11,11 @@
 	justify-content: center;
 	align-self: center;
 	flex-shrink: 0;
-	width: 16px;
-	height: 16px;
-	margin-left: 4px;
+	width: 20px;
+	height: 20px;
+	margin-left: 0;
 	border-radius: 4px;
-	font-size: 14px;
+	font-size: 16px;
 	color: inherit;
 	cursor: pointer;
 	visibility: hidden;
@@ -34,4 +34,102 @@
 .monaco-workbench .pane-composite-part .composite-bar .action-item.positron-closable-tab > .positron-tab-close:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
+}
+
+/*
+ * Right column tabs look like editor tabs. They use the editor tab colors, so a theme
+ * styles both rows the same way.
+ */
+
+/* The first tab starts at the column's edge, as in the editor area. */
+.monaco-workbench .pane-composite-part > .title:has(> .composite-bar-container.positron-has-open-view-button) {
+	padding-left: 0;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: 35px;
+	margin: 0;
+	padding: 0 4px 0 10px;
+	gap: 6px;
+	border-right: 1px solid var(--vscode-tab-border, transparent);
+	background-color: var(--vscode-tab-inactiveBackground);
+	color: var(--vscode-tab-inactiveForeground);
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab:hover:not(.checked) {
+	background-color: var(--vscode-tab-hoverBackground, var(--vscode-tab-inactiveBackground));
+	color: var(--vscode-tab-hoverForeground, var(--vscode-tab-inactiveForeground));
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab.checked {
+	background-color: var(--vscode-tab-activeBackground);
+	color: var(--vscode-tab-activeForeground);
+	box-shadow: inset 0 1px 0 var(--vscode-tab-activeBorderTop, transparent);
+}
+
+/* High contrast themes leave the tab backgrounds undefined, so the active tab gets an outline. */
+.monaco-workbench.hc-black .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab.checked,
+.monaco-workbench.hc-light .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab.checked {
+	outline: 1px solid var(--vscode-contrastActiveBorder);
+	outline-offset: -1px;
+}
+
+/*
+ * The tab row scrolls sideways when its tabs do not fit, as the editor tab row does. The
+ * row is as wide as its tabs until it reaches the width the part gives it, which leaves
+ * room for the view's toolbar. No tab gets narrower to make room.
+ */
+.monaco-workbench .part.pane-composite-part > .title > .composite-bar-container.positron-has-open-view-button {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar > .positron-tab-row-scroll {
+	height: 100%;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar > .positron-tab-row-scroll .action-item.positron-closable-tab {
+	flex-shrink: 0;
+}
+
+/* The list takes the width of its tabs, so the row is as wide as its tabs when there is room. */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar > .positron-tab-row-scroll > .actions-container {
+	width: auto;
+}
+
+/* The label is set in code with the side bar's colors and an underline for the active tab. */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab > .action-label {
+	height: auto;
+	padding: 0;
+	border-bottom: none !important;
+	color: inherit !important;
+	font-size: 13px;
+	line-height: 35px;
+	text-transform: none;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab > .active-item-indicator {
+	display: none;
+}
+
+/* The view group's icon, before the name, as on an editor tab. */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab > .positron-tab-icon {
+	flex-shrink: 0;
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+	color: inherit;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab > .positron-tab-icon.uri-icon {
+	background-color: currentColor;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	mask-position: center;
+	-webkit-mask-size: 16px;
+	mask-size: 16px;
 }

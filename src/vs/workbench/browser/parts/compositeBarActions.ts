@@ -31,7 +31,7 @@ import { IPaneCompositePartService } from '../../services/panecomposite/browser/
 import { createConfigureKeybindingAction } from '../../../platform/actions/common/menuService.js';
 import { HoverStyle } from '../../../base/browser/ui/hover/hover.js';
 // --- Start Positron ---
-import { addPositronTabCloseButton } from './positronTabClose.js';
+import { addPositronTabCloseButton, setPositronTabIcon } from './positronTabClose.js';
 // --- End Positron ---
 
 export interface ICompositeBar {
@@ -91,6 +91,10 @@ export interface ICompositeBarActionItem {
 	keybindingId?: string;
 	classNames?: string[];
 	iconUrl?: URI;
+	// --- Start Positron ---
+	/** The view group's icon, for a tab that shows its name and has a close button. */
+	positronTabIcon?: URI | ThemeIcon;
+	// --- End Positron ---
 }
 
 export class CompositeBarAction extends Action {
@@ -621,6 +625,10 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 
 		// --- Start Positron ---
 		if (this.options.positronClosable) {
+			setPositronTabIcon(this.container, this.compositeBarActionItem.positronTabIcon);
+			if (this._action instanceof CompositeBarAction) {
+				this._register(this._action.onDidChangeCompositeBarActionItem(() => setPositronTabIcon(this.container, this.compositeBarActionItem.positronTabIcon)));
+			}
 			this._register(addPositronTabCloseButton(
 				this.container,
 				() => this.compositeBarActionItem.name,

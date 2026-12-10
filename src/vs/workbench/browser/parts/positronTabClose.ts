@@ -5,12 +5,14 @@
 
 import './media/positronTabClose.css';
 import { $, addDisposableListener, EventHelper, EventType, isAncestor } from '../../../base/browser/dom.js';
+import { asCSSUrl } from '../../../base/browser/cssValue.js';
 import { StandardKeyboardEvent } from '../../../base/browser/keyboardEvent.js';
 import { Gesture, EventType as TouchEventType } from '../../../base/browser/touch.js';
 import { Codicon } from '../../../base/common/codicons.js';
 import { KeyCode } from '../../../base/common/keyCodes.js';
 import { DisposableStore, IDisposable } from '../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../base/common/themables.js';
+import { URI } from '../../../base/common/uri.js';
 import { localize } from '../../../nls.js';
 import { IHoverService } from '../../../platform/hover/browser/hover.js';
 
@@ -27,6 +29,34 @@ export function positronTabAfterClose(shownTabIds: readonly string[], closedTabI
 		return undefined;
 	}
 	return shownTabIds[index + 1] ?? shownTabIds[index - 1];
+}
+
+/**
+ * Shows the view group's icon on a tab in a tab row, before the tab's name, as on an editor tab.
+ * Call it again when the icon changes. A screen reader skips the icon, because the tab already
+ * has its name.
+ * @param tab The tab's element.
+ * @param icon The view group's icon. With none, the tab shows no icon.
+ */
+export function setPositronTabIcon(tab: HTMLElement, icon: URI | ThemeIcon | undefined): void {
+	for (const child of Array.from(tab.children)) {
+		if (child.classList.contains('positron-tab-icon')) {
+			child.remove();
+		}
+	}
+	if (!icon) {
+		return;
+	}
+	const element = $('span.positron-tab-icon');
+	element.setAttribute('aria-hidden', 'true');
+	if (ThemeIcon.isThemeIcon(icon)) {
+		element.classList.add(...ThemeIcon.asClassNameArray(icon));
+	} else {
+		element.classList.add('uri-icon');
+		element.style.maskImage = asCSSUrl(icon);
+		element.style.webkitMaskImage = asCSSUrl(icon);
+	}
+	tab.prepend(element);
 }
 
 /**
@@ -50,7 +80,7 @@ export function addPositronTabCloseButton(
 	const disposables = new DisposableStore();
 
 	const button = $('a.positron-tab-close');
-	button.classList.add(...ThemeIcon.asClassNameArray(Codicon.close));
+	button.classList.add(...ThemeIcon.asClassNameArray(Codicon.closeSmall));
 	button.setAttribute('role', 'button');
 	button.tabIndex = -1;
 	const updateLabel = () => button.setAttribute('aria-label', localize('positron.newUI.closeTab', "Close {0}", getTabName()));
