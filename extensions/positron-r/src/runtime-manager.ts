@@ -374,6 +374,10 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * The runtime for the R the workspace's rig project needs, registered so
 	 * it can be selected, or undefined if the workspace isn't a synced rig
 	 * project or that R can't start here.
+	 *
+	 * When discovery is limited to definitions, Positron registers only the
+	 * variants that `interpreters.definitions` creates for an R, so this
+	 * returns the variant of the first definition for that R, as startup does.
 	 */
 	async rigProjectRuntime(): Promise<positron.LanguageRuntimeMetadata | undefined> {
 		const inst = await this.rigProjectRInstallation();
@@ -382,7 +386,19 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		}
 		const metadata = await makeMetadata(inst, positron.LanguageRuntimeStartupBehavior.Implicit);
 		this.registerLanguageRuntime(metadata);
-		return metadata;
+		if (!isDefinitionsOnlyDiscovery()) {
+			return metadata;
+		}
+		// Variants keep their base's runtimePath, and Positron registers a
+		// base's variants in the order of their definitions.
+		const variant = (await positron.runtime.getRegisteredRuntimes()).find(runtime =>
+			runtime.languageId === 'r' &&
+			runtime.interpreterDefinition !== undefined &&
+			arePathsSameFile(runtime.runtimePath, metadata.runtimePath));
+		if (!variant) {
+			LOGGER.warn(`[rigProject] No interpreters.definitions entry is registered for R at ${metadata.runtimePath}, and discovery is limited to them`);
+		}
+		return variant;
 	}
 
 	/**

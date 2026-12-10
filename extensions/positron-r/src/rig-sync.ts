@@ -328,10 +328,11 @@ export class RigProjectSync implements vscode.Disposable {
 		const choice = await vscode.window.showInformationMessage(message, restart, newConsole, vscode.l10n.t('Not now'));
 		if (choice === restart) {
 			LOGGER.info(`[rigSync] Replacing the R console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
-			if (!await positron.runtime.deleteSession(session.metadata.sessionId)) {
-				return;
-			}
+			// Start the new console first, so a failed start keeps the old one.
 			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
+			if (!await positron.runtime.deleteSession(session.metadata.sessionId)) {
+				LOGGER.info(`[rigSync] Kept the old R console, since the user didn't interrupt it`);
+			}
 		} else if (choice === newConsole) {
 			LOGGER.info(`[rigSync] Starting a new console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
 			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
