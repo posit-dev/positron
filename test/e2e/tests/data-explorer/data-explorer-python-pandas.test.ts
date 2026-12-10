@@ -11,7 +11,7 @@ test.use({
 });
 
 test.describe('Data Explorer - Python Pandas', {
-	tag: [tags.WEB, tags.CRITICAL, tags.DATA_EXPLORER, tags.WORKBENCH, tags.JUPYTER, tags.PYTHON]
+	tag: [tags.WEB, tags.CRITICAL, tags.DATA_EXPLORER, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER, tags.PYTHON]
 }, () => {
 
 	test.afterEach(async function ({ app, hotKeys }) {

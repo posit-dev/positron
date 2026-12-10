@@ -1,0 +1,14 @@
+# Overlay for `npm run pwb -- --launcher=k8s`. The k3d node mounts the same two
+# volumes, so a session pod gets the same /home and the same Workbench and
+# Positron files as this container.
+services:
+  test:
+    volumes:
+      - wb_home:/home
+      - wb_rstudio:/usr/lib/rstudio-server
+
+volumes:
+  wb_home:
+    name: wb-local-home
+  wb_rstudio:
+    name: wb-local-rstudio-server
