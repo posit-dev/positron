@@ -7,20 +7,21 @@ import './newUISidebar.css';
 import { $, append } from '../../../../../base/browser/dom.js';
 import { PositronReactRenderer } from '../../../../../base/browser/positronReactRenderer.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IViewDescriptorService } from '../../../../common/views.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
 import { isAIEnabled, isDataConnectionsEnabled, SetupRowDefinition, visibleSetupRows } from '../../../../services/positronNewUI/common/newUISetup.js';
-import { REMOTE_CONTAINER_ID, viewRowContainerIds, temporaryRowContainerId } from '../../../../services/positronNewUI/common/newUIViewRows.js';
+import { HIDDEN_CORE_ROWS_STORAGE_KEY, moreMenuGroups, otherViewGroupIds, parseStoredRowIds, PINNED_ROWS_STORAGE_KEY, REMOTE_CONTAINER_ID, SidebarRowChoices, sidebarRows, SidebarRows, SidebarViewGroup, TOP_ROW_CONTAINER_IDS, withRowShown } from '../../../../services/positronNewUI/common/newUIViewRows.js';
 import { IPaneCompositePart } from '../../paneCompositePart.js';
 import { FOOTER_ROW_HEIGHT, NewUIFooterRow } from './newUIFooterRow.js';
-import { showMoreMenu } from './newUIMoreButton.js';
+import { EditSidebarItem, showEditSidebar } from './newUIEditSidebar.js';
+import { moreMenuEntries, showMoreMenu, ViewGroupLabel } from './newUIMoreButton.js';
 import { showSetupMenu } from './newUISetupMenu.js';
 import { NewUISidebarTop, SIDEBAR_TOP_HEIGHT } from './newUISidebarTop.js';
 import { NEW_UI_CONTENT_ID, NewUIViewList, NewUIViewRow, viewListHeight, viewRowElementId } from './newUIViewList.js';
@@ -35,7 +36,7 @@ const VIEW_LIST_TOP_OVERLAP = 4;
 export const NEW_UI_SIDEBAR_CLASS = 'positron-new-ui';
 
 /** What the areas need from the side bar part. */
-export type NewUISidebarPart = Pick<IPaneCompositePart, 'onDidPaneCompositeOpen' | 'onDidPaneCompositeClose' | 'getActivePaneComposite' | 'openPaneComposite'>;
+export type NewUISidebarPart = Pick<IPaneCompositePart, 'onDidPaneCompositeOpen' | 'onDidPaneCompositeClose' | 'getActivePaneComposite' | 'openPaneComposite' | 'positronShowViewsList'>;
 
 /**
  * The header and footer of the left column while the New UI is on. The
@@ -63,7 +64,10 @@ export class NewUISidebarAreas extends Disposable {
 	/** Read once: the Data Connections feature itself needs a reload to change. */
 	private readonly _dataConnectionsEnabled: boolean;
 
-	/** The row that is the Tab stop: the selected row, or Files when none is selected. */
+	/** Listens to the view count of each side bar view group. A group with no views has no row. */
+	private readonly _viewCountListeners = this._register(new DisposableStore());
+
+	/** The row that is the Tab stop: the selected row, else the first row, else More. */
 	private _tabStopRow: HTMLElement | null = null;
 
 	private readonly _onDidChangeHeight = this._register(new Emitter<void>());
@@ -80,11 +84,11 @@ export class NewUISidebarAreas extends Disposable {
 		private readonly _part: NewUISidebarPart,
 		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
-		@IContextMenuService private readonly _contextMenuService: IContextMenuService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IKeybindingService private readonly _keybindingService: IKeybindingService,
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
+		@IStorageService private readonly _storageService: IStorageService,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 	) {
 		super();
@@ -104,6 +108,15 @@ export class NewUISidebarAreas extends Disposable {
 			this._part.onDidPaneCompositeOpen,
 			this._part.onDidPaneCompositeClose,
 			this._viewDescriptorService.onDidChangeViewContainers,
+		)(() => this.update()));
+		this._register(this._viewDescriptorService.onDidChangeViewContainers(() => this.listenToViewCounts()));
+		this.listenToViewCounts();
+
+		// Edit Sidebar writes these keys. Another window of the same profile can write them too.
+		const rowChoicesChanged = this._register(new DisposableStore());
+		this._register(Event.any(
+			this._storageService.onDidChangeValue(StorageScope.PROFILE, HIDDEN_CORE_ROWS_STORAGE_KEY, rowChoicesChanged),
+			this._storageService.onDidChangeValue(StorageScope.PROFILE, PINNED_ROWS_STORAGE_KEY, rowChoicesChanged),
 		)(() => this.update()));
 
 		// The footer row: Setup, the app menu, Manage, and Accounts.
@@ -165,26 +178,67 @@ export class NewUISidebarAreas extends Disposable {
 		}
 	}
 
+	/** The user's Edit Sidebar choices. */
+	private get rowChoices(): SidebarRowChoices {
+		return {
+			hiddenCoreIds: parseStoredRowIds(this._storageService.get(HIDDEN_CORE_ROWS_STORAGE_KEY, StorageScope.PROFILE)),
+			pinnedIds: parseStoredRowIds(this._storageService.get(PINNED_ROWS_STORAGE_KEY, StorageScope.PROFILE)),
+		};
+	}
+
+	/** The side bar's view groups, and whether each has views to show. */
+	private get viewGroups(): SidebarViewGroup[] {
+		return this._viewDescriptorService.getViewContainersByLocation(ViewContainerLocation.Sidebar).map(container => ({
+			id: container.id,
+			hasViews: this._viewDescriptorService.getViewContainerModel(container).activeViewDescriptors.length > 0,
+		}));
+	}
+
+	/** The rows of the card above More. */
+	private get rows(): SidebarRows {
+		return sidebarRows(this.activeContainerId, this.rowChoices, this.viewGroups);
+	}
+
+	/** Draws the rows again when a view group gains its first view or loses its last one. */
+	private listenToViewCounts(): void {
+		this._viewCountListeners.clear();
+		for (const container of this._viewDescriptorService.getViewContainersByLocation(ViewContainerLocation.Sidebar)) {
+			this._viewCountListeners.add(this._viewDescriptorService.getViewContainerModel(container).onDidChangeActiveViewDescriptors(() => this.update()));
+		}
+	}
+
+	/** The title, icon and open command of a view group. */
+	private viewGroupLabel(containerId: string): ViewGroupLabel {
+		const container = this._viewDescriptorService.getViewContainerById(containerId);
+		const model = container ? this._viewDescriptorService.getViewContainerModel(container) : undefined;
+		return { title: model?.title ?? containerId, icon: model?.icon, openCommandId: container?.openCommandActionDescriptor?.id };
+	}
+
 	private renderViewList(): void {
 		const activeContainerId = this.activeContainerId;
-		const temporaryId = temporaryRowContainerId(activeContainerId);
-		const rows: NewUIViewRow[] = viewRowContainerIds(activeContainerId).map(containerId => {
-			const container = this._viewDescriptorService.getViewContainerById(containerId);
-			const model = container ? this._viewDescriptorService.getViewContainerModel(container) : undefined;
+		const { core, pinned, temporary } = this.rows;
+		const row = (containerId: string, kind: 'core' | 'pinned' | 'temporary'): NewUIViewRow => {
+			const { title, icon, openCommandId } = this.viewGroupLabel(containerId);
 			return {
 				containerId,
-				title: model?.title ?? containerId,
-				icon: model?.icon,
-				temporary: containerId === temporaryId,
-				shortcut: this._keybindingService.lookupKeybinding(container?.openCommandActionDescriptor?.id ?? containerId)?.getLabel() ?? undefined,
+				title,
+				icon,
+				temporary: kind === 'temporary',
+				pinned: kind === 'pinned',
+				shortcut: this._keybindingService.lookupKeybinding(openCommandId ?? containerId)?.getLabel() ?? undefined,
 			};
-		});
+		};
+		const rows: NewUIViewRow[] = [
+			...core.map(id => row(id, 'core')),
+			...pinned.map(id => row(id, 'pinned')),
+			...(temporary === undefined ? [] : [row(temporary, 'temporary')]),
+		];
 
 		this._viewListRenderer.render(
 			<NewUIViewList
 				activeContainerId={activeContainerId}
 				rows={rows}
-				onOpenMore={anchor => showMoreMenu(anchor, this._contextMenuService, this._viewDescriptorService, id => this.openContainer(id, true))}
+				onOpenMore={anchor => this.showMore(anchor)}
 				onOpenRow={(containerId, selected) => this.openContainer(containerId, selected)}
 				onTabStopRow={element => this._tabStopRow = element}
 			/>
@@ -202,15 +256,57 @@ export class NewUISidebarAreas extends Disposable {
 		}
 	}
 
+	/** Opens the More menu beside the More row. */
+	private showMore(anchor: HTMLElement): void {
+		showMoreMenu(anchor, moreMenuEntries(
+			moreMenuGroups(this.rowChoices, this.viewGroups),
+			id => this.viewGroupLabel(id),
+			id => this.openContainer(id, true),
+			() => this.showEditSidebar(anchor),
+		));
+	}
+
+	/** Opens Edit Sidebar beside the More row, with a checkbox for each view group that can have a row. */
+	private showEditSidebar(anchor: HTMLElement): void {
+		const { core, pinned } = this.rows;
+		const item = (containerId: string, shown: boolean): EditSidebarItem => {
+			const { title, icon } = this.viewGroupLabel(containerId);
+			return { containerId, title, icon, shown };
+		};
+		showEditSidebar(anchor, {
+			coreItems: TOP_ROW_CONTAINER_IDS.map(id => item(id, core.includes(id))),
+			otherItems: otherViewGroupIds(this.viewGroups).map(id => item(id, pinned.includes(id))),
+			onToggle: (containerId, shown) => this.setRowShown(containerId, shown),
+		});
+	}
+
+	/**
+	 * Gives a view group a row, or takes its row away. Taking the row of the
+	 * open view group closes that view, and the side bar itself stays open.
+	 */
+	private setRowShown(containerId: string, shown: boolean): void {
+		const choices = withRowShown(this.rowChoices, containerId, shown);
+		this._storageService.store(HIDDEN_CORE_ROWS_STORAGE_KEY, JSON.stringify(choices.hiddenCoreIds), StorageScope.PROFILE, StorageTarget.USER);
+		this._storageService.store(PINNED_ROWS_STORAGE_KEY, JSON.stringify(choices.pinnedIds), StorageScope.PROFILE, StorageTarget.USER);
+		if (!shown && containerId === this.activeContainerId) {
+			this._part.positronShowViewsList?.(false);
+		}
+		this.update();
+	}
+
 	/**
 	 * Opens a view group in the side bar. A row click on a group that is not
 	 * open keeps focus on the row. A click on the selected row, or a pick from
-	 * More, focuses the view.
+	 * More, focuses the view. A view group that fails to open shows an error.
 	 */
 	private async openContainer(containerId: string, focus: boolean): Promise<void> {
-		const opened = await this._part.openPaneComposite(containerId, focus);
-		if (!opened) {
-			this._logService.warn(`New UI: could not open the view group ${containerId}`);
+		try {
+			const opened = await this._part.openPaneComposite(containerId, focus);
+			if (!opened) {
+				this._logService.warn(`New UI: could not open the view group ${containerId}`);
+			}
+		} catch (error) {
+			this._notificationService.error(error);
 		}
 	}
 
@@ -243,7 +339,9 @@ export class NewUISidebarAreas extends Disposable {
 
 	/** Works out the header and footer heights from their row counts. */
 	private updateHeights(notify: boolean): void {
-		const headerHeight = SIDEBAR_TOP_HEIGHT - VIEW_LIST_TOP_OVERLAP + viewListHeight(viewRowContainerIds(this.activeContainerId).length);
+		const { core, pinned, temporary } = this.rows;
+		const rowCount = core.length + pinned.length + (temporary === undefined ? 0 : 1);
+		const headerHeight = SIDEBAR_TOP_HEIGHT - VIEW_LIST_TOP_OVERLAP + viewListHeight(rowCount, pinned.length > 0);
 		const footerHeight = FOOTER_ROW_HEIGHT;
 		if (headerHeight === this._headerHeight && footerHeight === this._footerHeight) {
 			return;

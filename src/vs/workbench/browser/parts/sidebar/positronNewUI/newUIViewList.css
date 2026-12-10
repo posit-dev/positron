@@ -67,6 +67,20 @@
 	flex-direction: column;
 }
 
+/* The line above the rows the user added. Its height with margins is DIVIDER_HEIGHT in newUIViewList.tsx. */
+.positron-new-ui-view-list .positron-new-ui-row-divider {
+	flex-shrink: 0;
+	height: 1px;
+	margin: 4px 0;
+	background-color: var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
+}
+
+/* The arrow at the end of More says it opens a menu. */
+.positron-new-ui-view-list .positron-new-ui-more .codicon-chevron-right {
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
+}
+
 /* An extension's icon is an image, drawn as a mask so it takes the text color. */
 .positron-new-ui-view-list .positron-new-ui-row-icon.uri-icon {
 	width: 16px;

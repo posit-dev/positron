@@ -47,4 +47,72 @@ test.describe('New UI: Side Bar', {
 			await expect(page.locator('.part.editor .tabs-container').getByRole('tab', { name: /Extensions/ })).toBeVisible();
 		});
 	});
+
+	test('Edit Sidebar chooses which views get a row in the card', async ({ app, page }) => {
+		const sideBar = app.workbench.newUISideBar;
+		const shot = async (name: string) => {
+			if (process.env.NEW_UI_SHOTS) {
+				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, name) });
+			}
+		};
+
+		await test.step('Escape closes the More menu and returns focus to More', async () => {
+			await expect(sideBar.viewRow('Files')).toBeVisible();
+			await sideBar.openMoreMenu();
+			await shot('side-bar-more.png');
+			await page.keyboard.press('Escape');
+			await expect(sideBar.menuItems).toHaveCount(0);
+			await expect(sideBar.moreRow).toBeFocused();
+		});
+
+		await test.step('Edit Sidebar opens with focus on the first checkbox', async () => {
+			await sideBar.openEditSidebar();
+			await expect(sideBar.editSidebarCheckbox('Files')).toBeFocused();
+			await expect(sideBar.editSidebarCheckbox('Files')).toBeChecked();
+			await shot('side-bar-edit.png');
+		});
+
+		await test.step('Unchecking Files removes its row and keeps the side bar open', async () => {
+			await page.keyboard.press('Space');
+			await expect(sideBar.editSidebarCheckbox('Files')).not.toBeChecked();
+			await expect(sideBar.viewRow('Files')).toHaveCount(0);
+			await expect(sideBar.viewRow('Search')).toBeVisible();
+			await expect(sideBar.sideBar).toBeVisible();
+			await shot('side-bar-edit-unchecked.png');
+		});
+
+		await test.step('Escape closes the list and returns focus to More', async () => {
+			await page.keyboard.press('Escape');
+			await expect(sideBar.editSidebarList).toHaveCount(0);
+			await expect(sideBar.moreRow).toBeFocused();
+		});
+
+		await test.step('The hidden view moves into the More menu and opens from it', async () => {
+			await sideBar.openMoreMenu();
+			await sideBar.menuItem('Files').click();
+			await expect(sideBar.viewRow('Files')).toHaveAttribute('aria-selected', 'true');
+		});
+
+		await test.step('Checking Files again restores its row', async () => {
+			await sideBar.openEditSidebar();
+			await sideBar.editSidebarCheckbox('Files').check();
+			await page.keyboard.press('Escape');
+			await expect(sideBar.viewRow('Files')).toBeVisible();
+			await sideBar.openMoreMenu();
+			await expect(sideBar.menuItem('Files')).toHaveCount(0);
+			await page.keyboard.press('Escape');
+		});
+
+		await test.step('A checked extension view gets a row under a line', async () => {
+			await sideBar.openEditSidebar();
+			await sideBar.editSidebarCheckbox('Posit Publisher').check();
+			await page.keyboard.press('Escape');
+			await expect(sideBar.viewRow('Posit Publisher')).toBeVisible();
+			await shot('side-bar-pinned.png');
+			await sideBar.openEditSidebar();
+			await sideBar.editSidebarCheckbox('Posit Publisher').uncheck();
+			await page.keyboard.press('Escape');
+			await expect(sideBar.viewRow('Posit Publisher')).toHaveCount(0);
+		});
+	});
 });

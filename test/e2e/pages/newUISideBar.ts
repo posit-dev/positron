@@ -27,6 +27,12 @@ export class NewUISideBar {
 	/** The footer button that opens the Setup menu. */
 	get setupButton(): Locator { return this.footer.getByRole('button', { name: 'Setup', exact: true }); }
 
+	/** The More row at the end of the card of view rows. */
+	get moreRow(): Locator { return this.sideBar.getByRole('button', { name: 'More', exact: true }); }
+
+	/** The Edit Sidebar list of checkboxes, one per view group. */
+	get editSidebarList(): Locator { return this.code.driver.currentPage.getByRole('group', { name: 'Show in Sidebar' }); }
+
 	/** The items of the menu that is open, in order. */
 	get menuItems(): Locator { return this.code.driver.currentPage.locator(MENU_ITEM); }
 
@@ -38,6 +44,43 @@ export class NewUISideBar {
 	 */
 	menuItem(label: string): Locator {
 		return this.menuItems.filter({ hasText: label });
+	}
+
+	/**
+	 * Locator: A view's row in the card.
+	 * @param name The view's name, for example "Files".
+	 */
+	viewRow(name: string): Locator {
+		return this.sideBar.getByRole('tab', { name, exact: true });
+	}
+
+	/**
+	 * Locator: A view group's checkbox in the Edit Sidebar list.
+	 * @param name The view group's name, for example "Files".
+	 */
+	editSidebarCheckbox(name: string): Locator {
+		return this.editSidebarList.getByRole('checkbox', { name, exact: true });
+	}
+
+	/**
+	 * Action: Open the More menu from the More row.
+	 */
+	async openMoreMenu(): Promise<void> {
+		await test.step('Open the More menu', async () => {
+			await this.moreRow.click();
+			await expect(this.menuItem('Edit Sidebar...')).toBeVisible();
+		});
+	}
+
+	/**
+	 * Action: Open the Edit Sidebar list from the More menu.
+	 */
+	async openEditSidebar(): Promise<void> {
+		await test.step('Open Edit Sidebar', async () => {
+			await this.openMoreMenu();
+			await this.menuItem('Edit Sidebar...').click();
+			await expect(this.editSidebarList).toBeVisible();
+		});
 	}
 
 	/**
