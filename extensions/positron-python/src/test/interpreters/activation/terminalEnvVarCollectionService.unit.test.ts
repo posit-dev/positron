@@ -282,7 +282,12 @@ suite('Terminal Environment Variable Collection Service', () => {
 
         verify(collection.clear()).once();
         verify(
-            environmentActivationService.getActivatedEnvironmentVariables(anything(), anything(), anything(), anything()),
+            environmentActivationService.getActivatedEnvironmentVariables(
+                anything(),
+                anything(),
+                anything(),
+                anything(),
+            ),
         ).never();
         verify(collection.replace(anything(), anything(), anything())).never();
     });
