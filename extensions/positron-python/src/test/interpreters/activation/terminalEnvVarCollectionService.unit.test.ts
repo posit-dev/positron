@@ -40,7 +40,7 @@ import { IEnvironmentActivationService } from '../../../client/interpreter/activ
 import { IInterpreterService } from '../../../client/interpreter/contracts';
 import { PathUtils } from '../../../client/common/platform/pathUtils';
 import { PythonEnvType } from '../../../client/pythonEnvironments/base/info';
-import { PythonEnvironment } from '../../../client/pythonEnvironments/info';
+import { EnvironmentType, PythonEnvironment } from '../../../client/pythonEnvironments/info';
 import { IShellIntegrationDetectionService, ITerminalDeactivateService } from '../../../client/terminals/types';
 import { IEnvironmentVariablesProvider } from '../../../client/common/variables/types';
 import * as extapi from '../../../client/envExt/api.internal';
@@ -270,6 +270,23 @@ suite('Terminal Environment Variable Collection Service', () => {
         verify(collection.replace('CONDA_PREFIX', 'prefix/to/conda', anything())).once();
         assert.deepEqual(opts, { applyAtProcessCreation: false, applyAtShellIntegration: true });
     });
+
+    // --- Start Positron ---
+    test('Do not apply the activated environment of a module interpreter', async () => {
+        when(interpreterService.getActiveInterpreter(anything())).thenResolve({
+            envType: EnvironmentType.Module,
+            path: '/mod/bin/python',
+        } as unknown as PythonEnvironment);
+
+        await terminalEnvVarCollectionService._applyCollection(undefined, customShell);
+
+        verify(collection.clear()).once();
+        verify(
+            environmentActivationService.getActivatedEnvironmentVariables(anything(), anything(), anything(), anything()),
+        ).never();
+        verify(collection.replace(anything(), anything(), anything())).never();
+    });
+    // --- End Positron ---
 
     test('Respect VIRTUAL_ENV_DISABLE_PROMPT when setting PS1 for venv', async () => {
         when(platform.osType).thenReturn(OSType.Linux);

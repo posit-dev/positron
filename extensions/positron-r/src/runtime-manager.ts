@@ -55,15 +55,6 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	private _discoveredRuntimeCount = 0;
 
 	/**
-	 * The names of the environment variables most recently applied to the
-	 * terminal environment collection from a module-based interpreter. Tracked
-	 * so they can be removed when the active interpreter changes (or the feature
-	 * is disabled), rather than clearing the whole collection, which also holds
-	 * QUARTO_R and JUPYTER_PATH.
-	 */
-	private _appliedModuleEnvKeys = new Set<string>();
-
-	/**
 	 * The pinned R lookup that is running. The pinned check and the
 	 * recommendation share it when Positron asks for both at once.
 	 */
@@ -95,6 +86,11 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	constructor(private readonly _context: vscode.ExtensionContext) {
 		this.onDidDiscoverRuntime = this.onDidDiscoverRuntimeEmitter.event;
 		this.onDidCompleteDiscovery = this._onDidCompleteDiscoveryEmitter.event;
+
+		// The terminal environment collection persists across reloads. Drop any
+		// module environment left by a previous window; starting or restoring an
+		// R session applies it again if it still applies.
+		this.clearModuleTerminalEnvironment();
 
 		// Keep the contributed terminal environment in sync with the active R
 		// console. Creating or restoring a session updates it (see
@@ -508,6 +504,27 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	}
 
 	/**
+	 * Remove the module environment from the terminal environment collection.
+	 * Module variables are the only ones this extension contributes without
+	 * applying them at process creation, which identifies them even when they
+	 * were restored from a previous window, while keeping PATH, QUARTO_R and
+	 * JUPYTER_PATH.
+	 */
+	private clearModuleTerminalEnvironment(): void {
+		const collection = this._context.environmentVariableCollection;
+		const moduleVars: string[] = [];
+		collection.forEach((name, mutator) => {
+			if (mutator.options.applyAtProcessCreation === false) {
+				moduleVars.push(name);
+			}
+		});
+		for (const name of moduleVars) {
+			collection.delete(name);
+		}
+		collection.description = undefined;
+	}
+
+	/**
 	 * Capture and apply the environment variables contributed by a module-based
 	 * interpreter to the terminal environment collection. Removes any variables
 	 * applied for a previous interpreter first, and is a no-op (beyond that
@@ -524,11 +541,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		// Remove any variables applied for a previously-active interpreter. The
 		// collection is keyed by variable name, so a stale variable no longer set
 		// by the new interpreter would otherwise linger.
-		for (const key of this._appliedModuleEnvKeys) {
-			collection.delete(key);
-		}
-		this._appliedModuleEnvKeys.clear();
-		collection.description = undefined;
+		this.clearModuleTerminalEnvironment();
 
 		// Environment modules are only supported on Linux.
 		if (process.platform !== 'linux') {
@@ -584,7 +597,6 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 					collection.replace(v.name, v.value, options);
 					break;
 			}
-			this._appliedModuleEnvKeys.add(v.name);
 		}
 
 		if (captured.length > 0) {

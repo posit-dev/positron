@@ -89,7 +89,8 @@ export interface EnvironmentModulesApi {
 	 * interpreter's environment to integrated terminals.
 	 *
 	 * @param modules Array of module names to load
-	 * @returns The captured environment variable actions
+	 * @returns The captured environment variable actions, or none if they are
+	 *   too large to apply to terminals
 	 */
 	captureEnvironmentVariables(modules: string[]): Promise<CapturedEnvironmentVariable[]>;
 
