@@ -13,7 +13,7 @@ import { promisify } from 'util';
 import { LOGGER } from './extension';
 import { RRuntimeManager } from './runtime-manager';
 import { arePathsSameFile } from './path-utils.js';
-import { RIG_INSTALL_URL, parseRigMode, parseRigSyncError, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
+import { RIG_INSTALL_URL, parseRigMode, parseRigSyncError, readRigProject, rigEnvironment, rigProjectState, rigSyncArgs } from './rig-project.js';
 import { RSessionManager } from './session-manager';
 import { RSession } from './session';
 import { rigWorkspaceFolder, rigWorkspaceRoot } from './workspace-root.js';
@@ -344,8 +344,12 @@ export class RigProjectSync implements vscode.Disposable {
 	 */
 	async switchToProjectR(ask: boolean): Promise<void> {
 		const root = rigWorkspaceRoot();
+		if (!root) {
+			return;
+		}
 		const runtime = await this._manager.rigProjectRuntime();
-		if (!root || !runtime) {
+		if (!runtime) {
+			await this.reportProjectRUnavailable(root);
 			return;
 		}
 		const session = await RSessionManager.instance.getConsoleSession();
@@ -395,6 +399,25 @@ export class RigProjectSync implements vscode.Disposable {
 		} else if (choice === newConsole) {
 			LOGGER.info(`[rigSync] Starting a new console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
 			await positron.runtime.startLanguageRuntime(runtime.runtimeId, runtime.runtimeName);
+		}
+	}
+
+	/**
+	 * Tells the user that the synced project's R can't start here, e.g.
+	 * because `interpreters.definitions` doesn't list it while discovery is
+	 * limited to it. The R log says why that R was rejected.
+	 */
+	private async reportProjectRUnavailable(root: string): Promise<void> {
+		const project = await readRigProject(root);
+		if (!project) {
+			return;
+		}
+		const showLog = vscode.l10n.t('Show Log');
+		const choice = await vscode.window.showWarningMessage(
+			vscode.l10n.t("The rig project's R environment is set up, but Positron can't start the R it needs, R {0} at {1}.", project.rMinor, project.rBinary),
+			showLog);
+		if (choice === showLog) {
+			LOGGER.show();
 		}
 	}
 }
