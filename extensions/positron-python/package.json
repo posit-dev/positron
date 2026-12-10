@@ -2592,6 +2592,7 @@
         "xml2js": "^0.5.0"
     },
     "devDependencies": {
+        "@eslint/js": "^8.57.1",
         "@istanbuljs/nyc-config-typescript": "^1.0.2",
         "@types/bent": "^7.3.0",
         "@types/chai": "^4.1.2",
