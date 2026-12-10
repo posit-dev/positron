@@ -5,6 +5,7 @@
 
 import * as assert from 'assert';
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -209,9 +210,26 @@ function runLauncher(harness: Harness): string {
 	return execFileSync(command, args, { encoding: 'utf8' }).trim();
 }
 
+/**
+ * The binary the launcher runs: on Windows a copy beside the launcher, named by
+ * its contents, so that a running bridge never holds the install folder open.
+ */
+function bridgePath(harness: Harness): string {
+	if (process.platform !== 'win32') {
+		return harness.supervisorPath;
+	}
+	const contents = fs.readFileSync(harness.supervisorPath);
+	const hash = createHash('sha256')
+		.update(new Uint8Array(contents.buffer, contents.byteOffset, contents.byteLength))
+		.digest('hex');
+	return path.join(
+		path.dirname(mcpLauncherPath(harness.storageUri)),
+		`kcserver-${hash.substring(0, 16)}${path.extname(harness.supervisorPath)}`);
+}
+
 /** What the stand-in supervisor prints when the launcher runs its bridge. */
 function expectedLaunch(harness: Harness): string {
-	return `${harness.supervisorPath} mcp-stdio --connections ${mcpConnectionsDirectory(harness.storageUri)}`;
+	return `${bridgePath(harness)} mcp-stdio --connections ${mcpConnectionsDirectory(harness.storageUri)}`;
 }
 
 /** The JSON the frontend has left in a file, if it wrote one. */
@@ -250,7 +268,7 @@ function published(harness: Harness): Record<string, string> {
 		[MCP_URL_ENV_VAR]: 'http://127.0.0.1:39000/mcp/w/workspace-1',
 		[MCP_TOKEN_ENV_VAR]: 'token-1',
 		[MCP_CONNECTIONS_ENV_VAR]: mcpConnectionsDirectory(harness.storageUri),
-		[SUPERVISOR_PATH_ENV_VAR]: harness.supervisorPath,
+		[SUPERVISOR_PATH_ENV_VAR]: bridgePath(harness),
 		[MCP_LAUNCHER_ENV_VAR]: mcpLauncherPath(harness.storageUri),
 	};
 }
@@ -305,6 +323,22 @@ suite('McpFrontend', () => {
 		await harness.frontend.attach(harness.registry);
 
 		assert.strictEqual(runLauncher(harness), expectedLaunch(harness));
+	});
+
+	test('removes the bridge copies of other versions on Windows', async function () {
+		if (process.platform !== 'win32') {
+			this.skip();
+		}
+		const harness = createHarness();
+		const directory = path.dirname(mcpLauncherPath(harness.storageUri));
+		fs.mkdirSync(directory, { recursive: true });
+		fs.writeFileSync(path.join(directory, 'kcserver-0123456789abcdef.cmd'), '');
+
+		await harness.frontend.attach(harness.registry);
+
+		assert.deepStrictEqual(
+			fs.readdirSync(directory).filter(entry => entry.startsWith('kcserver-')),
+			[path.basename(bridgePath(harness))]);
 	});
 
 	test('configures no agents when the launcher cannot be installed', async () => {
