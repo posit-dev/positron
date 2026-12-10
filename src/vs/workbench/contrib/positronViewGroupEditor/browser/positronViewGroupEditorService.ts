@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
@@ -161,7 +162,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 			}
 		} else {
 			// A maximized right column hides the editor area.
-			this.showEditorArea();
+			this.showEditorArea(targetGroup);
 		}
 		const pane = placement ? undefined : await this.editorService.openEditor(input, { pinned: true, index }, targetGroup);
 		if (!pane) {
@@ -202,8 +203,8 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		if (!entry) {
 			return;
 		}
-		this.showEditorArea();
 		const group = this.editorGroupsService.groups.find(candidate => candidate.contains(entry.input)) ?? this.editorGroupsService.activeGroup;
+		this.showEditorArea(group);
 		void group.openEditor(entry.input, { preserveFocus: !focus });
 	}
 
@@ -304,8 +305,9 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		}
 	}
 
-	private showEditorArea(): void {
-		if (this.layoutService.isAuxiliaryBarMaximized()) {
+	/** Shows the main window's editor area when the editor group is in it. A separate window always shows its own. */
+	private showEditorArea(editorGroup: IEditorGroup): void {
+		if (editorGroup.windowId === mainWindow.vscodeWindowId && this.layoutService.isAuxiliaryBarMaximized()) {
 			this.layoutService.setAuxiliaryBarMaximized(false);
 		}
 	}

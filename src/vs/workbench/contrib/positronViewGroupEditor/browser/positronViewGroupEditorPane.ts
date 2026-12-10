@@ -5,10 +5,7 @@
 
 import './media/positronViewGroupEditor.css';
 import { $, append, Dimension, show } from '../../../../base/browser/dom.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { mainWindow } from '../../../../base/browser/window.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { localize } from '../../../../nls.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
@@ -19,12 +16,12 @@ import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { IPositronBuiltViewGroup, positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
-import { IPositronViewGroupEditorService } from './positronViewGroupEditorService.js';
 
 /**
  * The editor pane that shows a right column view group in an editor tab. It
  * gives the view group's element a parent, and passes on size, visibility,
- * and focus. The right column still owns the view group.
+ * and focus. The right column still owns the view group. The pane can be in
+ * the main window or in a separate window: the element moves between them.
  */
 export class PositronViewGroupEditorPane extends EditorPane {
 	private container: HTMLElement | undefined;
@@ -37,7 +34,6 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		@ITelemetryService telemetryService: ITelemetryService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
-		@IPositronViewGroupEditorService private readonly viewGroupEditorService: IPositronViewGroupEditorService,
 	) {
 		super(PositronViewGroupEditorInput.EDITOR_ID, group, telemetryService, themeService, storageService);
 	}
@@ -55,12 +51,6 @@ export class PositronViewGroupEditorPane extends EditorPane {
 			return;
 		}
 		this.detach();
-		// A view group does not show in a floating window. It goes back to the right column.
-		if (this.group.windowId !== mainWindow.vscodeWindowId) {
-			status(localize('positron.newUI.viewGroupNotInNewWindow', "{0} cannot show in a separate window. It moved back to the right column.", input.getName()));
-			void this.viewGroupEditorService.moveToRightColumn(input.groupId);
-			return;
-		}
 		// The view group may have left its tab already, for example when its extension was removed.
 		const built = positronHostedViewGroups.isHosted(input.groupId) ? positronHostedViewGroups.source?.build(input.groupId) : undefined;
 		if (!built || !this.container) {

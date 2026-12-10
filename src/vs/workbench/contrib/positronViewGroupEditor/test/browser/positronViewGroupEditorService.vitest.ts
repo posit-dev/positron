@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { mainWindow } from '../../../../../base/browser/window.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -40,6 +41,7 @@ describe('PositronViewGroupEditorService', () => {
 	let openResult: 'opens' | 'fails';
 	let closeResult: boolean;
 	let maximized: boolean;
+	let groupWindowId: number;
 	let setAuxiliaryBarMaximized: ReturnType<typeof vi.fn<(maximized: boolean) => boolean>>;
 	let openEditor: ReturnType<typeof vi.fn<(input: EditorInput, options: { index?: number; inactive?: boolean }, group: IEditorGroup) => Promise<IVisibleEditorPane | undefined>>>;
 	let stored: Map<string, string>;
@@ -85,10 +87,12 @@ describe('PositronViewGroupEditorService', () => {
 		openResult = 'opens';
 		closeResult = true;
 		maximized = false;
+		groupWindowId = mainWindow.vscodeWindowId;
 		stored = new Map();
 		setAuxiliaryBarMaximized = vi.fn(() => true);
 		group = stubInterface<IEditorGroup>({
 			id: 1,
+			get windowId() { return groupWindowId; },
 			get count() { return tabs.length; },
 			get editors() { return tabs; },
 			get activeEditor() { return activeTab ?? null; },
@@ -175,6 +179,16 @@ describe('PositronViewGroupEditorService', () => {
 		await service.moveToEditor(SESSION_CONTAINER_ID);
 
 		expect(setAuxiliaryBarMaximized.mock.calls).toEqual([[false]]);
+	});
+
+	it('moving to an editor group in a separate window keeps the column maximized', async () => {
+		maximized = true;
+		groupWindowId = mainWindow.vscodeWindowId + 1;
+		const service = createService();
+
+		const moved = await service.moveToEditor(SESSION_CONTAINER_ID);
+
+		expect({ moved, unmaximized: setAuxiliaryBarMaximized.mock.calls.length }).toEqual({ moved: true, unmaximized: 0 });
 	});
 
 	it('an editor tab that fails to open puts the view group back in the right column', async () => {

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { test, expect, tags } from '../_test.setup';
+import { waitForAnyNewWindow } from '../../infra/workbench';
 
 test.use({
 	suiteId: __filename,
@@ -236,6 +237,33 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await app.workbench.quickaccess.runCommand('positron.newUI.moveViewGroupToRightColumn');
 			await rightColumn.expectActiveTab('Help');
 			await expect(helpPage).toBeVisible();
+		});
+	});
+
+	test('A view group tab moves to a separate window, and closing the window closes the view group', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		const emptyMessage = 'Variables created in your session appear here.';
+
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
+		await rightColumn.editorTab(/^Session/).click();
+
+		const separateWindow = await waitForAnyNewWindow(app.code.electronApp!, async () => {
+			await app.workbench.quickaccess.runCommand('workbench.action.moveEditorToNewWindow');
+		});
+
+		await test.step('Session shows in the separate window and has left the main window', async () => {
+			await expect(separateWindow.getByRole('tab', { name: /^Session/ })).toBeVisible();
+			await expect(separateWindow.getByText(emptyMessage)).toBeVisible();
+			await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
+			await rightColumn.expectOpenTabs(['Console']);
+		});
+
+		await test.step('Closing the separate window closes Session, and it opens again with its content', async () => {
+			await separateWindow.close();
+			await rightColumn.expectOpenTabs(['Console']);
+			await rightColumn.pickFromOpenViewMenu('Session');
+			await rightColumn.expectActiveTab('Session');
+			await expect(rightColumn.column.getByText(emptyMessage)).toBeVisible();
 		});
 	});
 
