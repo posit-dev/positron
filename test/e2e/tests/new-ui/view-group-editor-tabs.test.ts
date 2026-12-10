@@ -110,6 +110,32 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		});
 	});
 
+	test('Session moves to an editor tab when its tab is dropped on the editor tab row', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		const editorTabs = page.locator('.part.editor .tabs-container').getByRole('tab');
+		await app.workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
+		await expect(editorTabs).toHaveCount(1);
+
+		await test.step('Dropping on the left half of an editor tab puts Session before it', async () => {
+			await rightColumn.dragAndDrop(rightColumn.tab('Session'), editorTabs.first(), { x: 0.2, y: 0.5 });
+			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
+			await expect(editorTabs.first()).toHaveAccessibleName(/^Session/);
+			await rightColumn.expectOpenTabs(['Console']);
+			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+		});
+
+		await test.step('Dropping on the empty part of the tab row puts Session last', async () => {
+			await rightColumn.dragAndDrop(rightColumn.editorTab('Session'), rightColumn.column);
+			await rightColumn.expectOpenTabs(['Console', 'Session']);
+			await rightColumn.dragAndDrop(rightColumn.tab('Session'), page.locator('.part.editor .tabs-container'), { x: 0.9, y: 0.5 });
+			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
+			await expect(editorTabs.last()).toHaveAccessibleName(/^Session/);
+			await rightColumn.expectOpenTabs(['Console']);
+			// The editor area's drop highlight is gone. It would block every click.
+			await expect(page.locator('#monaco-workbench-editor-drop-overlay')).toHaveCount(0);
+		});
+	});
+
 	test('Dropping a tab that is not on the list on the editor area opens nothing', async ({ app, page }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 

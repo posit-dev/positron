@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
@@ -35,8 +36,19 @@ export function positronDraggedViewGroupId(newUI = isNewUIEnabled()): string | u
 /**
  * Moves a dropped view group into an editor tab of the given editor group.
  * @param event The drop event.
+ * @param index The tab's position, when the drop was on the editor group's tab row. Last by default.
  */
-export function positronDropViewGroup(groupId: string, editorGroup: IEditorGroup, event: DragEvent): void {
+export function positronDropViewGroup(groupId: string, editorGroup: IEditorGroup, event: DragEvent, index?: number): void {
 	CompositeDragAndDropObserver.INSTANCE.positronEndCompositeDrag(event);
-	void positronHostedViewGroups.host?.moveToEditor(groupId, editorGroup);
+	void positronHostedViewGroups.host?.moveToEditor(groupId, editorGroup, undefined, index);
+}
+
+/**
+ * Calls the listener when the drag of a right column tab ends. A tab that is
+ * dropped on the editor area is removed by the drop, and a removed element
+ * gets no drag end event from the browser. The editor area uses this to take
+ * its drop highlight away. With the New UI off, nothing is listened to.
+ */
+export function positronOnDidEndViewGroupDrag(listener: () => void, newUI = isNewUIEnabled()): IDisposable {
+	return newUI ? CompositeDragAndDropObserver.INSTANCE.positronOnDidEndDrag(listener) : Disposable.None;
 }

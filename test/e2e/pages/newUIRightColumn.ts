@@ -227,11 +227,12 @@ export class NewUIRightColumn {
 	}
 
 	/**
-	 * Action: Drag an element and drop it on the middle of another one. The
-	 * pointer moves in small steps, because a drop target in the workbench
-	 * accepts a drop only after it saw the pointer move over it.
+	 * Action: Drag an element and drop it on another one. The pointer moves in
+	 * small steps, because a drop target in the workbench accepts a drop only
+	 * after it saw the pointer move over it.
+	 * @param at Where on the target to drop, as fractions of its width and height. The middle by default.
 	 */
-	async dragAndDrop(source: Locator, target: Locator): Promise<void> {
+	async dragAndDrop(source: Locator, target: Locator, at: { x: number; y: number } = { x: 0.5, y: 0.5 }): Promise<void> {
 		await test.step('Drag and drop', async () => {
 			const page = this.code.driver.currentPage;
 			const box = await target.boundingBox();
@@ -240,7 +241,7 @@ export class NewUIRightColumn {
 			}
 			await source.hover();
 			await page.mouse.down();
-			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+			await page.mouse.move(box.x + box.width * at.x, box.y + box.height * at.y, { steps: 20 });
 			await page.mouse.up();
 		});
 	}

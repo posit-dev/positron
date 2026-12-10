@@ -21,7 +21,7 @@ import { isTemporaryWorkspace, IWorkspaceContextService } from '../../../../plat
 import { CodeDataTransfers, containsDragType, Extensions as DragAndDropExtensions, IDragAndDropContributionRegistry, LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import { DraggedEditorGroupIdentifier, DraggedEditorIdentifier, extractTreeDropData, ResourcesDropHandler } from '../../dnd.js';
 // --- Start Positron ---
-import { positronDraggedViewGroupId, positronDropViewGroup } from './positronViewGroupDrop.js';
+import { positronDraggedViewGroupId, positronDropViewGroup, positronOnDidEndViewGroupDrag } from './positronViewGroupDrop.js';
 // --- End Positron ---
 import { IEditorGroupsView, IEditorGroupView, prepareMoveCopyEditors } from './editor.js';
 import { EditorInputCapabilities, IEditorIdentifier, IUntypedEditorInput } from '../../../common/editor.js';
@@ -625,6 +625,11 @@ export class EditorDropTarget extends Themable {
 		for (const target of [this.container, getWindow(this.container)]) {
 			this._register(addDisposableListener(target, EventType.DRAG_END, () => this.onDragEnd()));
 		}
+		// --- Start Positron ---
+		// A right column tab dropped on the editor area is removed by the drop, so no
+		// drag end event arrives. Without this the drop highlight would stay.
+		this._register(positronOnDidEndViewGroupDrag(() => this.onDragEnd()));
+		// --- End Positron ---
 	}
 
 	private onDragEnter(event: DragEvent): void {

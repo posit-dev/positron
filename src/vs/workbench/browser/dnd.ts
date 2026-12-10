@@ -533,6 +533,14 @@ export class CompositeDragAndDropObserver extends Disposable {
 			this.onDragEnd.fire({ eventData, dragAndDropData: data });
 		}
 	}
+
+	/**
+	 * Fires when the drag of a view or view group tab ends. A drop target that
+	 * is not registered here, such as the editor area, uses it to clean up.
+	 */
+	get positronOnDidEndDrag(): Event<IDraggedCompositeData> {
+		return this.onDragEnd.event;
+	}
 	// --- End Positron ---
 
 	registerTarget(element: HTMLElement, callbacks: ICompositeDragAndDropObserverCallbacks): IDisposable {

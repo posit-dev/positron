@@ -52,8 +52,10 @@ export interface IPositronViewGroupHost {
 	/**
 	 * Moves a view group from the right column into an editor tab and focuses it.
 	 * @param editorGroup The editor group to open the tab in. The active one by default.
+	 * @param placement Puts the tab at a known position without moving focus. Used after a restart.
+	 * @param index The tab's position in the editor group, when the user chose one. Last by default.
 	 */
-	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement): Promise<boolean>;
+	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement, index?: number): Promise<boolean>;
 	/** Whether the view group is in an editor tab now. */
 	isHosted(groupId: string): boolean;
 	/** Whether the view group's editor tab is the visible tab of its editor group. */

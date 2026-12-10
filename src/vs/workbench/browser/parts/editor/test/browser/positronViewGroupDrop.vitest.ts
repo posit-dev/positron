@@ -9,7 +9,7 @@ import { IEditorGroup } from '../../../../../services/editor/common/editorGroups
 import { IPositronViewGroupHost, positronHostedViewGroups } from '../../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { setNewUIEnabled } from '../../../../../services/positronNewUI/common/newUIStartup.js';
 import { DraggedCompositeIdentifier, DraggedViewIdentifier } from '../../../../dnd.js';
-import { positronCanDropOnEditorArea, positronDraggedViewGroupId, positronDropViewGroup } from '../../positronViewGroupDrop.js';
+import { positronCanDropOnEditorArea, positronDraggedViewGroupId, positronDropViewGroup, positronOnDidEndViewGroupDrag } from '../../positronViewGroupDrop.js';
 
 const SESSION_ID = 'workbench.panel.positronSession';
 const CONSOLE_ID = 'workbench.panel.positronConsole';
@@ -84,7 +84,39 @@ describe('a right column tab dragged over the editor area', () => {
 
 		positronDropViewGroup(SESSION_ID, editorGroup, new Event('drop') as DragEvent);
 
-		expect(moveToEditor).toHaveBeenCalledExactlyOnceWith(SESSION_ID, editorGroup);
+		expect(moveToEditor).toHaveBeenCalledExactlyOnceWith(SESSION_ID, editorGroup, undefined, undefined);
 		expect(positronDraggedViewGroupId()).toBeUndefined();
+	});
+
+	it('a drop on the tab row passes on the position the tab was dropped at', () => {
+		const editorGroup = stubInterface<IEditorGroup>({ id: 7 });
+		dragTab(SESSION_ID);
+
+		positronDropViewGroup(SESSION_ID, editorGroup, new Event('drop') as DragEvent, 1);
+
+		expect(moveToEditor).toHaveBeenCalledExactlyOnceWith(SESSION_ID, editorGroup, undefined, 1);
+	});
+
+	it('a drop tells the editor area that the drag ended', () => {
+		const ended = vi.fn();
+		const listener = positronOnDidEndViewGroupDrag(ended);
+		dragTab(SESSION_ID);
+
+		positronDropViewGroup(SESSION_ID, stubInterface<IEditorGroup>({ id: 7 }), new Event('drop') as DragEvent);
+		listener.dispose();
+
+		expect(ended).toHaveBeenCalledOnce();
+	});
+
+	it('setting off: the editor area does not listen for the end of a tab drag', () => {
+		setNewUIEnabled(false);
+		const ended = vi.fn();
+		const listener = positronOnDidEndViewGroupDrag(ended);
+		dragTab(SESSION_ID);
+
+		positronDropViewGroup(SESSION_ID, stubInterface<IEditorGroup>({ id: 7 }), new Event('drop') as DragEvent);
+		listener.dispose();
+
+		expect(ended).not.toHaveBeenCalled();
 	});
 });

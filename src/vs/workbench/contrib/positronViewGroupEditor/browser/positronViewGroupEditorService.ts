@@ -39,9 +39,10 @@ export interface IPositronViewGroupEditorService {
 	 * already, that tab shows.
 	 * @param editorGroup The editor group to open the tab in. The active one by default.
 	 * @param placement Puts the tab at a known position without moving focus. Used after a restart.
+	 * @param index The tab's position in the editor group, when the user chose one. Last by default.
 	 * @returns Whether the view group is in an editor tab afterward.
 	 */
-	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement): Promise<boolean>;
+	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement, index?: number): Promise<boolean>;
 
 	/**
 	 * Moves a view group from its editor tab back to the right column and
@@ -121,7 +122,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		return this.hosted.has(groupId) && this.visible.has(groupId);
 	}
 
-	async moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement): Promise<boolean> {
+	async moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement, index?: number): Promise<boolean> {
 		if (this.hosted.has(groupId)) {
 			this.reveal(groupId, !placement);
 			return true;
@@ -162,7 +163,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 			// A maximized right column hides the editor area.
 			this.showEditorArea();
 		}
-		const pane = placement ? undefined : await this.editorService.openEditor(input, { pinned: true }, targetGroup);
+		const pane = placement ? undefined : await this.editorService.openEditor(input, { pinned: true, index }, targetGroup);
 		if (!pane) {
 			// The open failed or was cancelled. Put the view group back where it was.
 			if (this.hosted.get(groupId)?.input === input) {
