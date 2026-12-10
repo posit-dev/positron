@@ -71,8 +71,8 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 
 	// Console Width Effect
 	useEffect(() => {
-		// The maximum tab list width is 1/5 of the total available width
-		const MAXIMUM_CONSOLE_TAB_LIST_WIDTH = Math.trunc(props.width / 5);
+		// With no saved width, the tab list starts at 1/5 of the total available width
+		const DEFAULT_CONSOLE_TAB_LIST_WIDTH = Math.trunc(props.width / 5);
 
 		// Keep the stored split while the tab list is hidden, so it comes back at its old width.
 		if (!positronConsoleContext.consoleTabListVisible) {
@@ -84,7 +84,7 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 			// Restore the width the user last chose, as far as it fits
 			const storedWidth = services.storageService.getNumber(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, StorageScope.PROFILE);
 			const initialTabListWidth = storedWidth === undefined ?
-				MAXIMUM_CONSOLE_TAB_LIST_WIDTH :
+				DEFAULT_CONSOLE_TAB_LIST_WIDTH :
 				Math.max(Math.min(storedWidth, props.width - MINIMUM_CONSOLE_PANE_WIDTH), MINIMUM_CONSOLE_TAB_LIST_WIDTH);
 			setConsoleTabListWidth(initialTabListWidth);
 			// Allocate the remaining width to the console pane

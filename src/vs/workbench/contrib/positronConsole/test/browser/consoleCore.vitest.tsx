@@ -70,8 +70,20 @@ describe('ConsoleCore', () => {
 	/**
 	 * Renders ConsoleCore with the consoles in the mocked console context.
 	 */
-	function renderConsoleCore() {
-		return rtl.render(<ConsoleCore height={400} reactComponentContainer={reactComponentContainer} width={600} />);
+	function renderConsoleCore(width = 600) {
+		return rtl.render(<ConsoleCore height={400} reactComponentContainer={reactComponentContainer} width={width} />);
+	}
+
+	/**
+	 * Drags the splitter between the console and the tab list from one x position to another.
+	 */
+	async function dragSplitter(fromX: number, toX: number) {
+		const sash = screen.getByTestId('vertical-splitter-sash');
+		// jsdom has no pointer capture, and the splitter ends a drag only on lostpointercapture,
+		// which user-event cannot send. So the capture is stubbed and the end event fired directly.
+		sash.setPointerCapture = () => { };
+		await userEvent.setup().pointer({ keys: '[MouseLeft>]', target: sash, coords: { clientX: fromX } });
+		fireEvent.lostPointerCapture(sash, { clientX: toX });
 	}
 
 	it('keeps the first console mounted when a second console appears and the tab list shows', () => {
@@ -96,13 +108,27 @@ describe('ConsoleCore', () => {
 		const { unmount } = renderConsoleCore();
 
 		// Drag the splitter 40px to the right, narrowing the 120px tab list to 80px.
-		const sash = screen.getByTestId('vertical-splitter-sash');
-		sash.setPointerCapture = () => { };
-		await userEvent.setup().pointer({ keys: '[MouseLeft>]', target: sash, coords: { clientX: 480 } });
-		fireEvent.lostPointerCapture(sash, { clientX: 520 });
+		await dragSplitter(480, 520);
 		unmount();
 		renderConsoleCore();
 
 		expect(screen.getByTestId('console-tab-list')).toHaveStyle({ width: '80px' });
+	});
+
+	it('shrinks a restored tab list width that would leave the console under its minimum width', async () => {
+		consoleContext.positronConsoleInstances = [
+			stubInterface<IPositronConsoleInstance>({ sessionId: 'r' }),
+			stubInterface<IPositronConsoleInstance>({ sessionId: 'python' }),
+		];
+		const { unmount } = renderConsoleCore();
+
+		// Drag the splitter 280px to the left, widening the 120px tab list to 400px.
+		await dragSplitter(480, 200);
+		unmount();
+
+		// At 300px, a 400px tab list doesn't fit. The console keeps its 120px minimum.
+		renderConsoleCore(300);
+
+		expect(screen.getByTestId('console-tab-list')).toHaveStyle({ width: '180px' });
 	});
 });
