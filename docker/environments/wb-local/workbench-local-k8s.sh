@@ -144,6 +144,12 @@ wb_k8s_down() {
 	k3d cluster delete "$WB_K8S_CLUSTER" >/dev/null 2>&1 || true
 }
 
+wb_k8s_reset() {
+	docker rm -f test >/dev/null 2>&1 || true
+	wb_k8s_down
+	docker volume rm -f "$WB_K8S_HOME_VOLUME" "$WB_K8S_RSTUDIO_VOLUME" >/dev/null
+}
+
 wb_k8s_print_status() {
 	[ "$(wb_launcher_mode)" = k8s ] || return 0
 	printf 'Launcher:            Kubernetes (k3d cluster %s, namespace %s)\n' "$WB_K8S_CLUSTER" "$WB_K8S_NAMESPACE"

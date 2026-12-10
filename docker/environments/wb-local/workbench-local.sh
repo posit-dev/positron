@@ -159,7 +159,9 @@ wb_ensure_auth() {
 wb_installed() {
 	# install-workbench.sh may install Positron either into the "new" upgrade
 	# slot or directly at the positron-server root; accept either.
-	docker exec test bash -c 'test -f /usr/lib/rstudio-server/bin/positron-server/new/product.json || test -f /usr/lib/rstudio-server/bin/positron-server/product.json' 2>/dev/null
+	# In k8s mode /usr/lib/rstudio-server is a volume that outlives the container,
+	# so also check a file that lives in the container.
+	docker exec test bash -c 'test -f /etc/supervisord.conf && { test -f /usr/lib/rstudio-server/bin/positron-server/new/product.json || test -f /usr/lib/rstudio-server/bin/positron-server/product.json; }' 2>/dev/null
 }
 
 # The container's command is a sleep loop, and Workbench runs under a
@@ -844,13 +846,19 @@ cmd_up() {
 		echo "This recreates the container, so Workbench and Positron get reinstalled."
 	fi
 	# The two launcher modes have different volumes, so a switch also recreates the
-	# container. A cluster from the other mode holds the old volumes.
+	# container.
 	local running_launcher
 	running_launcher="$(WB_LAUNCHER="" wb_launcher_mode)"
 	if [ -n "$running_image" ] && [ "$running_launcher" != "$WB_LAUNCHER" ]; then
 		echo "Switching the launcher from ${running_launcher} to ${WB_LAUNCHER}."
 		echo "This recreates the container, so Workbench and Positron get reinstalled."
-		[ "$running_launcher" = k8s ] && wb_k8s_down
+	fi
+	# The k8s volumes hold an install that belongs to one test container. Unless
+	# that container stays, remove them with the cluster that mounts them.
+	if [ "$WB_LAUNCHER" = k8s ] || [ "$running_launcher" = k8s ]; then
+		if [ "$running_image" != "$WB_TEST_IMAGE" ] || [ "$running_launcher" != "$WB_LAUNCHER" ]; then
+			wb_k8s_reset
+		fi
 	fi
 	# --remove-orphans clears a leftover container from a prior run under a
 	# different service name that would otherwise hold the same ports.

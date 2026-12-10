@@ -278,6 +278,10 @@ async function expectSessionRunsSwappedBuild(sessionUser: string): Promise<void>
 	}
 }
 
+interface KubernetesPodList {
+	items: { metadata: { name: string; deletionTimestamp?: string } }[];
+}
+
 async function usesKubernetesLauncher(): Promise<boolean> {
 	const mode = (await runDockerCommand(
 		`docker exec ${CONTAINER_NAME} bash -c "cat ${LAUNCHER_MODE_FILE} 2>/dev/null || true"`,
@@ -295,10 +299,14 @@ async function sessionExecPrefixes(): Promise<string[]> {
 		return [`docker exec ${CONTAINER_NAME}`];
 	}
 	const kubectl = `docker exec ${K8S_NODE_CONTAINER} kubectl -n ${K8S_SESSION_NAMESPACE}`;
-	const pods = (await runDockerCommand(
-		`${kubectl} get pods --field-selector=status.phase=Running -o name`,
+	const podList: KubernetesPodList = JSON.parse((await runDockerCommand(
+		`${kubectl} get pods --field-selector=status.phase=Running -o json`,
 		'List the running session pods'
-	)).stdout.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+	)).stdout);
+	// A pod that is shutting down stays in the Running phase for its grace period.
+	const pods = podList.items
+		.filter(pod => !pod.metadata.deletionTimestamp)
+		.map(pod => `pod/${pod.metadata.name}`);
 	if (pods.length === 0) {
 		throw new Error(`No running session pod in the ${K8S_SESSION_NAMESPACE} namespace.`);
 	}
@@ -313,7 +321,14 @@ async function findRunningBuildDirs(): Promise<Map<string, string>> {
 	const listings: string[] = [];
 	for (const prefix of await sessionExecPrefixes()) {
 		// The launch script resolves its own path, so the server runs as `<build>/out/server-main.js`.
-		const processes = (await runDockerCommand(`${prefix} ps -ww -eo args`, 'List the session processes')).stdout;
+		let processes: string;
+		try {
+			processes = (await runDockerCommand(`${prefix} ps -ww -eo args`, 'List the session processes')).stdout;
+		} catch (error) {
+			// A pod can exit between the list and the exec. It has no server.
+			listings.push(`${prefix}: ${error}`);
+			continue;
+		}
 		listings.push(processes);
 		for (const match of processes.matchAll(/(?<dir>\/\S+)\/out\/server-main\.js/g)) {
 			buildDirs.set(match.groups!.dir, prefix);

@@ -286,7 +286,7 @@ Limits:
 - A pod resolves the names `postgres`, `connect` and `test` to the addresses that these containers had when the script created the cluster. If a container gets a new address later, delete the cluster (`npm run pwb -- down`) and start again.
 - A test that changes the machine of the session with `docker exec test` changes the `test` container, not the pod.
 - Only `--os=ubuntu24` is tested.
-- A change of launcher mode recreates the `test` container, so Workbench and Positron get reinstalled. When a stack exists, `npm run pwb` without the flag keeps the launcher mode of that stack. `WB_LAUNCHER=k8s` in `.env` has the same effect as the flag.
+- A change of launcher mode or of the `test` container image (`--os`, or a new default image tag) recreates the `test` container. The script then also deletes the cluster and the two volumes, so Workbench and Positron get reinstalled and the session image is loaded again. When a stack exists, `npm run pwb` without the flag keeps the launcher mode of that stack. `WB_LAUNCHER=k8s` in `.env` has the same effect as the flag.
 
 `npm run pwb -- stop` also stops the cluster, and `npm run pwb -- down` deletes it.
 
