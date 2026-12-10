@@ -123,6 +123,12 @@ export class RigProjectSync implements vscode.Disposable {
 	 */
 	private _syncedCfgMtime: number | undefined;
 
+	/**
+	 * Whether an offer to start the project's R, after a sync, is open. The
+	 * watcher can report one sync as several events, so only one offer shows.
+	 */
+	private _offering = false;
+
 	constructor(private readonly _manager: RRuntimeManager) {
 		const folder = rigWorkspaceFolder();
 		if (folder) {
@@ -197,6 +203,25 @@ export class RigProjectSync implements vscode.Disposable {
 			LOGGER.info('[rigSync] Not running `rig proj sync`: the workspace is not trusted');
 			return;
 		}
+		// Set before the first await, so a second call can't start another sync.
+		this._syncing = true;
+		let synced: boolean;
+		try {
+			synced = await this.runSync(root);
+		} finally {
+			this._syncing = false;
+		}
+		if (synced) {
+			await this.offerProjectR(false);
+		}
+	}
+
+	/**
+	 * Runs `rig proj sync`, and reports a failure. Call it only from `sync()`.
+	 *
+	 * @returns Whether the sync succeeded.
+	 */
+	private async runSync(root: string): Promise<boolean> {
 		const rig = await findRig();
 		if (!rig) {
 			const installRig = vscode.l10n.t('Install rig');
@@ -204,30 +229,26 @@ export class RigProjectSync implements vscode.Disposable {
 			if (choice === installRig) {
 				await vscode.env.openExternal(vscode.Uri.parse(RIG_INSTALL_URL));
 			}
-			return;
+			return false;
 		}
 		const args = rigSyncArgs(await rigMode(rig));
-		this._syncing = true;
-		let result: { code: number | null; stderr: string; cancelled: boolean };
-		try {
-			result = await vscode.window.withProgress({
-				location: vscode.ProgressLocation.Notification,
-				title: vscode.l10n.t('Setting up the rig project environment'),
-				cancellable: true,
-			}, (_progress, token) => runRig(rig, args, root, token));
-		} finally {
-			this._syncing = false;
-		}
+		const result = await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: vscode.l10n.t('Setting up the rig project environment'),
+			cancellable: true,
+		}, (_progress, token) => runRig(rig, args, root, token));
 		if (result.cancelled) {
 			LOGGER.info('[rigSync] `rig proj sync` was cancelled');
-			return;
+			return false;
 		}
 		if (result.code !== 0) {
 			await this.reportSyncFailure(result.stderr, rig, args.includes('--no-install-r'));
-			return;
+			return false;
 		}
+		// Saved while the watcher still ignores events, so its event for this
+		// file is ignored even when it arrives after the sync.
 		this._syncedCfgMtime = await rvenvCfgMtime(root);
-		await this.switchToProjectR(false);
+		return true;
 	}
 
 	/**
@@ -265,10 +286,29 @@ export class RigProjectSync implements vscode.Disposable {
 			return;
 		}
 		const root = rigWorkspaceRoot();
-		if (root && this._syncedCfgMtime !== undefined && await rvenvCfgMtime(root) === this._syncedCfgMtime) {
+		await this.offerProjectR(true, async () =>
+			!root || this._syncedCfgMtime === undefined || await rvenvCfgMtime(root) !== this._syncedCfgMtime);
+	}
+
+	/**
+	 * Offers to start the project's R after a sync, unless an offer is open.
+	 *
+	 * @param ask See `switchToProjectR()`.
+	 * @param shouldOffer Decides, after the offer is marked open, whether to
+	 *   make it.
+	 */
+	private async offerProjectR(ask: boolean, shouldOffer?: () => Promise<boolean>): Promise<void> {
+		if (this._offering) {
 			return;
 		}
-		await this.switchToProjectR(true);
+		this._offering = true;
+		try {
+			if (!shouldOffer || await shouldOffer()) {
+				await this.switchToProjectR(ask);
+			}
+		} finally {
+			this._offering = false;
+		}
 	}
 
 	/**
