@@ -20,6 +20,7 @@ import {
 	completeOAuthDeviceCodeLoginWithCode,
 } from './modelProviderShared.js';
 import { fillSecretValue } from '../utils/secretInput.js';
+import { driverCanExecuteCommands } from '../utils/driverCommand.js';
 
 const CONFIGURE_PROVIDERS_COMMAND = 'posit-assistant.configureProviders';
 
@@ -72,12 +73,11 @@ export class ProviderManager {
 	}
 
 	/**
-	 * Runs the configure providers command by id when the test driver is there, and through the
-	 * command palette otherwise: Workbench builds don't include the driver (`window.driver`).
+	 * Runs the configure providers command by id when the test driver can do that, and through the
+	 * command palette otherwise.
 	 */
 	private async runConfigureProvidersCommand(): Promise<void> {
-		const hasDriver = await this.code.driver.currentPage.evaluate(() => Reflect.has(window, 'driver'));
-		if (hasDriver) {
+		if (await driverCanExecuteCommands(this.code.driver.currentPage)) {
 			await this.code.driver.executeCommand(CONFIGURE_PROVIDERS_COMMAND);
 		} else {
 			await this.quickaccess.runCommand(CONFIGURE_PROVIDERS_COMMAND);
