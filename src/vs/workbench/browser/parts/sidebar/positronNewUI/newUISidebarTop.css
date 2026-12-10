@@ -8,43 +8,32 @@
 	display: flex;
 	flex-direction: column;
 	flex-shrink: 0;
-	gap: 2px;
 	box-sizing: border-box;
-	height: 62px;
-	padding: 10px 8px 0 8px;
+	height: 40px;
+	padding: 10px 8px 4px 8px;
 }
 
-.positron-new-ui-sidebar-top .positron-new-ui-folder-name {
-	box-sizing: border-box;
-	height: 24px;
-	padding: 0 8px;
-	overflow: hidden;
-	font-weight: 600;
-	line-height: 24px;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
+/* A plain row, like the view rows under it. */
 .positron-new-ui-sidebar-top .positron-new-ui-command-palette {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 5px;
 	box-sizing: border-box;
 	height: 26px;
 	min-width: 0;
 	margin: 0;
 	padding: 0 8px;
-	border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)));
-	border-radius: 6px;
-	background-color: var(--vscode-input-background);
-	color: var(--vscode-input-placeholderForeground);
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
 }
 
 .positron-new-ui-sidebar-top .positron-new-ui-command-palette:hover {
-	color: var(--vscode-input-foreground);
+	background-color: var(--vscode-list-hoverBackground);
 }
 
 .positron-new-ui-sidebar-top .positron-new-ui-command-palette:focus-visible {
@@ -62,10 +51,11 @@
 
 .positron-new-ui-sidebar-top .positron-new-ui-command-palette-shortcut {
 	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
 	font-size: 11px;
 }
 
-/* The folder name and the button sit close above the view rows. viewListHeight counts 8px here. */
+/* The row sits close above the view rows. viewListHeight counts 8px here. */
 .positron-new-ui-header .positron-new-ui-view-list {
 	margin-top: 4px;
 }

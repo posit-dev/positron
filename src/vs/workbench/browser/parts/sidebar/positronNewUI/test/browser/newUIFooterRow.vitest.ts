@@ -3,12 +3,14 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { Event } from '../../../../../../../base/common/event.js';
 import { InMemoryStorageService, IStorageService, StorageScope, StorageTarget } from '../../../../../../../platform/storage/common/storage.js';
 import { createTestContainer } from '../../../../../../../test/vitest/positronTestContainer.js';
 import { IActivityService } from '../../../../../../services/activity/common/activity.js';
 import { AccountsActivityActionViewItem, isAccountsActionVisible, simpleActivityContextMenuActions } from '../../../../globalCompositeBar.js';
-import { isNewUIAccountsVisible, NEW_UI_ACCOUNTS_VISIBILITY_KEY, NewUIFooterRow } from '../../newUIFooterRow.js';
+import { isNewUIAccountsVisible, NEW_UI_ACCOUNTS_VISIBILITY_KEY, NewUIFooterRow, OpenSetupMenu } from '../../newUIFooterRow.js';
 
 describe('New UI footer row', () => {
 	let storageService: InMemoryStorageService;
@@ -57,18 +59,52 @@ describe('New UI footer row', () => {
 	});
 });
 
-describe('New UI footer row app menu', () => {
+describe('New UI footer row element', () => {
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
 		.stub(IActivityService, { onDidChangeActivity: Event.None, getActivity: () => [] })
 		.build();
 
-	it('holds the app menu in a .menubar element, which menubar.css needs to open the menu over the window', () => {
-		// Accounts is hidden so the test needs no authentication services.
+	/** Draws the row in the page. Accounts is hidden so the test needs no authentication services. */
+	function createRow(openSetupMenu: OpenSetupMenu): NewUIFooterRow {
 		ctx.get(IStorageService).store(NEW_UI_ACCOUNTS_VISIBILITY_KEY, false, StorageScope.PROFILE, StorageTarget.USER);
-		const row = ctx.disposables.add(ctx.instantiationService.createInstance(NewUIFooterRow));
+		const row = ctx.disposables.add(ctx.instantiationService.createInstance(NewUIFooterRow, openSetupMenu));
+		document.body.appendChild(row.element);
+		ctx.disposables.add({ dispose: () => row.element.remove() });
+		return row;
+	}
+
+	it('holds the app menu in a .menubar element, which menubar.css needs to open the menu over the window', () => {
+		const row = createRow(() => { });
 
 		// The app menu's holder has no role or text of its own until the menu bar is drawn.
-		expect(row.element.firstElementChild).toHaveClass('positron-new-ui-menubar', 'menubar');
+		// eslint-disable-next-line no-restricted-syntax
+		expect(row.element.querySelector('.positron-new-ui-menubar')).toHaveClass('menubar');
+	});
+
+	it('Setup opens its menu from the button and says whether the menu is open', async () => {
+		const user = userEvent.setup();
+		const opened: { anchor: HTMLElement; onClose: () => void }[] = [];
+		createRow((anchor, onClose) => opened.push({ anchor, onClose }));
+		const button = screen.getByRole('button', { name: 'Setup' });
+		const before = button.getAttribute('aria-expanded');
+
+		await user.click(button);
+		const whileOpen = button.getAttribute('aria-expanded');
+		opened[0].onClose();
+
+		expect({
+			hasPopup: button.getAttribute('aria-haspopup'),
+			before,
+			whileOpen,
+			afterClose: button.getAttribute('aria-expanded'),
+			anchorIsButton: opened[0].anchor === button,
+		}).toEqual({ hasPopup: 'menu', before: 'false', whileOpen: 'true', afterClose: 'false', anchorIsButton: true });
+	});
+
+	it('shows no profile name', () => {
+		const row = createRow(() => { });
+
+		expect(row.element).toHaveTextContent(/^Setup$/);
 	});
 });

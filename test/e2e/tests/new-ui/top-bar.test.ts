@@ -32,12 +32,6 @@ test.describe('New UI: Top Bar', {
 			await expect(app.workbench.sessions.sessionPicker).toBeVisible();
 		});
 
-		await test.step('The left column shows the folder name above the view rows', async () => {
-			// Which folder is open depends on the tests that ran before this one.
-			await expect(sideBar.locator('.positron-new-ui-folder-name')).toHaveText(/\S/);
-			await expect(sideBar.locator('.positron-new-ui-folder-name')).not.toHaveText('No Folder Opened');
-		});
-
 		await test.step('The Command Palette button opens the palette, and Escape returns focus to it', async () => {
 			const button = sideBar.getByRole('button', { name: 'Command Palette' });
 			await button.click();

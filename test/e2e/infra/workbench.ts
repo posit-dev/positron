@@ -24,6 +24,7 @@ import { Help } from '../pages/help';
 import { TopActionBar } from '../pages/topActionBar';
 import { Layouts } from '../pages/layouts';
 import { NewUIRightColumn } from '../pages/newUIRightColumn';
+import { NewUISideBar } from '../pages/newUISideBar';
 import { Output } from '../pages/output';
 import { Welcome } from '../pages/welcome';
 import { Terminal } from '../pages/terminal';
@@ -88,6 +89,7 @@ export class Workbench {
 	readonly topActionBar: TopActionBar;
 	readonly layouts: Layouts;
 	readonly newUIRightColumn: NewUIRightColumn;
+	readonly newUISideBar: NewUISideBar;
 	readonly output: Output;
 	readonly welcome: Welcome;
 	readonly terminal: Terminal;
@@ -135,6 +137,7 @@ export class Workbench {
 		this.editors = new Editors(code);
 		this.quickaccess = new QuickAccess(code, this.editors, this.quickInput);
 		this.newUIRightColumn = new NewUIRightColumn(code, this.quickaccess);
+		this.newUISideBar = new NewUISideBar(code);
 		// After quickaccess: the Explorer collapses the tree via a command.
 		this.explorer = new Explorer(code, this.quickaccess);
 		this.connections = new Connections(code, this.quickaccess);
