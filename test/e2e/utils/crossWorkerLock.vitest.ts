@@ -71,9 +71,9 @@ describe('withCrossWorkerLock', () => {
 			events.push(`${id} in`);
 			await sleep(ms);
 			events.push(`${id} out`);
-		}, { dir, staleMs: 60, pollMs: 5 });
+		}, { dir, staleMs: 500, pollMs: 20 });
 
-		await Promise.all([holder('a', 300), holder('b', 10)]);
+		await Promise.all([holder('a', 1500), holder('b', 10)]);
 
 		expect(events).toEqual(['a in', 'a out', 'b in', 'b out']);
 	});

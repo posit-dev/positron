@@ -97,10 +97,13 @@ export async function withCrossWorkerLock<T>(name: string, fn: () => Promise<T>,
 		}
 
 		const held = inspectHeldLock(lock, staleMs);
-		if (held?.stopped) {
+		// Looked at again right before the rename: the lock may have changed hands since.
+		if (held?.stopped && inspectHeldLock(lock, staleMs)?.id === held.id) {
 			// The new name comes from the lock that was judged, so of several workers that
-			// judged it only the first rename succeeds. The others fail against the folder
-			// it left, even if a new holder has taken the lock since.
+			// take over the same lock only the first rename succeeds: the others fail
+			// against the folder it left. What remains is a holder that was judged stopped,
+			// releases its lock itself, and is replaced between the look above and the
+			// rename; the rename then moves the new holder's lock.
 			try {
 				renameSync(lock, join(dir, `${name}.stopped-${held.id}`));
 				continue;
