@@ -9,6 +9,7 @@ import { IHostedLanguageContribution, ILanguageRuntimeInfo, ILanguageRuntimeMeta
 import { createProxyIdentifier, IRPCProtocol, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { MainContext, IWebviewPortMapping, WebviewExtensionDescription, ExtHostQuickOpenShape, ITextEditorAddData, IEditorPropertiesChangeData } from '../extHost.protocol.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
+import { IProcessEnvironment, OperatingSystem } from '../../../../base/common/platform.js';
 import { IEditorContext } from '../../../services/frontendMethods/common/editorContext.js';
 import { IPackageRepositoryRequest, IPackageRepositoryResponse } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { RuntimeClientType, LanguageRuntimeSessionChannel } from './extHostTypes.positron.js';
@@ -401,6 +402,14 @@ export interface MainThreadDataConnectionsShape extends IDisposable {
 	 * when none has been seen. Rejects when the Data Connections feature is off.
 	 */
 	$getSessionConnectionCode(sessionId: string): Promise<string | undefined>;
+
+	/**
+	 * Called by the ext host when a connection's `onDidChangeChildren` fires: its contents changed.
+	 * The main thread asks the Data Connections pane to re-fetch what it has loaded for the
+	 * connection. Ignored for a handle that is not one of the user's live connections.
+	 * @param connectionHandle The handle $driverConnect returned for the connection.
+	 */
+	$onDidChangeConnectionChildren(connectionHandle: number): void;
 }
 
 /**
@@ -470,6 +479,7 @@ export interface ExtHostDataExplorerShape {
 
 export interface MainThreadEnvironmentShape extends IDisposable {
 	$getEnvironmentContributions(filter?: EnvironmentContributionFilter): Promise<Record<string, EnvironmentVariableAction[]>>;
+	$resolveTerminalEnvironment(baseEnv: IProcessEnvironment, workspaceFolder: UriComponents | undefined, excludeExtensions: readonly string[], os: OperatingSystem): Promise<IProcessEnvironment>;
 }
 
 export interface ExtHostEnvironmentShape { }

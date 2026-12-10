@@ -62,6 +62,7 @@ import { GgsqlSessionDatabases } from './ggsqlSessionDatabases.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { getWindow } from '../../../../base/browser/dom.js';
 import type { EditorLayoutMetadata } from '../../runtimeNotebookKernel/browser/runtimeNotebookKernel.js';
+import { mergeExecutionMetadata } from '../common/quartoExecutionMetadata.js';
 
 // Re-export for convenience
 export { IQuartoExecutionManager } from '../common/quartoExecutionTypes.js';
@@ -557,13 +558,13 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 				);
 			}
 
-			// Merge metadata from layout, cell YAML options, and external sources.
-			// Cell YAML options take highest precedence, then external, then layout.
-			const cellMetadata = Object.keys(metadata).length > 0 ? metadata : undefined;
-			const externalMetadata = executionMetadata?.[rangeIdx];
-			const mergedMetadata = cellMetadata || externalMetadata || layoutMetadata
-				? { ...layoutMetadata, ...externalMetadata, ...cellMetadata }
-				: undefined;
+			// Merge metadata from layout, external sources, and cell YAML options,
+			// lowest to highest precedence.
+			const mergedMetadata = mergeExecutionMetadata({
+				layout: layoutMetadata,
+				external: executionMetadata?.[rangeIdx],
+				cell: metadata,
+			});
 
 			executions.push({
 				cell: containingCell,
@@ -2275,11 +2276,10 @@ export class QuartoExecutionManager extends Disposable implements IQuartoExecuti
 
 		// Delegate to the unified range execution with parsed options.
 		// Cell YAML options take highest precedence over layout metadata.
-		const cellMetadata = Object.keys(metadata).length > 0 ? metadata : undefined;
-		const layoutMetadata = this._getEditorLayoutMetadata();
-		const executionMetadata = cellMetadata || layoutMetadata
-			? { ...layoutMetadata, ...cellMetadata }
-			: undefined;
+		const executionMetadata = mergeExecutionMetadata({
+			layout: this._getEditorLayoutMetadata(),
+			cell: metadata,
+		});
 		const hadError = await this._executeRange(documentUri, currentCell, effectiveCodeRange, options, token, executionMetadata);
 		return { hadError, options };
 	}

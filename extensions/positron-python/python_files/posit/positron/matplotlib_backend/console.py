@@ -90,6 +90,20 @@ def _detect_plotting_library() -> str:
     return "matplotlib"
 
 
+def _figure_has_content(figure: Figure) -> bool:
+    """Whether anything is drawn on the figure, besides its background."""
+    return bool(
+        figure.axes
+        or figure.artists
+        or figure.lines
+        or figure.patches
+        or figure.texts
+        or figure.images
+        or figure.legends
+        or figure.subfigs
+    )
+
+
 def _detach_figures(*, library_kinds: frozenset[str] | None = None) -> None:
     """
     Detach Positron figures from matplotlib's global registry.
@@ -302,12 +316,22 @@ class FigureManagerPositron(FigureManagerBase):
             kind,
             num,
             self._on_close,
+            pixels_per_inch=lambda: canvas.pixels_per_inch,
         )
         # A figure created while an ipywidgets Output is capturing is only added to the Plots
         # pane if it's not shown inside the Output; see `show` and `_detach_library_figures`.
         self._plot: Plot | None = None
         if kind not in _NO_PLOT_KINDS and not is_capturing():
-            self._plot = self._create_plot()
+            self._plot = self._open_plot()
+
+    def _open_plot(self) -> Plot:
+        """Open the plot, pre-rendered only if the figure has content."""
+        if _figure_has_content(self.canvas.figure):
+            return self._create_plot(pre_render=True)
+        plot = self._create_plot(pre_render=False)
+        # The frontend can't render until the cell ends, so let draws during the cell update it.
+        self.canvas.mark_drawn()
+        return plot
 
     def _on_close(self) -> None:
         """
@@ -338,7 +362,7 @@ class FigureManagerPositron(FigureManagerBase):
             self._show_static()
         elif self._plot is None:
             # Opening the plot triggers a render from the frontend.
-            self._plot = self._create_plot()
+            self._plot = self._open_plot()
         else:
             self._plot.show()
 
@@ -449,6 +473,9 @@ class FigureCanvasPositron(FigureCanvasAgg):
         # Store the intrinsic size of the figure.
         self.intrinsic_size = tuple(self.figure.get_size_inches())
 
+        # The pixels per inch, at a pixel ratio of 1, of the last render. None until the first.
+        self.pixels_per_inch: float | None = None
+
     def draw(self, *, is_rendering=False) -> None:
         """
         Draw the canvas; send an update event if the canvas has changed.
@@ -481,9 +508,19 @@ class FigureCanvasPositron(FigureCanvasAgg):
                     logger.debug("Canvas: hash changed, requesting an update")
                     self.manager.update()
 
+    def mark_drawn(self) -> None:
+        """Remember the canvas as it is now, so a later draw sends an update only if it changed."""
+        self.draw(is_rendering=True)
+        self._previous_hash = self._hash_buffer_rgba()
+        self._first_render_completed = True
+
     def render(self, size: RenderSize | None, pixel_ratio: float, format_: str) -> bytes:
-        # Set the device pixel ratio to the requested value.
-        self._set_device_pixel_ratio(pixel_ratio)  # type: ignore
+        # Draw at the figure's own dpi, scaled by the pixel ratio only for this render, and put the
+        # figure back at its own size afterwards, so a render never changes the user's figure.
+        # Applying the ratio with `_set_device_pixel_ratio` would rebuild `figure.dpi` from the dpi
+        # the figure was created with, dropping a later `fig.set_dpi()`.
+        dpi = self.figure.dpi
+        saved_size = tuple(self.figure.get_size_inches())
 
         # Check if user has set layout engine for their plot. If layout engine is not "tight",
         # the resulting size may differ slightly from the request size. However, the layout engine
@@ -508,8 +545,8 @@ class FigureCanvasPositron(FigureCanvasAgg):
             bbox_inches = None
         else:
             # If a specific size is requested, resize the image accordingly.
-            width_in = size.width * self.device_pixel_ratio / self.figure.dpi
-            height_in = size.height * self.device_pixel_ratio / self.figure.dpi
+            width_in = size.width / dpi
+            height_in = size.height / dpi
             self.figure.set_size_inches(width_in, height_in, forward=False)
 
             # Also disable the tight bounding box to guarantee the size of the image.
@@ -520,10 +557,13 @@ class FigureCanvasPositron(FigureCanvasAgg):
             self.print_figure(
                 figure_buffer,
                 format=format_,
-                dpi=self.figure.dpi,
+                dpi=dpi * pixel_ratio,
                 bbox_inches=bbox_inches,
             )
             rendered = figure_buffer.getvalue()
+
+        # Restore the figure's size before hashing, so later draws are compared at the same size.
+        self.figure.set_size_inches(*saved_size, forward=False)
 
         # NOTE: For some reason, setting the layout engine earlier then calling print_figure
         #  requires this redraw before calculating the hash else the next draw() call will
@@ -531,6 +571,9 @@ class FigureCanvasPositron(FigureCanvasAgg):
         self.draw(is_rendering=True)
         self._previous_hash = self._hash_buffer_rgba()
         self._first_render_completed = True
+
+        # A dpi can be a numpy scalar, which the comm rejects.
+        self.pixels_per_inch = float(dpi)
 
         return rendered
 

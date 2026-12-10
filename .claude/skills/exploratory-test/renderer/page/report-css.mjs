@@ -430,6 +430,9 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
 .pill .dot{width:6px;height:6px;border-radius:50%;align-self:center}
+.pill.is-dim{filter:grayscale(1);opacity:.6}
+/* A faded row already halves it, so the pill there is not faded again. */
+.row.is-rej .pill.is-dim{opacity:1}
 .sev-major{background:var(--major-bg);color:var(--major-text)}
 .sev-major .dot{background:var(--major-dot)}
 .sev-moderate{background:var(--moderate-bg);color:var(--moderate-text)}
@@ -465,7 +468,7 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .row.is-rej .claim .n{opacity:.7}
 .vtag{display:inline-block;padding:0 6px;border:1px solid var(--vtag-border);background:var(--vtag-bg);border-radius:4px;font-size:12px;font-weight:500;line-height:18px;color:var(--body);vertical-align:1px;white-space:nowrap;cursor:help}
 .row .vtag{margin-left:8px}
-.og.vtag .og-tip{left:0;right:auto}
+.og.vtag .og-tip{left:0;right:auto;transform:none;width:260px;white-space:normal}
 .vtag:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .nowrap{white-space:nowrap}
 .og-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -500,6 +503,8 @@ a.row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .ffi:hover .ffi-pop,.ffi:focus-within .ffi-pop{opacity:1;visibility:visible;transition:opacity .15s ease .15s,visibility 0s linear .15s}
 .ffi-h{font-weight:600;color:var(--ink);font-size:13px}
 .ffi-p{margin:0}
+.ffi-p .ffi-l{align-self:auto}
+.ffi-b{white-space:nowrap}
 .ffi-l{align-self:flex-start;color:var(--link);text-decoration:underline;text-underline-offset:2px}
 @media (max-width:820px){.ffi{display:none}.ff .cf-tabs{overflow-x:auto;scrollbar-width:none}.ff .cf-tabs::-webkit-scrollbar{display:none}.ki-bar{grid-template-columns:minmax(0,1fr) !important;gap:4px !important}.ki-sum .ki-cnt{white-space:nowrap}.ff-card .row>:last-child{padding-left:0}}
 /* At phone width a label near the right edge has no room for its tooltip, and

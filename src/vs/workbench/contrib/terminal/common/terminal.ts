@@ -647,6 +647,10 @@ export const DEFAULT_COMMANDS_TO_SKIP_SHELL: string[] = [
 	'workbench.action.togglePanel',
 	'workbench.action.quickOpenView',
 	'workbench.action.toggleMaximizedPanel',
+	// --- Start Positron ---
+	// Cmd+J toggles the right column while the New UI is on, so the shell must not get it.
+	'positron.newUI.toggleRightColumn',
+	// --- End Positron ---
 	'workbench.action.zoomIn',
 	'workbench.action.zoomOut',
 	'workbench.action.zoomReset',

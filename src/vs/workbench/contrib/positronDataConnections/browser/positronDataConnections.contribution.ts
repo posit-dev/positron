@@ -15,7 +15,9 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { registerDatabaseFileEditor } from './editor/databaseFileEditor.contribution.js';
 import { registerDataConnectionNodeDetailsEditor } from './editor/dataConnectionNodeDetailsEditor.js';
-import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY, POSITRON_DATA_CONNECTIONS_TREE_INDENT_KEY, POSITRON_DATA_CONNECTIONS_TREE_SHOW_SINGLE_SCHEMA_KEY, POSITRON_DATA_CONNECTIONS_VIEW_ID } from './positronDataConnectionsConfiguration.js';
+import { registerDataConnectionsPage } from './page/dataConnectionsPage.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { PositronDataConnectionsEnabledContext, POSITRON_DATA_CONNECTIONS_ENABLED_KEY, POSITRON_DATA_CONNECTIONS_TREE_INDENT_KEY, POSITRON_DATA_CONNECTIONS_TREE_SHOW_SINGLE_SCHEMA_KEY, POSITRON_DATA_CONNECTIONS_VIEW_ID } from './positronDataConnectionsConfiguration.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import { ViewContainer, IViewContainersRegistry, ViewContainerLocation, Extensions as ViewContainerExtensions, IViewsRegistry } from '../../../common/views.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -34,7 +36,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.enabled',
 				"Controls which connections experience is used. When enabled, the Data Connections pane connects to databases directly, without a Python or R session. When disabled, the older Connections pane is used instead, which shows connections opened from code in a Python or R session. Requires a reload to take effect. Can be set per workspace."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},
@@ -52,7 +53,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.tree.indent',
 				"Controls tree indentation in the Data Connections view, in pixels. When set to `0`, the value of `#workbench.tree.indent#` is used."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},
@@ -68,7 +68,6 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 				'positron.dataConnections.tree.showSingleSchema',
 				"Show a connection's schema even when it is the only one, folded together with its group on a single row (for example `Schemas · public`). When disabled, a lone schema is hidden and its tables and views are shown directly under the connection."
 			),
-			tags: ['preview'],
 			scope: ConfigurationScope.WINDOW,
 			included: true,
 		},
@@ -86,12 +85,19 @@ class PositronDataConnectionsContribution implements IWorkbenchContribution {
 	 * Constructor that registers the Data Connections view container and view if the feature flag
 	 * is enabled.
 	 */
-	constructor(@IConfigurationService configurationService: IConfigurationService) {
+	constructor(
+		@IConfigurationService configurationService: IConfigurationService,
+		@IContextKeyService contextKeyService: IContextKeyService,
+	) {
 		// Check if the Positron Data Connections feature is enabled before registering the view
 		// container and view. Return early if the feature is disabled.
 		if (configurationService.getValue<boolean>(POSITRON_DATA_CONNECTIONS_ENABLED_KEY) !== true) {
 			return;
 		}
+
+		// Tell the Data Connections page's command, and the Setup row that runs it, that the feature
+		// is on in this window.
+		PositronDataConnectionsEnabledContext.bindTo(contextKeyService).set(true);
 
 		// Register the icon for the Positron Data Connections view.
 		const positronDataConnectionsViewIcon = registerIcon(
@@ -158,3 +164,6 @@ registerDatabaseFileEditor();
 // Register the details editor the Data Connections tree opens when a node that has details is
 // clicked.
 registerDataConnectionNodeDetailsEditor();
+
+// Register the Data Connections page, the editor tab that holds the tree while the New UI is on.
+registerDataConnectionsPage();

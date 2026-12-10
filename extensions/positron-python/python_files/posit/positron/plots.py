@@ -54,8 +54,13 @@ MIME_TYPE = {
 def _render_to_plot_result(
     render: Callable[[RenderSize | None, float, str], bytes],
     settings: PlotRenderSettings,
+    pixels_per_inch: Callable[[], float | None] | None = None,
 ) -> PlotResult:
-    """Render a plot and return a PlotResult with base64-encoded data."""
+    """
+    Render a plot and return a PlotResult with base64-encoded data.
+
+    `pixels_per_inch`, if given, reports the pixels per inch the render was drawn at.
+    """
     # Render settings always hold a pixel size; the renderer takes a unit-tagged size.
     size = (
         RenderSize(width=settings.size.width, height=settings.size.height, unit=PlotUnit.Pixels)
@@ -67,6 +72,7 @@ def _render_to_plot_result(
         data=base64.b64encode(rendered).decode(),
         mime_type=MIME_TYPE[settings.format.value],
         settings=settings,
+        pixels_per_inch=pixels_per_inch() if pixels_per_inch is not None else None,
     )
 
 
@@ -121,6 +127,11 @@ class Plot:
     on_close
         An optional callback to invoke when the plot is closed. Used to clean up
         external resources (e.g., closing the matplotlib figure).
+    origin
+        The source location of the code that produced the plot, if known.
+    pixels_per_inch
+        An optional callable that returns the pixels per inch, at a pixel ratio of 1, of the
+        plot's last render. Sent with every render so the frontend can convert pixels to inches.
     """
 
     def __init__(
@@ -135,6 +146,7 @@ class Plot:
         plots_service: PlotsService,
         on_close: Callable[[], None] | None = None,
         origin: PlotOrigin | None = None,
+        pixels_per_inch: Callable[[], float | None] | None = None,
     ) -> None:
         self._comm = comm
         self._render = render
@@ -146,6 +158,7 @@ class Plot:
         self._plots_service = plots_service
         self._on_close = on_close
         self._origin = origin
+        self._pixels_per_inch = pixels_per_inch
 
         self._closed = False
 
@@ -215,7 +228,7 @@ class Plot:
         if settings is None:
             return None
         try:
-            return _render_to_plot_result(self._render, settings)
+            return _render_to_plot_result(self._render, settings, self._pixels_per_inch)
         except Exception:
             logger.warning("Failed to generate pre-render", exc_info=True)
             return None
@@ -281,7 +294,12 @@ class Plot:
         # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
         if settings is not None and not preview:
             self._last_render_settings = settings
-        result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
+        result = PlotResult(
+            data=data,
+            mime_type=MIME_TYPE[format_],
+            settings=settings,
+            pixels_per_inch=self._pixels_per_inch() if self._pixels_per_inch is not None else None,
+        ).dict()
         self._comm.send_result(data=result)
 
     def _handle_get_intrinsic_size(self) -> None:
@@ -297,10 +315,8 @@ class Plot:
         self._comm.send_result(data=result)
 
     def _handle_get_metadata(self) -> None:
-        # Generate a short but meaningful name for the plot
-        name = f"{self._kind} {self._figure_num}"
         result = PlotMetadata(
-            name=name,
+            name=_plot_name(self._kind, self._figure_num),
             kind=self._kind,
             execution_id=self._execution_id,
             code=self._code,
@@ -310,6 +326,11 @@ class Plot:
 
     def _handle_close(self, _msg: JsonRecord) -> None:
         self.close()
+
+
+def _plot_name(kind: str, figure_num: int | str) -> str:
+    """A short but meaningful name for the plot."""
+    return f"{kind} {figure_num}"
 
 
 class Renderer(Protocol):
@@ -356,6 +377,9 @@ class PlotsService:
         kind: str,
         figure_num: int | str,
         on_close: Callable[[], None] | None = None,
+        *,
+        pre_render: bool = True,
+        pixels_per_inch: Callable[[], float | None] | None = None,
     ) -> Plot:
         """
         Create a plot for the execute_request currently being handled.
@@ -372,6 +396,11 @@ class PlotsService:
             The figure number, used for generating plot names.
         on_close
             An optional callback to invoke when the plot is closed.
+        pre_render
+            Whether to send a pre-render with comm_open. Pass False when the plot has nothing
+            drawn yet, so the frontend doesn't show an empty image that a later show replaces.
+        pixels_per_inch
+            An optional callable that returns the pixels per inch of the plot's last render.
 
         See Also
         --------
@@ -380,23 +409,24 @@ class PlotsService:
         comm_id = str(uuid.uuid4())
         logger.info(f"Creating plot with comm {comm_id}")
 
-        # Build data to send with comm_open
-        open_data: dict = {}
+        # Send the name with comm_open so the frontend has it before the metadata reply,
+        # which waits until the kernel is idle.
+        open_data: dict = {"name": _plot_name(kind, figure_num), "kind": kind}
 
         # Pre-render so the frontend can show the plot without asking for a render, which
         # waits until the kernel is idle. Skip it until the frontend has sent render
         # settings: an image at a guessed size would be shown and then replaced.
         render_settings = self._current_render_settings
-        if render_settings is not None:
+        if pre_render and render_settings is not None:
             try:
-                pre_render = _render_to_plot_result(render, render_settings)
-                open_data["pre_render"] = pre_render.dict()
+                rendered = _render_to_plot_result(render, render_settings, pixels_per_inch)
+                open_data["pre_render"] = rendered.dict()
             except Exception:
                 logger.warning("Failed to generate pre-render for comm_open", exc_info=True)
 
         execution_id, code, origin = _current_execution()
 
-        plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data or None)
+        plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data)
         plot = Plot(
             plot_comm,
             render,
@@ -408,6 +438,7 @@ class PlotsService:
             self,
             on_close,
             origin,
+            pixels_per_inch,
         )
         self.register_plot(plot)
         return plot

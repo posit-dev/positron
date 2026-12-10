@@ -137,6 +137,8 @@ export enum PlatformTags {
 	WORKBENCH_DATABRICKS = '@:workbench-databricks',
 	WORKBENCH_AZURE = '@:workbench-azure',
 	WORKBENCH_AWS = '@:workbench-aws',
+	// Applied to tests: the subset that runs when Workbench starts sessions as Kubernetes pods.
+	WORKBENCH_K8S = '@:workbench-k8s',
 	REMOTE_SSH = '@:remote-ssh',
 	REMOTE_WSL = '@:remote-wsl',
 }

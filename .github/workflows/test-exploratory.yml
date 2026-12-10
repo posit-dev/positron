@@ -58,9 +58,10 @@ on:
           - Opus
           - Sonnet
           - Both (Opus + Sonnet)
-      # A named OS skips the worthiness check, as a focus does.
+      # auto lets the worthiness check pick. A named OS skips that check, as a
+      # focus does.
       os:
-        description: "Machine to explore on. auto lets the worthiness check pick."
+        description: "OS"
         required: false
         default: auto
         type: choice
@@ -92,7 +93,8 @@ on:
         type: boolean
       # Set by test-exploratory-suggest.yml for the auto-run experiment
       # (#16610). The run then posts to this PR like a `/explore`, once the
-      # worthiness check rules: a decline says why, a refusal stays off the PR.
+      # worthiness check rules: a decline says why, and a refusal stays off the PR
+      # unless the gate flags it for the author.
       auto_run_pr:
         description: "Auto-run: PR to post results on"
         required: false
@@ -514,8 +516,9 @@ jobs:
           persist-credentials: false
 
       # One comment per /explore, under the command that asked for it. report
-      # turns it into this run's result; earlier runs' results stay put. ack adds
-      # the gate's OS to it. An auto-run's comment waits for the gate, in ack.
+      # posts the result as a new comment and deletes this one; earlier runs'
+      # results stay put. ack adds the gate's OS to it. An auto-run's comment
+      # waits for the gate, in ack.
       - name: Post running comment
         id: running
         if: github.event_name == 'issue_comment' && needs.resolve.outputs.ok == 'true'
@@ -582,6 +585,8 @@ jobs:
     outputs:
       testable: ${{ steps.verdict.outputs.testable }}
       refused: ${{ steps.verdict.outputs.refused }}
+      # true when the PR author should see the refusal even on an auto-run.
+      notify: ${{ steps.verdict.outputs.notify }}
       reason: ${{ steps.verdict.outputs.reason }}
       # true when the gate picked Windows; empty means Linux.
       windows: ${{ steps.verdict.outputs.windows }}
@@ -654,8 +659,10 @@ jobs:
           windows=$(jq -r '.windows // ""' "$FILE" 2>/dev/null) || windows=""
           windows_note=$(jq -r '.windows_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || windows_note=""
           windows_note=${windows_note:0:500}
+          notify=$(jq -r '.notify // ""' "$FILE" 2>/dev/null) || notify=""
           if [ "$status" = "refused" ]; then
             { echo "testable=false"; echo "refused=true"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
+            if [ "$notify" = "true" ]; then echo "notify=true" >> "$GITHUB_OUTPUT"; fi
             echo "::warning::The worthiness check refused the run: $reason"
             printf '**Worthiness check refused the run.**\n\n%s\n\n[Details](%s)\n' "$reason" "$url" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$testable" = "false" ]; then
@@ -1074,7 +1081,8 @@ jobs:
   # "running" with the truth.
   # A /explore's result, or an auto-run's once ack has said it is running.
   # An auto-run the gate declined also posts, so the PR says why and how to run
-  # it anyway; one it refused (say, the PR moved on) stays silent.
+  # it anyway; one it refused stays silent unless the gate flags it for the
+  # author (merge conflicts, new commits, no merge commit).
   report:
     name: report
     needs: [resolve, worthiness, announce, ack, dispatch]
@@ -1082,7 +1090,7 @@ jobs:
       ${{ always() && needs.resolve.outputs.ok == 'true' &&
       (github.event_name == 'issue_comment' ||
         (inputs.auto_run_pr != '' && (needs.ack.result == 'success' ||
-          (needs.worthiness.outputs.testable == 'false' && needs.worthiness.outputs.refused != 'true')))) }}
+          (needs.worthiness.outputs.testable == 'false' && (needs.worthiness.outputs.refused != 'true' || needs.worthiness.outputs.notify == 'true'))))) }}
     runs-on: ubuntu-latest
     permissions:
       # actions: read lets the comment name the step a failed run broke at.
@@ -1183,7 +1191,8 @@ jobs:
           comment-state: result
           focus: ${{ needs.resolve.outputs.focus }}
           auto-run: ${{ inputs.auto_run_pr != '' }}
-          # Empty when announce could not post; comment mode then posts a new one.
+          # The running comment: the result is a new comment (so the author is
+          # notified) and this one is deleted. Empty when announce could not post.
           comment-id: ${{ needs.announce.outputs.comment_id || needs.ack.outputs.comment_id }}
           outcome: ${{ steps.result.outputs.outcome }}
           decline-reason: ${{ needs.worthiness.outputs.reason }}

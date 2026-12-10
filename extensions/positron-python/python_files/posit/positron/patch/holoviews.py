@@ -95,7 +95,7 @@ def set_holoviews_extension(ui_service: UiService, session_mode: SessionMode) ->
                     kwargs["reloading"] = False
                 return original_load_nb(*args, **kwargs)
 
-            Renderer.load_nb = patched_load_nb
+            Renderer.load_nb = patched_load_nb  # pyright: ignore[reportAttributeAccessIssue]
         except Exception as e:
             # If patching fails, hvplot still works, just without our fix
             logger.warning(

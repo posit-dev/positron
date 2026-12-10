@@ -58,6 +58,7 @@ import { getInlineCompletionsController } from '../controller/common.js';
 // --- Start Positron ---
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../../platform/observable/common/platformObservableUtils.js';
+import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from './positronInlineCompletions.js';
 // --- End Positron ---
 
 export class InlineCompletionsModel extends Disposable {
@@ -484,6 +485,12 @@ export class InlineCompletionsModel extends Disposable {
 	// and due to the time constraints, we are using a simplified approach
 	private getAvailableProviders(providers: InlineCompletionsProvider[]): InlineCompletionsProvider[] {
 		// --- Start Positron ---
+		// Console input history suggestions are not AI, so they stay on when the
+		// AI switch is off. In the Console input, where that provider is
+		// registered, it is the only provider, so AI suggestions don't compete with it.
+		if (this._languageFeaturesService.inlineCompletionsProvider.all(this.textModel).some(p => p.groupId === CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID)) {
+			return providers.filter(p => p.groupId === CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID);
+		}
 		// Positron's main AI switch turns off all AI inline completions: with no
 		// providers, nothing is fetched (Copilot, suggest-widget-context completions,
 		// and any AI augmentation of the selected suggest item all draw from these).

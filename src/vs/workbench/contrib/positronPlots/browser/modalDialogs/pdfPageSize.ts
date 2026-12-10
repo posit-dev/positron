@@ -5,6 +5,7 @@
 
 import { IntrinsicSize, PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
+import { IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
 
 /**
  * The page size presets offered when saving a plot as a PDF.
@@ -60,13 +61,25 @@ const PORTRAIT_PRESET_SIZES: Record<NamedPreset, IPlotSize> = {
 };
 
 /**
- * Gets the pixels per inch a language's kernel draws a plot of a given pixel size at, so a
- * pixel size can be converted to the inch size the kernel drew.
+ * Gets the pixels per inch a language's kernel is assumed to draw a plot at, for a kernel that
+ * doesn't report it with its renders. See `plotPixelsPerInch`.
  * @param language The plot's language, e.g. 'python' or 'r'.
  * @returns 100 for Python (matplotlib's default `figure.dpi`), else 96 (Ark's default DPI).
  */
 export function kernelPixelsPerInch(language: string | undefined): number {
 	return language === 'python' ? 100 : 96;
+}
+
+/**
+ * Gets the pixels per inch a plot was drawn at, so a pixel size can be converted to the inch
+ * size the kernel drew.
+ * @param lastRender The plot's last render, which carries the value its kernel reported.
+ * @param language The plot's language, for a kernel that reports no value.
+ * @returns The reported value if it's a positive number, else `kernelPixelsPerInch(language)`.
+ */
+export function plotPixelsPerInch(lastRender: IRenderedPlot | undefined, language: string | undefined): number {
+	const reported = lastRender?.pixelsPerInch;
+	return reported !== undefined && Number.isFinite(reported) && reported > 0 ? reported : kernelPixelsPerInch(language);
 }
 
 /**
@@ -137,7 +150,7 @@ export function roundInches(value: number): number {
  * Gets the size of the Plot Pane preset in inches.
  * @param paneSize The Plot Pane size in pixels, if known.
  * @param intrinsic The plot's intrinsic size, if known.
- * @param pixelsPerInch The pixels per inch the plot's kernel draws at; see `kernelPixelsPerInch`.
+ * @param pixelsPerInch The pixels per inch the plot was drawn at; see `plotPixelsPerInch`.
  * @returns The pane size in inches, or the intrinsic size in inches, or the intrinsic size
  * in pixels converted to inches, or 7 x 5 inches when none of these is known. A size over
  * PDF_MAX_INCHES is scaled down to fit, keeping its shape; one still under PDF_MIN_INCHES
