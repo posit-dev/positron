@@ -216,7 +216,7 @@ export const ConsoleTabList = (props: ConsoleTabListProps) => {
 		<div
 			ref={tabListRef}
 			aria-orientation='vertical'
-			className='tabs-container positron-scrollbar'
+			className='console-tabs-container positron-scrollbar'
 			role='tablist'
 			style={{ height: props.height, width: props.width }}
 			tabIndex={0}

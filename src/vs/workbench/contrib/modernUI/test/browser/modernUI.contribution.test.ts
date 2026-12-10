@@ -4822,13 +4822,7 @@ suite('ModernUIContribution', () => {
 		}
 	});
 
-	// --- Start Positron ---
-	// Positron's consoleTabList.css has an unscoped `.tabs-container` rule that adds a
-	// border-top (positronActionBar-border) to the editor tabs container in high contrast
-	// themes, shifting the HC geometry by 1px. Skip until that rule is scoped to the console.
-	// test('connects HC group borders without moving content when themes or active groups change', () => {
-	test.skip('connects HC group borders without moving content when themes or active groups change', () => {
-		// --- End Positron ---
+	test('connects HC group borders without moving content when themes or active groups change', () => {
 		const root = appendElement(document.body, 'monaco-workbench modern-ui modern-ui-tabs modern-ui-connected-editor-tabs');
 		store.add(toDisposable(() => root.remove()));
 		root.style.cssText = 'width: 500px; color: #cccccc; --vscode-spacing-size20: 2px; --vscode-spacing-size40: 4px; --vscode-cornerRadius-small: 4px; --vscode-cornerRadius-large: 8px; --vscode-strokeThickness: 1px;';
