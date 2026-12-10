@@ -1050,7 +1050,9 @@ export class PositAssistant {
 			return;
 		}
 
-		// An unregistered command is rejected at once, so one still pending after this has started.
+		// Positron holds a call to a command that isn't registered yet, for up to 30 seconds,
+		// and runs it if the command is registered in that time. So a call still pending
+		// after this has either started or will start once Assistant registers the command.
 		const startedAfter = 2000;
 		const deadline = Date.now() + timeout;
 		while (true) {
