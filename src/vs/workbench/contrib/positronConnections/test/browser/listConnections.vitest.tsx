@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
@@ -57,6 +58,11 @@ describe('ListConnections', () => {
 		onRestoreScrollPosition: Event.None,
 	};
 
+	beforeEach(() => {
+		connections.length = 0;
+		afterNextRead = undefined;
+	});
+
 	it('lists a connection that is added before the list subscribes to changes', () => {
 		afterNextRead = () => {
 			connections.push(connection('chinook'));
@@ -70,5 +76,20 @@ describe('ListConnections', () => {
 		);
 
 		expect(screen.getByText('chinook')).toBeInTheDocument();
+	});
+
+	it('opens an active connection from its button', async () => {
+		connections.push(connection('chinook'));
+		const setActiveInstanceId = vi.fn();
+		const user = userEvent.setup();
+
+		rtl.render(
+			<PositronConnectionsContextProvider reactComponentContainer={reactComponentContainer}>
+				<ListConnections activeInstanceId={undefined} height={400} setActiveInstanceId={setActiveInstanceId} width={400} />
+			</PositronConnectionsContextProvider>
+		);
+		await user.click(screen.getByRole('button', { name: 'Open chinook' }));
+
+		expect(setActiveInstanceId).toHaveBeenCalledWith('chinook');
 	});
 });

@@ -23,6 +23,6 @@ export class SideBar {
 	async openSession() {
 		this.code.logger.log('Opening session');
 		// The tab's name can end with its keybinding, for example "Session (Ctrl+Shift+H)".
-		await this.code.driver.currentPage.getByRole('tab', { name: /^Session\b/ }).click();
+		await this.code.driver.currentPage.getByLabel('Active View Switcher').getByRole('tab', { name: /^Session\b/ }).click();
 	}
 }
