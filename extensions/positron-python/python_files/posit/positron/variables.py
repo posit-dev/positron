@@ -1,5 +1,5 @@
 #
-# Copyright (C) 2023-2025 Posit Software, PBC. All rights reserved.
+# Copyright (C) 2023-2026 Posit Software, PBC. All rights reserved.
 # Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
 #
 from __future__ import annotations
@@ -242,8 +242,7 @@ class VariablesService:
             ...
         }
         """
-        variables = self._get_filtered_vars()
-        filtered_variables = _summarize_children(variables, MAX_ITEMS)
+        filtered_variables = self._list_all_vars()
 
         msg = RefreshParams(
             variables=filtered_variables,
@@ -472,11 +471,43 @@ class VariablesService:
         if path is None:
             return False, None
 
+        path = list(path)
+        if path:
+            # Requests that need a value load a pending variable first.
+            self.kernel.suspend_service.ensure_loaded(str(decode_access_key(path[0])))
         return _resolve_value_from_path(self._get_user_ns(), path)
+
+    def _pending_record(self, path: list[str]) -> dict[str, Any] | None:
+        restorer = self.kernel.suspend_service.restorer
+        if restorer is None or not path:
+            return None
+        name = str(decode_access_key(path[0]))
+        if name in self._get_user_ns():
+            return None
+        return restorer.record(name) if name in restorer.visible() else None
 
     def _list_all_vars(self) -> list[Variable]:
         variables = self._get_filtered_vars()
-        return _summarize_children(variables, MAX_ITEMS)
+        summaries = _summarize_children(variables, MAX_ITEMS)
+        pending = self.kernel.suspend_service.pending_records()
+        return summaries + [Variable(**r) for r in pending[: MAX_ITEMS - len(summaries)]]
+
+    def on_restore_event(self, name: str, state: str) -> None:
+        """Show a restored variable's load state, or its value once loaded."""
+        if self._comm is None:
+            return
+        ns = self._get_user_ns()
+        if state == "loaded" and name in ns:
+            self._send_update({name: ns[name]}, {}, set())
+        elif state == "discarded" and name not in ns:
+            self._send_update({}, {}, {name})
+        elif state in ("loading", "failed"):
+            record = self.kernel.suspend_service.restorer.record(name)  # type: ignore[union-attr]
+            if record is not None:
+                msg = UpdateParams(
+                    assigned=[Variable(**record)], unevaluated=[], removed=[], version=0
+                )
+                self._send_event(VariablesFrontendEvent.Update.value, msg.dict())
 
     def _send_list(self) -> None:
         filtered_variables = self._list_all_vars()
@@ -505,6 +536,7 @@ class VariablesService:
 
     async def _soft_reset(self, parent: dict[str, Any]) -> None:
         """Use %reset with the soft switch to delete all user defined variables from the environment."""
+        self.kernel.suspend_service.discard(None)
         # Run the %reset magic to clear user variables
         code = "%reset -sf"
         await self.kernel.do_execute(code, silent=False, store_history=False)
@@ -530,6 +562,7 @@ class VariablesService:
         if names is None:
             return
 
+        self.kernel.suspend_service.discard(list(names))
         self.snapshot_user_ns()
 
         for name in names:
@@ -567,6 +600,17 @@ class VariablesService:
         path : List[str]
             A list of names describing the path to the variable.
         """
+        record = self._pending_record(path)
+        if record is not None and len(path) == 1:
+            # The first level of a pending variable was saved with it.
+            if record.get("load_state") == "failed":
+                return self._send_error(
+                    JsonRpcErrorCode.INTERNAL_ERROR, f"'{path[0]}' could not be restored"
+                )
+            children = [Variable(**c) for c in record.get("children", [])]
+            msg = InspectedVariable(children=children, length=len(children))
+            return self._send_result(msg.dict())
+
         is_known, value = self._find_var(path)
         if is_known:
             self._send_details(path, value)
@@ -575,6 +619,7 @@ class VariablesService:
                 JsonRpcErrorCode.INVALID_PARAMS,
                 f"Cannot find variable at '{path}' to inspect",
             )
+        return None
 
     def _perform_view_action(self, path: list[str]) -> None:
         """Performs the view action depending of the variable type."""

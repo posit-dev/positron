@@ -62,6 +62,19 @@ class VariableKind(str, enum.Enum):
     Connection = "connection"
 
 
+@enum.unique
+class VariableLoadState(str, enum.Enum):
+    """
+    Possible values for LoadState in Variable
+    """
+
+    Pending = "pending"
+
+    Loading = "loading"
+
+    Failed = "failed"
+
+
 class VariableList(BaseModel):
     """
     A view containing a list of variables in the session.
@@ -178,6 +191,11 @@ class Variable(BaseModel):
 
     updated_time: StrictInt = Field(
         description="The time the variable was created or updated, in milliseconds since the epoch, or 0 if unknown.",
+    )
+
+    load_state: Optional[VariableLoadState] = Field(
+        default=None,
+        description="Set while a restored session is loading this variable from disk. Absent once the variable is loaded.",
     )
 
 

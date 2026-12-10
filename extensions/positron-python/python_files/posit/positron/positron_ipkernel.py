@@ -51,6 +51,7 @@ from .patch.ipywidgets import patch_ipywidgets_output
 from .patch.plotly import patch_plotly_browser_renderer
 from .plots import PlotsService
 from .session_mode import SessionMode
+from .suspend_service import SuspendService
 from .ui import UiService
 from .utils import BackgroundJobQueue, JsonRecord, get_qualname, with_logging
 from .variables import VariablesService
@@ -437,6 +438,9 @@ class PositronShell(ZMQInteractiveShell):
         if not raw_cell or raw_cell.isspace():
             return
 
+        # Load the variables of a restored session that the cell uses.
+        self.kernel.suspend_service.before_cell(raw_cell)
+
         # Add the directory of the last active editor to sys.path if it differs
         # from the working directory. This allows imports from the editor's directory.
         self._editor_path_added = self._add_editor_dir_to_sys_path()
@@ -459,6 +463,11 @@ class PositronShell(ZMQInteractiveShell):
         """
         # Clean up the temporarily added editor directory from sys.path
         self._remove_editor_dir_from_sys_path()
+
+        try:
+            self.kernel.suspend_service.after_cell()
+        except Exception:
+            logger.exception("Error updating restored variables")
 
         # If an empty cell was executed, do nothing.
         info = cast("ExecutionInfo", result.info)
@@ -610,6 +619,10 @@ class PositronShell(ZMQInteractiveShell):
 
     def _showtraceback(self, etype, evalue: Exception, stb: list[str]):  # type: ignore IPython type annotation is wrong
         """Enhance tracebacks for the Positron frontend."""
+        if isinstance(evalue, NameError) and evalue.name:
+            reason = self.kernel.suspend_service.failure(evalue.name)
+            if reason is not None:
+                evalue = NameError(f"name '{evalue.name}' could not be restored: {reason}")
         if self.session_mode == SessionMode.NOTEBOOK:
             # Don't modify the traceback in a notebook. The frontend assumes that it's unformatted
             # and applies its own formatting.
@@ -708,6 +721,9 @@ class PositronIPyKernel(IPythonKernel):
         self.lsp_service = LSPService(self)
         self.variables_service = VariablesService(self)
         self.connections_service = ConnectionsService(self, _CommTarget.Connections)
+        self.suspend_service = SuspendService(self)
+        self.control_handlers["suspend_request"] = self.suspend_service.suspend_request
+        self.control_handlers["restore_request"] = self.suspend_service.restore_request
 
         # Register comm targets
         self.comm_manager.register_target(_CommTarget.Lsp, self.lsp_service.on_comm_open)
@@ -767,7 +783,26 @@ class PositronIPyKernel(IPythonKernel):
                 # If debugpy is available, add the 'debugger' feature.
                 kernel_info["supported_features"].append("debugger")
 
+        if self.suspend_service.supported:
+            kernel_info["supported_features"].append("suspend")
+
         return kernel_info
+
+    async def do_execute(self, code, silent, *args, **kwargs):  # type: ignore reportIncompatibleMethodOverride
+        if self.suspend_service.suspended:
+            return self.suspend_service.execute_refused()
+        self.suspend_service.executing += 1
+        try:
+            return await super().do_execute(code, silent, *args, **kwargs)
+        finally:
+            self.suspend_service.executing -= 1
+
+    def _input_request(self, *args, **kwargs):
+        self.suspend_service.awaiting_input = True
+        try:
+            return super()._input_request(*args, **kwargs)
+        finally:
+            self.suspend_service.awaiting_input = False
 
     def publish_execute_input(
         self,

@@ -116,6 +116,7 @@ def create_test_server(
     # Mock the shell
     server.shell = Mock()
     server.shell.user_ns = {} if namespace is None else namespace
+    server.shell.kernel.suspend_service.pending_records.return_value = []
     server.shell.magics_manager.lsmagic.return_value = {
         "cell": {},
         "line": {},

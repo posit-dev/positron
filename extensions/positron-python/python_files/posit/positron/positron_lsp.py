@@ -1107,6 +1107,22 @@ def _get_namespace_completions(
             _add_call_parens(server, item, obj)
         items.append(item)
 
+    # Variables of a restored session that have not loaded yet.
+    for record in server.shell.kernel.suspend_service.pending_records():
+        name = record["display_name"]
+        if name.startswith("_") and not prefix.startswith("_"):
+            continue
+        if filter_prefix and not name.startswith(prefix):
+            continue
+        items.append(
+            types.CompletionItem(
+                label=name,
+                kind=types.CompletionItemKind.Variable,
+                sort_text=f"a{name}",
+                detail=record.get("display_type"),
+            )
+        )
+
     return items
 
 

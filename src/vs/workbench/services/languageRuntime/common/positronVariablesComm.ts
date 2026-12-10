@@ -158,6 +158,12 @@ export interface Variable {
 	 */
 	updated_time: number;
 
+	/**
+	 * Set while a restored session is loading this variable from disk.
+	 * Absent once the variable is loaded.
+	 */
+	load_state?: VariableLoadState;
+
 }
 
 /**
@@ -185,6 +191,15 @@ export enum VariableKind {
 	Table = 'table',
 	Lazy = 'lazy',
 	Connection = 'connection'
+}
+
+/**
+ * Possible values for LoadState in Variable
+ */
+export enum VariableLoadState {
+	Pending = 'pending',
+	Loading = 'loading',
+	Failed = 'failed'
 }
 
 /**

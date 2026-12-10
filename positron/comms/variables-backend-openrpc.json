@@ -324,6 +324,15 @@
 					"updated_time": {
 						"type": "integer",
 						"description": "The time the variable was created or updated, in milliseconds since the epoch, or 0 if unknown."
+					},
+					"load_state": {
+						"type": "string",
+						"enum": [
+							"pending",
+							"loading",
+							"failed"
+						],
+						"description": "Set while a restored session is loading this variable from disk. Absent once the variable is loaded."
 					}
 				},
 				"required": [

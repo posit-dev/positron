@@ -1,0 +1,301 @@
+#
+# Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+# Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+#
+
+"""Tests for the suspend protocol against a real kernel process (protocol spec, section 9)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from jupyter_client.kernelspec import KernelSpecManager
+from jupyter_client.manager import KernelManager
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from jupyter_client.blocking.client import BlockingKernelClient
+
+POSIT_DIR = Path(__file__).parents[2]
+TIMEOUT = 30
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Uses SIGINT interrupts")
+
+
+class Kernel:
+    def __init__(self, tmp_path: Path):
+        kernels = tmp_path / "kernels" / "positron-test"
+        kernels.mkdir(parents=True, exist_ok=True)
+        argv = [
+            sys.executable,
+            str(POSIT_DIR / "positron_language_server.py"),
+            "-f",
+            "{connection_file}",
+            "--session-mode",
+            "console",
+        ]
+        (kernels / "kernel.json").write_text(
+            json.dumps({"argv": argv, "language": "python", "display_name": "test"})
+        )
+        self.km = KernelManager(
+            kernel_name="positron-test",
+            kernel_spec_manager=KernelSpecManager(kernel_dirs=[str(kernels.parent)]),
+        )
+        self.km.start_kernel(cwd=str(POSIT_DIR), env={**os.environ, "MPLBACKEND": ""})
+        self.kc: BlockingKernelClient = self.km.blocking_client()
+        self.kc.start_channels()
+        self.kc.wait_for_ready(timeout=TIMEOUT)
+        self.iopub: list[dict[str, Any]] = []
+
+    def stop(self) -> None:
+        self.kc.stop_channels()
+        self.km.shutdown_kernel(now=True)
+
+    def control(self, msg_type: str, **content: Any) -> tuple[str, dict[str, Any]]:
+        msg = self.kc.session.msg(msg_type, {"version": 1, **content})
+        self.kc.control_channel.send(msg)
+        start = time.monotonic()
+        while time.monotonic() - start < TIMEOUT:
+            reply = self.kc.control_channel.get_msg(timeout=TIMEOUT)
+            if reply["parent_header"].get("msg_id") == msg["header"]["msg_id"]:
+                return msg["header"]["msg_id"], reply["content"]
+        raise TimeoutError(msg_type)
+
+    def execute(self, code: str) -> dict[str, Any]:
+        msg_id = self.kc.execute(code)
+        while True:
+            reply = self.kc.get_shell_msg(timeout=TIMEOUT)
+            if reply["parent_header"]["msg_id"] == msg_id:
+                return reply["content"]
+
+    def evaluate(self, expr: str) -> Any:
+        content = self.execute(f"import json as _j; print(_j.dumps({expr}))")
+        assert content["status"] == "ok", content
+        return json.loads(self.stdout(content))
+
+    def stdout(self, _content: dict[str, Any]) -> str:
+        out = ""
+        while True:
+            msg = self.next_iopub()
+            if msg["msg_type"] == "stream":
+                out += msg["content"]["text"]
+            if (
+                msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+                and msg["parent_header"].get("msg_type") == "execute_request"
+            ):
+                return out
+
+    def next_iopub(self) -> dict[str, Any]:
+        msg = self.kc.get_iopub_msg(timeout=TIMEOUT)
+        self.iopub.append(msg)
+        return msg
+
+    def wait_for(self, msg_type: str, parent: str) -> dict[str, Any]:
+        """The next IOPub message of a type for a parent, keeping everything seen."""
+        for msg in self.iopub:
+            if msg["msg_type"] == msg_type and msg["parent_header"].get("msg_id") == parent:
+                self.iopub.remove(msg)
+                return msg
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=TIMEOUT)
+            if msg["msg_type"] == msg_type and msg["parent_header"].get("msg_id") == parent:
+                return msg
+            self.iopub.append(msg)
+
+    def seen(self, msg_type: str) -> list[dict[str, Any]]:
+        while self.kc.iopub_channel.msg_ready() or self.kc.iopub_channel.socket.poll(500):
+            self.iopub.append(self.kc.get_iopub_msg(timeout=TIMEOUT))
+        return [m for m in self.iopub if m["msg_type"] == msg_type]
+
+
+@pytest.fixture
+def kernels() -> Iterator[list[Kernel]]:
+    started: list[Kernel] = []
+    yield started
+    for k in started:
+        k.stop()
+
+
+def _start(kernels: list[Kernel], tmp_path: Path) -> Kernel:
+    k = Kernel(tmp_path)
+    kernels.append(k)
+    return k
+
+
+def _suspend(k: Kernel, path: Path, **content: Any) -> dict[str, Any]:
+    msg_id, reply = k.control("suspend_request", action="start", path=str(path), **content)
+    assert reply["status"] == "ok", reply
+    first = k.wait_for("suspend_progress", msg_id)
+    assert first["content"]["objects_done"] == 0
+    return k.wait_for("suspend_complete", msg_id)["content"]
+
+
+SETUP = """
+import numpy as np
+import threading
+df = np.arange(10)
+shared = [1, 2]
+holder = {"x": shared}
+def f():
+    return int(df.sum())
+class A:
+    pass
+a = A()
+lock = threading.Lock()
+"""
+
+
+def test_suspend_and_restore(kernels: list[Kernel], tmp_path: Path) -> None:
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+
+    k1 = _start(kernels, tmp_path)
+    k1.kc.kernel_info()
+    info = k1.kc.get_shell_msg(timeout=TIMEOUT)
+    assert "suspend" in info["content"]["supported_features"]
+    assert k1.execute(SETUP)["status"] == "ok"
+
+    _, check = k1.control("suspend_request", action="check")
+    assert check["status"] == "ok"
+    assert check["estimate_bytes"] > 0
+    _, blocked = k1.control("suspend_request", action="check", unserializable="block")
+    assert blocked["blockers"][0]["objects"] == ["lock"]
+
+    complete = _suspend(k1, path)
+    assert complete["status"] == "ok", complete
+    assert [s["name"] for s in complete["skipped"]] == ["lock"]
+    assert (path / "variables.json").exists()
+
+    # After a successful suspend the kernel runs no more code.
+    refused = k1.execute("1 + 1")
+    assert refused["ename"] == "SessionSuspended"
+
+    k2 = _start(kernels, tmp_path)
+    _, not_prepared = k2.control("restore_request", action="load")
+    assert not_prepared == {"status": "error", "error": "not_prepared"}
+    prepare_id, prepared = k2.control("restore_request", action="prepare", path=str(path))
+    assert prepared["status"] == "ok", prepared
+    assert prepared["total_objects"] == 8
+
+    # User code that reads pending objects gets the real values.
+    assert k2.evaluate("[f(), holder['x'] is shared, type(a).__name__]") == [45, True, "A"]
+
+    _, loaded = k2.control("restore_request", action="load")
+    assert loaded["status"] == "ok"
+    complete = k2.wait_for("restore_complete", prepare_id)["content"]
+    assert complete == {"status": "ok", "failed": []}
+    assert k2.evaluate("isinstance(a, A)") is True
+
+
+def test_cancel_mid_save(kernels: list[Kernel], tmp_path: Path) -> None:
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+    k = _start(kernels, tmp_path)
+    code = """
+import time
+class SlowSave:
+    def __reduce__(self):
+        time.sleep(1)
+        return (int, ())
+s1, s2, s3 = SlowSave(), SlowSave(), SlowSave()
+keep = [1]
+"""
+    assert k.execute(code)["status"] == "ok"
+    msg_id, reply = k.control("suspend_request", action="start", path=str(path))
+    assert reply["status"] == "ok"
+    k.wait_for("suspend_progress", msg_id)
+    _, cancel = k.control("suspend_request", action="cancel")
+    assert cancel["status"] == "ok"
+    complete = k.wait_for("suspend_complete", msg_id)["content"]
+    assert complete["status"] == "cancelled"
+    assert list(path.iterdir()) == []
+    assert k.evaluate("keep") == [1]
+
+
+def test_busy_blocker(kernels: list[Kernel], tmp_path: Path) -> None:
+    k = _start(kernels, tmp_path)
+    k.kc.execute("import time; time.sleep(3)")
+    time.sleep(0.5)
+    _, reply = k.control("suspend_request", action="check")
+    assert reply["status"] == "error"
+    assert reply["blockers"][0]["kind"] == "busy"
+
+
+def test_background_load_interrupt_and_shell_between_steps(
+    kernels: list[Kernel], tmp_path: Path
+) -> None:
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+    k1 = _start(kernels, tmp_path)
+    code = """
+import time
+class SlowLoad:
+    def __init__(self, n):
+        self.n = n
+    def __setstate__(self, state):
+        time.sleep(state["n"])
+        self.__dict__.update(state)
+# Too big to load during prepare.
+slow, s1, s2, s3 = SlowLoad(3), SlowLoad(1), SlowLoad(1), SlowLoad(1)
+for obj in (slow, s1, s2, s3):
+    obj.payload = bytes(20_000_000)
+del obj
+"""
+    assert k1.execute(code)["status"] == "ok"
+    assert _suspend(k1, path)["status"] == "ok"
+
+    k2 = _start(kernels, tmp_path)
+    prepare_id, prepared = k2.control("restore_request", action="prepare", path=str(path))
+    assert prepared["status"] == "ok"
+    assert prepared["loaded_objects"] == 2
+    _, _ = k2.control("restore_request", action="load", names=["slow"])
+    loading = k2.wait_for("restore_progress", prepare_id)
+    assert loading["content"] == {**loading["content"], "name": "slow", "state": "loading"}
+    time.sleep(0.5)
+    k2.km.interrupt_kernel()
+    time.sleep(0.5)
+
+    # The interrupted object stays pending and loading paused.
+    assert k2.evaluate("1 + 1") == 2
+    states = [(m["content"]["name"], m["content"]["state"]) for m in k2.seen("restore_progress")]
+    assert ("slow", "failed") not in states
+    assert ("slow", "loaded") not in states
+    assert not k2.seen("restore_complete")
+
+    # Using it loads it on demand.
+    assert k2.evaluate("slow.n") == 3
+
+    # A shell request waits for at most one background step.
+    k2.control("restore_request", action="load")
+    k2.wait_for("restore_progress", prepare_id)
+    start = time.monotonic()
+    assert k2.evaluate("'between'") == "between"
+    assert time.monotonic() - start < 1.8
+    complete = k2.wait_for("restore_complete", prepare_id)["content"]
+    assert complete["status"] == "ok"
+    assert k2.evaluate("[s1.n, s2.n, s3.n]") == [1, 1, 1]
+
+
+def test_restored_figure_opens_no_plot(kernels: list[Kernel], tmp_path: Path) -> None:
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+    k1 = _start(kernels, tmp_path)
+    code = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\nplt.show()"
+    assert k1.execute(code)["status"] == "ok"
+    assert k1.seen("comm_open"), "the original figure should open a plot"
+    assert _suspend(k1, path)["status"] == "ok"
+
+    k2 = _start(kernels, tmp_path)
+    _, prepared = k2.control("restore_request", action="prepare", path=str(path))
+    assert prepared["status"] == "ok"
+    assert k2.evaluate("[plt.get_fignums(), fig.axes[0] is ax]") == [[], True]
+    plots = [m for m in k2.seen("comm_open") if m["content"]["target_name"] == "positron.plot"]
+    assert plots == []
