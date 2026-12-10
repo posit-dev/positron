@@ -357,7 +357,9 @@ export class RigProjectSync implements vscode.Disposable {
 				// already be right: that would lose its state for nothing.
 				return;
 			}
-			if (rvenv === rigEnvironment(root).RVENV) {
+			// R can spell the folder with another drive-letter case and with
+			// backslashes, so compare them as paths.
+			if (rvenv !== '' && arePathsSameFile(rvenv, rigEnvironment(root).RVENV)) {
 				return;
 			}
 		}
@@ -422,9 +424,9 @@ const SHELL_INTEGRATION_TIMEOUT = 5_000;
 /**
  * Runs `rig proj sync` in a new terminal, where rig can ask for a password.
  *
- * With shell integration, `executeCommand` quotes rig's path for whatever
- * shell runs. Without it, the command is typed in, quoted for the shell the
- * terminal reports: PowerShell needs the call operator before a quoted path.
+ * The command line quotes rig's path for the shell the terminal reports:
+ * PowerShell needs the call operator before a quoted path. `executeCommand`
+ * quotes only the arguments, so the line is built here either way.
  *
  * @param rig The absolute path of rig.
  * @param cwd The folder to run the sync in.
@@ -433,12 +435,13 @@ async function runSyncInTerminal(rig: string, cwd: string | undefined): Promise<
 	const terminal = vscode.window.createTerminal({ name: 'rig', cwd });
 	terminal.show();
 	const shellIntegration = terminal.shellIntegration ?? await waitForShellIntegration(terminal);
+	const commandLine = `${quoteCommand(rig, terminal.state.shell)} proj sync`;
 	if (shellIntegration) {
-		shellIntegration.executeCommand(rig, ['proj', 'sync']);
+		shellIntegration.executeCommand(commandLine);
 		return;
 	}
 	LOGGER.info('[rigSync] The terminal has no shell integration, so the sync command is typed in');
-	terminal.sendText(`${quoteCommand(rig, terminal.state.shell)} proj sync`);
+	terminal.sendText(commandLine);
 }
 
 /**

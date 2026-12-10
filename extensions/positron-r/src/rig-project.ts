@@ -216,11 +216,17 @@ export function isInRigProject(root: string, notebook?: { path?: string; working
 }
 
 /**
- * The message to show when `rig proj sync` fails: the last line rig wrote to
- * stderr that isn't blank, or undefined if there is none.
+ * The message to show when `rig proj sync` fails: rig's last `Error:` line,
+ * or else the last line that isn't blank or one of rig's informational log
+ * lines, or undefined if there is none. When stderr isn't a terminal, rig
+ * also writes log lines to it, and ends with `[INFO] RIG END`.
  */
 export function parseRigSyncError(stderr: string): string | undefined {
-	const lines = stderr.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
-	const last = lines[lines.length - 1];
-	return last?.replace(/^error:\s*/i, '');
+	// Last line first.
+	const lines = stderr.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '').reverse();
+	const error = lines.find(line => /^error:/i.test(line));
+	if (error) {
+		return error.replace(/^error:\s*/i, '');
+	}
+	return lines.find(line => !/^\[(INFO|DEBUG|TRACE)\]/.test(line));
 }

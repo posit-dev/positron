@@ -161,4 +161,25 @@ describe('parseRigSyncError', () => {
 			parseRigSyncError('   \n'),
 		]).toEqual(['R 4.6.1 is not installed, and --no-install-r was given', undefined]);
 	});
+
+	it('skips the log lines rig writes when stderr is not a terminal', () => {
+		// The shape rig 0.11.1 writes on Windows.
+		const stderr = [
+			'[INFO] RIG START [pid:14644] C:\\Program Files\\rig\\rig.exe proj sync --no-install-r',
+			'Error: No R version satisfies the project\'s R >= 4.7, specify one with --r-version.',
+			'[ERROR] No R version satisfies the project\'s R >= 4.7',
+			'[ERROR] rig proj sync failed',
+			'[INFO] RIG END [pid:14644] C:\\Program Files\\rig\\rig.exe proj sync --no-install-r',
+			'',
+		].join('\r\n');
+		expect([
+			parseRigSyncError(stderr),
+			parseRigSyncError('[ERROR] rig proj sync failed\n[INFO] RIG END [pid:1] rig proj sync\n'),
+			parseRigSyncError('[INFO] RIG END [pid:1] rig proj sync\n'),
+		]).toEqual([
+			'No R version satisfies the project\'s R >= 4.7, specify one with --r-version.',
+			'[ERROR] rig proj sync failed',
+			undefined,
+		]);
+	});
 });
