@@ -283,6 +283,25 @@ export class MainThreadDataConnections implements MainThreadDataConnectionsShape
 	}
 
 	/**
+	 * Called by the ext host when a connection's contents changed. Asks the pane to re-fetch what it
+	 * has loaded for the user's connection behind the handle. A handle that is not one -- one an
+	 * extension opened through the API, or one already closed -- has no row to refresh.
+	 * @param connectionHandle The handle the ext host assigned to the connection.
+	 */
+	$onDidChangeConnectionChildren(connectionHandle: number): void {
+		// Handle numbers are only unique within one extension host, so the handle must also have
+		// come through this main thread's proxy: another extension host, or an in-core runtime
+		// driver, can have a connection under the same number.
+		const instance = this._dataConnectionsService.getInstances().find(i =>
+			i.connectionHandle instanceof MainThreadDataConnectionHandleAdapter &&
+			i.connectionHandle.handle === connectionHandle &&
+			i.connectionHandle.isFrom(this._proxy));
+		if (instance !== undefined) {
+			this._dataConnectionsService.requestRefresh(instance.profileId);
+		}
+	}
+
+	/**
 	 * Returns summaries of all registered drivers from the service, except the in-core runtime
 	 * drivers, which serve connections R and Python sessions opened and cannot be connected to.
 	 */
@@ -529,6 +548,13 @@ class MainThreadDataConnectionHandleAdapter implements IDataConnectionHandle {
 		readonly handle: number,
 		private readonly _proxy: ExtHostDataConnectionsShape
 	) { }
+
+	/**
+	 * Whether this handle was opened through the given extension host proxy.
+	 */
+	isFrom(proxy: ExtHostDataConnectionsShape): boolean {
+		return this._proxy === proxy;
+	}
 
 	/**
 	 * Checks whether the extension-side connection is read-only.

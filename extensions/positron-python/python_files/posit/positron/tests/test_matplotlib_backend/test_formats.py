@@ -131,6 +131,20 @@ def test_retina_aliases_to_png(notebook_backend: PositronShell):
     assert metadata["height"] == pytest.approx(baseline_h, abs=5)
 
 
+def test_dpi_kwarg_scales_with_pixel_ratio(notebook_backend: PositronShell):
+    """A `dpi` passed to `set_matplotlib_formats` is drawn at that dpi at any pixel ratio."""
+    _set_formats(notebook_backend, "set_matplotlib_formats('png', dpi=150)")
+
+    baseline = _plot(meta={"output_pixel_ratio": 1})
+    baseline_w, baseline_h = _pngxy(base64.b64decode(baseline.data["image/png"]))
+    output = _plot(meta={"output_pixel_ratio": 2})
+    w, h = _pngxy(base64.b64decode(output.data["image/png"]))
+    metadata = output.metadata.get("image/png", {})
+
+    assert (w, h) == pytest.approx((2 * baseline_w, 2 * baseline_h), abs=5)
+    assert (metadata["width"], metadata["height"]) == pytest.approx((baseline_w, baseline_h), abs=5)
+
+
 def test_jpeg_with_pixel_ratio(notebook_backend: PositronShell):
     """`jpeg` output is present and its metadata reflects the requested pixel ratio."""
     _set_formats(notebook_backend, "set_matplotlib_formats('jpeg')")

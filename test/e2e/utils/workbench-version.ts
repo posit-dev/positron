@@ -48,9 +48,16 @@ export class WorkbenchVersion {
 			'Get Workbench version'
 		);
 
-		// Parse output like: "2026.05.0+218.pro2 Workbench (Golden Wattle) for Ubuntu Jammy"
-		// or "2026.06.0-daily+90.pro5 Workbench (Blue Plumbago) for Ubuntu Jammy"
-		const firstLine = result.stdout.trim().split('\n')[0];
+		return WorkbenchVersion.fromVersionOutput(result.stdout);
+	}
+
+	/**
+	 * Parse the output of `rstudio-server version`, like
+	 * "2026.05.0+218.pro2 Workbench (Golden Wattle) for Ubuntu Jammy" or
+	 * "2026.06.0-daily+90.pro5 Workbench (Blue Plumbago) for Ubuntu Jammy"
+	 */
+	static fromVersionOutput(output: string): WorkbenchVersion {
+		const firstLine = output.trim().split('\n')[0];
 		const versionMatch = firstLine.match(/^(\d+\.\d+\.\d+)/);
 
 		if (!versionMatch) {

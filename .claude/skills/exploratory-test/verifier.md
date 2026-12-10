@@ -140,6 +140,28 @@ to mark each finding, so nothing else goes in it:
   match does not change the verdict.
 - `intended`: the issues closed as not planned that the finding matched, when
   there are any. It does not change the verdict either.
+- `byDesign`: only with the `false positive` verdict, when a source settles
+  that the behavior is intended: a test that asserts it, the docs (Positron's,
+  an R or Python help page, a setting's description), or the PR saying so,
+  including a trade-off that names the gap. One line: the source and what it
+  says ("the settings doc says the panel closes when it loses focus"). A
+  comment that only hints at it does not settle it.
+- `intent`: overturn the report's label when its source does not settle it.
+  **When the PR (title, summary, trade-offs), a test or the docs state the
+  opposite of a `design` or `byDesign` finding's behavior, send `intent` with
+  `to: bug` and quote that statement in `reason`.** A note that says so
+  without `intent` leaves the finding off the bug count.
+  `to` is `possibly by design` (the source only hints; only for a finding the
+  report marks intended) or `bug`. `reason` is one line ("the PR description
+  covers the editor, not the viewer"). Leave it out when you agree, or when
+  you give `byDesign`.
+
+  If the PR's title, summary or trade-offs limit the change, and the finding
+  falls outside that limit and acts the same on main (its `main`), it stays
+  possibly by design, with its `known` matches. It is a bug if it happens
+  only in this change, or if the PR states no narrower scope and the finding
+  is the linked issue's main example. An open linked issue, or "Addresses"
+  instead of "Fixes", is never evidence.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its
@@ -194,8 +216,10 @@ section is for what the verdict cannot say.
 - A finding you CONFIRM gets one line: the evidence that convinced you that
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
-- A finding whose behavior a test asserts gets one line: the test, and that
-  it may be intended.
+- A finding with `byDesign` gets one line: the source, and where it says so.
+  One you overturn needs only `intent` in the block.
+  One whose behavior a test asserts only in part gets one line: the test, and
+  that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that
   describes behavior a user would not expect, such as a prompt left
   unanswered that went ahead anyway, gets one line: the scenario and what

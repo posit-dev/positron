@@ -34,6 +34,8 @@ import { SelectionClipboardContributionID } from '../../../codeEditor/browser/se
 import { LanguageRuntimeSessionMode, RuntimeCodeExecutionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { PositronConsoleInputCursorBoundary } from '../../../../common/contextkeys.js';
 import { HistoryBrowserPopup } from './historyBrowserPopup.js';
+import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
+import { ConsoleInlineSuggestions, getLanguageInputEntries } from '../consoleHistoryInlineCompletions.js';
 import { HistoryInfixMatchStrategy } from '../../common/historyInfixMatchStrategy.js';
 import { HistoryPrefixMatchStrategy } from '../../common/historyPrefixMatchStrategy.js';
 import { EmptyHistoryMatchStrategy, HistoryMatch, HistoryMatchStrategy } from '../../common/historyMatchStrategy.js';
@@ -327,6 +329,9 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 
 		// Update the selected index to the last (most recent) item.
 		setHistoryBrowserSelectedIndex(matches.length - 1);
+
+		// Take down the inline suggestion, if it's up.
+		InlineCompletionsController.get(codeEditorWidgetRef.current)?.model.get()?.stop();
 
 		// Take down the autocomplete widget, if it's up. It conflicts with (and
 		// eats keyboard events intended for) the history browser.
@@ -719,6 +724,7 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 					MarkerController.ID,
 					ParameterHintsController.ID,
 					FormatOnType.ID,
+					InlineCompletionsController.ID,
 				])
 			}
 		);
@@ -771,6 +777,19 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 
 		// Set the key down event handler.
 		disposableStore.add(codeEditorWidget.onKeyDown(keyDownHandler));
+
+		// Suggest completions from the language's input history and open files,
+		// except while the history browser is up or the input shows an unedited
+		// entry recalled by navigating history.
+		disposableStore.add(services.instantiationService.createInstance(
+			ConsoleInlineSuggestions,
+			codeEditorWidget,
+			props.positronConsoleInstance,
+			() => !historyBrowserActiveRef.current && (
+				currentCodeFragmentRef.current === undefined ||
+				codeEditorWidget.getValue() !== getHistoryNavigator()?.current().input
+			)
+		));
 
 		// Bind and maintain the cursor-boundary context key. Drives `when` clauses for
 		// keybindings that should only fire when the cursor is at the top or bottom of the
@@ -976,15 +995,11 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 			// If the history browser is not active, engage the history browser with the prefix match
 			// strategy. Otherwise, navigate history up.
 			if (e.usingPrefixMatch && !historyBrowserActiveRef.current) {
-				const isDebugMode = isForegroundDebugSession(services.contextKeyService);
-				const entries = services.executionHistoryService.getInputEntries(
+				engageHistoryBrowser(new HistoryPrefixMatchStrategy(getLanguageInputEntries(
+					services.executionHistoryService,
+					services.contextKeyService,
 					props.positronConsoleInstance.runtimeMetadata.languageId
-				).filter(entry => {
-					// Show debug entries when in debug mode, non-debug entries otherwise.
-					const isDebugEntry = entry.debug && entry.debug !== 'inactive';
-					return isDebugMode ? isDebugEntry : !isDebugEntry;
-				});
-				engageHistoryBrowser(new HistoryPrefixMatchStrategy(entries));
+				)));
 			} else {
 				navigateHistoryUp();
 			}
@@ -996,15 +1011,11 @@ export const ConsoleInput = (props: ConsoleInputProps) => {
 		// Add the onDidEngageHistoryInfixSearch event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidEngageHistoryInfixSearch(() => {
 			// Engage a reverse history search (like bash) using the infix match strategy.
-			const isDebugMode = isForegroundDebugSession(services.contextKeyService);
-			const entries = services.executionHistoryService.getInputEntries(
+			engageHistoryBrowser(new HistoryInfixMatchStrategy(getLanguageInputEntries(
+				services.executionHistoryService,
+				services.contextKeyService,
 				props.positronConsoleInstance.runtimeMetadata.languageId
-			).filter(entry => {
-				// Show debug entries when in debug mode, non-debug entries otherwise.
-				const isDebugEntry = entry.debug && entry.debug !== 'inactive';
-				return isDebugMode ? isDebugEntry : !isDebugEntry;
-			});
-			engageHistoryBrowser(new HistoryInfixMatchStrategy(entries));
+			)));
 
 			// Focus the code editor widget.
 			codeEditorWidget.focus();

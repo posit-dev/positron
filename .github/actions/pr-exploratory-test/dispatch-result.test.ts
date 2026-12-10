@@ -111,22 +111,25 @@ test('a result file\'s counts become the tally, bad counts none', () => {
 	assert.equal(tallyFromResult({ model: 'opus', outcome: 'complete' }), '');
 });
 
+test('a result file\'s intended and possibly-by-design counts follow the tally, as in the PR comment', () => {
+	const none = { major: 0, moderate: 0, minor: 0 };
+	assert.equal(tallyFromResult({ findings: 0, intended: 0, design: 1, severity: none }), 'No findings \u00b7 1 possibly by design');
+	assert.equal(tallyFromResult({ findings: 2, intended: 1, design: 2, severity: { major: 1, moderate: 0, minor: 1 } }),
+		'1 major \u00b7 1 minor \u00b7 1 intended \u00b7 2 possibly by design');
+	// An older builds run sends neither count; a bad one counts as 0.
+	assert.equal(tallyFromResult({ findings: 1, severity: { major: 0, moderate: 1, minor: 0 } }), '1 moderate');
+	assert.equal(tallyFromResult({ findings: 0, intended: '1', design: -1, severity: none }), 'No findings');
+	assert.equal(tallyFromResult({ findings: 0, intended: 1.5, design: null, severity: none }), 'No findings');
+	// Over 10000 is not a real count.
+	assert.equal(tallyFromResult({ findings: 1e308, severity: none }), '');
+	assert.equal(tallyFromResult({ findings: 0, intended: 1e308, design: 10001, severity: none }), 'No findings');
+});
+
 test('collectResults carries the tally of each result file with counts', () => {
 	const dir = dirWith({
 		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed', findings: 1, severity: { major: 1, moderate: 0, minor: 0 } },
 	});
 	assert.deepEqual(collect(dir).tallies, { opus: '1 major' });
-});
-
-test('collectResults carries base_sha only when it is exactly 40 lowercase hex characters', () => {
-	const baseSha = (value, model = 'opus') => collect(dirWith({
-		'explore-result-opus.json': { model, outcome: 'complete', outdated: false, scan: 'passed', ...(value === undefined ? {} : { base_sha: value }) },
-	})).results.opus;
-	assert.equal(baseSha('c'.repeat(40)).baseSha, 'c'.repeat(40));
-	for (const bad of ['C'.repeat(40), 'abc', 42, {}, 'c'.repeat(40) + '\n', undefined]) {
-		assert.equal(Object.hasOwn(baseSha(bad), 'baseSha'), false, JSON.stringify(bad));
-	}
-	assert.equal(Object.hasOwn(baseSha('c'.repeat(40), 'sonnet'), 'baseSha'), false);
 });
 
 test('the summary matches the builds run\'s: tally, then the report link', () => {

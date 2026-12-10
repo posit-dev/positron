@@ -93,6 +93,19 @@ suite('ConnectClient', () => {
 		);
 	});
 
+	test('a failed prepare step is logged and rethrown as is, and sends no request', async () => {
+		const { fetch, calls } = recordingFetch(() => ({ body: '{"version":"2024.01.0"}' }));
+		const auth: RequestAuthenticator = {
+			authFailureHint: 'test hint.',
+			prepare: async () => { throw new Error('no sign-in'); },
+			headers: () => ({}),
+		};
+		const errors: string[] = [];
+		const logger = { trace() { }, debug() { }, info() { }, warn() { }, error: (m: string) => { errors.push(m); } };
+		await assert.rejects(() => new ConnectClient(SERVER, auth, fetch, logger).getServerSettings(), /^Error: no sign-in$/);
+		assert.deepStrictEqual({ requests: calls.length, errors }, { requests: 0, errors: [`Could not get the credential for ${SERVER}: no sign-in`] });
+	});
+
 	test('getServerSettings reads the version', async () => {
 		const { fetch, calls } = recordingFetch(() => ({ body: '{"version":"2024.01.0"}' }));
 		const settings = await new ConnectClient(SERVER, new KeyAuthenticator(KEY), fetch).getServerSettings();

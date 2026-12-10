@@ -23,7 +23,7 @@ test.use({
 // Web-only: Electron loads extension resources over vscode-file:, so only the
 // browser client can build a server path the server does not serve (#17170).
 test.describe('Web: extension resources', {
-	tag: [tags.THEMES, tags.WEB, tags.WEB_ONLY, tags.WORKBENCH, tags.JUPYTER]
+	tag: [tags.THEMES, tags.WEB, tags.WEB_ONLY, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER]
 }, () => {
 
 	test.beforeAll(async function ({ settings }) {

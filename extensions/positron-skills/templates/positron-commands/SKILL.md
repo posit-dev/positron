@@ -1,20 +1,10 @@
 ---
 name: positron-commands
 description: >
-  Running Positron IDE commands: changing the window layout, focusing panes,
-  clearing the console, opening a file or data file in the right editor,
-  showing or reading an HTML file, URL or app in the Viewer, finding or adding
-  interpreters, listing, switching, starting, restarting or interrupting
-  sessions, setting up Python, reading, installing or updating a session's
-  packages, running, stopping or debugging a web app (Shiny, Flask, Dash,
-  Streamlit, FastAPI, Gradio, marimo), exploring Data Connections (catalogs,
-  tables, metric and semantic views), creating, editing or running notebook
-  cells, and reading help. Use when the user wants Positron itself to act or
-  to know what is installed, not to run code. Triggers: "show the variables
-  pane", "open data.csv", "show this HTML in the Viewer", "switch to my R
-  session", "my session is stuck", "is pandas installed?", "set up a Python
-  environment", "why won't my shiny app start", "explore my Databricks
-  catalog", "add a cell to this notebook".
+  Act on the Positron IDE: panes and layout, opening or viewing files 
+  or data, a URL or app shown in the Viewer, interpreters and sessions, 
+  packages, Python setup, web apps (Shiny, Streamlit, etc.), Data/Database 
+  Connections, notebook cells, and help. Not for running code.
 ---
 
 # Positron IDE commands

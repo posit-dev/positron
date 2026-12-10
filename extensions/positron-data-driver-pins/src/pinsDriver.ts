@@ -9,10 +9,11 @@ import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { IDuckDBDataExplorerHost } from 'positron-data-explorer-duckdb';
 import { KeyAuthenticator, TokenAuthenticator } from './connectAuth.js';
-import { ConnectClient, isAuthFailure } from './connectClient.js';
+import { ConnectClient, ConnectHttpError, isAuthFailure, normalizeServerUrl } from './connectClient.js';
 import { escapeDoubleQuoted } from './pinsCode.js';
 import { PinsCache } from './pinsCache.js';
 import { PinsConnection } from './pinsConnection.js';
+import { getPublisherSession, GetSessionFn, PublisherSessionAuthenticator } from './publisherAuth.js';
 import { claimToken as defaultClaimToken, TokenClaimDeps, TokenClaimResult } from './tokenAuth.js';
 import { SecretTokenCredentialStore, TokenCredentialStore } from './tokenCredentialStore.js';
 
@@ -25,12 +26,24 @@ const API_KEY_MECHANISM_ID = 'apiKey';
 /** The id of the browser sign-in (token-pairing) mechanism. */
 const TOKEN_MECHANISM_ID = 'token';
 
+/** The id of the Posit Publisher sign-in mechanism. */
+const PUBLISHER_MECHANISM_ID = 'publisher';
+
 /** The id of the environment-variable mechanism. */
 const ENVVAR_MECHANISM_ID = 'envvar';
 
 /** Type guard for a non-empty string. */
 function isNonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0;
+}
+
+/** Whether a normalized server URL parses and names a host. */
+function hasHost(serverUrl: string): boolean {
+	try {
+		return new URL(serverUrl).host !== '';
+	} catch {
+		return false;
+	}
 }
 
 /** The bare default board-open snippet for a language, or undefined for an unsupported language. */
@@ -115,6 +128,8 @@ export interface PinsDriverDeps {
 	fetch?: typeof fetch;
 	/** Runs the browser sign-in flow; defaults to the real `claimToken`. */
 	claimToken?: (serverUrl: string, deps: TokenClaimDeps) => Promise<TokenClaimResult>;
+	/** Requests Posit Publisher sessions; defaults to `vscode.authentication.getSession`. */
+	getSession?: GetSessionFn;
 }
 
 /**
@@ -140,6 +155,7 @@ export function createPinsDriver(
 	const env = deps.env ?? process.env;
 	const credentialStore = deps.credentialStore ?? new SecretTokenCredentialStore(context.secrets);
 	const claimTokenFn = deps.claimToken ?? defaultClaimToken;
+	const getSessionFn: GetSessionFn = deps.getSession ?? vscode.authentication.getSession;
 
 	// Validates a client (server URL and credentials) and wraps it in a connection. A non-Connect URL
 	// fails getServerSettings; a bad credential returns 401/403 from getCurrentUser.
@@ -157,6 +173,23 @@ export function createPinsDriver(
 		id: TOKEN_MECHANISM_ID,
 		label: vscode.l10n.t('Sign in with a browser'),
 		description: vscode.l10n.t('Sign in to a Posit Connect server in your browser. No API key needed.'),
+		parameters: [
+			{
+				id: 'serverUrl',
+				label: vscode.l10n.t('Server URL'),
+				type: positron.DataConnectionParameterType.String,
+				required: true,
+				placeholder: 'https://connect.example.com',
+			},
+		],
+	};
+
+	// Posit Publisher sign-in: uses (or creates) the user's Publisher credential for the server, so a
+	// sign-in in Publisher works here and a sign-in here works in Publisher.
+	const publisherMechanism: positron.DataConnectionMechanism = {
+		id: PUBLISHER_MECHANISM_ID,
+		label: vscode.l10n.t('Sign in with Posit Publisher'),
+		description: vscode.l10n.t('Use your Posit Connect sign-in from Posit Publisher, or sign in now. Your sign-in is shared with Publisher.'),
 		parameters: [
 			{
 				id: 'serverUrl',
@@ -206,7 +239,7 @@ export function createPinsDriver(
 		description: vscode.l10n.t('Browse pins on a Posit Connect server'),
 		iconSvg,
 		supportedLanguageIds: ['python', 'r'],
-		mechanisms: [tokenMechanism, apiKeyMechanism, envVarMechanism],
+		mechanisms: [publisherMechanism, tokenMechanism, apiKeyMechanism, envVarMechanism],
 		async connect(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnection> {
 			switch (mechanismId) {
 				case API_KEY_MECHANISM_ID: {
@@ -227,6 +260,39 @@ export function createPinsDriver(
 					}
 					const client = new ConnectClient(serverUrl, new KeyAuthenticator(apiKey), fetchFn, logger);
 					return connectWithClient(client);
+				}
+				case PUBLISHER_MECHANISM_ID: {
+					if (!isNonEmptyString(params.serverUrl) || params.serverUrl.trim() === '') {
+						throw new Error(vscode.l10n.t('Server URL is required'));
+					}
+					const serverUrl = normalizeServerUrl(params.serverUrl);
+					// Publisher ignores a scope that is not a URL and returns every server's credential,
+					// so a URL with no host (such as `https://`) must stop here.
+					if (!hasHost(serverUrl)) {
+						throw new Error(vscode.l10n.t('Server URL is not valid: {0}', params.serverUrl.trim()));
+					}
+					const connectWithSession = (session: vscode.AuthenticationSession) => {
+						logger?.info(`Using the Posit Publisher sign-in "${session.account.label}" for ${serverUrl}`);
+						const auth = new PublisherSessionAuthenticator(serverUrl, session, getSessionFn);
+						return connectWithClient(new ConnectClient(serverUrl, auth, fetchFn, logger));
+					};
+					const { session, signedIn } = await getPublisherSession(serverUrl, getSessionFn);
+					try {
+						return await connectWithSession(session);
+					} catch (err) {
+						// Publisher returns a stale session when it cannot refresh an OAuth token, and a
+						// revoked key stays in place until the user signs in again. So when Connect rejects
+						// an existing sign-in, ask Publisher to sign in again, which updates the credential
+						// in place. Only a 401 is retried: a 403 means the account lacks access, which a new
+						// sign-in cannot fix. A sign-in that was just made is not retried either, so the user
+						// is not asked twice.
+						if (signedIn || !(err instanceof ConnectHttpError && err.status === 401)) {
+							throw err;
+						}
+						logger?.info('Connect rejected the Posit Publisher sign-in; asking Publisher to sign in again.');
+						const fresh = await getPublisherSession(serverUrl, getSessionFn, true);
+						return connectWithSession(fresh.session);
+					}
 				}
 				case TOKEN_MECHANISM_ID: {
 					if (!isNonEmptyString(params.serverUrl)) {
@@ -286,14 +352,15 @@ export function createPinsDriver(
 			}
 		},
 		async generateConnectionCode(mechanismId: string, languageId: string, params: positron.DataConnectionParameterValues): Promise<positron.ConnectionCodeVariant[]> {
-			// Both the env-var and token mechanisms generate the pins packages' default board open, but the
-			// two mean different things to the user, so they are labelled differently. For an env-var
-			// connection the default open reads CONNECT_SERVER and CONNECT_API_KEY, which is the
-			// mechanism's own configuration. For a browser sign-in there is no credential to name: the
-			// pins packages resolve credentials through their own channels (R's rsconnect account
-			// registry, Python's CONNECT_* variables) and cannot read the token this driver keeps in
-			// secret storage, so the snippet is only the package default and is labelled as such.
-			if (mechanismId === ENVVAR_MECHANISM_ID || mechanismId === TOKEN_MECHANISM_ID) {
+			// The env-var, token, and Publisher mechanisms all generate the pins packages' default board
+			// open, but it means different things to the user, so it is labelled differently. For an
+			// env-var connection the default open reads CONNECT_SERVER and CONNECT_API_KEY, which is the
+			// mechanism's own configuration. For a browser or Publisher sign-in there is no credential to
+			// name: the pins packages resolve credentials through their own channels (R's rsconnect
+			// account registry, Python's CONNECT_* variables) and cannot read the token this driver keeps
+			// in secret storage or the credential Publisher keeps, so the snippet is only the package
+			// default and is labelled as such.
+			if (mechanismId === ENVVAR_MECHANISM_ID || mechanismId === TOKEN_MECHANISM_ID || mechanismId === PUBLISHER_MECHANISM_ID) {
 				const code = boardOpenCode(languageId);
 				if (!code) {
 					return [];

@@ -53,3 +53,26 @@
 .positron-dynamic-modal-dialog-box .radio-group .radio-button .radio-button-input:focus {
 	outline: none;
 }
+
+/* Grey out a disabled radio button, as a disabled checkbox is */
+.positron-modal-dialog-box .radio-group .radio-button.disabled,
+.positron-dynamic-modal-dialog-box .radio-group .radio-button.disabled,
+.positron-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input,
+.positron-dynamic-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input {
+	cursor: default;
+}
+
+.positron-modal-dialog-box .radio-group .radio-button.disabled label,
+.positron-dynamic-modal-dialog-box .radio-group .radio-button.disabled label {
+	color: var(--vscode-disabledForeground);
+}
+
+.positron-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input,
+.positron-dynamic-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input {
+	border-color: var(--vscode-disabledForeground);
+}
+
+.positron-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input:checked::before,
+.positron-dynamic-modal-dialog-box .radio-group .radio-button.disabled .radio-button-input:checked::before {
+	background: var(--vscode-disabledForeground);
+}

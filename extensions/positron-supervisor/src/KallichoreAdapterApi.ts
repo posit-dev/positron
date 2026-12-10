@@ -22,8 +22,8 @@ import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefiniti
 import { DapComm } from './DapComm';
 import { HandshakeSocket } from './HandshakeSocket.js';
 import { describeServerOutput, findTerminalPathOverride, terminalEnvSetting } from './serverOutput.js';
-import { COPY_MCP_DETAILS_COMMAND, McpChannelTarget, McpFrontend, loadMcpState, mcpFeatureEnabled, saveMcpState } from './McpFrontend.js';
-import { CONFIGURE_AGENT_COMMAND, configureAgent, onMcpRegistered, promptToEnable, removeConfiguredAgents } from './McpAgentConfig.js';
+import { McpChannelTarget, McpFrontend, loadMcpState, mcpFeatureEnabled, saveMcpState } from './McpFrontend.js';
+import { CONFIGURE_AGENT_COMMAND, SHOW_CONNECTION_DETAILS_COMMAND, configureAgent, onMcpRegistered, promptToEnable, removeConfiguredAgents, showConnectionDetails } from './McpAgentConfig.js';
 import { MCP_DEFINITION_PROVIDER_ID, McpServerDefinitions } from './McpServerDefinitions.js';
 import { MCP_ENV_VARS } from './mcpConnection.js';
 import { McpClientsStatusBar, SHOW_CONNECTED_AGENTS_COMMAND, showConnectedAgents } from './McpClientsStatusBar.js';
@@ -415,8 +415,8 @@ export class KCApi implements PositronSupervisorApi {
 			this.restartSupervisor();
 		}));
 
-		this._context.subscriptions.push(vscode.commands.registerCommand(COPY_MCP_DETAILS_COMMAND, () => {
-			return this._mcp.copyConnectionDetails();
+		this._context.subscriptions.push(vscode.commands.registerCommand(SHOW_CONNECTION_DETAILS_COMMAND, () => {
+			return showConnectionDetails(this._mcp.launch, this._mcp.connection);
 		}));
 
 		this._context.subscriptions.push(vscode.commands.registerCommand(SHOW_CONNECTED_AGENTS_COMMAND, () => {
@@ -424,7 +424,7 @@ export class KCApi implements PositronSupervisorApi {
 		}));
 
 		this._context.subscriptions.push(vscode.commands.registerCommand(CONFIGURE_AGENT_COMMAND, (agentId?: string) => {
-			return configureAgent(this._context, this._mcp.launch, agentId);
+			return configureAgent(this._context, this._mcp.launch, this._mcp.connection, agentId);
 		}));
 
 		// Listen for changes to the idle shutdown hours config setting; if the

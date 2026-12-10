@@ -38,9 +38,6 @@ export const MCP_ENABLED_KEY = 'ai.mcp.enabled';
 /** Whether the status bar shows the connected coding agents. */
 export const MCP_STATUS_BAR_KEY = 'ai.mcp.statusBar';
 
-/** Command that puts the MCP endpoint and token on the clipboard. */
-export const COPY_MCP_DETAILS_COMMAND = 'positron.mcp.copyConnectionDetails';
-
 /** Where a workspace's MCP identity is kept. */
 const MCP_STATE_KEY = 'positron-supervisor.mcp.workspace';
 
@@ -339,25 +336,6 @@ export class McpFrontend implements vscode.Disposable {
 	 */
 	public notifySessionsChanged(): void {
 		this._channel?.sessionsChanged();
-	}
-
-	/**
-	 * Put the endpoint and token on the clipboard as shell exports, for agents
-	 * launched from a terminal Positron did not open.
-	 */
-	public async copyConnectionDetails(): Promise<void> {
-		if (!this._connection) {
-			await vscode.window.showWarningMessage(vscode.l10n.t(
-				"Positron's MCP server is not running. Turn on the '{0}' setting to start it.",
-				MCP_ENABLED_KEY));
-			return;
-		}
-		await vscode.env.clipboard.writeText(
-			`export ${MCP_URL_ENV_VAR}=${this._connection.url}\n` +
-			`export ${MCP_TOKEN_ENV_VAR}=${this._connection.token}\n`);
-		await vscode.window.showInformationMessage(vscode.l10n.t(
-			"Copied the MCP connection details for {0}. Treat the token like a password: it lets an agent run code in this workspace's sessions.",
-			this._connection.url));
 	}
 
 	public dispose() {

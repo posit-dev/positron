@@ -61,7 +61,11 @@ type Message = {
 	readonly severity: Severity;
 };
 
-class ExtensionsViewState extends Disposable implements IExtensionsViewState {
+// --- Start Positron ---
+// Exported so the Extensions setup page can reuse it.
+// class ExtensionsViewState extends Disposable implements IExtensionsViewState {
+export class ExtensionsViewState extends Disposable implements IExtensionsViewState {
+	// --- End Positron ---
 
 	private readonly _onFocus: Emitter<IExtension> = this._register(new Emitter<IExtension>());
 	readonly onFocus: Event<IExtension> = this._onFocus.event;

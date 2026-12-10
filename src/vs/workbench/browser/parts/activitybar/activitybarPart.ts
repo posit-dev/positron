@@ -41,6 +41,11 @@ import { IWorkbenchEnvironmentService } from '../../../services/environment/comm
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { SwitchCompositeViewAction } from '../compositeBarActions.js';
 import { IHostService } from '../../../services/host/browser/host.js';
+// --- Start Positron ---
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 export class ActivitybarPart extends Part {
 
@@ -265,9 +270,16 @@ export class ActivitybarPart extends Part {
 
 		return this.instantiationService.createInstance(ActivityBarCompositeBar, this.location, {
 			partContainerClass: 'activitybar',
-			pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
-			placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
-			viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While the New UI is on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
+			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
+			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: windowStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: windowStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			// --- End Positron ---
 			orientation: ActionsOrientation.VERTICAL,
 			icon: true,
 			iconSize,
@@ -648,6 +660,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('default', "Default"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.DEFAULT),
+			// --- Start Positron ---
+			// The New UI hides the activity bar, so moving it does nothing.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 1
@@ -658,6 +674,12 @@ registerAction2(class extends Action2 {
 		});
 	}
 	run(accessor: ServicesAccessor): void {
+		// --- Start Positron ---
+		// Preconditions do not stop executeCommand, so keep the user's setting as it is here too.
+		if (isNewUIEnabled()) {
+			return;
+		}
+		// --- End Positron ---
 		const configurationService = accessor.get(IConfigurationService);
 		configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, ActivityBarPosition.DEFAULT);
 	}
@@ -674,6 +696,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('top', "Top"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.TOP),
+			// --- Start Positron ---
+			// The New UI hides the activity bar, so moving it does nothing.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 2
@@ -684,6 +710,12 @@ registerAction2(class extends Action2 {
 		});
 	}
 	run(accessor: ServicesAccessor): void {
+		// --- Start Positron ---
+		// Preconditions do not stop executeCommand, so keep the user's setting as it is here too.
+		if (isNewUIEnabled()) {
+			return;
+		}
+		// --- End Positron ---
 		const configurationService = accessor.get(IConfigurationService);
 		configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, ActivityBarPosition.TOP);
 	}
@@ -700,6 +732,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('bottom', "Bottom"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.BOTTOM),
+			// --- Start Positron ---
+			// The New UI hides the activity bar, so moving it does nothing.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 3
@@ -710,6 +746,12 @@ registerAction2(class extends Action2 {
 		});
 	}
 	run(accessor: ServicesAccessor): void {
+		// --- Start Positron ---
+		// Preconditions do not stop executeCommand, so keep the user's setting as it is here too.
+		if (isNewUIEnabled()) {
+			return;
+		}
+		// --- End Positron ---
 		const configurationService = accessor.get(IConfigurationService);
 		configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, ActivityBarPosition.BOTTOM);
 	}
@@ -726,6 +768,10 @@ registerAction2(class extends Action2 {
 			shortTitle: localize('hide', "Hidden"),
 			category: Categories.View,
 			toggled: ContextKeyExpr.equals(`config.${LayoutSettings.ACTIVITY_BAR_LOCATION}`, ActivityBarPosition.HIDDEN),
+			// --- Start Positron ---
+			// The New UI hides the activity bar, so moving it does nothing.
+			precondition: PositronNewUIDisabledContext,
+			// --- End Positron ---
 			menu: [{
 				id: MenuId.ActivityBarPositionMenu,
 				order: 4
@@ -736,6 +782,12 @@ registerAction2(class extends Action2 {
 		});
 	}
 	run(accessor: ServicesAccessor): void {
+		// --- Start Positron ---
+		// Preconditions do not stop executeCommand, so keep the user's setting as it is here too.
+		if (isNewUIEnabled()) {
+			return;
+		}
+		// --- End Positron ---
 		const configurationService = accessor.get(IConfigurationService);
 		configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, ActivityBarPosition.HIDDEN);
 	}
@@ -746,16 +798,30 @@ MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, {
 	title: localize('positionActivituBar', "Activity Bar Position"),
 	group: '3_workbench_layout_move',
 	order: 2,
-	when: IsSessionsWindowContext.negate()
+	// --- Start Positron ---
+	// The New UI hides the activity bar, so there is nothing to move.
+	// when: IsSessionsWindowContext.negate()
+	when: ContextKeyExpr.and(IsSessionsWindowContext.negate(), PositronNewUIDisabledContext)
+	// --- End Positron ---
 });
 
 MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
 	submenu: MenuId.ActivityBarPositionMenu,
 	title: localize('positionActivituBar', "Activity Bar Position"),
-	when: ContextKeyExpr.or(
-		ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
-		ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+	// --- Start Positron ---
+	// The New UI hides the activity bar, so there is nothing to move.
+	// when: ContextKeyExpr.or(
+	// 	ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
+	// 	ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+	// ),
+	when: ContextKeyExpr.and(
+		ContextKeyExpr.or(
+			ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.Sidebar)),
+			ContextKeyExpr.equals('viewContainerLocation', ViewContainerLocationToString(ViewContainerLocation.AuxiliaryBar))
+		),
+		PositronNewUIDisabledContext
 	),
+	// --- End Positron ---
 	group: '3_workbench_layout_move',
 	order: 1
 });

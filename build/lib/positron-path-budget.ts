@@ -82,10 +82,10 @@ export function describeBudget(): string {
  * The budgets do not count gzip copies or source maps, which only some builds
  * ship. See `isUnbudgeted` in positron-check-path-lengths.ts.
  *
- * The expected count is about 13,600; the budget leaves about 10% headroom
- * above it.
+ * The expected count is about 5,300 on win32, the platform with the most files.
+ * The budget leaves about 10% headroom above it.
  */
-export const EXTENSIONS_FILE_COUNT_BUDGET = 15_000;
+export const EXTENSIONS_FILE_COUNT_BUDGET = 5_900;
 
 /**
  * File-count budget for an extension that `EXTENSION_FILE_COUNT_BUDGETS` does not
@@ -100,15 +100,15 @@ export const DEFAULT_EXTENSION_FILE_COUNT_BUDGET = 100;
  * inside `extensions/`. `node_modules` is the dependency tree that the extensions
  * share.
  *
- * The comment on each entry is the count in the 2026.10.0-85 darwin-arm64
- * release. A second count in the comment is from a platform with more files,
- * and the budget comes from that count.
+ * The comment on each entry is the count on win32-x64 in the 2026-12-07 Daily
+ * Release build. win32 ships the most files. A second count in the comment is
+ * from darwin-arm64, for the extensions where the platforms differ.
  */
 export const EXTENSION_FILE_COUNT_BUDGETS: ReadonlyMap<string, number> = new Map([
-	['positron-python', 3_850], // about 3,100; about 3,500 on win32-x64
-	['positron-pdf-server', 450], // 407
-	['node_modules', 345], // about 312, with the shared DuckDB runtime (#14265)
-	['markdown-language-features', 365], // 322 (1.143 merge: code-split markdown editor webview)
+	['positron-python', 3_450], // 3,121; 2,833 on darwin-arm64
+	['positron-pdf-server', 450], // 403
+	['node_modules', 345], // 312, with the shared DuckDB runtime (#14265)
+	['markdown-language-features', 205], // 186
 	['mermaid-markdown-features', 275], // 240 (1.143 merge: code-split Mermaid webviews)
 	['theme-modern-icons', 140], // 121
 ]);
@@ -156,6 +156,15 @@ const EXTENSION_NODE_MODULES_EXCLUDES = [
 	// no linux-arm64 prebuilt). Its .deps files bake in the absolute build
 	// path, which is the longest path in the tree.
 	'node_modules/**/build-tmp-napi-v*/**',
+	// The Copilot language server's own node_modules (`@microsoft/copilot-sdk`,
+	// `zod`, `vscode-jsonrpc`: about 320 files). Only the background agent's
+	// SDK loader in dist/main.js loads them, for the Copilot CLI agent, and
+	// that path also needs the `@github/copilot` platform binary, which the
+	// package does not carry. Completions and next edit suggestions never
+	// reach it. The policy templates are admin install files that nothing
+	// loads.
+	'node_modules/@github/copilot-language-server/dist/node_modules/**',
+	'node_modules/@github/copilot-language-server/dist/policy-templates/**',
 ];
 
 /**

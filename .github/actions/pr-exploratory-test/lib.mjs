@@ -543,18 +543,38 @@ export function renderGateSummary(testable, reason, note, cost) {
 /**
  * The per-severity breakdown ("2 moderate · 3 minor") of report.json's
  * findings, less `demoted`, the numbers of the ones the page lists as known
- * issues. The total only shows when there is nothing to break down: no
- * findings, or none with a severity.
+ * issues. A finding a source says is intended is not counted as a bug: one
+ * with `byDesign` (set by the explorer or the verifier) follows as
+ * "1 intended", one with only the explorer's `design` hint as "1 possibly by
+ * design". When none counts as a bug, it leads with "No findings". The total
+ * only shows when there is nothing to break down: no findings, or none with a
+ * severity.
  */
 function tallyFindings(report, demoted = []) {
-	const findings = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const shown = (report?.findings ?? []).filter(f => !demoted.includes(f.n));
+	const findings = shown.filter(f => !f.design && !f.byDesign);
 	const severityCounts = { major: 0, moderate: 0, minor: 0 };
 	for (const f of findings) {
 		if (f.severity in severityCounts) {
 			severityCounts[f.severity]++;
 		}
 	}
-	return formatTally(severityCounts, findings.length);
+	const intended = shown.filter(f => f.byDesign).length;
+	const design = shown.length - findings.length - intended;
+	return formatTallyWithIntended(severityCounts, findings.length, intended, design);
+}
+
+/**
+ * `formatTally`, then " · N intended" and " · N possibly by design" for the
+ * findings a source says are intended. Shared by the PR comment and the job
+ * summaries so they say the same thing.
+ */
+export function formatTallyWithIntended(severityCounts, findingCount, intended = 0, design = 0) {
+	return [
+		formatTally(severityCounts, findingCount),
+		intended > 0 ? `${intended} intended` : '',
+		design > 0 ? `${design} possibly by design` : '',
+	].filter(Boolean).join(' \u00b7 ');
 }
 
 /** "2 moderate \u00b7 3 minor" from per-severity counts, or the total when no severity has any. */
@@ -771,12 +791,8 @@ function whyWindows(os, note) {
  * scan job and nothing from the run is shown), or empty when the agent
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log.
- * A comment with a report also names the base it was merged with, from
- * `mergedBaseSha` (40 lowercase hex) and `baseRef` (a branch name); either
- * is dropped when it does not have that shape. Only the SHA can come from PR code;
- * the ref comes from the dispatcher's own PR lookup.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false, mergedBaseSha = '', baseRef = '' }) {
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
@@ -813,10 +829,6 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	}
 	if (report && (state === 'complete' || state === 'partial' || state === 'timed-out')) {
 		const lines = [tallyFindings(report, demoted)];
-		if (/^[0-9a-f]{40}$/.test(mergedBaseSha ?? '')) {
-			const branch = /^[A-Za-z0-9._/-]+$/.test(baseRef ?? '') ? baseRef : 'the base branch';
-			lines.unshift(`Tested as merged with ${branch} at ${mergedBaseSha.slice(0, 7)}.`, '');
-		}
 		if (state === 'partial') { lines.push('_Partial run: the agent hit the turn cap, so coverage is incomplete._'); }
 		if (state === 'timed-out') { lines.push('_Partial run: the agent was stopped at its time limit, so coverage is incomplete._'); }
 		lines.push(baseUrl ? `[View report \u2192](${baseUrl}/index.html)` : artifactLine(runUrl, buildsRun));

@@ -20,7 +20,6 @@ import { basename, extname } from '../../../../../base/common/resources.js';
 import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { pathUriToLabel } from '../../../../browser/utils/path.js';
 import { ConfigureDataConnection } from '../dialogs/configureDataConnection.js';
-import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../positronDataConnectionsConfiguration.js';
 import { Button } from '../../../../../base/browser/ui/positronComponents/button/button.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
@@ -142,7 +141,7 @@ function suggestedConnectionName(resource: URI): string {
  */
 export const DatabaseFileEditorPage = (props: DatabaseFileEditorPageProps) => {
 	// Services.
-	const { labelService, logService, positronDataConnectionsService, viewsService } = usePositronReactServicesContext();
+	const { labelService, logService, positronDataConnectionsService } = usePositronReactServicesContext();
 
 	// The user's saved connections, watched rather than read once: a connection created from this
 	// page (or from the pane behind it) flips the page to offering to open that connection instead.
@@ -274,9 +273,9 @@ export const DatabaseFileEditorPage = (props: DatabaseFileEditorPageProps) => {
 	// the pane's tree, which selects it and opens it. Where both of this page's buttons end up --
 	// one after creating the connection, the other for the connection the user already had.
 	const showConnection = useCallback(async (profileId: string) => {
-		await viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, true);
+		await positronDataConnectionsService.showTree({ focus: true });
 		positronDataConnectionsService.revealConnection(profileId);
-	}, [positronDataConnectionsService, viewsService]);
+	}, [positronDataConnectionsService]);
 
 	// Open connection handler.
 	const openConnectionHandler = useCallback(async () => {

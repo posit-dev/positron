@@ -9,7 +9,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { formatTally, reportLinkLine, resolveDispatchOutcome } from './lib.mjs';
+import { formatTallyWithIntended, reportLinkLine, resolveDispatchOutcome } from './lib.mjs';
 
 /** The models a run covers, from resolve's opus, sonnet or both. */
 export function modelsFor(model) {
@@ -49,18 +49,21 @@ export function expectedReportUrl(runId, runAttempt, model, os = 'linux') {
 	return `${REPORT_HOST}/exploratory-report-${runId}-${runAttempt}-${model}-${osTag}/`;
 }
 
-const isCount = n => Number.isInteger(n) && n >= 0;
+// The cap keeps a run's own stats.json from putting an absurd number in the summary.
+const isCount = n => Number.isInteger(n) && n >= 0 && n <= 10000;
 
 /**
  * The findings tally from a result file's counts, or '' when any is not a
- * whole number or the severities add up to more than the total.
+ * whole number or the severities add up to more than the total. A missing or
+ * bad `intended` or `design` count (older builds runs send neither) is 0.
  */
 export function tallyFromResult(result) {
 	const severity = result?.severity;
 	const findings = result?.findings;
 	if (!isCount(findings) || !severity || !['major', 'moderate', 'minor'].every(s => isCount(severity[s]))) { return ''; }
 	if (severity.major + severity.moderate + severity.minor > findings) { return ''; }
-	return formatTally(severity, findings);
+	const extra = n => isCount(n) ? n : 0;
+	return formatTallyWithIntended(severity, findings, extra(result.intended), extra(result.design));
 }
 
 /**
@@ -79,10 +82,6 @@ export function collectResults({ dir, models, runConclusion, timedOutModels, job
 		const expected = expectedReportUrl(runId, runAttempt, model, os);
 		const reportUrl = expected && urlFile?.model === model && urlFile.reportUrl === expected ? expected : '';
 		results[model] = resolveDispatchOutcome({ model, runConclusion, timedOutModels, result, reportUrl });
-		// PR code can write this file, so only a bare commit SHA passes.
-		if (typeof result?.base_sha === 'string' && /^[0-9a-f]{40}$/.test(result.base_sha)) {
-			results[model].baseSha = result.base_sha;
-		}
 		const tally = tallyFromResult(result);
 		if (tally) { tallies[model] = tally; }
 		if (results[model].state === 'scan-failed') {

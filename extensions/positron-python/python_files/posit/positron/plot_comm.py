@@ -113,6 +113,11 @@ class PlotResult(BaseModel):
         description="The settings used to render the plot",
     )
 
+    pixels_per_inch: Optional[Union[StrictInt, StrictFloat]] = Field(
+        default=None,
+        description="The number of pixels per inch, at a pixel ratio of 1, that the plot was drawn at. Used to convert the rendered pixel size to inches. If absent, the frontend assumes a default for the plot's language.",
+    )
+
 
 class PlotSize(BaseModel):
     """
@@ -322,6 +327,7 @@ class UpdateParams(BaseModel):
     """
 
     pre_render: Optional[PlotResult] = Field(
+        default=None,
         description="Optional pre-rendering data for immediate display",
     )
 
@@ -332,6 +338,7 @@ class ShowParams(BaseModel):
     """
 
     pre_render: Optional[PlotResult] = Field(
+        default=None,
         description="Optional pre-rendering data for immediate display",
     )
 

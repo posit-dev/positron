@@ -213,6 +213,31 @@ test('renderStepSummary leaves out the findings the page lists as known issues',
 	assert.match(renderStepSummary({ findings: [finding(1, 'major')] }, 'https://cdn.example/run', [1]), /\*\*No findings\*\*/);
 });
 
+test('renderStepSummary counts a finding marked possibly by design apart from the bugs', () => {
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), design(2)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [design(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 possibly by design\*\*$/m);
+});
+
+test('renderStepSummary counts a finding the verifier found intended apart from the bugs, even when disputed', () => {
+	const intended = n => ({ ...finding(n, 'minor'), verified: 'disputed', design: 'a comment hints at it', byDesign: 'R\'s ?locator says so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), intended(2), design(3)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [intended(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 intended\*\*$/m);
+	// The explorer's own settled case counts the same, with no verdict.
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), { ...finding(2, 'minor'), byDesign: 'the docs say so' }] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended\*\*$/m);
+});
+
+test('renderStepSummary leads with No findings when nothing counts as a bug', () => {
+	const tally = findings => renderStepSummary({ findings }, 'https://cdn.example/run').match(/^\*\*(.*)\*\*$/m)[1];
+	const intended = n => ({ ...finding(n, 'minor'), byDesign: 'the docs say so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.equal(tally([]), 'No findings');
+	assert.equal(tally([intended(1)]), 'No findings \u00b7 1 intended');
+	assert.equal(tally([design(1)]), 'No findings \u00b7 1 possibly by design');
+	assert.equal(tally([finding(1, 'minor'), intended(2)]), '1 minor \u00b7 1 intended');
+});
+
 test('renderStepSummary points at the artifact when nothing was published', () => {
 	const summary = renderStepSummary(SUMMARY, '');
 	// A dead link is worse than no link.
@@ -338,33 +363,6 @@ test('renderPrComment running state names the head and links the run', () => {
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nOff exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n`);
 });
 
-const MERGED_BASE = 'a1b2c3d' + '0'.repeat(33);
-const DONE_ARGS = { state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA };
-
-test('renderPrComment names the base the PR was merged with, between the title and the tally', () => {
-	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /\n\nTested as merged with main at a1b2c3d\.\n\n/);
-	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'release/2026.12' }), /merged with release\/2026\.12 at a1b2c3d\./);
-	for (const state of ['partial', 'timed-out']) {
-		assert.match(renderPrComment({ ...DONE_ARGS, state, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /Tested as merged with main at a1b2c3d\./);
-	}
-	const focused = renderPrComment({ ...DONE_ARGS, focus: 'plots', mergedBaseSha: MERGED_BASE, baseRef: 'main' });
-	assert.match(focused, /Exploratory testing\*\* abc1234\n\nFocus: plots\n\nTested as merged with main at a1b2c3d\.\n\n1 major/);
-});
-
-test('renderPrComment falls back to "the base branch" for a ref it cannot show as text', () => {
-	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: 'x`y' }), /merged with the base branch at a1b2c3d\./);
-	assert.match(renderPrComment({ ...DONE_ARGS, mergedBaseSha: MERGED_BASE, baseRef: '' }), /merged with the base branch at a1b2c3d\./);
-});
-
-test('renderPrComment names no base unless it is 40 lowercase hex characters, or without a report', () => {
-	for (const bad of ['', 'A'.repeat(40), 'a1b2c3d', `${MERGED_BASE}\n`, undefined]) {
-		assert.doesNotMatch(renderPrComment({ ...DONE_ARGS, mergedBaseSha: bad, baseRef: 'main' }), /Tested as merged/);
-	}
-	for (const state of ['running', 'declined', 'refused', 'outdated', 'cancelled', 'job-timeout', 'scan-failed', '']) {
-		assert.doesNotMatch(renderPrComment({ ...DONE_ARGS, state, mergedBaseSha: MERGED_BASE, baseRef: 'main' }), /Tested as merged/);
-	}
-});
-
 test('renderPrComment names the OS after the commit', () => {
 	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
 	assert.deepStrictEqual([title('windows'), title('linux'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe', '9d5a9fe']);
@@ -475,6 +473,8 @@ test('renderPrComment names the focus, so two runs on one head can be told apart
 test('renderPrComment says No findings for an empty table', () => {
 	const body = renderPrComment({ state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
 	assert.match(body, /^No findings$/m);
+	const intended = renderPrComment({ state: 'complete', report: { findings: [{ ...finding(1, 'minor'), byDesign: 'the docs say so' }] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
+	assert.match(intended, /^No findings \u00b7 1 intended$/m);
 });
 
 test('renderPrComment points at the artifact when the upload failed', () => {

@@ -61,6 +61,27 @@ export function statusWord(f) {
 	return f.verified ?? (f.confirmed ? f.confirmed.toLowerCase() : null);
 }
 
+/**
+ * A finding's severity counts, less the ones a source says are intended:
+ * `byDesign` ("intended", set by the explorer or the verifier) and `design`
+ * ("possibly by design", the explorer's hint), which are counted apart.
+ */
+export function bugCounts(findings) {
+	const severityCounts = { major: 0, moderate: 0, minor: 0 };
+	let intended = 0;
+	let design = 0;
+	for (const f of findings) {
+		if (f.byDesign) {
+			intended++;
+		} else if (f.design) {
+			design++;
+		} else if (f.severity in severityCounts) {
+			severityCounts[f.severity]++;
+		}
+	}
+	return { severityCounts, findingCount: findings.length - intended - design, intendedCount: intended, designCount: design };
+}
+
 /** `/a/b`, `~/x` and URLs stand as written; anything else is relative to `base`. */
 export function absolutePath(p, base) {
 	if (!base || /^([a-z][a-z0-9+.-]*:|\/|~)/i.test(p)) {
