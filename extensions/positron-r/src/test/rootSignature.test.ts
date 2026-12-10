@@ -95,7 +95,7 @@ suite('R discovery-root signature', () => {
 	// The settings hash is the signature's `opaque` part. When it changes, core
 	// throws away R's cached interpreters and runs a full R search.
 	suite('settings hash', () => {
-		const config = () => vscode.workspace.getConfiguration('positron.r');
+		const config = () => vscode.workspace.getConfiguration('r');
 
 		teardown(async () => {
 			await config().update('interpreters.default', undefined, vscode.ConfigurationTarget.Global);

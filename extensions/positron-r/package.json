@@ -205,10 +205,15 @@
         "type": "object",
         "title": "%r.configuration.title%",
         "properties": {
-          "positron.r.testing": {
+          "r.testing": {
             "type": "boolean",
             "default": true,
             "description": "%r.configuration.packageTesting.description%"
+          },
+          "positron.r.testing": {
+            "type": "boolean",
+            "default": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.testing%"
           },
           "positron.r.restoreWorkspace": {
             "scope": "window",
@@ -217,25 +222,37 @@
             "description": "%r.configuration.restoreWorkspace.description%",
             "deprecationMessage": "%r.configuration.restoreWorkspace.deprecationMessage%"
           },
-          "positron.r.saveAndRestoreWorkspace": {
+          "r.saveAndRestoreWorkspace": {
             "scope": "window",
             "type": "boolean",
             "default": false,
             "markdownDescription": "%r.configuration.saveAndRestoreWorkspace.description%"
           },
-          "positron.r.quietMode": {
+          "positron.r.saveAndRestoreWorkspace": {
+            "scope": "window",
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.saveAndRestoreWorkspace%"
+          },
+          "r.quietMode": {
             "scope": "window",
             "type": "boolean",
             "default": false,
             "description": "%r.configuration.quietMode.description%"
           },
-          "positron.r.rigProject.syncPrompt": {
+          "positron.r.quietMode": {
+            "scope": "window",
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.quietMode%"
+          },
+          "r.rigProject.syncPrompt": {
             "scope": "window",
             "type": "boolean",
             "default": true,
             "markdownDescription": "%r.configuration.rigProject.syncPrompt.markdownDescription%"
           },
-          "positron.r.pipe": {
+          "r.pipe": {
             "type": "string",
             "default": "%r.configuration.pipe.native.token%",
             "enum": [
@@ -248,10 +265,24 @@
             ],
             "description": "%r.configuration.pipe%"
           },
-          "positron.r.diagnostics.enabled": {
+          "positron.r.pipe": {
+            "type": "string",
+            "default": "%r.configuration.pipe.native.token%",
+            "enum": [
+              "%r.configuration.pipe.native.token%",
+              "%r.configuration.pipe.magrittr.token%"
+            ],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.pipe%"
+          },
+          "r.diagnostics.enabled": {
             "type": "boolean",
             "default": true,
             "description": "%r.configuration.diagnostics.enabled.description%"
+          },
+          "positron.r.diagnostics.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.diagnostics.enabled%"
           },
           "positron.r.diagnostics.enable": {
             "type": "boolean",
@@ -268,27 +299,49 @@
             "default": false,
             "description": "%r.configuration.oak.diagnostics.experimental.enabled.description%"
           },
-          "positron.r.symbols.includeAssignmentsInBlocks": {
+          "r.symbols.includeAssignmentsInBlocks": {
             "type": "boolean",
             "default": false,
             "description": "%r.configuration.symbols.includeAssignmentsInBlocks.description%"
           },
-          "positron.r.workspaceSymbols.includeCommentSections": {
+          "positron.r.symbols.includeAssignmentsInBlocks": {
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.symbols.includeAssignmentsInBlocks%"
+          },
+          "r.workspaceSymbols.includeCommentSections": {
             "type": "boolean",
             "default": false,
             "description": "%r.configuration.workspaceSymbols.includeCommentSections.description%"
           },
-          "positron.r.autoConvertFilePaths": {
+          "positron.r.workspaceSymbols.includeCommentSections": {
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.workspaceSymbols.includeCommentSections%"
+          },
+          "r.autoConvertFilePaths": {
             "type": "boolean",
             "default": true,
             "description": "%r.configuration.autoConvertFilePaths.description%"
           },
-          "positron.r.localPackageInstallMethod": {
+          "positron.r.autoConvertFilePaths": {
+            "type": "boolean",
+            "default": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.autoConvertFilePaths%"
+          },
+          "r.localPackageInstallMethod": {
             "scope": "window",
             "type": "string",
             "enum": ["devtools", "base"],
             "default": "devtools",
             "markdownDescription": "%r.configuration.localPackageInstallMethod.description%"
+          },
+          "positron.r.localPackageInstallMethod": {
+            "scope": "window",
+            "type": "string",
+            "default": "devtools",
+            "enum": ["devtools", "base"],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.localPackageInstallMethod%"
           }
         }
       },
@@ -296,7 +349,7 @@
         "type": "object",
         "title": "%r.configuration.title-dev%",
         "properties": {
-          "positron.r.customRootFolders": {
+          "r.customRootFolders": {
             "scope": "window",
             "type": "array",
             "items": {
@@ -309,7 +362,17 @@
             "uniqueItems": true,
             "markdownDescription": "%r.configuration.customRootFolders.markdownDescription%"
           },
-          "positron.r.customBinaries": {
+          "positron.r.customRootFolders": {
+            "scope": "window",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "uniqueItems": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.customRootFolders%"
+          },
+          "r.customBinaries": {
             "scope": "window",
             "type": "array",
             "items": {
@@ -322,7 +385,17 @@
             "uniqueItems": true,
             "markdownDescription": "%r.configuration.customBinaries.markdownDescription%"
           },
-          "positron.r.interpreters.exclude": {
+          "positron.r.customBinaries": {
+            "scope": "window",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "uniqueItems": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.customBinaries%"
+          },
+          "r.interpreters.exclude": {
             "scope": "window",
             "type": "array",
             "items": {
@@ -335,7 +408,17 @@
             "uniqueItems": true,
             "markdownDescription": "%r.configuration.interpreters.exclude.markdownDescription%"
           },
-          "positron.r.interpreters.override": {
+          "positron.r.interpreters.exclude": {
+            "scope": "window",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "uniqueItems": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.exclude%"
+          },
+          "r.interpreters.override": {
             "scope": "window",
             "type": "array",
             "items": {
@@ -348,7 +431,17 @@
             "uniqueItems": true,
             "markdownDescription": "%r.configuration.interpreters.override.markdownDescription%"
           },
-          "positron.r.interpreters.default": {
+          "positron.r.interpreters.override": {
+            "scope": "window",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "uniqueItems": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.override%"
+          },
+          "r.interpreters.default": {
             "scope": "window",
             "type": "string",
             "default": null,
@@ -357,7 +450,13 @@
             ],
             "markdownDescription": "%r.configuration.interpreters.default.markdownDescription%"
           },
-          "positron.r.interpreters.condaDiscovery": {
+          "positron.r.interpreters.default": {
+            "scope": "window",
+            "type": "string",
+            "default": null,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.default%"
+          },
+          "r.interpreters.condaDiscovery": {
             "scope": "window",
             "type": "boolean",
             "default": false,
@@ -367,7 +466,13 @@
             ],
             "markdownDescription": "%r.configuration.interpreters.condaDiscovery.markdownDescription%"
           },
-          "positron.r.interpreters.pixiDiscovery": {
+          "positron.r.interpreters.condaDiscovery": {
+            "scope": "window",
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.condaDiscovery%"
+          },
+          "r.interpreters.pixiDiscovery": {
             "scope": "window",
             "type": "boolean",
             "default": false,
@@ -377,7 +482,13 @@
             ],
             "markdownDescription": "%r.configuration.interpreters.pixiDiscovery.markdownDescription%"
           },
-          "positron.r.interpreters.pathDiscoveryMode": {
+          "positron.r.interpreters.pixiDiscovery": {
+            "scope": "window",
+            "type": "boolean",
+            "default": false,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.pixiDiscovery%"
+          },
+          "r.interpreters.pathDiscoveryMode": {
             "scope": "window",
             "type": "string",
             "enum": [
@@ -396,19 +507,42 @@
             ],
             "markdownDescription": "%r.configuration.interpreters.pathDiscoveryMode.markdownDescription%"
           },
-          "positron.r.kernel.path": {
+          "positron.r.interpreters.pathDiscoveryMode": {
+            "scope": "window",
+            "type": "string",
+            "default": "auto",
+            "enum": [
+              "auto",
+              "on",
+              "off"
+            ],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.interpreters.pathDiscoveryMode%"
+          },
+          "r.kernel.path": {
             "scope": "window",
             "type": "string",
             "default": "",
             "description": "%r.configuration.kernelPath.description%"
           },
-          "positron.r.kernel.warnOnVersionMismatch": {
+          "positron.r.kernel.path": {
+            "scope": "window",
+            "type": "string",
+            "default": "",
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.path%"
+          },
+          "r.kernel.warnOnVersionMismatch": {
             "scope": "window",
             "type": "boolean",
             "default": true,
             "description": "%r.configuration.kernelWarnOnVersionMismatch.description%"
           },
-          "positron.r.kernel.logLevel": {
+          "positron.r.kernel.warnOnVersionMismatch": {
+            "scope": "window",
+            "type": "boolean",
+            "default": true,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.warnOnVersionMismatch%"
+          },
+          "r.kernel.logLevel": {
             "scope": "window",
             "type": "string",
             "enum": [
@@ -428,26 +562,57 @@
             "default": "warn",
             "description": "%r.configuration.logLevel.description%"
           },
-          "positron.r.kernel.logLevelExternal": {
+          "positron.r.kernel.logLevel": {
+            "scope": "window",
+            "type": "string",
+            "default": "warn",
+            "enum": [
+              "error",
+              "warn",
+              "info",
+              "debug",
+              "trace"
+            ],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.logLevel%"
+          },
+          "r.kernel.logLevelExternal": {
             "scope": "window",
             "type": "string",
             "default": "warn",
             "title": "%r.configuration.logLevelExternal.title%",
             "description": "%r.configuration.logLevelExternal.description%"
           },
-          "positron.r.kernel.profile": {
+          "positron.r.kernel.logLevelExternal": {
+            "scope": "window",
+            "type": "string",
+            "default": "warn",
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.logLevelExternal%"
+          },
+          "r.kernel.profile": {
             "scope": "window",
             "type": "string",
             "default": null,
             "description": "%r.configuration.profile.description%"
           },
-          "positron.r.kernel.env": {
+          "positron.r.kernel.profile": {
+            "scope": "window",
+            "type": "string",
+            "default": null,
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.profile%"
+          },
+          "r.kernel.env": {
             "scope": "window",
             "type": "object",
             "default": {},
             "description": "%r.configuration.env.description%"
           },
-          "positron.r.trace.server": {
+          "positron.r.kernel.env": {
+            "scope": "window",
+            "type": "object",
+            "default": {},
+            "markdownDeprecationMessage": "%r.configuration.deprecated.kernel.env%"
+          },
+          "r.trace.server": {
             "scope": "window",
             "type": "string",
             "enum": [
@@ -463,7 +628,18 @@
             "default": "off",
             "description": "%r.configuration.tracing.description%"
           },
-          "positron.r.extraArguments": {
+          "positron.r.trace.server": {
+            "scope": "window",
+            "type": "string",
+            "default": "off",
+            "enum": [
+              "off",
+              "messages",
+              "verbose"
+            ],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.trace.server%"
+          },
+          "r.extraArguments": {
             "scope": "window",
             "type": "array",
             "items": {
@@ -472,7 +648,16 @@
             "default": [],
             "description": "%r.configuration.extraArguments.description%"
           },
-          "positron.r.defaultRepositories": {
+          "positron.r.extraArguments": {
+            "scope": "window",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.extraArguments%"
+          },
+          "r.defaultRepositories": {
             "scope": "window",
             "type": "string",
             "enum": [
@@ -490,10 +675,27 @@
             "default": "auto",
             "markdownDescription": "%r.configuration.defaultRepositories.description%"
           },
-          "positron.r.packageManagerRepository": {
+          "positron.r.defaultRepositories": {
+            "scope": "window",
+            "type": "string",
+            "default": "auto",
+            "enum": [
+              "auto",
+              "rstudio",
+              "posit-ppm",
+              "none"
+            ],
+            "markdownDeprecationMessage": "%r.configuration.deprecated.defaultRepositories%"
+          },
+          "r.packageManagerRepository": {
             "scope": "window",
             "type": "string",
             "markdownDescription": "%r.configuration.packageManagerRepository.description%"
+          },
+          "positron.r.packageManagerRepository": {
+            "scope": "window",
+            "type": "string",
+            "markdownDeprecationMessage": "%r.configuration.deprecated.packageManagerRepository%"
           }
         }
       }
@@ -857,18 +1059,18 @@
       },
       {
         "view": "testing",
-        "contents": "R tests can appear here if the package uses testthat and the setting Positron > R: Testing is set to 'true'.\n[Adjust this setting](command:workbench.action.openSettings?\"positron.r.testing\")",
-        "when": "isRPackage && !config.positron.r.testing"
+        "contents": "R tests can appear here if the package uses testthat and the setting R: Testing is set to 'true'.\n[Adjust this setting](command:workbench.action.openSettings?\"r.testing\")",
+        "when": "isRPackage && !r.testingEnabled"
       },
       {
         "view": "testing",
         "contents": "Package does not appear to use testthat.\n[Configure testhat for R](command:r.useTestthat)",
-        "when": "isRPackage && config.positron.r.testing && !testthatIsConfigured"
+        "when": "isRPackage && r.testingEnabled && !testthatIsConfigured"
       },
       {
         "view": "testing",
         "contents": "No testthat tests found.\n[Add a test](command:r.useTest)",
-        "when": "isRPackage && config.positron.r.testing && testthatIsConfigured && !testthatHasTests"
+        "when": "isRPackage && r.testingEnabled && testthatIsConfigured && !testthatHasTests"
       },
       {
         "view": "debug",

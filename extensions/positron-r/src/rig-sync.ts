@@ -17,6 +17,7 @@ import { RIG_INSTALL_URL, parseRigMode, parseRigSyncError, readRigProject, rigEn
 import { RSessionManager } from './session-manager';
 import { RSession } from './session';
 import { rigWorkspaceFolder, rigWorkspaceRoot } from './workspace-root.js';
+import { R_CONFIG_SECTION } from './r-config-source';
 
 const execFileAsync = promisify(execFile);
 
@@ -174,7 +175,7 @@ export class RigProjectSync implements vscode.Disposable {
 		if (this._prompted || !root || !vscode.workspace.isTrusted) {
 			return;
 		}
-		const config = vscode.workspace.getConfiguration('positron.r');
+		const config = vscode.workspace.getConfiguration(R_CONFIG_SECTION);
 		if (config.get<boolean>(SYNC_PROMPT_SETTING) === false) {
 			return;
 		}

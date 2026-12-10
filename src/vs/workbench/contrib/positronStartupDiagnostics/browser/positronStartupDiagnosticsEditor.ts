@@ -361,17 +361,23 @@ class PositronStartupDiagnosticsContentProvider implements ITextModelContentProv
 		md.blank();
 		md.heading(3, 'R');
 		const rSettings: Array<[string, string]> = [
-			['positron.r.interpreters.default', 'Default R binary'],
-			['positron.r.customBinaries', 'Additional R binaries'],
-			['positron.r.customRootFolders', 'Additional root folders'],
-			['positron.r.interpreters.exclude', 'Excluded paths'],
-			['positron.r.interpreters.override', 'Override list'],
-			['positron.r.interpreters.condaDiscovery', 'Conda discovery (experimental)'],
-			['positron.r.interpreters.pixiDiscovery', 'Pixi discovery (experimental)'],
+			['r.interpreters.default', 'Default R binary'],
+			['r.customBinaries', 'Additional R binaries'],
+			['r.customRootFolders', 'Additional root folders'],
+			['r.interpreters.exclude', 'Excluded paths'],
+			['r.interpreters.override', 'Override list'],
+			['r.interpreters.condaDiscovery', 'Conda discovery (experimental)'],
+			['r.interpreters.pixiDiscovery', 'Pixi discovery (experimental)'],
 		];
 		for (const [key, _label] of rSettings) {
 			const value = this._configurationService.getValue(key);
 			md.li(`\`${key}\`: ${fmt(value)}`);
+			// The R extension still reads the deprecated `positron.r.*` alias
+			// when the `r.*` key is not set.
+			const deprecatedKey = `positron.${key}`;
+			if (isConfigured(this._configurationService.inspect(deprecatedKey))) {
+				md.li(`\`${deprecatedKey}\` (deprecated): ${fmt(this._configurationService.getValue(deprecatedKey))}`);
+			}
 		}
 	}
 

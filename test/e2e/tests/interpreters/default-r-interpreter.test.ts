@@ -33,7 +33,7 @@ test.describe('Default Interpreters - R', {
 
 			await deletePositronHistoryFiles();
 
-			await settings.set({ 'positron.r.interpreters.default': hiddenR().path }, { reload: true });
+			await settings.set({ 'r.interpreters.default': hiddenR().path }, { reload: true });
 		});
 
 		test('R - The default R and the Python recommendation both start in a folder with R and Python files', async function ({ sessions, hotKeys }) {
@@ -63,7 +63,7 @@ test.describe('Default Interpreters - R', {
 			await settings.remove(['interpreters.startupBehavior']);
 			await settings.set({
 				'[r]': { 'interpreters.startupBehavior': 'always' },
-				'positron.r.interpreters.default': hiddenR().path,
+				'r.interpreters.default': hiddenR().path,
 			}, { reload: true });
 		});
 

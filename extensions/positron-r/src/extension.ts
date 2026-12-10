@@ -10,6 +10,7 @@ import { registerCommands } from './commands';
 import { providePackageTasks } from './tasks';
 import { setContexts } from './contexts';
 import { setupTestExplorer, refreshTestExplorer } from './testing/testing';
+import { affectsRConfig } from './r-config';
 import { RRuntimeManager } from './runtime-manager';
 import { RigProjectSync } from './rig-sync';
 import { RSessionManager } from './session-manager';
@@ -86,7 +87,7 @@ export function activate(context: vscode.ExtensionContext) {
 	// Setup testthat test explorer.
 	setupTestExplorer(context);
 	vscode.workspace.onDidChangeConfiguration(async event => {
-		if (event.affectsConfiguration('positron.r.testing')) {
+		if (affectsRConfig(event, 'testing')) {
 			refreshTestExplorer(context);
 		}
 	});
