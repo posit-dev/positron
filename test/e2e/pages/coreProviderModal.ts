@@ -190,16 +190,18 @@ export class CoreProviderModal {
 	async login(provider: ModelProvider, options: LoginModelProviderOptions = {}) {
 		const { timeout = 15000 } = options;
 
-		// Positron's device-code dialog shows the code but not where to enter it, so the
-		// login URL is built from the auth host. Assistant's panel supplies the URL itself.
-		if (getProviderAuthType(provider) === 'oauth') {
-			const { verificationUrl, authHostEnvVar } = getOAuthConfig(provider);
-			const missingAuthHost = !verificationUrl && authHostEnvVar !== undefined && !process.env[authHostEnvVar];
-			test.skip(missingAuthHost, `${provider} sign-in through Positron's modal needs ${authHostEnvVar} in the environment`);
-		}
-
 		await test.step(`Connect to ${provider} in Positron's provider modal`, async () => {
 			await this.withModal(timeout, async () => {
+				// Positron's device-code dialog shows the code but not where to enter it, so the
+				// login URL is built from the auth host. Assistant's panel supplies the URL itself.
+				// The skip sits inside withModal because the modal is already open here, and
+				// withModal closes it on the way out.
+				if (getProviderAuthType(provider) === 'oauth') {
+					const { verificationUrl, authHostEnvVar } = getOAuthConfig(provider);
+					const missingAuthHost = !verificationUrl && authHostEnvVar !== undefined && !process.env[authHostEnvVar];
+					test.skip(missingAuthHost, `${provider} sign-in through Positron's modal needs ${authHostEnvVar} in the environment`);
+				}
+
 				// Already connected (e.g. a provider autoconfigured from the environment,
 				// such as AWS Bedrock via the credential chain): nothing to do. This is
 				// read from the modal's live state, not a guess from process.env, so it
