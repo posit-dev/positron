@@ -12,8 +12,10 @@ import { useEffect, useRef, useState } from 'react';
 // Other dependencies.
 import * as DOM from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { isAuxiliaryWindow } from '../../../../base/browser/window.js';
+import { isAuxiliaryWindow, mainWindow } from '../../../../base/browser/window.js';
 import { EditorActionBarFactory } from './editorActionBarFactory.js';
+import { useEditorGroup } from './editorGroupContext.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { PositronActionBarContextProvider } from '../../../../platform/positronActionBar/browser/positronActionBarContext.js';
 
@@ -59,8 +61,14 @@ export const EditorActionBar = (props: EditorActionBarProps) => {
 		return () => disposableStore.dispose();
 	}, [props.editorActionBarFactory, services.themeService]);
 
-	// Determine whether the window is an auxiliary window.
-	const auxiliaryWindow = ref.current ? isAuxiliaryWindow(DOM.getWindow(ref.current)) : undefined;
+	// Determine whether the window is an auxiliary window. The first render has no element
+	// yet. With the New UI on, the editor group says which window it is in, so that Move into
+	// New Window is disabled from the start. A view group's editor tab gets no later render
+	// that would correct it.
+	const editorGroup = useEditorGroup();
+	const auxiliaryWindow = ref.current
+		? isAuxiliaryWindow(DOM.getWindow(ref.current))
+		: isNewUIEnabled() && editorGroup ? editorGroup.windowId !== mainWindow.vscodeWindowId : undefined;
 
 	// Render.
 	return (

@@ -294,6 +294,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		await test.step('Session shows in the separate window and has left the main window', async () => {
 			await expect(separateWindow.getByRole('tab', { name: /^Session/ })).toBeVisible();
 			await expect(separateWindow.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
+			await expect(separateWindow.getByRole('button', { name: 'Move into new window' })).toBeDisabled();
 			await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
 			await rightColumn.expectOpenTabs(['Console']);
 		});
