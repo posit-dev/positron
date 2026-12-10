@@ -341,6 +341,25 @@ suite('McpFrontend', () => {
 			[path.basename(bridgePath(harness))]);
 	});
 
+	test('runs the bridge from the install folder when its copy cannot run', async function () {
+		if (process.platform !== 'win32') {
+			this.skip();
+		}
+		const harness = createHarness();
+		// Stands in for a copy that policy will not let start.
+		harness.supervisorPath = path.join(path.dirname(supervisorPath), 'blocked.cmd');
+		fs.writeFileSync(harness.supervisorPath, '@exit /b 1\r\n');
+
+		await harness.frontend.attach(harness.registry);
+
+		assert.deepStrictEqual(
+			{
+				variable: harness.environment.variables.get(SUPERVISOR_PATH_ENV_VAR),
+				launcher: fs.readFileSync(mcpLauncherPath(harness.storageUri), 'utf8').includes(harness.supervisorPath),
+			},
+			{ variable: harness.supervisorPath, launcher: true });
+	});
+
 	test('configures no agents when the launcher cannot be installed', async () => {
 		const harness = createHarness();
 		// A file where the launcher's directory belongs.

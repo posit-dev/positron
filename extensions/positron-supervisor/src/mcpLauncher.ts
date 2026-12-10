@@ -4,13 +4,18 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { execFile } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { promisify } from 'util';
 
 import { McpLaunch } from './McpAgents';
 import { mcpConnectionsDirectory } from './mcpConnection';
+import { summarizeError } from './util';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Where the launcher is kept: the connections directory, which does not move
@@ -51,7 +56,9 @@ export function mcpLauncherLaunch(storageUri: vscode.Uri): McpLaunch {
  * outlive Positron, and a running bridge would hold the install folder open
  * and fail the next update. The copy is named by its contents, since Windows
  * will not replace an executable while it runs; copies of other versions are
- * removed once no bridge is running them.
+ * removed once no bridge is running them. Where policy forbids running
+ * programs from the user's profile, as AppLocker can, the bridge runs from the
+ * install folder instead.
  *
  * @param storageUri The extension's global storage directory.
  * @param supervisorPath The supervisor binary.
@@ -88,6 +95,13 @@ export async function installMcpBridge(
 		} finally {
 			await fs.rm(temporary, { force: true });
 		}
+	}
+	try {
+		// Started as the launcher starts it.
+		await execFileAsync('cmd.exe', ['/d', '/c', '@', target, '--version'], { timeout: 10000 });
+	} catch (error) {
+		log(`Could not run ${target}, so the MCP bridge will run from ${supervisorPath}: ${summarizeError(error)}`);
+		return supervisorPath;
 	}
 	for (const entry of await fs.readdir(directory)) {
 		if (/^kcserver-[0-9a-f]{16}\.\w+$/.test(entry) && entry !== name) {
