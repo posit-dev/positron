@@ -15,7 +15,7 @@ test.use({
 });
 
 test.describe('Workbench - Workspace Trust', {
-	tag: [tags.WORKBENCH, tags.SESSIONS],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S, tags.SESSIONS],
 }, () => {
 
 	test('Python - Verify a session starts after the user trusts the folder', async function ({ app, sessions }) {

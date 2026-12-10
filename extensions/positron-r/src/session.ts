@@ -21,6 +21,7 @@ import { RPackageManager } from './packages';
 import { listMissingRPackages, rMissingPackageProbe } from './missingPackages';
 import { RMetadataExtra } from './r-installation';
 import { warnOnArkVersionMismatch } from './arkVersionCheck';
+import { QuartoParamsBinder } from './quarto-params-binder';
 
 /**
  * Longer than the 2 seconds `ArkLsp.deactivate()` waits for the client to
@@ -191,6 +192,10 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		this.onDidChangeRuntimeState(async (state) => {
 			await this.onStateChange(state);
 		});
+
+		if (metadata.sessionMode === positron.LanguageRuntimeSessionMode.Notebook) {
+			this._disposables.push(new QuartoParamsBinder(this));
+		}
 	}
 
 	onDidEndSession: vscode.Event<positron.LanguageRuntimeExit>;
@@ -301,6 +306,59 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		} else {
 			throw new Error(`Cannot call method '${method}'; kernel not started`);
 		}
+	}
+
+	/**
+	 * Execute R code silently without showing in the console.
+	 * @param code The R code to execute
+	 * @param token Optional cancellation token - if cancelled, interrupts the R session
+	 */
+	async executeSilently(code: string, token?: vscode.CancellationToken): Promise<void> {
+		if (token?.isCancellationRequested) {
+			throw new vscode.CancellationError();
+		}
+
+		const id = randomUUID();
+
+		const promise = new Promise<void>((resolve, reject) => {
+			// Register cancellation handler to interrupt R execution
+			const cancelDisp = token?.onCancellationRequested(async () => {
+				await positron.runtime.interruptSession(this.metadata.sessionId);
+				reject(new vscode.CancellationError());
+				disp.dispose();
+			});
+
+			const disp = this.onDidReceiveRuntimeMessage((msg) => {
+				if (msg.parent_id !== id) {
+					return;
+				}
+
+				if (msg.type === positron.LanguageRuntimeMessageType.State) {
+					const stateMsg = msg as positron.LanguageRuntimeState;
+					if (stateMsg.state === positron.RuntimeOnlineState.Idle) {
+						resolve();
+						disp.dispose();
+						cancelDisp?.dispose();
+					}
+				}
+
+				if (msg.type === positron.LanguageRuntimeMessageType.Error) {
+					const errorMsg = msg as positron.LanguageRuntimeError;
+					reject(new Error(errorMsg.message));
+					disp.dispose();
+					cancelDisp?.dispose();
+				}
+			});
+		});
+
+		this.execute(
+			code,
+			id,
+			positron.RuntimeCodeExecutionMode.Silent,
+			positron.RuntimeErrorBehavior.Continue
+		);
+
+		return promise;
 	}
 
 	evaluate(code: string): Promise<positron.EvalResult> {

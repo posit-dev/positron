@@ -32,6 +32,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { CreateAIDiagnosticReportAction } from './aiDiagnostics.js';
 import { PositAssistantErrorActionHandlerContribution } from './positAssistantErrorActionHandler.js';
+import { NewFolderGenerateWithAIContribution } from './newFolderGenerateWithAI.js';
 import './errorActionHandlerService.js';
 import './positronEditReviewService.js';
 // Importing this module also registers the `ai.enabled` main switch for Positron's AI features.
@@ -44,6 +45,9 @@ import './providerStatusCommand.js';
 
 // Register the `positronAssistant.getAiSettingKeys` command.
 import './aiSettingKeysCommand.js';
+
+// Register the `positron.mcp.showConnectionDialog` command.
+import './mcpConnectionDialogCommand.js';
 
 // Register the commit message generation feature.
 registerCommitMessageGeneration();
@@ -187,4 +191,5 @@ Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench).regi
 // The quick fixes follow the active handler as it changes, and Posit Assistant
 // only registers once extensions are, so there's no need to block startup.
 registerWorkbenchContribution2(PositAssistantErrorActionHandlerContribution.ID, PositAssistantErrorActionHandlerContribution, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(NewFolderGenerateWithAIContribution.ID, NewFolderGenerateWithAIContribution, WorkbenchPhase.AfterRestored);
 

@@ -118,6 +118,7 @@ export const showNewFolderFlowModalDialog = async (): Promise<void> => {
 						uvPythonVersion: result.uvPythonVersion,
 						useRenv: result.useRenv,
 						openInNewWindow: result.openInNewWindow,
+						generateWithAIPrompt: result.generateWithAIPrompt,
 					};
 
 					// Store the new folder configuration.
