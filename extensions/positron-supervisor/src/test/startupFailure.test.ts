@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { AxiosError } from 'axios';
+import { AxiosError, AxiosResponse } from 'axios';
 import { StartupError } from '../kcclient/api';
 import { summarizeStartupFailure } from '../util';
 
@@ -20,8 +20,9 @@ suite('summarizeStartupFailure', () => {
 	function startFailedError(startupError: StartupError): AxiosError {
 		const err = new AxiosError('Request failed with status code 500');
 		err.status = 500;
-		// @ts-ignore -- response is normally populated by axios on a real request
-		err.response = { status: 500, data: startupError };
+		// A real response also has headers, a config, and a status text,
+		// which summarizeStartupFailure does not read.
+		err.response = { status: 500, data: startupError } as AxiosResponse;
 		return err;
 	}
 
