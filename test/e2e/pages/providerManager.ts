@@ -29,7 +29,9 @@ const MODAL_CLOSE_BUTTON = `${MODAL_EDITOR} .modal-editor-action-container .codi
 const PROVIDER_LIST = '[data-testid="provider-list"]';
 // The list holds only providers that are set up, being checked, or need attention; the rest are items in the Add menu.
 const PROVIDER_ROW = (provider: ModelProvider) => `[data-testid="provider-list-connected"] [data-testid="provider-card-${provider}"]`;
-// A row carries no state attribute; a row that needs attention is told apart only by its tint.
+// Posit Assistant states for a row whose credential works: `connected` for a key, `signed-in` for OAuth.
+const CONNECTED_ROW_STATE = '[data-row-state="connected"], [data-row-state="signed-in"]';
+// An Assistant build without `data-row-state` shows a row that needs attention only by its tint.
 const ATTENTION_ROW = '.bg-error, .bg-warning';
 const CHECKING_TEXT = 'Checking';
 const CONNECT_ROW_ACTION = '[data-row-action="connect"], [data-row-action="sign-in"]';
@@ -320,9 +322,12 @@ export class ProviderManager {
 
 	/** The provider's row while it is connected: in the list, checked, healthy, and with no Connect left to do. */
 	private connectedRow(frame: FrameLocator, provider: ModelProvider): Locator {
-		return frame.locator(`${PROVIDER_ROW(provider)}:not(${ATTENTION_ROW})`)
+		const row = PROVIDER_ROW(provider);
+		// The Assistant release pinned in product.json can be older than the attribute; remove this once it has it.
+		const withoutState = frame.locator(`${row}:not([data-row-state]):not(${ATTENTION_ROW})`)
 			.filter({ hasNotText: CHECKING_TEXT })
 			.filter({ hasNot: frame.locator(CONNECT_ROW_ACTION) });
+		return frame.locator(`${row}:is(${CONNECTED_ROW_STATE})`).or(withoutState);
 	}
 
 	/** Fails with `message` unless the provider's row shows as connected within `timeout`. */
