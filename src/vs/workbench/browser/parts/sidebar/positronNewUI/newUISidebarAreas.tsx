@@ -12,9 +12,12 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
+import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 import { IViewDescriptorService } from '../../../../common/views.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { AI_ENABLED_KEY, isAIEnabled, isDataConnectionsEnabled, SETUP_COLLAPSED_STORAGE_KEY, SetupRowDefinition, visibleSetupRows } from '../../../../services/positronNewUI/common/newUISetup.js';
@@ -23,7 +26,14 @@ import { IPaneCompositePart } from '../../paneCompositePart.js';
 import { FOOTER_ROW_HEIGHT, NewUIFooterRow } from './newUIFooterRow.js';
 import { showMoreMenu } from './newUIMoreButton.js';
 import { NewUISetupList, setupListHeight } from './newUISetupList.js';
+import { NewUISidebarTop, SIDEBAR_TOP_HEIGHT } from './newUISidebarTop.js';
 import { NEW_UI_CONTENT_ID, NewUIViewList, NewUIViewRow, viewListHeight, viewRowElementId } from './newUIViewList.js';
+
+/** The command the Command Palette button runs. */
+const SHOW_COMMANDS_COMMAND_ID = 'workbench.action.showCommands';
+
+/** How much the folder name and the button pull the view list up, in pixels. Keep in sync with newUISidebarTop.css. */
+const VIEW_LIST_TOP_OVERLAP = 4;
 
 /** The class the side bar gets while the New UI is on. The CSS hangs off it. */
 export const NEW_UI_SIDEBAR_CLASS = 'positron-new-ui';
@@ -33,7 +43,8 @@ export type NewUISidebarPart = Pick<IPaneCompositePart, 'onDidPaneCompositeOpen'
 
 /**
  * The header and footer of the left column while the New UI is on. The
- * header holds the view rows and More. The footer holds Setup above the app
+ * header holds the folder name, the Command Palette button, the view rows,
+ * and More. The footer holds Setup above the app
  * menu, Manage, and Accounts row.
  *
  * Heights come from row counts and fixed row heights, never from measuring
@@ -51,6 +62,7 @@ export class NewUISidebarAreas extends Disposable {
 	private _headerHeight = 0;
 	private _footerHeight = 0;
 
+	private readonly _topRenderer: PositronReactRenderer;
 	private readonly _viewListRenderer: PositronReactRenderer;
 	private readonly _setupRenderer: PositronReactRenderer;
 
@@ -80,12 +92,25 @@ export class NewUISidebarAreas extends Disposable {
 		@IContextMenuService private readonly _contextMenuService: IContextMenuService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IKeybindingService private readonly _keybindingService: IKeybindingService,
+		@ILabelService private readonly _labelService: ILabelService,
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
+		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
 	) {
 		super();
+
+		// The folder name and the Command Palette button.
+		const topContainer = append(this.header, $('.positron-new-ui-sidebar-top-container'));
+		this._topRenderer = this._register(new PositronReactRenderer(topContainer));
+		this._register(Event.any<unknown>(
+			this._workspaceContextService.onDidChangeWorkbenchState,
+			this._workspaceContextService.onDidChangeWorkspaceFolders,
+			this._workspaceContextService.onDidChangeWorkspaceName,
+			this._keybindingService.onDidUpdateKeybindings,
+		)(() => this.renderTop()));
 
 		// The view rows and More.
 		const viewListContainer = append(this.header, $('.positron-new-ui-view-list-container'));
@@ -122,6 +147,7 @@ export class NewUISidebarAreas extends Disposable {
 			this._contentArea.setAttribute('role', 'tabpanel');
 		}
 
+		this.renderTop();
 		this.renderViewList();
 		this.renderSetup();
 		this.updateHeights(false);
@@ -148,6 +174,29 @@ export class NewUISidebarAreas extends Disposable {
 	private update(): void {
 		this.renderViewList();
 		this.updateHeights(true);
+	}
+
+	private renderTop(): void {
+		const workspace = this._workspaceContextService.getWorkspace();
+		const folderName = this._workspaceContextService.getWorkbenchState() === WorkbenchState.EMPTY
+			? undefined
+			: this._labelService.getWorkspaceLabel(workspace);
+		this._topRenderer.render(
+			<NewUISidebarTop
+				folderName={folderName}
+				shortcut={this._keybindingService.lookupKeybinding(SHOW_COMMANDS_COMMAND_ID)?.getLabel() ?? undefined}
+				onOpenCommandPalette={() => this.runCommand(SHOW_COMMANDS_COMMAND_ID)}
+			/>
+		);
+	}
+
+	/** Runs a command. A failed command shows an error, and focus stays where it was. */
+	private async runCommand(commandId: string): Promise<void> {
+		try {
+			await this._commandService.executeCommand(commandId);
+		} catch (error) {
+			this._notificationService.error(error);
+		}
 	}
 
 	private renderViewList(): void {
@@ -254,16 +303,12 @@ export class NewUISidebarAreas extends Disposable {
 			await this.openContainer(row.containerId, true);
 			return;
 		}
-		try {
-			await this._commandService.executeCommand(row.commandId);
-		} catch (error) {
-			this._notificationService.error(error);
-		}
+		await this.runCommand(row.commandId);
 	}
 
 	/** Works out the header and footer heights from their row counts. */
 	private updateHeights(notify: boolean): void {
-		const headerHeight = viewListHeight(viewRowContainerIds(this.activeContainerId).length);
+		const headerHeight = SIDEBAR_TOP_HEIGHT - VIEW_LIST_TOP_OVERLAP + viewListHeight(viewRowContainerIds(this.activeContainerId).length);
 		const footerHeight = setupListHeight(this.setupRows.length, this.setupCollapsed) + FOOTER_ROW_HEIGHT;
 		if (headerHeight === this._headerHeight && footerHeight === this._footerHeight) {
 			return;

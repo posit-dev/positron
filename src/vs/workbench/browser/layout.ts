@@ -66,6 +66,7 @@ import { localize } from '../../nls.js';
 // --- Start Positron ---
 import { windowStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey } from '../services/positronNewUI/common/newUIStorageKeys.js';
 import { isNewUIEnabled } from '../services/positronNewUI/common/newUIStartup.js';
+import { isTopActionBarHidden } from '../services/positronNewUI/common/newUITopBar.js';
 import { rightColumnTabsToRestore } from '../services/positronNewUI/common/newUIRightColumn.js';
 // --- End Positron ---
 
@@ -2105,6 +2106,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 	// --- Start Positron ---
 	private setPositronTopActionBarHidden(hidden: boolean, _skipLayout?: boolean): void {
+		hidden = isTopActionBarHidden(hidden);
 		this.stateModel.setRuntimeValue(LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN, hidden);
 		this.workbenchGrid.setViewVisible(this.positronTopActionBarPartView, !hidden);
 	}
@@ -3472,7 +3474,7 @@ class LayoutStateModel extends Disposable {
 
 		// --- Start Positron ---
 		if (configurationChangeEvent.affectsConfiguration(LayoutSettings.TOP_ACTION_BAR_VISIBLE)) {
-			this.setRuntimeValueAndFire(LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN, !this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE));
+			this.setRuntimeValueAndFire(LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN, isTopActionBarHidden(!this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE)));
 		}
 		// --- End Positron ---
 
@@ -3515,7 +3517,7 @@ class LayoutStateModel extends Disposable {
 		this.stateCache.set(LayoutStateKeys.ACTIVITYBAR_HIDDEN.name, this.isActivityBarHidden());
 		this.stateCache.set(LayoutStateKeys.STATUSBAR_HIDDEN.name, !this.configurationService.getValue(LegacyWorkbenchLayoutSettings.STATUSBAR_VISIBLE));
 		// --- Start Positron ---
-		this.stateCache.set(LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN.name, !this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE));
+		this.stateCache.set(LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN.name, isTopActionBarHidden(!this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE)));
 		// --- End Positron ---
 		this.stateCache.set(LayoutStateKeys.SIDEBAR_POSITON.name, positionFromString(this.configurationService.getValue(LegacyWorkbenchLayoutSettings.SIDEBAR_POSITION) ?? 'left'));
 
@@ -3746,7 +3748,7 @@ class LayoutStateModel extends Disposable {
 					break;
 				// --- Start Positron ---
 				case LayoutStateKeys.POSITRON_TOP_ACTION_BAR_HIDDEN:
-					this.stateCache.set(key.name, !this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE));
+					this.stateCache.set(key.name, isTopActionBarHidden(!this.configurationService.getValue(LayoutSettings.TOP_ACTION_BAR_VISIBLE)));
 					break;
 				// --- End Positron ---
 			}

@@ -168,8 +168,8 @@ class MoveViewGroupToRightColumnAction extends Action2 {
 
 /**
  * Sets up view groups in editor tabs. With the New UI off, it only runs the
- * cleanup check: no editor pane, command, or menu item is registered, and the
- * service that moves view groups is not created.
+ * cleanup check: no editor pane, command, or menu item is registered. The
+ * service that moves view groups does nothing with the New UI off.
  */
 export class PositronViewGroupEditorContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.positronViewGroupEditor';
