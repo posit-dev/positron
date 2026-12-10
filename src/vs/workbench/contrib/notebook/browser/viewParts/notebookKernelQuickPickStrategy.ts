@@ -571,6 +571,13 @@ export class KernelPickerMRUStrategy extends KernelPickerStrategyBase {
 		if (pick.id === LANGUAGE_RUNTIME_SELECT_LEGACY_NOTEBOOK_RUNTIME_ID) {
 			this._handleKernelQuickPick(pick, editor);
 		}
+
+		// The kernel sources moved into this quickpick from "Select Another", which was the
+		// only place that opened an extension's group of kernels, so open the group here.
+		if (isGroupedKernelsPick(pick)) {
+			await this._selectOneKernel(editor.textModel, pick.label, pick.kernels);
+			return true;
+		}
 		// --- End Positron ---
 
 		return super._handleQuickPick(editor, pick, items);

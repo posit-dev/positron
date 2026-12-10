@@ -87,6 +87,13 @@ export interface PlotResult {
 	 */
 	settings?: PlotRenderSettings;
 
+	/**
+	 * The number of pixels per inch, at a pixel ratio of 1, that the plot
+	 * was drawn at. Used to convert the rendered pixel size to inches. If
+	 * absent, the frontend assumes a default for the plot's language.
+	 */
+	pixels_per_inch?: number;
+
 }
 
 /**

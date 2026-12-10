@@ -1221,10 +1221,15 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 		// this duplicates it. When it's a non-console session (e.g. a notebook
 		// console), this starts a fresh console session in the same environment
 		// rather than treating it as an error.
+		//
+		// In both cases, the new session uses the runtime's default name
+		// rather than the current session's name. The current session can
+		// have a special name (e.g. "Shiny" for a Shiny app console) that
+		// does not apply to the new session.
 		if (currentSession.metadata.sessionMode === LanguageRuntimeSessionMode.Console) {
 			await runtimeSessionService.startNewRuntimeSession(
 				currentSession.runtimeMetadata.runtimeId,
-				currentSession.dynState.sessionName,
+				currentSession.runtimeMetadata.runtimeName,
 				LanguageRuntimeSessionMode.Console,
 				undefined,
 				{ id: SessionStartReasonId.DuplicatedConsoleSession },
