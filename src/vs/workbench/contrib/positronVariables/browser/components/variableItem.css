@@ -133,3 +133,16 @@
 	cursor: auto;
 	opacity: 0.6;
 }
+
+.variable-item.pending .name-value,
+.variable-item.pending .details-column {
+	opacity: 0.6;
+}
+
+.variable-item .load-state-icon {
+	margin-right: 4px;
+}
+
+.variable-item.failed .load-state-icon {
+	color: var(--vscode-errorForeground);
+}

@@ -1,0 +1,321 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { localize, localize2 } from '../../../../nls.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { ICommandMetadata, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { getErrorMessage } from '../../../../base/common/errors.js';
+import { toAction } from '../../../../base/common/actions.js';
+import { IRuntimeSuspendBlocker, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { LANGUAGE_RUNTIME_ACTION_CATEGORY } from '../common/languageRuntime.js';
+
+const category = { value: LANGUAGE_RUNTIME_ACTION_CATEGORY, original: 'Interpreter' };
+
+const SUSPEND_ENABLED = ContextKeyExpr.equals('config.kernelSupervisor.suspend.enabled', true);
+
+/** Blocker kinds the user can accept by suspending anyway. */
+const SOFT_BLOCKERS = new Set(['unserializable', 'child_processes']);
+
+const canSuspend = (session: ILanguageRuntimeSession) => {
+	const state = session.getRuntimeState();
+	return !!session.checkSuspend &&
+		(state === RuntimeState.Idle || state === RuntimeState.Ready || state === RuntimeState.Busy);
+};
+
+const isSuspended = (session: ILanguageRuntimeSession) =>
+	session.getRuntimeState() === RuntimeState.Suspended;
+
+const describeBlockers = (blockers: IRuntimeSuspendBlocker[]) =>
+	blockers.map(b => b.objects?.length ? `${b.message} (${b.objects.join(', ')})` : b.message).join('\n');
+
+/** The services the suspend actions use, taken before any await. */
+interface ISuspendServices {
+	readonly sessionService: IRuntimeSessionService;
+	readonly notificationService: INotificationService;
+	readonly dialogService: IDialogService;
+	readonly quickInputService: IQuickInputService;
+	readonly consoleService: IPositronConsoleService;
+	readonly commandService: ICommandService;
+}
+
+function getServices(accessor: ServicesAccessor): ISuspendServices {
+	return {
+		sessionService: accessor.get(IRuntimeSessionService),
+		notificationService: accessor.get(INotificationService),
+		dialogService: accessor.get(IDialogService),
+		quickInputService: accessor.get(IQuickInputService),
+		consoleService: accessor.get(IPositronConsoleService),
+		commandService: accessor.get(ICommandService),
+	};
+}
+
+/**
+ * Shows a suspend or resume error with a link to the supervisor log.
+ */
+function showError({ notificationService, commandService }: ISuspendServices, message: string) {
+	notificationService.notify({
+		severity: Severity.Error,
+		message,
+		actions: {
+			primary: [toAction({
+				id: 'positron.suspend.showSupervisorLog',
+				label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
+				run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
+			})]
+		}
+	});
+}
+
+/**
+ * Finds the session to act on: the given one, the foreground one, or one the
+ * user picks from those that match.
+ */
+async function resolveSession(
+	{ sessionService, quickInputService, notificationService }: ISuspendServices,
+	sessionId: unknown,
+	mode: 'foreground' | 'pick',
+	filter: (session: ILanguageRuntimeSession) => boolean,
+	title: string
+): Promise<ILanguageRuntimeSession | undefined> {
+	if (typeof sessionId === 'string') {
+		return sessionService.getSession(sessionId);
+	}
+	if (mode === 'foreground') {
+		return sessionService.foregroundSession;
+	}
+	const sessions = sessionService.activeSessions.filter(filter);
+	if (!sessions.length) {
+		notificationService.info(localize('positron.suspend.noSessions', "No sessions are available."));
+		return undefined;
+	}
+	const pick = await quickInputService.pick(
+		sessions.map(s => ({ id: s.sessionId, label: s.dynState.sessionName, description: s.getRuntimeState() })),
+		{ title }
+	);
+	return pick && sessionService.getSession(pick.id);
+}
+
+/**
+ * Suspends a session: a dry run first, then a confirmation when something
+ * would be lost.
+ */
+async function suspendSession(services: ISuspendServices, session: ILanguageRuntimeSession) {
+	const { notificationService, dialogService, sessionService } = services;
+	const name = session.dynState.sessionName;
+	if (!canSuspend(session)) {
+		notificationService.info(localize('positron.suspend.cannot', "{0} can't be suspended now.", name));
+		return;
+	}
+	try {
+		const check = await session.checkSuspend!();
+		const hard = check.blockers.filter(b => !SOFT_BLOCKERS.has(b.kind));
+		if (hard.length) {
+			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, describeBlockers(hard)));
+			return;
+		}
+		let force = false;
+		if (check.blockers.length) {
+			const { confirmed } = await dialogService.confirm({
+				message: localize('positron.suspend.confirm', "Suspend {0}?", name),
+				detail: localize('positron.suspend.confirmDetail', "These will not be saved:\n{0}", describeBlockers(check.blockers)),
+				primaryButton: localize('positron.suspend.anyway', "Suspend Anyway"),
+			});
+			if (!confirmed) {
+				return;
+			}
+			force = true;
+		}
+		await sessionService.suspendSession(session.sessionId, force);
+	} catch (err) {
+		showError(services, getErrorMessage(err));
+	}
+}
+
+async function resumeSession(services: ISuspendServices, session: ILanguageRuntimeSession) {
+	try {
+		await services.sessionService.resumeSession(session.sessionId);
+	} catch (err) {
+		showError(services, localize('positron.suspend.resumeFailed',
+			"Could not resume {0}: {1}", session.dynState.sessionName, getErrorMessage(err)));
+	}
+}
+
+async function restoreSession(services: ISuspendServices, sessionId: unknown, action: RuntimeRestoreAction) {
+	const session = await resolveSession(services, sessionId, 'foreground', () => true, '');
+	if (!session?.restore) {
+		return;
+	}
+	try {
+		await session.restore(action);
+	} catch (err) {
+		services.notificationService.error(getErrorMessage(err));
+	}
+}
+
+const sessionIdArg: Pick<ICommandMetadata, 'args'> = {
+	args: [{
+		name: 'sessionId',
+		description: 'The ID of the session. When omitted, the command picks or uses the foreground session.',
+		isOptional: true,
+		schema: { type: 'string' },
+	}]
+};
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.suspendSession',
+			title: localize2('positron.suspend.suspendSession', "Suspend Interpreter Session..."),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Suspend a session', ...sessionIdArg },
+		});
+	}
+	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+		const services = getServices(accessor);
+		const session = await resolveSession(services, sessionId, 'pick', canSuspend,
+			localize('positron.suspend.pickSuspend', "Select Session To Suspend"));
+		if (session) {
+			await suspendSession(services, session);
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.suspendActiveSession',
+			title: localize2('positron.suspend.suspendActiveSession', "Suspend Active Interpreter Session"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+		});
+	}
+	async run(accessor: ServicesAccessor) {
+		const services = getServices(accessor);
+		const session = services.sessionService.foregroundSession;
+		if (session) {
+			await suspendSession(services, session);
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: RESUME_SESSION_COMMAND_ID,
+			title: localize2('positron.suspend.resumeSession', "Resume Interpreter Session..."),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Resume a suspended session', ...sessionIdArg },
+		});
+	}
+	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+		const services = getServices(accessor);
+		const session = await resolveSession(services, sessionId, 'pick', isSuspended,
+			localize('positron.suspend.pickResume', "Select Session To Resume"));
+		if (session) {
+			await resumeSession(services, session);
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.resumeActiveSession',
+			title: localize2('positron.suspend.resumeActiveSession', "Resume Active Interpreter Session"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+		});
+	}
+	async run(accessor: ServicesAccessor) {
+		const services = getServices(accessor);
+		const session = services.sessionService.foregroundSession;
+		if (session) {
+			await resumeSession(services, session);
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: CANCEL_SUSPEND_COMMAND_ID,
+			title: localize2('positron.suspend.cancel', "Cancel Suspending Interpreter Session"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Cancel a suspend in progress', ...sessionIdArg },
+		});
+	}
+	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+		const services = getServices(accessor);
+		const session = await resolveSession(services, sessionId, 'foreground', () => true, '');
+		try {
+			await session?.cancelSuspend?.();
+		} catch (err) {
+			services.notificationService.error(getErrorMessage(err));
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: DELETE_SESSION_COMMAND_ID,
+			title: localize2('positron.suspend.delete', "Delete Interpreter Session"),
+			category,
+			metadata: { description: 'Delete a session; a suspended session loses its saved state', ...sessionIdArg },
+		});
+	}
+	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+		if (typeof sessionId === 'string') {
+			await accessor.get(IPositronConsoleService).deleteConsole(sessionId);
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.pauseRestore',
+			title: localize2('positron.suspend.pauseRestore', "Pause Restoring Interpreter Session"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Pause loading saved objects', ...sessionIdArg },
+		});
+	}
+	run(accessor: ServicesAccessor, sessionId?: unknown) {
+		return restoreSession(getServices(accessor), sessionId, 'pause');
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.continueRestore',
+			title: localize2('positron.suspend.continueRestore', "Continue Restoring Interpreter Session"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Continue loading saved objects', ...sessionIdArg },
+		});
+	}
+	run(accessor: ServicesAccessor, sessionId?: unknown) {
+		return restoreSession(getServices(accessor), sessionId, 'load');
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.discardUnrestored',
+			title: localize2('positron.suspend.discard', "Discard Unrestored Objects"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+			metadata: { description: 'Discard saved objects that are not loaded yet', ...sessionIdArg },
+		});
+	}
+	run(accessor: ServicesAccessor, sessionId?: unknown) {
+		return restoreSession(getServices(accessor), sessionId, 'discard');
+	}
+});

@@ -39,6 +39,7 @@ export const enum PositronConsoleState {
 	Offline = 'Offline',
 	Exiting = 'Exiting',
 	Exited = 'Exited',
+	Suspended = 'Suspended',
 	Disconnected = 'Disconnected'
 }
 
@@ -264,6 +265,9 @@ export enum SessionAttachMode {
 
 	/** The console is reattaching to a connected session */
 	Connected = 'connected',
+
+	/** The console is attaching to a resuming session */
+	Resuming = 'resuming',
 }
 
 /**
@@ -322,6 +326,11 @@ export interface IPositronConsoleInstance {
 	 * Gets the state.
 	 */
 	readonly state: PositronConsoleState;
+
+	/**
+	 * The saved object being restored, once it has taken a while to load.
+	 */
+	readonly restoringObject: { name: string; bytes: number } | undefined;
 
 	/**
 	 * Gets the metadata for the runtime session itself.
@@ -388,6 +397,11 @@ export interface IPositronConsoleInstance {
 	 * The onDidChangeState event.
 	 */
 	readonly onDidChangeState: Event<PositronConsoleState>;
+
+	/**
+	 * The onDidChangeRestoringObject event.
+	 */
+	readonly onDidChangeRestoringObject: Event<{ name: string; bytes: number } | undefined>;
 
 	/**
 	 * The onDidChangeWordWrap event.

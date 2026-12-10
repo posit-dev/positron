@@ -149,6 +149,42 @@
             "%configuration.transport.tcp.label%"
           ],
           "default": "ipc"
+        },
+        "kernelSupervisor.suspend.enabled": {
+          "scope": "window",
+          "type": "boolean",
+          "default": false,
+          "tags": [
+            "experimental"
+          ],
+          "description": "%configuration.suspend.enabled.description%"
+        },
+        "kernelSupervisor.suspend.location": {
+          "scope": "machine",
+          "type": "string",
+          "default": "",
+          "description": "%configuration.suspend.location.description%"
+        },
+        "kernelSupervisor.suspend.maxSizeMB": {
+          "scope": "machine",
+          "type": "number",
+          "default": 5120,
+          "minimum": 1,
+          "description": "%configuration.suspend.maxSizeMB.description%"
+        },
+        "kernelSupervisor.suspend.unserializableObjects": {
+          "scope": "window",
+          "type": "string",
+          "enum": [
+            "skip",
+            "block"
+          ],
+          "enumDescriptions": [
+            "%configuration.suspend.unserializableObjects.skip.description%",
+            "%configuration.suspend.unserializableObjects.block.description%"
+          ],
+          "default": "skip",
+          "description": "%configuration.suspend.unserializableObjects.description%"
         }
       }
     },

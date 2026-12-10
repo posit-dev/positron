@@ -100,6 +100,24 @@ export const VariablesCore = (props: VariablesCoreProps) => {
 			if (positronVariablesContext.activePositronVariablesInstance.status === RuntimeClientStatus.Busy) {
 				setProgressBar(100);
 			}
+
+			// Show how much of a resumed session's saved state has loaded.
+			const session = positronVariablesContext.activePositronVariablesInstance.session;
+			if (session.onDidChangeRestoreProgress) {
+				disposables.add(session.onDidChangeRestoreProgress(progress => {
+					if (progress.state !== 'loading' || !progress.total_bytes || !progressRef.current) {
+						clearProgressBar();
+						return;
+					}
+					if (!progressBar) {
+						clearProgressBar();
+						progressRef.current.replaceChildren();
+						progressBar = new ProgressBar(progressRef.current);
+						progressBar.total(progress.total_bytes);
+					}
+					progressBar.setWorked(progress.loaded_bytes);
+				}));
+			}
 		}
 
 		return () => {

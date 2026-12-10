@@ -130,6 +130,12 @@ declare module 'positron' {
 
 		/** The user has interrupted a busy runtime, but the runtime is not idle yet. */
 		Interrupting = 'interrupting',
+
+		/** The runtime is saving its state so that its process can exit. */
+		Suspending = 'suspending',
+
+		/** The runtime's state is saved and its process has exited; it can be resumed. */
+		Suspended = 'suspended',
 	}
 
 	/**
@@ -389,6 +395,65 @@ declare module 'positron' {
 		 */
 		process_id?: number;
 	}
+
+	/**
+	 * Something that prevents a runtime session from being suspended.
+	 */
+	export interface RuntimeSuspendBlocker {
+		/** The kind of blocker, e.g. `busy`, `prompt`, `unserializable`, `child_processes` */
+		kind: string;
+
+		/** A message suitable for display */
+		message: string;
+
+		/** The names of the objects involved, if any */
+		objects?: string[];
+	}
+
+	/**
+	 * The result of checking whether a runtime session can be suspended.
+	 */
+	export interface RuntimeSuspendCheck {
+		/** Everything that would prevent or complicate the suspend */
+		blockers: RuntimeSuspendBlocker[];
+
+		/** An estimate of the bytes that would be written, if known */
+		estimate_bytes?: number;
+
+		/** The number of objects that would be saved, if known */
+		object_count?: number;
+	}
+
+	/**
+	 * Progress of a runtime session's suspend, as reported by its kernel.
+	 */
+	export interface RuntimeSuspendProgress {
+		objects_done?: number;
+		objects_total?: number;
+		bytes_done?: number;
+		/** The name of the object being saved */
+		current?: string;
+	}
+
+	/**
+	 * Progress of loading the saved state of a resumed runtime session.
+	 */
+	export interface RuntimeRestoreProgress {
+		state: 'preparing' | 'loading' | 'paused' | 'complete' | 'failed';
+		pause_reason?: 'user' | 'low_memory' | 'interrupted';
+		total_bytes: number;
+		loaded_bytes: number;
+		total_objects: number;
+		loaded_objects: number;
+		failed_objects: number;
+		/** The object being loaded, if any */
+		current?: { name: string; bytes: number };
+	}
+
+	/**
+	 * An action on the saved state of a resumed runtime session.
+	 */
+	export type RuntimeRestoreAction = 'load' | 'pause' | 'discard';
 
 	/**
 	 * LanguageRuntimeClearOutput is a LanguageRuntimeMessage instructing the frontend to clear the
@@ -1981,6 +2046,45 @@ declare module 'positron' {
 		 * if available.
 		 */
 		getLaunchInfo?(): LanguageRuntimeLaunchInfo | undefined;
+
+		/**
+		 * Checks whether the session can be suspended, without suspending it.
+		 * Sessions that implement this also implement the other suspend methods.
+		 */
+		checkSuspend?(): Thenable<RuntimeSuspendCheck>;
+
+		/**
+		 * Suspends the session: saves its state and ends its process. Resolves
+		 * when the session is suspended; rejects if the suspend fails, is
+		 * cancelled or is blocked, in which case the session keeps running.
+		 *
+		 * @param force Suspend even if objects can't be saved or child
+		 *   processes are running.
+		 */
+		suspend?(force: boolean): Thenable<void>;
+
+		/** Cancels a suspend in progress. */
+		cancelSuspend?(): Thenable<void>;
+
+		/**
+		 * Resumes a suspended session with a new process. Resolves when the
+		 * session is ready; its saved state keeps loading in the background.
+		 */
+		resume?(): Thenable<LanguageRuntimeInfo>;
+
+		/**
+		 * Acts on the saved state of a resumed session.
+		 *
+		 * @param action The action to take
+		 * @param names The objects to act on; all when absent
+		 */
+		restore?(action: RuntimeRestoreAction, names?: string[]): Thenable<void>;
+
+		/** Fires when the session's suspend progress changes */
+		onDidChangeSuspendProgress?: vscode.Event<RuntimeSuspendProgress>;
+
+		/** Fires when the session's restore progress changes */
+		onDidChangeRestoreProgress?: vscode.Event<RuntimeRestoreProgress>;
 
 
 		/**

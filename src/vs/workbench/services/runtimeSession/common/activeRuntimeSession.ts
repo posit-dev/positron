@@ -164,6 +164,8 @@ export class ActiveRuntimeSession extends Disposable {
 				return 'restart';
 			case RuntimeStartMode.Reconnecting:
 				return 'reconnect';
+			case RuntimeStartMode.Resuming:
+				return 'resume';
 			default:
 				return 'new';
 		}

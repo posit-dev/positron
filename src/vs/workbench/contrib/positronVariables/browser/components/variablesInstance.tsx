@@ -28,6 +28,9 @@ import { RuntimeClientState } from '../../../../services/languageRuntime/common/
 import { IVariableItem } from '../../../../services/positronVariables/common/interfaces/variableItem.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
+import { localize } from '../../../../../nls.js';
+import { IRuntimeRestoreProgress, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { RESUME_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 
 /**
  * Constants.
@@ -160,6 +163,10 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const [focused, setFocused] = useState(false);
 	const [clientState, setClientState] = useState(props.positronVariablesInstance.state);
+	const [suspended, setSuspended] = useState(
+		props.positronVariablesInstance.session.getRuntimeState() === RuntimeState.Suspended);
+	const [restoreProgress, setRestoreProgress] = useState<IRuntimeRestoreProgress | undefined>(
+		props.positronVariablesInstance.session.restoreProgress);
 	const [, setScrollOffset, scrollOffsetRef] = useStateRef(0);
 	const [, setScrollState, scrollStateRef] = useStateRef<number[] | undefined>(undefined);
 
@@ -202,6 +209,17 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 		disposableStore.add(props.positronVariablesInstance.onDidChangeState(state => {
 			setClientState(state);
 		}));
+
+		// Track whether the session is suspended and how its restore is going.
+		const session = props.positronVariablesInstance.session;
+		disposableStore.add(session.onDidChangeRuntimeState(state => {
+			setSuspended(state === RuntimeState.Suspended);
+		}));
+		if (session.onDidChangeRestoreProgress) {
+			disposableStore.add(session.onDidChangeRestoreProgress(progress => {
+				setRestoreProgress(progress);
+			}));
+		}
 
 		// Register listener to drive focus inside the variable tree
 		disposableStore.add(props.positronVariablesInstance.onFocusElement(state => {
@@ -601,6 +619,30 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 				>
 					{VariableEntryRow}
 				</List>
+			}
+			{suspended &&
+				<div className='variables-banner'>
+					<span>{localize('positron.variables.suspended', "This session is suspended.")}</span>
+					<button className='monaco-text-button' onClick={() => services.commandService.executeCommand(
+						RESUME_SESSION_COMMAND_ID, props.positronVariablesInstance.session.sessionId)}>
+						{localize('positron.variables.resume', "Resume")}
+					</button>
+				</div>
+			}
+			{!suspended && restoreProgress?.state === 'paused' && restoreProgress.pause_reason &&
+				<div className='variables-banner'>
+					<span>{localize('positron.variables.restorePaused',
+						"{0} objects are not loaded yet. They load when used.",
+						restoreProgress.total_objects - restoreProgress.loaded_objects - restoreProgress.failed_objects)}</span>
+					<button className='monaco-text-button' onClick={() =>
+						props.positronVariablesInstance.session.restore?.('load')}>
+						{localize('positron.variables.loadAll', "Load All")}
+					</button>
+					<button className='monaco-text-button' onClick={() =>
+						props.positronVariablesInstance.session.restore?.('discard')}>
+						{localize('positron.variables.discard', "Discard")}
+					</button>
+				</div>
 			}
 		</div>
 	);

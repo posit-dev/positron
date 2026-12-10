@@ -1805,6 +1805,14 @@ export const POSITRON_RUNTIME_STATE_ICON_IDLE = registerColor('positronRuntime.s
 	hcLight: '#2eb77c'
 }, localize('positronRuntime.stateIconIdle', "Positron runtime idle state icon color."));
 
+// Positron runtime suspended state icon color.
+export const POSITRON_RUNTIME_STATE_ICON_SUSPENDED = registerColor('positronRuntime.stateIconSuspended', {
+	dark: '#c5a5e0',
+	light: '#7a4fa3',
+	hcDark: '#c5a5e0',
+	hcLight: '#7a4fa3'
+}, localize('positronRuntime.stateIconSuspended', "Positron runtime suspended state icon color."));
+
 // Positron runtime not started state icon color.
 export const POSITRON_RUNTIME_STATE_ICON_NOT_STARTED = registerColor('positronRuntime.stateIconNotStarted', {
 	dark: '#848484',

@@ -13,7 +13,7 @@ import { JupyterKernelSpec } from './positron-supervisor';
 import { getArkKernelPath, getArkEnvironmentVariables } from './kernel';
 import { EXTENSION_ROOT_DIR } from './constants';
 import { findCondaExe } from './provider-conda';
-import { PackagerMetadata, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
+import { PackagerMetadata, RMetadataExtra, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { findPixiExe } from './provider-pixi';
 import { LOGGER } from './extension';
 
@@ -288,6 +288,27 @@ async function capturePixiEnvVars(
 	await Promise.race([activationPromise, timeoutPromise]);
 	showProgress = false;
 	await activationPromise;
+}
+
+/**
+ * Create a new Jupyter kernel spec for an R runtime.
+ *
+ * @param runtimeMetadata The R runtime's metadata
+ * @param sessionMode The mode in which to create the session
+ */
+export function createRKernelSpec(
+	runtimeMetadata: positron.LanguageRuntimeMetadata,
+	sessionMode: positron.LanguageRuntimeSessionMode): Promise<JupyterKernelSpec> {
+	const metadataExtra = runtimeMetadata.extraRuntimeData as RMetadataExtra;
+	return createJupyterKernelSpec(
+		metadataExtra.homepath,
+		runtimeMetadata.runtimeName,
+		sessionMode,
+		{
+			rBinaryPath: metadataExtra.binpath,
+			rArchitecture: metadataExtra.arch,
+			packagerMetadata: metadataExtra.packagerMetadata
+		});
 }
 
 /**

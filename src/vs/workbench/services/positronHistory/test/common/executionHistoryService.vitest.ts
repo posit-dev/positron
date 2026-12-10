@@ -223,6 +223,14 @@ class TestRuntimeSessionService implements IRuntimeSessionService {
 		throw new Error('Method not implemented.');
 	}
 
+	suspendSession(_sessionId: string, _force: boolean): Promise<void> {
+		throw new Error('Method not implemented.');
+	}
+
+	resumeSession(_sessionId: string): Promise<void> {
+		throw new Error('Method not implemented.');
+	}
+
 	interruptSession(_sessionId: string): Promise<void> {
 		throw new Error('Method not implemented.');
 	}
@@ -589,10 +597,6 @@ class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeS
 	}
 
 	restart(_workingDirectory?: string): Promise<void> {
-		throw new Error('Method not implemented.');
-	}
-
-	restore(_checkSession?: boolean): Promise<void> {
 		throw new Error('Method not implemented.');
 	}
 

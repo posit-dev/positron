@@ -61,7 +61,7 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 		sessionName: 'Test R',
 	});
 
-	function renderAndGetHidden(props: { exiting: boolean; runtimeAttached: boolean; showExitingBanner?: boolean }): boolean {
+	function renderAndGetHidden(props: { exiting: boolean; runtimeAttached: boolean; showExitingBanner?: boolean; suspended?: boolean; restoringObject?: { name: string; bytes: number } }): boolean {
 		rtl.render(
 			<ConsoleInstanceItems
 				consoleInputWidth={400}
@@ -69,8 +69,10 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 				exiting={props.exiting}
 				fontInfo={createFontInfo()}
 				positronConsoleInstance={positronConsoleInstance}
+				restoringObject={props.restoringObject}
 				runtimeAttached={props.runtimeAttached}
 				showExitingBanner={props.showExitingBanner ?? false}
+				suspended={props.suspended ?? false}
 				trace={false}
 				onSelectAll={() => { }}
 			/>
@@ -85,6 +87,15 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 
 	it('shows the live input once the runtime is attached and not exiting', () => {
 		expect(renderAndGetHidden({ exiting: false, runtimeAttached: true })).toBe(false);
+	});
+
+	it('hides the live input while the session is suspended', () => {
+		expect(renderAndGetHidden({ exiting: false, runtimeAttached: true, suspended: true })).toBe(true);
+	});
+
+	it('names the object being restored', () => {
+		renderAndGetHidden({ exiting: false, runtimeAttached: true, restoringObject: { name: 'df', bytes: 2 * 1024 * 1024 * 1024 } });
+		expect(screen.getByText('Restoring `df` (2.00GB)...')).toBeInTheDocument();
 	});
 
 	it('still hides the live input when detached, regardless of exiting', () => {

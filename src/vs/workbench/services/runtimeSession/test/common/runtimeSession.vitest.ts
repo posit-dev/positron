@@ -2722,6 +2722,51 @@ describe('Positron - RuntimeSessionService', () => {
 
 	// A failed shutdown must not leave an unusable console registered for
 	// other components to act on (https://github.com/posit-dev/positron/issues/15781).
+	describe('suspending and resuming a session', () => {
+		async function suspendedConsole() {
+			const session = await startConsole(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+			return session;
+		}
+
+		it('keeps a suspended session active and attached to its runtime', async () => {
+			const session = await suspendedConsole();
+
+			expect(session.getRuntimeState()).toBe(RuntimeState.Suspended);
+			assertActiveSessions([session]);
+			assertConsoleSessionForRuntime(runtime.runtimeId, session);
+		});
+
+		it('fires onWillStartSession in resuming mode when the session resumes', async () => {
+			const session = await suspendedConsole();
+			const onWillStart = vi.fn();
+			ctx.disposables.add(runtimeSessionService.onWillStartSession(onWillStart));
+
+			await runtimeSessionService.resumeSession(session.sessionId);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+
+			expect(onWillStart.mock.calls.map(([e]) => [e.session.sessionId, e.startMode, e.hasConsole]))
+				.toEqual([[session.sessionId, RuntimeStartMode.Resuming, true]]);
+		});
+
+		it('refuses to resume a session that is not suspended', async () => {
+			const session = await startConsole(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+
+			await expect(runtimeSessionService.resumeSession(session.sessionId)).rejects.toThrow();
+		});
+
+		it('shuts down a suspended session when it is deleted', async () => {
+			const session = await suspendedConsole();
+
+			await runtimeSessionService.deleteSession(session.sessionId);
+
+			expect(session.getRuntimeState()).toBe(RuntimeState.Exited);
+			assertActiveSessions([]);
+		});
+	});
+
 	describe('deleting a session whose runtime does not exit', () => {
 		function spyOnWarnings() {
 			return vi.spyOn(ctx.instantiationService.get(INotificationService), 'warn');

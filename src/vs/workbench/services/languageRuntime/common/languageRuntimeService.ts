@@ -434,6 +434,12 @@ export enum RuntimeState {
 
 	/** The user has interrupted a busy runtime, but the runtime is not idle yet. */
 	Interrupting = 'interrupting',
+
+	/** The runtime is saving its state so that its process can exit. */
+	Suspending = 'suspending',
+
+	/** The runtime's state is saved and its process has exited; it can be resumed. */
+	Suspended = 'suspended',
 }
 
 /**
@@ -601,6 +607,43 @@ export interface ILanguageRuntimeResourceUsage {
 	/** The OS process ID of the kernel, if known */
 	process_id?: number;
 }
+
+/** Something that prevents a runtime session from being suspended. */
+export interface IRuntimeSuspendBlocker {
+	kind: string;
+	message: string;
+	objects?: string[];
+}
+
+/** The result of checking whether a runtime session can be suspended. */
+export interface IRuntimeSuspendCheck {
+	blockers: IRuntimeSuspendBlocker[];
+	estimate_bytes?: number;
+	object_count?: number;
+}
+
+/** Progress of a runtime session's suspend. */
+export interface IRuntimeSuspendProgress {
+	objects_done?: number;
+	objects_total?: number;
+	bytes_done?: number;
+	current?: string;
+}
+
+/** Progress of loading the saved state of a resumed runtime session. */
+export interface IRuntimeRestoreProgress {
+	state: 'preparing' | 'loading' | 'paused' | 'complete' | 'failed';
+	pause_reason?: 'user' | 'low_memory' | 'interrupted';
+	total_bytes: number;
+	loaded_bytes: number;
+	total_objects: number;
+	loaded_objects: number;
+	failed_objects: number;
+	current?: { name: string; bytes: number };
+}
+
+/** An action on the saved state of a resumed runtime session. */
+export type RuntimeRestoreAction = 'load' | 'pause' | 'discard';
 
 /**
  * Possible reasons a language runtime could exit.

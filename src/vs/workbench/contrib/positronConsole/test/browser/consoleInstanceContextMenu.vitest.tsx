@@ -88,6 +88,8 @@ describe('ConsoleInstance - context menu', () => {
 			refreshFindHighlights: () => { },
 			layoutFindWidget: () => { },
 			onDidChangeState: Event.None,
+			restoringObject: undefined,
+			onDidChangeRestoringObject: Event.None,
 			onDidChangeCodeSubmissionInProgress: Event.None,
 			onDidChangeTrace: Event.None,
 			onDidChangeWordWrap: Event.None,

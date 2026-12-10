@@ -21,6 +21,8 @@ import { RPackageManager } from './packages';
 import { listMissingRPackages, rMissingPackageProbe } from './missingPackages';
 import { RMetadataExtra } from './r-installation';
 import { warnOnArkVersionMismatch } from './arkVersionCheck';
+import { createRKernelSpec } from './kernel-spec';
+import * as fs from 'fs';
 
 /**
  * Longer than the 2 seconds `ArkLsp.deactivate()` waits for the client to
@@ -118,6 +120,10 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 	/** The emitter for resource usage updates */
 	private _resourceUsageEmitter =
 		new vscode.EventEmitter<positron.RuntimeResourceUsage>();
+
+	/** The emitters for suspend and restore progress */
+	private _suspendProgressEmitter = new vscode.EventEmitter<positron.RuntimeSuspendProgress>();
+	private _restoreProgressEmitter = new vscode.EventEmitter<positron.RuntimeRestoreProgress>();
 
 	/** The emitter fired when the connection to the underlying runtime is lost */
 	private _onDidDisconnect = new vscode.EventEmitter<void>();
@@ -429,8 +435,8 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 			return;
 		}
 
-		// Ignore if kernel exited
-		if (this._state === positron.RuntimeState.Exited) {
+		// Ignore if kernel exited or suspended
+		if (this._state === positron.RuntimeState.Exited || this._state === positron.RuntimeState.Suspended) {
 			return;
 		}
 
@@ -579,6 +585,42 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 
 	getLaunchInfo(): positron.LanguageRuntimeLaunchInfo | undefined {
 		return this._kernel?.getLaunchInfo?.();
+	}
+
+	readonly onDidChangeSuspendProgress = this._suspendProgressEmitter.event;
+
+	readonly onDidChangeRestoreProgress = this._restoreProgressEmitter.event;
+
+	private get startedKernel(): JupyterLanguageRuntimeSession {
+		if (!this._kernel) {
+			throw new Error('Kernel not started');
+		}
+		return this._kernel;
+	}
+
+	checkSuspend(): Promise<positron.RuntimeSuspendCheck> {
+		return this.startedKernel.checkSuspend();
+	}
+
+	suspend(force: boolean): Promise<void> {
+		return this.startedKernel.suspend(force);
+	}
+
+	cancelSuspend(): Promise<void> {
+		return this.startedKernel.cancelSuspend();
+	}
+
+	async resume(): Promise<positron.LanguageRuntimeInfo> {
+		const kernel = this.startedKernel;
+		const binpath = (this.runtimeMetadata.extraRuntimeData as RMetadataExtra).binpath;
+		if (!await fs.promises.stat(binpath).then(() => true, () => false)) {
+			throw new Error(vscode.l10n.t('R is no longer installed at {0}.', binpath));
+		}
+		return kernel.resumeKernel(await createRKernelSpec(this.runtimeMetadata, this.metadata.sessionMode));
+	}
+
+	restore(action: positron.RuntimeRestoreAction, names?: string[]): Promise<void> {
+		return this.startedKernel.restoreState(action, names);
 	}
 
 	updateSessionName(sessionName: string): void {
@@ -922,6 +964,12 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		kernel.onDidUpdateResourceUsage((usage) => {
 			this._resourceUsageEmitter.fire(usage);
 		});
+		kernel.onDidChangeSuspendProgress((progress) => {
+			this._suspendProgressEmitter.fire(progress);
+		});
+		kernel.onDidChangeRestoreProgress((progress) => {
+			this._restoreProgressEmitter.fire(progress);
+		});
 
 		// Forward the kernel's connection state changes, if it supports them.
 		const disconnectListener = kernel.onDidDisconnect?.(() => {
@@ -1203,7 +1251,7 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		this._state = state;
 		if (state === positron.RuntimeState.Ready) {
 			await this.startDap();
-		} else if (state === positron.RuntimeState.Exited) {
+		} else if (state === positron.RuntimeState.Exited || state === positron.RuntimeState.Suspended) {
 			this._packageManager?.resetRepositoryIndex();
 			await Promise.all([
 				this.deactivateServices('session exited'),

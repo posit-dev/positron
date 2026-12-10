@@ -3,12 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as portfinder from 'portfinder';
 // eslint-disable-next-line import/no-unresolved
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as os from 'os';
 
 import { Event, EventEmitter, Disposable } from 'vscode';
 import { inject, injectable } from 'inversify';
@@ -17,18 +15,17 @@ import { IServiceContainer } from '../ioc/types';
 import { pythonRuntimeDiscoverer } from './discoverer';
 import { IInterpreterService, PythonEnvironmentsChangedEvent } from '../interpreter/contracts';
 import { traceError, traceInfo, traceWarn } from '../logging';
-import { IConfigurationService, IDisposable, IDisposableRegistry } from '../common/types';
+import { IDisposable, IDisposableRegistry } from '../common/types';
 import { getActivePythonSessions, PythonRuntimeSession } from './session';
 import { createPythonRuntimeMetadata, pickerFolderUri, PythonRuntimeExtraData } from './runtime';
 import { getPythonDiscoveryRootSignature } from './discoveryRootSignature';
 import {
-    EXTENSION_ROOT_DIR,
     INTERPRETERS_EXCLUDE_SETTING_KEY,
     INTERPRETERS_INCLUDE_SETTING_KEY,
     INTERPRETERS_OVERRIDE_SETTING_KEY,
 } from '../common/constants';
 import { JupyterKernelSpec } from '../positron-supervisor.d';
-import { IEnvironmentVariablesProvider } from '../common/variables/types';
+import { createPythonKernelSpec } from './kernelSpec';
 import { getConfiguration, getWorkspaceFolder } from '../common/vscodeApis/workspaceApis';
 import {
     shouldIncludeInterpreter,
@@ -41,7 +38,6 @@ import { resolveInterpreterOnce, resolveInterpreterWithRetry } from './util';
 import { canBeModuleEnv, recommendWorkspaceRuntime } from './interpreterRecommendation';
 import { IInterpreterAutoSelectionService } from '../interpreter/autoSelection/types';
 import { scanWorkspace } from './workspaceScan';
-import { isCondaEnvironment } from '../pythonEnvironments/common/environmentManagers/conda';
 import {
     pendingModuleRuntimeRegistrations,
     getEnvironmentModulesApi,
@@ -565,12 +561,6 @@ export class PythonRuntimeManager implements IPythonRuntimeManager, Disposable {
         runtimeMetadata: positron.LanguageRuntimeMetadata,
         sessionMetadata: positron.RuntimeSessionMetadata,
     ): Promise<positron.LanguageRuntimeSession> {
-        traceInfo('createPythonSession: getting service instances');
-
-        const configService = this.serviceContainer.get<IConfigurationService>(IConfigurationService);
-        const environmentVariablesProvider =
-            this.serviceContainer.get<IEnvironmentVariablesProvider>(IEnvironmentVariablesProvider);
-
         // Extract the extra data from the runtime metadata; it contains the
         // environment ID that was saved when the metadata was created.
         const extraData: PythonRuntimeExtraData = runtimeMetadata.extraRuntimeData as PythonRuntimeExtraData;
@@ -598,93 +588,8 @@ export class PythonRuntimeManager implements IPythonRuntimeManager, Disposable {
             throw new vscode.CancellationError();
         }
 
-        // Check Python kernel debug and log level settings
-        // NOTE: We may need to pass a resource to getSettings to support multi-root workspaces
-        traceInfo('createPythonSession: getting extension runtime settings');
-
-        const settings = configService.getSettings();
-        const debug = settings.languageServerDebug;
-        const logLevel = settings.languageServerLogLevel;
-        const { quietMode } = settings;
-
-        // If required, also locate an available port for the debugger
-        traceInfo('createPythonSession: locating available debug port');
-        let debugPort;
-        if (debug) {
-            if (debugPort === undefined) {
-                debugPort = 5678; // Default port for debugpy
-            }
-            debugPort = await portfinder.getPortPromise({ port: debugPort });
-        }
-
-        const command = extraData.pythonPath;
-        const lsScriptPath = path.join(EXTENSION_ROOT_DIR, 'python_files', 'posit', 'positron_language_server.py');
-        const args = [
-            command,
-            lsScriptPath,
-            '-f',
-            '{connection_file}',
-            '--logfile',
-            '{log_file}',
-            `--loglevel=${logLevel}`,
-            `--session-mode=${sessionMetadata.sessionMode}`,
-        ];
-        if (debugPort) {
-            args.push(`--debugport=${debugPort}`);
-        }
-        if (quietMode) {
-            args.push('--quiet');
-        }
-
-        // Create a kernel spec for this Python installation. The kernel spec is
-        // only provided for new sessions; existing (restored) sessions already
-        // have one.
-        const env = await environmentVariablesProvider.getEnvironmentVariables();
-
-        // On Windows, conda environments need additional library paths (Library/bin, etc.)
-        // for DLL loading. Without these, Python could crash with STATUS_FATAL_USER_CALLBACK_EXCEPTION
-        // when importing packages with native dependencies like numpy, matplotlib, etc.
-        // See: https://github.com/posit-dev/positron/issues/9740
-        if (os.platform() === 'win32' && (await isCondaEnvironment(extraData.pythonPath))) {
-            const root = path.dirname(extraData.pythonPath);
-            const condaPaths = [
-                path.join(root, 'Library', 'bin'),
-                path.join(root, 'Library', 'mingw-w64', 'bin'),
-                path.join(root, 'Library', 'usr', 'bin'),
-                path.join(root, 'bin'),
-                path.join(root, 'Scripts'),
-            ].join(path.delimiter);
-            env.PATH = env.PATH ? condaPaths + path.delimiter + env.PATH : condaPaths;
-        }
-        if (sessionMetadata.sessionMode === positron.LanguageRuntimeSessionMode.Console) {
-            // Workaround to use Plotly's browser renderer. Ensures the plot is
-            // displayed to fill the webview.
-            env.PLOTLY_RENDERER = 'browser';
-        }
-        // For debugging notebook cells: https://github.com/microsoft/debugpy/issues/869
-        env.PYDEVD_IPYTHON_COMPATIBLE_DEBUGGING = '1';
-        const kernelSpec: JupyterKernelSpec = {
-            argv: args,
-            display_name: `${runtimeMetadata.runtimeName}`,
-            language: 'Python',
-            // On Windows, we need to use the 'signal' interrupt mode since 'message' is
-            // not supported.
-            interrupt_mode: os.platform() === 'win32' ? 'signal' : 'message',
-            // In the future this may need to be updated to reflect the exact version of
-            // the protocol supported by ipykernel. For now, use 5.3 as a lowest
-            // common denominator.
-            kernel_protocol_version: '5.3',
-            env,
-        };
-
-        // If this Python is from a module environment, set the startup command
-        // to load the required modules before starting the kernel
-        if (extraData.moduleMetadata?.startupCommand) {
-            kernelSpec.startup_command = extraData.moduleMetadata.startupCommand;
-            traceInfo(`createPythonSession: using module startup command: ${kernelSpec.startup_command}`);
-        }
-
-        traceInfo(`createPythonSession: kernelSpec argv: ${args}`);
+        const kernelSpec = await createPythonKernelSpec(this.serviceContainer, runtimeMetadata, sessionMetadata);
+        traceInfo(`createPythonSession: kernelSpec argv: ${kernelSpec.argv}`);
 
         // Create an adapter for the kernel to fulfill the LanguageRuntime interface.
         traceInfo(`createPythonSession: creating PythonRuntime`);

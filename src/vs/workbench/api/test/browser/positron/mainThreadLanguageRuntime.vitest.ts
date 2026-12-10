@@ -161,7 +161,10 @@ describe('openRuntimeResourceWithSystem', () => {
 describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', () => {
 	const disposables = ensureNoLeakedDisposables();
 
-	function createAdapter(capabilities: RuntimeSessionCapabilities) {
+	function createAdapter(partial: Partial<RuntimeSessionCapabilities>) {
+		const capabilities: RuntimeSessionCapabilities = {
+			listMissingPackages: false, getMissingPackageProbe: false, suspend: false, ...partial
+		};
 		const $getMissingPackageProbe = vi.fn().mockResolvedValue('import requests');
 		const proxy = stubInterface<ExtHostLanguageRuntimeShape>({
 			$getMissingPackageProbe,
@@ -205,6 +208,14 @@ describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', 
 
 		expect(adapter.listMissingPackages).toBeDefined();
 		expect(adapter.getMissingPackageProbe).toBeDefined();
+	});
+
+	it('defines the suspend methods only when the extension session supports suspend', () => {
+		const without = createAdapter({}).adapter;
+		const withSuspend = createAdapter({ suspend: true }).adapter;
+
+		expect([without.suspend, without.resume, without.restore]).toEqual([undefined, undefined, undefined]);
+		expect([withSuspend.suspend, withSuspend.resume, withSuspend.restore].every(m => typeof m === 'function')).toBe(true);
 	});
 
 	it('projects the console error to name/message/traceback before crossing the RPC boundary', async () => {

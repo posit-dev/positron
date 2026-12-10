@@ -13,7 +13,7 @@ import {
 	ISerializedConsoleHistoryEntry
 } from '../../common/positron/extHost.positron.protocol.js';
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
-import { IHostedLanguageContribution, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageCommClosed, ILanguageRuntimeMessageCommData, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, ILanguageRuntimeSessionState as ILanguageRuntimeSessionState, ILanguageRuntimeService, ILanguageRuntimeStartupFailure, LanguageRuntimeMessageType, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeExit, RuntimeOutputKind, RuntimeExitReason, ILanguageRuntimeMessageWebOutput, PositronOutputLocation, LanguageRuntimeSessionMode, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, IRuntimeManager, IRuntimeRootSignature, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IHostedLanguageContribution, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageCommClosed, ILanguageRuntimeMessageCommData, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, ILanguageRuntimeSessionState as ILanguageRuntimeSessionState, ILanguageRuntimeService, ILanguageRuntimeStartupFailure, LanguageRuntimeMessageType, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeExit, RuntimeOutputKind, RuntimeExitReason, ILanguageRuntimeMessageWebOutput, PositronOutputLocation, LanguageRuntimeSessionMode, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, IRuntimeManager, IRuntimeRootSignature, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimePackage, ILanguageRuntimePackageManager, ILanguageRuntimeSession, ILanguageRuntimeSessionManager, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, IRuntimeConsoleError, IRuntimeExecutionStatistics, IRuntimeMissingPackage, IRuntimeMissingPackagesTarget, IRuntimeSessionMetadata, IRuntimeSessionService, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { Disposable, DisposableStore, IDisposable } from '../../../../base/common/lifecycle.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
@@ -267,6 +267,8 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	private readonly _onDidReceiveRuntimeMessageIPyWidgetEmitter = new Emitter<ILanguageRuntimeMessageIPyWidget>();
 	private readonly _onDidCreateClientInstanceEmitter = new Emitter<ILanguageRuntimeClientCreatedEvent>();
 	private readonly _onDidUpdateResourceUsageEmitter = new Emitter<ILanguageRuntimeResourceUsage>();
+	private readonly _onDidChangeSuspendProgressEmitter = new Emitter<IRuntimeSuspendProgress>();
+	private readonly _onDidChangeRestoreProgressEmitter = new Emitter<IRuntimeRestoreProgress>();
 	private readonly _onDidDisconnectEmitter = new Emitter<void>();
 	private readonly _onDidReconnectEmitter = new Emitter<void>();
 
@@ -338,6 +340,8 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 		// Register the connection-state emitters for disposal.
 		this._register(this._onDidDisconnectEmitter);
+		this._register(this._onDidChangeSuspendProgressEmitter);
+		this._register(this._onDidChangeRestoreProgressEmitter);
 		this._register(this._onDidReconnectEmitter);
 
 		// Save handle
@@ -348,6 +352,18 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		if (initialState.capabilities.listMissingPackages) {
 			this.listMissingPackages = (target, token) =>
 				this._proxy.$listMissingPackages(this.handle, target, token ?? CancellationToken.None);
+		}
+		if (initialState.capabilities.suspend) {
+			this.checkSuspend = () => this._proxy.$checkSuspend(this.handle);
+			this.suspend = force => this._proxy.$suspendSession(this.handle, force);
+			this.cancelSuspend = () => this._proxy.$cancelSuspend(this.handle);
+			this.resume = async () => {
+				this._runtimeInfo = await this._proxy.$resumeSession(this.handle);
+				return this._runtimeInfo;
+			};
+			this.restore = (action, names) => this._proxy.$restoreSession(this.handle, action, names);
+			this.onDidChangeSuspendProgress = this._onDidChangeSuspendProgressEmitter.event;
+			this.onDidChangeRestoreProgress = this._onDidChangeRestoreProgressEmitter.event;
 		}
 		if (initialState.capabilities.getMissingPackageProbe) {
 			// Project to the declared IRuntimeConsoleError shape so extensions
@@ -378,8 +394,11 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		// Listen to state changes and track the current state
 		this._register(this.onDidChangeRuntimeState((state) => {
 			this._currentState = state;
+			if (state !== RuntimeState.Suspending) {
+				this._suspendProgress = undefined;
+			}
 
-			if (state === RuntimeState.Exited) {
+			if (state === RuntimeState.Exited || state === RuntimeState.Suspended) {
 
 				// When the runtime exits, check for any clients that still
 				// think they're connected, and notify them that they are now
@@ -591,6 +610,27 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 	emitResourceUsage(usage: ILanguageRuntimeResourceUsage): void {
 		this._onDidUpdateResourceUsageEmitter.fire(usage);
+	}
+
+	emitSuspendProgress(progress: IRuntimeSuspendProgress): void {
+		this._suspendProgress = progress;
+		this._onDidChangeSuspendProgressEmitter.fire(progress);
+	}
+
+	emitRestoreProgress(progress: IRuntimeRestoreProgress): void {
+		this._restoreProgress = progress;
+		this._onDidChangeRestoreProgressEmitter.fire(progress);
+	}
+
+	private _suspendProgress: IRuntimeSuspendProgress | undefined;
+	private _restoreProgress: IRuntimeRestoreProgress | undefined;
+
+	get suspendProgress(): IRuntimeSuspendProgress | undefined {
+		return this._suspendProgress;
+	}
+
+	get restoreProgress(): IRuntimeRestoreProgress | undefined {
+		return this._restoreProgress;
 	}
 
 	/**
@@ -886,7 +926,8 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	}
 
 	async shutdown(exitReason = RuntimeExitReason.Shutdown): Promise<void> {
-		if (!this.canShutdown()) {
+		// Shutting down a suspended session deletes its snapshot.
+		if (!this.canShutdown() && this._currentState !== RuntimeState.Suspended) {
 			throw new Error(`Cannot shut down runtime '${this.runtimeMetadata.runtimeName}': ` +
 				`runtime is in state '${this._currentState}'`);
 		}
@@ -916,6 +957,15 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	 */
 	readonly listMissingPackages?: (target: IRuntimeMissingPackagesTarget, token?: CancellationToken) => Promise<IRuntimeMissingPackage[]>;
 	readonly getMissingPackageProbe?: (error: IRuntimeConsoleError, token?: CancellationToken) => Promise<string | undefined>;
+
+	/** Suspend members, assigned in the constructor only when the session supports suspend. */
+	readonly checkSuspend?: () => Promise<IRuntimeSuspendCheck>;
+	readonly suspend?: (force: boolean) => Promise<void>;
+	readonly cancelSuspend?: () => Promise<void>;
+	readonly resume?: () => Promise<ILanguageRuntimeInfo>;
+	readonly restore?: (action: RuntimeRestoreAction, names?: string[]) => Promise<void>;
+	readonly onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
+	readonly onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress>;
 
 	async showOutput(channel?: LanguageRuntimeSessionChannel): Promise<void> {
 		return this._proxy.$showOutputLanguageRuntime(this.handle, channel);
@@ -1951,6 +2001,14 @@ export class MainThreadLanguageRuntime
 
 	$emitLanguageRuntimeResourceUsage(sessionId: string, usage: ILanguageRuntimeResourceUsage): void {
 		this.findSession(sessionId).emitResourceUsage(usage);
+	}
+
+	$emitLanguageRuntimeSuspendProgress(sessionId: string, progress: IRuntimeSuspendProgress): void {
+		this.findSession(sessionId).emitSuspendProgress(progress);
+	}
+
+	$emitLanguageRuntimeRestoreProgress(sessionId: string, progress: IRuntimeRestoreProgress): void {
+		this.findSession(sessionId).emitRestoreProgress(progress);
 	}
 
 	$emitLanguageRuntimeDisconnect(sessionId: string): void {

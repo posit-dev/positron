@@ -81,6 +81,8 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 	const [, setIgnoreNextScrollEvent, ignoreNextScrollEventRef] = useStateRef(false);
 	const [disconnected, setDisconnected] = useState(false);
 	const [exiting, setExiting] = useState(props.positronConsoleInstance.state === PositronConsoleState.Exiting);
+	const [suspended, setSuspended] = useState(props.positronConsoleInstance.state === PositronConsoleState.Suspended);
+	const [restoringObject, setRestoringObject] = useState(props.positronConsoleInstance.restoringObject);
 	const [showExitingBanner, setShowExitingBanner] = useState(false);
 
 	// Whether the "Submitting..." + Cancel overlay should be shown. Set 1000ms
@@ -346,6 +348,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		// Add the onDidChangeState event handler.
 		setDisconnected(props.positronConsoleInstance.state === PositronConsoleState.Disconnected);
 		setExiting(props.positronConsoleInstance.state === PositronConsoleState.Exiting);
+		setSuspended(props.positronConsoleInstance.state === PositronConsoleState.Suspended);
 		disposableStore.add(props.positronConsoleInstance.onDidChangeState(state => {
 			if (state === PositronConsoleState.Starting) {
 				// Scroll to bottom when restarting
@@ -355,7 +358,11 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 
 			setDisconnected(state === PositronConsoleState.Disconnected);
 			setExiting(state === PositronConsoleState.Exiting);
+			setSuspended(state === PositronConsoleState.Suspended);
 		}));
+
+		setRestoringObject(props.positronConsoleInstance.restoringObject);
+		disposableStore.add(props.positronConsoleInstance.onDidChangeRestoringObject(setRestoringObject));
 
 		// Add the onDidChangeTrace event handler.
 		disposableStore.add(props.positronConsoleInstance.onDidChangeTrace(trace => {
@@ -806,7 +813,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		>
 			<div
 				ref={consoleInstanceContainerRef}
-				className='console-instance-container'
+				className={`console-instance-container${suspended ? ' suspended' : ''}`}
 			>
 				<ConsoleInstanceItems
 					consoleInputWidth={consoleInputWidth}
@@ -814,8 +821,10 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 					exiting={exiting}
 					fontInfo={fontInfo}
 					positronConsoleInstance={props.positronConsoleInstance}
+					restoringObject={restoringObject}
 					runtimeAttached={runtimeAttached}
 					showExitingBanner={exiting && showExitingBanner}
+					suspended={suspended}
 					trace={trace}
 					onSelectAll={() => selectAllRuntimeItems()}
 				/>

@@ -28,6 +28,7 @@ import { IMemoryUsageSnapshot } from '../../../../../platform/positronMemoryUsag
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { PositronDynamicActionBar, DynamicActionBarAction, DEFAULT_ACTION_BAR_BUTTON_WIDTH, DEFAULT_ACTION_BAR_DROPDOWN_BUTTON_WIDTH, DEFAULT_ACTION_BAR_SEPARATOR_WIDTH } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 import { PositronDataExplorerCommandId } from '../../../positronDataExplorerEditor/browser/positronDataExplorerActions.js';
+import { IRuntimeRestoreProgress } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 
 // Constants.
 const kPaddingLeft = 8;
@@ -42,6 +43,7 @@ const kFilterMinWidth = 60;
 const positronRefreshObjects = localize('positronRefreshObjects', "Refresh Objects");
 const positronDeleteAllObjects = localize('positronDeleteAllObjects', "Delete All Objects");
 const positronImportData = localize('positronImportDataFromFile', "Import Data");
+const positronLoadAllNow = localize('positron.variables.loadAllNow', "Load All Now");
 
 /**
  * ActionBars component.
@@ -106,6 +108,17 @@ export const ActionBars = (props: PropsWithChildren<{}>) => {
 		return () => disposables.dispose();
 	}, [services.positronMemoryUsageService]);
 
+	// Whether the active session still has saved objects to load.
+	const activeSession = positronVariablesContext.activePositronVariablesInstance?.session;
+	const [restoring, setRestoring] = useState(false);
+	useEffect(() => {
+		const isRestoring = (progress?: IRuntimeRestoreProgress) =>
+			progress?.state === 'loading' || progress?.state === 'paused';
+		setRestoring(isRestoring(activeSession?.restoreProgress));
+		const disposable = activeSession?.onDidChangeRestoreProgress?.(progress => setRestoring(isRestoring(progress)));
+		return () => disposable?.dispose();
+	}, [activeSession]);
+
 	// Find text change handler.
 	useEffect(() => {
 
@@ -160,6 +173,13 @@ export const ActionBars = (props: PropsWithChildren<{}>) => {
 	 */
 	const refreshObjectsHandler = () => {
 		positronVariablesContext.activePositronVariablesInstance?.requestRefresh();
+	};
+
+	/**
+	 * Load all now event handler.
+	 */
+	const loadAllNowHandler = () => {
+		activeSession?.restore?.('load');
 	};
 
 	/**
@@ -332,6 +352,26 @@ export const ActionBars = (props: PropsWithChildren<{}>) => {
 			}
 		},
 	];
+	if (restoring) {
+		secondaryLeftActions.push({
+			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+			separator: false,
+			component: (
+				<ActionBarButton
+					ariaLabel={positronLoadAllNow}
+					icon={ThemeIcon.fromId('cloud-download')}
+					tooltip={positronLoadAllNow}
+					onPressed={loadAllNowHandler}
+				/>
+			),
+			overflowContextMenuItem: {
+				commandId: 'positron.loadAllObjects',
+				icon: 'cloud-download',
+				label: positronLoadAllNow,
+				onSelected: loadAllNowHandler
+			}
+		});
+	}
 
 	// The filter is allocated its minimum width and then grows into whatever space is left
 	// over, up to its preferred width. It has no overflow menu entry, so a fixed preferred

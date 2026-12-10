@@ -39,6 +39,12 @@ export enum RuntimeState {
 
 	/** The user has interrupted a busy runtime, but the runtime is not idle yet. */
 	Interrupting = 'interrupting',
+
+	/** The runtime is saving its state so that its process can exit. */
+	Suspending = 'suspending',
+
+	/** The runtime's state is saved and its process has exited; it can be resumed. */
+	Suspended = 'suspended',
 }
 
 

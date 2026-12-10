@@ -43,3 +43,27 @@
 .variables-core .variables-instance .list.positron-scrollbar::-webkit-scrollbar-corner {
 	display: none;
 }
+
+.variables-core .variables-instance .variables-banner {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 10px;
+	border-top: 1px solid var(--vscode-positronVariables-border);
+	background: var(--vscode-positronVariables-background);
+}
+
+.variables-core .variables-instance .variables-banner span {
+	flex: 1;
+}
+
+.variables-core .variables-instance .variables-banner .monaco-text-button {
+	width: fit-content;
+	padding: 0 10px;
+	color: var(--vscode-button-foreground);
+	background-color: var(--vscode-button-background);
+}

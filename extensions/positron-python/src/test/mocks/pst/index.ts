@@ -102,6 +102,8 @@ export enum RuntimeState {
     Exited = 'exited',
     Offline = 'offline',
     Interrupting = 'interrupting',
+    Suspending = 'suspending',
+    Suspended = 'suspended',
 }
 
 export enum LanguageRuntimeArchitecture {

@@ -282,6 +282,7 @@ function isActiveSessionState(session: ILanguageRuntimeSession): boolean {
 		case RuntimeState.Exiting:
 		case RuntimeState.Offline:
 		case RuntimeState.Interrupting:
+		case RuntimeState.Suspending:
 			return true;
 		default:
 			return false;
@@ -326,6 +327,8 @@ export interface ISelectSessionResult {
  * @param options.includeNotebookSessions Whether to display notebook and quarto
  *   sessions (disabled) alongside console sessions. Defaults to true; set to
  *   false for actions that only operate on console sessions.
+ * @param options.includeSuspendedSessions Whether to list suspended console
+ *   sessions in their own group. Picking one does not resume it.
  * @returns The runtime session the user selected, or undefined, if the user canceled the operation.
  */
 export const selectLanguageRuntimeSession = async (
@@ -334,6 +337,7 @@ export const selectLanguageRuntimeSession = async (
 		allowStartSession?: boolean;
 		title?: string;
 		includeNotebookSessions?: boolean;
+		includeSuspendedSessions?: boolean;
 	}): Promise<ILanguageRuntimeSession | undefined> => {
 
 	// Constants
@@ -389,6 +393,31 @@ export const selectLanguageRuntimeSession = async (
 		...consoleItems,
 	];
 	sessionItems.push(...consoleItems);
+
+	if (options?.includeSuspendedSessions) {
+		const suspendedItems: IQuickPickItem[] = runtimeSessionService.activeSessions
+			.filter(session => session.metadata.sessionMode === LanguageRuntimeSessionMode.Console)
+			.filter(session => session.getRuntimeState() === RuntimeState.Suspended)
+			.sort((a, b) => a.metadata.createdTimestamp - b.metadata.createdTimestamp)
+			.map(session => ({
+				id: session.sessionId,
+				label: session.dynState.sessionName,
+				detail: getRuntimeDisplayPath(session.runtimeMetadata),
+				description: session.sessionId === currentForegroundSession?.sessionId
+					? localize('positron.languageRuntime.currentlySelected', 'Currently Selected')
+					: undefined,
+				iconClasses: ThemeIcon.asClassNameArray(Codicon.debugPause),
+				picked: session.sessionId === currentForegroundSession?.sessionId
+			}));
+		if (suspendedItems.length > 0) {
+			quickPickItems.push({
+				label: localize('positron.languageRuntime.suspendedSessions', 'Suspended Sessions'),
+				type: 'separator',
+			});
+			quickPickItems.push(...suspendedItems);
+			sessionItems.push(...suspendedItems);
+		}
+	}
 
 	if (includeNotebookSessions) {
 		// Active notebook sessions (includes quarto), sorted by creation time.
@@ -1492,7 +1521,8 @@ export class SelectSessionAction extends Action2 {
 			}
 			// The picker leaves exited sessions out, so they can't be selected
 			// by id either.
-			if (!isActiveSessionState(newActiveSession)) {
+			if (!isActiveSessionState(newActiveSession) &&
+				newActiveSession.getRuntimeState() !== RuntimeState.Suspended) {
 				throw new Error(localize('positron.languageRuntime.selectSession.exitedSession',
 					"Session '{0}' has exited and cannot be made the active session.", suppliedSessionId));
 			}
@@ -1501,6 +1531,7 @@ export class SelectSessionAction extends Action2 {
 			newActiveSession = await selectLanguageRuntimeSession(accessor,
 				{
 					allowStartSession: true,
+					includeSuspendedSessions: true,
 					title: localize('positron.languageRuntime.changeForegroundSession.quickPickTitle', 'Running Interpreter Sessions')
 				}
 			);

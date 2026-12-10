@@ -1,0 +1,22 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.runtime-suspend-actions {
+	display: flex;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.monaco-workbench button.runtime-suspend-action {
+	width: fit-content;
+	padding: 0 10px;
+	cursor: pointer;
+	color: var(--vscode-button-foreground);
+	background-color: var(--vscode-button-background);
+}
+
+.monaco-workbench button.runtime-suspend-action:hover {
+	background-color: var(--vscode-button-hoverBackground);
+}

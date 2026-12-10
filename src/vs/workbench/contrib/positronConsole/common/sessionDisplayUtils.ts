@@ -173,6 +173,8 @@ export const enum RuntimeStatus {
 	Idle = 'Idle',
 	/** No session has started yet, e.g. for a notebook in a preview tab. */
 	NotStarted = 'NotStarted',
+	/** The session's state is saved and its process has exited. */
+	Suspended = 'Suspended',
 }
 
 /**
@@ -192,6 +194,8 @@ export const runtimeStateToRuntimeStatus: Record<RuntimeState, RuntimeStatus> = 
 	[RuntimeState.Exiting]: RuntimeStatus.Active,
 	[RuntimeState.Exited]: RuntimeStatus.Disconnected,
 	[RuntimeState.Offline]: RuntimeStatus.Disconnected,
+	[RuntimeState.Suspending]: RuntimeStatus.Active,
+	[RuntimeState.Suspended]: RuntimeStatus.Suspended,
 };
 
 /**

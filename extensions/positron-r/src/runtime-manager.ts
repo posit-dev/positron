@@ -11,7 +11,7 @@ import * as semver from 'semver';
 import { RBinary, currentRBinary, currentRInstallation, discoverRInstallationsForRecommendation, discoveredStartupBehavior, getRDiscoveryRootSignature, listedRBinary, looksLikeRProject, makeMetadata, rDefinitionOnlyRuntimes, registerModuleRuntimeWithApi, rFullSearchTriggers, rPixiRuntimeDiscoverer, rRuntimeDiscoverer } from './provider';
 import { PackagerMetadata, RInstallation, RMetadataExtra, ReasonDiscovered, friendlyReason, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { RSession, createJupyterKernelExtra } from './session';
-import { createJupyterKernelSpec } from './kernel-spec';
+import { createRKernelSpec } from './kernel-spec';
 import { LOGGER, supervisorApi } from './extension';
 import { POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY } from './constants';
 import { DefaultInterpreter, getDefaultInterpreter, interpreterDefinitionPathFor, isDefinitionsOnlyDiscovery } from './interpreter-settings.js';
@@ -445,17 +445,8 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 		// When creating a session, we need to create a kernel spec and extra
 		// data
-		const metadataExtra = runtimeMetadata.extraRuntimeData as RMetadataExtra;
 		const kernelExtra = createJupyterKernelExtra();
-		const kernelSpec = await createJupyterKernelSpec(
-			metadataExtra.homepath,
-			runtimeMetadata.runtimeName,
-			sessionMetadata.sessionMode,
-			{
-				rBinaryPath: metadataExtra.binpath,
-				rArchitecture: metadataExtra.arch,
-				packagerMetadata: metadataExtra.packagerMetadata
-			});
+		const kernelSpec = await createRKernelSpec(runtimeMetadata, sessionMetadata.sessionMode);
 		const session = new RSession(runtimeMetadata,
 			sessionMetadata,
 			kernelSpec,

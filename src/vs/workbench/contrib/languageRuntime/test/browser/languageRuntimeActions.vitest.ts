@@ -1267,6 +1267,54 @@ describe('selectLanguageRuntimeSession - agent session icon', () => {
 	});
 });
 
+describe('selectLanguageRuntimeSession - suspended sessions', () => {
+	let pickItems: QuickPickItem[] = [];
+	const pickFn = vi.fn(async (items: QuickPickItem[]): Promise<QuickPickItem | undefined> => {
+		pickItems = items;
+		return undefined;
+	});
+
+	const makeSession = (sessionId: string, state: RuntimeState) => stubInterface<ILanguageRuntimeSession>({
+		sessionId,
+		metadata: {
+			sessionId,
+			sessionMode: LanguageRuntimeSessionMode.Console,
+			notebookUri: undefined,
+			createdTimestamp: 0,
+			startReason: 'test',
+			owner: 'user',
+		},
+		runtimeMetadata: makeRuntime(),
+		dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: sessionId }),
+		getRuntimeState: () => state,
+	});
+
+	const ctx = createLightTestContainer()
+		.withRuntimeServices()
+		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
+			foregroundSession: undefined,
+			activeSessions: [makeSession('idle', RuntimeState.Idle), makeSession('suspended', RuntimeState.Suspended)],
+		}))
+		.stub(IModelService, { getModel: () => null })
+		.stub(IQuickInputService, stubInterface<IQuickInputService>({
+			pick: pickFn as IQuickInputService['pick'],
+		}))
+		.build();
+
+	const labels = () => pickItems.map(item => item.label);
+
+	it('lists suspended sessions in their own group when asked', async () => {
+		await ctx.instantiationService.invokeFunction(accessor =>
+			selectLanguageRuntimeSession(accessor, { includeSuspendedSessions: true }));
+		expect(labels()).toEqual(['Console Sessions', 'idle', 'Suspended Sessions', 'suspended']);
+	});
+
+	it('leaves suspended sessions out otherwise', async () => {
+		await ctx.instantiationService.invokeFunction(accessor => selectLanguageRuntimeSession(accessor));
+		expect(labels()).toEqual(['Console Sessions', 'idle']);
+	});
+});
+
 describe('selectLanguageRuntimeSession - change notebook session', () => {
 	const changeNotebookSessionLabel = 'Change Notebook Session...';
 

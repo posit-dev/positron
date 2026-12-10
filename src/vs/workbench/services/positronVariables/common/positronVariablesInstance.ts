@@ -51,6 +51,12 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 	private readonly _runtimeDisposableStore = this._register(new DisposableStore());
 
 	/**
+	 * Disposables for the variables client. Cleared when the client goes away,
+	 * e.g. when the session is suspended, while the runtime stays attached.
+	 */
+	private readonly _clientDisposableStore = this._register(new DisposableStore());
+
+	/**
 	 * Gets or sets the variable items map.
 	 */
 	private _variableItems = new Map<string, VariableItem>();
@@ -449,6 +455,9 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 	 * @param session The runtime session.
 	 */
 	setRuntimeSession(session: ILanguageRuntimeSession) {
+		// Drop listeners for the previous session, if any.
+		this.detachRuntime();
+
 		// Set the runtime.
 		this._session = session;
 
@@ -488,6 +497,13 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 						this.detachRuntime();
 						break;
 					}
+
+					// Keep the entries of a suspended session and make a new
+					// client when it is ready again.
+					case RuntimeState.Suspended: {
+						this.closeRuntimeClient();
+						break;
+					}
 				}
 			})
 		);
@@ -507,13 +523,20 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 	 * Detaches from a runtime.
 	 */
 	private detachRuntime() {
-		// Clear out our reference to the runtime client.
-		this._variablesClient = undefined;
+		this.closeRuntimeClient();
 
 		// Remove all disposables associated with the attached runtime. This has
 		// the side effect of disposing the client.
 		// We use clear() instead of dispose() to not mark the store as disposed.
 		this._runtimeDisposableStore.clear();
+	}
+
+	/**
+	 * Closes the runtime client.
+	 */
+	private closeRuntimeClient() {
+		this._variablesClient = undefined;
+		this._clientDisposableStore.clear();
 	}
 
 	/**
@@ -523,19 +546,19 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 		// Try to create the runtime client.
 		try {
 			// Create the runtime client.
-			const client = this._register(await this._session.createClient<any, any>(
+			const client = this._clientDisposableStore.add(await this._session.createClient<any, any>(
 				RuntimeClientType.Variables, {}));
 			this._variablesClient = new VariablesClientInstance(client);
 
 			// Add the onDidReceiveList event handler.
-			this._runtimeDisposableStore.add(
+			this._clientDisposableStore.add(
 				this._variablesClient.onDidReceiveList(environmentClientMessageList => {
 					this.processList(environmentClientMessageList);
 				})
 			);
 
 			// Add the onDidReceiveUpdate event handler.
-			this._runtimeDisposableStore.add(
+			this._clientDisposableStore.add(
 				this._variablesClient.onDidReceiveUpdate(async environmentClientMessageUpdate =>
 					await this.processUpdate(environmentClientMessageUpdate)
 				)
@@ -543,9 +566,9 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 
 			// Create an event handler for the client state.
 			const event = Event.fromObservable(
-				this._variablesClient.clientState, this._runtimeDisposableStore);
+				this._variablesClient.clientState, this._clientDisposableStore);
 
-			this._runtimeDisposableStore.add(event(state => {
+			this._clientDisposableStore.add(event(state => {
 				// Clear all expanded paths if the client is closed.
 				if (state === RuntimeClientState.Closed) {
 					this._expandedPaths.clear();
@@ -556,12 +579,12 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 			}));
 
 			const onDidChangeStatusEvent = Event.fromObservable(this._variablesClient.clientStatus);
-			this._runtimeDisposableStore.add(onDidChangeStatusEvent(status => {
+			this._clientDisposableStore.add(onDidChangeStatusEvent(status => {
 				this._onDidChangeStatusEmitter.fire(status);
 			}));
 
 			// Add the runtime client to the runtime disposable store.
-			this._runtimeDisposableStore.add(this._variablesClient);
+			this._clientDisposableStore.add(this._variablesClient);
 		} catch (error) {
 			this._logService.error(error);
 		}

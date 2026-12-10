@@ -94,7 +94,7 @@ suite('Restored session environment', () => {
 		// launch environment recorded by the server -- including the bundled
 		// ipykernel path on PYTHONPATH -- must be replayed on restart.
 		const session = newSession(/* isNew */ false);
-		session.restore(activeSession({
+		session.restoreFromServer(activeSession({
 			PYTHONPATH: '/bundled/ipykernel:/existing/path',
 			POSITRON_TEST_LAUNCH_VAR: 'launch-value',
 		}));
@@ -120,7 +120,7 @@ suite('Restored session environment', () => {
 		// so they must be undone rather than replayed.
 		const basePath = process.env.PATH!;
 		const session = newSession(/* isNew */ false);
-		session.restore(activeSession({
+		session.restoreFromServer(activeSession({
 			FOO: '1',
 			PATH: `/old:${basePath}`,
 			POSITRON_INTERPRETER_DEFINITION_ENV: JSON.stringify({
@@ -169,7 +169,7 @@ suite('Restored session environment', () => {
 			env: { PYTHONPATH: '/spec/path' },
 		};
 		await session.create(kernelSpec);
-		session.restore(activeSession({ PYTHONPATH: '/reconnect/path' }));
+		session.restoreFromServer(activeSession({ PYTHONPATH: '/reconnect/path' }));
 		try {
 			const actions = await session.buildEnvVarActions(true);
 			const pythonPath = actions.filter(a => a.name === 'PYTHONPATH');

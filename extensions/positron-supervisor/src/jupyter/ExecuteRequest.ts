@@ -10,12 +10,12 @@ import { JupyterPositronLocation, JupyterPositronRange } from './JupyterPositron
 import { JupyterRequest } from './JupyterRequest';
 
 
-export class ExecuteRequest extends JupyterRequest<JupyterExecuteRequest, JupyterExecuteResult> {
+export class ExecuteRequest extends JupyterRequest<JupyterExecuteRequest, JupyterExecuteReply> {
 	private readonly _cellId?: string;
 	private readonly _attributionSource?: string;
 
 	constructor(readonly requestId: string, req: JupyterExecuteRequest, cellId?: string, attributionSource?: string) {
-		super(JupyterMessageType.ExecuteRequest, req, JupyterMessageType.ExecuteResult, JupyterChannel.Shell);
+		super(JupyterMessageType.ExecuteRequest, req, JupyterMessageType.ExecuteReply, JupyterChannel.Shell);
 		this._cellId = cellId;
 		this._attributionSource = attributionSource;
 	}
@@ -65,6 +65,19 @@ export interface JupyterPositronExecuteRequest {
 
 	/** Additional metadata to associate with this execution. */
 	executionMetadata?: Record<string, unknown>;
+}
+
+/**
+ * Represents an execute_reply from the Jupyter kernel.
+ *
+ * @link https://jupyter-client.readthedocs.io/en/stable/messaging.html#execution-results
+ */
+export interface JupyterExecuteReply {
+	/** The status of the execution */
+	status: 'ok' | 'error' | 'aborted';
+
+	/** Execution counter, monotonically increasing */
+	execution_count?: number;
 }
 
 /**

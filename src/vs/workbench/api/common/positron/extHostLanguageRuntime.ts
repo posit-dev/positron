@@ -36,6 +36,7 @@ function sessionCapabilities(session: positron.LanguageRuntimeSession): extHostP
 	return {
 		listMissingPackages: !!session.listMissingPackages,
 		getMissingPackageProbe: !!session.getMissingPackageProbe,
+		suspend: !!session.checkSuspend,
 	};
 }
 
@@ -751,6 +752,18 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 			this._proxy.$emitLanguageRuntimeResourceUsage(session.metadata.sessionId, usage);
 		}));
 
+		// Forward suspend and restore progress, for sessions that support suspend
+		if (session.onDidChangeSuspendProgress) {
+			disposables.add(session.onDidChangeSuspendProgress(progress => {
+				this._proxy.$emitLanguageRuntimeSuspendProgress(session.metadata.sessionId, progress);
+			}));
+		}
+		if (session.onDidChangeRestoreProgress) {
+			disposables.add(session.onDidChangeRestoreProgress(progress => {
+				this._proxy.$emitLanguageRuntimeRestoreProgress(session.metadata.sessionId, progress);
+			}));
+		}
+
 		// Forward connection state changes to the main thread (if the session
 		// supports them) so they can be relayed to proxy handles held by other
 		// extension hosts. These members are optional on the session interface.
@@ -1105,6 +1118,40 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 			return undefined;
 		}
 		return session.getLaunchInfo();
+	}
+
+	/**
+	 * Gets a session that implements suspend, or throws.
+	 */
+	private suspendableSession(handle: number): positron.LanguageRuntimeSession {
+		const session = this._runtimeSessions[handle];
+		if (!session) {
+			throw new Error(`Session handle '${handle}' not found or no longer valid.`);
+		}
+		if (!session.checkSuspend) {
+			throw new Error(`Session ${session.metadata.sessionId} does not support suspend.`);
+		}
+		return session;
+	}
+
+	async $checkSuspend(handle: number): Promise<positron.RuntimeSuspendCheck> {
+		return this.suspendableSession(handle).checkSuspend!();
+	}
+
+	async $suspendSession(handle: number, force: boolean): Promise<void> {
+		return this.suspendableSession(handle).suspend!(force);
+	}
+
+	async $cancelSuspend(handle: number): Promise<void> {
+		return this.suspendableSession(handle).cancelSuspend!();
+	}
+
+	async $resumeSession(handle: number): Promise<positron.LanguageRuntimeInfo> {
+		return this.suspendableSession(handle).resume!();
+	}
+
+	async $restoreSession(handle: number, action: positron.RuntimeRestoreAction, names?: string[]): Promise<void> {
+		return this.suspendableSession(handle).restore!(action, names);
 	}
 
 	$openResource(handle: number, resource: URI | string): Promise<boolean> {

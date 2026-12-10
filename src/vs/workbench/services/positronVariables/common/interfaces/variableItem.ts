@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IObservable } from '../../../../../base/common/observable.js';
+import { VariableLoadState } from '../../../languageRuntime/common/positronVariablesComm.js';
 
 /**
  * IVariableItem interface.
@@ -79,6 +80,11 @@ export interface IVariableItem {
 	 * Whether a viewer is currently loading for the variable item.
 	 */
 	readonly isViewLoading: IObservable<boolean>;
+
+	/**
+	 * Set while a resumed session is loading this variable from disk.
+	 */
+	readonly loadState: VariableLoadState | undefined;
 
 	/**
 	 * Formats the value of this variable item in a format suitable for placing on the clipboard.

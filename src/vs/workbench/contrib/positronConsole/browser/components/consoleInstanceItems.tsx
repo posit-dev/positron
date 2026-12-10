@@ -33,9 +33,12 @@ import { RuntimeItemReconnected } from '../../../../services/positronConsole/bro
 import { RuntimeStartupFailure } from './runtimeStartupFailure.js';
 import { RuntimeItemPendingInput } from '../../../../services/positronConsole/browser/classes/runtimeItemPendingInput.js';
 import { RuntimeItemRestartButton } from '../../../../services/positronConsole/browser/classes/runtimeItemRestartButton.js';
+import { RuntimeItemSuspend } from '../../../../services/positronConsole/browser/classes/runtimeItemSuspend.js';
+import { RuntimeSuspend } from './runtimeSuspend.js';
 import { IPositronConsoleInstance } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { RuntimeItemStartupFailure } from '../../../../services/positronConsole/browser/classes/runtimeItemStartupFailure.js';
 import { localize } from '../../../../../nls.js';
+import { ByteSize } from '../../../../../platform/files/common/files.js';
 
 /**
  * ConsoleInstanceItemsProps interface.
@@ -49,6 +52,8 @@ interface ConsoleInstanceItemsProps {
 	readonly disconnected: boolean;
 	readonly exiting: boolean;
 	readonly showExitingBanner: boolean;
+	readonly suspended: boolean;
+	readonly restoringObject: { name: string; bytes: number } | undefined;
 	readonly onSelectAll: () => void;
 }
 /**
@@ -141,6 +146,12 @@ export class ConsoleInstanceItems extends Component<ConsoleInstanceItemsProps> {
 								positronConsoleInstance={this.props.positronConsoleInstance}
 								runtimeItemRestartButton={runtimeItem}
 							/>);
+					} else if (runtimeItem instanceof RuntimeItemSuspend) {
+						return (
+							<RuntimeSuspend
+								key={runtimeItem.id}
+								runtimeItemSuspend={runtimeItem}
+							/>);
 					} else if (runtimeItem instanceof RuntimeItemStartupFailure) {
 						return (
 							<RuntimeStartupFailure
@@ -182,12 +193,24 @@ export class ConsoleInstanceItems extends Component<ConsoleInstanceItemsProps> {
 						</div>
 					</div>
 				}
+				{this.props.restoringObject &&
+					<div className='console-item-starting'>
+						<span className='codicon codicon-loading codicon-modifier-spin'></span>
+						<span>{localize(
+							'positron.console.restoringObject',
+							"Restoring `{0}` ({1})...",
+							this.props.restoringObject.name,
+							ByteSize.formatSize(this.props.restoringObject.bytes)
+						)}</span>
+					</div>
+				}
 				<ConsoleInput
 					hidden={this.props.positronConsoleInstance.promptActive ||
 						!this.props.runtimeAttached ||
 						// Hide the prompt while the runtime shuts down. It remains attached until
 						// shutdown completes, including a `.Last`-style hook that can hang.
-						this.props.exiting}
+						this.props.exiting ||
+						this.props.suspended}
 					positronConsoleInstance={this.props.positronConsoleInstance}
 					width={this.props.consoleInputWidth}
 					onCodeExecuted={() =>

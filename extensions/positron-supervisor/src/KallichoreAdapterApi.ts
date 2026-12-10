@@ -697,6 +697,17 @@ export class KCApi implements PositronSupervisorApi {
 			shellArgs.push('--idle-shutdown-hours', idleShutdownHours.toString());
 		}
 
+		// Let sessions be suspended to a store on disk
+		if (config.get<boolean>('suspend.enabled', false)) {
+			const suspendDir = config.get<string>('suspend.location') ||
+				path.join(this._context.globalStorageUri.fsPath, 'suspended-sessions');
+			// Kallichore refuses a store that others can read, and creates it
+			// with mode 0700 when it is missing, so only the parent is made here.
+			await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
+			const maxBytes = config.get<number>('suspend.maxSizeMB', 5120) * 1024 * 1024;
+			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', maxBytes.toString());
+		}
+
 		// Check to see if session persistence is enabled; if it is, we want to run the
 		// server with a detached process so it doesn't die when the terminal is closed.
 		const shutdownTimeout = config.get<string>('shutdownTimeout', 'immediately');
@@ -1883,10 +1894,11 @@ export class KCApi implements PositronSupervisorApi {
 					inputPrompt: kcSession.input_prompt
 				}, this._api.api, this._api.transport, async () => { await this.testServerExited() }, false);
 				session.definitionEnvResolver = this.definitionEnvResolver(runtimeMetadata, sessionMetadata.sessionId);
+				session.mcpWorkspaceId = this._mcp.connection?.workspaceId;
 
 				// Restore the session from the server
 				try {
-					session.restore(kcSession);
+					session.restoreFromServer(kcSession);
 				} catch (err) {
 					this.log(`Failed to restore session ${sessionMetadata.sessionId}: ${JSON.stringify(err)}`);
 					if (err.code === 'ECONNREFUSED') {

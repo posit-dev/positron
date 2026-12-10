@@ -7,7 +7,7 @@
 import './runtimeStatus.css';
 
 // Other dependencies.
-import { POSITRON_RUNTIME_STATE_ICON_ACTIVE, POSITRON_RUNTIME_STATE_ICON_DISCONNECTED, POSITRON_RUNTIME_STATE_ICON_IDLE, POSITRON_RUNTIME_STATE_ICON_NOT_STARTED } from '../../../../common/theme.js';
+import { POSITRON_RUNTIME_STATE_ICON_ACTIVE, POSITRON_RUNTIME_STATE_ICON_DISCONNECTED, POSITRON_RUNTIME_STATE_ICON_IDLE, POSITRON_RUNTIME_STATE_ICON_NOT_STARTED, POSITRON_RUNTIME_STATE_ICON_SUSPENDED } from '../../../../common/theme.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { registerIcon } from '../../../../../platform/theme/common/iconRegistry.js';
@@ -40,11 +40,18 @@ const positronRuntimeStatusNotStartedIcon = registerIcon(
 	localize('positronRuntimeStatusNotStartedIcon', 'Icon to indicate that no interpreter session has started yet.')
 );
 
+const positronRuntimeStatusSuspendedIcon = registerIcon(
+	'positron-runtime-status-suspended',
+	Codicon.debugPause,
+	localize('positronRuntimeStatusSuspendedIcon', 'Icon to indicate that an interpreter session is suspended.')
+);
+
 const statusToIcon: Record<RuntimeStatus, ThemeIcon> = {
 	[RuntimeStatus.Active]: positronRuntimeStatusActiveIcon,
 	[RuntimeStatus.Disconnected]: positronRuntimeStatusDisconnectedIcon,
 	[RuntimeStatus.Idle]: positronRuntimeStatusIdleIcon,
 	[RuntimeStatus.NotStarted]: positronRuntimeStatusNotStartedIcon,
+	[RuntimeStatus.Suspended]: positronRuntimeStatusSuspendedIcon,
 };
 
 const statusToIconColor: Record<RuntimeStatus, ColorIdentifier> = {
@@ -52,6 +59,7 @@ const statusToIconColor: Record<RuntimeStatus, ColorIdentifier> = {
 	[RuntimeStatus.Disconnected]: POSITRON_RUNTIME_STATE_ICON_DISCONNECTED,
 	[RuntimeStatus.Idle]: POSITRON_RUNTIME_STATE_ICON_IDLE,
 	[RuntimeStatus.NotStarted]: POSITRON_RUNTIME_STATE_ICON_NOT_STARTED,
+	[RuntimeStatus.Suspended]: POSITRON_RUNTIME_STATE_ICON_SUSPENDED,
 };
 
 export interface RuntimeStatusIconProps {

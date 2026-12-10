@@ -101,9 +101,44 @@ export interface ActiveSession {
      * The last few executions the session ran, oldest first. The full history is available from the session\'s history endpoint.
      */
     'history'?: Array<ExecutionHistoryEntry>;
+    /**
+     * Whether the session supports suspend
+     */
+    'can_suspend'?: boolean;
+    /**
+     * The client\'s key for the workspace the session belongs to
+     */
+    'workspace_key'?: string;
+    /**
+     * The server instance that suspended the session
+     */
+    'instance_id'?: string;
+    /**
+     * Opaque data supplied by the client
+     */
+    'client_metadata'?: object;
+    'suspend'?: SuspendInfo;
+    'restore'?: RestoreProgress;
 }
 
 
+/**
+ * Something that prevents a session from being suspended
+ */
+export interface Blocker {
+    /**
+     * unsupported, busy, prompt, child_processes, unserializable, cache_full, disk_full or other
+     */
+    'kind': string;
+    /**
+     * A description of the blocker, readable by an end user
+     */
+    'message': string;
+    /**
+     * The names of the objects involved, if any
+     */
+    'objects'?: Array<string>;
+}
 export interface ClientHeartbeat {
     /**
      * The process ID of the client sending the heartbeat
@@ -500,6 +535,14 @@ export interface NewSession {
      * The MCP workspace creating the session, if the client has registered one. The session belongs to that workspace: agents reach it through that workspace\'s MCP endpoint and no other.
      */
     'workspace_id'?: string;
+    /**
+     * Opaque data the client needs to rebuild the session after a suspend. Stored and returned verbatim.
+     */
+    'client_metadata'?: object;
+    /**
+     * The client\'s key for the workspace the session belongs to, recorded with the session when it is suspended. Not the MCP workspace ID.
+     */
+    'workspace_key'?: string;
 }
 
 
@@ -540,6 +583,78 @@ export interface RestartSession {
      * A list of environment variable actions to perform
      */
     'env'?: Array<VarAction>;
+}
+/**
+ * A request to control the restore of a resumed session
+ */
+export interface RestoreAction {
+    'action': RestoreActionActionEnum;
+    'names'?: Array<string>;
+}
+
+export const RestoreActionActionEnum = {
+    Load: 'load',
+    Pause: 'pause',
+    Discard: 'discard'
+} as const;
+
+export type RestoreActionActionEnum = typeof RestoreActionActionEnum[keyof typeof RestoreActionActionEnum];
+
+/**
+ * Progress of a restore after a resume
+ */
+export interface RestoreProgress {
+    'state': RestoreProgressStateEnum;
+    'pause_reason'?: RestoreProgressPauseReasonEnum;
+    'total_bytes': number;
+    'loaded_bytes': number;
+    'total_objects': number;
+    'loaded_objects': number;
+    'failed_objects': number;
+    /**
+     * The object being loaded: name and bytes
+     */
+    'current'?: object;
+}
+
+export const RestoreProgressStateEnum = {
+    Preparing: 'preparing',
+    Loading: 'loading',
+    Paused: 'paused',
+    Complete: 'complete',
+    Failed: 'failed'
+} as const;
+
+export type RestoreProgressStateEnum = typeof RestoreProgressStateEnum[keyof typeof RestoreProgressStateEnum];
+export const RestoreProgressPauseReasonEnum = {
+    User: 'user',
+    LowMemory: 'low_memory',
+    Interrupted: 'interrupted'
+} as const;
+
+export type RestoreProgressPauseReasonEnum = typeof RestoreProgressPauseReasonEnum[keyof typeof RestoreProgressPauseReasonEnum];
+
+/**
+ * The result of resuming a session
+ */
+export interface ResumeResult {
+    'kernel_info': object;
+    'restore': RestoreProgress;
+    'warnings'?: Array<string>;
+}
+/**
+ * A request to resume a suspended session
+ */
+export interface ResumeSession {
+    'launch'?: NewSession;
+    /**
+     * Start loading every object in the background once the session is ready
+     */
+    'background'?: boolean;
+    /**
+     * Replaces the stored client metadata
+     */
+    'client_metadata'?: object;
 }
 export interface ServerConfiguration {
     /**
@@ -621,6 +736,30 @@ export const SessionMode = {
 export type SessionMode = typeof SessionMode[keyof typeof SessionMode];
 
 
+export interface SessionSuspendResult {
+    'session_id': string;
+    'status': SessionSuspendResultStatusEnum;
+    'blockers'?: Array<Blocker>;
+    'error'?: string;
+}
+
+export const SessionSuspendResultStatusEnum = {
+    Suspended: 'suspended',
+    Failed: 'failed',
+    Blocked: 'blocked',
+    ShutDown: 'shut_down'
+} as const;
+
+export type SessionSuspendResultStatusEnum = typeof SessionSuspendResultStatusEnum[keyof typeof SessionSuspendResultStatusEnum];
+
+/**
+ * An object that was not saved
+ */
+export interface SkippedObject {
+    'name': string;
+    'type'?: string;
+    'reason'?: string;
+}
 /**
  * The kernel\'s startup environment: \'none\' for normal startup, \'shell\' for a login shell, \'command\' for a preflight command, \'script\' to run a script. Only relevant on POSIX-like systems.
  */
@@ -657,10 +796,130 @@ export const Status = {
     Idle: 'idle',
     Busy: 'busy',
     Offline: 'offline',
-    Exited: 'exited'
+    Exited: 'exited',
+    Suspending: 'suspending',
+    Suspended: 'suspended'
 } as const;
 
 export type Status = typeof Status[keyof typeof Status];
+
+
+/**
+ * A request to suspend several sessions
+ */
+export interface SuspendAll {
+    /**
+     * The sessions to suspend; all running sessions if omitted
+     */
+    'session_ids'?: Array<string>;
+    'mode': SuspendAllModeEnum;
+    'reason': SuspendReason;
+    /**
+     * In best_effort mode, shut down sessions that cannot be suspended
+     */
+    'shutdown'?: boolean;
+}
+
+export const SuspendAllModeEnum = {
+    Strict: 'strict',
+    BestEffort: 'best_effort'
+} as const;
+
+export type SuspendAllModeEnum = typeof SuspendAllModeEnum[keyof typeof SuspendAllModeEnum];
+
+export interface SuspendAllResult {
+    'results': Array<SessionSuspendResult>;
+}
+/**
+ * Whether a session can be suspended
+ */
+export interface SuspendCheck {
+    'blockers': Array<Blocker>;
+    'estimate_bytes'?: number;
+    'object_count'?: number;
+}
+/**
+ * Information about a suspended or suspending session
+ */
+export interface SuspendInfo {
+    'reason': SuspendReason;
+    'suspended_at'?: string;
+    'last_used'?: string;
+    'disk_bytes'?: number;
+    'memory_bytes_at_suspend'?: number;
+    'object_count'?: number;
+    'skipped'?: Array<SkippedObject>;
+    'resume_attempts'?: number;
+    'last_error'?: string;
+    /**
+     * The kernel\'s last suspend_progress message, while suspending
+     */
+    'progress'?: object;
+    /**
+     * The state recorded in the suspend store. A session another supervisor is suspending or resuming is listed with its recorded state and cannot be resumed or changed from here.
+     */
+    'state'?: SuspendInfoStateEnum;
+}
+
+export const SuspendInfoStateEnum = {
+    Suspending: 'suspending',
+    Suspended: 'suspended',
+    Resuming: 'resuming'
+} as const;
+
+export type SuspendInfoStateEnum = typeof SuspendInfoStateEnum[keyof typeof SuspendInfoStateEnum];
+
+/**
+ * Why a session is being suspended
+ */
+
+export const SuspendReason = {
+    User: 'user',
+    Idle: 'idle',
+    Shutdown: 'shutdown',
+    Host: 'host'
+} as const;
+
+export type SuspendReason = typeof SuspendReason[keyof typeof SuspendReason];
+
+
+/**
+ * A request to suspend a session
+ */
+export interface SuspendSession {
+    'reason': SuspendReason;
+    /**
+     * Only check for blockers and estimate the size
+     */
+    'dry_run'?: boolean;
+    /**
+     * Suspend even if the kernel has child processes
+     */
+    'allow_child_processes'?: boolean;
+    'unserializable'?: UnserializableAction;
+}
+
+
+/**
+ * The suspend store
+ */
+export interface SuspendStore {
+    'path': string;
+    'used_bytes': number;
+    'max_bytes': number;
+    'free_disk_bytes': number;
+    'session_count': number;
+}
+/**
+ * What to do with objects that cannot be saved
+ */
+
+export const UnserializableAction = {
+    Skip: 'skip',
+    Block: 'block'
+} as const;
+
+export type UnserializableAction = typeof UnserializableAction[keyof typeof UnserializableAction];
 
 
 export interface VarAction {
@@ -729,6 +988,40 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
             localVarRequestOptions.data = serializeDataIfNeeded(connectionInfo, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
+         * @summary Cancel a suspend in progress
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        cancelSuspend: async (sessionId: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('cancelSuspend', 'sessionId', sessionId)
+            const localVarPath = `/sessions/{session_id}/suspend/cancel`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -1047,6 +1340,70 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
         },
         /**
          * 
+         * @summary Get the state of the suspend store
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSuspendStore: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/suspend_store`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
+         * @summary Get the variables a suspended session saved
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSuspendedVariables: async (sessionId: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('getSuspendedVariables', 'sessionId', sessionId)
+            const localVarPath = `/sessions/{session_id}/suspended_variables`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
          * @summary Interrupt session
          * @param {string} sessionId 
          * @param {*} [options] Override http request option.
@@ -1289,6 +1646,84 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
         },
         /**
          * 
+         * @summary Control the restore of a resumed session
+         * @param {string} sessionId 
+         * @param {RestoreAction} restoreAction 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        restoreSession: async (sessionId: string, restoreAction: RestoreAction, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('restoreSession', 'sessionId', sessionId)
+            // verify required parameter 'restoreAction' is not null or undefined
+            assertParamExists('restoreSession', 'restoreAction', restoreAction)
+            const localVarPath = `/sessions/{session_id}/restore`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(restoreAction, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
+         * @summary Resume a suspended session
+         * @param {string} sessionId 
+         * @param {ResumeSession} [resumeSession] 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        resumeSession: async (sessionId: string, resumeSession?: ResumeSession, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('resumeSession', 'sessionId', sessionId)
+            const localVarPath = `/sessions/{session_id}/resume`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(resumeSession, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
          * @summary Get server status and information
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -1417,6 +1852,82 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
                 options: localVarRequestOptions,
             };
         },
+        /**
+         * 
+         * @summary Suspend several sessions
+         * @param {SuspendAll} suspendAll 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        suspendAll: async (suspendAll: SuspendAll, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'suspendAll' is not null or undefined
+            assertParamExists('suspendAll', 'suspendAll', suspendAll)
+            const localVarPath = `/suspend`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(suspendAll, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * 
+         * @summary Suspend a session
+         * @param {string} sessionId 
+         * @param {SuspendSession} suspendSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        suspendSession: async (sessionId: string, suspendSession: SuspendSession, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('suspendSession', 'sessionId', sessionId)
+            // verify required parameter 'suspendSession' is not null or undefined
+            assertParamExists('suspendSession', 'suspendSession', suspendSession)
+            const localVarPath = `/sessions/{session_id}/suspend`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(suspendSession, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
     }
 };
 
@@ -1438,6 +1949,19 @@ export const DefaultApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.adoptSession(sessionId, connectionInfo, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['DefaultApi.adoptSession']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
+         * @summary Cancel a suspend in progress
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async cancelSuspend(sessionId: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.cancelSuspend(sessionId, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.cancelSuspend']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -1559,6 +2083,31 @@ export const DefaultApiFp = function(configuration?: Configuration) {
         },
         /**
          * 
+         * @summary Get the state of the suspend store
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getSuspendStore(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<SuspendStore>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getSuspendStore(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.getSuspendStore']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
+         * @summary Get the variables a suspended session saved
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getSuspendedVariables(sessionId: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getSuspendedVariables(sessionId, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.getSuspendedVariables']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
          * @summary Interrupt session
          * @param {string} sessionId 
          * @param {*} [options] Override http request option.
@@ -1650,6 +2199,34 @@ export const DefaultApiFp = function(configuration?: Configuration) {
         },
         /**
          * 
+         * @summary Control the restore of a resumed session
+         * @param {string} sessionId 
+         * @param {RestoreAction} restoreAction 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async restoreSession(sessionId: string, restoreAction: RestoreAction, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.restoreSession(sessionId, restoreAction, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.restoreSession']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
+         * @summary Resume a suspended session
+         * @param {string} sessionId 
+         * @param {ResumeSession} [resumeSession] 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async resumeSession(sessionId: string, resumeSession?: ResumeSession, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResumeResult>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.resumeSession(sessionId, resumeSession, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.resumeSession']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
          * @summary Get server status and information
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -1698,6 +2275,33 @@ export const DefaultApiFp = function(configuration?: Configuration) {
             const localVarOperationServerBasePath = operationServerMap['DefaultApi.startSession']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
+        /**
+         * 
+         * @summary Suspend several sessions
+         * @param {SuspendAll} suspendAll 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async suspendAll(suspendAll: SuspendAll, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<SuspendAllResult>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.suspendAll(suspendAll, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.suspendAll']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * 
+         * @summary Suspend a session
+         * @param {string} sessionId 
+         * @param {SuspendSession} suspendSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async suspendSession(sessionId: string, suspendSession: SuspendSession, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<SuspendCheck>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.suspendSession(sessionId, suspendSession, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.suspendSession']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
     }
 };
 
@@ -1717,6 +2321,16 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
          */
         adoptSession(sessionId: string, connectionInfo: ConnectionInfo, options?: RawAxiosRequestConfig): AxiosPromise<any> {
             return localVarFp.adoptSession(sessionId, connectionInfo, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
+         * @summary Cancel a suspend in progress
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        cancelSuspend(sessionId: string, options?: RawAxiosRequestConfig): AxiosPromise<any> {
+            return localVarFp.cancelSuspend(sessionId, options).then((request) => request(axios, basePath));
         },
         /**
          * 
@@ -1810,6 +2424,25 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
         },
         /**
          * 
+         * @summary Get the state of the suspend store
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSuspendStore(options?: RawAxiosRequestConfig): AxiosPromise<SuspendStore> {
+            return localVarFp.getSuspendStore(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
+         * @summary Get the variables a suspended session saved
+         * @param {string} sessionId 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSuspendedVariables(sessionId: string, options?: RawAxiosRequestConfig): AxiosPromise<any> {
+            return localVarFp.getSuspendedVariables(sessionId, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
          * @summary Interrupt session
          * @param {string} sessionId 
          * @param {*} [options] Override http request option.
@@ -1880,6 +2513,28 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
         },
         /**
          * 
+         * @summary Control the restore of a resumed session
+         * @param {string} sessionId 
+         * @param {RestoreAction} restoreAction 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        restoreSession(sessionId: string, restoreAction: RestoreAction, options?: RawAxiosRequestConfig): AxiosPromise<any> {
+            return localVarFp.restoreSession(sessionId, restoreAction, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
+         * @summary Resume a suspended session
+         * @param {string} sessionId 
+         * @param {ResumeSession} [resumeSession] 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        resumeSession(sessionId: string, resumeSession?: ResumeSession, options?: RawAxiosRequestConfig): AxiosPromise<ResumeResult> {
+            return localVarFp.resumeSession(sessionId, resumeSession, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
          * @summary Get server status and information
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -1916,6 +2571,27 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
         startSession(sessionId: string, options?: RawAxiosRequestConfig): AxiosPromise<any> {
             return localVarFp.startSession(sessionId, options).then((request) => request(axios, basePath));
         },
+        /**
+         * 
+         * @summary Suspend several sessions
+         * @param {SuspendAll} suspendAll 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        suspendAll(suspendAll: SuspendAll, options?: RawAxiosRequestConfig): AxiosPromise<SuspendAllResult> {
+            return localVarFp.suspendAll(suspendAll, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * 
+         * @summary Suspend a session
+         * @param {string} sessionId 
+         * @param {SuspendSession} suspendSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        suspendSession(sessionId: string, suspendSession: SuspendSession, options?: RawAxiosRequestConfig): AxiosPromise<SuspendCheck> {
+            return localVarFp.suspendSession(sessionId, suspendSession, options).then((request) => request(axios, basePath));
+        },
     };
 };
 
@@ -1933,6 +2609,17 @@ export class DefaultApi extends BaseAPI {
      */
     public adoptSession(sessionId: string, connectionInfo: ConnectionInfo, options?: RawAxiosRequestConfig) {
         return DefaultApiFp(this.configuration).adoptSession(sessionId, connectionInfo, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
+     * @summary Cancel a suspend in progress
+     * @param {string} sessionId 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public cancelSuspend(sessionId: string, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).cancelSuspend(sessionId, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -2036,6 +2723,27 @@ export class DefaultApi extends BaseAPI {
 
     /**
      * 
+     * @summary Get the state of the suspend store
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getSuspendStore(options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).getSuspendStore(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
+     * @summary Get the variables a suspended session saved
+     * @param {string} sessionId 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getSuspendedVariables(sessionId: string, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).getSuspendedVariables(sessionId, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
      * @summary Interrupt session
      * @param {string} sessionId 
      * @param {*} [options] Override http request option.
@@ -2113,6 +2821,30 @@ export class DefaultApi extends BaseAPI {
 
     /**
      * 
+     * @summary Control the restore of a resumed session
+     * @param {string} sessionId 
+     * @param {RestoreAction} restoreAction 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public restoreSession(sessionId: string, restoreAction: RestoreAction, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).restoreSession(sessionId, restoreAction, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
+     * @summary Resume a suspended session
+     * @param {string} sessionId 
+     * @param {ResumeSession} [resumeSession] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public resumeSession(sessionId: string, resumeSession?: ResumeSession, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).resumeSession(sessionId, resumeSession, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
      * @summary Get server status and information
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
@@ -2151,6 +2883,29 @@ export class DefaultApi extends BaseAPI {
      */
     public startSession(sessionId: string, options?: RawAxiosRequestConfig) {
         return DefaultApiFp(this.configuration).startSession(sessionId, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
+     * @summary Suspend several sessions
+     * @param {SuspendAll} suspendAll 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public suspendAll(suspendAll: SuspendAll, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).suspendAll(suspendAll, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * 
+     * @summary Suspend a session
+     * @param {string} sessionId 
+     * @param {SuspendSession} suspendSession 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public suspendSession(sessionId: string, suspendSession: SuspendSession, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).suspendSession(sessionId, suspendSession, options).then((request) => request(this.axios, this.basePath));
     }
 }
 

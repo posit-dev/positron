@@ -22,6 +22,8 @@ Name | Type | Description | Notes
 **startup_environment** | [**StartupEnvironment**](StartupEnvironment.md) |  | [default to undefined]
 **startup_environment_arg** | **string** | The command or script to run before starting the session | [optional] [default to undefined]
 **workspace_id** | **string** | The MCP workspace creating the session, if the client has registered one. The session belongs to that workspace: agents reach it through that workspace\&#39;s MCP endpoint and no other. | [optional] [default to undefined]
+**client_metadata** | **object** | Opaque data the client needs to rebuild the session after a suspend. Stored and returned verbatim. | [optional] [default to undefined]
+**workspace_key** | **string** | The client\&#39;s key for the workspace the session belongs to, recorded with the session when it is suspended. Not the MCP workspace ID. | [optional] [default to undefined]
 
 ## Example
 
@@ -46,6 +48,8 @@ const instance: NewSession = {
     startup_environment,
     startup_environment_arg,
     workspace_id,
+    client_metadata,
+    workspace_key,
 };
 ```
 

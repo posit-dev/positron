@@ -1466,6 +1466,27 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		return session.interrupt();
 	}
 
+	async suspendSession(sessionId: string, force: boolean): Promise<void> {
+		const session = this.getSession(sessionId);
+		if (!session?.suspend) {
+			throw new Error(`No session with ID '${sessionId}' that can be suspended was found.`);
+		}
+		this._logService.info(`Suspending session ${formatLanguageRuntimeSession(session)}`);
+		return session.suspend(force);
+	}
+
+	async resumeSession(sessionId: string): Promise<void> {
+		const session = this.getSession(sessionId);
+		if (!session?.resume) {
+			throw new Error(`No session with ID '${sessionId}' that can be resumed was found.`);
+		}
+		if (session.getRuntimeState() !== RuntimeState.Suspended) {
+			throw new Error(`Session ${formatLanguageRuntimeSession(session)} is not suspended.`);
+		}
+		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)}`);
+		await session.resume();
+	}
+
 	/**
 	 * Update the name of an active runtime session.
 	 *
@@ -1793,7 +1814,8 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 
 			if (runtimeState === RuntimeState.Busy ||
 				runtimeState === RuntimeState.Idle ||
-				runtimeState === RuntimeState.Ready) {
+				runtimeState === RuntimeState.Ready ||
+				runtimeState === RuntimeState.Suspended) {
 				// If the runtime is in a state where it can be shut down, do so.
 				try {
 					await this.shutdownRuntimeSession(
@@ -2553,14 +2575,17 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 					break;
 
 				case RuntimeState.Starting:
-					// If the runtime is restarting (i.e. starting from the exited state),
-					// fire the onWillStartRuntime event and update the start mode so the
-					// next UI comm open conveys the correct session context.
-					if (activeSession.state === RuntimeState.Exited) {
-						activeSession.startMode = RuntimeStartMode.Restarting;
+					// If the runtime is restarting (i.e. starting from the exited state)
+					// or resuming, fire the onWillStartRuntime event and update the start
+					// mode so the next UI comm open conveys the correct session context.
+					if (activeSession.state === RuntimeState.Exited ||
+						activeSession.state === RuntimeState.Suspended) {
+						const startMode = activeSession.state === RuntimeState.Exited ?
+							RuntimeStartMode.Restarting : RuntimeStartMode.Resuming;
+						activeSession.startMode = startMode;
 						this._onWillStartRuntimeEmitter.fire({
 							session,
-							startMode: RuntimeStartMode.Restarting,
+							startMode,
 							hasConsole: !!activeSession.hasConsole,
 							activate: false
 						});

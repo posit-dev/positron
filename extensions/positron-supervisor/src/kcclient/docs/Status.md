@@ -18,4 +18,8 @@ The status of the session
 
 * `Exited` (value: `'exited'`)
 
+* `Suspending` (value: `'suspending'`)
+
+* `Suspended` (value: `'suspended'`)
+
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

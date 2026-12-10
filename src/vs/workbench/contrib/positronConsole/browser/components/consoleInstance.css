@@ -66,3 +66,7 @@
 	justify-items: center;
 	gap: 0.25rem;
 }
+
+.console-instance-container.suspended > :not(.runtime-suspend) {
+	opacity: 0.6;
+}

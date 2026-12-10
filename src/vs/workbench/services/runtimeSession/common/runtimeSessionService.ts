@@ -8,7 +8,7 @@ import { Event } from '../../../../base/common/event.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { UiClientInstance, IRuntimeClientEvent } from '../../languageRuntime/common/languageRuntimeUiClient.js';
-import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, ILanguageRuntimeSessionState, RuntimeState, ILanguageRuntimeInfo, ILanguageRuntimeStartupFailure, ILanguageRuntimeExit, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageStream, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageError, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeCodeFragmentStatus, RuntimeExitReason, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo } from '../../languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, ILanguageRuntimeSessionState, RuntimeState, ILanguageRuntimeInfo, ILanguageRuntimeStartupFailure, ILanguageRuntimeExit, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageStream, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageError, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeCodeFragmentStatus, RuntimeExitReason, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../languageRuntime/common/languageRuntimeService.js';
 import { RuntimeClientType, IRuntimeClientInstance } from '../../languageRuntime/common/languageRuntimeClientInstance.js';
 import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { ActiveRuntimeSession } from './activeRuntimeSession.js';
@@ -26,6 +26,11 @@ export interface ILanguageRuntimeGlobalEvent {
 	event: IRuntimeClientEvent;
 }
 
+/** Commands that act on a suspended or suspending session; each takes a session ID. */
+export const RESUME_SESSION_COMMAND_ID = 'workbench.action.language.runtime.resumeSession';
+export const CANCEL_SUSPEND_COMMAND_ID = 'workbench.action.language.runtime.cancelSuspend';
+export const DELETE_SESSION_COMMAND_ID = 'workbench.action.language.runtime.deleteSession';
+
 /**
  * The mode in which a runtime session is starting.
  */
@@ -41,6 +46,9 @@ export enum RuntimeStartMode {
 
 	/** The previous runtime is being switched to a new runtime. */
 	Switching = 'switching',
+
+	/** A suspended runtime is resuming. */
+	Resuming = 'resuming',
 }
 
 /**
@@ -581,6 +589,41 @@ export interface ILanguageRuntimeSession extends IDisposable {
 	 * @param token Optional cancellation token.
 	 */
 	getMissingPackageProbe?(error: IRuntimeConsoleError, token?: CancellationToken): Promise<string | undefined>;
+
+	/**
+	 * Checks whether the session can be suspended. Present only on sessions
+	 * that support suspend; they also have the other suspend members.
+	 */
+	checkSuspend?(): Promise<IRuntimeSuspendCheck>;
+
+	/**
+	 * Suspends the session. Resolves when it is suspended; rejects if the
+	 * suspend fails, is cancelled or is blocked.
+	 *
+	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 */
+	suspend?(force: boolean): Promise<void>;
+
+	/** Cancels a suspend in progress. */
+	cancelSuspend?(): Promise<void>;
+
+	/** Resumes a suspended session. Resolves when the session is ready. */
+	resume?(): Promise<ILanguageRuntimeInfo>;
+
+	/** Acts on the saved state of a resumed session. */
+	restore?(action: RuntimeRestoreAction, names?: string[]): Promise<void>;
+
+	/** The latest suspend progress, while suspending. */
+	readonly suspendProgress?: IRuntimeSuspendProgress;
+
+	/** The latest restore progress, while restoring. */
+	readonly restoreProgress?: IRuntimeRestoreProgress;
+
+	/** Fires when the suspend progress changes. */
+	onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
+
+	/** Fires when the restore progress changes. */
+	onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress>;
 }
 
 export interface INotebookRuntimeSessionMetadata extends IRuntimeSessionMetadata {
@@ -1236,6 +1279,23 @@ export interface IRuntimeSessionService {
 	 * @param sessionId The identifier of the session to interrupt.
 	 */
 	interruptSession(sessionId: string): Promise<void>;
+
+	/**
+	 * Suspend a runtime session: save its state and end its process.
+	 *
+	 * @param sessionId The identifier of the session to suspend.
+	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 * @returns Resolves when the session is suspended; rejects otherwise.
+	 */
+	suspendSession(sessionId: string, force: boolean): Promise<void>;
+
+	/**
+	 * Resume a suspended runtime session.
+	 *
+	 * @param sessionId The identifier of the session to resume.
+	 * @returns Resolves when the session is ready.
+	 */
+	resumeSession(sessionId: string): Promise<void>;
 
 	/**
 	 * Update the name of an active runtime session.

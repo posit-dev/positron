@@ -381,6 +381,10 @@ export class TestPositronConsoleInstance implements IPositronConsoleInstance {
 		return this._onDidChangeStateEmitter.event;
 	}
 
+	readonly restoringObject = undefined;
+
+	readonly onDidChangeRestoringObject = Event.None;
+
 	get onDidChangeWordWrap(): Event<boolean> {
 		return this._onDidChangeWordWrapEmitter.event;
 	}

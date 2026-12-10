@@ -1,0 +1,145 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Event } from '../../../../../base/common/event.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
+import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
+import { TestWorkspaceTrustManagementService } from '../../../../test/common/workbenchTestServices.js';
+import { TestViewsService } from '../../../../test/browser/workbenchTestServices.js';
+import { IViewsService } from '../../../views/common/viewsService.js';
+import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, LanguageStartupBehavior, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
+import { IRuntimeSessionService } from '../../../runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeStartupService } from '../../../runtimeStartup/common/runtimeStartupService.js';
+import { createTestLanguageRuntimeMetadata, startTestLanguageRuntimeSession } from '../../../runtimeSession/test/common/testRuntimeSessionService.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { RuntimeItemStandard } from '../../browser/classes/runtimeItemStandard.js';
+import { RuntimeItemSuspend } from '../../browser/classes/runtimeItemSuspend.js';
+import { PositronConsoleService, scrollbackSizeSettingId } from '../../browser/positronConsoleService.js';
+import { IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, PositronConsoleState } from '../../browser/interfaces/positronConsoleService.js';
+
+describe('Positron - console suspend and resume', () => {
+	const ctx = createLightTestContainer()
+		.withRuntimeServices()
+		.stub(IRuntimeStartupService, {
+			getRestoredSessions: () => Promise.resolve([]),
+			onSessionRestoreFailure: Event.None,
+		})
+		// The console service tracks the console view's visibility.
+		.stub(IViewsService, new TestViewsService())
+		.stub(IConsoleFindWidgetFactory, {
+			createFindWidget: () => stubInterface<IConsoleFindWidget>({
+				onDidHide: Event.None,
+				dispose: () => { },
+			}),
+		})
+		.build();
+
+	let consoleService: PositronConsoleService;
+	let runtime: ILanguageRuntimeMetadata;
+
+	beforeEach(() => {
+		const configService = ctx.instantiationService.get(IConfigurationService) as TestConfigurationService;
+		configService.setUserConfiguration('interpreters.startupBehavior', LanguageStartupBehavior.Auto);
+		// Without a scrollback budget the console trims every item but the newest.
+		configService.setUserConfiguration(scrollbackSizeSettingId, 1000);
+
+		const workspaceTrust = ctx.instantiationService.get(IWorkspaceTrustManagementService) as TestWorkspaceTrustManagementService;
+		workspaceTrust.setWorkspaceTrust(true);
+
+		consoleService = ctx.disposables.add(
+			ctx.instantiationService.createInstance(PositronConsoleService));
+
+		runtime = createTestLanguageRuntimeMetadata(ctx.instantiationService, ctx.disposables);
+
+		const runtimeSessionService = ctx.instantiationService.get(IRuntimeSessionService);
+		ctx.disposables.add({
+			dispose() {
+				runtimeSessionService.activeSessions.forEach(s => s.dispose());
+			}
+		});
+	});
+
+	/**
+	 * Starts a console session and returns it alongside its console instance.
+	 */
+	async function startConsoleSession() {
+		const session = await startTestLanguageRuntimeSession(
+			ctx.instantiationService,
+			ctx.disposables,
+			{
+				runtime,
+				sessionName: runtime.runtimeName,
+				sessionMode: LanguageRuntimeSessionMode.Console,
+			});
+		session.setRuntimeState(RuntimeState.Ready);
+		const consoleInstance = consoleService.positronConsoleInstances.find(
+			instance => instance.sessionId === session.sessionId)!;
+		return { session, consoleInstance };
+	}
+
+	/** Lists the console's suspend items and the labels of their actions. */
+	function suspendItems(consoleInstance: IPositronConsoleInstance) {
+		return consoleInstance.runtimeItems
+			.filter(item => item instanceof RuntimeItemSuspend)
+			.map(item => item.actions.map(action => action.label));
+	}
+
+	function consoleText(consoleInstance: IPositronConsoleInstance): string {
+		return consoleInstance.runtimeItems
+			.filter(item => item instanceof RuntimeItemStandard)
+			.flatMap(item => item.outputLines)
+			.flatMap(line => line.outputRuns.map(run => run.text))
+			.join('\n');
+	}
+
+	it('shows Cancel while suspending and Resume and Delete once suspended', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+
+		session.setRuntimeState(RuntimeState.Suspending);
+		const whileSuspending = suspendItems(consoleInstance);
+		session.setRuntimeState(RuntimeState.Suspended);
+
+		expect({ whileSuspending, suspended: suspendItems(consoleInstance), state: consoleInstance.state })
+			.toEqual({ whileSuspending: [['Cancel']], suspended: [['Resume', 'Delete']], state: PositronConsoleState.Suspended });
+	});
+
+	it('removes the suspend item when a suspend is cancelled', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+
+		session.setRuntimeState(RuntimeState.Suspending);
+		session.setRuntimeState(RuntimeState.Idle);
+
+		expect(suspendItems(consoleInstance)).toEqual([]);
+	});
+
+	it('names an object that takes more than half a second to restore', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		vi.useFakeTimers();
+		const progress = { state: 'loading', total_bytes: 3, loaded_bytes: 0, total_objects: 2, loaded_objects: 0, failed_objects: 0 } as const;
+
+		session.setRestoreProgress({ ...progress, current: { name: 'df', bytes: 2 } });
+		const atOnce = consoleInstance.restoringObject;
+		vi.advanceTimersByTime(500);
+		vi.useRealTimers();
+		const later = consoleInstance.restoringObject;
+		session.setRestoreProgress({ ...progress, loaded_bytes: 2, loaded_objects: 1 });
+
+		expect({ atOnce, later, done: consoleInstance.restoringObject })
+			.toEqual({ atOnce: undefined, later: { name: 'df', bytes: 2 }, done: undefined });
+	});
+
+	it('shows the session resuming and then resumed', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		await ctx.instantiationService.get(IRuntimeSessionService).suspendSession(session.sessionId, false);
+
+		await ctx.instantiationService.get(IRuntimeSessionService).resumeSession(session.sessionId);
+		await vi.waitFor(() => expect(consoleInstance.state).toBe(PositronConsoleState.Ready));
+
+		expect({ suspend: suspendItems(consoleInstance), resumed: consoleText(consoleInstance).includes(`${runtime.runtimeName} resumed.`) })
+			.toEqual({ suspend: [], resumed: true });
+	});
+});

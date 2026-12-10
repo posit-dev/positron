@@ -171,6 +171,46 @@ export interface JupyterLanguageRuntimeSession extends positron.LanguageRuntimeS
     emitJupyterLog(message: string, logLevel?: vscode.LogLevel): void;
 
     /**
+     * Checks whether the session can be suspended, without suspending it.
+     */
+    checkSuspend(): Promise<positron.RuntimeSuspendCheck>;
+
+    /**
+     * Suspends the session: the kernel saves its state and exits. Resolves
+     * when it has; rejects if the suspend is blocked, fails or is cancelled.
+     *
+     * @param force Suspend even if objects can't be saved or child processes are running.
+     */
+    suspend(force: boolean): Promise<void>;
+
+    /**
+     * Cancels a suspend in progress.
+     */
+    cancelSuspend(): Promise<void>;
+
+    /**
+     * Resumes a suspended session with a new kernel process. Resolves when the
+     * kernel is ready; its saved state keeps loading in the background.
+     *
+     * @param kernelSpec A fresh kernel spec for the new process
+     */
+    resumeKernel(kernelSpec: JupyterKernelSpec): Promise<positron.LanguageRuntimeInfo>;
+
+    /**
+     * Acts on the saved state of a resumed session.
+     *
+     * @param action The action to take
+     * @param names The objects to act on; all when absent
+     */
+    restoreState(action: positron.RuntimeRestoreAction, names?: string[]): Promise<void>;
+
+    /** Fires as the kernel saves its state */
+    onDidChangeSuspendProgress: vscode.Event<positron.RuntimeSuspendProgress>;
+
+    /** Fires as a resumed kernel loads its saved state */
+    onDidChangeRestoreProgress: vscode.Event<positron.RuntimeRestoreProgress>;
+
+    /**
      * A Jupyter kernel is guaranteed to have a `showOutput()`
      * method, so we declare it non-optional.
      *

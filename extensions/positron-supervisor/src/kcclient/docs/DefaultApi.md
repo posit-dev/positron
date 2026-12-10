@@ -5,6 +5,7 @@ All URIs are relative to *http://localhost*
 |Method | HTTP request | Description|
 |------------- | ------------- | -------------|
 |[**adoptSession**](#adoptsession) | **PUT** /sessions/{session_id}/adopt | Adopt an existing session|
+|[**cancelSuspend**](#cancelsuspend) | **POST** /sessions/{session_id}/suspend/cancel | Cancel a suspend in progress|
 |[**channelsUpgrade**](#channelsupgrade) | **GET** /sessions/{session_id}/channels | Upgrade to a WebSocket or domain socket for channel communication|
 |[**clientHeartbeat**](#clientheartbeat) | **POST** /client_heartbeat | Notify the server that a client is connected|
 |[**connectionInfo**](#connectioninfo) | **GET** /sessions/{session_id}/connection_info | Get Jupyter connection information for the session|
@@ -14,6 +15,8 @@ All URIs are relative to *http://localhost*
 |[**getServerConfiguration**](#getserverconfiguration) | **GET** /server_configuration | Get the server configuration|
 |[**getSession**](#getsession) | **GET** /sessions/{session_id} | Get session details|
 |[**getSessionHistory**](#getsessionhistory) | **GET** /sessions/{session_id}/history | Get the session\&#39;s execution history|
+|[**getSuspendStore**](#getsuspendstore) | **GET** /suspend_store | Get the state of the suspend store|
+|[**getSuspendedVariables**](#getsuspendedvariables) | **GET** /sessions/{session_id}/suspended_variables | Get the variables a suspended session saved|
 |[**interruptSession**](#interruptsession) | **POST** /sessions/{session_id}/interrupt | Interrupt session|
 |[**killSession**](#killsession) | **POST** /sessions/{session_id}/kill | Force quit session|
 |[**listSessions**](#listsessions) | **GET** /sessions | List active sessions|
@@ -21,10 +24,14 @@ All URIs are relative to *http://localhost*
 |[**newSession**](#newsession) | **PUT** /sessions | Create a new session|
 |[**registerMcpWorkspace**](#registermcpworkspace) | **POST** /mcp/workspaces | Register a Positron workspace with the MCP server|
 |[**restartSession**](#restartsession) | **POST** /sessions/{session_id}/restart | Restart a session|
+|[**restoreSession**](#restoresession) | **POST** /sessions/{session_id}/restore | Control the restore of a resumed session|
+|[**resumeSession**](#resumesession) | **POST** /sessions/{session_id}/resume | Resume a suspended session|
 |[**serverStatus**](#serverstatus) | **GET** /status | Get server status and information|
 |[**setServerConfiguration**](#setserverconfiguration) | **POST** /server_configuration | Change the server configuration|
 |[**shutdownServer**](#shutdownserver) | **POST** /shutdown | Shut down all sessions and the server itself|
 |[**startSession**](#startsession) | **POST** /sessions/{session_id}/start | Start a session|
+|[**suspendAll**](#suspendall) | **POST** /suspend | Suspend several sessions|
+|[**suspendSession**](#suspendsession) | **POST** /sessions/{session_id}/suspend | Suspend a session|
 
 # **adoptSession**
 > any adoptSession(connectionInfo)
@@ -78,6 +85,59 @@ No authorization required
 |-------------|-------------|------------------|
 |**200** | Adopted |  -  |
 |**500** | Adoption failed |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **cancelSuspend**
+> any cancelSuspend()
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+
+const { status, data } = await apiInstance.cancelSuspend(
+    sessionId
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**any**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Cancel requested |  -  |
+|**400** | Invalid request |  -  |
 |**404** | Session not found |  -  |
 |**401** | Unauthorized |  -  |
 
@@ -553,6 +613,104 @@ No authorization required
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **getSuspendStore**
+> SuspendStore getSuspendStore()
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+const { status, data } = await apiInstance.getSuspendStore();
+```
+
+### Parameters
+This endpoint does not have any parameters.
+
+
+### Return type
+
+**SuspendStore**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | The suspend store |  -  |
+|**400** | Suspend is not enabled |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **getSuspendedVariables**
+> any getSuspendedVariables()
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+
+const { status, data } = await apiInstance.getSuspendedVariables(
+    sessionId
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**any**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Saved variables |  -  |
+|**400** | Invalid request |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **interruptSession**
 > any interruptSession()
 
@@ -920,6 +1078,121 @@ No authorization required
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **restoreSession**
+> any restoreSession(restoreAction)
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    RestoreAction
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+let restoreAction: RestoreAction; //
+
+const { status, data } = await apiInstance.restoreSession(
+    sessionId,
+    restoreAction
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **restoreAction** | **RestoreAction**|  | |
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**any**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Done |  -  |
+|**400** | Invalid request |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **resumeSession**
+> ResumeResult resumeSession()
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    ResumeSession
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+let resumeSession: ResumeSession; // (optional)
+
+const { status, data } = await apiInstance.resumeSession(
+    sessionId,
+    resumeSession
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **resumeSession** | **ResumeSession**|  | |
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**ResumeResult**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Resumed |  -  |
+|**500** | Resume failed |  -  |
+|**400** | Invalid request |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **serverStatus**
 > ServerStatus serverStatus()
 
@@ -1013,6 +1286,7 @@ No authorization required
 |-------------|-------------|------------------|
 |**200** | Configuration updated |  -  |
 |**400** | Error |  -  |
+|**401** | Unauthorized |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -1109,6 +1383,119 @@ No authorization required
 |-------------|-------------|------------------|
 |**200** | Started |  -  |
 |**500** | Start failed |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **suspendAll**
+> SuspendAllResult suspendAll(suspendAll)
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    SuspendAll
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let suspendAll: SuspendAll; //
+
+const { status, data } = await apiInstance.suspendAll(
+    suspendAll
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **suspendAll** | **SuspendAll**|  | |
+
+
+### Return type
+
+**SuspendAllResult**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Results |  -  |
+|**409** | Refused (strict mode) |  -  |
+|**400** | Invalid request |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **suspendSession**
+> SuspendCheck suspendSession(suspendSession)
+
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    SuspendSession
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+let suspendSession: SuspendSession; //
+
+const { status, data } = await apiInstance.suspendSession(
+    sessionId,
+    suspendSession
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **suspendSession** | **SuspendSession**|  | |
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**SuspendCheck**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Dry run result |  -  |
+|**202** | Suspend started |  -  |
+|**409** | The session cannot be suspended |  -  |
+|**400** | Invalid request |  -  |
 |**404** | Session not found |  -  |
 |**401** | Unauthorized |  -  |
 

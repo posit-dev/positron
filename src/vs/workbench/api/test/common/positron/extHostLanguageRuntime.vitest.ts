@@ -554,7 +554,7 @@ describe('ExtHostLanguageRuntime', () => {
 
 			const init = await runtime.$createLanguageRuntimeSession(runtimeMetadata, sessionMetadata, 'test');
 
-			expect(init.capabilities).toEqual({ listMissingPackages: false, getMissingPackageProbe: false });
+			expect(init.capabilities).toEqual({ listMissingPackages: false, getMissingPackageProbe: false, suspend: false });
 			await runtime.$disposeLanguageRuntime(init.handle);
 		});
 
@@ -563,7 +563,7 @@ describe('ExtHostLanguageRuntime', () => {
 
 			const init = await runtime.$createLanguageRuntimeSession(runtimeMetadata, sessionMetadata, 'test');
 
-			expect(init.capabilities).toEqual({ listMissingPackages: true, getMissingPackageProbe: true });
+			expect(init.capabilities).toEqual({ listMissingPackages: true, getMissingPackageProbe: true, suspend: false });
 			await runtime.$disposeLanguageRuntime(init.handle);
 		});
 	});

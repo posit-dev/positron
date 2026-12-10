@@ -9,7 +9,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import { CommBackendMessage, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession, JupyterSession, Comm } from './positron-supervisor';
-import { ActiveSession, ConnectionInfo, DefaultApi, InterruptMode, NewSession, RestartSession, StartupEnvironment, Status, VarAction, VarActionType } from './kcclient/api';
+import { ActiveSession, Blocker, ConnectionInfo, DefaultApi, InterruptMode, NewSession, RestartSession, StartupEnvironment, Status, SuspendCheck, SuspendReason, UnserializableAction, VarAction, VarActionType } from './kcclient/api';
 import { JupyterMessage } from './jupyter/JupyterMessage';
 import { JupyterRequest } from './jupyter/JupyterRequest';
 import { KernelInfoReply, KernelInfoRequest } from './jupyter/KernelInfoRequest';
@@ -70,6 +70,29 @@ function toVarAction({ action, name, value }: SourcedVarAction): VarAction {
 	return { action, name, value };
 }
 
+/**
+ * The key that identifies this window's workspace in the suspend store: the
+ * `.code-workspace` file or the folder, or undefined for an empty window.
+ */
+function workspaceKey(): string | undefined {
+	const file = vscode.workspace.workspaceFile;
+	if (file && file.scheme !== 'untitled') {
+		return file.toString();
+	}
+	return vscode.workspace.workspaceFolders?.[0]?.uri.toString();
+}
+
+/** What to do with objects that can't be saved, from the settings. */
+function unserializableAction(): UnserializableAction {
+	const setting = vscode.workspace.getConfiguration('kernelSupervisor').get('suspend.unserializableObjects');
+	return setting === 'block' ? UnserializableAction.Block : UnserializableAction.Skip;
+}
+
+/** Describes blockers for a person. */
+function describeBlockers(blockers: Blocker[]): string {
+	return blockers.map(b => b.objects?.length ? `${b.message} (${b.objects.join(', ')})` : b.message).join('; ');
+}
+
 /** An environment variable action, with what asked for it. */
 type SourcedVarAction = VarAction & Pick<RequestedEnvAction, 'source'>;
 
@@ -117,6 +140,16 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 	/** Emitter for resource usage updates */
 	private readonly _resourceUsage: vscode.EventEmitter<positron.RuntimeResourceUsage>;
+
+	/** Emitters for suspend and restore progress */
+	private readonly _suspendProgress = new vscode.EventEmitter<positron.RuntimeSuspendProgress>();
+	private readonly _restoreProgress = new vscode.EventEmitter<positron.RuntimeRestoreProgress>();
+
+	/** Settles when a suspend in progress succeeds or fails */
+	private _suspendOutcome: PromiseHandles<void> | undefined;
+
+	/** The MCP workspace the session belongs to, sent again on resume */
+	mcpWorkspaceId: string | undefined;
 
 	/** Emitter for disconnection events  */
 	readonly disconnected: vscode.EventEmitter<DisconnectedEvent>;
@@ -528,7 +561,23 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		if (!this._new) {
 			throw new Error(`Session ${this.metadata.sessionId} already exists`);
 		}
+		this.mcpWorkspaceId = mcpWorkspaceId;
+		const session = await this.buildNewSession(kernelSpec, mcpWorkspaceId);
+		await this._api.newSession(session);
 
+		this.log(`Session ${session.display_name} (${this.metadata.sessionId}) created in ${session.working_directory} with command:`, vscode.LogLevel.Info);
+		this.log(redactText(session.argv.join(' ')), vscode.LogLevel.Info);
+
+		this._established.open();
+	}
+
+	/**
+	 * Builds the request that launches this session's kernel.
+	 *
+	 * @param kernelSpec The Jupyter kernel spec to use for the session
+	 * @param mcpWorkspaceId This window's MCP workspace, if any
+	 */
+	private async buildNewSession(kernelSpec: JupyterKernelSpec, mcpWorkspaceId?: string): Promise<NewSession> {
 		// Save the kernel spec for later use
 		this._kernelSpec = kernelSpec;
 		const requestedEnv = await this.collectEnvVarActions(false);
@@ -630,7 +679,14 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			interrupt_mode: interruptMode,
 			connection_timeout: connectionTimeout,
 			protocol_version: kernelSpec.kernel_protocol_version,
-			workspace_id: mcpWorkspaceId
+			workspace_id: mcpWorkspaceId,
+			workspace_key: workspaceKey(),
+			client_metadata: {
+				runtimeMetadata: this.runtimeMetadata,
+				sessionMetadata: this.metadata,
+				sessionName: this.dynState.sessionName,
+				workspaceLabel: vscode.workspace.name,
+			},
 		};
 		this._launchRequest = {
 			argv: args,
@@ -639,12 +695,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			startupCommand: startup_environment_arg || undefined,
 			requestedEnv,
 		};
-		await this._api.newSession(session);
-
-		this.log(`Session ${session.display_name} (${this.metadata.sessionId}) created in ${workingDir} with command:`, vscode.LogLevel.Info);
-		this.log(redactText(args.join(' ')), vscode.LogLevel.Info);
-
-		this._established.open();
+		return session;
 	}
 
 	/**
@@ -943,6 +994,109 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 	onDidUpdateResourceUsage: vscode.Event<positron.RuntimeResourceUsage>;
 
+	readonly onDidChangeSuspendProgress = this._suspendProgress.event;
+
+	readonly onDidChangeRestoreProgress = this._restoreProgress.event;
+
+	/**
+	 * Checks whether the session can be suspended, without suspending it.
+	 */
+	async checkSuspend(): Promise<positron.RuntimeSuspendCheck> {
+		try {
+			const response = await this._api.suspendSession(this.metadata.sessionId, {
+				reason: SuspendReason.User,
+				dry_run: true,
+				unserializable: unserializableAction(),
+			});
+			return response.data as SuspendCheck;
+		} catch (err) {
+			if (isAxiosError(err) && err.response?.status === 409) {
+				return err.response.data as SuspendCheck;
+			}
+			throw new Error(summarizeError(err));
+		}
+	}
+
+	/**
+	 * Suspends the session. Resolves when the kernel has saved its state and
+	 * exited; rejects if the suspend is blocked, fails or is cancelled.
+	 *
+	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 */
+	async suspend(force: boolean): Promise<void> {
+		if (this._suspendOutcome) {
+			throw new Error(`${this.dynState.sessionName} is already being suspended.`);
+		}
+		const outcome = new PromiseHandles<void>();
+		this._suspendOutcome = outcome;
+		try {
+			await this._api.suspendSession(this.metadata.sessionId, {
+				reason: SuspendReason.User,
+				allow_child_processes: force,
+				unserializable: force ? UnserializableAction.Skip : unserializableAction(),
+			});
+		} catch (err) {
+			this._suspendOutcome = undefined;
+			if (isAxiosError(err) && err.response?.status === 409) {
+				const check = err.response.data as SuspendCheck;
+				throw new Error(vscode.l10n.t('{0} can\'t be suspended: {1}',
+					this.dynState.sessionName, describeBlockers(check.blockers)));
+			}
+			throw new Error(summarizeError(err));
+		}
+		return outcome.promise;
+	}
+
+	/**
+	 * Cancels a suspend in progress.
+	 */
+	async cancelSuspend(): Promise<void> {
+		await this._api.cancelSuspend(this.metadata.sessionId);
+	}
+
+	/**
+	 * Resumes a suspended session with a new kernel process. Resolves when the
+	 * kernel is ready; its saved state keeps loading in the background.
+	 *
+	 * @param kernelSpec A fresh kernel spec for the new process
+	 */
+	async resumeKernel(kernelSpec: JupyterKernelSpec): Promise<positron.LanguageRuntimeInfo> {
+		if (this._runtimeState !== positron.RuntimeState.Suspended) {
+			throw new Error(`Cannot resume ${this.dynState.sessionName}; it is ${this._runtimeState}.`);
+		}
+		const launch = await this.buildNewSession(kernelSpec, this.mcpWorkspaceId);
+		this.onStateChange(positron.RuntimeState.Starting, 'resuming');
+		let result;
+		try {
+			result = (await this._api.resumeSession(this.metadata.sessionId, { launch, background: true })).data;
+		} catch (err) {
+			this.onStateChange(positron.RuntimeState.Suspended, 'resume failed');
+			const message = isAxiosError(err) ? err.response?.data?.error?.message : undefined;
+			throw new Error(message ?? summarizeError(err));
+		}
+		// After a window reload the session has no websocket yet.
+		if (!this._socket) {
+			await this.connect();
+		}
+		for (const warning of result.warnings ?? []) {
+			this.log(`Resume: ${warning}`, vscode.LogLevel.Warning);
+		}
+		this._restoreProgress.fire(result.restore as positron.RuntimeRestoreProgress);
+		const info = this.runtimeInfoFromKernelInfo(result.kernel_info as KernelInfoReply);
+		this.markReady('resumed');
+		return info;
+	}
+
+	/**
+	 * Acts on the saved state of a resumed session.
+	 *
+	 * @param action The action to take
+	 * @param names The objects to act on; all when absent
+	 */
+	async restoreState(action: positron.RuntimeRestoreAction, names?: string[]): Promise<void> {
+		await this._api.restoreSession(this.metadata.sessionId, { action, names });
+	}
+
 	/**
 	 * Sends a Debug Adapter Protocol request to the runtime's debugger.
 	 *
@@ -1020,15 +1174,13 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		// Create and send the execute request. The promise returned by
 		// `execute()` signals ACCEPTANCE of the code (the request has been
 		// dispatched to the kernel), not completion, so we do not await the
-		// reply here. The reply paired with `ExecuteRequest` is `execute_result`,
-		// which the kernel only emits for code that produces a result value;
-		// awaiting it would hang forever on assignments, `print(...)`, and any
-		// other statement without a value. For `Unprocessed` code the
-		// completeness check above already established acceptance (rejecting on
-		// incomplete/cancelled). The reply is logged out of band.
+		// `execute_reply` here; it arrives once the code has run. For
+		// `Unprocessed` code the completeness check above already established
+		// acceptance (rejecting on incomplete/cancelled). The reply is logged
+		// out of band.
 		const execute = new ExecuteRequest(id, request, cellId as string, attributionSource as string);
 		this.sendRequest(execute).then((reply) => {
-			this.log(`Execution result: ${JSON.stringify(reply)}`, vscode.LogLevel.Debug);
+			this.log(`Execution reply: ${JSON.stringify(reply)}`, vscode.LogLevel.Debug);
 		}).catch((err) => {
 			// This should be exceedingly rare; it represents a failure to send
 			// the request to Kallichore rather than a failure to execute it
@@ -1293,7 +1445,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 *
 	 * @param session The session to restore
 	 */
-	async restore(session: ActiveSession) {
+	async restoreFromServer(session: ActiveSession) {
 		// Re-establish the log stream by looking for the `--log` or `--logfile`
 		// arguments.
 		//
@@ -1483,6 +1635,13 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 		// Forget the environment of any earlier failed launch
 		this._failedLaunchSession = undefined;
+
+		// A restored suspended session has no process to connect to; it
+		// stays suspended until it is resumed.
+		if (this._activeSession?.status === Status.Suspended && this._runtimeInfo) {
+			this.onStateChange(positron.RuntimeState.Suspended, 'restored suspended session');
+			return this._runtimeInfo;
+		}
 
 		try {
 			// Attempt to start the session
@@ -2097,6 +2256,12 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 * @param exitReason The reason for the shutdown
 	 */
 	async shutdown(exitReason: positron.RuntimeExitReason): Promise<void> {
+		// A suspended session has no process; shutting it down deletes its saved state.
+		if (this._runtimeState === positron.RuntimeState.Suspended) {
+			await this._api.deleteSession(this.metadata.sessionId);
+			this.markExited(0, exitReason);
+			return;
+		}
 		this._exitReason = exitReason;
 		const restarting = exitReason === positron.RuntimeExitReason.Restart;
 		const shutdownRequest = new ShutdownRequest(restarting);
@@ -2199,7 +2364,8 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				// to the client.
 				if (status === positron.RuntimeState.Starting &&
 					this._runtimeState !== positron.RuntimeState.Uninitialized &&
-					this._runtimeState !== positron.RuntimeState.Exited) {
+					this._runtimeState !== positron.RuntimeState.Exited &&
+					this._runtimeState !== positron.RuntimeState.Suspended) {
 					this.log(`Ignoring 'starting' state message; already in state '${this._runtimeState}'`, vscode.LogLevel.Trace);
 					return;
 				}
@@ -2211,6 +2377,9 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 					return;
 				}
 				this.onStateChange(status, data.status.reason);
+				if (status === positron.RuntimeState.Suspended) {
+					this.onSuspended();
+				}
 			} else {
 				this.log(`Unknown state: ${status}`);
 			}
@@ -2275,7 +2444,26 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		} else if (data.hasOwnProperty('executionRequested')) {
 			const requested = data as KernelExecutionRequestedMessage;
 			this._messages.onExecutionRequested(requested.executionRequested);
+		} else if (data.hasOwnProperty('suspendProgress')) {
+			this._suspendProgress.fire(data.suspendProgress);
+		} else if (data.hasOwnProperty('suspendFailed')) {
+			const failure = data.suspendFailed as { error: string; blockers: Blocker[] };
+			const detail = failure.blockers.length ? describeBlockers(failure.blockers) : failure.error;
+			this._suspendOutcome?.reject(new Error(
+				vscode.l10n.t('{0} was not suspended: {1}', this.dynState.sessionName, detail)));
+			this._suspendOutcome = undefined;
+		} else if (data.hasOwnProperty('restoreProgress')) {
+			this._restoreProgress.fire(data.restoreProgress);
 		}
+	}
+
+	/**
+	 * Handles the kernel saving its state and exiting.
+	 */
+	private onSuspended() {
+		this._suspendOutcome?.resolve();
+		this._suspendOutcome = undefined;
+		this.releaseKernelConsumers('Kernel suspended');
 	}
 
 	updateSessionName(sessionName: string): void {
@@ -2510,6 +2698,10 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		}
 
 		this.releaseKernelConsumers('Kernel exited');
+
+		this._suspendOutcome?.reject(new Error(
+			vscode.l10n.t('{0} exited while it was being suspended.', this.dynState.sessionName)));
+		this._suspendOutcome = undefined;
 
 		// If we don't know the exit reason and there's a nonzero exit code,
 		// consider this exit to be due to an error.

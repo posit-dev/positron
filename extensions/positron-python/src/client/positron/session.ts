@@ -30,6 +30,7 @@ import { PythonLsp, LspState } from './lsp';
 import { IPYKERNEL_VERSION } from '../common/constants';
 import { IEnvironmentVariablesProvider, IEnvironmentVariablesService } from '../common/variables/types';
 import { PythonRuntimeExtraData } from './runtime';
+import { createPythonKernelSpec } from './kernelSpec';
 import { JediLanguageServerAnalysisOptions } from '../activation/jedi/analysisOptions';
 import { ILanguageServerOutputChannel } from '../activation/types';
 import { IWorkspaceService } from '../common/application/types';
@@ -88,6 +89,11 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
 
     /** The emitter for resource usage updates */
     private _resourceUsageEmitter = new vscode.EventEmitter<positron.RuntimeResourceUsage>();
+
+    /** The emitters for suspend and restore progress */
+    private _suspendProgressEmitter = new vscode.EventEmitter<positron.RuntimeSuspendProgress>();
+
+    private _restoreProgressEmitter = new vscode.EventEmitter<positron.RuntimeRestoreProgress>();
 
     /** The emitter fired when the connection to the underlying runtime is lost */
     private _onDidDisconnect = new vscode.EventEmitter<void>();
@@ -156,6 +162,10 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
 
     onDidDisconnect = this._onDidDisconnect.event;
 
+    onDidChangeSuspendProgress = this._suspendProgressEmitter.event;
+
+    onDidChangeRestoreProgress = this._restoreProgressEmitter.event;
+
     onDidReconnect = this._onDidReconnect.event;
 
     constructor(
@@ -192,7 +202,7 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
 
         // Ensure the connection state emitters are disposed with the session
         this._disposables.push(this._onDidDisconnect);
-        this._disposables.push(this._onDidReconnect);
+        this._disposables.push(this._onDidReconnect, this._suspendProgressEmitter, this._restoreProgressEmitter);
 
         this._installer = this.serviceContainer.get<IInstaller>(IInstaller);
         this._interpreterService = serviceContainer.get<IInterpreterService>(IInterpreterService);
@@ -650,8 +660,8 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
             return;
         }
 
-        // Ignore if kernel exited
-        if (this._state === positron.RuntimeState.Exited) {
+        // Ignore if kernel exited or suspended
+        if (this._state === positron.RuntimeState.Exited || this._state === positron.RuntimeState.Suspended) {
             return;
         }
 
@@ -879,6 +889,43 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         return this._kernel?.getLaunchInfo?.();
     }
 
+    private get startedKernel(): JupyterLanguageRuntimeSession {
+        if (!this._kernel) {
+            throw new Error('Kernel not started');
+        }
+        return this._kernel;
+    }
+
+    checkSuspend(): Promise<positron.RuntimeSuspendCheck> {
+        return this.startedKernel.checkSuspend();
+    }
+
+    suspend(force: boolean): Promise<void> {
+        return this.startedKernel.suspend(force);
+    }
+
+    cancelSuspend(): Promise<void> {
+        return this.startedKernel.cancelSuspend();
+    }
+
+    async resume(): Promise<positron.LanguageRuntimeInfo> {
+        const kernel = this.startedKernel;
+        if (!fs.pathExistsSync(this._pythonPath)) {
+            throw new Error(vscode.l10n.t('Python is no longer installed at {0}.', this._pythonPath));
+        }
+        const interpreter = await resolveInterpreterWithRetry(this._interpreterService, this._pythonPath);
+        if (!interpreter) {
+            throw new Error(`Could not resume runtime: failed to resolve interpreter ${this._pythonPath}`);
+        }
+        const kernelSpec = await createPythonKernelSpec(this.serviceContainer, this.runtimeMetadata, this.metadata);
+        await this._setupIpykernel(interpreter, kernelSpec);
+        return kernel.resumeKernel(kernelSpec);
+    }
+
+    restore(action: positron.RuntimeRestoreAction, names?: string[]): Promise<void> {
+        return this.startedKernel.restoreState(action, names);
+    }
+
     async forceQuit(): Promise<void> {
         if (this._kernel) {
             this._kernel.emitJupyterLog('Force quitting');
@@ -1026,6 +1073,12 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         kernel.onDidUpdateResourceUsage((usage) => {
             this._resourceUsageEmitter.fire(usage);
         });
+        kernel.onDidChangeSuspendProgress((progress) => {
+            this._suspendProgressEmitter.fire(progress);
+        });
+        kernel.onDidChangeRestoreProgress((progress) => {
+            this._restoreProgressEmitter.fire(progress);
+        });
 
         // Forward the kernel's connection state changes, if it supports them.
         const disconnectListener = kernel.onDidDisconnect?.(() => {
@@ -1048,7 +1101,7 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         this._state = state;
         if (state === positron.RuntimeState.Ready) {
             await this.setConsoleWidth();
-        } else if (state === positron.RuntimeState.Exited) {
+        } else if (state === positron.RuntimeState.Exited || state === positron.RuntimeState.Suspended) {
             await this.deactivateLsp('session exited');
         }
     }

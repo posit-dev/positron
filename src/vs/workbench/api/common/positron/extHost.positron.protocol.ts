@@ -5,7 +5,7 @@
 
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { IDisposable } from '../../../../base/common/lifecycle.js';
-import { IHostedLanguageContribution, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, IRuntimeRootSignature, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeMessage, ILanguageRuntimeExit, RuntimeExitReason, LanguageRuntimeSessionMode, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IHostedLanguageContribution, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, IRuntimeRootSignature, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeMessage, ILanguageRuntimeExit, RuntimeExitReason, LanguageRuntimeSessionMode, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { createProxyIdentifier, IRPCProtocol, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { MainContext, IWebviewPortMapping, WebviewExtensionDescription, ExtHostQuickOpenShape, ITextEditorAddData, IEditorPropertiesChangeData } from '../extHost.protocol.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
@@ -54,6 +54,7 @@ if (Object.values(MainContext)[0].nid !== 1) {
 export interface RuntimeSessionCapabilities {
 	readonly listMissingPackages: boolean;
 	readonly getMissingPackageProbe: boolean;
+	readonly suspend: boolean;
 }
 
 /**
@@ -126,6 +127,8 @@ export interface MainThreadLanguageRuntimeShape extends IDisposable {
 	$emitLanguageRuntimeState(sessionId: string, clock: number, state: RuntimeState): void;
 	$emitLanguageRuntimeExit(sessionId: string, exit: ILanguageRuntimeExit): void;
 	$emitLanguageRuntimeResourceUsage(sessionId: string, usage: ILanguageRuntimeResourceUsage): void;
+	$emitLanguageRuntimeSuspendProgress(sessionId: string, progress: IRuntimeSuspendProgress): void;
+	$emitLanguageRuntimeRestoreProgress(sessionId: string, progress: IRuntimeRestoreProgress): void;
 	$emitLanguageRuntimeDisconnect(sessionId: string): void;
 	$emitLanguageRuntimeReconnect(sessionId: string): void;
 	$evaluateCode(languageId: string, extensionId: string, sessionId: string | undefined, code: string, evaluationId: string, whenBusy?: RuntimeBusyBehavior): Promise<EvalResult>;
@@ -163,6 +166,11 @@ export interface ExtHostLanguageRuntimeShape {
 	$updateNotebookUriLanguageRuntime(handle: number, notebookUri: UriComponents, quartoNotebookUri: UriComponents | undefined): void;
 	$showProfileLanguageRuntime(handle: number): void;
 	$getLaunchInfo(handle: number): Promise<ILanguageRuntimeLaunchInfo | undefined>;
+	$checkSuspend(handle: number): Promise<IRuntimeSuspendCheck>;
+	$suspendSession(handle: number, force: boolean): Promise<void>;
+	$cancelSuspend(handle: number): Promise<void>;
+	$resumeSession(handle: number): Promise<ILanguageRuntimeInfo>;
+	$restoreSession(handle: number, action: RuntimeRestoreAction, names?: string[]): Promise<void>;
 	$discoverLanguageRuntimes(disabledLanguageIds: string[], skipLanguageIds?: string[]): void;
 	$markRuntimeDiscoveryComplete(skipLanguageIds?: string[]): void;
 	$recommendWorkspaceRuntimes(disabledLanguageIds: string[], afterDiscovery?: boolean): Promise<ILanguageRuntimeRecommendation[]>;

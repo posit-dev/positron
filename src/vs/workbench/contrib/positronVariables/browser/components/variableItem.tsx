@@ -22,6 +22,7 @@ import { VerticalSplitter, VerticalSplitterResizeParams } from '../../../../../b
 import { IPositronVariablesInstance, PositronVariablesSorting } from '../../../../services/positronVariables/common/interfaces/positronVariablesInstance.js';
 import { POSITRON_VARIABLES_COLLAPSE, POSITRON_VARIABLES_COPY_AS_HTML, POSITRON_VARIABLES_COPY_AS_TEXT, POSITRON_VARIABLES_EXPAND, POSITRON_VARIABLES_VIEW } from '../positronVariablesIdentifiers.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { VariableLoadState } from '../../../../services/languageRuntime/common/positronVariablesComm.js';
 import { Event } from '../../../../../base/common/event.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 
@@ -161,6 +162,15 @@ export const VariableItem = (props: VariableItemProps) => {
 			services.notificationService,
 		);
 
+	// A top-level variable of a resumed session that is not loaded yet can be
+	// loaded on request.
+	const loadState = props.variableItem.loadState;
+	const restore = props.positronVariablesInstance.session.restore;
+	const canLoadNow = !!restore && props.variableItem.indentLevel === 0 &&
+		(loadState === VariableLoadState.Pending || loadState === VariableLoadState.Failed);
+	const loadNow = () => restore?.('load', [props.variableItem.displayName]).catch(err =>
+		services.notificationService.error(err));
+
 	/**
 	 * onDoubleClick handler.
 	 * @param e A MouseEvent<HTMLElement> that describes a user interaction with the mouse.
@@ -178,6 +188,8 @@ export const VariableItem = (props: VariableItemProps) => {
 		// If the variable item has a viewer, launch it.
 		if (hasViewer) {
 			openVariableItemViewer(props.variableItem);
+		} else if (canLoadNow) {
+			loadNow();
 		}
 	};
 
@@ -295,6 +307,17 @@ export const VariableItem = (props: VariableItemProps) => {
 			});
 		}
 
+		if (canLoadNow) {
+			actions.push({
+				id: 'positron.variables.loadNow',
+				label: localize('positron.variables.loadNow', "Load Now"),
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: loadNow
+			});
+		}
+
 		// If the variable item has children, add the toggle expand / collapse action.
 		if (!props.disabled && props.variableItem.hasChildren) {
 			// Push a separator, if there are actions above this action.
@@ -394,6 +417,10 @@ export const VariableItem = (props: VariableItemProps) => {
 		},
 		{
 			'recent': isRecent
+		},
+		{
+			'pending': loadState === VariableLoadState.Pending,
+			'failed': loadState === VariableLoadState.Failed
 		}
 	);
 
@@ -461,6 +488,12 @@ export const VariableItem = (props: VariableItemProps) => {
 								)}
 						</div>
 					</div>
+					{loadState === VariableLoadState.Loading &&
+						<div className='load-state-icon codicon codicon-loading codicon-modifier-spin'
+							title={localize('positron.variables.loading', "Loading")} />}
+					{loadState === VariableLoadState.Failed &&
+						<div className='load-state-icon codicon codicon-error'
+							title={localize('positron.variables.loadFailed', "Could not be restored")} />}
 					<div className='name-value'>
 						{props.variableItem.displayName}
 					</div>

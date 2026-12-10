@@ -8,7 +8,7 @@ import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { ILanguageRuntimeSession, IRuntimeClientInstance, IRuntimeSessionMetadata, LanguageRuntimeSessionChannel, RuntimeClientType } from '../../common/runtimeSessionService.js';
-import { ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageIPyWidget, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, ILanguageRuntimeResourceUsage, ILanguageRuntimeSessionState, ILanguageRuntimeStartupFailure, LanguageRuntimeMessageType, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, RuntimeOutputKind, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageIPyWidget, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, ILanguageRuntimeResourceUsage, ILanguageRuntimeSessionState, ILanguageRuntimeStartupFailure, IRuntimeRestoreProgress, LanguageRuntimeMessageType, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, RuntimeOutputKind, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeClientEvent } from '../../../languageRuntime/common/languageRuntimeUiClient.js';
 import { TestRuntimeClientInstance } from '../../../languageRuntime/test/common/testRuntimeClientInstance.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
@@ -19,6 +19,7 @@ import { ICodeLocation } from '../../../positronConsole/common/codeLocation.js';
 
 export class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeSession {
 	private readonly _onDidChangeRuntimeState = this._register(new Emitter<RuntimeState>());
+	private readonly _onDidChangeRestoreProgress = this._register(new Emitter<IRuntimeRestoreProgress>());
 	private readonly _onDidCompleteStartup = this._register(new Emitter<ILanguageRuntimeInfo>());
 	private readonly _onDidEncounterStartupFailure = this._register(new Emitter<ILanguageRuntimeStartupFailure>());
 	private readonly _onDidReceiveRuntimeMessage = this._register(new Emitter<ILanguageRuntimeMessage>());
@@ -49,6 +50,7 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 	private readonly _executionCodeLocations = new Map<string, ICodeLocation>();
 
 	onDidChangeRuntimeState = this._onDidChangeRuntimeState.event;
+	onDidChangeRestoreProgress = this._onDidChangeRestoreProgress.event;
 	onDidCompleteStartup = this._onDidCompleteStartup.event;
 	onDidEncounterStartupFailure = this._onDidEncounterStartupFailure.event;
 	onDidReceiveRuntimeMessage = this._onDidReceiveRuntimeMessage.event;
@@ -298,6 +300,15 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 		return this._runtimeInfo;
 	}
 
+	async suspend(_force: boolean): Promise<void> {
+		this._onDidChangeRuntimeState.fire(RuntimeState.Suspending);
+		this._onDidChangeRuntimeState.fire(RuntimeState.Suspended);
+	}
+
+	async resume(): Promise<ILanguageRuntimeInfo> {
+		return this.start();
+	}
+
 	async interrupt(): Promise<void> {
 		if (this._lastExecutionId) {
 			this.receiveErrorMessage({
@@ -325,7 +336,8 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 	async shutdown(exitReason: RuntimeExitReason): Promise<void> {
 		if (this._currentState !== RuntimeState.Idle &&
 			this._currentState !== RuntimeState.Busy &&
-			this._currentState !== RuntimeState.Ready) {
+			this._currentState !== RuntimeState.Ready &&
+			this._currentState !== RuntimeState.Suspended) {
 			throw new Error('Cannot shut down kernel; it is not (yet) running.' +
 				` (state = ${this._currentState})`);
 		}
@@ -382,6 +394,10 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 
 	setRuntimeState(state: RuntimeState) {
 		this._onDidChangeRuntimeState.fire(state);
+	}
+
+	setRestoreProgress(progress: IRuntimeRestoreProgress) {
+		this._onDidChangeRestoreProgress.fire(progress);
 	}
 
 	private _defaultMessage(

@@ -28,6 +28,12 @@ Name | Type | Description | Notes
 **busy_seconds** | **number** | The number of seconds the session has been busy, or 0 if the session is idle | [default to undefined]
 **socket_path** | **string** | The path to the Unix domain socket used to send/receive data from the session, if applicable | [optional] [default to undefined]
 **history** | [**Array&lt;ExecutionHistoryEntry&gt;**](ExecutionHistoryEntry.md) | The last few executions the session ran, oldest first. The full history is available from the session\&#39;s history endpoint. | [optional] [default to undefined]
+**can_suspend** | **boolean** | Whether the session supports suspend | [optional] [default to undefined]
+**workspace_key** | **string** | The client\&#39;s key for the workspace the session belongs to | [optional] [default to undefined]
+**instance_id** | **string** | The server instance that suspended the session | [optional] [default to undefined]
+**client_metadata** | **object** | Opaque data supplied by the client | [optional] [default to undefined]
+**suspend** | [**SuspendInfo**](SuspendInfo.md) |  | [optional] [default to undefined]
+**restore** | [**RestoreProgress**](RestoreProgress.md) |  | [optional] [default to undefined]
 
 ## Example
 
@@ -58,6 +64,12 @@ const instance: ActiveSession = {
     busy_seconds,
     socket_path,
     history,
+    can_suspend,
+    workspace_key,
+    instance_id,
+    client_metadata,
+    suspend,
+    restore,
 };
 ```
 
