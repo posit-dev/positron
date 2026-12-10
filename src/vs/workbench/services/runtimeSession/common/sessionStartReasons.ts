@@ -28,6 +28,11 @@ interface ISessionStartReasonLabelArgs {
 	 * extension did or the session was saved before it was recorded.
 	 */
 	readonly requestingExtensionName: string;
+	/**
+	 * Why the extension recommends the session's runtime for the workspace,
+	 * such as "rig project", or empty if it gave no reason.
+	 */
+	readonly recommendationReason: string;
 }
 
 /**
@@ -47,12 +52,22 @@ const extensionRecommendedRuntimeLabel = (args: ISessionStartReasonLabelArgs) =>
 	localize2('positron.sessionStartReason.extensionRecommendedRuntime', "The {0} extension recommended this interpreter for this workspace", args.extensionName);
 
 /**
+ * The label for the default interpreter set in an extension's settings. Also
+ * used for a project's interpreter when the runtime gives no reason.
+ */
+const pinnedRuntimeLabel = (args: ISessionStartReasonLabelArgs) =>
+	localize2('positron.sessionStartReason.pinnedRuntime', "Positron started the default {0} interpreter set in the {1} extension's settings", args.languageName, args.extensionName);
+
+/**
  * User-facing labels for each session start reason.
  */
 const sessionStartReasonLabels: Record<SessionStartReasonId, (args: ISessionStartReasonLabelArgs) => ILocalizedString> = {
 	[SessionStartReasonId.AffiliatedRuntime]: () => localize2('positron.sessionStartReason.affiliatedRuntime', "Positron started the last interpreter used in this workspace"),
 	[SessionStartReasonId.AffiliatedRuntimeAtRegistration]: () => localize2('positron.sessionStartReason.affiliatedRuntimeAtRegistration', "Positron found the last interpreter used in this workspace and started it"),
-	[SessionStartReasonId.PinnedRuntime]: args => localize2('positron.sessionStartReason.pinnedRuntime', "Positron started the default {0} interpreter set in the {1} extension's settings", args.languageName, args.extensionName),
+	[SessionStartReasonId.PinnedRuntime]: pinnedRuntimeLabel,
+	[SessionStartReasonId.ProjectPinnedRuntime]: args => args.recommendationReason ?
+		localize2('positron.sessionStartReason.projectPinnedRuntime', "Positron started the {0} interpreter that this workspace's {1} needs", args.languageName, args.recommendationReason) :
+		pinnedRuntimeLabel(args),
 	[SessionStartReasonId.ExtensionRequestedImmediateStart]: extensionRecommendedRuntimeLabel,
 	[SessionStartReasonId.ExtensionRequestedStartAtRegistration]: args => localize2('positron.sessionStartReason.extensionRequestedStartAtRegistration', "The {0} extension found this interpreter and recommended it for this workspace", args.extensionName),
 	[SessionStartReasonId.ExtensionRecommendedRuntime]: extensionRecommendedRuntimeLabel,
@@ -104,8 +119,9 @@ const sessionStartReasonLabels: Record<SessionStartReasonId, (args: ISessionStar
  * @param notebookUri The session's notebook, or undefined for a console session.
  * @param requestingExtensionId The extension that asked for the session, if any.
  * @param getExtensionName Gets the name to show for an extension ID.
+ * @param startReasonId Why the session was started.
  */
-function getLabelArgs(runtime: ILanguageRuntimeMetadata, notebookUri: URI | undefined, requestingExtensionId: string | undefined, getExtensionName: (extensionId: string) => string): ISessionStartReasonLabelArgs {
+function getLabelArgs(runtime: ILanguageRuntimeMetadata, notebookUri: URI | undefined, requestingExtensionId: string | undefined, getExtensionName: (extensionId: string) => string, startReasonId: SessionStartReasonId): ISessionStartReasonLabelArgs {
 	// Runtime metadata can come from storage, so a missing field must not stop
 	// a session from starting.
 	const extensionId = runtime.extensionId?.value;
@@ -115,6 +131,11 @@ function getLabelArgs(runtime: ILanguageRuntimeMetadata, notebookUri: URI | unde
 		runtimeName: runtime.runtimeName ?? '',
 		notebookFileName: notebookUri ? basename(notebookUri) : '',
 		requestingExtensionName: requestingExtensionId ? getExtensionName(requestingExtensionId) : '',
+		// Only a project's interpreter reads the reason: a recommended
+		// runtime's reason is about the folder, not about why it started.
+		recommendationReason: startReasonId === SessionStartReasonId.ProjectPinnedRuntime ?
+			runtime.picker?.recommendationReason ?? '' :
+			'',
 	};
 }
 
@@ -133,7 +154,7 @@ export function describeSessionStartReason(startReason: IRuntimeSessionStartReas
 	if (!Object.hasOwn(sessionStartReasonLabels, startReason.id)) {
 		return startReason.id;
 	}
-	return sessionStartReasonLabels[startReason.id](getLabelArgs(runtime, notebookUri, startReason.requestingExtensionId, extensionId => extensionId)).original;
+	return sessionStartReasonLabels[startReason.id](getLabelArgs(runtime, notebookUri, startReason.requestingExtensionId, extensionId => extensionId, startReason.id)).original;
 }
 
 /**
@@ -173,5 +194,5 @@ export function getSessionStartReasonLabel(session: Pick<ILanguageRuntimeSession
 	const createLabel = sessionStartReasonLabels[metadata.startReasonId];
 	const getDisplayName = (extensionId: string) => extensions.find(extension =>
 		ExtensionIdentifier.equals(extension.identifier, extensionId))?.displayName ?? extensionId;
-	return createLabel(getLabelArgs(runtimeMetadata, metadata.notebookUri, metadata.requestingExtensionId, getDisplayName)).value;
+	return createLabel(getLabelArgs(runtimeMetadata, metadata.notebookUri, metadata.requestingExtensionId, getDisplayName, metadata.startReasonId)).value;
 }

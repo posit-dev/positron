@@ -64,6 +64,8 @@ export interface RFullSearchTriggers {
  * answer.
  */
 export interface RStartupInputs<T extends RStartupCandidate> {
+	/** Looks up the R the workspace's rig project names, if that R can start here. */
+	projectR(): Promise<T | undefined>;
 	/** Looks up the R from `positron.r.interpreters.default`, if that R can start here. */
 	pinnedR(): Promise<T | undefined>;
 	/** Whether R's `interpreters.startupBehavior` is `manual`. */
@@ -241,6 +243,9 @@ export function rVersionsEntryForR<E extends { readonly path?: string }>(
  * Picks the R that R's recommendation returns for the open folder, and when it
  * starts.
  *
+ * - The R a rig project names comes first, even before a pinned R, since
+ *   with another minor version of R rig keeps the project library off. It
+ *   starts right away, or when R is needed under `manual`.
  * - Under `manual`, Positron won't start R on its own, so the folder isn't
  *   checked. A pinned R is returned to start when R is needed, and otherwise
  *   nothing is returned.
@@ -253,6 +258,10 @@ export function rVersionsEntryForR<E extends { readonly path?: string }>(
  * - Otherwise nothing is returned.
  */
 export async function chooseStartupR<T extends RStartupCandidate>(inputs: RStartupInputs<T>): Promise<RStartupChoice<T> | undefined> {
+	const project = await inputs.projectR();
+	if (project) {
+		return { installation: project, startupBehavior: inputs.manualStartup ? 'implicit' : 'immediate' };
+	}
 	const isRProject = () => inputs.manualStartup ? Promise.resolve(false) : inputs.looksLikeRProject();
 	let pinned: T | undefined;
 	let rProject: boolean;

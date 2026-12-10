@@ -158,6 +158,18 @@
         "title": "%r.command.getEnvironmentHealth.title%"
       },
       {
+        "command": "r.rigProjectSync",
+        "category": "R",
+        "title": "%r.command.rigProjectSync.title%",
+        "enablement": "r.rigProject && isWorkspaceTrusted"
+      },
+      {
+        "command": "r.selectRigProjectR",
+        "category": "R",
+        "title": "%r.command.selectRigProjectR.title%",
+        "enablement": "r.rigProject"
+      },
+      {
         "command": "r.loadRDataFile",
         "category": "R",
         "title": "%r.command.loadRDataFile.title%"
@@ -216,6 +228,12 @@
             "type": "boolean",
             "default": false,
             "description": "%r.configuration.quietMode.description%"
+          },
+          "positron.r.rigProject.syncPrompt": {
+            "scope": "window",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.rigProject.syncPrompt.markdownDescription%"
           },
           "positron.r.pipe": {
             "type": "string",
@@ -672,6 +690,14 @@
           "category": "R",
           "command": "r.getEnvironmentHealth",
           "title": "%r.command.getEnvironmentHealth.title%",
+          "when": "false"
+        },
+        {
+          "command": "r.rigProjectSync",
+          "when": "r.rigProject"
+        },
+        {
+          "command": "r.selectRigProjectR",
           "when": "false"
         },
         {

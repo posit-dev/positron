@@ -14,6 +14,8 @@ import { discoverRInstallations } from './provider';
 import { MINIMUM_R_VERSION } from './constants';
 import { ReasonRejected, RInstallation } from './r-installation';
 import { compareRInstallations } from './startup-choice';
+import { arePathsSameFile } from './path-utils';
+import { RIG_INSTALL_URL, RigProjectState } from './rig-project';
 
 /** Architecture vocabulary used by the ark binary sniffers. */
 export type ArkArch = 'arm64' | 'x64';
@@ -59,8 +61,11 @@ export function archesMismatch(rArch: string | undefined, arkArch: ArkArch | und
 
 export type HealthItemStatus = 'pass' | 'warn' | 'fail' | 'skipped';
 
-/** The three checks, in dependency order. */
-export type HealthItemId = 'discovery' | 'rInstalled' | 'environmentReady';
+/**
+ * The checks, in dependency order. `rigProject` is only reported for a folder
+ * with a rig project.
+ */
+export type HealthItemId = 'discovery' | 'rInstalled' | 'environmentReady' | 'rigProject';
 
 export interface HealthItemFix {
 	/** Extension OR core command id. */
@@ -154,6 +159,12 @@ export function itemSummary(id: HealthItemId, status: HealthItemStatus): string 
 			warn: vscode.l10n.t('The R installation may not work reliably with Positron'),
 			skipped: vscode.l10n.t('R installation compatibility'),
 		},
+		rigProject: {
+			pass: vscode.l10n.t('The rig project environment is set up'),
+			fail: vscode.l10n.t('The rig project environment is not set up'),
+			warn: vscode.l10n.t('The rig project environment is not ready'),
+			skipped: vscode.l10n.t('rig project environment'),
+		},
 	};
 	// A check with no warn text falls back to its name, which reads correctly
 	// next to any icon.
@@ -197,6 +208,80 @@ function diagnosticsFix(): HealthItemFix {
 		commandId: 'positron.startupDiagnostics.show',
 		label: vscode.l10n.t('Show Runtime Startup Diagnostics'),
 	};
+}
+
+/**
+ * Checks a rig project's environment: whether `rig proj sync` has set it up,
+ * and whether the selected R is the R the project needs. Never fails: R works
+ * without the project library, just not with the project's packages.
+ *
+ * @param deps.synced Whether the project has a usable `.rvenv/rvenv.cfg`.
+ * @param deps.trusted Whether the workspace is trusted. The sync installs the
+ *   packages the repo's lock file names, so it only runs in a trusted one.
+ * @param deps.rigFound Whether the rig command is installed.
+ * @param deps.cfgR The R that a synced project's `.rvenv/rvenv.cfg` names:
+ *   its minor version, its path, and whether that path exists.
+ * @param deps.projectR The R the project needs, if it can start here.
+ * @param deps.selectedR The R Positron would use now, if any.
+ */
+export function probeRigProject(deps: {
+	synced: boolean;
+	trusted: boolean;
+	rigFound: boolean;
+	cfgR?: { rMinor: string; rBinary: string; exists: boolean };
+	projectR?: { version: string; binpath: string };
+	selectedR?: { version: string; binpath: string };
+	isSameFile: (path1: string, path2: string) => boolean;
+}): HealthItem {
+	const id = 'rigProject';
+	// The sync runs only in a trusted workspace, so there the fix is to trust it.
+	const trustItem = () => healthItem(id, 'warn', {
+		detail: vscode.l10n.t('Trust this workspace to set up its rig project environment.'),
+		fix: { commandId: 'workbench.trust.manage', label: vscode.l10n.t('Manage Workspace Trust') },
+	});
+	if (!deps.synced) {
+		if (deps.rigFound && !deps.trusted) {
+			return trustItem();
+		}
+		return deps.rigFound ?
+			healthItem(id, 'warn', {
+				detail: vscode.l10n.t("Run 'rig proj sync' to install the packages in rproj.lock."),
+				fix: { commandId: 'r.rigProjectSync', label: vscode.l10n.t('Sync rig Project') },
+			}) :
+			healthItem(id, 'warn', {
+				detail: vscode.l10n.t('Install rig to set up this project.'),
+				learnMoreUrl: RIG_INSTALL_URL,
+			});
+	}
+	// Without the R the project needs, another R starts, and rig keeps the
+	// project library off with it.
+	if (!deps.projectR && deps.cfgR) {
+		if (deps.cfgR.exists) {
+			// Installed, but Positron rejected it, e.g. it is excluded in the
+			// settings or broken. The sync wouldn't change that; the log says
+			// why.
+			return healthItem(id, 'warn', {
+				detail: vscode.l10n.t("The project needs R {0}, but Positron can't use the R at {1}.", deps.cfgR.rMinor, deps.cfgR.rBinary),
+				fix: diagnosticsFix(),
+			});
+		}
+		// `rig proj sync` installs the R the project needs, in a trusted
+		// workspace.
+		if (!deps.trusted) {
+			return trustItem();
+		}
+		return healthItem(id, 'warn', {
+			detail: vscode.l10n.t('The project needs R {0}, which is not installed.', deps.cfgR.rMinor),
+			fix: { commandId: 'r.rigProjectSync', label: vscode.l10n.t('Sync rig Project') },
+		});
+	}
+	if (deps.projectR && deps.selectedR && !deps.isSameFile(deps.projectR.binpath, deps.selectedR.binpath)) {
+		return healthItem(id, 'warn', {
+			detail: vscode.l10n.t('The project needs R {0}, but R {1} is selected.', deps.projectR.version, deps.selectedR.version),
+			fix: { commandId: 'r.selectRigProjectR', label: vscode.l10n.t('Start R {0}', deps.projectR.version) },
+		});
+	}
+	return healthItem(id, 'pass');
 }
 
 export function probeDiscovery(deps: { binaryCount: number; discoveryFailed?: boolean }): HealthItem {
@@ -365,7 +450,7 @@ export function probeEnvironmentReady(deps: {
 export interface REnvironmentHealthResult {
 	/** True when no item has status 'fail'. Warn and skipped do not affect it. */
 	ok: boolean;
-	/** Always all three, in dependency order. */
+	/** The first three always, in dependency order, then `rigProject` in a rig project. */
 	items: HealthItem[];
 	rBinPath?: string;
 	rHome?: string;
@@ -398,26 +483,33 @@ export async function assembleItems(
 		discovery: () => HealthItem | Promise<HealthItem>;
 		rInstalled: () => HealthItem | Promise<HealthItem>;
 		ready: () => HealthItem | Promise<HealthItem>;
+		/** Only given in a folder with a rig project. */
+		rigProject?: () => HealthItem | Promise<HealthItem>;
 	},
 	logError: LogError = () => { }
 ): Promise<REnvironmentHealthResult> {
 	const items: HealthItem[] = [];
+	const rest = (...ids: HealthItemId[]) => [...ids, ...(producers.rigProject ? ['rigProject' as const] : [])].map(skipped);
 
 	const discovery = await runItem('discovery', producers.discovery, logError);
 	items.push(discovery);
 	if (discovery.status === 'fail') {
-		items.push(skipped('rInstalled'), skipped('environmentReady'));
+		items.push(...rest('rInstalled', 'environmentReady'));
 		return finalize(items);
 	}
 
 	const rInstalled = await runItem('rInstalled', producers.rInstalled, logError);
 	items.push(rInstalled);
 	if (rInstalled.status === 'fail') {
-		items.push(skipped('environmentReady'));
+		items.push(...rest('environmentReady'));
 		return finalize(items);
 	}
 
-	items.push(await runItem('environmentReady', producers.ready, logError));
+	const ready = await runItem('environmentReady', producers.ready, logError);
+	items.push(ready);
+	if (producers.rigProject) {
+		items.push(ready.status === 'fail' ? skipped('rigProject') : await runItem('rigProject', producers.rigProject, logError));
+	}
 	return finalize(items);
 }
 
@@ -456,8 +548,27 @@ export async function discoverInstallations<T>(
 	}
 }
 
+/**
+ * What the rig project check needs, from the parts of the extension that know
+ * the workspace's rig project.
+ */
+export interface RigProjectHealthInputs {
+	/** Where the workspace is as a rig project. */
+	state(): Promise<RigProjectState>;
+	/** Whether the rig command is installed. */
+	rigFound(): Promise<boolean>;
+	/**
+	 * The R the synced project's `.rvenv/rvenv.cfg` names: its minor
+	 * version, its path, and whether that path exists.
+	 */
+	cfgR(): Promise<{ rMinor: string; rBinary: string; exists: boolean } | undefined>;
+	/** The R the synced project needs, if it can start here. */
+	projectR(): Promise<RInstallation | undefined>;
+}
+
 export async function getEnvironmentHealth(
-	logError: LogError
+	logError: LogError,
+	rig?: RigProjectHealthInputs
 ): Promise<REnvironmentHealthResult> {
 	// Discovery runs once per invocation and every probe below reads that one
 	// snapshot. Nothing is cached across calls; each call re-runs full discovery.
@@ -466,6 +577,7 @@ export async function getEnvironmentHealth(
 
 	const preferred = await positron.runtime.getPreferredRuntime('r');
 	const target = selectTargetInstallation(all, preferred?.runtimePath);
+	const rigState = rig ? await rig.state() : 'none';
 
 	const result = await assembleItems({
 		discovery: () => probeDiscovery({ binaryCount: all.length, discoveryFailed }),
@@ -496,6 +608,20 @@ export async function getEnvironmentHealth(
 				arkArch,
 			});
 		},
+		rigProject: rig && rigState !== 'none' ? async () => {
+			const synced = rigState === 'synced';
+			return probeRigProject({
+				synced,
+				trusted: vscode.workspace.isTrusted,
+				rigFound: synced || await rig.rigFound(),
+				cfgR: synced ? await rig.cfgR() : undefined,
+				projectR: synced ? await rig.projectR() : undefined,
+				// The preferred runtime, not `target`: discovery may not list
+				// the project's R, and then `target` is another R.
+				selectedR: preferred ? { version: preferred.languageVersion, binpath: preferred.runtimePath } : target,
+				isSameFile: arePathsSameFile,
+			});
+		} : undefined,
 	}, logError);
 
 	result.rBinPath = target?.binpath;

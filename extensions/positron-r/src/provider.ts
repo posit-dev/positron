@@ -908,7 +908,8 @@ function packagerDescription(rInst: RInstallation, runtimeSource: RRuntimeSource
 
 /**
  * Builds the interpreter picker info for an R installation: one "R" group with
- * the current R first.
+ * the current R first. The R a rig project names says so, which also tells
+ * Positron that the project needs it (see `pinnedWorkspaceRuntime`).
  */
 export function createRPickerInfo(
 	rInst: RInstallation,
@@ -930,6 +931,9 @@ export function createRPickerInfo(
 		rowOrder: rInst.current ? 0 : 1,
 		label,
 		description: description || undefined,
+		recommendationReason: rInst.reasonDiscovered?.includes(ReasonDiscovered.rigProject) ?
+			vscode.l10n.t('rig project') :
+			undefined,
 	};
 }
 
@@ -1533,7 +1537,8 @@ export async function looksLikeRProject(folder?: vscode.Uri, timeoutMs = FOLDER_
 		'renv.lock',
 		'.Rbuildignore',
 		'.Renviron',
-		'*.Rproj'
+		'*.Rproj',
+		'rproj.toml'
 	];
 	// Convert to the glob format used by vscode.workspace.findFiles.
 	const glob = `{${globs.join(',')}}`;

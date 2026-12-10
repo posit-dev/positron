@@ -96,6 +96,13 @@ export enum SessionStartReasonId {
 	/** At startup, the default interpreter set in the language's settings was started. */
 	PinnedRuntime = 'pinnedRuntime',
 
+	/**
+	 * At startup, the interpreter the workspace's project needs, such as the R
+	 * a rig project names, was started in place of the last one used. The
+	 * extension says so with the runtime's `picker.recommendationReason`.
+	 */
+	ProjectPinnedRuntime = 'projectPinnedRuntime',
+
 	/** When discovery finished with no saved runtime and no console, a runtime marked to start immediately was started. */
 	ExtensionRequestedImmediateStart = 'extensionRequestedImmediateStart',
 

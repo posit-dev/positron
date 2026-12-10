@@ -1043,7 +1043,8 @@ export interface ILanguageRuntimePickerInfo {
 	readonly description?: string;
 	/**
 	 * Why the runtime is recommended for the workspace, e.g. 'project environment'.
-	 * Set only on the runtime returned as the workspace recommendation.
+	 * Set only on the runtime returned as the workspace recommendation, or on
+	 * a pinned runtime that the workspace's project needs.
 	 */
 	readonly recommendationReason?: string;
 }

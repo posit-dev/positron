@@ -7,7 +7,7 @@ import './mocha-setup';
 
 import * as assert from 'assert';
 import { createRPickerInfo, RRuntimeSource } from '../provider';
-import { RInstallation, RVersionsMetadata } from '../r-installation';
+import { ReasonDiscovered, RInstallation, RVersionsMetadata } from '../r-installation';
 
 function fakeInstallation(overrides: Partial<RInstallation>): RInstallation {
 	return { version: '4.4.1', arch: 'arm64', current: false, ...overrides } as RInstallation;
@@ -47,5 +47,11 @@ suite('picker info', () => {
 		const packagerMetadata: RVersionsMetadata = { type: 'rversions', label: 'Team R' };
 		const info = createRPickerInfo(fakeInstallation({ packagerMetadata }), RRuntimeSource.system, false);
 		assert.strictEqual(info.label, 'Team R');
+	});
+
+	test('only the R a rig project names gives a recommendation reason', () => {
+		const rig = createRPickerInfo(fakeInstallation({ reasonDiscovered: [ReasonDiscovered.rigProject] }), RRuntimeSource.system, false);
+		const other = createRPickerInfo(fakeInstallation({ reasonDiscovered: [ReasonDiscovered.HQ] }), RRuntimeSource.system, false);
+		assert.deepStrictEqual([rig.recommendationReason, other.recommendationReason], ['rig project', undefined]);
 	});
 });
