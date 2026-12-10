@@ -971,13 +971,17 @@ export interface ILanguageRuntimeSessionManager {
 	 *  	to be restored (reconnected).
 	 * @param sessionMetadata The metadata of the session to be restored.
 	 * @param sessionName A human-readable (displayed) name for the session.
+	 * @param existingSession The session's object, if it already has one
+	 *  	(e.g. it lost its extension host). The manager should reconnect and
+	 *  	return this object, so that everything holding it keeps working.
 	 *
 	 * @returns A promise that resolves to the reconnected session.
 	 */
 	restoreSession(
 		runtimeMetadata: ILanguageRuntimeMetadata,
 		sessionMetadata: IRuntimeSessionMetadata,
-		sessionName: string):
+		sessionName: string,
+		existingSession?: ILanguageRuntimeSession):
 		Promise<ILanguageRuntimeSession>;
 
 	/**

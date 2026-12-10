@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as DOM from '../../../../base/browser/dom.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IPositronPreviewService, PreviewOpenTarget } from './positronPreview.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
@@ -69,6 +69,9 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 
 	private readonly _active = this._register(new MutableDisposable<PreviewWebview>());
 
+	/** The output listeners of each attached session, keyed by session ID. */
+	private readonly _sessionListeners = this._register(new DisposableMap<string, DisposableStore>());
+
 	private _history: IHistoryEntry[] = [];
 
 	/** The index of the active preview's entry in the history. */
@@ -113,6 +116,9 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 		});
 		this._register(this._runtimeSessionService.onWillStartSession(e => {
 			this.attachRuntime(e.session);
+		}));
+		this._register(this._runtimeSessionService.onDidDeleteRuntimeSession(sessionId => {
+			this._sessionListeners.deleteAndDispose(sessionId);
 		}));
 		this._register(this._runtimeSessionService.onDidReceiveRuntimeEvent(e => {
 			if (e.event.name === UiFrontendEvent.ShowUrl ||
@@ -550,16 +556,20 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 			// Don't attach notebook sessions; they display previews inline.
 			return;
 		}
+		// The session is attached on every start, restart, and reconnect;
+		// replace the listeners of the previous attach.
+		const listeners = new DisposableStore();
+		this._sessionListeners.set(session.sessionId, listeners);
 		const handleDidReceiveRuntimeMessageOutput = async (e: ILanguageRuntimeMessageOutput) => {
 			if (e.kind === RuntimeOutputKind.ViewerWidget) {
 				const previewId = this.previewWebviewId(session, e);
 				await this.handleRuntimeOutputMessage(previewId, e, session);
 			}
 		};
-		this._register(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
-		this._register(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
+		listeners.add(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
+		listeners.add(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
 
-		this._register(session.onDidReceiveRuntimeMessageUpdateOutput(async e => {
+		listeners.add(session.onDidReceiveRuntimeMessageUpdateOutput(async e => {
 			if (e.kind === RuntimeOutputKind.ViewerWidget) {
 				const previewId = this.previewWebviewId(session, e);
 				const entry = this._history.find(entry => entry.preview.previewId === previewId);
