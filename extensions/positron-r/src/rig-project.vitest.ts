@@ -42,6 +42,13 @@ describe('parseRvenvCfg', () => {
 			parseRvenvCfg('r-minor = 4.6\nr-binary = /R\nnot a key value line\n'),
 		]).toEqual([undefined, undefined, undefined]);
 	});
+
+	it('rejects a relative r-binary', () => {
+		expect([
+			parseRvenvCfg('r-minor = 4.6\nr-binary = bin/R\n'),
+			parseRvenvCfg('r-minor = 4.6\nr-binary = R-4.6\\bin\\R.exe\n'),
+		]).toEqual([undefined, undefined]);
+	});
 });
 
 describe('readRigProject', () => {

@@ -52,8 +52,8 @@ export interface RigProject extends RvenvCfg {
  * ignored.
  *
  * @param text The text of the file.
- * @returns The parsed values, or undefined if a line is malformed or
- *   `r-binary` or `r-minor` is missing.
+ * @returns The parsed values, or undefined if a line is malformed,
+ *   `r-binary` or `r-minor` is missing, or `r-binary` is not an absolute path.
  */
 export function parseRvenvCfg(text: string): RvenvCfg | undefined {
 	const fields = new Map<string, string>();
@@ -71,6 +71,11 @@ export function parseRvenvCfg(text: string): RvenvCfg | undefined {
 	const rBinary = fields.get('r-binary');
 	const rMinor = fields.get('r-minor');
 	if (!rBinary || !rMinor) {
+		return undefined;
+	}
+	// A relative path would resolve against the extension host's folder, not
+	// the project's. The file is machine-specific, so either form can appear.
+	if (!path.isAbsolute(rBinary) && !path.win32.isAbsolute(rBinary)) {
 		return undefined;
 	}
 	return { rBinary, rMinor };

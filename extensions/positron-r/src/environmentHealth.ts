@@ -245,7 +245,7 @@ export function probeRigProject(deps: {
 		}
 		return deps.rigFound ?
 			healthItem(id, 'warn', {
-				detail: vscode.l10n.t('Run `rig proj sync` to install the packages in rproj.lock.'),
+				detail: vscode.l10n.t("Run 'rig proj sync' to install the packages in rproj.lock."),
 				fix: { commandId: 'r.rigProjectSync', label: vscode.l10n.t('Sync rig Project') },
 			}) :
 			healthItem(id, 'warn', {
@@ -616,7 +616,9 @@ export async function getEnvironmentHealth(
 				rigFound: synced || await rig.rigFound(),
 				cfgR: synced ? await rig.cfgR() : undefined,
 				projectR: synced ? await rig.projectR() : undefined,
-				selectedR: target,
+				// The preferred runtime, not `target`: discovery may not list
+				// the project's R, and then `target` is another R.
+				selectedR: preferred ? { version: preferred.languageVersion, binpath: preferred.runtimePath } : target,
 				isSameFile: arePathsSameFile,
 			});
 		} : undefined,

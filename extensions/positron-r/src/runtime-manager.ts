@@ -94,6 +94,9 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	/** The number of R runtimes discovered */
 	private _discoveredRuntimeCount = 0;
 
+	/** The R and setting source last logged as the rig project's R winning over the pin. */
+	private _loggedRigPrecedence: string | undefined;
+
 	/**
 	 * The names of the environment variables most recently applied to the
 	 * terminal environment collection from a module-based interpreter. Tracked
@@ -421,7 +424,15 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	private async rigProjectStartupR(): Promise<RInstallation | undefined> {
 		const inst = await this.rigProjectRInstallation();
 		const source = inst && defaultRSource();
-		if (inst && source) {
+		if (!inst || !source) {
+			return inst;
+		}
+		// Startup asks for this R several times, so log each precedence once,
+		// and not when the setting names the same R.
+		const pinnedPath = vscode.workspace.getConfiguration().get<string>(POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY)?.trim();
+		const key = `${inst.binpath}\0${source}`;
+		if (key !== this._loggedRigPrecedence && !(pinnedPath && arePathsSameFile(pinnedPath, inst.binpath))) {
+			this._loggedRigPrecedence = key;
 			LOGGER.info(`[rigProject] R ${inst.version} at ${inst.binpath}, which the rig project's .rvenv/rvenv.cfg names, takes precedence over '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}', which is ${source}`);
 		}
 		return inst;

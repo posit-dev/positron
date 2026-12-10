@@ -5,16 +5,10 @@
 
 import * as vscode from 'vscode';
 import { refreshTestthatStatus } from './testing/watcher';
-import { hasRigManifest } from './rig-project';
-import { rigWorkspaceRoot } from './workspace-root';
 
 export async function setContexts(_context: vscode.ExtensionContext): Promise<void> {
 	const isRPackage = await detectRPackage();
 	vscode.commands.executeCommand('setContext', 'isRPackage', isRPackage);
-
-	const root = rigWorkspaceRoot();
-	const isRigProject = root !== undefined && await hasRigManifest(root);
-	vscode.commands.executeCommand('setContext', 'r.rigProject', isRigProject);
 
 	await refreshTestthatStatus();
 }

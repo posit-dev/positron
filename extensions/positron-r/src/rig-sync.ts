@@ -133,12 +133,19 @@ export class RigProjectSync implements vscode.Disposable {
 		const folder = rigWorkspaceFolder();
 		if (folder) {
 			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '.rvenv/rvenv.cfg'));
+			const manifestWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, 'rproj.toml'), false, true, false);
 			this._disposables.push(
 				watcher,
 				watcher.onDidCreate(() => this.onDidSync()),
 				watcher.onDidChange(() => this.onDidSync()),
+				watcher.onDidCreate(() => this.updateContext()),
+				watcher.onDidDelete(() => this.updateContext()),
+				manifestWatcher,
+				manifestWatcher.onDidCreate(() => this.updateContext()),
+				manifestWatcher.onDidDelete(() => this.updateContext()),
 			);
 		}
+		this.updateContext();
 		// The prompt doesn't run in Restricted Mode, so offer it when the user
 		// trusts the folder later in the session.
 		this._disposables.push(vscode.workspace.onDidGrantWorkspaceTrust(() => this.promptToSync()));
@@ -146,6 +153,16 @@ export class RigProjectSync implements vscode.Disposable {
 
 	dispose(): void {
 		this._disposables.forEach(d => d.dispose());
+	}
+
+	/**
+	 * Sets the `r.rigProject` context key, which enables the rig commands,
+	 * from whether the first workspace folder is a rig project now.
+	 */
+	private async updateContext(): Promise<void> {
+		const root = rigWorkspaceRoot();
+		const state = root ? await rigProjectState(root) : 'none';
+		await vscode.commands.executeCommand('setContext', 'r.rigProject', state !== 'none');
 	}
 
 	/**
@@ -169,11 +186,11 @@ export class RigProjectSync implements vscode.Disposable {
 		const rig = await findRig();
 		const yes = vscode.l10n.t('Yes');
 		const installRig = vscode.l10n.t('Install rig');
-		const notNow = vscode.l10n.t('Not now');
-		const dontShowAgain = vscode.l10n.t("Don't show again");
+		const notNow = vscode.l10n.t('Not Now');
+		const dontShowAgain = vscode.l10n.t("Don't Show Again");
 		const choice = rig ?
 			await vscode.window.showInformationMessage(
-				vscode.l10n.t('This project has an rproj.toml file but its R environment is not set up. Run `rig proj sync` to install its packages?'),
+				vscode.l10n.t("This project has an rproj.toml file but its R environment is not set up. Run 'rig proj sync' to install its packages?"),
 				yes, notNow, dontShowAgain) :
 			await vscode.window.showInformationMessage(
 				vscode.l10n.t('This project has an rproj.toml file but its R environment is not set up. Install rig to set it up.'),
@@ -350,7 +367,7 @@ export class RigProjectSync implements vscode.Disposable {
 				const start = vscode.l10n.t('Start Console');
 				const choice = await vscode.window.showInformationMessage(
 					vscode.l10n.t("The rig project's R environment is set up. Start a console with R {0} for this project?", runtime.languageVersion),
-					start, vscode.l10n.t('Not now'));
+					start, vscode.l10n.t('Not Now'));
 				if (choice !== start) {
 					return;
 				}
@@ -365,7 +382,7 @@ export class RigProjectSync implements vscode.Disposable {
 		const message = runsProjectR ?
 			vscode.l10n.t("The rig project's R environment is set up, but the R console started without it. Restart R to use the project's packages?") :
 			vscode.l10n.t("The rig project's R environment is set up. The project needs R {0}, but the R console runs R {1}. Restart with R {0}?", runtime.languageVersion, session.runtimeMetadata.languageVersion);
-		const choice = await vscode.window.showInformationMessage(message, restart, newConsole, vscode.l10n.t('Not now'));
+		const choice = await vscode.window.showInformationMessage(message, restart, newConsole, vscode.l10n.t('Not Now'));
 		if (choice === restart) {
 			LOGGER.info(`[rigSync] Replacing the R console with R ${runtime.languageVersion} at ${runtime.runtimePath} for the rig project`);
 			// Start the new console first, so a failed start keeps the old one.
