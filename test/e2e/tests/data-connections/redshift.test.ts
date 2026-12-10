@@ -52,7 +52,7 @@ const flightsColumns = [
 ];
 
 test.describe('Data Connections - Redshift', {
-	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.WORKBENCH]
+	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.WORKBENCH, tags.WORKBENCH_K8S]
 }, () => {
 
 	// Configuring the connection is a one-time, stateful action (re-running the new-connection flow

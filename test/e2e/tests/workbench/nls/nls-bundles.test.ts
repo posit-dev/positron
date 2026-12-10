@@ -23,7 +23,7 @@ test.use({
 });
 
 test.describe('Workbench: NLS language bundles', {
-	tag: [tags.WORKBENCH],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S],
 }, () => {
 
 	test.afterAll(async function ({ app }) {

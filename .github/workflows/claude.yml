@@ -389,7 +389,7 @@ jobs:
         run: echo "value=$(sed 's/[^a-zA-Z0-9_+=,.@-]/_/g' <<<"$ACTOR")" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials for Bedrock
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.CLAUDE_BEDROCK_ROLE_ARN }}
           role-session-name: ${{ steps.session-name.outputs.value }}
@@ -399,7 +399,7 @@ jobs:
         id: claude
         # No dependency install runs in this job; leave Claude time for larger edits.
         timeout-minutes: 30
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
         env:
           ANTHROPIC_DEFAULT_OPUS_MODEL: us.anthropic.claude-opus-5-5
           ANTHROPIC_DEFAULT_SONNET_MODEL: us.anthropic.claude-sonnet-5-5
@@ -651,7 +651,7 @@ jobs:
         run: echo "value=$(sed 's/[^a-zA-Z0-9_+=,.@-]/_/g' <<<"$ACTOR")" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials for Bedrock
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.CLAUDE_BEDROCK_ROLE_ARN }}
           role-session-name: ${{ steps.session-name.outputs.value }}
@@ -660,7 +660,7 @@ jobs:
       - name: Run Claude Code Action
         id: claude
         timeout-minutes: 40
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
         env:
           ANTHROPIC_DEFAULT_OPUS_MODEL: us.anthropic.claude-opus-5-5
           ANTHROPIC_DEFAULT_SONNET_MODEL: us.anthropic.claude-sonnet-5-5

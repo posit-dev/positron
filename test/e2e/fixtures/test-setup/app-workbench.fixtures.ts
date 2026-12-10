@@ -21,6 +21,10 @@ const OPENID_USER = WORKBENCH_OPENID_USER;
 // Written by the build swap in setup-workbench-docker and `npm run pwb -- --positron-build`.
 const SWAPPED_BUILD_COMMIT_FILE = '/var/lib/positron-swapped-build-commit';
 const WORKBENCH_EXTENSION_ID = 'rstudio.rstudio-workbench';
+// Written by `npm run pwb -- --launcher=k8s`, which also creates this cluster node and namespace.
+const LAUNCHER_MODE_FILE = '/var/lib/wb-local-launcher';
+const K8S_NODE_CONTAINER = 'k3d-wb-k8s-server-0';
+const K8S_SESSION_NAMESPACE = 'positron-sessions';
 const AWS_MANAGED_ROLE_ARN = `arn:aws:iam::749683154838:role/${AWS_MANAGED_ROLE_NAME}`;
 
 /**
@@ -78,6 +82,7 @@ export async function WorkbenchApp(
 		// Wait for Positron to be ready
 		await app.code.driver.currentPage.waitForSelector('.monaco-workbench', { timeout: 60000 });
 		await expectSessionRunsSwappedBuild(signsInWithOpenId ? OPENID_USER : 'user1');
+		await expectClientMatchesKubernetesSession(app);
 
 		if (managedCredentials === 'aws') {
 			// The Redshift driver fails if it connects before Workbench writes the token.
@@ -273,32 +278,124 @@ async function expectSessionRunsSwappedBuild(sessionUser: string): Promise<void>
 	}
 }
 
+interface KubernetesPodList {
+	items: { metadata: { name: string; deletionTimestamp?: string } }[];
+}
+
+async function usesKubernetesLauncher(): Promise<boolean> {
+	const mode = (await runDockerCommand(
+		`docker exec ${CONTAINER_NAME} bash -c "cat ${LAUNCHER_MODE_FILE} 2>/dev/null || true"`,
+		'Read the launcher mode of the Workbench container'
+	)).stdout.trim();
+	return mode === 'k8s';
+}
+
+/**
+ * Command prefixes that run a command where the sessions run: the Workbench container,
+ * or each running session pod when Workbench uses the Kubernetes launcher.
+ */
+async function sessionExecPrefixes(): Promise<string[]> {
+	if (!await usesKubernetesLauncher()) {
+		return [`docker exec ${CONTAINER_NAME}`];
+	}
+	const kubectl = `docker exec ${K8S_NODE_CONTAINER} kubectl -n ${K8S_SESSION_NAMESPACE}`;
+	const podList: KubernetesPodList = JSON.parse((await runDockerCommand(
+		`${kubectl} get pods --field-selector=status.phase=Running -o json`,
+		'List the running session pods'
+	)).stdout);
+	// A pod that is shutting down stays in the Running phase for its grace period.
+	const pods = podList.items
+		.filter(pod => !pod.metadata.deletionTimestamp)
+		.map(pod => `pod/${pod.metadata.name}`);
+	if (pods.length === 0) {
+		throw new Error(`No running session pod in the ${K8S_SESSION_NAMESPACE} namespace.`);
+	}
+	return pods.map(pod => `${kubectl} exec ${pod} --`);
+}
+
+/**
+ * Finds the Positron builds that run as server processes, with a command prefix that reaches each one.
+ */
+async function findRunningBuildDirs(): Promise<Map<string, string>> {
+	const buildDirs = new Map<string, string>();
+	const listings: string[] = [];
+	for (const prefix of await sessionExecPrefixes()) {
+		// The launch script resolves its own path, so the server runs as `<build>/out/server-main.js`.
+		let processes: string;
+		try {
+			processes = (await runDockerCommand(`${prefix} ps -ww -eo args`, 'List the session processes')).stdout;
+		} catch (error) {
+			// A pod can exit between the list and the exec. It has no server.
+			listings.push(`${prefix}: ${error}`);
+			continue;
+		}
+		listings.push(processes);
+		for (const match of processes.matchAll(/(?<dir>\/\S+)\/out\/server-main\.js/g)) {
+			buildDirs.set(match.groups!.dir, prefix);
+		}
+	}
+	if (buildDirs.size === 0) {
+		throw new Error(`No Positron server process found where the Workbench sessions run. Processes:\n${listings.join('\n')}`);
+	}
+	return buildDirs;
+}
+
+/**
+ * With the Kubernetes launcher the browser client comes from the Workbench container and the
+ * server runs in a pod. Fails unless both have the same commit.
+ */
+async function expectClientMatchesKubernetesSession(app: Application): Promise<void> {
+	if (!await usesKubernetesLauncher()) {
+		return;
+	}
+	const processesOnServer = (await runDockerCommand(
+		`docker exec ${CONTAINER_NAME} ps -ww -eo args`,
+		'List the Workbench container processes'
+	)).stdout;
+	if (/\/out\/server-main\.js/.test(processesOnServer)) {
+		throw new Error(`A Positron server runs in the Workbench container, not in a session pod:\n${processesOnServer}`);
+	}
+	// The client loads its files from a path that has its commit in it.
+	const resources: string[] = await app.code.driver.currentPage.evaluate(
+		() => performance.getEntriesByType('resource').map(entry => entry.name)
+	);
+	const clientCommits = new Set<string>();
+	for (const resource of resources) {
+		const commit = resource.match(/(?<commit>[0-9a-f]{40})\/static\//)?.groups?.commit;
+		if (commit) {
+			clientCommits.add(commit);
+		}
+	}
+	if (clientCommits.size === 0) {
+		throw new Error('Could not find the commit of the browser client in the resources that it loaded.');
+	}
+	for (const [dir, prefix] of await findRunningBuildDirs()) {
+		const product: PositronProductJson = JSON.parse((await runDockerCommand(
+			`${prefix} cat ${dir}/product.json`,
+			'Read product.json in the session pod'
+		)).stdout);
+		console.log(`Session pod runs Positron commit ${product.commit} from ${dir}; browser client commit ${[...clientCommits].join(', ')}`);
+		if (clientCommits.size !== 1 || !clientCommits.has(product.commit ?? '')) {
+			throw new Error(`The session pod runs commit ${product.commit}, but the browser client has commit ${[...clientCommits].join(', ')}`);
+		}
+	}
+}
+
 /**
  * Logs the build each running session uses and, given `expectedCommit`, throws unless they all match it.
  */
 async function checkRunningBuilds(sessionUser: string, expectedCommit: string | undefined): Promise<void> {
-	// The launch script resolves its own path, so the server runs as `<build>/out/server-main.js`.
-	const processes = (await runDockerCommand(
-		`docker exec ${CONTAINER_NAME} ps -ww -eo args`,
-		'List the container processes'
-	)).stdout;
-	const buildDirs = new Set<string>();
-	for (const match of processes.matchAll(/(?<dir>\/\S+)\/out\/server-main\.js/g)) {
-		buildDirs.add(match.groups!.dir);
-	}
-	if (buildDirs.size === 0) {
-		throw new Error(`No Positron server process found in the Workbench container. Processes:\n${processes}`);
-	}
+	const buildDirs = await findRunningBuildDirs();
 
 	const problems: string[] = [];
 	const packagedVersions: string[] = [];
-	for (const dir of buildDirs) {
+	for (const [dir, prefix] of buildDirs) {
 		const product: PositronProductJson = JSON.parse((await runDockerCommand(
-			`docker exec ${CONTAINER_NAME} cat ${dir}/product.json`,
+			`${prefix} cat ${dir}/product.json`,
 			'Read product.json of the running Positron build'
 		)).stdout);
 		const packaged = (await runDockerCommand(
-			`docker exec ${CONTAINER_NAME} bash -c "cat ${dir}/extensions/${WORKBENCH_EXTENSION_ID}/package.json 2>/dev/null || true"`,
+			`${prefix} bash -c "cat ${dir}/extensions/${WORKBENCH_EXTENSION_ID}/package.json 2>/dev/null || true"`,
 			'Read the packaged Workbench extension'
 		)).stdout.trim();
 		const packagedVersion: string | undefined = packaged ? JSON.parse(packaged).version : undefined;

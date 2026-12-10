@@ -996,6 +996,7 @@
   "devDependencies": {
     "@types/fs-extra": "^9.0.13",
     "@types/glob": "^7.2.0",
+    "@types/js-yaml": "^4.0.9",
     "@types/mocha": "^9.1.0",
     "@types/node": "18.x",
     "@types/split2": "^4.2.2",
@@ -1011,6 +1012,7 @@
   },
   "dependencies": {
     "fs-extra": "^10.0.1",
+    "js-yaml": "^4.3.2",
     "p-queue": "^6.6.2",
     "semver": "^7.8.5",
     "split2": "^4.2.0",

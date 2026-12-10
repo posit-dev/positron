@@ -2845,6 +2845,9 @@ importers:
       fs-extra:
         specifier: ^10.0.1
         version: 10.1.0
+      js-yaml:
+        specifier: ^4.3.2
+        version: 4.3.2
       p-queue:
         specifier: ^6.6.2
         version: 6.6.2
@@ -2873,6 +2876,9 @@ importers:
       '@types/glob':
         specifier: ^7.2.0
         version: 7.2.0
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
       '@types/mocha':
         specifier: ^9.1.0
         version: 9.1.1

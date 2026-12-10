@@ -22,6 +22,7 @@ export interface EditableCodeEditorProps {
 	readonly ariaLabel?: string;
 	readonly code: string;
 	readonly languageId: string;
+	readonly readOnly?: boolean;
 	readonly ref: Ref<EditableCodeEditorWidget>;
 }
 
@@ -34,17 +35,17 @@ export interface EditableCodeEditorWidget {
 }
 
 /**
- * Editable Code Editor component. Renders an always-editable Monaco editor seeded with the given
- * code and language, which are fixed for the lifetime of the component. Callers read the live
- * buffer via the imperative handle's getCode(); to show different code, mount a fresh instance
- * with a distinct `key`.
+ * Editable Code Editor component. Renders a Monaco editor seeded with the given code and language,
+ * editable unless `readOnly` is set. All three are fixed for the lifetime of the component.
+ * Callers read the live buffer via the imperative handle's getCode(); to show different code,
+ * mount a fresh instance with a distinct `key`.
  */
 export const EditableCodeEditor = (props: EditableCodeEditorProps) => {
 	// Get services.
 	const services = usePositronReactServicesContext();
 
 	// Destructure props.
-	const { ariaLabel, code, languageId, ref } = props;
+	const { ariaLabel, code, languageId, readOnly = false, ref } = props;
 
 	// The element the editor is mounted into. React populates this before the effect below runs,
 	// so the non-null assertion is safe.
@@ -77,9 +78,9 @@ export const EditableCodeEditor = (props: EditableCodeEditorProps) => {
 				// The name a screen reader announces for the editor. Left undefined, Monaco falls
 				// back to its generic 'Editor content'.
 				ariaLabel,
-				// The editable code editor is, as the name says, always editable.
-				readOnly: false,
-				domReadOnly: false,
+				// Editable unless the caller only shows code to copy.
+				readOnly,
+				domReadOnly: readOnly,
 				// Tab moves focus to the next control instead of inserting indentation, matching what
 				// VS Code does for editors embedded in a widget (chat code blocks, tool
 				// confirmations). This editor is used inside modal dialogs, whose renderer
@@ -122,7 +123,7 @@ export const EditableCodeEditor = (props: EditableCodeEditorProps) => {
 		// Dispose editor and model on unmount.
 		return () => disposableStore.dispose();
 
-		// Deps intentionally empty: ariaLabel/code/languageId/services are fixed for a given
+		// Deps intentionally empty: ariaLabel/code/languageId/readOnly/services are fixed for a given
 		// instance, so the editor is created once. Callers remount via `key` to show different code.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
