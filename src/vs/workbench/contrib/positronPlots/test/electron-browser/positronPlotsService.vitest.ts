@@ -728,6 +728,19 @@ describe('Positron - Plots Service', () => {
 				expect(plotsService.selectedPlotId).toBe('plot1');
 				expect(openViewSpy).not.toHaveBeenCalled();
 			});
+
+			it('adds a new plot without a parent ID without switching tabs', async () => {
+				const openViewSpy = showOtherContainer();
+				const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+				const client = new TestRuntimeClientInstance('r-plot', RuntimeClientType.Plot);
+				client.rpcHandler = async () => ({ data: { result: { name: 'Plot 1', kind: 'plot', execution_id: 'exec-preserve', code: '' } } });
+
+				session.receiveInputMessage({ parent_id: 'exec-preserve', code: 'plot(1)' });
+				session.receiveClientCreatedMessage(client);
+
+				expect(plotsService.positronPlotInstances.map(p => p.id)).toEqual(['r-plot']);
+				expect(openViewSpy).not.toHaveBeenCalled();
+			});
 		});
 
 		// A plot preview stays in the console after the user clears the Plots

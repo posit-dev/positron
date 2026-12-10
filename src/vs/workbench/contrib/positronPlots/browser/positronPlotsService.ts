@@ -1160,12 +1160,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 				this.fetchAndUpdateMetadata(commProxy, metadata, plotClient);
 				this.registerPlotClient(plotClient, true);
 
-				if (this._positronConsoleService.shouldPreserveActiveTab(event.message.parent_id)) {
+				// Ark opens plot comms without a parent ID, so fall back to the session's latest execution.
+				const executionId = event.message.parent_id || this.mostRecentExecutionId(session.sessionId);
+				if (executionId && this._positronConsoleService.shouldPreserveActiveTab(executionId)) {
 					void this.renderUnrenderedPlot(plotClient);
 				}
 
 				// Raise the Plots pane so the plot is visible.
-				this._showPlotsPane(event.message.parent_id);
+				this._showPlotsPane(executionId);
 			}
 		}));
 
