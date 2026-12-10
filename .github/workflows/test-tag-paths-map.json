@@ -45,6 +45,7 @@
 
   "extensions/authentication/": ["@:assistant"],
   "extensions/next-edit-suggestions/": ["@:assistant"],
+  "extensions/positron-copilot-completions/": ["@:assistant"],
   "extensions/positron-connections/": ["@:connections"],
   "extensions/positron-notebooks/": ["@:positron-notebooks"],
   "extensions/positron-reticulate/": ["@:reticulate"],
@@ -83,6 +84,10 @@
   "src/vs/workbench/services/positronHistory/": [],
   "src/vs/workbench/services/positronIPyWidgets/": ["@:positron-notebooks"],
   "src/vs/workbench/services/positronLayout/": ["@:layouts"],
+  "src/vs/workbench/services/positronNewUI/": ["@:layouts"],
+  "src/vs/workbench/browser/parts/sidebar/positronNewUI/": ["@:layouts"],
+  "src/vs/workbench/browser/positronSetupPage/": ["@:connections", "@:layouts"],
+  "src/vs/workbench/contrib/positronExtensionsPage/": ["@:extensions", "@:layouts"],
   "src/vs/workbench/services/positronMemoryUsage/": ["@:variables"],
   "src/vs/workbench/services/positronNewFolder/": ["@:new-folder-flow"],
   "src/vs/workbench/services/positronTopActionBar/": ["@:top-action-bar"],

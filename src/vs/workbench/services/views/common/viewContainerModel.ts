@@ -20,6 +20,9 @@ import { ILogger, ILoggerService } from '../../../../platform/log/common/log.js'
 import { CounterSet } from '../../../../base/common/map.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { windowLogGroup } from '../../log/common/logConstants.js';
+// --- Start Positron ---
+import { windowStorageKey } from '../../positronNewUI/common/newUIStorageKeys.js';
+// --- End Positron ---
 
 export function getViewsStateStorageId(viewContainerStorageId: string): string { return `${viewContainerStorageId}.hidden`; }
 
@@ -337,7 +340,14 @@ export class ViewContainerModel extends Disposable implements IViewContainerMode
 		this.logger = new Lazy(() => loggerService.createLogger(VIEWS_LOG_ID, { name: VIEWS_LOG_NAME, group: windowLogGroup }));
 
 		this._register(Event.filter(contextKeyService.onDidChangeContext, e => e.affectsSome(this.contextKeys))(() => this.onDidChangeContext()));
-		this.viewDescriptorsState = this._register(instantiationService.createInstance(ViewDescriptorsState, viewContainer.storageId || `${viewContainer.id}.state`, typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.original));
+		// --- Start Positron ---
+		// While the New UI is on, a view group's view sizes, collapsed state and
+		// hidden views are saved under New UI names. The New UI moves views out
+		// of some view groups, so saving under the user's names would change the
+		// sizes they get back when the New UI is off.
+		// this.viewDescriptorsState = this._register(instantiationService.createInstance(ViewDescriptorsState, viewContainer.storageId || `${viewContainer.id}.state`, typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.original));
+		this.viewDescriptorsState = this._register(instantiationService.createInstance(ViewDescriptorsState, windowStorageKey(viewContainer.storageId || `${viewContainer.id}.state`), typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.original));
+		// --- End Positron ---
 		this._register(this.viewDescriptorsState.onDidChangeStoredState(items => this.updateVisibility(items)));
 
 		this.updateContainerInfo();

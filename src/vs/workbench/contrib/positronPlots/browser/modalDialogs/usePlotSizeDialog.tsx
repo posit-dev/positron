@@ -20,8 +20,9 @@ import { PlotUnit } from '../../../../services/languageRuntime/common/positronPl
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
 import { fitWithin, PlotPreviewStatus, PlotSizeCommitSource, PlotSizeEditorHandle, PlotSizeEditorProps } from './plotSizeEditor.js';
-import { BASE_DPI, MAX_PLOT_SIZE, MIN_PLOT_SIZE, maxDragSize, PlotSizeUnit } from './plotSizeLimits.js';
+import { MAX_PLOT_SIZE, MIN_PLOT_SIZE, maxDragSize, PlotSizeUnit } from './plotSizeLimits.js';
 import { IPlotPreview, usePlotPreview } from './usePlotPreview.js';
+import { plotPixelsPerInch } from './pdfPageSize.js';
 
 export interface PlotSizeDialogOptions {
 	plotClient: PlotClientInstance;
@@ -130,7 +131,9 @@ export function usePlotSizeDialog(options: PlotSizeDialogOptions): PlotSizeDialo
 	const withinLimits = (value: number) => value >= MIN_PLOT_SIZE && value <= pixelMaxSize;
 	const [pixelInitialSize] = useState<IPlotSize>(() => {
 		const size = plotClient.lastRender?.size
-			?? (plotClient.intrinsicSize ? intrinsicSizeInPixels(plotClient.intrinsicSize, BASE_DPI) : undefined);
+			?? (plotClient.intrinsicSize
+				? intrinsicSizeInPixels(plotClient.intrinsicSize, plotPixelsPerInch(plotClient.lastRender, plotClient.metadata.language))
+				: undefined);
 		// A size over the limit opens scaled down to fit, keeping its shape; one still outside the limits falls back.
 		const fitted = size && fitWithin(size, { width: pixelMaxSize, height: pixelMaxSize });
 		return fitted && withinLimits(fitted.width) && withinLimits(fitted.height) ? fitted : FALLBACK_SIZE;

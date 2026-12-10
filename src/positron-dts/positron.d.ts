@@ -3110,6 +3110,27 @@ declare module 'positron' {
 		 * @param request Which object, which direction, and how far to follow it.
 		 */
 		getLineage?(request: DataConnectionLineageRequest): Thenable<DataConnectionLineage>;
+
+		/**
+		 * Fires when the connection's contents changed and what the Data Connections pane shows for
+		 * it is out of date: a schema or table was added or dropped, say. Optional; implement it when
+		 * the data source can change while the connection is open, and something outside the pane
+		 * changes it (a script, a console session).
+		 *
+		 * Positron then re-fetches what the pane has loaded for the connection, as its Refresh does:
+		 * it calls {@link getChildren} again, and `getChildren` on the nodes that are expanded, and
+		 * keeps them expanded. A connection whose contents the pane has not loaded yet ignores it,
+		 * since its first expand fetches fresh anyway.
+		 *
+		 * Do not fire it from inside {@link getChildren} or in response to the pane's own reads,
+		 * such as a metadata cache that refreshes while `getChildren` runs. Each fire re-fetches
+		 * the loaded rows, so a fire during that fetch queues another one, and the pane reloads
+		 * the connection without end.
+		 *
+		 * Only connections the pane opened are refreshed: the event does nothing for a connection
+		 * an extension opens itself through {@link dataConnections.connect}.
+		 */
+		onDidChangeChildren?: vscode.Event<void>;
 	}
 
 	/**

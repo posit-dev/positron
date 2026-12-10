@@ -28,12 +28,12 @@ import { formatPlotUnit, PlotSizingPolicyIntrinsic } from '../../../../services/
 import { combineLabelWithPathUri, pathUriToLabel } from '../../../../browser/utils/path.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { PlotSizeCommitSource, PlotSizeEditor } from './plotSizeEditor.js';
-import { kernelPixelsPerInch, orientationOf, PDF_MAX_INCHES, PDF_MIN_INCHES, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, resolvePdfSize } from './pdfPageSize.js';
+import { orientationOf, PDF_MAX_INCHES, PDF_MIN_INCHES, PdfOrientation, PdfPreset, PdfSizeChoice, plotPaneInches, plotPixelsPerInch, resolvePdfSize } from './pdfPageSize.js';
 import { PdfPageInputs } from './pdfPageInputs.js';
 import { defaultSaveResolution, isRasterFormat, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { PlotSizeDialogUnit, usePlotSizeDialog } from './usePlotSizeDialog.js';
 import { intrinsicSizeInPixels } from './aspectRatioLock.js';
-import { BASE_DPI, PlotSizeUnit } from './plotSizeLimits.js';
+import { PlotSizeUnit } from './plotSizeLimits.js';
 import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 
 export interface SavePlotOptions {
@@ -153,9 +153,9 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 		resolutions, DOM.getWindow(renderer.container).devicePixelRatio, options.suggestedResolution));
 	// Whether the user picked a resolution, rather than keeping the default.
 	const [resolutionPicked, setResolutionPicked] = useState(false);
-	// The PDF page: the Plot Pane preset converts the pane's pixels at the plot kernel's own pixels
-	// per inch, which is also what the PNG preview of a page is drawn at.
-	const [pixelsPerInch] = useState(() => kernelPixelsPerInch(plotClient.metadata.language));
+	// The PDF page: the Plot Pane preset converts the pane's pixels at the pixels per inch the
+	// kernel drew the plot at, which is also what the PNG preview of a page is drawn at.
+	const [pixelsPerInch] = useState(() => plotPixelsPerInch(plotClient.lastRender, plotClient.metadata.language));
 	const [paneInches] = useState(() => plotPaneInches(plotClient.lastRender?.size, intrinsicSize, pixelsPerInch));
 	const [pdfChoice, setPdfChoice] = useState<PdfSizeChoice>(() => {
 		const suggested = options.suggestedPdfSize;
@@ -386,7 +386,7 @@ const SavePlotModalDialog = ({ options, renderer }: SavePlotModalDialogProps) =>
 							width: intrinsicSize.width,
 							height: intrinsicSize.height,
 							unit: formatPlotUnit(intrinsicSize.unit),
-							pixels: intrinsicSizeInPixels(intrinsicSize, BASE_DPI),
+							pixels: intrinsicSizeInPixels(intrinsicSize, pixelsPerInch),
 						} : undefined}
 						keepRatio={options.keepRatio}
 						previewAlt={localize('positron.savePlotModalDialog.previewAlt', "Plot preview")}

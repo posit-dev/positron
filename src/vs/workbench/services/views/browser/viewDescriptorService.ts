@@ -31,6 +31,8 @@ import { layoutDescriptionToViewInfo } from '../../positronLayout/browser/utils/
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { CustomPositronLayoutDescription } from '../../positronLayout/common/positronCustomViews.js';
+import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
+import { newUIStorageKey } from '../../positronNewUI/common/newUIStorageKeys.js';
 
 // A list of views we don't want shown in the UI. This will be for situations where we reimplement
 // the logic that the view would show in our own custom views or other parts of the UI. The matching
@@ -100,6 +102,9 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 		this.logger = new Lazy(() => loggerService.createLogger(VIEWS_LOG_ID, { name: VIEWS_LOG_NAME, group: windowLogGroup }));
 		this.isSessionsWindow = environmentService.isSessionsWindow;
+		// --- Start Positron ---
+		this.positronNewUI = !this.isSessionsWindow && isNewUIEnabled();
+		// --- End Positron ---
 
 		this.activeViewContextKeys = new Map<string, IContextKey<boolean>>();
 		this.movableViewContextKeys = new Map<string, IContextKey<boolean>>();
@@ -109,7 +114,14 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		this.viewContainersRegistry = Registry.as<IViewContainersRegistry>(ViewExtensions.ViewContainersRegistry);
 		this.viewsRegistry = Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry);
 
-		this.migrateToViewsCustomizationsStorage();
+		// --- Start Positron ---
+		// While the New UI is on, the user's stored placement is never read
+		// or written, so leave it in its old form too.
+		// this.migrateToViewsCustomizationsStorage();
+		if (!this.positronNewUI) {
+			this.migrateToViewsCustomizationsStorage();
+		}
+		// --- End Positron ---
 		this.viewContainersCustomLocations = new Map<string, ViewContainerLocation>(Object.entries(this.viewCustomizations.viewContainerLocations));
 		this.viewDescriptorsCustomLocations = new Map<string, string>(Object.entries(this.viewCustomizations.viewLocations));
 		this.viewContainerBadgeEnablementStates = new Map<string, boolean>(Object.entries(this.viewCustomizations.viewContainerBadgeEnablementStates));
@@ -139,7 +151,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 				return;
 			}
 			this.onDidDeregisterViewContainer(viewContainer);
-			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: viewContainerLocation }], added: [] });
+			// --- Start Positron ---
+			// The registry reports the area the view group registered into.
+			// The New UI shows a bottom panel view group in the right column,
+			// so report that area, or the right column keeps a dead tab.
+			// this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: viewContainerLocation }], added: [] });
+			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: this.positronNewUILocation(viewContainerLocation) }], added: [] });
+			// --- End Positron ---
 		}));
 
 		this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, ViewDescriptorService.VIEWS_CUSTOMIZATIONS, this._store)(() => this.onDidStorageChange()));
@@ -327,8 +345,21 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	getDefaultViewContainerLocation(viewContainer: ViewContainer): ViewContainerLocation {
-		return this.viewContainersRegistry.getViewContainerLocation(viewContainer);
+		// --- Start Positron ---
+		// return this.viewContainersRegistry.getViewContainerLocation(viewContainer);
+		return this.positronNewUILocation(this.viewContainersRegistry.getViewContainerLocation(viewContainer));
+		// --- End Positron ---
 	}
+
+	// --- Start Positron ---
+	/**
+	 * The New UI has no bottom panel. A view group that registers into it
+	 * shows in the right column instead.
+	 */
+	private positronNewUILocation(location: ViewContainerLocation): ViewContainerLocation {
+		return this.positronNewUI && location === ViewContainerLocation.Panel ? ViewContainerLocation.AuxiliaryBar : location;
+	}
+	// --- End Positron ---
 
 	getDefaultContainerById(viewId: string): ViewContainer | null {
 		return this.viewsRegistry.getViewContainer(viewId) ?? null;
@@ -362,6 +393,12 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	getDefaultViewContainer(location: ViewContainerLocation): ViewContainer | undefined {
+		// --- Start Positron ---
+		// The New UI has no bottom panel, so it has no default view group.
+		if (this.positronNewUI && location === ViewContainerLocation.Panel) {
+			return undefined;
+		}
+		// --- End Positron ---
 		const viewContainers = this.viewContainersRegistry.getDefaultViewContainers(location);
 		// --- Start Positron ---
 		// Honor the `order` field when picking the default view container for a
@@ -378,16 +415,41 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		// but never registers the Console, so the Terminal is its only panel
 		// default. Removing `isDefault` would leave that window's panel without
 		// a default. Honoring `order` is correct in both bundles with no gate.
+		const byOrder = (a: ViewContainer, b: ViewContainer) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 		const orderedViewContainers = viewContainers
 			.slice()
-			.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+			.sort(byOrder);
+		// With the New UI on, the bottom panel's default view groups show in
+		// the right column. Put them first, sorted the same way, so a new
+		// window opens the right column on the Console.
+		if (this.positronNewUI && location === ViewContainerLocation.AuxiliaryBar) {
+			const movedViewContainers = this.viewContainersRegistry.getDefaultViewContainers(ViewContainerLocation.Panel)
+				.slice()
+				.sort(byOrder);
+			return [...movedViewContainers, ...orderedViewContainers].find(viewContainer => this.isViewContainerEnabled(viewContainer));
+		}
 		return orderedViewContainers.find(viewContainer => this.isViewContainerEnabled(viewContainer));
 		// --- End Positron ---
 	}
 
 	canMoveViews(): boolean {
+		// --- Start Positron ---
+		// The New UI gives each view one fixed place.
+		if (this.positronNewUI) {
+			return false;
+		}
+		// --- End Positron ---
 		return !this.isSessionsWindow;
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Whether the New UI was on when this window started. While it is
+	 * on, the placement comes only from code: the user's stored placement is
+	 * never read or written, as in the sessions window.
+	 */
+	private readonly positronNewUI: boolean;
+	// --- End Positron ---
 
 	moveViewContainerToLocation(viewContainer: ViewContainer, location: ViewContainerLocation, requestedIndex?: number, reason?: string): void {
 		if (!this.canMoveViews()) {
@@ -444,6 +506,14 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	reset(): void {
+		// --- Start Positron ---
+		// The New UI places views from code, so there is nothing to reset.
+		// reset() moves views without the move methods, so the lock in
+		// canMoveViews() does not cover it.
+		if (this.positronNewUI) {
+			return;
+		}
+		// --- End Positron ---
 		for (const viewContainer of this.viewContainers) {
 			const viewContainerModel = this.getViewContainerModel(viewContainer);
 
@@ -611,6 +681,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	private onDidStorageChange(): void {
+		// --- Start Positron ---
+		// A window with the New UI on takes its placement only from code, so
+		// it ignores placement changes saved by other windows on the profile.
+		if (this.positronNewUI) {
+			return;
+		}
+		// --- End Positron ---
 		if (JSON.stringify(this.viewCustomizations) !== this.getStoredViewCustomizationsValue() /* This checks if current window changed the value or not */) {
 			this.onDidViewCustomizationsStorageChange();
 		}
@@ -886,6 +963,13 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	}
 
 	private getStoredViewCustomizationsValue(): string {
+		// --- Start Positron ---
+		// While the New UI is on, placement comes only from code. Only the
+		// badge states are kept, under a New UI key, so they survive a reload.
+		if (this.positronNewUI) {
+			return this.positronGetNewUIViewCustomizationsValue();
+		}
+		// --- End Positron ---
 		if (this.isSessionsWindow) {
 			return '{}';
 		}
@@ -896,8 +980,30 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 		if (this.isSessionsWindow) {
 			return;
 		}
+		// --- Start Positron ---
+		// While the New UI is on, the user's stored placement is left as it is.
+		// Only the badge states are saved, under a New UI key.
+		if (this.positronNewUI) {
+			this.positronSetNewUIViewCustomizationsValue(value);
+			return;
+		}
+		// --- End Positron ---
 		this.storageService.store(ViewDescriptorService.VIEWS_CUSTOMIZATIONS, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
+
+	// --- Start Positron ---
+	/** The New UI's saved view customizations: the badge states only. */
+	private positronGetNewUIViewCustomizationsValue(): string {
+		const stored = JSON.parse(this.storageService.get(newUIStorageKey(ViewDescriptorService.VIEWS_CUSTOMIZATIONS), StorageScope.PROFILE, '{}')) as Partial<IViewsCustomizations>;
+		return JSON.stringify({ viewContainerBadgeEnablementStates: stored.viewContainerBadgeEnablementStates ?? {} });
+	}
+
+	/** Saves the badge states from the view customizations under the New UI key. */
+	private positronSetNewUIViewCustomizationsValue(value: string): void {
+		const { viewContainerBadgeEnablementStates } = JSON.parse(value) as IViewsCustomizations;
+		this.storageService.store(newUIStorageKey(ViewDescriptorService.VIEWS_CUSTOMIZATIONS), JSON.stringify({ viewContainerBadgeEnablementStates }), StorageScope.PROFILE, StorageTarget.USER);
+	}
+	// --- End Positron ---
 
 	private getViewsByContainer(viewContainer: ViewContainer): IViewDescriptor[] {
 		const result = this.viewsRegistry.getViews(viewContainer).filter(viewDescriptor => {

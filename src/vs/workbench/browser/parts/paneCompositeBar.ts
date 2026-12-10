@@ -31,6 +31,9 @@ import { GestureEvent } from '../../../base/browser/touch.js';
 import { IPaneCompositePart } from './paneCompositePart.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../services/views/common/viewsService.js';
+// --- Start Positron ---
+import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 interface IPlaceholderViewContainer {
 	readonly id: string;
@@ -84,6 +87,13 @@ export interface IPaneCompositeBarOptions {
 	readonly fillExtraContextMenuActions: (actions: IAction[], e?: MouseEvent | GestureEvent) => void;
 	readonly transformContextMenuActionsForComposite?: (actions: IAction[], compositeId: string) => IAction[];
 	readonly colors: (theme: IColorTheme) => ICompositeBarColors;
+	// --- Start Positron ---
+	/**
+	 * The tab order to start from when the tab row has no saved state. It is
+	 * applied once extensions register, without pinning anything.
+	 */
+	readonly positronDefaultOrder?: () => string[];
+	// --- End Positron ---
 }
 
 export class PaneCompositeBar extends Disposable {
@@ -102,6 +112,11 @@ export class PaneCompositeBar extends Disposable {
 
 	private hasExtensionsRegistered: boolean = false;
 
+	// --- Start Positron ---
+	/** Whether the tab row had saved state when it was created. */
+	private positronHadSavedState: boolean;
+	// --- End Positron ---
+
 	constructor(
 		private readonly location: ViewContainerLocation,
 		protected readonly options: IPaneCompositeBarOptions,
@@ -117,6 +132,11 @@ export class PaneCompositeBar extends Disposable {
 		@IWorkbenchLayoutService protected readonly layoutService: IWorkbenchLayoutService,
 	) {
 		super();
+
+		// --- Start Positron ---
+		// Only a tab row with a default order uses this, so skip the read otherwise.
+		this.positronHadSavedState = !this.options.positronDefaultOrder || this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) !== undefined;
+		// --- End Positron ---
 
 		this.dndHandler = new CompositeDragAndDrop(this.viewDescriptorService, this.location, this.options.orientation,
 			async (id: string, focus?: boolean) => { return await this.paneCompositePart.openPaneComposite(id, focus) ?? null; },
@@ -175,6 +195,14 @@ export class PaneCompositeBar extends Disposable {
 
 	private getContextMenuActionsForComposite(compositeId: string): IAction[] {
 		const actions: IAction[] = [new Separator()];
+
+		// --- Start Positron ---
+		// The New UI locks view placement, so Move To and Reset Location would
+		// do nothing. Leave them out of the tab menu.
+		if (isNewUIEnabled()) {
+			return actions;
+		}
+		// --- End Positron ---
 
 		const viewContainer = this.viewDescriptorService.getViewContainerById(compositeId)!;
 		const defaultLocation = this.viewDescriptorService.getDefaultViewContainerLocation(viewContainer)!;
@@ -255,6 +283,11 @@ export class PaneCompositeBar extends Disposable {
 				this.saveCachedViewContainers();
 			}));
 			this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, this.options.pinnedViewContainersKey, this._store)(() => this.updateCompositeBarItemsFromStorage(false)));
+			// --- Start Positron ---
+			if (!this.positronHadSavedState) {
+				this.positronApplyDefaultOrder();
+			}
+			// --- End Positron ---
 		});
 	}
 
@@ -599,7 +632,27 @@ export class PaneCompositeBar extends Disposable {
 		}
 
 		this.compositeBar.setCompositeBarItems(newCompositeItems);
+
+		// --- Start Positron ---
+		// A profile switch can land on a profile with no saved state for this
+		// tab row. Start it from the default order, as at startup.
+		if (!retainExisting && this.options.positronDefaultOrder && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined) {
+			this.positronApplyDefaultOrder();
+		}
+		// --- End Positron ---
 	}
+
+	// --- Start Positron ---
+	/** Puts the tabs in the default order, if the part gave one, and saves it. */
+	private positronApplyDefaultOrder(): void {
+		const order = this.options.positronDefaultOrder?.();
+		if (!order) {
+			return;
+		}
+		this.compositeBar.setOrder(order);
+		this.saveCachedViewContainers();
+	}
+	// --- End Positron ---
 
 	private saveCachedViewContainers(): void {
 		const state: ICachedViewContainer[] = [];

@@ -5,7 +5,8 @@
 
 import { PlotUnit } from '../../../../services/languageRuntime/common/positronPlotComm.js';
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
-import { PDF_PRESETS, kernelPixelsPerInch, orient, orientationOf, plotPaneInches, presetPortraitSize, resolvePdfSize } from '../../browser/modalDialogs/pdfPageSize.js';
+import { IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
+import { PDF_PRESETS, kernelPixelsPerInch, orient, orientationOf, plotPaneInches, plotPixelsPerInch, presetPortraitSize, resolvePdfSize } from '../../browser/modalDialogs/pdfPageSize.js';
 
 describe('pdfPageSize', () => {
 	const pane: IPlotSize = { width: 672, height: 480 };
@@ -128,10 +129,35 @@ describe('pdfPageSize', () => {
 		});
 	});
 
+	describe('plotPixelsPerInch', () => {
+		function rendered(pixelsPerInch?: number): IRenderedPlot {
+			return { pixel_ratio: 1, uri: 'data:image/png;base64,AA', renderTimeMs: 0, pixelsPerInch };
+		}
+
+		it('uses the kernel-reported value', () => {
+			expect(plotPixelsPerInch(rendered(200), 'python')).toBe(200);
+		});
+
+		it('falls back by language when no value is reported', () => {
+			expect([plotPixelsPerInch(undefined, 'python'), plotPixelsPerInch(rendered(), 'r'), plotPixelsPerInch(undefined, undefined)])
+				.toEqual([100, 96, 96]);
+		});
+
+		it('ignores a non-positive or non-finite value', () => {
+			expect([plotPixelsPerInch(rendered(0), 'python'), plotPixelsPerInch(rendered(NaN), 'r')])
+				.toEqual([100, 96]);
+		});
+	});
+
 	describe('plotPaneInches', () => {
 		it('converts the pane pixels at the given pixels per inch, rounded to two decimals', () => {
 			expect(plotPaneInches(pane, undefined, 96)).toEqual({ width: 7, height: 5 });
 			expect(plotPaneInches(pane, undefined, 100)).toEqual({ width: 6.72, height: 4.8 });
+		});
+
+		it('converts the pane pixels at a reported or fractional pixels per inch', () => {
+			expect(plotPaneInches({ width: 700, height: 500 }, undefined, 200)).toEqual({ width: 3.5, height: 2.5 });
+			expect(plotPaneInches({ width: 700, height: 500 }, undefined, 72.27)).toEqual({ width: 9.69, height: 6.92 });
 		});
 
 		it('uses inches from the intrinsic size as they are', () => {
