@@ -3,8 +3,6 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { PACKAGES_CONTAINER_ID, TESTING_CONTAINER_ID } from './newUIViewGroups.js';
-
 // The ids below are exported from contrib files, which this layer cannot
 // import. The tests check them against the real constants.
 
@@ -35,34 +33,6 @@ export const DEBUG_CONSOLE_CONTAINER_ID = 'workbench.panel.repl';
 /** The Ports view group. */
 export const PORTS_CONTAINER_ID = '~remote.forwardedPortsContainer';
 
-/** The Terminal view group. Upstream has its own way to show a terminal in an editor tab. */
-export const TERMINAL_CONTAINER_ID = 'terminal';
-
-/**
- * The view groups that can show in an editor tab. Each one was checked there
- * by hand. These stay off the list:
- * - Terminal and Chat: upstream gives each its own editor form.
- * - Console: not checked yet.
- * - Outline and Timeline: they show the active editor's file, and in an
- *   editor tab they are the active editor.
- * - Run and Debug: its start control is drawn by the right column, not by
- *   the view group.
- * - View groups from extensions: none was available to check.
- */
-export const EDITOR_TAB_VIEW_GROUP_IDS: readonly string[] = [
-	SESSION_CONTAINER_ID,
-	HISTORY_CONTAINER_ID,
-	HELP_CONTAINER_ID,
-	PLOTS_CONTAINER_ID,
-	VIEWER_CONTAINER_ID,
-	PROBLEMS_CONTAINER_ID,
-	OUTPUT_CONTAINER_ID,
-	DEBUG_CONSOLE_CONTAINER_ID,
-	PORTS_CONTAINER_ID,
-	PACKAGES_CONTAINER_ID,
-	TESTING_CONTAINER_ID,
-];
-
 /** The id of the command that moves a right column view group to an editor tab. */
 export const MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID = 'positron.newUI.moveViewGroupToEditor';
 
@@ -72,12 +42,27 @@ export const MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID = 'positron.newUI.moveVi
 /** The scheme of the resource that names a view group's editor tab. */
 export const VIEW_GROUP_EDITOR_SCHEME = 'positron-view-group';
 
+/** The type id of a view group's editor tab. */
+export const VIEW_GROUP_EDITOR_TYPE_ID = 'workbench.input.positronViewGroup';
+
+/** Whether an editor is a view group's editor tab. */
+export function isViewGroupEditor(editor: { readonly typeId: string } | undefined | null): boolean {
+	return editor?.typeId === VIEW_GROUP_EDITOR_TYPE_ID;
+}
+
 /**
- * Whether a view group can show in an editor tab: only with the New UI on,
- * and only the view groups on the list.
+ * The editor a view that follows the active editor shows, such as Outline. A
+ * view group's editor tab has no file, so when one is active, the first
+ * visible editor that is not such a tab is used. Undefined when there is none.
+ * @param active The active editor, or its pane.
+ * @param visible The visible editors, or their panes.
+ * @param editorOf Gets the editor of an item.
  */
-export function canViewGroupShowInEditorTab(newUI: boolean, groupId: string): boolean {
-	return newUI && EDITOR_TAB_VIEW_GROUP_IDS.includes(groupId);
+export function editorBesideViewGroupTabs<T>(active: T | undefined, visible: readonly T[], editorOf: (item: T) => { readonly typeId: string } | undefined | null): T | undefined {
+	if (active === undefined || !isViewGroupEditor(editorOf(active))) {
+		return active;
+	}
+	return visible.find(item => !isViewGroupEditor(editorOf(item)));
 }
 
 /** The storage key that remembers which editor groups held only view group tabs. Workspace scope. */
@@ -176,14 +161,14 @@ export function parseHostedViewGroups(raw: string | undefined): HostedViewGroupE
 /**
  * The view group editor tabs to open again after a restart, in the order to
  * open them. Tabs open from left to right within an editor group, so that
- * each one lands on its old position. A view group that can no longer show
- * in an editor tab is left out, and so is a second entry for one view group.
+ * each one lands on its old position. A second entry for one view group is
+ * left out. With the New UI off, nothing opens.
  */
 export function hostedViewGroupsToRestore(newUI: boolean, remembered: readonly HostedViewGroupEntry[]): HostedViewGroupEntry[] {
 	const seen = new Set<string>();
 	return remembered
 		.filter(entry => {
-			if (!canViewGroupShowInEditorTab(newUI, entry.groupId) || seen.has(entry.groupId)) {
+			if (!newUI || seen.has(entry.groupId)) {
 				return false;
 			}
 			seen.add(entry.groupId);

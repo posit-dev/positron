@@ -17,7 +17,11 @@ test.use({
 
 const MOVE_TO_EDITOR_COMMAND = 'positron.newUI.moveViewGroupToEditor';
 const SESSION_GROUP_ID = 'workbench.panel.positronSession';
-const CONSOLE_GROUP_ID = 'workbench.panel.positronConsole';
+const TERMINAL_GROUP_ID = 'terminal';
+const RUN_AND_DEBUG_GROUP_ID = 'workbench.view.debug';
+const OUTLINE_GROUP_ID = 'workbench.panel.positronOutlineContainer';
+// Each session has its own Variables content, stacked. The ones behind are inert.
+const VARIABLES_EMPTY_MESSAGE = '.view-empty-state-message:not([inert] *):text-is("Variables created in your session appear here.")';
 const HELP_GROUP_ID = 'workbench.panel.positronHelp';
 const PROBLEMS_GROUP_ID = 'workbench.panel.markers';
 
@@ -51,7 +55,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 		await test.step('The editor tab shows the Session content with its view header, and has focus', async () => {
 			await expect(rightColumn.viewGroupInEditorTab.getByRole('heading', { name: 'Variables' })).toBeVisible();
-			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.viewGroupInEditorTab.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 			await expect(rightColumn.viewGroupInEditorTab.locator(':focus')).toHaveCount(1);
 		});
 
@@ -64,7 +68,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await expect(rightColumn.editorTab('Session')).toHaveCount(0);
 			await rightColumn.expectOpenTabs(['Console', 'Session']);
 			await rightColumn.expectActiveTab('Session');
-			await expect(rightColumn.column.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.column.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 			await expect(rightColumn.column.locator(':focus')).toHaveCount(1);
 		});
 	});
@@ -99,7 +103,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await rightColumn.dragAndDrop(rightColumn.tab('Session'), editorArea);
 			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
 			await rightColumn.expectOpenTabs(['Console']);
-			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.viewGroupInEditorTab.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});
 
 		await test.step('Dropping the editor tab on the right column opens Session there', async () => {
@@ -107,7 +111,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await expect(rightColumn.editorTab('Session')).toHaveCount(0);
 			await rightColumn.expectOpenTabs(['Console', 'Session']);
 			await rightColumn.expectActiveTab('Session');
-			await expect(rightColumn.column.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.column.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});
 	});
 
@@ -122,7 +126,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
 			await expect(editorTabs.first()).toHaveAccessibleName(/^Session/);
 			await rightColumn.expectOpenTabs(['Console']);
-			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.viewGroupInEditorTab.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});
 
 		await test.step('Dropping on the empty part of the tab row puts Session last', async () => {
@@ -137,22 +141,59 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		});
 	});
 
-	test('Dropping a tab that is not on the list on the editor area opens nothing', async ({ app, page }) => {
+	test('Console moves to an editor tab by drag and drop, and running code leaves a file in front', async ({ app, page, python, executeCode, openFile }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
-		await rightColumn.dragAndDrop(rightColumn.tab('Console'), page.locator('.part.editor .editor-group-container').first());
+		await test.step('Console moves to an editor tab and shows the output of code', async () => {
+			await rightColumn.dragAndDrop(rightColumn.tab('Console'), page.locator('.part.editor .editor-group-container').first());
+			await rightColumn.expectOpenTabs(['Session']);
+			await expect(rightColumn.editorTab('Console')).toHaveAttribute('aria-selected', 'true');
+			await executeCode('Python', 'print("console tab " + str(40 + 2))', { maximizeConsole: false, waitForReady: false });
+			await expect(rightColumn.viewGroupInEditorTab.getByText('console tab 42')).toBeVisible();
+		});
 
-		await rightColumn.expectOpenTabs(['Console', 'Session']);
-		await expect(rightColumn.editorTab('Console')).toHaveCount(0);
+		await test.step('Running code does not bring the Console tab in front of a file', async () => {
+			await openFile('README.md');
+			await expect(rightColumn.editorTab('Console')).toHaveAttribute('aria-selected', 'false');
+			await executeCode('Python', 'print("behind the file " + str(40 + 3))', { maximizeConsole: false, waitForReady: false });
+			await rightColumn.editorTab('Console').click();
+			await expect(rightColumn.viewGroupInEditorTab.getByText('behind the file 43')).toBeVisible();
+			await rightColumn.expectOpenTabs(['Session']);
+		});
 	});
 
-	test('A view group that is not on the list stays in the right column', async ({ app }) => {
+	test('Terminal shows its terminal in an editor tab', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
+		await rightColumn.pickFromOpenViewMenu('Terminal');
 
-		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, CONSOLE_GROUP_ID);
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, TERMINAL_GROUP_ID);
 
 		await rightColumn.expectOpenTabs(['Console', 'Session']);
-		await expect(rightColumn.editorTab('Console')).toHaveCount(0);
+		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm').first()).toBeVisible();
+	});
+
+	test('Run and Debug shows its own actions above its views in an editor tab', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await app.code.driver.executeCommand('workbench.view.debug');
+		await rightColumn.expectActiveTab('Run and Debug');
+
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, RUN_AND_DEBUG_GROUP_ID);
+
+		await expect(rightColumn.editorTab('Run and Debug')).toHaveAttribute('aria-selected', 'true');
+		await expect(rightColumn.viewGroupInEditorTab.getByRole('toolbar', { name: 'Run and Debug actions' }).getByRole('button').first()).toBeVisible();
+	});
+
+	test('Outline in an editor tab shows the outline of the file beside it', async ({ app, openFile }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await openFile('README.md');
+		await rightColumn.pickFromOpenViewMenu('Outline');
+
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, OUTLINE_GROUP_ID);
+		await app.workbench.quickaccess.runCommand('workbench.action.moveEditorToNextGroup');
+
+		// With two editor groups, a tab's name ends with its editor group.
+		await expect(rightColumn.editorTab(/^Outline/)).toHaveAttribute('aria-selected', 'true');
+		await expect(rightColumn.viewGroupInEditorTab.getByRole('treeitem', { name: /Contents/ })).toBeVisible();
 	});
 
 	test('Hiding the right column keeps a view group in an editor tab on screen', async ({ app }) => {
@@ -242,7 +283,6 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 	test('A view group tab moves to a separate window, and closing the window closes the view group', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
-		const emptyMessage = 'Variables created in your session appear here.';
 
 		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
 		await rightColumn.editorTab(/^Session/).click();
@@ -253,7 +293,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 		await test.step('Session shows in the separate window and has left the main window', async () => {
 			await expect(separateWindow.getByRole('tab', { name: /^Session/ })).toBeVisible();
-			await expect(separateWindow.getByText(emptyMessage)).toBeVisible();
+			await expect(separateWindow.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 			await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
 			await rightColumn.expectOpenTabs(['Console']);
 		});
@@ -263,7 +303,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await rightColumn.expectOpenTabs(['Console']);
 			await rightColumn.pickFromOpenViewMenu('Session');
 			await rightColumn.expectActiveTab('Session');
-			await expect(rightColumn.column.getByText(emptyMessage)).toBeVisible();
+			await expect(rightColumn.column.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});
 	});
 
@@ -282,7 +322,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await hotKeys.reloadWindow(true);
 			await expect(rightColumn.editorTab(/^Session, Editor Group 2/)).toHaveAttribute('aria-selected', 'true');
 			await app.workbench.editors.expectEditorGroupCount(2);
-			await expect(rightColumn.viewGroupInEditorTab.getByText('Variables created in your session appear here.')).toBeVisible();
+			await expect(rightColumn.viewGroupInEditorTab.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 			await rightColumn.expectOpenTabs(['Console']);
 		});
 

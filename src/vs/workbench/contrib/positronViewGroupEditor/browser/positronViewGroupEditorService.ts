@@ -12,11 +12,12 @@ import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContaine
 import { PaneComposite } from '../../../browser/panecomposite.js';
 import { IViewDescriptorService } from '../../../common/views.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { IPositronViewGroupHost, IPositronViewGroupTabPlacement, positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
-import { canViewGroupShowInEditorTab, EditorGroupSummary, HOSTED_VIEW_GROUPS_KEY, HostedViewGroupEntry, hostedViewGroupsToRestore, parseHostedViewGroups, VIEW_ONLY_EDITOR_GROUPS_KEY, viewOnlyEditorGroups } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { EditorGroupSummary, HOSTED_VIEW_GROUPS_KEY, HostedViewGroupEntry, hostedViewGroupsToRestore, parseHostedViewGroups, VIEW_ONLY_EDITOR_GROUPS_KEY, viewOnlyEditorGroups } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
 
 export const IPositronViewGroupEditorService = createDecorator<IPositronViewGroupEditorService>('positronViewGroupEditorService');
@@ -78,10 +79,10 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 	/** The view groups that are in an editor tab, with their tab and their content. */
 	private readonly hosted = new Map<string, { readonly input: PositronViewGroupEditorInput; readonly composite: PaneComposite }>();
 	private readonly inputListeners = this._register(new DisposableMap<string, DisposableStore>());
-	/** The hosted view groups whose editor tab is the visible tab of its editor group. */
-	private readonly visible = new Set<string>();
 	/** True while the tabs from before the restart are opened. Nothing is saved until all are open. */
 	private restoring = false;
+	/** The remembered tabs that did not open at startup and are tried again when the extensions are in. */
+	private waitingForExtensions: HostedViewGroupEntry[] = [];
 
 	constructor(
 		@IEditorService private readonly editorService: IEditorService,
@@ -89,6 +90,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@IViewDescriptorService private readonly viewDescriptorService: IViewDescriptorService,
 		@IStorageService private readonly storageService: IStorageService,
+		@IExtensionService private readonly extensionService: IExtensionService,
 	) {
 		super();
 		if (!isNewUIEnabled()) {
@@ -96,13 +98,6 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		}
 		positronHostedViewGroups.host = this;
 		this._register({ dispose: () => positronHostedViewGroups.host = undefined });
-		this._register(positronHostedViewGroups.onDidChangeVisibility(({ groupId, visible }) => {
-			if (visible) {
-				this.visible.add(groupId);
-			} else {
-				this.visible.delete(groupId);
-			}
-		}));
 		this._register(this.editorService.onDidEditorsChange(() => {
 			this.saveViewOnlyEditorGroups();
 			this.saveViewGroupTabs();
@@ -112,15 +107,11 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 	}
 
 	canMoveToEditor(groupId: string): boolean {
-		return canViewGroupShowInEditorTab(isNewUIEnabled(), groupId) && !!positronHostedViewGroups.source?.groupIds().includes(groupId);
+		return isNewUIEnabled() && !!positronHostedViewGroups.source?.groupIds().includes(groupId);
 	}
 
 	isHosted(groupId: string): boolean {
 		return this.hosted.has(groupId);
-	}
-
-	isVisible(groupId: string): boolean {
-		return this.hosted.has(groupId) && this.visible.has(groupId);
 	}
 
 	async moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement, index?: number): Promise<boolean> {
@@ -204,6 +195,12 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 			return;
 		}
 		const group = this.editorGroupsService.groups.find(candidate => candidate.contains(entry.input)) ?? this.editorGroupsService.activeGroup;
+		// Many opens are automatic: running code shows the Console, a new plot shows Plots.
+		// Such an open does not take the place of a file the user has in front in the same
+		// editor group.
+		if (!focus && group.activeEditor && group.activeEditor !== entry.input && !(group.activeEditor instanceof PositronViewGroupEditorInput)) {
+			return;
+		}
 		this.showEditorArea(group);
 		void group.openEditor(entry.input, { preserveFocus: !focus });
 	}
@@ -229,7 +226,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		// it while its tab closes.
 		this.hosted.delete(groupId);
 		this.inputListeners.deleteAndDispose(groupId);
-		this.visible.delete(groupId);
+		positronHostedViewGroups.forget(groupId);
 		positronHostedViewGroups.source?.build(groupId)?.element.remove();
 		for (const group of this.editorGroupsService.groups) {
 			if (group.contains(entry.input)) {
@@ -252,16 +249,41 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 			return;
 		}
 		const remembered = hostedViewGroupsToRestore(isNewUIEnabled(), parseHostedViewGroups(this.storageService.get(HOSTED_VIEW_GROUPS_KEY, StorageScope.WORKSPACE)));
+		this.waitingForExtensions = await this.openRememberedTabs(remembered);
+		this.saveViewGroupTabs();
+		if (this.waitingForExtensions.length === 0) {
+			return;
+		}
+		// A view group from an extension may not exist yet this early. Try once more when
+		// the extensions are in. Until then its place stays remembered.
+		await this.extensionService.whenInstalledExtensionsRegistered();
+		if (this._store.isDisposed) {
+			return;
+		}
+		const waiting = this.waitingForExtensions;
+		this.waitingForExtensions = [];
+		await this.openRememberedTabs(waiting);
+		this.saveViewGroupTabs();
+	}
+
+	/**
+	 * Opens the remembered editor tabs of view groups.
+	 * @returns The entries whose tab did not open.
+	 */
+	private async openRememberedTabs(remembered: readonly HostedViewGroupEntry[]): Promise<HostedViewGroupEntry[]> {
+		const failed: HostedViewGroupEntry[] = [];
 		this.restoring = true;
 		try {
 			for (const entry of remembered) {
 				// An editor group that is gone sends the tab to the active editor group.
-				await this.moveToEditor(entry.groupId, this.editorGroupsService.getGroup(entry.editorGroupId), { index: entry.index, active: entry.active });
+				if (!await this.moveToEditor(entry.groupId, this.editorGroupsService.getGroup(entry.editorGroupId), { index: entry.index, active: entry.active })) {
+					failed.push(entry);
+				}
 			}
 		} finally {
 			this.restoring = false;
 		}
-		this.saveViewGroupTabs();
+		return failed;
 	}
 
 	/** Writes down where each view group's editor tab is, to open it again after a restart. */
@@ -269,7 +291,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		if (this.restoring) {
 			return;
 		}
-		const entries: HostedViewGroupEntry[] = [];
+		const entries: HostedViewGroupEntry[] = this.waitingForExtensions.filter(entry => !this.hosted.has(entry.groupId));
 		for (const [groupId, { input }] of this.hosted) {
 			const editorGroup = this.editorGroupsService.groups.find(candidate => candidate.contains(input));
 			if (editorGroup) {
@@ -291,7 +313,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		}
 		this.hosted.delete(groupId);
 		this.inputListeners.deleteAndDispose(groupId);
-		this.visible.delete(groupId);
+		positronHostedViewGroups.forget(groupId);
 		entry.composite.setVisible(false);
 		positronHostedViewGroups.source?.build(groupId)?.element.remove();
 		this.setHeadersShown(entry.composite, false);

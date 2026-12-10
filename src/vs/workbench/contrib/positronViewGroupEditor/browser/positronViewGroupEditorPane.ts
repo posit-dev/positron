@@ -4,12 +4,21 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/positronViewGroupEditor.css';
-import { $, append, Dimension, show } from '../../../../base/browser/dom.js';
+import { $, append, clearNode, Dimension, show } from '../../../../base/browser/dom.js';
+import { ActionsOrientation, prepareActions } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { localize } from '../../../../nls.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { PaneComposite } from '../../../browser/panecomposite.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { IEditorOpenContext } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
@@ -22,9 +31,21 @@ import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js'
  * gives the view group's element a parent, and passes on size, visibility,
  * and focus. The right column still owns the view group. The pane can be in
  * the main window or in a separate window: the element moves between them.
+ *
+ * In the right column, the part title holds the view group's own actions,
+ * such as the start control of Run and Debug. An editor tab has no part
+ * title, so the pane shows those actions in a row above the view group. The
+ * row is hidden when the view group has no such actions.
  */
 export class PositronViewGroupEditorPane extends EditorPane {
+	/** The height of the row of the view group's own actions. Matches the CSS. */
+	private static readonly ACTIONS_ROW_HEIGHT = 30;
+
 	private container: HTMLElement | undefined;
+	private actionsRow: HTMLElement | undefined;
+	private actionsRowShown = false;
+	/** What belongs to the view group this pane holds now. */
+	private readonly shownDisposables = this._register(new DisposableStore());
 	private dimension: Dimension | undefined;
 	/** The view group this pane holds now. */
 	private shown: { readonly groupId: string; readonly built: IPositronBuiltViewGroup } | undefined;
@@ -34,6 +55,9 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		@ITelemetryService telemetryService: ITelemetryService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
+		@IKeybindingService private readonly keybindingService: IKeybindingService,
+		@INotificationService private readonly notificationService: INotificationService,
 	) {
 		super(PositronViewGroupEditorInput.EDITOR_ID, group, telemetryService, themeService, storageService);
 	}
@@ -43,6 +67,7 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		// The element is a child of the editor's own element, so that the style that hides
 		// the right column can be turned off for it without touching how an editor tab hides.
 		this.container = append(parent, $('.positron-view-group-editor.part.auxiliarybar'));
+		this.actionsRow = append(this.container, $('.positron-view-group-actions'));
 	}
 
 	override async setInput(input: EditorInput, options: IEditorOptions | undefined, context: IEditorOpenContext, token: CancellationToken): Promise<void> {
@@ -61,6 +86,8 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		// The right column hid the element when the view group's tab closed. Hiding also
 		// takes it away from screen readers.
 		show(built.element);
+		// The row exists before focus can arrive: Run and Debug focuses its start control.
+		this.createActionsRow(built.composite, input.getName());
 		if (this.isVisible()) {
 			this.show();
 		}
@@ -87,7 +114,7 @@ export class PositronViewGroupEditorPane extends EditorPane {
 	override layout(dimension: Dimension): void {
 		this.dimension = dimension;
 		if (this.shown && positronHostedViewGroups.isHosted(this.shown.groupId)) {
-			this.shown.built.composite.layout(dimension);
+			this.shown.built.composite.layout(this.viewGroupDimension(dimension));
 		}
 	}
 
@@ -108,17 +135,66 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		if (!this.shown) {
 			return;
 		}
+		// The Terminal asks whether it is visible while it is being shown.
+		positronHostedViewGroups.willShow(this.shown.groupId);
 		this.shown.built.composite.setVisible(true);
 		if (this.dimension) {
-			this.shown.built.composite.layout(this.dimension);
+			this.shown.built.composite.layout(this.viewGroupDimension(this.dimension));
 		}
 		positronHostedViewGroups.fireVisibility(this.shown.groupId, true);
+	}
+
+	/** The size left for the view group below the row of its actions. */
+	private viewGroupDimension(dimension: Dimension): Dimension {
+		const rowHeight = this.actionsRowShown ? PositronViewGroupEditorPane.ACTIONS_ROW_HEIGHT : 0;
+		return new Dimension(dimension.width, Math.max(0, dimension.height - rowHeight));
+	}
+
+	/** Fills the row above the view group with the view group's own actions, and keeps it current. */
+	private createActionsRow(composite: PaneComposite, title: string): void {
+		const actionsRow = this.actionsRow;
+		if (!actionsRow) {
+			return;
+		}
+		const toolBar = this.shownDisposables.add(this.instantiationService.createInstance(WorkbenchToolBar, actionsRow, {
+			actionViewItemProvider: (action, options) => composite.getActionViewItem(action, options),
+			orientation: ActionsOrientation.HORIZONTAL,
+			getKeyBinding: action => this.keybindingService.lookupKeybinding(action.id),
+			toggleMenuTitle: localize('positron.newUI.viewGroupMoreActions', "Views and More Actions..."),
+		}));
+		toolBar.setAriaLabel(localize('positron.newUI.viewGroupActions', "{0} actions", title));
+		this.shownDisposables.add(toolBar.actionRunner.onDidRun(e => {
+			if (e.error && !isCancellationError(e.error)) {
+				this.notificationService.error(e.error);
+			}
+		}));
+		const update = () => {
+			const primaryActions = prepareActions(composite.getActions().slice());
+			toolBar.context = composite.getActionsContext();
+			toolBar.setActions(primaryActions, prepareActions(composite.getSecondaryActions().slice()), composite.getMenuIds());
+			const shown = primaryActions.length > 0;
+			if (shown !== this.actionsRowShown) {
+				this.actionsRowShown = shown;
+				actionsRow.classList.toggle('shown', shown);
+				if (this.dimension && this.shown?.built.composite === composite && positronHostedViewGroups.isHosted(this.shown.groupId)) {
+					composite.layout(this.viewGroupDimension(this.dimension));
+				}
+			}
+		};
+		update();
+		this.shownDisposables.add(composite.onTitleAreaUpdate(update));
 	}
 
 	/** Takes the view group's element out of this pane and tells the view group it is hidden. */
 	private detach(): void {
 		const shown = this.shown;
 		this.shown = undefined;
+		this.shownDisposables.clear();
+		this.actionsRowShown = false;
+		if (this.actionsRow) {
+			this.actionsRow.classList.remove('shown');
+			clearNode(this.actionsRow);
+		}
 		if (!shown) {
 			return;
 		}

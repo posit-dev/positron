@@ -3,46 +3,28 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { DEBUG_CONTAINER_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID } from '../../common/newUIViewGroups.js';
-import { canViewGroupShowInEditorTab, editorGroupsToRemove, EDITOR_TAB_VIEW_GROUP_IDS, HISTORY_CONTAINER_ID, hostedViewGroupsToRestore, parseHostedViewGroups, parseViewOnlyEditorGroups, SESSION_CONTAINER_ID, viewOnlyEditorGroups } from '../../common/newUIViewGroupEditors.js';
+import { editorBesideViewGroupTabs, editorGroupsToRemove, HISTORY_CONTAINER_ID, hostedViewGroupsToRestore, isViewGroupEditor, parseHostedViewGroups, parseViewOnlyEditorGroups, SESSION_CONTAINER_ID, VIEW_GROUP_EDITOR_TYPE_ID, viewOnlyEditorGroups } from '../../common/newUIViewGroupEditors.js';
 
-describe('canViewGroupShowInEditorTab', () => {
-	it('setting off: no view group can show in an editor tab', () => {
-		expect(EDITOR_TAB_VIEW_GROUP_IDS.filter(id => canViewGroupShowInEditorTab(false, id))).toEqual([]);
+describe('the editor that Outline and Timeline follow', () => {
+	const file = { typeId: 'workbench.editors.files.fileEditorInput', name: 'file' };
+	const otherFile = { typeId: 'workbench.editors.files.fileEditorInput', name: 'other file' };
+	const viewTab = { typeId: VIEW_GROUP_EDITOR_TYPE_ID, name: 'view tab' };
+	const follow = (active: typeof file | undefined, visible: typeof file[]) => editorBesideViewGroupTabs(active, visible, editor => editor)?.name;
+
+	it('setting off: there are no view group tabs, so it is always the active editor', () => {
+		expect({
+			file: follow(file, [otherFile, file]),
+			none: follow(undefined, [file]),
+			isViewGroupEditor: [file, undefined, null].map(editor => isViewGroupEditor(editor)),
+		}).toEqual({ file: 'file', none: undefined, isViewGroupEditor: [false, false, false] });
 	});
 
-	it('setting on: only the view groups on the list can', () => {
+	it('with a view group tab active, it is the first visible editor that is not such a tab', () => {
 		expect({
-			onTheList: EDITOR_TAB_VIEW_GROUP_IDS.filter(id => canViewGroupShowInEditorTab(true, id)),
-			console: canViewGroupShowInEditorTab(true, 'workbench.panel.positronConsole'),
-			terminal: canViewGroupShowInEditorTab(true, 'terminal'),
-			chat: canViewGroupShowInEditorTab(true, 'workbench.panel.chat'),
-			outline: canViewGroupShowInEditorTab(true, POSITRON_OUTLINE_CONTAINER_ID),
-			timeline: canViewGroupShowInEditorTab(true, POSITRON_TIMELINE_CONTAINER_ID),
-			runAndDebug: canViewGroupShowInEditorTab(true, DEBUG_CONTAINER_ID),
-			fromAnExtension: canViewGroupShowInEditorTab(true, 'workbench.view.extension.someExtension'),
-		}).toEqual({
-			onTheList: [
-				'workbench.panel.positronSession',
-				'workbench.panel.positronHistory',
-				'workbench.panel.positronHelp',
-				'workbench.panel.positronPlotsContainer',
-				'workbench.panel.positronPreview',
-				'workbench.panel.markers',
-				'workbench.panel.output',
-				'workbench.panel.repl',
-				'~remote.forwardedPortsContainer',
-				'workbench.viewContainer.positronPackages',
-				'workbench.view.extension.test',
-			],
-			console: false,
-			terminal: false,
-			chat: false,
-			outline: false,
-			timeline: false,
-			runAndDebug: false,
-			fromAnExtension: false,
-		});
+			besideAFile: follow(viewTab, [viewTab, otherFile, file]),
+			alone: follow(viewTab, [viewTab]),
+			isViewGroupEditor: isViewGroupEditor(viewTab),
+		}).toEqual({ besideAFile: 'other file', alone: undefined, isViewGroupEditor: true });
 	});
 });
 
@@ -118,9 +100,9 @@ describe('view group editor tabs remembered across a restart', () => {
 		expect(hostedViewGroupsToRestore(true, [history, inFirstGroup])).toEqual([inFirstGroup, history]);
 	});
 
-	it('leaves out a view group that cannot show in an editor tab, and a second entry for one view group', () => {
+	it('keeps every view group, and leaves out a second entry for one view group', () => {
 		const consoleTab = { groupId: 'workbench.panel.positronConsole', editorGroupId: 1, index: 0, active: true };
 
-		expect(hostedViewGroupsToRestore(true, [consoleTab, session, { ...session, index: 5 }])).toEqual([session]);
+		expect(hostedViewGroupsToRestore(true, [consoleTab, session, { ...session, index: 5 }])).toEqual([consoleTab, session]);
 	});
 });

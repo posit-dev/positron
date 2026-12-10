@@ -27,7 +27,7 @@ import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { PositronNewUIEnabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
-import { editorGroupsToRemove, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, parseViewOnlyEditorGroups, TERMINAL_CONTAINER_ID, VIEW_GROUP_EDITOR_SCHEME, VIEW_ONLY_EDITOR_GROUPS_KEY } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { editorGroupsToRemove, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, parseViewOnlyEditorGroups, VIEW_GROUP_EDITOR_SCHEME, VIEW_ONLY_EDITOR_GROUPS_KEY } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
 import { PositronViewGroupEditorPane } from './positronViewGroupEditorPane.js';
 import { IPositronViewGroupEditorService, PositronViewGroupEditorService, summarizeEditorGroups } from './positronViewGroupEditorService.js';
@@ -67,10 +67,7 @@ function showCannotMove(accessor: ServicesAccessor, groupId: string): void {
 	const viewDescriptorService = accessor.get(IViewDescriptorService);
 	const viewContainer = viewDescriptorService.getViewContainerById(groupId);
 	const title = viewContainer ? viewDescriptorService.getViewContainerModel(viewContainer).title : groupId;
-	const message = groupId === TERMINAL_CONTAINER_ID
-		? localize('positron.newUI.cannotMoveTerminal', "{0} cannot move to the editor area. Use Move Terminal into Editor Area.", title)
-		: localize('positron.newUI.cannotMoveViewGroup', "{0} cannot move to the editor area.", title);
-	status(message);
+	status(localize('positron.newUI.cannotMoveViewGroup', "{0} cannot move to the editor area.", title));
 }
 
 interface ViewGroupPickItem extends IQuickPickItem {

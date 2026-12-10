@@ -58,9 +58,10 @@ export interface IPositronViewGroupHost {
 	moveToEditor(groupId: string, editorGroup?: IEditorGroup, placement?: IPositronViewGroupTabPlacement, index?: number): Promise<boolean>;
 	/** Whether the view group is in an editor tab now. */
 	isHosted(groupId: string): boolean;
-	/** Whether the view group's editor tab is the visible tab of its editor group. */
-	isVisible(groupId: string): boolean;
-	/** Shows the view group's editor tab. */
+	/**
+	 * Shows the view group's editor tab. Without focus, the tab stays behind
+	 * a file that is in front in the same editor group.
+	 */
 	reveal(groupId: string, focus: boolean): void;
 	/** Closes the view group's editor tab. The view group ends up closed. */
 	close(groupId: string): void;
@@ -83,6 +84,8 @@ export interface IPositronViewGroupHost {
 class PositronHostedViewGroups {
 	source: IPositronViewGroupSource | undefined;
 	host: IPositronViewGroupHost | undefined;
+	/** The hosted view groups whose editor tab is the visible tab of its editor group. */
+	private readonly visibleIds = new Set<string>();
 
 	private readonly _onDidChangeVisibility = new Emitter<{ readonly groupId: string; readonly visible: boolean }>();
 	/** Fires when a hosted view group's editor tab shows or hides. */
@@ -92,8 +95,23 @@ class PositronHostedViewGroups {
 		return this.host?.isHosted(groupId) ?? false;
 	}
 
+	/** Whether the view group's editor tab is the visible tab of its editor group. */
 	isVisible(groupId: string): boolean {
-		return this.host?.isVisible(groupId) ?? false;
+		return this.isHosted(groupId) && this.visibleIds.has(groupId);
+	}
+
+	/**
+	 * Records that a view group's editor tab is about to show. The Terminal
+	 * asks whether it is visible while it is being shown, and draws nothing
+	 * if the answer is no.
+	 */
+	willShow(groupId: string): void {
+		this.visibleIds.add(groupId);
+	}
+
+	/** Forgets whether a view group was visible. Called when it leaves its editor tab. */
+	forget(groupId: string): void {
+		this.visibleIds.delete(groupId);
 	}
 
 	canMoveToEditor(groupId: string): boolean {
@@ -101,6 +119,11 @@ class PositronHostedViewGroups {
 	}
 
 	fireVisibility(groupId: string, visible: boolean): void {
+		if (visible) {
+			this.visibleIds.add(groupId);
+		} else {
+			this.visibleIds.delete(groupId);
+		}
 		this._onDidChangeVisibility.fire({ groupId, visible });
 	}
 }

@@ -16,13 +16,12 @@ import { POSITRON_PLOTS_CONTAINER_ID } from '../../../../services/positronPlots/
 import { TUNNEL_VIEW_CONTAINER_ID } from '../../../../services/remote/common/remoteExplorerService.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, TERMINAL_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY, VIEWER_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY, VIEWER_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { DEBUG_PANEL_ID } from '../../../debug/common/debug.js';
 import { Markers } from '../../../markers/common/markers.js';
 import { POSITRON_HELP_VIEW_ID } from '../../../positronHelp/browser/positronHelpService.js';
 import { POSITRON_PREVIEW_VIEW_ID } from '../../../positronPreview/browser/positronPreviewSevice.js';
 import { POSITRON_SESSION_VIEW_ID } from '../../../positronSession/browser/positronSessionContainer.js';
-import { TERMINAL_VIEW_ID } from '../../../terminal/common/terminal.js';
 import { PositronViewGroupEditorContribution, removeViewOnlyEditorGroups } from '../../browser/positronViewGroupEditor.contribution.js';
 import { PositronViewGroupEditorInput } from '../../browser/positronViewGroupEditorInput.js';
 
@@ -169,7 +168,6 @@ describe('New UI copies of view group ids', () => {
 			output: OUTPUT_CONTAINER_ID,
 			debugConsole: DEBUG_CONSOLE_CONTAINER_ID,
 			ports: PORTS_CONTAINER_ID,
-			terminal: TERMINAL_CONTAINER_ID,
 		}).toEqual({
 			session: POSITRON_SESSION_VIEW_ID,
 			history: POSITRON_HISTORY_VIEW_ID,
@@ -180,7 +178,6 @@ describe('New UI copies of view group ids', () => {
 			output: OUTPUT_VIEW_ID,
 			debugConsole: DEBUG_PANEL_ID,
 			ports: TUNNEL_VIEW_CONTAINER_ID,
-			terminal: TERMINAL_VIEW_ID,
 		});
 	});
 });

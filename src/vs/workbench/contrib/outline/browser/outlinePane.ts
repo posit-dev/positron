@@ -27,6 +27,9 @@ import { IViewDescriptorService } from '../../../common/views.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { OutlineViewState } from './outlineViewState.js';
 import { IOutline, IOutlineComparator, IOutlineService, OutlineTarget } from '../../../services/outline/browser/outline.js';
+// --- Start Positron ---
+import { editorBesideViewGroupTabs } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+// --- End Positron ---
 import { EditorResourceAccessor, IEditorPane } from '../../../common/editor.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Event } from '../../../../base/common/event.js';
@@ -199,6 +202,12 @@ export class OutlinePane extends ViewPane implements IOutlinePane {
 
 	private _editorControlChangePromise: Promise<void> = Promise.resolve();
 	private _handleEditorChanged(pane: IEditorPane | undefined): void {
+		// --- Start Positron ---
+		// With the New UI on, a view group can be the active editor tab, and Outline itself can
+		// be one. Such a tab has no file, so the outline follows a visible editor that is not
+		// one. With the New UI off there are no such tabs, and the pane stays as it is.
+		pane = editorBesideViewGroupTabs(pane, this._editorService.visibleEditorPanes, candidate => candidate.input);
+		// --- End Positron ---
 		this._editorPaneDisposables.clear();
 
 		if (pane) {

@@ -7,7 +7,7 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
 import { EditorInputCapabilities, IUntypedEditorInput } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
-import { VIEW_GROUP_EDITOR_SCHEME } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { VIEW_GROUP_EDITOR_SCHEME, VIEW_GROUP_EDITOR_TYPE_ID } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 
 /**
  * The editor tab of a right column view group. The tab shows the view group's
@@ -17,7 +17,7 @@ import { VIEW_GROUP_EDITOR_SCHEME } from '../../../services/positronNewUI/common
  * Closed Editor never record it.
  */
 export class PositronViewGroupEditorInput extends EditorInput {
-	static readonly ID = 'workbench.input.positronViewGroup';
+	static readonly ID = VIEW_GROUP_EDITOR_TYPE_ID;
 	static readonly EDITOR_ID = 'workbench.editor.positronViewGroup';
 
 	/** The resource that names the editor tab of a view group. */

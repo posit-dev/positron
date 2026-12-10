@@ -15,6 +15,7 @@ import { IVisibleEditorPane } from '../../../../common/editor.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { IViewContainerModel, IViewDescriptorService, ViewContainer } from '../../../../common/views.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
+import { IExtensionService } from '../../../../services/extensions/common/extensions.js';
 import { IEditorsChangeEvent, IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { IPositronViewGroupSource, positronHostedViewGroups } from '../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
@@ -24,6 +25,8 @@ import { PositronViewGroupEditorInput } from '../../browser/positronViewGroupEdi
 import { PositronViewGroupEditorService } from '../../browser/positronViewGroupEditorService.js';
 
 const CONSOLE_ID = 'workbench.panel.positronConsole';
+/** A side bar view group. The right column does not have it. */
+const EXPLORER_ID = 'workbench.view.explorer';
 
 describe('PositronViewGroupEditorService', () => {
 	ensureNoLeakedDisposables();
@@ -46,6 +49,8 @@ describe('PositronViewGroupEditorService', () => {
 	let openEditor: ReturnType<typeof vi.fn<(input: EditorInput, options: { index?: number; inactive?: boolean }, group: IEditorGroup) => Promise<IVisibleEditorPane | undefined>>>;
 	let stored: Map<string, string>;
 	let group: IEditorGroup;
+	/** Resolves when the extensions are in. */
+	let extensionsRegistered: Promise<boolean>;
 
 	function createService(): PositronViewGroupEditorService {
 		return disposables.add(new PositronViewGroupEditorService(
@@ -61,6 +66,7 @@ describe('PositronViewGroupEditorService', () => {
 				store: (key: string, value: string) => { stored.set(key, value); },
 				remove: (key: string) => { stored.delete(key); },
 			}),
+			stubInterface<IExtensionService>({ whenInstalledExtensionsRegistered: () => extensionsRegistered }),
 		));
 	}
 
@@ -89,6 +95,7 @@ describe('PositronViewGroupEditorService', () => {
 		maximized = false;
 		groupWindowId = mainWindow.vscodeWindowId;
 		stored = new Map();
+		extensionsRegistered = Promise.resolve(true);
 		setAuxiliaryBarMaximized = vi.fn(() => true);
 		group = stubInterface<IEditorGroup>({
 			id: 1,
@@ -165,11 +172,15 @@ describe('PositronViewGroupEditorService', () => {
 		});
 	});
 
-	it('a view group that is not on the list does not move', async () => {
+	it('every right column view group can move, and a view group the right column does not have cannot', async () => {
 		const service = createService();
 
-		expect({ moved: await service.moveToEditor(CONSOLE_ID), opened: openEditor.mock.calls.length, tabClosed: source.closeTab.mock.calls.length })
-			.toEqual({ moved: false, opened: 0, tabClosed: 0 });
+		expect({
+			console: await service.moveToEditor(CONSOLE_ID),
+			explorer: await service.moveToEditor(EXPLORER_ID),
+			tabs: tabs.map(tab => (tab as PositronViewGroupEditorInput).groupId),
+			tabClosed: source.closeTab.mock.calls,
+		}).toEqual({ console: true, explorer: false, tabs: [CONSOLE_ID], tabClosed: [[CONSOLE_ID]] });
 	});
 
 	it('moving out of a maximized column shows the editor area', async () => {
@@ -249,6 +260,19 @@ describe('PositronViewGroupEditorService', () => {
 		}).toEqual({ reveals: [[true, { preserveFocus: true }], [true, { preserveFocus: false }]], editorsOpened: 1 });
 	});
 
+	it('an open without focus leaves a file in front, and an open with focus shows the tab', async () => {
+		const service = createService();
+		await service.moveToEditor(CONSOLE_ID);
+		activeTab = stubInterface<EditorInput>();
+
+		service.reveal(CONSOLE_ID, false);
+		const afterAutomaticOpen = vi.mocked(group.openEditor).mock.calls.length;
+		service.reveal(CONSOLE_ID, true);
+
+		expect({ afterAutomaticOpen, reveals: vi.mocked(group.openEditor).mock.calls.map(call => call[1]) })
+			.toEqual({ afterAutomaticOpen: 0, reveals: [{ preserveFocus: false }] });
+	});
+
 	it('deregister closes the hosted tab', async () => {
 		const service = createService();
 		await service.moveToEditor(SESSION_CONTAINER_ID);
@@ -298,10 +322,10 @@ describe('PositronViewGroupEditorService', () => {
 		stored.set(HOSTED_VIEW_GROUPS_KEY, JSON.stringify([
 			{ groupId: SESSION_CONTAINER_ID, editorGroupId: 1, index: 1, active: false },
 			{ groupId: HISTORY_CONTAINER_ID, editorGroupId: 1, index: 0, active: true },
-			// Console is not on the list of view groups that can show in an editor tab.
-			{ groupId: CONSOLE_ID, editorGroupId: 1, index: 2, active: false },
+			// The right column no longer has this view group.
+			{ groupId: EXPLORER_ID, editorGroupId: 1, index: 2, active: false },
 		]));
-		source.groupIds.mockReturnValue([SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID, CONSOLE_ID]);
+		source.groupIds.mockReturnValue([SESSION_CONTAINER_ID, HISTORY_CONTAINER_ID]);
 		const service = createService();
 
 		await service.restoreViewGroupTabs();
@@ -371,6 +395,25 @@ describe('PositronViewGroupEditorService', () => {
 			.toEqual({ hosted: false, openedInRightColumn: 0, saved: false });
 	});
 
+	it('a view group from an extension that is not there yet keeps its place and opens when the extensions are in', async () => {
+		const remembered = JSON.stringify([{ groupId: CONSOLE_ID, editorGroupId: 1, index: 0, active: true }]);
+		stored.set(HOSTED_VIEW_GROUPS_KEY, remembered);
+		source.groupIds.mockReturnValue([]);
+		let registerExtensions = () => { };
+		extensionsRegistered = new Promise(resolve => registerExtensions = () => resolve(true));
+		const service = createService();
+
+		const restored = service.restoreViewGroupTabs();
+		await vi.waitFor(() => expect(source.groupIds).toHaveBeenCalled());
+		const whileWaiting = { hosted: service.isHosted(CONSOLE_ID), saved: stored.get(HOSTED_VIEW_GROUPS_KEY) };
+		source.groupIds.mockReturnValue([CONSOLE_ID]);
+		registerExtensions();
+		await restored;
+
+		expect({ whileWaiting, hosted: service.isHosted(CONSOLE_ID), saved: stored.get(HOSTED_VIEW_GROUPS_KEY) })
+			.toEqual({ whileWaiting: { hosted: false, saved: remembered }, hosted: true, saved: remembered });
+	});
+
 	it('setting off: the remembered tabs are neither read nor written', async () => {
 		setNewUIEnabled(false);
 		const get = vi.fn<(key: string) => string | undefined>();
@@ -381,6 +424,7 @@ describe('PositronViewGroupEditorService', () => {
 			stubInterface<IViewDescriptorService>({}),
 			// Any write throws, because the stub has no `store` or `remove`.
 			stubInterface<IStorageService>({ get: get as IStorageService['get'] }),
+			stubInterface<IExtensionService>({}),
 		));
 
 		await service.restoreViewGroupTabs();

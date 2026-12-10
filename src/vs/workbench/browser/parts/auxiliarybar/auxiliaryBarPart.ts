@@ -37,7 +37,7 @@ import { Extensions } from '../../panecomposite.js';
 import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
 // --- Start Positron ---
 import { windowStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
-import { canViewGroupShowInEditorTab, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
@@ -266,7 +266,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 
 	// --- Start Positron ---
 	private positronTabMenuActions(actions: IAction[], compositeId: string): IAction[] {
-		if (!canViewGroupShowInEditorTab(isNewUIEnabled(), compositeId)) {
+		if (!isNewUIEnabled()) {
 			return actions;
 		}
 		return [...actions, toAction({
