@@ -93,8 +93,9 @@ says how a helper is built and checked.
     your change is still in the tree. Act on the notes that are right, keep the rest of the rules,
     and write the outcome file again; your `reason` names any note you did not act on and why.
     When a note says the code contradicts a call a hint names, correct the hint from the
-    helper's code, then check it as rule 7 says: if time allows, launch an instance (see "Driving
-    the app") and run the calls; if you cannot, say so in `reason`.
+    helper's code, then check it as rule 7 says: launch an instance (see "Driving the app") and
+    run the calls if that fits in the ten minutes a revision gets; if it does not, say so in
+    `reason`.
 
 ## Driving the app
 
