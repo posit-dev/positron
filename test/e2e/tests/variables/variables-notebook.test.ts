@@ -9,8 +9,17 @@ test.use({
 	suiteId: __filename
 });
 
-test.afterEach(async function ({ hotKeys }) {
+test.afterEach(async function ({ hotKeys, sessions }) {
+	// A focused notebook makes its kernel session the foreground session; read it before closing.
+	const foregroundSessionId = await sessions.getForegroundSessionId();
+
 	await hotKeys.closeAllEditors();
+
+	// The closed notebook's session shuts down asynchronously. Until it is gone, the next
+	// untitled notebook reuses its URI and binds to the exiting session (#16129).
+	if (foregroundSessionId?.includes('-notebook-')) {
+		await sessions.expectSessionToBeGone(foregroundSessionId);
+	}
 });
 
 test.describe('Variables Pane - Notebook', {

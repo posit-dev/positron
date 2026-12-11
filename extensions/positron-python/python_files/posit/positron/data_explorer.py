@@ -3249,21 +3249,25 @@ class DataExplorerService:
         return comm_id
 
     def _close_explorer(self, comm_id: str):
+        # A frontend close (shell thread) and a kernel shutdown (control thread) can
+        # both close the same explorer; pop so only the first caller cleans up.
+        comm = self.comms.pop(comm_id, None)
+        if comm is None:
+            return
+
         try:
             # This is idempotent, so if the comm is already closed, we
             # can call this again. This will also notify the UI with
             # the comm_close event
-            self.comms[comm_id].close()
+            comm.close()
         except Exception as err:
             logger.warning(err, exc_info=True)
 
-        del self.comms[comm_id]
-        del self.table_views[comm_id]
+        self.table_views.pop(comm_id, None)
 
-        if comm_id in self.comm_id_to_path:
-            path = self.comm_id_to_path[comm_id]
-            self.path_to_comm_ids[path].remove(comm_id)
-            del self.comm_id_to_path[comm_id]
+        path = self.comm_id_to_path.pop(comm_id, None)
+        if path is not None and path in self.path_to_comm_ids:
+            self.path_to_comm_ids[path].discard(comm_id)
 
     def on_comm_closed(self, callback: Callable[[str], None]):
         """Register a callback to invoke when a comm was closed in the backend."""
