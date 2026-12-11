@@ -66,6 +66,11 @@ export class CopilotInlineCompletionProvider implements vscode.InlineCompletionI
 					clearTimeout(this._caretMoveTimer);
 				}
 			}),
+			// Ask again when what may be served changes, so a suggestion already
+			// on screen for a document that is now off (or excluded) clears
+			// rather than staying acceptable.
+			this._gate.onDidChange(() => this._onDidChange.fire()),
+			this._exclusions.onDidChange(() => this._onDidChange.fire()),
 		);
 	}
 
@@ -82,7 +87,8 @@ export class CopilotInlineCompletionProvider implements vscode.InlineCompletionI
 	): Promise<vscode.InlineCompletionList | undefined> {
 		const copilot = this._getClient();
 		// Only ask about documents the server has open; it knows no others.
-		if (!copilot?.client.isRunning() || !this._gate.allowed || this._exclusions.isExcluded(document.uri) || !copilot.isSynced(document)) {
+		// Documents in languages turned off stay synced: they are still context.
+		if (!copilot?.client.isRunning() || !this._gate.allowed || !this._gate.isEnabledFor(document) || this._exclusions.isExcluded(document.uri) || !copilot.isSynced(document)) {
 			return undefined;
 		}
 

@@ -8,17 +8,9 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 import { log } from './extension.js';
 import minimatch from 'minimatch';
+import { isEnabledForAnyLanguage, isEnabledForLanguage, LanguageEnablement } from './languageEnablement.js';
 
 const DEFAULT_BASE_URL = 'https://gateway.posit.ai';
-
-function matchesGlobPattern(baseName: string, pattern: string): boolean {
-	if (pattern.startsWith('*.')) {
-		const extension = pattern.substring(1);
-		return baseName.toLowerCase().endsWith(extension.toLowerCase());
-	}
-
-	return baseName === pattern;
-}
 
 /** Reads the resolved `positai` base URL from Positron's provider catalog. */
 export async function getGatewayBaseUrl(): Promise<string> {
@@ -57,30 +49,15 @@ function isFileExcludedFromAI(uri: vscode.Uri): boolean {
 	});
 }
 
-export function isCompletionEnabledForFileType(document: vscode.TextDocument): boolean {
-	const enableConfig = vscode.workspace
+function getEnabledSetting(): LanguageEnablement | undefined {
+	return vscode.workspace
 		.getConfiguration('nextEditSuggestions')
-		.get<Record<string, boolean>>('enabled');
+		.get<LanguageEnablement>('enabled');
+}
 
-	if (!enableConfig) {
-		return true;
-	}
-
-	const languageId = document.languageId;
-
-	if (Object.hasOwn(enableConfig, languageId)) {
-		return enableConfig[languageId];
-	}
-
+export function isCompletionEnabledForFileType(document: vscode.TextDocument): boolean {
 	// From the URI path, not `document.fileName`, which uses backslashes on Windows.
-	const baseName = path.posix.basename(document.uri.path);
-	for (const key of Object.keys(enableConfig)) {
-		if (key !== '*' && matchesGlobPattern(baseName, key)) {
-			return enableConfig[key];
-		}
-	}
-
-	return enableConfig['*'] ?? true;
+	return isEnabledForLanguage(getEnabledSetting(), document.languageId, path.posix.basename(document.uri.path));
 }
 
 /**
@@ -90,19 +67,7 @@ export function isCompletionEnabledForFileType(document: vscode.TextDocument): b
  * the language server.
  */
 export function isCompletionEnabledForAnyFileType(): boolean {
-	const enableConfig = vscode.workspace
-		.getConfiguration('nextEditSuggestions')
-		.get<Record<string, boolean>>('enabled');
-
-	// No config, or the `*` wildcard left at its default, means unlisted file
-	// types are enabled.
-	if (!enableConfig || enableConfig['*'] !== false) {
-		return true;
-	}
-
-	// The `*` wildcard is off; the feature is still on if any specific file type
-	// is explicitly enabled.
-	return Object.values(enableConfig).some(enabled => enabled === true);
+	return isEnabledForAnyLanguage(getEnabledSetting());
 }
 
 /**

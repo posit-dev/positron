@@ -26,6 +26,20 @@
 		"configuration": {
 			"title": "%configuration.title%",
 			"properties": {
+				"copilotCompletions.enabled": {
+					"type": "object",
+					"default": {
+						"*": true,
+						"plaintext": false,
+						"markdown": false,
+						"scminput": false
+					},
+					"additionalProperties": {
+						"type": "boolean"
+					},
+					"markdownDescription": "%configuration.enabled.description%",
+					"order": 0
+				},
 				"copilotCompletions.signInMethod": {
 					"type": "string",
 					"enum": [

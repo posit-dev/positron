@@ -387,7 +387,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			// Before the gate's first read finishes it says "not allowed" even
 			// when everything is on; it fires again once it knows.
 			if (this._gate.ready) {
-				this._log.info('Copilot suggestions are not allowed (ai.enabled off or Copilot provider disabled).');
+				this._log.info('Copilot suggestions are not allowed (ai.enabled off, Copilot provider disabled, or copilotCompletions.enabled off for every language).');
 			}
 			await this.stop();
 			this._statusItem.hide();

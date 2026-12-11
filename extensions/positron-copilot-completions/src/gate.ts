@@ -3,31 +3,40 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { compileExclusionPatterns, ExclusionMatcher, isPathExcluded } from './exclusionPatterns.js';
+import { isSuggestionsAllowed } from './gateState.js';
+import { isEnabledForLanguage, LanguageEnablement } from './languageEnablement.js';
 
 /** Positron's AI main switch. */
 const AI_ENABLED_KEY = 'ai.enabled';
+
+/** Turns completions on or off per language. */
+const ENABLED_KEY = 'copilotCompletions.enabled';
 
 /** The provider catalog id for GitHub Copilot. */
 const COPILOT_PROVIDER_ID = 'copilot';
 
 /**
  * Tracks whether Copilot suggestions may be served: true only when Positron's
- * AI main switch (`ai.enabled`) is on and the provider catalog enables the
- * 'copilot' provider.
+ * AI main switch (`ai.enabled`) is on, the provider catalog enables the
+ * 'copilot' provider, and `copilotCompletions.enabled` leaves at least one
+ * language on.
  *
- * The catalog enablement is read asynchronously and seeded to false, so a
- * Copilot provider disabled in providers.json never serves a suggestion during
- * the in-flight first read.
+ * The catalog enablement is read asynchronously and starts unknown, which
+ * counts as off, so a Copilot provider disabled in providers.json never
+ * serves a suggestion during the in-flight first read.
  */
 export class CopilotSuggestionsGate implements vscode.Disposable {
 	private readonly _disposables: vscode.Disposable[] = [];
 	private readonly _onDidChange = new vscode.EventEmitter<void>();
+	/** Fires when {@link allowed} or {@link isEnabledFor} may have changed. */
 	readonly onDidChange = this._onDidChange.event;
 
-	private _providerEnabled = false;
+	/** Unknown until the first read succeeds or the enablement changes. */
+	private _providerEnabled: boolean | undefined;
 	private _ready = false;
 	private readonly _whenReady: Promise<void>;
 	private _resolveReady!: () => void;
@@ -60,7 +69,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 				}
 			}),
 			vscode.workspace.onDidChangeConfiguration(e => {
-				if (e.affectsConfiguration(AI_ENABLED_KEY)) {
+				if (e.affectsConfiguration(AI_ENABLED_KEY) || e.affectsConfiguration(ENABLED_KEY)) {
 					this._onDidChange.fire();
 				}
 			}),
@@ -69,7 +78,23 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 
 	/** Whether suggestions are allowed right now. Read live; never cached. */
 	get allowed(): boolean {
-		return vscode.workspace.getConfiguration().get<boolean>(AI_ENABLED_KEY) === true && this._providerEnabled;
+		const config = vscode.workspace.getConfiguration();
+		return isSuggestionsAllowed({
+			aiEnabled: config.get<boolean>(AI_ENABLED_KEY),
+			providerEnabled: this._providerEnabled,
+			languageConfig: config.get<LanguageEnablement>(ENABLED_KEY),
+		});
+	}
+
+	/**
+	 * Whether `copilotCompletions.enabled` turns completions on for this
+	 * document. Read live; never cached. Says nothing about the rest of the
+	 * gate: check {@link allowed} too.
+	 */
+	isEnabledFor(document: vscode.TextDocument): boolean {
+		const config = vscode.workspace.getConfiguration().get<LanguageEnablement>(ENABLED_KEY);
+		// From the URI path, not `document.fileName`, which uses backslashes on Windows.
+		return isEnabledForLanguage(config, document.languageId, path.posix.basename(document.uri.path));
 	}
 
 	/**
