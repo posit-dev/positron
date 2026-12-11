@@ -132,7 +132,7 @@
 	"bootstrapExtensions": [
 		{
 			"name": "charliermarsh.ruff",
-			"version": "2026.98.0",
+			"version": "2026.100.0",
 			"repo": "https://github.com/astral-sh/ruff-vscode",
 			"metadata": {
 				"publisherId": {
@@ -267,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.140.0",
-			"sha256": "05b677ba48900db5b8c2dafd4a96e4ff16545117a945b455fc191612d083ed22",
+			"version": "1.141.0",
+			"sha256": "33b8b83712e5786d53a2a35d50178da494c79a3c8858cc1fd23bc6c0c68d83ed",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
