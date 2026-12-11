@@ -8,8 +8,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { execSync } from 'child_process';
-import { getRConfig } from './r-config';
-import { LEGACY_R_CONFIG_SECTION } from './r-config-source';
+import { getRConfig, manifestDefault } from './r-config';
+import { LEGACY_R_CONFIG_SECTION, R_CONFIG_SECTION } from './r-config-source';
 
 import { JupyterKernelSpec } from './positron-supervisor';
 import { getArkKernelPath, getArkEnvironmentVariables } from './kernel';
@@ -18,6 +18,7 @@ import { findCondaExe } from './provider-conda';
 import { PackagerMetadata, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { findPixiExe } from './provider-pixi';
 import { LOGGER } from './extension';
+import { collectROptions } from './r-options-settings';
 import { normalizePpmRepo } from './ppm-repo';
 
 /**
@@ -417,6 +418,13 @@ export async function createJupyterKernelSpec(
 		'--startup-file', `${startupFile}`,
 		'--session-mode', `${sessionMode}`,
 	];
+
+	// Pass the R options from Positron settings that the user set. Ark sets
+	// them before `.Rprofile` runs, so `.Rprofile` takes precedence.
+	const rOptions = collectROptions(vscode.workspace.getConfiguration(R_CONFIG_SECTION), manifestDefault);
+	if (Object.keys(rOptions).length > 0) {
+		argv.push('--global-options', JSON.stringify(rOptions));
+	}
 
 	// Only create profile if requested in configuration
 	if (profile) {

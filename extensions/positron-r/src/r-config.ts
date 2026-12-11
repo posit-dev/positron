@@ -18,7 +18,12 @@ import { chooseRConfigSource, InspectedValues, LEGACY_R_CONFIG_SECTION, mergeRCo
  */
 let manifestDefaults: Map<string, unknown> | undefined;
 
-function manifestDefault(name: string): unknown {
+/**
+ * The default of an R setting in the manifest.
+ *
+ * @param name The name of the setting without the namespace, for example `kernel.path`.
+ */
+export function manifestDefault(name: string): unknown {
 	if (!manifestDefaults) {
 		manifestDefaults = new Map();
 		const prefix = `${R_CONFIG_SECTION}.`;
