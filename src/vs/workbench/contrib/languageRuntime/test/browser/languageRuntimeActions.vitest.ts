@@ -1269,10 +1269,16 @@ describe('selectLanguageRuntimeSession - agent session icon', () => {
 
 describe('selectLanguageRuntimeSession - suspended sessions', () => {
 	let pickItems: QuickPickItem[] = [];
-	const pickFn = vi.fn(async (items: QuickPickItem[]): Promise<QuickPickItem | undefined> => {
+	let clickResume = false;
+	const pickFn = vi.fn(async (items: QuickPickItem[], options?: IPickOptions<IQuickPickItem>): Promise<QuickPickItem | undefined> => {
 		pickItems = items;
+		if (clickResume) {
+			const item = items.find((i): i is IQuickPickItem => i.type !== 'separator' && i.id === 'suspended')!;
+			options?.onDidTriggerItemButton?.({ item, button: item.buttons![0], removeItem: () => { } });
+		}
 		return undefined;
 	});
+	const executeCommand = vi.fn(async () => undefined);
 
 	const makeSession = (sessionId: string, state: RuntimeState) => stubInterface<ILanguageRuntimeSession>({
 		sessionId,
@@ -1294,7 +1300,9 @@ describe('selectLanguageRuntimeSession - suspended sessions', () => {
 		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
 			foregroundSession: undefined,
 			activeSessions: [makeSession('idle', RuntimeState.Idle), makeSession('suspended', RuntimeState.Suspended)],
+			getSession: (id: string) => stubInterface<ILanguageRuntimeSession>({ sessionId: id }),
 		}))
+		.stub(ICommandService, stubInterface<ICommandService>({ executeCommand }))
 		.stub(IModelService, { getModel: () => null })
 		.stub(IQuickInputService, stubInterface<IQuickInputService>({
 			pick: pickFn as IQuickInputService['pick'],
@@ -1306,12 +1314,22 @@ describe('selectLanguageRuntimeSession - suspended sessions', () => {
 	it('lists suspended sessions in their own group when asked', async () => {
 		await ctx.instantiationService.invokeFunction(accessor =>
 			selectLanguageRuntimeSession(accessor, { includeSuspendedSessions: true }));
-		expect(labels()).toEqual(['Console Sessions', 'idle', 'Suspended Sessions', 'suspended']);
+		expect(labels()).toEqual(['Console Sessions', 'idle', 'Suspended Sessions', '$(debug-pause) suspended']);
 	});
 
 	it('leaves suspended sessions out otherwise', async () => {
 		await ctx.instantiationService.invokeFunction(accessor => selectLanguageRuntimeSession(accessor));
 		expect(labels()).toEqual(['Console Sessions', 'idle']);
+	});
+
+	it('resumes and returns a suspended session when its Resume button is clicked', async () => {
+		clickResume = true;
+		const session = await ctx.instantiationService.invokeFunction(accessor =>
+			selectLanguageRuntimeSession(accessor, { includeSuspendedSessions: true }));
+		clickResume = false;
+
+		expect(session?.sessionId).toBe('suspended');
+		expect(executeCommand).toHaveBeenCalledWith('workbench.action.language.runtime.resumeSession', 'suspended');
 	});
 });
 

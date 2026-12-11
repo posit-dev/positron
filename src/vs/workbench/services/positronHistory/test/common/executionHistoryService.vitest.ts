@@ -9,13 +9,13 @@ import { IStorageService, StorageScope, StorageTarget, WillSaveStateReason } fro
 import { ILanguageRuntimeSession, IRuntimeSessionService, IRuntimeSessionStartReason, RuntimeStartMode, ILanguageRuntimeSessionStateEvent, ILanguageRuntimeGlobalEvent, IRuntimeSessionMetadata, IRuntimeSessionWillStartEvent, INotebookSessionUriChangedEvent, INotebookLanguageRuntimeSession, IRuntimeSessionDisplayInfo } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IExecutionHistoryService, ExecutionEntryType, IExecutionHistoryEntry, projectExecutionEntriesToConsoleHistory, DEFAULT_CONSOLE_HISTORY_ENTRY_COUNT, CONSOLE_HISTORY_API_ENABLED_KEY } from '../../common/executionHistoryService.js';
 import { getConsoleHistory } from '../../common/helpers/sessionConsoleHistory.js';
-import { IPreferredRuntime, IRuntimeAutoStartEvent, IRuntimeStartupService, ISessionRestoreFailedEvent, SerializedSessionMetadata } from '../../../../services/runtimeStartup/common/runtimeStartupService.js';
+import { SerializedSessionMetadata } from '../../../../services/runtimeStartup/common/runtimeStartupService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ExecutionHistoryService } from '../../common/executionHistory.js';
 import { IWorkspace, IWorkspaceContextService, IWorkspaceFoldersWillChangeEvent } from '../../../../../platform/workspace/common/workspace.js';
-import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeSessionState, IRuntimeManager, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeExitReason, RuntimeStartupPhase, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeSessionState, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { Emitter, Event } from '../../../../../base/common/event.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { TestStorageService } from '../../../../test/common/workbenchTestServices.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -305,123 +305,6 @@ class TestRuntimeSessionService implements IRuntimeSessionService {
 	}
 }
 
-class TestRuntimeStartupService implements IRuntimeStartupService {
-	_serviceBrand: undefined;
-
-	private readonly _onWillAutoStartRuntime = new Emitter<IRuntimeAutoStartEvent>();
-	readonly onWillAutoStartRuntime = this._onWillAutoStartRuntime.event;
-
-	private readonly _onSessionRestoreFailure = new Emitter<ISessionRestoreFailedEvent>();
-	readonly onSessionRestoreFailure = this._onSessionRestoreFailure.event;
-
-	private readonly _onSessionStartupFinished = new Emitter<void>();
-	readonly onSessionStartupFinished = this._onSessionStartupFinished.event;
-
-	private readonly _onWillStartSessionStartup = new Emitter<void>();
-	readonly onWillStartSessionStartup = this._onWillStartSessionStartup.event;
-
-	private readonly _storedSessions: SerializedSessionMetadata[] = [];
-
-	startupPhase: RuntimeStartupPhase = RuntimeStartupPhase.Complete;
-	backgroundDiscoveryInProgress: boolean = false;
-	lastDiscoveryRuntimeCount: number = 0;
-
-	setRestoredSessions(sessions: SerializedSessionMetadata[]): void {
-		this._storedSessions.length = 0;
-		this._storedSessions.push(...sessions);
-	}
-
-	async getRestoredSessions(): Promise<SerializedSessionMetadata[]> {
-		return [...this._storedSessions];
-	}
-
-	getPreferredRuntime(languageId: string): ILanguageRuntimeMetadata {
-		throw new Error('Method not implemented.');
-	}
-
-	getPreferredRuntimeWithReason(languageId: string): IPreferredRuntime | undefined {
-		throw new Error('Method not implemented.');
-	}
-
-	registerRuntimeFromPath(languageId: string, path: string): Promise<ILanguageRuntimeMetadata> {
-		throw new Error('Method not implemented.');
-	}
-
-	languageIds: readonly string[] = [];
-	onDidChangeLanguageIds = Event.None;
-
-	hasLanguageRuntimeProvider(languageId: string): boolean {
-		throw new Error('Method not implemented.');
-	}
-
-	hasAffiliatedRuntime(): boolean {
-		return false;
-	}
-
-	getAffiliatedRuntimeMetadata(languageId: string): ILanguageRuntimeMetadata | undefined {
-		return undefined;
-	}
-
-	getAffiliatedRuntimes(): Array<ILanguageRuntimeMetadata> {
-		return [];
-	}
-
-	clearAffiliatedRuntime(_languageId: string): void {
-		// No-op in test implementation
-	}
-
-	completeDiscovery(_id: number): void {
-		// No-op in test implementation
-	}
-
-	completeLanguageDiscovery(_id: number, _languageId: string): void {
-		// No-op in test implementation
-	}
-
-	public async rediscoverAllRuntimes() {
-		// No-op in test implementation
-	}
-
-	registerDiscoveredRuntime(_metadata: ILanguageRuntimeMetadata): void { }
-
-	registerRuntimeManager(_manager: IRuntimeManager): IDisposable {
-		return Disposable.None;
-	}
-
-	startSession(_sessionId: string, _startupParams?: any): Promise<boolean> {
-		return Promise.resolve(true);
-	}
-
-	reconnectSession(_sessionId: string): Promise<boolean> {
-		return Promise.resolve(true);
-	}
-
-	setSessionStartupEvents(_sessionId: string, _languageId: string, _events: unknown[]): void {
-		// No-op in test implementation
-	}
-
-	// Expose emitters for testing purposes
-	get onWillAutoStartRuntimeEmitter() {
-		return this._onWillAutoStartRuntime;
-	}
-
-	get onSessionRestoreFailureEmitter() {
-		return this._onSessionRestoreFailure;
-	}
-
-	get onSessionStartupFinishedEmitter() {
-		return this._onSessionStartupFinished;
-	}
-
-	get onWillStartSessionStartupEmitter() {
-		return this._onWillStartSessionStartup;
-	}
-
-	resetArchitectureMismatchWarning(_languageId?: string): void {
-		// No-op in test implementation
-	}
-}
-
 const TestLanguageRuntimeMetadata: ILanguageRuntimeMetadata = {
 	base64EncodedIconSvg: '',
 	extensionId: { value: 'test.extension' } as ExtensionIdentifier,
@@ -656,7 +539,6 @@ class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeS
 
 describe('ExecutionHistoryService', () => {
 	let runtimeSessionService: TestRuntimeSessionService;
-	let runtimeStartupService: TestRuntimeStartupService;
 	let storageService: TestStorageService;
 	let configurationService: TestConfigurationService;
 	let executionHistoryService: IExecutionHistoryService;
@@ -670,13 +552,11 @@ describe('ExecutionHistoryService', () => {
 
 	beforeEach(() => {
 		runtimeSessionService = new TestRuntimeSessionService();
-		runtimeStartupService = new TestRuntimeStartupService();
 		storageService = new TestStorageService();
 		configurationService = new TestConfigurationService();
 
 		// Re-stub with fresh instances each test (overrides builder defaults).
 		ctx.instantiationService.stub(IRuntimeSessionService, runtimeSessionService);
-		ctx.instantiationService.stub(IRuntimeStartupService, runtimeStartupService);
 		ctx.instantiationService.stub(IStorageService, storageService);
 		ctx.instantiationService.stub(ILogService, new NullLogService());
 		ctx.instantiationService.stub(IConfigurationService, configurationService);
@@ -1092,11 +972,6 @@ describe('ExecutionHistoryService', () => {
 			activate: false
 		});
 
-		// Set up restored sessions (only active one)
-		runtimeStartupService.setRestoredSessions([
-			createSerializedSessionMetadata(activeSession),
-		]);
-
 		// Add some fake storage for both active and inactive sessions
 		const activeKey = `positron.executionHistory.${activeSessionId}`;
 		const inactiveKey = `positron.executionHistory.${inactiveSessionId}`;
@@ -1108,7 +983,7 @@ describe('ExecutionHistoryService', () => {
 		const removeSpy = vi.spyOn(storageService, 'remove');
 
 		// Call prune storage
-		(executionHistoryService as ExecutionHistoryService).pruneStorage([
+		executionHistoryService.pruneStorage([
 			createSerializedSessionMetadata(activeSession),
 		]);
 
@@ -1117,7 +992,7 @@ describe('ExecutionHistoryService', () => {
 		expect(removeSpy).not.toHaveBeenCalledWith(activeKey, StorageScope.WORKSPACE);
 	});
 
-	it('should delete session history on restore failure', () => {
+	it('should delete session history', () => {
 		// Create session
 		const sessionId = 'failed-session';
 		createSession(sessionId);
@@ -1135,8 +1010,7 @@ describe('ExecutionHistoryService', () => {
 		// Spy on store -- deleteSessionHistory() calls store(key, null, ...) to wipe entries.
 		const storeSpy = vi.spyOn(storageService, 'store');
 
-		// Simulate restore failure
-		runtimeStartupService.onSessionRestoreFailureEmitter.fire({ sessionId, error: new Error('Restore failed') });
+		executionHistoryService.deleteSessionHistory(sessionId);
 
 		// Verify storage was nulled out (store(key, null, ...)) to delete the histories.
 		// store() signature is (key, value, scope, target) -- match scope/target with expect.any(Number).

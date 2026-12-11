@@ -1416,9 +1416,10 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		if (state === RuntimeState.Busy ||
 			state === RuntimeState.Idle ||
 			state === RuntimeState.Ready ||
-			state === RuntimeState.Exited) {
+			state === RuntimeState.Exited ||
+			state === RuntimeState.Suspended) {
 			// The runtime looks like it could handle a restart request, so send
-			// one over.
+			// one over. A suspended runtime restarts fresh, discarding its snapshot.
 			return this.doRestartRuntime(session);
 		} else if (state === RuntimeState.Uninitialized) {
 			// The runtime has never been started, or is no longer running. Just
@@ -1680,7 +1681,9 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		restartDisposables.add(toDisposable(() => settle(new Error(
 			`Session ${formatLanguageRuntimeSession(session)} was replaced while restarting.`))));
 
-		if (session.getRuntimeState() === RuntimeState.Exited) {
+		// A suspended runtime has no process to wait for.
+		const initialState = session.getRuntimeState();
+		if (initialState === RuntimeState.Exited || initialState === RuntimeState.Suspended) {
 			onOldRuntimeExited();
 		} else {
 			deadline.value = disposableTimeout(forceQuit, SHUTDOWN_GRACE_MS);
@@ -1937,8 +1940,9 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		let hasRunningConsole = false;
 		const hasRunningConsoleForLanguageId = Array.from(this._consoleSessionsByRuntimeId.values())
 			.some((sessions) => {
-				// Check if this runtime has any console sessions
-				if (sessions.length > 0) {
+				// Check if this runtime has any console sessions that are not
+				// suspended
+				if (sessions.some(session => session.getRuntimeState() !== RuntimeState.Suspended)) {
 					hasRunningConsole = true;
 					// Does this runtime belong to the language we are interested in?
 					if (sessions[0].runtimeMetadata.languageId === languageId) {
@@ -2575,13 +2579,15 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 					break;
 
 				case RuntimeState.Starting:
-					// If the runtime is restarting (i.e. starting from the exited state)
-					// or resuming, fire the onWillStartRuntime event and update the start
-					// mode so the next UI comm open conveys the correct session context.
+					// If the runtime is restarting (i.e. starting from the exited state,
+					// or from a suspended state, which has no exit) or resuming, fire the
+					// onWillStartRuntime event and update the start mode so the next UI
+					// comm open conveys the correct session context.
 					if (activeSession.state === RuntimeState.Exited ||
+						activeSession.state === RuntimeState.Restarting ||
 						activeSession.state === RuntimeState.Suspended) {
-						const startMode = activeSession.state === RuntimeState.Exited ?
-							RuntimeStartMode.Restarting : RuntimeStartMode.Resuming;
+						const startMode = activeSession.state === RuntimeState.Suspended ?
+							RuntimeStartMode.Resuming : RuntimeStartMode.Restarting;
 						activeSession.startMode = startMode;
 						this._onWillStartRuntimeEmitter.fire({
 							session,

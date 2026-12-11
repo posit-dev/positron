@@ -105,7 +105,7 @@ export const VariablesCore = (props: VariablesCoreProps) => {
 			const session = positronVariablesContext.activePositronVariablesInstance.session;
 			if (session.onDidChangeRestoreProgress) {
 				disposables.add(session.onDidChangeRestoreProgress(progress => {
-					if (progress.state !== 'loading' || !progress.total_bytes || !progressRef.current) {
+					if (progress?.state !== 'loading' || !progress.total_bytes || !progressRef.current) {
 						clearProgressBar();
 						return;
 					}

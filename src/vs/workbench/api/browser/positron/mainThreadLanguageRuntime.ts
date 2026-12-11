@@ -14,8 +14,8 @@ import {
 } from '../../common/positron/extHost.positron.protocol.js';
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
 import { IHostedLanguageContribution, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageCommClosed, ILanguageRuntimeMessageCommData, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, ILanguageRuntimeSessionState as ILanguageRuntimeSessionState, ILanguageRuntimeService, ILanguageRuntimeStartupFailure, LanguageRuntimeMessageType, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeExit, RuntimeOutputKind, RuntimeExitReason, ILanguageRuntimeMessageWebOutput, PositronOutputLocation, LanguageRuntimeSessionMode, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, IRuntimeManager, IRuntimeRootSignature, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimePackage, ILanguageRuntimePackageManager, ILanguageRuntimeSession, ILanguageRuntimeSessionManager, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, IRuntimeConsoleError, IRuntimeExecutionStatistics, IRuntimeMissingPackage, IRuntimeMissingPackagesTarget, IRuntimeSessionMetadata, IRuntimeSessionService, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
-import { Disposable, DisposableStore, IDisposable } from '../../../../base/common/lifecycle.js';
+import { ILanguageRuntimePackage, ILanguageRuntimePackageManager, ILanguageRuntimeSession, ILanguageRuntimeSessionManager, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, IRuntimeConsoleError, IRuntimeExecutionStatistics, IRuntimeMissingPackage, IRuntimeMissingPackagesTarget, IRuntimeSessionMetadata, IRuntimeSessionService, reviveRuntimeSessionMetadata, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { Disposable, DisposableMap, DisposableStore, IDisposable, combinedDisposable } from '../../../../base/common/lifecycle.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronVariablesService } from '../../../services/positronVariables/common/interfaces/positronVariablesService.js';
@@ -69,6 +69,8 @@ import { isQuartoDocument } from '../../../contrib/positronQuarto/common/positro
 import { GGSQL_LANGUAGE } from '../../../contrib/positronQuarto/common/quartoLanguages.js';
 import { prepareQuartoConsoleCode } from '../../../contrib/positronQuarto/common/quartoConsoleCode.js';
 import * as perf from '../../../../base/common/performance.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { Dto } from '../../../services/extensions/common/proxyIdentifier.js';
 
 /**
  * Represents a pending code evaluation in the evaluation queue.
@@ -268,7 +270,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	private readonly _onDidCreateClientInstanceEmitter = new Emitter<ILanguageRuntimeClientCreatedEvent>();
 	private readonly _onDidUpdateResourceUsageEmitter = new Emitter<ILanguageRuntimeResourceUsage>();
 	private readonly _onDidChangeSuspendProgressEmitter = new Emitter<IRuntimeSuspendProgress>();
-	private readonly _onDidChangeRestoreProgressEmitter = new Emitter<IRuntimeRestoreProgress>();
+	private readonly _onDidChangeRestoreProgressEmitter = new Emitter<IRuntimeRestoreProgress | undefined>();
 	private readonly _onDidDisconnectEmitter = new Emitter<void>();
 	private readonly _onDidReconnectEmitter = new Emitter<void>();
 
@@ -396,6 +398,10 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 			this._currentState = state;
 			if (state !== RuntimeState.Suspending) {
 				this._suspendProgress = undefined;
+			}
+			// A restart or exit ends any restore.
+			if (this._restoreProgress && (state === RuntimeState.Restarting || state === RuntimeState.Exited)) {
+				this.emitRestoreProgress(undefined);
 			}
 
 			if (state === RuntimeState.Exited || state === RuntimeState.Suspended) {
@@ -617,7 +623,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		this._onDidChangeSuspendProgressEmitter.fire(progress);
 	}
 
-	emitRestoreProgress(progress: IRuntimeRestoreProgress): void {
+	emitRestoreProgress(progress: IRuntimeRestoreProgress | undefined): void {
 		this._restoreProgress = progress;
 		this._onDidChangeRestoreProgressEmitter.fire(progress);
 	}
@@ -917,7 +923,8 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	}
 
 	async restart(workingDirectory?: string): Promise<void> {
-		if (!this.canShutdown()) {
+		// Restarting a suspended session discards its snapshot.
+		if (!this.canShutdown() && this._currentState !== RuntimeState.Suspended) {
 			throw new Error(`Cannot restart runtime '${this.runtimeMetadata.runtimeName}': ` +
 				`runtime is in state '${this._currentState}'`);
 		}
@@ -965,7 +972,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	readonly resume?: () => Promise<ILanguageRuntimeInfo>;
 	readonly restore?: (action: RuntimeRestoreAction, names?: string[]) => Promise<void>;
 	readonly onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
-	readonly onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress>;
+	readonly onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress | undefined>;
 
 	async showOutput(channel?: LanguageRuntimeSessionChannel): Promise<void> {
 		return this._proxy.$showOutputLanguageRuntime(this.handle, channel);
@@ -1771,6 +1778,16 @@ class ExtHostRuntimeClientInstance<Input, Output>
 	}
 }
 
+/**
+ * Revives a suspended session record received from the extension host.
+ */
+function reviveSuspendedSession(info: Dto<IRuntimeSuspendedSessionInfo>): IRuntimeSuspendedSessionInfo {
+	const result = info as IRuntimeSuspendedSessionInfo;
+	return result.sessionMetadata
+		? { ...result, sessionMetadata: reviveRuntimeSessionMetadata(result.sessionMetadata) }
+		: result;
+}
+
 @extHostNamedCustomer(MainPositronContext.MainThreadLanguageRuntime)
 export class MainThreadLanguageRuntime
 	implements MainThreadLanguageRuntimeShape, ILanguageRuntimeSessionManager, IRuntimeManager {
@@ -1785,6 +1802,10 @@ export class MainThreadLanguageRuntime
 
 	/** Tracks disposables for picker contributions by handle, for cleanup on unregister */
 	private readonly _pickerContributionDisposables: Map<number, IDisposable> = new Map();
+
+	// Suspend store providers by handle, with the emitters of their change events
+	private readonly _suspendStoreProviders = new DisposableMap<number>();
+	private readonly _suspendStoreChanges = new Map<number, Emitter<void>>();
 
 	/** Per-session evaluation queues for $evaluateCode */
 	private readonly _evaluationQueues: Map<string, EvaluationEntry[]> = new Map();
@@ -1833,7 +1854,8 @@ export class MainThreadLanguageRuntime
 		@IOpenerService private readonly _openerService: IOpenerService,
 		@IWorkbenchEnvironmentService private readonly _environmentService: IWorkbenchEnvironmentService,
 		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
-		@IConfigurationService private readonly _configurationService: IConfigurationService
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
+		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService,
 	) {
 		// TODO@softwarenerd - We needed to find a central place where we could ensure that certain
 		// Positron services were up and running early in the application lifecycle. For now, this
@@ -2697,6 +2719,7 @@ export class MainThreadLanguageRuntime
 		// Dispose any remaining picker contributions
 		this._pickerContributionDisposables.forEach((disposable) => disposable.dispose());
 		this._pickerContributionDisposables.clear();
+		this._suspendStoreProviders.dispose();
 
 		// Dispose any proxy session event forwarding subscriptions
 		this._proxySessionSubscriptions.forEach((store) => store.dispose());
@@ -2846,6 +2869,31 @@ export class MainThreadLanguageRuntime
 			this._pickerContributionDisposables.delete(handle);
 			this._logService.trace(`Picker contribution with handle ${handle} unregistered`);
 		}
+	}
+
+	/**
+	 * Register the extension host's suspended-session store provider.
+	 */
+	$registerSuspendStoreProvider(handle: number): void {
+		const onDidChangeStore = new Emitter<void>();
+		const registration = this._suspendStoreService.registerProvider({
+			getStoreInfo: () => this._proxy.$getSuspendStoreInfo(handle),
+			listSuspendedSessions: async () => (await this._proxy.$listSuspendedSessions(handle)).map(reviveSuspendedSession),
+			deleteSuspendedSession: sessionId => this._proxy.$deleteSuspendedSession(handle, sessionId),
+			adoptSuspendedSession: async sessionId => reviveSuspendedSession(await this._proxy.$adoptSuspendedSession(handle, sessionId)),
+			onDidChangeStore: onDidChangeStore.event,
+		});
+		this._suspendStoreChanges.set(handle, onDidChangeStore);
+		this._suspendStoreProviders.set(handle, combinedDisposable(registration, onDidChangeStore,
+			{ dispose: () => this._suspendStoreChanges.delete(handle) }));
+	}
+
+	$unregisterSuspendStoreProvider(handle: number): void {
+		this._suspendStoreProviders.deleteAndDispose(handle);
+	}
+
+	$emitSuspendStoreChange(handle: number): void {
+		this._suspendStoreChanges.get(handle)?.fire();
 	}
 
 	/**

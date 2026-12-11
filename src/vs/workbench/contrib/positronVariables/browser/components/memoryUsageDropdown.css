@@ -76,6 +76,29 @@
 	font-weight: normal;
 }
 
+.memory-usage-dropdown .manage-sessions-link {
+	float: right;
+	padding: 0;
+	border: none;
+	background: none;
+	font-size: 11px;
+	letter-spacing: normal;
+	text-transform: none;
+	color: var(--vscode-textLink-foreground);
+	cursor: pointer;
+}
+
+.memory-usage-dropdown .manage-sessions-link:hover {
+	color: var(--vscode-textLink-activeForeground);
+	text-decoration: underline;
+}
+
+.memory-usage-dropdown .usage-name .codicon {
+	margin-right: 4px;
+	font-size: 12px;
+	vertical-align: text-bottom;
+}
+
 .memory-usage-dropdown .usage-row {
 	display: flex;
 	align-items: center;

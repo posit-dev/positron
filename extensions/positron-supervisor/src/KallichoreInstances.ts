@@ -855,7 +855,7 @@ export class KallichoreInstances {
 		}
 
 		try {
-			await result.api!.shutdownServer({ timeout: 3000 });
+			await result.api!.shutdownServer({ suspend: false }, { timeout: 3000 });
 			await this.removeByPid(result.record.state.server_pid);
 			await vscode.window.showInformationMessage(vscode.l10n.t("Supervisor shutdown requested."));
 		} catch (err) {

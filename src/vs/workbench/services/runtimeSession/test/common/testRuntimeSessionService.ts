@@ -38,6 +38,7 @@ import { IConfigurationResolverService } from '../../../configurationResolver/co
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IPathService } from '../../../path/common/pathService.js';
+import { IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
 
 export function createRuntimeServices(
 	instantiationService: TestInstantiationService,
@@ -63,6 +64,7 @@ export function createRuntimeServices(
 	instantiationService.stub(IUpdateService, { updateActiveLanguages: () => { } });
 	instantiationService.stub(ILifecycleService, disposables.add(new TestLifecycleService()));
 	instantiationService.stub(IRuntimeSessionService, disposables.add(instantiationService.createInstance(RuntimeSessionService)));
+	instantiationService.stub(IExecutionHistoryService, { getExecutionEntries: () => [], pruneStorage: () => { }, deleteSessionHistory: () => { } });
 	return instantiationService;
 }
 

@@ -2750,6 +2750,18 @@ describe('Positron - RuntimeSessionService', () => {
 				.toEqual([[session.sessionId, RuntimeStartMode.Resuming, true]]);
 		});
 
+		it('restarts a suspended session fresh, as a restart', async () => {
+			const session = await suspendedConsole();
+			const onWillStart = vi.fn();
+			ctx.disposables.add(runtimeSessionService.onWillStartSession(onWillStart));
+
+			expect(await runtimeSessionService.restartSession(session.sessionId, 'test')).toBe(true);
+
+			expect(session.getRuntimeState()).toBe(RuntimeState.Ready);
+			expect(onWillStart.mock.calls.map(([e]) => [e.session.sessionId, e.startMode]))
+				.toEqual([[session.sessionId, RuntimeStartMode.Restarting]]);
+		});
+
 		it('refuses to resume a session that is not suspended', async () => {
 			const session = await startConsole(runtime);
 			await waitForRuntimeState(session, RuntimeState.Ready);

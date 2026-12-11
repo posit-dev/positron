@@ -1,0 +1,90 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Event } from '../../../../base/common/event.js';
+import { IDisposable } from '../../../../base/common/lifecycle.js';
+import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILanguageRuntimeMetadata } from '../../languageRuntime/common/languageRuntimeService.js';
+import { IRuntimeSessionMetadata } from '../../runtimeSession/common/runtimeSessionService.js';
+
+export const IRuntimeSuspendStoreService = createDecorator<IRuntimeSuspendStoreService>('runtimeSuspendStoreService');
+
+/**
+ * The size of the store that holds suspended sessions.
+ */
+export interface IRuntimeSuspendStoreInfo {
+	readonly usedBytes: number;
+	readonly maxBytes: number;
+	readonly freeDiskBytes: number;
+}
+
+/**
+ * A suspended session in the store, from any workspace.
+ */
+export interface IRuntimeSuspendedSessionInfo {
+	readonly sessionId: string;
+	readonly sessionName: string;
+	readonly languageId: string;
+
+	/** `suspending` and `resuming` mean another window is working on it. */
+	readonly state: 'suspending' | 'suspended' | 'resuming';
+	readonly reason: 'user' | 'idle' | 'shutdown' | 'host';
+
+	/** The folder or workspace file URI; undefined for an empty window. */
+	readonly workspaceUri?: string;
+	readonly workspaceLabel?: string;
+	readonly inCurrentWorkspace: boolean;
+
+	readonly suspendedAt?: string;
+	readonly lastUsed?: string;
+	readonly diskBytes?: number;
+	readonly memoryBytes?: number;
+	readonly skipped: readonly { name: string; type: string; reason: string }[];
+	readonly lastError?: string;
+	readonly runtimeMetadata?: ILanguageRuntimeMetadata;
+	readonly sessionMetadata?: IRuntimeSessionMetadata;
+}
+
+/**
+ * Gives access to the store; implemented by the supervisor extension.
+ */
+export interface IRuntimeSuspendStoreProvider {
+	getStoreInfo(): Promise<IRuntimeSuspendStoreInfo>;
+	listSuspendedSessions(): Promise<IRuntimeSuspendedSessionInfo[]>;
+	deleteSuspendedSession(sessionId: string): Promise<void>;
+	adoptSuspendedSession(sessionId: string): Promise<IRuntimeSuspendedSessionInfo>;
+	readonly onDidChangeStore: Event<void>;
+}
+
+/**
+ * The store of suspended sessions across workspaces.
+ */
+export interface IRuntimeSuspendStoreService {
+	readonly _serviceBrand: undefined;
+
+	/** Whether a provider is registered. */
+	readonly hasProvider: boolean;
+
+	/** Fires when the store changes, or a provider comes or goes. */
+	readonly onDidChangeStore: Event<void>;
+
+	/** Registers the provider, replacing any other. */
+	registerProvider(provider: IRuntimeSuspendStoreProvider): IDisposable;
+
+	/** The size of the store, or undefined without a provider. */
+	getStoreInfo(): Promise<IRuntimeSuspendStoreInfo | undefined>;
+
+	/** The suspended sessions of every workspace. */
+	listSuspendedSessions(): Promise<IRuntimeSuspendedSessionInfo[]>;
+
+	/** Deletes a suspended session that has no session object in this window. */
+	deleteSuspendedSession(sessionId: string): Promise<void>;
+
+	/**
+	 * Moves a suspended console session to this window's workspace, restores
+	 * it, and resumes it. Resolves when its kernel is ready.
+	 */
+	adoptSuspendedSession(sessionId: string): Promise<void>;
+}

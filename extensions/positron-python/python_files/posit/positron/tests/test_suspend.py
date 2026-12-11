@@ -23,7 +23,7 @@ import pytest
 POSIT_DIR = Path(__file__).parents[2]
 
 PRELUDE = """
-import gc, itertools, json, os, sys
+import ast, gc, itertools, json, os, sys
 from IPython.core.interactiveshell import InteractiveShell
 from positron import suspend
 
@@ -543,15 +543,14 @@ def test_before_cell_loads_what_the_cell_uses(tmp_path: Path) -> None:
         """,
         """
         r = restorer()
-        assert r.before_cell("y = f()") == []
+        assert r.before_cell(ast.parse("y = f()")) == []
         # The call dependency of f loads with it.
         assert "f" in ns and "df" in ns and "other" in r.pending
-        r.before_cell("x += 1")
+        r.before_cell(ast.parse("x += 1"))
         assert "x" in ns
-        assert r.before_cell("del doomed") == ["doomed"]
+        assert r.before_cell(ast.parse("del doomed")) == ["doomed"]
         assert ("doomed", "discarded", None) in events
-        assert r.before_cell("this is not python") == []
-        r.before_cell("eval('other')")
+        r.before_cell(ast.parse("eval('other')"))
         assert not r.pending
         """,
     )
@@ -568,7 +567,7 @@ def test_loaded_function_pulls_in_pending_global(tmp_path: Path) -> None:
         r = restorer()
         r.load("f")
         assert "df" in r.pending
-        r.before_cell("f()")
+        r.before_cell(ast.parse("f()"))
         assert "df" in ns
         """,
     )
@@ -594,6 +593,53 @@ def test_failure_is_isolated(tmp_path: Path) -> None:
         # Failed objects keep their files and carry into a new suspend.
         carried = {name for name, *_ in r.carried()}
         assert carried == {"a", "b"}
+        """,
+    )
+
+
+def test_retry_and_discard_failed_objects(tmp_path: Path) -> None:
+    _round_trip(
+        tmp_path,
+        """
+        run("a = [1]; b = {'x': a}; alias = a; c = [2]; d = [3]; e = [4]; import json as m")
+        save()
+        objects = manifest()["objects"]
+        for name in "acde":
+            file = os.path.join(path, "objects", objects[name]["file"])
+            os.rename(file, file + ".good")
+            with open(file, "wb") as f:
+                f.write(b"not a pickle")
+        m = manifest()
+        m["modules"]["m"] = "late_module"
+        with open(os.path.join(path, "manifest.json"), "w") as f:
+            json.dump(m, f)
+        """,
+        """
+        r = restorer()
+        for name in sorted(r.pending):
+            r.load(name)
+        assert set(r.failed) == {"a", "b", "alias", "c", "d", "e", "m"}
+        # A module that failed to import imports on retry.
+        sys.path.insert(0, os.path.dirname(path))
+        with open(os.path.join(os.path.dirname(path), "late_module.py"), "w") as f:
+            f.write("X = 1")
+        r.retry(["m"])
+        assert r.load("m") and ns["m"].X == 1
+        objects = r.objects
+        file = os.path.join(path, "objects", objects["a"]["file"])
+        os.replace(file + ".good", file)
+        # Retrying b retries the failed object it refers to, and that object's alias.
+        r.retry(["b"])
+        assert r.pending == {"a", "b", "alias"}
+        assert r.load("b") and ns["b"]["x"] is ns["a"] is ns["alias"]
+        # A cell that deletes or replaces a failed name drops it.
+        assert r.before_cell(ast.parse("del d")) == ["d"]
+        ns["e"] = "new"
+        r.after_cell()
+        assert set(r.failed) == {"c"} and ns["e"] == "new"
+        r.discard()
+        assert not r.failed
+        assert [n for n, s, _ in events if s == "discarded"] == ["d", "e", "c"]
         """,
     )
 

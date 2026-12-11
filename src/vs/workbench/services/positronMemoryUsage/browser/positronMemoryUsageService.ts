@@ -14,7 +14,8 @@ import { ByteSize } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { IRuntimeSessionService } from '../../runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, SUSPEND_ENABLED_SETTING } from '../../runtimeSession/common/runtimeSessionService.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IHostService } from '../../host/browser/host.js';
 import { RuntimeState } from '../../languageRuntime/common/languageRuntimeService.js';
 import {
@@ -119,6 +120,7 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IPreferencesService private readonly _preferencesService: IPreferencesService,
+		@ICommandService private readonly _commandService: ICommandService,
 	) {
 		super();
 
@@ -142,7 +144,7 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 		// Schedule a poll after code execution finishes. We listen to the
 		// service-level state change event and debounce so that only after
 		// all kernels have been idle for POST_EXECUTION_DELAY_MS do we poll.
-		// When a session exits, clear its memory entry so it no longer
+		// When a session exits or is suspended, clear its memory entry so it no longer
 		// appears in the meter. We intentionally keep the event listener
 		// alive so that if the session restarts, new resource-usage events
 		// will repopulate the entry automatically.
@@ -150,7 +152,7 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 			if (!this._enabled) {
 				return;
 			}
-			if (e.new_state === RuntimeState.Exited) {
+			if (e.new_state === RuntimeState.Exited || e.new_state === RuntimeState.Suspended) {
 				this._kernelMemory.delete(e.session_id);
 				this._poll();
 			} else if (e.old_state === RuntimeState.Busy && (e.new_state === RuntimeState.Idle || e.new_state === RuntimeState.Ready)) {
@@ -475,6 +477,14 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 			? LOW_MEMORY_PERCENT_SETTING
 			: LOW_MEMORY_MB_SETTING;
 
+		const suspendAction = this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) === true
+			? [toAction({
+				id: 'positron.memoryUsage.suspendSessions',
+				label: localize('positron.memoryUsage.suspendSessions', "Suspend Sessions..."),
+				run: () => this._commandService.executeCommand(MANAGE_SUSPENDED_SESSIONS_COMMAND_ID),
+			})]
+			: [];
+
 		this._lowMemoryNotificationShown = true;
 		this._notificationService.notify({
 			severity: Severity.Warning,
@@ -485,6 +495,7 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 			),
 			actions: {
 				primary: [
+					...suspendAction,
 					toAction({
 						id: 'positron.memoryUsage.configureLowMemoryThreshold',
 						label: localize('positron.memoryUsage.configureThreshold', "Configure Low Memory Threshold"),

@@ -6,6 +6,8 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **results** | [**Array&lt;SessionSuspendResult&gt;**](SessionSuspendResult.md) |  | [default to undefined]
+**cancelled** | **boolean** | A client attached during the operation, which cancelled the remaining suspends (and the exit) | [optional] [default to undefined]
+**exiting** | **boolean** | The server is exiting | [optional] [default to undefined]
 
 ## Example
 
@@ -14,6 +16,8 @@ import { SuspendAllResult } from './api';
 
 const instance: SuspendAllResult = {
     results,
+    cancelled,
+    exiting,
 };
 ```
 

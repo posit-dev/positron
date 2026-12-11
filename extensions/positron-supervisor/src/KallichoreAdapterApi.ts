@@ -10,7 +10,8 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { ClientHeartbeat, DefaultApi, ServerStatus, Status } from './kcclient/api';
 import { PositronSupervisorApi, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession } from './positron-supervisor';
-import { DisconnectedEvent, DisconnectReason, KallichoreSession } from './KallichoreSession';
+import { DisconnectedEvent, DisconnectReason, KallichoreSession, workspaceKey } from './KallichoreSession';
+import { KallichoreSuspendStore } from './KallichoreSuspendStore';
 import { Barrier, PromiseHandles, withTimeout } from './async';
 import { LogStreamer } from './LogStreamer';
 import { createUniqueId, summarizeError, summarizeAxiosError } from './util';
@@ -290,12 +291,6 @@ export class KCApi implements PositronSupervisorApi {
 	private _terminal: vscode.Terminal | undefined;
 
 	/**
-	 * Whether the server is a new server that was just started in this
-	 * Positron session.
-	 */
-	private _newSupervisor = true;
-
-	/**
 	 * Whether or not we are showing the disconnected warning dialog
 	 */
 	private _showingDisconnectedWarning = false;
@@ -415,6 +410,13 @@ export class KCApi implements PositronSupervisorApi {
 			this.restartSupervisor();
 		}));
 
+		this._context.subscriptions.push(vscode.commands.registerCommand('positron.supervisor.setShutdownAction', (action: 'exit' | 'suspend') => {
+			return this.updateShutdownAction(action);
+		}));
+
+		const suspendStore = new KallichoreSuspendStore(() => this._api.api, () => this.ensureStarted());
+		this._context.subscriptions.push(suspendStore, positron.runtime.registerSuspendStoreProvider(suspendStore));
+
 		this._context.subscriptions.push(vscode.commands.registerCommand(COPY_MCP_DETAILS_COMMAND, () => {
 			return this._mcp.copyConnectionDetails();
 		}));
@@ -458,6 +460,9 @@ export class KCApi implements PositronSupervisorApi {
 				if (this._started.isOpen()) {
 					this.updateResourceMonitorConfig();
 				}
+			}
+			if (event.affectsConfiguration('kernelSupervisor.shutdownAction')) {
+				this.updateShutdownAction();
 			}
 		}));
 	}
@@ -705,13 +710,17 @@ export class KCApi implements PositronSupervisorApi {
 			// with mode 0700 when it is missing, so only the parent is made here.
 			await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
 			const maxBytes = config.get<number>('suspend.maxSizeMB', 5120) * 1024 * 1024;
-			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', maxBytes.toString());
+			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', maxBytes.toString(),
+				'--shutdown-action', this.serverShutdownAction());
 		}
 
-		// Check to see if session persistence is enabled; if it is, we want to run the
-		// server with a detached process so it doesn't die when the terminal is closed.
+		// Run the server detached when it is meant to outlive the terminal: to
+		// keep sessions running, or to suspend them after Positron exits. The
+		// shutdown action can change at any time, so any server that can
+		// suspend runs detached.
 		const shutdownTimeout = config.get<string>('shutdownTimeout', 'immediately');
-		if (shutdownTimeout !== 'immediately') {
+		const detached = shutdownTimeout !== 'immediately' || config.get<boolean>('suspend.enabled', false);
+		if (detached) {
 			const kernelWrapper = wrapperPath;
 			if (os.platform() === 'win32') {
 				// Use PowerShell with Start-Process to create a truly detached process
@@ -762,12 +771,11 @@ export class KCApi implements PositronSupervisorApi {
 			// If we're running detached, and the terminal closes without an
 			// error code (or with a "successful" exit), don't treat it as a
 			// failure since the server process can outlive the terminal.
-			if (shutdownTimeout !== 'immediately') {
+			if (detached) {
 				if (this._terminal.exitStatus?.code === undefined || this._terminal.exitStatus?.code === 0) {
 					this.log(`Supervisor terminal closed (` +
 						this.describeExitReason(this._terminal.exitStatus?.reason) +
-						`) during startup; ignoring because shutdownTimeout is set ` +
-						`to '${shutdownTimeout}'`);
+						`) during startup; ignoring because the server runs detached`);
 					return;
 				}
 			}
@@ -1090,6 +1098,16 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
+	 * What the server does with its sessions when it shuts down. Kallichore
+	 * knows only `exit` and `suspend`; `ask` exits until it is answered.
+	 */
+	private serverShutdownAction(): 'exit' | 'suspend' {
+		const config = vscode.workspace.getConfiguration('kernelSupervisor');
+		return config.get<boolean>('suspend.enabled', false) &&
+			config.get<string>('shutdownAction') === 'suspend' ? 'suspend' : 'exit';
+	}
+
+	/**
 	 * Whether the supervisor server connected to this window is expected to
 	 * share the application's lifetime, reading the current UI kind and
 	 * `shutdownTimeout` configuration. See the module-level
@@ -1337,8 +1355,8 @@ export class KCApi implements PositronSupervisorApi {
 		// Update the resource monitor settings
 		this.updateResourceMonitorConfig();
 
-		// Mark this a restored server
-		this._newSupervisor = false;
+		// The shutdown action may have changed while this window was away
+		this.updateShutdownAction();
 
 		await KallichoreInstances.recordSupervisor(this.getWorkspaceName(), serverState);
 
@@ -1379,6 +1397,27 @@ export class KCApi implements PositronSupervisorApi {
 			});
 		} catch (err) {
 			this.log(`Failed to update idle timeout: ${summarizeError(err)}`);
+		}
+	}
+
+	/**
+	 * Update the shutdown action on a server that has already started. Only
+	 * desktop servers take it from the settings; web servers are configured
+	 * by their host.
+	 *
+	 * @param action The action, if the setting may not have reached this
+	 *   extension host yet.
+	 */
+	async updateShutdownAction(action = this.serverShutdownAction()) {
+		const config = vscode.workspace.getConfiguration('kernelSupervisor');
+		if (vscode.env.uiKind === vscode.UIKind.Web || !config.get<boolean>('suspend.enabled', false) ||
+			!this._started.isOpen()) {
+			return;
+		}
+		try {
+			await this._api.api.setServerConfiguration({ shutdown_action: action });
+		} catch (err) {
+			this.log(`Failed to update shutdown action to '${action}': ${summarizeError(err)}`);
 		}
 	}
 
@@ -1823,14 +1862,14 @@ export class KCApi implements PositronSupervisorApi {
 		// Wait for the server to start if it's not already running
 		await this.ensureStarted();
 
-		// If we started a new server instance, no sessions will be running, so
-		// save the round trip and just return false.
-		if (this._newSupervisor) {
-			return false;
-		}
 		try {
 			// Get the session status from the server
 			const session = await this._api.api.getSession(sessionId);
+
+			// A suspended session is valid only in the workspace it belongs to.
+			if (session.data.status === Status.Suspended || session.data.status === Status.Suspending) {
+				return (session.data.workspace_key ?? undefined) === workspaceKey();
+			}
 
 			// The session is valid if it's in one of the running states (i.e.
 			// not 'never started' or 'exited').
@@ -1945,7 +1984,8 @@ export class KCApi implements PositronSupervisorApi {
 	 * Only servers that share the application's lifetime are shut down (see
 	 * {@link serverSharesApplicationLifetime}); detached servers configured to
 	 * outlive the application are left running so they can be reconnected to on
-	 * the next launch.
+	 * the next launch. With the `suspend` shutdown action, the server suspends
+	 * its sessions after it responds, then exits.
 	 *
 	 * Historically we relied on the server exiting on its own when its terminal
 	 * was torn down on quit. That depends on the OS propagating SIGHUP through
@@ -1972,7 +2012,8 @@ export class KCApi implements PositronSupervisorApi {
 		try {
 			// Bound the wait since the extension host is being torn down and we
 			// cannot block the application's exit indefinitely.
-			await this._api.api.shutdownServer({ timeout: 2000 });
+			await this._api.api.shutdownServer(
+				{ suspend: this.serverShutdownAction() === 'suspend' }, { timeout: 2000 });
 			this.log('Requested Kallichore server shutdown on quit');
 		} catch (err) {
 			// Not fatal; the server's idle-shutdown timeout is the backstop.
@@ -2134,7 +2175,7 @@ export class KCApi implements PositronSupervisorApi {
 
 		// Shut down the server itself
 		try {
-			await this._api.api.shutdownServer();
+			await this._api.api.shutdownServer({ suspend: false });
 		} catch (err) {
 			// We can start a new server even if we failed to shut down the old
 			// one, so just log this error

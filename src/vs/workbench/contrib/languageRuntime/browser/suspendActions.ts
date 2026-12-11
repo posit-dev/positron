@@ -14,13 +14,17 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { toAction } from '../../../../base/common/actions.js';
 import { IRuntimeSuspendBlocker, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
+import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
+import { IPositronModalDialogsService } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { LANGUAGE_RUNTIME_ACTION_CATEGORY } from '../common/languageRuntime.js';
 
 const category = { value: LANGUAGE_RUNTIME_ACTION_CATEGORY, original: 'Interpreter' };
 
-const SUSPEND_ENABLED = ContextKeyExpr.equals('config.kernelSupervisor.suspend.enabled', true);
+const SUSPEND_ENABLED = ContextKeyExpr.equals(`config.${SUSPEND_ENABLED_SETTING}`, true);
 
 /** Blocker kinds the user can accept by suspending anyway. */
 const SOFT_BLOCKERS = new Set(['unserializable', 'child_processes']);
@@ -59,20 +63,22 @@ function getServices(accessor: ServicesAccessor): ISuspendServices {
 }
 
 /**
- * Shows a suspend or resume error with a link to the supervisor log.
+ * Shows a suspend or resume error with a link to the supervisor log, or, when
+ * the supervisor was started without suspend, a way to restart it.
  */
-function showError({ notificationService, commandService }: ISuspendServices, message: string) {
-	notificationService.notify({
-		severity: Severity.Error,
-		message,
-		actions: {
-			primary: [toAction({
-				id: 'positron.suspend.showSupervisorLog',
-				label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
-				run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
-			})]
-		}
-	});
+function showError({ notificationService, commandService }: ISuspendServices, message: string, err?: unknown) {
+	const action = err instanceof Error && err.name === 'SuspendDisabled' ?
+		toAction({
+			id: 'positron.suspend.restartSupervisor',
+			label: localize('positron.suspend.restartSupervisor', "Restart Supervisor"),
+			run: () => commandService.executeCommand('positron.supervisor.restartSupervisor')
+		}) :
+		toAction({
+			id: 'positron.suspend.showSupervisorLog',
+			label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
+			run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
+		});
+	notificationService.notify({ severity: Severity.Error, message, actions: { primary: [action] } });
 }
 
 /**
@@ -136,7 +142,7 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 		}
 		await sessionService.suspendSession(session.sessionId, force);
 	} catch (err) {
-		showError(services, getErrorMessage(err));
+		showError(services, getErrorMessage(err), err);
 	}
 }
 
@@ -312,10 +318,30 @@ registerAction2(class extends Action2 {
 			id: 'workbench.action.language.runtime.discardUnrestored',
 			title: localize2('positron.suspend.discard', "Discard Unrestored Objects"),
 			category, f1: true, precondition: SUSPEND_ENABLED,
-			metadata: { description: 'Discard saved objects that are not loaded yet', ...sessionIdArg },
+			metadata: { description: 'Discard saved objects that are not loaded yet or failed to load', ...sessionIdArg },
 		});
 	}
 	run(accessor: ServicesAccessor, sessionId?: unknown) {
 		return restoreSession(getServices(accessor), sessionId, 'discard');
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: MANAGE_SUSPENDED_SESSIONS_COMMAND_ID,
+			title: localize2('positron.suspend.manage', "Manage Suspended Interpreter Sessions"),
+			category, f1: true, precondition: SUSPEND_ENABLED,
+		});
+	}
+	run(accessor: ServicesAccessor) {
+		showManageSuspendedSessionsModal({
+			commandService: accessor.get(ICommandService),
+			memoryUsageService: accessor.get(IPositronMemoryUsageService),
+			modalDialogsService: accessor.get(IPositronModalDialogsService),
+			notificationService: accessor.get(INotificationService),
+			runtimeSessionService: accessor.get(IRuntimeSessionService),
+			suspendStoreService: accessor.get(IRuntimeSuspendStoreService),
+		});
 	}
 });

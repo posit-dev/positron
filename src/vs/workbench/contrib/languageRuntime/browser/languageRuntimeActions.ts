@@ -16,7 +16,8 @@ import { LANGUAGE_RUNTIME_ACTION_CATEGORY } from '../common/languageRuntime.js';
 import { compareLanguages, getLanguageOrder } from '../../../services/languageRuntime/common/languageOrder.js';
 import { IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { comparePickerRuntimes, getRuntimeDisplayPath, ILanguageRuntimeMetadata, ILanguageRuntimeService, IRuntimePickerContribution, IRuntimePickerItem, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeStartupPhase, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession, IRuntimeClientInstance, IRuntimeSessionService, RuntimeClientType, RuntimeSessionOwner, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeClientInstance, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, RuntimeClientType, RuntimeSessionOwner, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
@@ -328,7 +329,8 @@ export interface ISelectSessionResult {
  *   sessions (disabled) alongside console sessions. Defaults to true; set to
  *   false for actions that only operate on console sessions.
  * @param options.includeSuspendedSessions Whether to list suspended console
- *   sessions in their own group. Picking one does not resume it.
+ *   sessions in their own group. Picking one does not resume it; its Resume
+ *   button does, and selects it.
  * @returns The runtime session the user selected, or undefined, if the user canceled the operation.
  */
 export const selectLanguageRuntimeSession = async (
@@ -401,13 +403,16 @@ export const selectLanguageRuntimeSession = async (
 			.sort((a, b) => a.metadata.createdTimestamp - b.metadata.createdTimestamp)
 			.map(session => ({
 				id: session.sessionId,
-				label: session.dynState.sessionName,
+				label: `$(${Codicon.debugPause.id}) ${session.dynState.sessionName}`,
 				detail: getRuntimeDisplayPath(session.runtimeMetadata),
 				description: session.sessionId === currentForegroundSession?.sessionId
 					? localize('positron.languageRuntime.currentlySelected', 'Currently Selected')
 					: undefined,
-				iconClasses: ThemeIcon.asClassNameArray(Codicon.debugPause),
-				picked: session.sessionId === currentForegroundSession?.sessionId
+				picked: session.sessionId === currentForegroundSession?.sessionId,
+				buttons: [{
+					iconClass: ThemeIcon.asClassName(Codicon.debugStart),
+					tooltip: localize('positron.languageRuntime.resumeSession', "Resume Session"),
+				}],
 			}));
 		if (suspendedItems.length > 0) {
 			quickPickItems.push({
@@ -498,13 +503,26 @@ export const selectLanguageRuntimeSession = async (
 			alwaysShow: true,
 		});
 	}
+	// A suspended session's Resume button closes the picker and resumes it.
+	let resumeSessionId: string | undefined;
+	const pickCancellation = new CancellationTokenSource();
 	const result = await quickInputService.pick(quickPickItems, {
 		title: options?.title || localize('positron.languageRuntime.selectSession.quickPickTitle', 'Select Interpreter Session'),
 		canPickMany: false,
 		// Each row's detail is its interpreter path; make it searchable.
 		matchOnDetail: true,
-		activeItem: sessionItems.find(item => item.picked)
-	});
+		activeItem: sessionItems.find(item => item.picked),
+		onDidTriggerItemButton: context => {
+			resumeSessionId = context.item.id;
+			pickCancellation.cancel();
+		},
+	}, pickCancellation.token);
+	pickCancellation.dispose();
+	if (resumeSessionId) {
+		// The resume command reports its own errors.
+		commandService.executeCommand(RESUME_SESSION_COMMAND_ID, resumeSessionId);
+		return runtimeSessionService.getSession(resumeSessionId);
+	}
 
 	// Handle the user's selection.
 	if (result?.id === startNewRuntimeId) {

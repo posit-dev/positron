@@ -764,9 +764,12 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 
 				// Hide the prompt during restart teardown. `RuntimeState.Restarting` bypasses
 				// `RuntimeState.Exiting`, although it can run a hanging `.Last`-style hook.
+				// A suspended session has nothing to tear down; it stays Suspended until it starts.
 				case RuntimeState.Restarting:
 				case RuntimeState.Exiting:
-					positronConsoleInstance.setState(PositronConsoleState.Exiting);
+					if (positronConsoleInstance.state !== PositronConsoleState.Suspended) {
+						positronConsoleInstance.setState(PositronConsoleState.Exiting);
+					}
 					break;
 
 				case RuntimeState.Exited:
@@ -3668,8 +3671,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 				this.showSuspendProgress(session, undefined);
 			} else if (runtimeState === RuntimeState.Suspended) {
 				this.showSuspended(session);
-			} else if (this._runtimeState === RuntimeState.Suspending) {
-				// The suspend was cancelled or failed.
+			} else if (this._runtimeState === RuntimeState.Suspending ||
+				this._runtimeState === RuntimeState.Suspended) {
+				// The suspend was cancelled or failed, or the session is resuming or restarting.
 				this.setSuspendItem(undefined);
 			}
 
@@ -3748,13 +3752,13 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			const restoringTimer = this._runtimeDisposableStore.add(new MutableDisposable());
 			let current: string | undefined;
 			this._runtimeDisposableStore.add(this._session.onDidChangeRestoreProgress(progress => {
-				if (progress.current?.name === current) {
+				if (progress?.current?.name === current) {
 					return;
 				}
-				current = progress.current?.name;
+				current = progress?.current?.name;
 				restoringTimer.clear();
 				this.setRestoringObject(undefined);
-				const object = progress.current;
+				const object = progress?.current;
 				if (object) {
 					restoringTimer.value = disposableTimeout(() => this.setRestoringObject(object), 500);
 				}

@@ -31,6 +31,12 @@ export const RESUME_SESSION_COMMAND_ID = 'workbench.action.language.runtime.resu
 export const CANCEL_SUSPEND_COMMAND_ID = 'workbench.action.language.runtime.cancelSuspend';
 export const DELETE_SESSION_COMMAND_ID = 'workbench.action.language.runtime.deleteSession';
 
+/** Opens the Manage Suspended Sessions dialog. */
+export const MANAGE_SUSPENDED_SESSIONS_COMMAND_ID = 'workbench.action.language.runtime.manageSuspendedSessions';
+
+/** The setting that turns session suspend on. */
+export const SUSPEND_ENABLED_SETTING = 'kernelSupervisor.suspend.enabled';
+
 /**
  * The mode in which a runtime session is starting.
  */
@@ -622,8 +628,8 @@ export interface ILanguageRuntimeSession extends IDisposable {
 	/** Fires when the suspend progress changes. */
 	onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
 
-	/** Fires when the restore progress changes. */
-	onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress>;
+	/** Fires when the restore progress changes; undefined when a restart or exit ends the restore. */
+	onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress | undefined>;
 }
 
 export interface INotebookRuntimeSessionMetadata extends IRuntimeSessionMetadata {
@@ -1152,6 +1158,7 @@ export interface IRuntimeSessionService {
 
 	/**
 	 * Checks for a starting or running console for the given language ID.
+	 * Suspended consoles are not running.
 	 *
 	 * @param languageId The language ID to check for; if undefined, checks for
 	 * 	any starting or running console.

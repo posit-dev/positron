@@ -644,6 +644,20 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 					</button>
 				</div>
 			}
+			{!suspended && restoreProgress?.state === 'complete' && restoreProgress.failed_objects > 0 &&
+				<div className='variables-banner'>
+					<span>{restoreProgress.failed_objects === 1 ?
+						localize('positron.variables.restorePartialOne',
+							"1 object could not be restored. Its saved data is kept until you discard it.") :
+						localize('positron.variables.restorePartial',
+							"{0} objects could not be restored. Their saved data is kept until you discard them.",
+							restoreProgress.failed_objects)}</span>
+					<button className='monaco-text-button' onClick={() =>
+						props.positronVariablesInstance.session.restore?.('discard')}>
+						{localize('positron.variables.discard', "Discard")}
+					</button>
+				</div>
+			}
 		</div>
 	);
 };

@@ -20,7 +20,7 @@ import { IQuartoExecutionManager } from '../../../../contrib/positronQuarto/comm
 import { IRuntimeNotebookKernelService } from '../../../../contrib/runtimeNotebookKernel/common/interfaces/runtimeNotebookKernelService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
-import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPathService } from '../../../../services/path/common/pathService.js';
 import { IPositronConnectionsService } from '../../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -33,6 +33,7 @@ import { IPositronVariablesService } from '../../../../services/positronVariable
 import { IPositronWebviewPreloadService } from '../../../../services/positronWebviewPreloads/browser/positronWebviewPreloadService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeStartupService } from '../../../../services/runtimeStartup/common/runtimeStartupService.js';
+import { IRuntimeSuspendStoreProvider, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { IExtHostContext } from '../../../../services/extensions/common/extHostCustomers.js';
 import { ExtHostLanguageRuntimeShape, RuntimeSessionCapabilities } from '../../../common/positron/extHost.positron.protocol.js';
 import { buildRuntimeOpenEventResource, ExtHostLanguageRuntimeSessionAdapter, MainThreadLanguageRuntime, openRuntimeResourceWithSystem } from '../../../browser/positron/mainThreadLanguageRuntime.js';
@@ -166,8 +167,10 @@ describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', 
 			listMissingPackages: false, getMissingPackageProbe: false, suspend: false, ...partial
 		};
 		const $getMissingPackageProbe = vi.fn().mockResolvedValue('import requests');
+		const $restartSession = vi.fn().mockResolvedValue(undefined);
 		const proxy = stubInterface<ExtHostLanguageRuntimeShape>({
 			$getMissingPackageProbe,
+			$restartSession,
 			// Read by the adapter's dispose() via ensureNoLeakedDisposables.
 			$disposeLanguageRuntime: vi.fn(),
 		});
@@ -193,7 +196,7 @@ describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', 
 			proxy,
 			stubInterface<IOpenerService>({}),
 		));
-		return { adapter, $getMissingPackageProbe };
+		return { adapter, $getMissingPackageProbe, $restartSession };
 	}
 
 	it('leaves the optional methods undefined when the extension session lacks them', () => {
@@ -216,6 +219,19 @@ describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', 
 
 		expect([without.suspend, without.resume, without.restore]).toEqual([undefined, undefined, undefined]);
 		expect([withSuspend.suspend, withSuspend.resume, withSuspend.restore].every(m => typeof m === 'function')).toBe(true);
+	});
+
+	it('restarts a suspended session and ends its restore', async () => {
+		const { adapter, $restartSession } = createAdapter({ suspend: true });
+		adapter.emitState(1, RuntimeState.Suspended);
+		await vi.waitFor(() => expect(adapter.getRuntimeState()).toBe(RuntimeState.Suspended));
+		adapter.emitRestoreProgress({ state: 'paused', total_bytes: 2, loaded_bytes: 1, total_objects: 2, loaded_objects: 1, failed_objects: 0 });
+		const progress = vi.fn();
+		disposables.add(adapter.onDidChangeRestoreProgress!(progress));
+
+		await adapter.restart();
+
+		expect([$restartSession.mock.calls.length, adapter.restoreProgress, progress.mock.calls]).toEqual([1, undefined, [[undefined]]]);
 	});
 
 	it('projects the console error to name/message/traceback before crossing the RPC boundary', async () => {
@@ -251,6 +267,8 @@ function createMainThreadLanguageRuntime(
 	consoleExecuteCode?: IPositronConsoleService['executeCode'],
 	options: {
 		getPreferredRuntime?: IRuntimeStartupService['getPreferredRuntime'];
+		proxy?: Partial<ExtHostLanguageRuntimeShape>;
+		suspendStoreService?: IRuntimeSuspendStoreService;
 	} = {},
 ) {
 	const consoleEmitter = disposables.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
@@ -258,7 +276,7 @@ function createMainThreadLanguageRuntime(
 	const quartoEmitter = disposables.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
 
 	const $notifyCodeExecuted = vi.fn();
-	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted });
+	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted, ...options.proxy });
 	const extHostContext = stubInterface<IExtHostContext>({
 		getProxy: (() => proxy) as unknown as IExtHostContext['getProxy'],
 	});
@@ -295,6 +313,7 @@ function createMainThreadLanguageRuntime(
 		stubInterface<IWorkbenchEnvironmentService>({}),
 		stubInterface<IExecutionHistoryService>({}),
 		stubInterface<IConfigurationService>({}),
+		options.suspendStoreService ?? stubInterface<IRuntimeSuspendStoreService>({}),
 	);
 	disposables.add(mainThread);
 	return { mainThread, consoleEmitter, notebookEmitter, quartoEmitter, $notifyCodeExecuted };
@@ -562,5 +581,42 @@ describe('MainThreadLanguageRuntime - extension-requested sessions', () => {
 
 			expect(executeCode).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('MainThreadLanguageRuntime - suspend store provider', () => {
+	const disposables = ensureNoLeakedDisposables();
+
+	it('revives session metadata from the extension host and relays change events', async () => {
+		let provider: IRuntimeSuspendStoreProvider | undefined;
+		const unregister = vi.fn();
+		const suspendStoreService = stubInterface<IRuntimeSuspendStoreService>({
+			registerProvider: p => {
+				provider = p;
+				return { dispose: unregister };
+			},
+		});
+		const record = {
+			sessionId: 's1',
+			sessionMetadata: { notebookUri: { scheme: 'file', path: '/a.ipynb' } },
+		};
+		const { mainThread } = createMainThreadLanguageRuntime(disposables, undefined, undefined, {
+			suspendStoreService,
+			proxy: { $listSuspendedSessions: async () => [record] as never },
+		});
+
+		mainThread.$registerSuspendStoreProvider(1);
+		const changed = vi.fn();
+		disposables.add(provider!.onDidChangeStore(changed));
+		mainThread.$emitSuspendStoreChange(1);
+		const [session] = await provider!.listSuspendedSessions();
+		mainThread.$unregisterSuspendStoreProvider(1);
+
+		expect({
+			notebookUri: session.sessionMetadata?.notebookUri?.toString(),
+			isUri: URI.isUri(session.sessionMetadata?.notebookUri),
+			changed: changed.mock.calls.length,
+			unregistered: unregister.mock.calls.length,
+		}).toEqual({ notebookUri: 'file:///a.ipynb', isUri: true, changed: 1, unregistered: 1 });
 	});
 });

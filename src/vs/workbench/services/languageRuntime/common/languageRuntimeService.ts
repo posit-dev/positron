@@ -936,21 +936,28 @@ export enum RuntimeStartupPhase {
 	Reconnecting = 'reconnecting',
 
 	/**
-	 * Phase 4: Positron is setting up new runtimes for the workspace. We only
+	 * Phase 4: Positron is resuming console sessions that were suspended
+	 * automatically (on shutdown, when idle, or by the host) since the
+	 * workspace was last open. Sessions the user suspended stay suspended.
+	 */
+	Resuming = 'resuming',
+
+	/**
+	 * Phase 5: Positron is setting up new runtimes for the workspace. We only
 	 * enter this phase when starting up a workspace for the first time via the
 	 * New Folder templates. This sets up affilated runtimes for the workspace.
 	 */
 	NewFolderTasks = 'newFolderTasks',
 
 	/**
-	 * Phase 5: Positron is starting any runtimes that are affiliated with the
+	 * Phase 6: Positron is starting any runtimes that are affiliated with the
 	 * workspace. We enter this phase on a fresh start of Positron, when no
 	 * existing sessions are running.
 	 */
 	Starting = 'starting',
 
 	/**
-	 * Phase 6: Positron is loading system-scoped runtimes from the cross-window
+	 * Phase 7: Positron is loading system-scoped runtimes from the cross-window
 	 * discovery cache. Each cached entry is fingerprint-checked (`stat` and
 	 * compare) and registered if it passes. Skipped entirely when the cache is
 	 * disabled or empty for every (extension, language) bucket. Entries whose
@@ -962,7 +969,7 @@ export enum RuntimeStartupPhase {
 	LoadingCache = 'loadingCache',
 
 	/**
-	 * Phase 7: Positron is running a full discovery pass against each language
+	 * Phase 8: Positron is running a full discovery pass against each language
 	 * runtime manager. Only entered when a manager actually needs to enumerate
 	 * (cold start, periodic refresh, user-triggered rediscovery, or cache
 	 * disabled). On warm starts where the cache satisfies every bucket, this
@@ -971,7 +978,7 @@ export enum RuntimeStartupPhase {
 	Discovering = 'discovering',
 
 	/**
-	 * Phase 8: Startup is complete. User-visible startup work is done and
+	 * Phase 9: Startup is complete. User-visible startup work is done and
 	 * auto-start has been decided. Background discovery (e.g. revalidation of
 	 * cache entries whose fingerprint changed) may still be running. See
 	 * IRuntimeStartupService for the background-in-progress signal.

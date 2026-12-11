@@ -116,6 +116,17 @@ describe('Positron - console suspend and resume', () => {
 		expect(suspendItems(consoleInstance)).toEqual([]);
 	});
 
+	it('replaces the suspend item with the restart items when a suspended session restarts', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		session.setRuntimeState(RuntimeState.Suspending);
+		session.setRuntimeState(RuntimeState.Suspended);
+
+		await ctx.instantiationService.get(IRuntimeSessionService).restartSession(session.sessionId, 'test');
+
+		expect({ suspend: suspendItems(consoleInstance), state: consoleInstance.state }).toEqual({ suspend: [], state: PositronConsoleState.Ready });
+		expect(consoleText(consoleInstance)).toContain(`${runtime.runtimeName} restarted.`);
+	});
+
 	it('names an object that takes more than half a second to restore', async () => {
 		const { session, consoleInstance } = await startConsoleSession();
 		vi.useFakeTimers();

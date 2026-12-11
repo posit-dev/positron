@@ -456,6 +456,100 @@ declare module 'positron' {
 	export type RuntimeRestoreAction = 'load' | 'pause' | 'discard';
 
 	/**
+	 * The size of the store that holds suspended sessions.
+	 */
+	export interface SuspendStoreInfo {
+		/** Bytes used by all suspended sessions */
+		usedBytes: number;
+
+		/** The most bytes the store may use */
+		maxBytes: number;
+
+		/** Free bytes on the disk that holds the store */
+		freeDiskBytes: number;
+	}
+
+	/**
+	 * A suspended session in the suspend store, from any workspace.
+	 */
+	export interface SuspendedSessionInfo {
+		/** The session's ID */
+		sessionId: string;
+
+		/** The session's name, for display */
+		sessionName: string;
+
+		/** The language of the session's runtime */
+		languageId: string;
+
+		/**
+		 * The session's state in the store: `suspending` and `resuming` mean
+		 * another window is working on it.
+		 */
+		state: 'suspending' | 'suspended' | 'resuming';
+
+		/** Why the session was suspended */
+		reason: 'user' | 'idle' | 'shutdown' | 'host';
+
+		/**
+		 * The workspace the session belongs to: a folder or workspace file
+		 * URI, or undefined for an empty window.
+		 */
+		workspaceUri?: string;
+
+		/** The name of the session's workspace, for display */
+		workspaceLabel?: string;
+
+		/** Whether the session belongs to this window's workspace */
+		inCurrentWorkspace: boolean;
+
+		/** When the session was suspended (ISO 8601) */
+		suspendedAt?: string;
+
+		/** When the session was last used (ISO 8601) */
+		lastUsed?: string;
+
+		/** Bytes the saved state takes on disk */
+		diskBytes?: number;
+
+		/** Bytes of memory the session used when it was suspended */
+		memoryBytes?: number;
+
+		/** Objects that were not saved */
+		skipped: { name: string; type: string; reason: string }[];
+
+		/** The last error resuming the session, if any */
+		lastError?: string;
+
+		/** The metadata needed to restore the session in another window */
+		runtimeMetadata?: LanguageRuntimeMetadata;
+		sessionMetadata?: RuntimeSessionMetadata;
+	}
+
+	/**
+	 * Gives access to the store of suspended sessions across workspaces.
+	 */
+	export interface SuspendStoreProvider {
+		/** Returns the size of the store */
+		getStoreInfo(): Thenable<SuspendStoreInfo>;
+
+		/** Lists the suspended sessions of every workspace */
+		listSuspendedSessions(): Thenable<SuspendedSessionInfo[]>;
+
+		/** Deletes a suspended session and its saved state */
+		deleteSuspendedSession(sessionId: string): Thenable<void>;
+
+		/**
+		 * Moves a suspended session to this window's workspace, so it can be
+		 * restored and resumed here.
+		 */
+		adoptSuspendedSession(sessionId: string): Thenable<SuspendedSessionInfo>;
+
+		/** Fires when the store changes */
+		onDidChangeStore: vscode.Event<void>;
+	}
+
+	/**
 	 * LanguageRuntimeClearOutput is a LanguageRuntimeMessage instructing the frontend to clear the
 	 * output of a runtime execution. */
 	export interface LanguageRuntimeClearOutput extends LanguageRuntimeMessage {
@@ -4318,6 +4412,17 @@ declare module 'positron' {
 		 */
 		export function registerRuntimePickerContribution(
 			contribution: RuntimePickerContribution
+		): vscode.Disposable;
+
+		/**
+		 * Register the provider of the suspend store. Positron uses one
+		 * provider; a later registration replaces an earlier one.
+		 *
+		 * @param provider The provider to register
+		 * @returns A disposable that unregisters the provider when disposed
+		 */
+		export function registerSuspendStoreProvider(
+			provider: SuspendStoreProvider
 		): vscode.Disposable;
 	}
 

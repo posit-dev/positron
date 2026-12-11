@@ -22,6 +22,7 @@ All URIs are relative to *http://localhost*
 |[**listSessions**](#listsessions) | **GET** /sessions | List active sessions|
 |[**mcpWorkspaceChannel**](#mcpworkspacechannel) | **GET** /mcp/workspaces/{workspace_id}/channel | Upgrade to a WebSocket carrying the MCP frontend channel|
 |[**newSession**](#newsession) | **PUT** /sessions | Create a new session|
+|[**reassignSession**](#reassignsession) | **POST** /sessions/{session_id}/reassign | Give a suspended session to another workspace|
 |[**registerMcpWorkspace**](#registermcpworkspace) | **POST** /mcp/workspaces | Register a Positron workspace with the MCP server|
 |[**restartSession**](#restartsession) | **POST** /sessions/{session_id}/restart | Restart a session|
 |[**restoreSession**](#restoresession) | **POST** /sessions/{session_id}/restore | Control the restore of a resumed session|
@@ -967,6 +968,64 @@ No authorization required
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
+# **reassignSession**
+> ActiveSession reassignSession(reassignSession)
+
+Rewrites the stored record\'s workspace and client metadata, and sets its instance_id to this server\'s. Only for suspended sessions that no live supervisor holds.
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    ReassignSession
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+let reassignSession: ReassignSession; //
+
+const { status, data } = await apiInstance.reassignSession(
+    sessionId,
+    reassignSession
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **reassignSession** | **ReassignSession**|  | |
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**ActiveSession**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Reassigned |  -  |
+|**400** | Invalid request (suspend_disabled, invalid_state) |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
 # **registerMcpWorkspace**
 > McpWorkspace registerMcpWorkspace(mcpWorkspaceRegistration)
 
@@ -1299,17 +1358,25 @@ No authorization required
 ```typescript
 import {
     DefaultApi,
-    Configuration
+    Configuration,
+    ShutdownServer
 } from './api';
 
 const configuration = new Configuration();
 const apiInstance = new DefaultApi(configuration);
 
-const { status, data } = await apiInstance.shutdownServer();
+let shutdownServer: ShutdownServer; // (optional)
+
+const { status, data } = await apiInstance.shutdownServer(
+    shutdownServer
+);
 ```
 
 ### Parameters
-This endpoint does not have any parameters.
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **shutdownServer** | **ShutdownServer**|  | |
 
 
 ### Return type
@@ -1322,7 +1389,7 @@ No authorization required
 
 ### HTTP request headers
 
- - **Content-Type**: Not defined
+ - **Content-Type**: application/json
  - **Accept**: application/json
 
 

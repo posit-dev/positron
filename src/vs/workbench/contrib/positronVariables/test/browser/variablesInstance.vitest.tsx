@@ -37,7 +37,7 @@ describe('VariablesInstance', () => {
 	 * @param sessionIds The session of each instance.
 	 * @param activeSessionId The session whose instance is active.
 	 */
-	function renderInstances(sessionIds: string[], activeSessionId: string, state = RuntimeState.Idle) {
+	function renderInstances(sessionIds: string[], activeSessionId: string, state = RuntimeState.Idle, session: Partial<ILanguageRuntimeSession> = {}) {
 		const reactComponentContainer = stubInterface<IReactComponentContainer>({
 			onSaveScrollPosition: Event.None,
 			onRestoreScrollPosition: Event.None,
@@ -49,6 +49,7 @@ describe('VariablesInstance', () => {
 				onDidChangeRuntimeState: Event.None,
 				restoreProgress: undefined,
 				onDidChangeRestoreProgress: undefined,
+				...session,
 			}))));
 		rtl.render(
 			<PositronVariablesContextProvider reactComponentContainer={reactComponentContainer}>
@@ -95,5 +96,18 @@ describe('VariablesInstance', () => {
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Resume' }));
 
 		expect(executeCommand).toHaveBeenCalledWith(RESUME_SESSION_COMMAND_ID, 'r');
+	});
+
+	it('offers to discard objects that failed to restore', async () => {
+		const restore = vi.fn(async () => { });
+		renderInstances(['r'], 'r', RuntimeState.Idle, {
+			restore,
+			restoreProgress: { state: 'complete', total_bytes: 30, loaded_bytes: 10, total_objects: 3, loaded_objects: 1, failed_objects: 2 },
+		});
+
+		expect(screen.getByText('2 objects could not be restored. Their saved data is kept until you discard them.')).toBeInTheDocument();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Discard' }));
+
+		expect(restore).toHaveBeenCalledWith('discard');
 	});
 });

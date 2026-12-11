@@ -501,7 +501,7 @@ class VariablesService:
             self._send_update({name: ns[name]}, {}, set())
         elif state == "discarded" and name not in ns:
             self._send_update({}, {}, {name})
-        elif state in ("loading", "failed"):
+        elif state in ("loading", "pending", "failed"):
             record = self.kernel.suspend_service.restorer.record(name)  # type: ignore[union-attr]
             if record is not None:
                 msg = UpdateParams(

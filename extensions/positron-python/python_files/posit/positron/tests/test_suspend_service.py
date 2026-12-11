@@ -127,6 +127,28 @@ def test_loaded_and_discarded_send_updates(
     assert service.restorer.pending == set()
 
 
+def test_interrupted_load_shows_pending_again(
+    shell: PositronShell, variables_comm: DummyComm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _suspend_and_prepare(shell, tmp_path, "a = [1]")
+    variables_comm.messages.clear()
+    shell.kernel.session.messages.clear()  # type: ignore[attr-defined]
+    restorer = shell.kernel.suspend_service.restorer
+    assert restorer is not None
+
+    def interrupt(_name: str) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(restorer, "get", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        restorer.load("a")
+    states = [m["data"]["params"]["assigned"][0]["load_state"] for m in variables_comm.messages]
+    assert states == ["loading", "pending"]
+    sent = [m["content"]["state"] for m in shell.kernel.session.messages]  # type: ignore[attr-defined]
+    assert sent == ["loading"]
+    assert restorer.pending == {"a"}
+
+
 def test_cell_loads_pending_names(shell: PositronShell, tmp_path: Path) -> None:
     _suspend_and_prepare(shell, tmp_path, "df = [1, 2]\ndef total():\n    return sum(df)")
     shell.run_cell("t = total()").raise_error()
@@ -175,6 +197,24 @@ def test_restore_messages(shell: PositronShell, tmp_path: Path) -> None:
     )
     assert sent[1][1]["state"] == "loaded"
     assert sent[-1] == ("restore_complete", {"status": "ok", "failed": []})
+
+
+def test_discarding_failed_objects_completes_restore(shell: PositronShell, tmp_path: Path) -> None:
+    session = shell.kernel.session
+    _suspend_and_prepare(shell, tmp_path, "bad = [1]; good = [2]", corrupt="bad")
+    service = shell.kernel.suspend_service
+    assert service.restorer is not None
+    service.restorer.load("bad")
+    service.restorer.load("good")
+    session.messages.clear()  # type: ignore[attr-defined]
+    service.discard(None)
+    sent = [(m["msg_type"], m["content"]) for m in session.messages]  # type: ignore[attr-defined]
+    assert (sent[0][1]["name"], sent[0][1]["state"]) == ("bad", "discarded")
+    assert sent[-1] == ("restore_complete", {"status": "ok", "failed": []})
+    # The name has left the session.
+    with capture_errors() as errors:
+        shell.run_cell("bad")
+    assert errors[0].evalue.startswith("name 'bad' is not defined\n")
 
 
 def test_completions_include_pending_names(shell: PositronShell, tmp_path: Path) -> None:

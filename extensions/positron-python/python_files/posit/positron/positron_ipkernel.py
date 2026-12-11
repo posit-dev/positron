@@ -431,15 +431,17 @@ class PositronShell(ZMQInteractiveShell):
                 return None
         return super()._inspect(meth, oname, namespaces, **kw)
 
+    def transform_ast(self, node):
+        # Load the variables of a restored session that the cell uses.
+        node = self.kernel.suspend_service.before_cell(node)
+        return super().transform_ast(node)
+
     def _handle_pre_run_cell(self, info: ExecutionInfo) -> None:
         """Prior to execution, reset the user environment watch state."""
         # If an empty cell is being executed, do nothing.
         raw_cell = cast("str", info.raw_cell)
         if not raw_cell or raw_cell.isspace():
             return
-
-        # Load the variables of a restored session that the cell uses.
-        self.kernel.suspend_service.before_cell(raw_cell)
 
         # Add the directory of the last active editor to sys.path if it differs
         # from the working directory. This allows imports from the editor's directory.

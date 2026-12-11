@@ -12,7 +12,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { SessionExecutionHistory } from './sessionExecutionHistory.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { IRuntimeStartupService, SerializedSessionMetadata } from '../../runtimeStartup/common/runtimeStartupService.js';
+import { SerializedSessionMetadata } from '../../runtimeStartup/common/runtimeStartupService.js';
 import { RuntimeExitReason } from '../../languageRuntime/common/languageRuntimeService.js';
 import { SessionInputHistory } from './sessionInputHistory.js';
 import { LanguageInputHistory } from './languageInputHistory.js';
@@ -48,7 +48,6 @@ export class ExecutionHistoryService extends Disposable implements IExecutionHis
 
 	constructor(
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
-		@IRuntimeStartupService private readonly _runtimeStartupService: IRuntimeStartupService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@ILogService private readonly _logService: ILogService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
@@ -67,17 +66,6 @@ export class ExecutionHistoryService extends Disposable implements IExecutionHis
 		this._register(this._runtimeSessionService.onWillStartSession(evt => {
 			this.beginRecordingHistory(evt.session, evt.startMode);
 		}));
-
-		// When a session fails to restore, delete any history that was stored
-		// with the session.
-		this._register(this._runtimeStartupService.onSessionRestoreFailure(evt => {
-			this.deleteSessionHistory(evt.sessionId);
-		}));
-
-		// Prune storage for any sessions that are no longer active
-		this._runtimeStartupService.getRestoredSessions().then(sessions => {
-			this.pruneStorage(sessions);
-		});
 	}
 
 	/**

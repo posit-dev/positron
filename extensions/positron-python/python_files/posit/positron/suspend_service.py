@@ -12,6 +12,7 @@ one step at a time, so shell requests are answered between steps.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import collections
 import concurrent.futures
@@ -78,7 +79,7 @@ class SuspendService:
         self.restorer: Restorer | None = None
         self._restore_parent: dict[str, Any] | None = None
         self._events_enabled = False
-        self._complete_sent = False
+        self._completed: str | None = None
         self._paused = False
         self._chain_running = False
         self._priority: collections.deque[str] = collections.deque()
@@ -316,8 +317,10 @@ class SuspendService:
         else:
             names = content.get("names")
             if action == "load":
+                restorer = self.restorer
                 self._paused = False
                 self._priority.extendleft(reversed(names or []))
+                self._schedule(lambda: restorer.retry(names or []))
                 self._schedule(self._start_chain)
             elif action == "pause":
                 self._paused = True
@@ -377,6 +380,10 @@ class SuspendService:
         restorer = self.restorer
         if not self._events_enabled or restorer is None:
             return
+        if state == "pending":
+            # An interrupted load: the pane shows it as pending again; the protocol has no event.
+            self.kernel.variables_service.on_restore_event(name, state)
+            return
         content: dict[str, Any] = {
             "name": name,
             "state": state,
@@ -398,14 +405,16 @@ class SuspendService:
 
     def _maybe_complete(self) -> None:
         restorer = self.restorer
-        if restorer is None or restorer.pending or self._complete_sent:
+        if restorer is None or restorer.pending or self._completed == "ok":
             return
-        self._complete_sent = True
+        # A partial restore completes again, with ok, once its failed objects are gone.
+        status = "partial" if restorer.failed else "ok"
+        if status == self._completed:
+            return
+        self._completed = status
         failed = [{"name": n, "error": e} for n, e in restorer.failed.items()]
         self._publish(
-            "restore_complete",
-            {"status": "partial" if failed else "ok", "failed": failed},
-            self._restore_parent,
+            "restore_complete", {"status": status, "failed": failed}, self._restore_parent
         )
 
     def _start_chain(self) -> None:
@@ -442,19 +451,19 @@ class SuspendService:
 
     # --- Cell hooks ---------------------------------------------------------------------------
 
-    def before_cell(self, raw_cell: str) -> None:
-        """Load the pending names a cell uses, before it runs."""
+    def before_cell(self, tree: ast.Module) -> ast.Module:
+        """Load the pending names a cell uses before it runs. An interrupt stops the cell."""
         restorer = self.restorer
-        if restorer is None or not restorer.pending:
-            return
-        shell = self.kernel.shell
+        if restorer is None or not (restorer.pending or restorer.failed):
+            return tree
         try:
-            code = shell.transform_cell(raw_cell)
-        except Exception:
-            code = raw_cell
-        for name in restorer.before_cell(code):
-            shell.user_ns[name] = _DELETED
+            deleted = restorer.before_cell(tree)
+        except KeyboardInterrupt:
+            return ast.parse("raise KeyboardInterrupt")
+        for name in deleted:
+            self.kernel.shell.user_ns[name] = _DELETED
             self._deleted.append(name)
+        return tree
 
     def after_cell(self) -> None:
         ns = self.kernel.shell.user_ns

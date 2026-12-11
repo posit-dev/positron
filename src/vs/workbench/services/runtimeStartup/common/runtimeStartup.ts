@@ -7,8 +7,9 @@ import * as nls from '../../../../nls.js';
 import * as perf from '../../../../base/common/performance.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IEphemeralStateService } from '../../../../platform/ephemeralState/common/ephemeralState.js';
@@ -16,7 +17,7 @@ import { IExtensionService } from '../../extensions/common/extensions.js';
 import { comparePickerRuntimes, IHostedLanguageContribution, ILanguageRuntimeExit, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, ILanguageRuntimeService, IRuntimeManager, IRuntimeRootSignature, LanguageRuntimeArchitecture, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeExitReason, RuntimeStartupPhase, RuntimeState, LanguageStartupBehavior, formatLanguageRuntimeMetadata, signaturesEqual } from '../../languageRuntime/common/languageRuntimeService.js';
 import { IPreferredRuntime, IRuntimeAutoStartEvent, IRuntimeStartupService, ISessionRestoreFailedEvent, PreferredRuntimeReason, SerializedSessionMetadata } from './runtimeStartupService.js';
 import { cachedRuntimeMetadata, IRuntimeDiscoveryCache, IRuntimeFingerprint, RUNTIME_DISCOVERY_CACHE_REFRESH_INTERVAL_DAYS_DEFAULT, RUNTIME_DISCOVERY_CACHE_REFRESH_INTERVAL_DAYS_SETTING } from './runtimeDiscoveryCacheService.js';
-import { ILanguageRuntimeSession, ILanguageRuntimeSessionStateEvent, IRuntimeSessionService, reviveRuntimeSessionMetadata, RuntimeStartMode, IRuntimeSessionStartReason, SessionStartReasonId } from '../../runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, ILanguageRuntimeSessionStateEvent, IRuntimeSessionService, reviveRuntimeSessionMetadata, RuntimeStartMode, IRuntimeSessionStartReason, SessionStartReasonId, SUSPEND_ENABLED_SETTING } from '../../runtimeSession/common/runtimeSessionService.js';
 import { createInterpreterVariant, getLanguageDefinitions, getMatchingDefinitions, IInterpreterDefinition, INTERPRETER_DEFINITIONS_KEY, INTERPRETER_DISCOVERY_KEY } from '../../languageRuntime/common/interpreterDefinitions.js';
 import { ExtensionsRegistry } from '../../extensions/common/extensionsRegistry.js';
 import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
@@ -27,6 +28,8 @@ import { IWorkspaceTrustManagementService } from '../../../../platform/workspace
 import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { IPositronNewFolderService } from '../../positronNewFolder/common/positronNewFolder.js';
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
+import { IPositronModalDialogsService } from '../../positronModalDialogs/common/positronModalDialogs.js';
+import { ExecutionEntryType, IExecutionHistoryService } from '../../positronHistory/common/executionHistoryService.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Barrier, Limiter, raceTimeout, RunOnceScheduler } from '../../../../base/common/async.js';
@@ -106,6 +109,11 @@ function compareRestoredSessions(a: SerializedSessionMetadata, b: SerializedSess
 		return a.isLastActiveConsole ? -1 : 1;
 	}
 	return (b.lastUsed ?? 0) - (a.lastUsed ?? 0);
+}
+
+/** Whether a session is suspended or on its way there. */
+function isSuspendedState(state: RuntimeState): boolean {
+	return state === RuntimeState.Suspended || state === RuntimeState.Suspending;
 }
 
 const languageRuntimeExtPoint =
@@ -368,6 +376,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		@IWorkspaceTrustManagementService private readonly _workspaceTrustManagementService: IWorkspaceTrustManagementService,
 		@IWorkbenchEnvironmentService private readonly _environmentService: IWorkbenchEnvironmentService,
 		@IRuntimeDiscoveryCache private readonly _discoveryCache: IRuntimeDiscoveryCache,
+		@IPositronModalDialogsService private readonly _positronModalDialogsService: IPositronModalDialogsService,
+		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
+		@ICommandService private readonly _commandService: ICommandService,
 	) {
 
 		super();
@@ -380,6 +391,14 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		this._register(this._onWillAutoStartRuntime);
 		this.onWillAutoStartRuntime = this._onWillAutoStartRuntime.event;
 		this.onSessionRestoreFailure = this._onSessionRestoreFailure.event;
+
+		// Keep the history of the sessions that are active or restored.
+		this._register(this.onSessionRestoreFailure(evt => {
+			this._executionHistoryService.deleteSessionHistory(evt.sessionId);
+		}));
+		this.getRestoredSessions().then(sessions => {
+			this._executionHistoryService.pruneStorage(sessions);
+		});
 
 		// Generate a short (8 character) random hex string to use as a unique
 		// identifier for this window.
@@ -702,8 +721,8 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 				// trigger a browser warning when the user attempts to navigate
 				// away.
 				if (!isWeb) {
-					e.veto(this.clearWorkspaceSessions(),
-						'positron.runtimeStartup.clearWorkspaceSessions');
+					e.veto(this.closeWorkspaceSessions(e.reason),
+						'positron.runtimeStartup.closeWorkspaceSessions');
 				}
 			}
 		}));
@@ -874,6 +893,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// Attempt to reconnect to any active sessions first.
 		await this.restoreSessions();
+
+		// Resume the sessions that were suspended without the user asking.
+		await this.resumeSuspendedSessions();
 
 		// If this is a new folder, wait for it to initialize the folder
 		// before proceeding, and then store the new folder runtime metadata.
@@ -1186,6 +1208,12 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * Runs as an event handler when any session's state changes.
 	 */
 	private onDidChangeSessionState({ session_id, new_state }: ILanguageRuntimeSessionStateEvent): void {
+		// A session that suspends or resumes moves between the saved lists.
+		if (!this._shuttingDown &&
+			(new_state === RuntimeState.Suspended || new_state === RuntimeState.Ready)) {
+			this.saveWorkspaceSessions();
+		}
+
 		if (new_state !== RuntimeState.Ready && new_state !== RuntimeState.Exiting) {
 			return;
 		}
@@ -3290,6 +3318,116 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
+	 * Resumes the restored consoles that were suspended without the user
+	 * asking: by the supervisor after the window closed, when it was idle, or
+	 * by the host. A console that was already suspended when it was saved was
+	 * suspended by the user, and stays suspended. Empty windows never resume
+	 * sessions.
+	 */
+	private async resumeSuspendedSessions() {
+		if (this._workspaceContextService.getWorkbenchState() === WorkbenchState.EMPTY) {
+			return;
+		}
+
+		// The restored sessions are sorted with the console in front first, so
+		// it starts resuming first.
+		const sessions = (await this.getRestoredSessions())
+			.filter(restored => restored.metadata.sessionMode === LanguageRuntimeSessionMode.Console &&
+				!isSuspendedState(restored.sessionState))
+			.map(restored => this._runtimeSessionService.getSession(restored.metadata.sessionId))
+			.filter((session): session is ILanguageRuntimeSession =>
+				session?.getRuntimeState() === RuntimeState.Suspended);
+		if (sessions.length === 0) {
+			return;
+		}
+
+		// Each resume resolves when its kernel is ready, before its data is
+		// restored.
+		this.setStartupPhase(RuntimeStartupPhase.Resuming);
+		await Promise.all(sessions.map(async session => {
+			try {
+				await this._runtimeSessionService.resumeSession(session.sessionId);
+			} catch (err) {
+				this._logService.error(`[Runtime startup] Could not resume session ${session.sessionId}: ${err}`);
+			}
+		}));
+	}
+
+	/**
+	 * Saves the sessions the supervisor will suspend, then clears the
+	 * ephemeral sessions, when the window closes or loads another workspace.
+	 *
+	 * @returns True to veto the shutdown, if the user cancelled it.
+	 */
+	private async closeWorkspaceSessions(reason: ShutdownReason): Promise<boolean> {
+		if ((reason === ShutdownReason.CLOSE || reason === ShutdownReason.QUIT) &&
+			!await this.askShutdownAction()) {
+			this._shuttingDown = false;
+			return true;
+		}
+
+		if (this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) &&
+			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') === 'suspend') {
+			await this.saveWorkspaceSessions(undefined, true);
+		}
+		return this.clearWorkspaceSessions();
+	}
+
+	/**
+	 * The first time Positron closes with session data in memory, asks whether
+	 * to save the sessions for next time, and records the answer in the
+	 * `kernelSupervisor.shutdownAction` setting.
+	 *
+	 * @returns False if the user cancelled the close.
+	 */
+	private async askShutdownAction(): Promise<boolean> {
+		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) ||
+			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') !== 'ask' ||
+			!this.hasSessionDataInMemory()) {
+			return true;
+		}
+
+		const save = nls.localize('positron.saveSessions.save', "Save Sessions");
+		const dontSave = nls.localize('positron.saveSessions.dontSave', "Don't Save");
+		const answer = await this._positronModalDialogsService.showThreeButtonModalDialogPrompt({
+			title: nls.localize('positron.saveSessions.title', "Save your sessions for next time?"),
+			message: nls.localize('positron.saveSessions.message', "Positron can save the data in your sessions when you close, and bring it back when you reopen this workspace. You can change this later in Settings."),
+			primaryButtonTitle: save,
+			secondaryButtonTitle: dontSave,
+			tertiaryButtonTitle: nls.localize('positron.saveSessions.cancel', "Cancel"),
+		});
+		if (answer !== save && answer !== dontSave) {
+			return false;
+		}
+		const action = answer === save ? 'suspend' : 'exit';
+		await this._configurationService.updateValue('kernelSupervisor.shutdownAction', action, ConfigurationTarget.USER);
+
+		// The supervisor acts on the action after the window closes, so it
+		// must have it before the close goes on.
+		try {
+			await this._commandService.executeCommand('positron.supervisor.setShutdownAction', action);
+		} catch (err) {
+			this._logService.error(`[Runtime startup] Could not set the supervisor's shutdown action: ${err}`);
+		}
+		return true;
+	}
+
+	/**
+	 * Whether a running session that can be suspended has run code.
+	 */
+	private hasSessionDataInMemory(): boolean {
+		return this._runtimeSessionService.activeSessions.some(session => {
+			const state = session.getRuntimeState();
+			return !!session.checkSuspend &&
+				state !== RuntimeState.Uninitialized &&
+				state !== RuntimeState.Exited &&
+				!isSuspendedState(state) &&
+				this._executionHistoryService.getExecutionEntries(session.sessionId)
+					.some(entry => entry.outputType === ExecutionEntryType.Execution);
+		});
+	}
+
+	/**
 	 * Clear the set of workspace sessions in the ephemeral workspace storage.
 	 */
 	private async clearWorkspaceSessions(): Promise<boolean> {
@@ -3307,11 +3445,13 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 *
 	 * @param removeSessionId Optionally, a session ID to remove from the
 	 * workspace sessions.
+	 * @param suspendOnClose Whether the window is closing and the supervisor
+	 * will suspend the sessions that can be suspended.
 	 *
 	 * @returns False, always, so that it can be called during the shutdown
 	 * process.
 	 */
-	private async saveWorkspaceSessions(removeSessionId?: string): Promise<boolean> {
+	private async saveWorkspaceSessions(removeSessionId?: string, suspendOnClose = false): Promise<boolean> {
 		// The console the user focused last. When a notebook is in front, this
 		// is the console that was in front before it.
 		const lastActiveConsoleSessionId = this._runtimeSessionService.getLastActiveConsoleSession()?.sessionId;
@@ -3347,9 +3487,24 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		this._logService.trace(`Saving workspace sessions: ${activeSessions.map(session =>
 			`${session.sessionName} (${session.metadata.sessionId}, ${session.runtimeMetadata.sessionLocation})`).join(', ')}`);
 
+		// Suspended consoles outlive the window, so they are saved with the
+		// sessions persisted on the machine, as are the consoles the
+		// supervisor suspends after the window closes. An empty window's
+		// storage is not kept, so it keeps them with the ephemeral sessions.
+		const suspendedSessionIds = new Set<string>();
+		if (this._workspaceContextService.getWorkbenchState() !== WorkbenchState.EMPTY) {
+			for (const session of this._runtimeSessionService.activeSessions) {
+				if (isSuspendedState(session.getRuntimeState()) || (suspendOnClose && !!session.checkSuspend &&
+					session.metadata.sessionMode === LanguageRuntimeSessionMode.Console)) {
+					suspendedSessionIds.add(session.sessionId);
+				}
+			}
+		}
+
 		// Save the ephemeral sessions to the workspace storage.
 		const workspaceSessions = activeSessions.filter(session =>
-			session.runtimeMetadata.sessionLocation === LanguageRuntimeSessionLocation.Workspace);
+			session.runtimeMetadata.sessionLocation === LanguageRuntimeSessionLocation.Workspace &&
+			!suspendedSessionIds.has(session.metadata.sessionId));
 
 		// Get the existing sessions from ephemeral storage
 		const existingSessions = Array.from(
@@ -3393,7 +3548,8 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// Save the persisted sessions to the workspace storage.
 		const machineSessions = activeSessions.filter(session =>
-			session.runtimeMetadata.sessionLocation === LanguageRuntimeSessionLocation.Machine);
+			session.runtimeMetadata.sessionLocation === LanguageRuntimeSessionLocation.Machine ||
+			suspendedSessionIds.has(session.metadata.sessionId));
 		this._logService.debug(`[Runtime startup] Saving machine-persisted workspace sessions (${machineSessions.length})`);
 		this._storageService.store(
 			PERSISTENT_WORKSPACE_SESSIONS,

@@ -198,6 +198,10 @@ jobs:
             python: '3.14'
           - os: 'ubuntu-latest'
             python: '3.15'
+          # The shipped bundle pins ipykernel 6; also test the next major version.
+          - os: 'ubuntu-latest'
+            python: '3.12'
+            ipykernel: '7'
 
     steps:
       - name: Checkout
@@ -218,6 +222,10 @@ jobs:
 
       - name: Install Positron IPyKernel test requirements
         run: uv sync --active --inexact --frozen --project python_files/posit
+
+      - name: Install ipykernel ${{ matrix.ipykernel }}
+        if: matrix.ipykernel
+        run: uv pip install "ipykernel==${{ matrix.ipykernel }}.*"
 
       - name: Run Positron IPyKernel unit tests
         run: uv run pytest python_files/posit

@@ -1,0 +1,82 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.manage-suspended-sessions {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.manage-suspended-sessions .usage-bars {
+	display: grid;
+	gap: 6px;
+}
+
+.manage-suspended-sessions .usage {
+	display: grid;
+	grid-template-columns: 60px 160px 1fr;
+	align-items: center;
+	gap: 8px;
+}
+
+.manage-suspended-sessions .store-error {
+	color: var(--vscode-errorForeground);
+}
+
+.manage-suspended-sessions .session-sections {
+	max-height: 360px;
+	overflow-y: auto;
+}
+
+.manage-suspended-sessions .session-section {
+	margin: 10px 0 4px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.manage-suspended-sessions .session-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.manage-suspended-sessions .session-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 0;
+	border-bottom: 1px solid var(--vscode-positronModalDialog-separator, transparent);
+}
+
+.manage-suspended-sessions .session-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.manage-suspended-sessions .session-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.manage-suspended-sessions .session-details {
+	color: var(--vscode-descriptionForeground);
+	font-size: 12px;
+}
+
+.manage-suspended-sessions .session-actions {
+	display: flex;
+	gap: 4px;
+}
+
+.manage-suspended-sessions .session-actions .monaco-text-button {
+	width: auto;
+	padding: 2px 8px;
+}
+
+.manage-suspended-sessions-footer {
+	display: flex;
+	justify-content: flex-end;
+}

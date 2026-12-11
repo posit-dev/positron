@@ -284,6 +284,44 @@ del obj
     assert k2.evaluate("[s1.n, s2.n, s3.n]") == [1, 1, 1]
 
 
+def test_interrupt_while_a_cell_loads_stops_the_cell(kernels: list[Kernel], tmp_path: Path) -> None:
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+    k1 = _start(kernels, tmp_path)
+    code = """
+import time
+class SlowLoad:
+    def __setstate__(self, state):
+        time.sleep(2)
+        self.__dict__.update(state)
+slow = SlowLoad()
+slow.payload = bytes(20_000_000)
+"""
+    assert k1.execute(code)["status"] == "ok"
+    assert _suspend(k1, path)["status"] == "ok"
+
+    k2 = _start(kernels, tmp_path)
+    prepare_id, prepared = k2.control("restore_request", action="prepare", path=str(path))
+    assert prepared["status"] == "ok"
+    msg_id = k2.kc.execute("print('ran'); len(slow.payload)")
+    loading = k2.wait_for("restore_progress", prepare_id)
+    assert loading["content"]["state"] == "loading"
+    time.sleep(0.5)
+    k2.km.interrupt_kernel()
+    reply = k2.kc.get_shell_msg(timeout=TIMEOUT)
+    while reply["parent_header"]["msg_id"] != msg_id:
+        reply = k2.kc.get_shell_msg(timeout=TIMEOUT)
+    assert reply["content"]["status"] == "error"
+    assert reply["content"]["ename"] == "KeyboardInterrupt"
+
+    # The cell did not run, and the object is still pending.
+    assert not [m for m in k2.seen("stream") if "ran" in m["content"]["text"]]
+    assert not k2.seen("restore_complete")
+    assert k2.evaluate("len(slow.payload)") == 20_000_000
+    states = [m["content"]["state"] for m in k2.seen("restore_progress")]
+    assert states == ["loading", "loaded"]
+
+
 def test_restored_figure_opens_no_plot(kernels: list[Kernel], tmp_path: Path) -> None:
     path = tmp_path / "kernel-1"
     path.mkdir()

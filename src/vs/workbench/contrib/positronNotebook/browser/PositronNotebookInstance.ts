@@ -72,6 +72,7 @@ function kernelStatusForStartupPhase(phase: RuntimeStartupPhase): NotebookKernel
 		case RuntimeStartupPhase.AwaitingTrust:
 		case RuntimeStartupPhase.NewFolderTasks:
 		case RuntimeStartupPhase.Reconnecting:
+		case RuntimeStartupPhase.Resuming:
 		case RuntimeStartupPhase.Starting:
 		case RuntimeStartupPhase.LoadingCache:
 			return NotebookKernelStatus.Discovering;

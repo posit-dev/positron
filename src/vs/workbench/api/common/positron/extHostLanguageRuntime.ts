@@ -17,7 +17,7 @@ import { isUriComponents, URI, UriComponents } from '../../../../base/common/uri
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { IPackageRepositoryRequest, IPackageRepositoryResponse, IRuntimeSessionMetadata, reviveRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
+import { Dto, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { CancellationError } from '../../../../base/common/errors.js';
@@ -27,6 +27,7 @@ import { ILanguageRuntimeCodeExecutedEvent, isAgentAttribution } from '../../../
 import { EvalResult } from '../../../services/languageRuntime/common/positronUiComm.js';
 import { ICodeLocation } from '../../../services/positronConsole/common/codeLocation.js';
 import * as typeConvert from '../extHostTypeConverters.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 
 /**
  * Derives the session's optional-method capabilities for the main thread,
@@ -404,6 +405,12 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 
 	// Map of handle to picker contribution
 	private readonly _pickerContributions = new Map<number, positron.runtime.RuntimePickerContribution>();
+
+	// Handle counter for suspend store providers
+	private _suspendStoreHandleCounter = 0;
+
+	// Map of handle to suspend store provider
+	private readonly _suspendStoreProviders = new Map<number, positron.SuspendStoreProvider>();
 
 	constructor(
 		mainContext: extHostProtocol.IMainPositronContext,
@@ -2276,5 +2283,48 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 			return undefined;
 		}
 		return contribution.onDidSelectItem(itemId);
+	}
+
+	/**
+	 * Register the provider of the suspend store.
+	 *
+	 * @param provider The provider to register
+	 * @returns A disposable that unregisters the provider when disposed
+	 */
+	public registerSuspendStoreProvider(provider: positron.SuspendStoreProvider): IDisposable {
+		const handle = this._suspendStoreHandleCounter++;
+		this._suspendStoreProviders.set(handle, provider);
+		this._proxy.$registerSuspendStoreProvider(handle);
+		const listener = provider.onDidChangeStore(() => this._proxy.$emitSuspendStoreChange(handle));
+
+		return new Disposable(() => {
+			listener.dispose();
+			this._suspendStoreProviders.delete(handle);
+			this._proxy.$unregisterSuspendStoreProvider(handle);
+		});
+	}
+
+	private suspendStoreProvider(handle: number): positron.SuspendStoreProvider {
+		const provider = this._suspendStoreProviders.get(handle);
+		if (!provider) {
+			throw new Error(`No suspend store provider with handle ${handle}`);
+		}
+		return provider;
+	}
+
+	async $getSuspendStoreInfo(handle: number): Promise<IRuntimeSuspendStoreInfo> {
+		return this.suspendStoreProvider(handle).getStoreInfo();
+	}
+
+	async $listSuspendedSessions(handle: number): Promise<Dto<IRuntimeSuspendedSessionInfo>[]> {
+		return await this.suspendStoreProvider(handle).listSuspendedSessions() as Dto<IRuntimeSuspendedSessionInfo>[];
+	}
+
+	async $deleteSuspendedSession(handle: number, sessionId: string): Promise<void> {
+		return this.suspendStoreProvider(handle).deleteSuspendedSession(sessionId);
+	}
+
+	async $adoptSuspendedSession(handle: number, sessionId: string): Promise<Dto<IRuntimeSuspendedSessionInfo>> {
+		return await this.suspendStoreProvider(handle).adoptSuspendedSession(sessionId) as Dto<IRuntimeSuspendedSessionInfo>;
 	}
 }

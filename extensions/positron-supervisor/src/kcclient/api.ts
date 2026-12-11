@@ -552,6 +552,19 @@ export interface NewSession200Response {
      */
     'session_id': string;
 }
+/**
+ * A request to give a suspended session to another workspace (adopt)
+ */
+export interface ReassignSession {
+    /**
+     * The workspace the session now belongs to, as in newSession.workspace_key; absent or null means no folder
+     */
+    'workspace_key'?: string;
+    /**
+     * Replaces the session\'s client metadata; absent keeps it
+     */
+    'client_metadata'?: object;
+}
 export interface ResourceUsage {
     /**
      * The percentage of CPU used by the kernel process and its child processes
@@ -673,6 +686,20 @@ export interface ServerConfiguration {
      * The current log level
      */
     'log_level'?: ServerConfigurationLogLevelEnum;
+    'shutdown_action'?: ShutdownAction;
+    /**
+     * The most bytes the suspend store may hold
+     */
+    'suspend_max_bytes'?: number;
+    /**
+     * Days after which suspended sessions are deleted; 0 means never
+     */
+    'suspend_expire_days'?: number;
+    'suspend_unserializable'?: UnserializableAction;
+    /**
+     * With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action)
+     */
+    'no_client_grace_seconds'?: number;
 }
 
 export const ServerConfigurationLogLevelEnum = {
@@ -747,11 +774,33 @@ export const SessionSuspendResultStatusEnum = {
     Suspended: 'suspended',
     Failed: 'failed',
     Blocked: 'blocked',
-    ShutDown: 'shut_down'
+    ShutDown: 'shut_down',
+    Cancelled: 'cancelled'
 } as const;
 
 export type SessionSuspendResultStatusEnum = typeof SessionSuspendResultStatusEnum[keyof typeof SessionSuspendResultStatusEnum];
 
+/**
+ * What the server does with running sessions when it shuts down: `exit` stops them, `suspend` suspends them (best effort; sessions that cannot be suspended are stopped)
+ */
+
+export const ShutdownAction = {
+    Exit: 'exit',
+    Suspend: 'suspend'
+} as const;
+
+export type ShutdownAction = typeof ShutdownAction[keyof typeof ShutdownAction];
+
+
+/**
+ * A request to shut down the server
+ */
+export interface ShutdownServer {
+    /**
+     * Suspend running sessions before exiting (best effort, reason `shutdown`); false stops them. The server\'s shutdown_action if omitted
+     */
+    'suspend'?: boolean;
+}
 /**
  * An object that was not saved
  */
@@ -815,7 +864,7 @@ export interface SuspendAll {
     'mode': SuspendAllModeEnum;
     'reason': SuspendReason;
     /**
-     * In best_effort mode, shut down sessions that cannot be suspended
+     * Exit the server afterwards. In best_effort mode, sessions that could not be suspended are shut down and the server exits; in strict mode the server exits only if every session was suspended. A client attaching to a session being suspended for idle, shutdown or host cancels the operation and the exit
      */
     'shutdown'?: boolean;
 }
@@ -829,6 +878,14 @@ export type SuspendAllModeEnum = typeof SuspendAllModeEnum[keyof typeof SuspendA
 
 export interface SuspendAllResult {
     'results': Array<SessionSuspendResult>;
+    /**
+     * A client attached during the operation, which cancelled the remaining suspends (and the exit)
+     */
+    'cancelled'?: boolean;
+    /**
+     * The server is exiting
+     */
+    'exiting'?: boolean;
 }
 /**
  * Whether a session can be suspended
@@ -1571,6 +1628,46 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
             };
         },
         /**
+         * Rewrites the stored record\'s workspace and client metadata, and sets its instance_id to this server\'s. Only for suspended sessions that no live supervisor holds.
+         * @summary Give a suspended session to another workspace
+         * @param {string} sessionId 
+         * @param {ReassignSession} reassignSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        reassignSession: async (sessionId: string, reassignSession: ReassignSession, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'sessionId' is not null or undefined
+            assertParamExists('reassignSession', 'sessionId', sessionId)
+            // verify required parameter 'reassignSession' is not null or undefined
+            assertParamExists('reassignSession', 'reassignSession', reassignSession)
+            const localVarPath = `/sessions/{session_id}/reassign`
+                .replace(`{${"session_id"}}`, encodeURIComponent(String(sessionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+
+    
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(reassignSession, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Registers (or re-registers) a workspace and starts the MCP listener if it isn\'t already running. Re-registering with a known workspace ID returns the same bearer token, so agents launched from terminals that outlived the window keep working. The server keeps no state across restarts, so a caller that wants the token to outlive the server supplies the one it was issued before.
          * @summary Register a Positron workspace with the MCP server
          * @param {McpWorkspaceRegistration} mcpWorkspaceRegistration 
@@ -1791,10 +1888,11 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
         /**
          * 
          * @summary Shut down all sessions and the server itself
+         * @param {ShutdownServer} [shutdownServer] 
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        shutdownServer: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+        shutdownServer: async (shutdownServer?: ShutdownServer, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
             const localVarPath = `/shutdown`;
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
@@ -1809,9 +1907,12 @@ export const DefaultApiAxiosParamCreator = function (configuration?: Configurati
 
 
     
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(shutdownServer, localVarRequestOptions, configuration)
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -2171,6 +2272,20 @@ export const DefaultApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Rewrites the stored record\'s workspace and client metadata, and sets its instance_id to this server\'s. Only for suspended sessions that no live supervisor holds.
+         * @summary Give a suspended session to another workspace
+         * @param {string} sessionId 
+         * @param {ReassignSession} reassignSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async reassignSession(sessionId: string, reassignSession: ReassignSession, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ActiveSession>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.reassignSession(sessionId, reassignSession, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['DefaultApi.reassignSession']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Registers (or re-registers) a workspace and starts the MCP listener if it isn\'t already running. Re-registering with a known workspace ID returns the same bearer token, so agents launched from terminals that outlived the window keep working. The server keeps no state across restarts, so a caller that wants the token to outlive the server supplies the one it was issued before.
          * @summary Register a Positron workspace with the MCP server
          * @param {McpWorkspaceRegistration} mcpWorkspaceRegistration 
@@ -2253,11 +2368,12 @@ export const DefaultApiFp = function(configuration?: Configuration) {
         /**
          * 
          * @summary Shut down all sessions and the server itself
+         * @param {ShutdownServer} [shutdownServer] 
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        async shutdownServer(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.shutdownServer(options);
+        async shutdownServer(shutdownServer?: ShutdownServer, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.shutdownServer(shutdownServer, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['DefaultApi.shutdownServer']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
@@ -2491,6 +2607,17 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
             return localVarFp.newSession(newSession, options).then((request) => request(axios, basePath));
         },
         /**
+         * Rewrites the stored record\'s workspace and client metadata, and sets its instance_id to this server\'s. Only for suspended sessions that no live supervisor holds.
+         * @summary Give a suspended session to another workspace
+         * @param {string} sessionId 
+         * @param {ReassignSession} reassignSession 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        reassignSession(sessionId: string, reassignSession: ReassignSession, options?: RawAxiosRequestConfig): AxiosPromise<ActiveSession> {
+            return localVarFp.reassignSession(sessionId, reassignSession, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Registers (or re-registers) a workspace and starts the MCP listener if it isn\'t already running. Re-registering with a known workspace ID returns the same bearer token, so agents launched from terminals that outlived the window keep working. The server keeps no state across restarts, so a caller that wants the token to outlive the server supplies the one it was issued before.
          * @summary Register a Positron workspace with the MCP server
          * @param {McpWorkspaceRegistration} mcpWorkspaceRegistration 
@@ -2555,11 +2682,12 @@ export const DefaultApiFactory = function (configuration?: Configuration, basePa
         /**
          * 
          * @summary Shut down all sessions and the server itself
+         * @param {ShutdownServer} [shutdownServer] 
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        shutdownServer(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.shutdownServer(options).then((request) => request(axios, basePath));
+        shutdownServer(shutdownServer?: ShutdownServer, options?: RawAxiosRequestConfig): AxiosPromise<any> {
+            return localVarFp.shutdownServer(shutdownServer, options).then((request) => request(axios, basePath));
         },
         /**
          * 
@@ -2797,6 +2925,18 @@ export class DefaultApi extends BaseAPI {
     }
 
     /**
+     * Rewrites the stored record\'s workspace and client metadata, and sets its instance_id to this server\'s. Only for suspended sessions that no live supervisor holds.
+     * @summary Give a suspended session to another workspace
+     * @param {string} sessionId 
+     * @param {ReassignSession} reassignSession 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public reassignSession(sessionId: string, reassignSession: ReassignSession, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).reassignSession(sessionId, reassignSession, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Registers (or re-registers) a workspace and starts the MCP listener if it isn\'t already running. Re-registering with a known workspace ID returns the same bearer token, so agents launched from terminals that outlived the window keep working. The server keeps no state across restarts, so a caller that wants the token to outlive the server supplies the one it was issued before.
      * @summary Register a Positron workspace with the MCP server
      * @param {McpWorkspaceRegistration} mcpWorkspaceRegistration 
@@ -2867,11 +3007,12 @@ export class DefaultApi extends BaseAPI {
     /**
      * 
      * @summary Shut down all sessions and the server itself
+     * @param {ShutdownServer} [shutdownServer] 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      */
-    public shutdownServer(options?: RawAxiosRequestConfig) {
-        return DefaultApiFp(this.configuration).shutdownServer(options).then((request) => request(this.axios, this.basePath));
+    public shutdownServer(shutdownServer?: ShutdownServer, options?: RawAxiosRequestConfig) {
+        return DefaultApiFp(this.configuration).shutdownServer(shutdownServer, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

@@ -23,6 +23,18 @@ test.use({
 });
 
 /**
+ * Suspends the foreground session.
+ */
+async function suspend(app: Application) {
+	await test.step('Suspend', async () => {
+		const page = app.code.driver.currentPage;
+		await app.workbench.quickaccess.runCommand('workbench.action.language.runtime.suspendActiveSession');
+		await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).locator('.runtime-suspend')).toContainText('is suspended', { timeout: 60000 });
+		await expect(page.getByText('This session is suspended.')).toBeVisible();
+	});
+}
+
+/**
  * Suspends the foreground session and resumes it with the console's Resume button.
  */
 async function suspendAndResume(app: Application) {
@@ -30,11 +42,7 @@ async function suspendAndResume(app: Application) {
 	const activeConsole = page.locator(ACTIVE_CONSOLE_INSTANCE);
 	const suspendItem = activeConsole.locator('.runtime-suspend');
 
-	await test.step('Suspend', async () => {
-		await app.workbench.quickaccess.runCommand('workbench.action.language.runtime.suspendActiveSession');
-		await expect(suspendItem).toContainText('is suspended', { timeout: 60000 });
-		await expect(page.getByText('This session is suspended.')).toBeVisible();
-	});
+	await suspend(app);
 
 	await test.step('Resume', async () => {
 		await suspendItem.getByRole('button', { name: 'Resume' }).click();
@@ -74,5 +82,33 @@ test.describe('Sessions: Suspend', {
 		await variables.expectVariableToBe('x', '42');
 		await console.executeCode('Python', 'print(len(big))');
 		await console.waitForConsoleContents('1000000');
+	});
+
+	test('R - Restart while suspended starts fresh', { tag: [tags.ARK] }, async function ({ app, sessions }) {
+		const { console, variables } = app.workbench;
+		const session = await sessions.start('r');
+		await console.executeCode('R', 'x <- 42');
+		await variables.expectVariableToBe('x', '42');
+
+		await suspend(app);
+		await sessions.restart(session.id);
+
+		await variables.expectVariableToNotExist('x');
+		await console.executeCode('R', 'cat(exists("x"))');
+		await console.waitForConsoleContents('FALSE');
+	});
+
+	test('Python - Restart while suspended starts fresh', { tag: [tags.PYTHON] }, async function ({ app, sessions }) {
+		const { console, variables } = app.workbench;
+		const session = await sessions.start('python');
+		await console.executeCode('Python', 'x = 42');
+		await variables.expectVariableToBe('x', '42');
+
+		await suspend(app);
+		await sessions.restart(session.id);
+
+		await variables.expectVariableToNotExist('x');
+		await console.executeCode('Python', "print('x' in globals())");
+		await console.waitForConsoleContents('False');
 	});
 });

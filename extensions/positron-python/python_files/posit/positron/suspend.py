@@ -900,11 +900,17 @@ class Restorer:
             return self.memo[name]
         if name in self.aliases:
             return self.get(self.aliases[name])
+        if name in self.failed:
+            raise LoadError(f"'{name}' could not be restored: {self.failed[name]}")
+        if name in self.manifest["modules"]:
+            value = _import(self.manifest["modules"][name])
+            if isinstance(value, Exception):
+                raise value
+            self._assign(name, value)
+            return value
         entry = self.objects.get(name)
         if entry is None:
             raise LoadError(f"'{name}' was not saved")
-        if name in self.failed:
-            raise LoadError(f"'{name}' could not be restored: {self.failed[name]}")
         path = self.path / "objects" / entry["file"]
         try:
             if entry["format"] == "pickle":
@@ -957,6 +963,7 @@ class Restorer:
             self.get(name)
         except KeyboardInterrupt:
             self.loading.discard(name)
+            self.on_event(name, "pending", None)
             raise
         except Exception as err:
             if name in self.pending:
@@ -981,15 +988,33 @@ class Restorer:
             if target == name and alias in self.pending:
                 self._fail(alias, error)
 
+    def retry(self, names: Iterable[str]) -> None:
+        """Make failed names pending again, with the failed objects they need."""
+        todo = list(names)
+        while todo:
+            name = todo.pop()
+            if self.failed.pop(name, None) is None:
+                continue
+            self.pending.add(name)
+            target = self.aliases.get(name, name)
+            entry = self.objects.get(target)
+            todo.append(target)
+            todo += [a for a, t in self.aliases.items() if t == target]
+            if entry is not None:
+                todo += entry["load_deps"]
+                todo += [m for m, e in self.objects.items() if e["file"] == entry["file"]]
+
     def discard(self, names: Iterable[str] | None = None) -> None:
-        for name in list(self.pending if names is None else names):
+        """Drop pending or failed names without loading them; all of them by default."""
+        for name in [*self.pending, *self.failed] if names is None else names:
             self._discard(name)
         self._release()
 
     def _discard(self, name: str) -> None:
-        if name in self.pending:
+        if name in self.pending or name in self.failed:
             self.pending.discard(name)
             self.loading.discard(name)
+            self.failed.pop(name, None)
             self.on_event(name, "discarded", None)
 
     def _cost(self, name: str) -> int:
@@ -1033,16 +1058,12 @@ class Restorer:
                 todo += entry["load_deps"] + entry["call_deps"]
         return sorted(n for n in seen if n in self.pending)
 
-    def before_cell(self, code: str) -> list[str]:
+    def before_cell(self, tree: ast.AST) -> list[str]:
         """
-        Load what a cell needs before it runs. Returns names the cell deletes while pending.
+        Load what a cell needs before it runs. Returns pending or failed names the cell deletes.
 
         Code the parser cannot see through (eval, magics and so on) waits for the whole restore.
         """
-        try:
-            tree = ast.parse(code)
-        except SyntaxError:
-            return []
         loads: set[str] = set()
         deletes: set[str] = set()
         for node in ast.walk(tree):
@@ -1056,13 +1077,13 @@ class Restorer:
         dynamic = loads & _DYNAMIC_NAMES
         for name in sorted(self.pending) if dynamic else self.dependencies(loads):
             self.load(name)
-        deleted = sorted(n for n in deletes - loads if n in self.pending)
+        deleted = sorted(n for n in deletes - loads if n in self.pending or n in self.failed)
         self.discard(deleted)
         return deleted
 
     def after_cell(self) -> None:
-        """Names the user assigned while pending keep the new value."""
-        self.discard([n for n in self.pending if n in self.ns])
+        """Names the user assigned while pending or failed keep the new value."""
+        self.discard([n for n in [*self.pending, *self.failed] if n in self.ns])
 
     def carried(self) -> list[tuple[str, str, dict[str, Any], dict[str, Any] | None]]:
         """Failed objects and the shared objects they refer to, as `save` takes them."""

@@ -19,7 +19,7 @@ import { ICodeLocation } from '../../../positronConsole/common/codeLocation.js';
 
 export class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeSession {
 	private readonly _onDidChangeRuntimeState = this._register(new Emitter<RuntimeState>());
-	private readonly _onDidChangeRestoreProgress = this._register(new Emitter<IRuntimeRestoreProgress>());
+	private readonly _onDidChangeRestoreProgress = this._register(new Emitter<IRuntimeRestoreProgress | undefined>());
 	private readonly _onDidCompleteStartup = this._register(new Emitter<ILanguageRuntimeInfo>());
 	private readonly _onDidEncounterStartupFailure = this._register(new Emitter<ILanguageRuntimeStartupFailure>());
 	private readonly _onDidReceiveRuntimeMessage = this._register(new Emitter<ILanguageRuntimeMessage>());
@@ -321,6 +321,14 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 	}
 
 	async restart(workingDirectory?: string): Promise<void> {
+		// A suspended session has no process; it starts fresh.
+		if (this._currentState === RuntimeState.Suspended) {
+			this._workingDirectory = workingDirectory ?? this._workingDirectory;
+			this._onDidChangeRuntimeState.fire(RuntimeState.Restarting);
+			await this.start();
+			return;
+		}
+
 		await this.shutdown(RuntimeExitReason.Restart);
 
 		// Wait for the session to exit, then start it again.

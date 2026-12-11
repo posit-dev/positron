@@ -6,7 +6,7 @@
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { IHostedLanguageContribution, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, IRuntimeRootSignature, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeMessage, ILanguageRuntimeExit, RuntimeExitReason, LanguageRuntimeSessionMode, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { createProxyIdentifier, IRPCProtocol, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
+import { createProxyIdentifier, Dto, IRPCProtocol, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { MainContext, IWebviewPortMapping, WebviewExtensionDescription, ExtHostQuickOpenShape, ITextEditorAddData, IEditorPropertiesChangeData } from '../extHost.protocol.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
 import { IProcessEnvironment, OperatingSystem } from '../../../../base/common/platform.js';
@@ -35,6 +35,7 @@ import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { Event } from '../../../../base/common/event.js';
 import { IThreeButtonModalDialogPromptOptions } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 
 // NOTE: This check is really to ensure that extHost.protocol is included by the TypeScript compiler
 // as a dependency of this module, and therefore that it's initialized first. This is to avoid a
@@ -135,6 +136,9 @@ export interface MainThreadLanguageRuntimeShape extends IDisposable {
 	$cancelEvaluation(sessionId: string, evaluationId: string): void;
 	$registerRuntimePickerContribution(handle: number, languageId: string): void;
 	$unregisterRuntimePickerContribution(handle: number): void;
+	$registerSuspendStoreProvider(handle: number): void;
+	$unregisterSuspendStoreProvider(handle: number): void;
+	$emitSuspendStoreChange(handle: number): void;
 }
 
 // The interface to the main thread exposed by the extension host
@@ -200,6 +204,10 @@ export interface ExtHostLanguageRuntimeShape {
 	$getPackageDetail(handle: number, name: string, token: CancellationToken): Promise<Partial<LanguageRuntimePackage> | undefined>;
 	$getRuntimePickerItems(handle: number): Promise<IRuntimePickerItem[]>;
 	$handleRuntimePickerSelection(handle: number, itemId: string): Promise<string | undefined>;
+	$getSuspendStoreInfo(handle: number): Promise<IRuntimeSuspendStoreInfo>;
+	$listSuspendedSessions(handle: number): Promise<Dto<IRuntimeSuspendedSessionInfo>[]>;
+	$deleteSuspendedSession(handle: number, sessionId: string): Promise<void>;
+	$adoptSuspendedSession(handle: number, sessionId: string): Promise<Dto<IRuntimeSuspendedSessionInfo>>;
 }
 
 // This is the interface that the main process exposes to the extension host

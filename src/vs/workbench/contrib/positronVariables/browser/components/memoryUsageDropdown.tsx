@@ -18,6 +18,9 @@ import { IMemoryUsageSnapshot, LowMemoryUnit, LOW_MEMORY_PERCENT_SETTING, LOW_ME
 import { PositronModalPopup } from '../../../../browser/positronComponents/positronModalPopup/positronModalPopup.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
+import { usePositronConfiguration } from '../../../../../base/browser/positronReactHooks.js';
+import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, SUSPEND_ENABLED_SETTING } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { MemoryUsageBar } from './memoryUsageBar.js';
 
 // Localized strings.
@@ -29,6 +32,7 @@ const platformLabel = localize('positron.memoryUsage.platform', "Platform");
 const extensionsLabel = localize('positron.memoryUsage.extensions', "Extensions");
 const otherLabel = localize('positron.memoryUsage.other', "Other");
 const freeLabel = localize('positron.memoryUsage.free', "Free");
+const suspendedLabel = localize('positron.memoryUsage.suspended', "Suspended");
 
 /**
  * MemoryUsageDropdown props.
@@ -61,6 +65,7 @@ interface UsageRowEntry {
 	barClass: string;
 	segments?: BarSegment[];
 	highlightIds?: string[];
+	suspended?: boolean;
 }
 
 /**
@@ -70,6 +75,7 @@ interface UsageRowEntry {
 export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 	// Services.
 	const services = usePositronReactServicesContext();
+	const suspendEnabled = usePositronConfiguration<boolean>(SUSPEND_ENABLED_SETTING) === true;
 
 	// Subscribe to live updates so the popup stays in sync with the action bar.
 	const [snapshot, setSnapshot] = useState(props.snapshot);
@@ -106,6 +112,9 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 		barClass: 'kernel',
 		highlightIds: [`session:${i}`],
 	}));
+	const suspendedRows: UsageRowEntry[] = services.runtimeSessionService.activeSessions
+		.filter(s => s.getRuntimeState() === RuntimeState.Suspended)
+		.map(s => ({ name: s.dynState.sessionName, bytes: 0, barClass: 'kernel', suspended: true }));
 
 	const overheadRows: UsageRowEntry[] = [
 		{ name: platformLabel, bytes: snapshot.positronOverheadBytes, barClass: 'positron', highlightIds: ['overhead:platform'] },
@@ -179,7 +188,10 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 
 		return (
 			<div key={`${row.barClass}-${index}`} className='usage-row' role='row'>
-				<span className='usage-name' role='cell'>{row.name}</span>
+				<span className='usage-name' role='cell'>
+					{row.suspended && <span aria-label={suspendedLabel} className='codicon codicon-debug-pause' role='img' />}
+					{row.name}
+				</span>
 				<div
 					className='usage-row-hover-target'
 					{...hoverHandlers}
@@ -277,7 +289,7 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 				)}
 			</div>
 			<div aria-label={localize('positron.memoryUsage.breakdown', "Memory usage breakdown")} className={`memory-usage-dropdown${snapshot.lowMemory ? ' low-memory' : ''}`} role='table'>
-				{sessionRows.length > 0 && (
+				{(sessionRows.length > 0 || suspendedRows.length > 0) && (
 					<>
 						<div className='section-header' role='row'>
 							<span role='columnheader'>
@@ -285,9 +297,21 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 								<span className='section-header-total'>
 									{' ('}{ByteSize.formatSize(sessionsTotalBytes)}{')'}
 								</span>
+								{suspendEnabled && (
+									<button
+										className='manage-sessions-link'
+										onClick={() => {
+											props.renderer.dispose();
+											services.commandService.executeCommand(MANAGE_SUSPENDED_SESSIONS_COMMAND_ID);
+										}}
+									>
+										{localize('positron.memoryUsage.manageSessions', "Manage Sessions...")}
+									</button>
+								)}
 							</span>
 						</div>
 						{sessionRows.map((row, i) => renderRow(row, i))}
+						{suspendedRows.map((row, i) => renderRow(row, sessionRows.length + i))}
 					</>
 				)}
 				<div className='section-header' role='row'>

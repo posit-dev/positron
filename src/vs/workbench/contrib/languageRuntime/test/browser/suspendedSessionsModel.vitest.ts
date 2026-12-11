@@ -1,0 +1,104 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { buildSessionGroups, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
+
+function session(sessionId: string, state: RuntimeState, canSuspend = true): ILanguageRuntimeSession {
+	return stubInterface<ILanguageRuntimeSession>({
+		sessionId,
+		getRuntimeState: () => state,
+		dynState: { sessionName: sessionId } as ILanguageRuntimeSession['dynState'],
+		runtimeMetadata: { languageId: 'r' } as ILanguageRuntimeMetadata,
+		checkSuspend: canSuspend ? vi.fn() : undefined,
+		lastUsed: 0,
+		restoreProgress: undefined,
+	});
+}
+
+function record(sessionId: string, overrides: Partial<IRuntimeSuspendedSessionInfo> = {}): IRuntimeSuspendedSessionInfo {
+	return {
+		sessionId,
+		sessionName: sessionId,
+		languageId: 'python',
+		state: 'suspended',
+		reason: 'user',
+		inCurrentWorkspace: false,
+		skipped: [],
+		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
+		...overrides,
+	};
+}
+
+/** Reduces groups to labels and each row's name, status and actions. */
+function summarize(groups: ISessionGroup[]) {
+	return groups.map(group => ({
+		label: group.label,
+		rows: group.rows.map(row => `${row.name}: ${row.status} [${row.actions.join(' ')}]`),
+	}));
+}
+
+describe('buildSessionGroups', () => {
+	it('groups sessions by where they live and offers the actions each allows', () => {
+		const groups = buildSessionGroups(
+			[
+				session('idle', RuntimeState.Idle),
+				session('busy', RuntimeState.Busy),
+				session('fixed', RuntimeState.Idle, false),
+				session('exited', RuntimeState.Exited),
+				session('sleeping', RuntimeState.Suspended),
+			],
+			[
+				record('sleeping', { inCurrentWorkspace: true, diskBytes: 10 }),
+				record('here', { inCurrentWorkspace: true }),
+				record('here-notebook', {
+					inCurrentWorkspace: true,
+					sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook } as IRuntimeSessionMetadata,
+				}),
+				record('empty-window'),
+				record('churn', { workspaceUri: 'file:///projects/churn' }),
+				record('labeled', { workspaceUri: 'file:///projects/x', workspaceLabel: 'Alpha' }),
+				record('taken', { workspaceUri: 'file:///projects/x', workspaceLabel: 'Alpha', state: 'resuming' }),
+			],
+			new Map([['idle', 100]]),
+		);
+
+		expect(summarize(groups)).toEqual([
+			{
+				label: 'Active in This Workspace', rows: [
+					'idle: Idle [suspend delete]',
+					'busy: Busy; can\'t suspend now [delete]',
+					'fixed: Can\'t be suspended [delete]',
+				]
+			},
+			{
+				label: 'Suspended in This Workspace', rows: [
+					'sleeping: Suspended [resume delete]',
+					'here: Suspended [resume delete]',
+					'here-notebook: Suspended [delete]',
+				]
+			},
+			{
+				label: 'Suspended in Alpha', rows: [
+					'labeled: Suspended [open adopt delete]',
+					'taken: In use by another window []',
+				]
+			},
+			{ label: 'Suspended in churn', rows: ['churn: Suspended [open adopt delete]'] },
+			{ label: 'No Folder', rows: ['empty-window: Suspended [adopt delete]'] },
+		]);
+		expect([groups[0].rows[0].size, groups[1].rows[0].size]).toEqual([
+			{ memoryBytes: 100 },
+			{ diskBytes: 10, memoryBytes: undefined },
+		]);
+	});
+
+	it('returns no groups when there are no sessions', () => {
+		expect(buildSessionGroups([], [], new Map())).toEqual([]);
+	});
+});

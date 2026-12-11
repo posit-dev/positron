@@ -234,6 +234,9 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 				contribution: positron.runtime.RuntimePickerContribution
 			): vscode.Disposable {
 				return extHostLanguageRuntime.registerRuntimePickerContribution(contribution);
+			},
+			registerSuspendStoreProvider(provider: positron.SuspendStoreProvider): vscode.Disposable {
+				return extHostLanguageRuntime.registerSuspendStoreProvider(provider);
 			}
 		};
 

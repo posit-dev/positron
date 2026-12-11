@@ -299,6 +299,14 @@ export const ActionBar = (props: ActionBarProps) => {
 						setCanShutdown(false);
 						setCanStart(true);
 						break;
+
+					// Restarting a suspended session discards its snapshot.
+					case RuntimeState.Suspending:
+					case RuntimeState.Suspended:
+						setInterruptible(false);
+						setCanShutdown(state === RuntimeState.Suspended);
+						setCanStart(false);
+						break;
 				}
 			}));
 

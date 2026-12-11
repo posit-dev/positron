@@ -639,6 +639,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/services/runtimeSuspendStore",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/services/positronNewProject",
 			"project": "vscode-workbench"
 		},

@@ -4,12 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Barrier, DeferredPromise, timeout } from '../../../../../base/common/async.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { isWeb } from '../../../../../base/common/platform.js';
 import { arch as systemArch } from '../../../../../base/common/process.js';
-import { IConfigurationOverrides, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ConfigurationTarget, IConfigurationOverrides, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IEphemeralStateService } from '../../../../../platform/ephemeralState/common/ephemeralState.js';
 import { ExtensionIdentifier, IExtensionDescription } from '../../../../../platform/extensions/common/extensions.js';
@@ -37,7 +38,10 @@ import {
 	RuntimeStartupPhase,
 	RuntimeState,
 } from '../../../languageRuntime/common/languageRuntimeService.js';
-import { ILifecycleService } from '../../../lifecycle/common/lifecycle.js';
+import { BeforeShutdownEvent, ILifecycleService, ShutdownReason } from '../../../lifecycle/common/lifecycle.js';
+import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
+import { IPositronModalDialogsService } from '../../../positronModalDialogs/common/positronModalDialogs.js';
+import { ExecutionEntryType, IExecutionHistoryEntry, IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
 import { IPathService } from '../../../path/common/pathService.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../positronNewFolder/common/positronNewFolder.js';
 import { ILanguageRuntimeSession, ILanguageRuntimeSessionStateEvent, INotebookLanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, SessionStartReasonId } from '../../../runtimeSession/common/runtimeSessionService.js';
@@ -1542,6 +1546,330 @@ describe('RuntimeStartupService - reconnect after a reload', () => {
 		const other = await startConsole(2);
 
 		await vi.waitFor(() => expect(savedSessionIds()).toEqual([other.sessionId]));
+	});
+});
+
+describe('RuntimeStartupService - suspended sessions', () => {
+	const ephemeralState = new Map<string, unknown>();
+	const beforeShutdown = new Emitter<BeforeShutdownEvent>();
+	/** The execution history of each session, by session ID. */
+	const histories = new Map<string, unknown[]>();
+	const showPrompt = vi.fn<(options: { primaryButtonTitle: string; secondaryButtonTitle: string; tertiaryButtonTitle: string }) => Promise<string | undefined>>();
+	const executeCommand = vi.fn<(id: string, ...args: unknown[]) => Promise<unknown>>();
+	const pruneStorage = vi.fn<(sessions: SerializedSessionMetadata[]) => void>();
+
+	const ctx = startupTestContainer()
+		.stub(IEphemeralStateService, {
+			getItem: async <T>(key: string) => ephemeralState.get(key) as T | undefined,
+			setItem: async (key: string, value: unknown) => { ephemeralState.set(key, value); },
+			removeItem: async (key: string) => { ephemeralState.delete(key); },
+		})
+		.stub(ILifecycleService, {
+			onBeforeShutdown: beforeShutdown.event,
+			onWillShutdown: Event.None,
+		})
+		.stub(IPositronNewFolderService, {
+			onDidChangeNewFolderStartupPhase: Event.None,
+			startupPhase: NewFolderStartupPhase.Complete,
+			initTasksComplete: stubInterface<Barrier>({ isOpen: () => true }),
+		})
+		.stub(IRuntimeDiscoveryCache, createTestCache())
+		.stub(IPositronModalDialogsService, { showThreeButtonModalDialogPrompt: showPrompt })
+		.stub(IExecutionHistoryService, {
+			getExecutionEntries: (sessionId: string) => (histories.get(sessionId) ?? []) as IExecutionHistoryEntry<unknown>[],
+			pruneStorage,
+			deleteSessionHistory: () => { },
+		})
+		.stub(ICommandService, { executeCommand })
+		.build();
+
+	let config: TestConfigurationService;
+
+	beforeEach(() => {
+		ephemeralState.clear();
+		histories.clear();
+		showPrompt.mockReset();
+		executeCommand.mockReset().mockResolvedValue(undefined);
+		pruneStorage.mockReset();
+		config = new TestConfigurationService({
+			kernelSupervisor: { suspend: { enabled: true }, shutdownAction: 'ask' },
+		});
+		vi.spyOn(config, 'updateValue').mockImplementation((key, value) => config.setUserConfiguration(key, value));
+		ctx.instantiationService.stub(IConfigurationService, config);
+	});
+
+	/** A console that can be suspended. Restored with `restoredSuspended`, it starts suspended, as the supervisor restores it. */
+	class SuspendableTestSession extends TestLanguageRuntimeSession {
+		constructor(metadata: IRuntimeSessionMetadata, runtimeMetadata: ILanguageRuntimeMetadata, private _restoredSuspended = false) {
+			super(metadata, runtimeMetadata);
+		}
+
+		async checkSuspend() {
+			return { blockers: [] };
+		}
+
+		override async start() {
+			if (this._restoredSuspended) {
+				this._restoredSuspended = false;
+				this.setRuntimeState(RuntimeState.Suspended);
+				return { banner: '', implementation_version: '', language_version: '' };
+			}
+			return super.start();
+		}
+	}
+
+	/** The persisted sessions' IDs. */
+	function persistedSessionIds(): string[] {
+		const stored = ctx.get(IStorageService).get('positron.workspaceSessionList.v3', StorageScope.WORKSPACE);
+		return (JSON.parse(stored ?? '[]') as SerializedSessionMetadata[]).map(session => session.metadata.sessionId);
+	}
+
+	/** The ephemeral sessions' IDs. */
+	function ephemeralSessionIds(): string[] {
+		const saved = ([...ephemeralState.values()][0] ?? []) as SerializedSessionMetadata[];
+		return saved.map(session => session.metadata.sessionId);
+	}
+
+	/** Starts a console that can be suspended, in a window whose sessions don't outlive it. */
+	async function startConsole(): Promise<SuspendableTestSession> {
+		vi.spyOn(TestRuntimeSessionManager.instance, 'createSession').mockImplementation(async (runtimeMetadata, sessionMetadata) =>
+			new SuspendableTestSession(sessionMetadata, runtimeMetadata));
+		const runtime = createTestLanguageRuntimeMetadata(
+			ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables, { runtime });
+		await vi.waitFor(() => expect(session.getRuntimeState()).toBe(RuntimeState.Ready));
+		return session as SuspendableTestSession;
+	}
+
+	/** Closes the window. Resolves to whether the close was vetoed. */
+	async function close(reason = ShutdownReason.CLOSE): Promise<boolean> {
+		const vetoes: (boolean | Promise<boolean>)[] = [];
+		beforeShutdown.fire({ reason, veto: value => vetoes.push(value) });
+		return (await Promise.all(vetoes)).some(veto => veto);
+	}
+
+	describe('saved sessions', () => {
+		it('saves a suspended console with the persisted sessions', async () => {
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startConsole();
+			expect(ephemeralSessionIds()).toEqual([session.sessionId]);
+
+			await session.suspend(false);
+
+			await vi.waitFor(() => expect(persistedSessionIds()).toEqual([session.sessionId]));
+			expect(ephemeralSessionIds()).toEqual([]);
+		});
+
+		it('keeps a suspended console with the ephemeral sessions in an empty window', async () => {
+			vi.spyOn(ctx.get(IWorkspaceContextService), 'getWorkbenchState').mockReturnValue(WorkbenchState.EMPTY);
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startConsole();
+
+			await session.suspend(false);
+
+			await vi.waitFor(() => expect(ephemeralSessionIds()).toEqual([session.sessionId]));
+			expect(persistedSessionIds()).toEqual([]);
+		});
+
+		it('saves running consoles with the persisted sessions on close when the supervisor suspends them', async () => {
+			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: true }, shutdownAction: 'suspend' });
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
+			expect(ephemeralSessionIds()).toEqual([]);
+		});
+
+		it('does not save running consoles on close in an empty window', async () => {
+			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: true }, shutdownAction: 'suspend' });
+			vi.spyOn(ctx.get(IWorkspaceContextService), 'getWorkbenchState').mockReturnValue(WorkbenchState.EMPTY);
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(persistedSessionIds()).toEqual([]);
+		});
+	});
+
+	(isWeb ? describe.skip : describe)('first close', () => {
+		/** Starts a console that has run code. */
+		async function startUsedConsole() {
+			const session = await startConsole();
+			histories.set(session.sessionId, [
+				{ outputType: ExecutionEntryType.Startup },
+				{ outputType: ExecutionEntryType.Execution },
+			]);
+			return session;
+		}
+
+		it('does not ask when no session has run code', async () => {
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startConsole();
+			histories.set(session.sessionId, [{ outputType: ExecutionEntryType.Startup }]);
+
+			expect(await close()).toBe(false);
+
+			expect(showPrompt).not.toHaveBeenCalled();
+			expect(config.updateValue).not.toHaveBeenCalled();
+		});
+
+		it('does not ask when the window reloads', async () => {
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole();
+
+			expect(await close(ShutdownReason.RELOAD)).toBe(false);
+
+			expect(showPrompt).not.toHaveBeenCalled();
+		});
+
+		it('does not ask when sessions can\'t be suspended', async () => {
+			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: false }, shutdownAction: 'ask' });
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole();
+
+			expect(await close(ShutdownReason.QUIT)).toBe(false);
+
+			expect(showPrompt).not.toHaveBeenCalled();
+		});
+
+		it('saves the sessions for next time when the user picks Save Sessions', async () => {
+			showPrompt.mockImplementation(async options => options.primaryButtonTitle);
+			const pushed = new DeferredPromise<void>();
+			executeCommand.mockReturnValue(pushed.p);
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startUsedConsole();
+
+			let closed = false;
+			const closing = close().then(veto => { closed = true; return veto; });
+
+			// The window closes only once the supervisor has the answer.
+			await vi.waitFor(() => expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'suspend'));
+			expect(closed).toBe(false);
+			pushed.complete();
+			expect(await closing).toBe(false);
+
+			expect(config.updateValue).toHaveBeenCalledWith('kernelSupervisor.shutdownAction', 'suspend', ConfigurationTarget.USER);
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
+		});
+
+		it('ends the sessions when the user picks Don\'t Save', async () => {
+			showPrompt.mockImplementation(async options => options.secondaryButtonTitle);
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(config.updateValue).toHaveBeenCalledWith('kernelSupervisor.shutdownAction', 'exit', ConfigurationTarget.USER);
+			expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'exit');
+			expect(persistedSessionIds()).toEqual([]);
+		});
+
+		it.each([
+			{ answer: 'Cancel', pick: (options: { tertiaryButtonTitle: string }) => options.tertiaryButtonTitle },
+			{ answer: 'dismissed', pick: () => undefined },
+		])('keeps the window open and asks again next time when the prompt is $answer', async ({ pick }) => {
+			showPrompt.mockImplementation(async options => pick(options));
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startUsedConsole();
+
+			expect(await close()).toBe(true);
+
+			expect(config.updateValue).not.toHaveBeenCalled();
+			expect(ephemeralSessionIds()).toEqual([session.sessionId]);
+		});
+	});
+
+	describe('startup', () => {
+		/** Saves a console as the window saved it, and restores it suspended. */
+		function saveConsole(sessionState: RuntimeState): string {
+			const sessionId = 'suspended-console';
+			const runtimeMetadata = createTestLanguageRuntimeMetadata(
+				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+			const session: SerializedSessionMetadata = {
+				sessionName: 'console',
+				metadata: {
+					sessionId,
+					sessionMode: LanguageRuntimeSessionMode.Console,
+					notebookUri: undefined,
+					createdTimestamp: 0,
+					startReason: 'test',
+					owner: 'user',
+				},
+				sessionState,
+				lastUsed: 1,
+				isLastActiveConsole: true,
+				runtimeMetadata,
+				workingDirectory: '/',
+				hasConsole: true,
+				localWindowId: 'window-1',
+			};
+			ctx.get(IStorageService).store('positron.workspaceSessionList.v3', JSON.stringify([session]),
+				StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
+				ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
+			return sessionId;
+		}
+
+		/** Opens the folder and records the startup phases and whether a runtime was started for it. */
+		function openFolder() {
+			const phases: RuntimeStartupPhase[] = [];
+			ctx.disposables.add(ctx.get(ILanguageRuntimeService).onDidChangeRuntimeStartupPhase(phase => phases.push(phase)));
+			const internals = RuntimeStartupService.prototype as unknown as {
+				startRecommendedLanguageRuntimes(): Promise<void>;
+				discoverAllRuntimes(): Promise<void>;
+			};
+			const startRecommended = vi.spyOn(internals, 'startRecommendedLanguageRuntimes').mockResolvedValue();
+			const discovered = new DeferredPromise<void>();
+			vi.spyOn(internals, 'discoverAllRuntimes').mockImplementation(async () => discovered.complete());
+
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const extensionPoint = ExtensionsRegistry.getExtensionPoints().find(point => point.name === 'languageRuntimes')!;
+			extensionPoint.acceptUsers([{
+				description: stubInterface<IExtensionDescription>({ identifier: new ExtensionIdentifier('test-extension') }),
+				value: [{ languageId: 'test' }],
+				collector: stubInterface<ExtensionMessageCollector>(),
+			}]);
+			ctx.disposables.add(toDisposable(() => extensionPoint.acceptUsers([])));
+			return { phases, startRecommended, discovered: discovered.p };
+		}
+
+		it('resumes a console suspended after it was saved before starting other runtimes', async () => {
+			const sessionId = saveConsole(RuntimeState.Idle);
+
+			const { phases, startRecommended, discovered } = openFolder();
+			await discovered;
+
+			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).not.toBe(RuntimeState.Suspended);
+			expect(phases.indexOf(RuntimeStartupPhase.Resuming)).toBeGreaterThan(phases.indexOf(RuntimeStartupPhase.Reconnecting));
+			expect(phases.lastIndexOf(RuntimeStartupPhase.Starting)).toBeGreaterThan(phases.indexOf(RuntimeStartupPhase.Resuming));
+			expect(startRecommended).not.toHaveBeenCalled();
+		});
+
+		it('leaves a console the user suspended suspended, and starts other runtimes', async () => {
+			const sessionId = saveConsole(RuntimeState.Suspended);
+
+			const { phases, startRecommended, discovered } = openFolder();
+			await discovered;
+
+			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).toBe(RuntimeState.Suspended);
+			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
+			expect(startRecommended).toHaveBeenCalled();
+			expect(pruneStorage).toHaveBeenCalledWith([expect.objectContaining({ metadata: expect.objectContaining({ sessionId }) })]);
+		});
+
+		it('never resumes sessions in an empty window', async () => {
+			vi.spyOn(ctx.get(IWorkspaceContextService), 'getWorkbenchState').mockReturnValue(WorkbenchState.EMPTY);
+			const sessionId = saveConsole(RuntimeState.Idle);
+
+			const { phases, discovered } = openFolder();
+			await discovered;
+
+			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).toBe(RuntimeState.Suspended);
+			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
+		});
 	});
 });
 

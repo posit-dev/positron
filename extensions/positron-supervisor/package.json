@@ -185,6 +185,22 @@
           ],
           "default": "skip",
           "description": "%configuration.suspend.unserializableObjects.description%"
+        },
+        "kernelSupervisor.shutdownAction": {
+          "scope": "window",
+          "type": "string",
+          "enum": [
+            "ask",
+            "exit",
+            "suspend"
+          ],
+          "enumDescriptions": [
+            "%configuration.shutdownAction.ask.description%",
+            "%configuration.shutdownAction.exit.description%",
+            "%configuration.shutdownAction.suspend.description%"
+          ],
+          "default": "ask",
+          "description": "%configuration.shutdownAction.description%"
         }
       }
     },

@@ -8,6 +8,7 @@ import * as nls from '../../../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationNode, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
+import { SerializedSessionMetadata } from '../../runtimeStartup/common/runtimeStartupService.js';
 
 export const IExecutionHistoryService = createDecorator<IExecutionHistoryService>('executionHistoryService');
 
@@ -212,6 +213,20 @@ export interface IExecutionHistoryService extends IDisposable {
 	 * @returns An array of language IDs that have at least one input history entry.
 	 */
 	getAvailableLanguages(): string[];
+
+	/**
+	 * Deletes the history of sessions that are neither active nor restored.
+	 *
+	 * @param sessions The sessions that have been or will be restored
+	 */
+	pruneStorage(sessions: SerializedSessionMetadata[]): void;
+
+	/**
+	 * Permanently deletes the input and execution history of a session.
+	 *
+	 * @param sessionId The ID of the session
+	 */
+	deleteSessionHistory(sessionId: string): void;
 }
 
 export const replConfigurationBaseNode = Object.freeze<IConfigurationNode>({

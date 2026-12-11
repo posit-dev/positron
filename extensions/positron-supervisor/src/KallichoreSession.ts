@@ -74,7 +74,7 @@ function toVarAction({ action, name, value }: SourcedVarAction): VarAction {
  * The key that identifies this window's workspace in the suspend store: the
  * `.code-workspace` file or the folder, or undefined for an empty window.
  */
-function workspaceKey(): string | undefined {
+export function workspaceKey(): string | undefined {
 	const file = vscode.workspace.workspaceFile;
 	if (file && file.scheme !== 'untitled') {
 		return file.toString();
@@ -91,6 +91,20 @@ function unserializableAction(): UnserializableAction {
 /** Describes blockers for a person. */
 function describeBlockers(blockers: Blocker[]): string {
 	return blockers.map(b => b.objects?.length ? `${b.message} (${b.objects.join(', ')})` : b.message).join('; ');
+}
+
+/**
+ * The error for a failed suspend request. A supervisor started without suspend
+ * gives an error named `SuspendDisabled`, which Positron offers to fix by
+ * restarting the supervisor.
+ */
+function suspendRequestError(err: unknown): Error {
+	if (isAxiosError(err) && err.response?.data?.code === 'suspend_disabled') {
+		const error = new Error(vscode.l10n.t('Suspend is turned on, but the supervisor was started without it. Restart the supervisor to use it.'));
+		error.name = 'SuspendDisabled';
+		return error;
+	}
+	return new Error(summarizeError(err));
 }
 
 /** An environment variable action, with what asked for it. */
@@ -1013,7 +1027,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			if (isAxiosError(err) && err.response?.status === 409) {
 				return err.response.data as SuspendCheck;
 			}
-			throw new Error(summarizeError(err));
+			throw suspendRequestError(err);
 		}
 	}
 
@@ -1042,7 +1056,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				throw new Error(vscode.l10n.t('{0} can\'t be suspended: {1}',
 					this.dynState.sessionName, describeBlockers(check.blockers)));
 			}
-			throw new Error(summarizeError(err));
+			throw suspendRequestError(err);
 		}
 		return outcome.promise;
 	}
@@ -1066,10 +1080,14 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		}
 		const launch = await this.buildNewSession(kernelSpec, this.mcpWorkspaceId);
 		this.onStateChange(positron.RuntimeState.Starting, 'resuming');
+		// Progress from the kernel is newer than the snapshot in the response.
+		let progressReceived = false;
+		const progressListener = this._restoreProgress.event(() => progressReceived = true);
 		let result;
 		try {
 			result = (await this._api.resumeSession(this.metadata.sessionId, { launch, background: true })).data;
 		} catch (err) {
+			progressListener.dispose();
 			this.onStateChange(positron.RuntimeState.Suspended, 'resume failed');
 			const message = isAxiosError(err) ? err.response?.data?.error?.message : undefined;
 			throw new Error(message ?? summarizeError(err));
@@ -1081,7 +1099,10 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		for (const warning of result.warnings ?? []) {
 			this.log(`Resume: ${warning}`, vscode.LogLevel.Warning);
 		}
-		this._restoreProgress.fire(result.restore as positron.RuntimeRestoreProgress);
+		progressListener.dispose();
+		if (!progressReceived) {
+			this._restoreProgress.fire(result.restore as positron.RuntimeRestoreProgress);
+		}
 		const info = this.runtimeInfoFromKernelInfo(result.kernel_info as KernelInfoReply);
 		this.markReady('resumed');
 		return info;
@@ -2200,8 +2221,11 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 */
 	async restart(workingDirectory?: string): Promise<void> {
 		// Remember that we're restarting so that when the exit event arrives,
-		// we can label it as such
-		this._exitReason = positron.RuntimeExitReason.Restart;
+		// we can label it as such. A suspended session has no process to exit;
+		// restarting it discards its saved state.
+		if (this._runtimeState !== positron.RuntimeState.Suspended) {
+			this._exitReason = positron.RuntimeExitReason.Restart;
+		}
 
 		// Perform the restart
 		this._restarting = true;
@@ -2233,6 +2257,11 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				};
 			}
 			await this._api.restartSession(this.metadata.sessionId, restart);
+
+			// After a window reload a suspended session has no websocket yet.
+			if (!this._socket) {
+				await this.connect();
+			}
 
 			// Mark ready after a successful restart
 			this.markReady('restart complete');

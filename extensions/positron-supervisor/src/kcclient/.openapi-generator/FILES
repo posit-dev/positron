@@ -24,6 +24,7 @@ docs/McpWorkspaceRegistration.md
 docs/McpWorkspaceStatus.md
 docs/NewSession.md
 docs/NewSession200Response.md
+docs/ReassignSession.md
 docs/ResourceUsage.md
 docs/RestartSession.md
 docs/RestoreAction.md
@@ -35,6 +36,8 @@ docs/ServerStatus.md
 docs/SessionList.md
 docs/SessionMode.md
 docs/SessionSuspendResult.md
+docs/ShutdownAction.md
+docs/ShutdownServer.md
 docs/SkippedObject.md
 docs/StartupEnvironment.md
 docs/StartupError.md

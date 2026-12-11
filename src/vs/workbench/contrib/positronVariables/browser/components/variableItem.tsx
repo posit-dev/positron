@@ -170,6 +170,8 @@ export const VariableItem = (props: VariableItemProps) => {
 		(loadState === VariableLoadState.Pending || loadState === VariableLoadState.Failed);
 	const loadNow = () => restore?.('load', [props.variableItem.displayName]).catch(err =>
 		services.notificationService.error(err));
+	const discard = () => restore?.('discard', [props.variableItem.displayName]).catch(err =>
+		services.notificationService.error(err));
 
 	/**
 	 * onDoubleClick handler.
@@ -315,6 +317,16 @@ export const VariableItem = (props: VariableItemProps) => {
 				class: undefined,
 				enabled: true,
 				run: loadNow
+			});
+		}
+		if (canLoadNow && loadState === VariableLoadState.Failed) {
+			actions.push({
+				id: 'positron.variables.discard',
+				label: localize('positron.variables.discardObject', "Discard"),
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				run: discard
 			});
 		}
 
