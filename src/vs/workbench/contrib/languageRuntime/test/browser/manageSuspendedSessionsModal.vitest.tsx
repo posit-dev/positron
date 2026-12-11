@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { screen, waitFor, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
+import { userEvent, UserEvent } from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
 import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -94,20 +94,50 @@ describe('Manage Suspended Sessions dialog', () => {
 		return services;
 	}
 
-	it('lists sessions by workspace with their actions', async () => {
-		show();
+	/** Opens the fold over other workspaces' sessions. */
+	async function expandOthers(user: Pick<UserEvent, 'click'> = userEvent) {
+		await user.click(await screen.findByRole('button', { name: 'Suspended in Other Workspaces (2KB)' }));
+	}
 
-		expect(await screen.findByRole('heading', { name: 'Suspended in churn' })).toBeInTheDocument();
-
-		expect({
+	/** The headings, and the names of the row buttons, in the list. */
+	function listContents() {
+		return {
 			sections: screen.getAllByRole('heading').map(h => h.textContent),
 			rows: screen.getAllByRole('button').filter(b => b.tabIndex === -1).map(b => b.getAttribute('aria-label')),
-			disk: [screen.getByText('2KB'), screen.getByText('of 4KB'), screen.getByText('used by 1 suspended session')].length,
-		}).toEqual({
-			sections: ['Active in This Workspace', 'Suspended in churn'],
-			rows: ['Suspend R 4.5', 'Quit R 4.5', 'Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
-			disk: 3,
+		};
+	}
+
+	it('lists sessions in foldable sections, with other workspaces folded', async () => {
+		show();
+		const fold = await screen.findByRole('button', { name: 'Suspended in Other Workspaces (2KB)' });
+		const collapsed = { ...listContents(), expanded: fold.getAttribute('aria-expanded') };
+
+		await expandOthers();
+
+		expect({ collapsed, expanded: listContents() }).toEqual({
+			collapsed: {
+				sections: ['Active in This Workspace', 'Suspended in Other Workspaces (2KB)'],
+				rows: ['Suspend R 4.5', 'Quit R 4.5'],
+				expanded: 'false',
+			},
+			expanded: {
+				sections: ['Active in This Workspace', 'Suspended in Other Workspaces (2KB)', 'churn (2KB)'],
+				rows: ['Suspend R 4.5', 'Quit R 4.5', 'Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
+			},
 		});
+		expect(screen.getByText('of 4KB')).toBeInTheDocument();
+		expect(screen.getByText('used by 1 suspended session')).toBeInTheDocument();
+
+		// Enter on the focused fold toggles it, rather than reaching the list.
+		screen.getByRole('button', { name: 'Suspended in Other Workspaces (2KB)' }).focus();
+		await userEvent.keyboard('{Enter}');
+		expect(screen.queryByRole('heading', { name: 'churn (2KB)' })).not.toBeInTheDocument();
+
+		// The sections of this workspace fold the same way, and start open.
+		const active = screen.getByRole('button', { name: 'Active in This Workspace' });
+		expect(active).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.click(active);
+		expect(screen.queryByRole('button', { name: 'Suspend R 4.5' })).not.toBeInTheDocument();
 	});
 
 	it('counts only active sessions toward memory', async () => {
@@ -126,7 +156,8 @@ describe('Manage Suspended Sessions dialog', () => {
 		const services = show();
 		// One user-event instance, so the held modifier applies to the click.
 		const user = userEvent.setup();
-		await user.click(await screen.findByText('R 4.5'));
+		await expandOthers(user);
+		await user.click(screen.getByText('R 4.5'));
 		await user.keyboard(`{${addKey}>}`);
 		await user.click(screen.getByText('Python 3.12'));
 		await user.keyboard(`{/${addKey}}`);
@@ -163,7 +194,8 @@ describe('Manage Suspended Sessions dialog', () => {
 
 	it('deletes a stored session only after confirmation', async () => {
 		const services = show({ confirmed: false });
-		await userEvent.click(await screen.findByRole('button', { name: 'Delete Python 3.12' }));
+		await expandOthers();
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Python 3.12' }));
 		expect(services.suspendStoreService.deleteSuspendedSession).not.toHaveBeenCalled();
 
 		(services.modalDialogsService.showSimpleModalDialogPrompt as ReturnType<typeof vi.fn>).mockResolvedValue(true);
@@ -175,7 +207,8 @@ describe('Manage Suspended Sessions dialog', () => {
 	it('adopts a session from another workspace and reports a failure', async () => {
 		const services = show({ adoptError: new Error('Held by another window') });
 
-		await userEvent.click(await screen.findByRole('button', { name: 'Open Here Python 3.12' }));
+		await expandOthers();
+		await userEvent.click(screen.getByRole('button', { name: 'Open Here Python 3.12' }));
 
 		await waitFor(() => expect(services.notificationService.error).toHaveBeenCalledWith('Held by another window'));
 		expect(services.suspendStoreService.adoptSuspendedSession).toHaveBeenCalledWith('other');

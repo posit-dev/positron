@@ -36,8 +36,8 @@ export interface ISessionRow {
 /** A labeled group of rows. */
 export interface ISessionGroup {
 	readonly label: string;
-	/** Set for another workspace's group: the workspace's folder name. */
-	readonly folder?: string;
+	/** Set for another workspace's group, whose label is the workspace's folder name or "No Folder". */
+	readonly otherWorkspace?: { readonly hasFolder: boolean };
 	readonly rows: readonly ISessionRow[];
 }
 
@@ -113,9 +113,9 @@ export function buildSessionGroups(
 ): ISessionGroup[] {
 	const recordsById = new Map(records.map(record => [record.sessionId, record]));
 	const groups: ISessionGroup[] = [];
-	const addGroup = (label: string, rows: ISessionRow[], folder?: string) => {
+	const addGroup = (label: string, rows: ISessionRow[], otherWorkspace?: ISessionGroup['otherWorkspace']) => {
 		if (rows.length) {
-			groups.push({ label, folder, rows });
+			groups.push({ label, otherWorkspace, rows });
 		}
 	};
 
@@ -160,15 +160,10 @@ export function buildSessionGroups(
 	addGroup(localize('positron.suspendedSessions.suspendedHere', "Suspended in This Workspace"), suspendedHere);
 
 	const others = new Map<string, ISessionRow[]>();
-	const folders = new Map<string, string>();
 	const noFolder = localize('positron.suspendedSessions.noFolder', "No Folder");
 	for (const record of unlisted.filter(record => !record.inCurrentWorkspace)) {
-		let label = noFolder;
-		if (record.workspaceUri) {
-			const folder = record.workspaceLabel ?? basename(URI.parse(record.workspaceUri));
-			label = localize('positron.suspendedSessions.otherWorkspace', "Suspended in {0}", folder);
-			folders.set(label, folder);
-		}
+		const label = record.workspaceUri ?
+			record.workspaceLabel ?? basename(URI.parse(record.workspaceUri)) : noFolder;
 		const actions: SessionRowAction[] = record.workspaceUri ? ['open'] : [];
 		if (isConsole(record)) {
 			actions.push('adopt');
@@ -178,7 +173,7 @@ export function buildSessionGroups(
 	}
 	const byLabel = (a: string, b: string) => Number(a === noFolder) - Number(b === noFolder) || a.localeCompare(b);
 	for (const label of [...others.keys()].sort(byLabel)) {
-		addGroup(label, others.get(label)!, folders.get(label));
+		addGroup(label, others.get(label)!, { hasFolder: label !== noFolder });
 	}
 	return groups;
 }

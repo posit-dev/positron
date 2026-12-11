@@ -90,8 +90,9 @@ test.describe('Sessions: Manage Suspended Sessions', {
 
 		await test.step('Open the session here', async () => {
 			const dialog = await openManager(app);
+			await dialog.getByRole('button', { name: /^Suspended in Other Workspaces / }).click();
 			await dialog.getByRole('button', { name: /^Open Here / }).click();
-			await expect(dialog.getByRole('heading', { name: 'Suspended in test-files' })).toHaveCount(0, { timeout: 60000 });
+			await expect(dialog.getByRole('heading', { name: /^test-files / })).toHaveCount(0, { timeout: 60000 });
 			await expect(dialog.getByText('Idle')).not.toHaveCount(0);
 			await closeManager(app);
 			await variables.expectVariableToBe('y', '7');

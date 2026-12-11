@@ -76,13 +76,23 @@ function describeSize(row: ISessionRow): string | undefined {
 		localize('positron.suspendedSessions.disk', "{0} on disk", formatSize(disk));
 }
 
-/** A group's heading; another workspace's group shows a folder icon before its name. */
-function renderGroupLabel({ label, folder }: ISessionGroup) {
-	if (!folder) {
-		return label;
-	}
-	const [before, after] = localize('positron.suspendedSessions.otherWorkspace', "Suspended in {0}").split('{0}');
-	return <>{before}<span aria-hidden='true' className='codicon codicon-folder' />{folder}{after}</>;
+/** A heading in the session list: a foldable section, or a workspace in the other workspaces' section. */
+type SessionSection =
+	| { readonly kind: 'fold'; readonly key: string; readonly text: string }
+	| { readonly kind: 'workspace'; readonly group: ISessionGroup };
+
+/** The key of the section that holds other workspaces' sessions, folded at first. */
+const OTHER_WORKSPACES = 'other-workspaces';
+
+/** The disk space the rows' saved state uses. */
+function diskTotal(rows: readonly ISessionRow[]) {
+	return rows.reduce((sum, row) => sum + (row.size?.diskBytes ?? 0), 0);
+}
+
+/** A heading's text: its label, and for suspended sessions the disk space they use. */
+function sectionText(label: string, rows: readonly ISessionRow[]) {
+	return !rows.some(row => row.suspended) ? label :
+		localize('positron.suspendedSessions.sectionSize', "{0} ({1})", label, formatSize(diskTotal(rows)));
 }
 
 
@@ -125,10 +135,12 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 	const [sessions, setSessions] = useState(() => [...services.runtimeSessionService.activeSessions]);
 	const detailsRef = useRef<HTMLButtonElement>(null);
 
-	const list = useMemo(() => new PositronListInstance<ISessionRow, ISessionGroup>({
+	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set([OTHER_WORKSPACES]));
+
+	const list = useMemo(() => new PositronListInstance<ISessionRow, SessionSection>({
 		itemRenderer: () => null,
 		itemHeight: ITEM_HEIGHT,
-		sectionRenderer: group => <h3 className='session-section'>{renderGroupLabel(group)}</h3>,
+		sectionRenderer: () => null,
 		sectionHeight: SECTION_HEIGHT,
 		selectionMode: 'list-multiple-selection',
 		getItemKey: row => row.sessionId,
@@ -182,12 +194,27 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		return buildSessionGroups(sessions, records, memory);
 	}, [sessions, records, snapshot]);
 
-	useEffect(() => {
-		list.setEntries(groups.flatMap((group): ListEntry<ISessionRow, ISessionGroup>[] => [
-			{ kind: 'section', section: group },
-			...group.rows.map(row => ({ kind: 'item' as const, item: row })),
-		]));
-	}, [list, groups]);
+	// Each section folds; other workspaces' sessions, which rarely matter here, share one section.
+	const entries = useMemo(() => {
+		type Entry = ListEntry<ISessionRow, SessionSection>;
+		const items = (rows: readonly ISessionRow[]): Entry[] => rows.map(row => ({ kind: 'item', item: row }));
+		const fold = (key: string, label: string, rows: readonly ISessionRow[], content: Entry[]): Entry[] => [
+			{ kind: 'section', section: { kind: 'fold', key, text: sectionText(label, rows) } },
+			...collapsed.has(key) ? [] : content,
+		];
+		const others = groups.filter(group => group.otherWorkspace);
+		return [
+			...groups.filter(group => !group.otherWorkspace).flatMap(group => fold(group.label, group.label, group.rows, items(group.rows))),
+			...others.length ? fold(
+				OTHER_WORKSPACES,
+				localize('positron.suspendedSessions.otherWorkspaces', "Suspended in Other Workspaces"),
+				others.flatMap(group => group.rows),
+				others.flatMap((group): Entry[] => [{ kind: 'section', section: { kind: 'workspace', group } }, ...items(group.rows)]),
+			) : [],
+		];
+	}, [groups, collapsed]);
+
+	useEffect(() => list.setEntries(entries), [list, entries]);
 
 	const allRows = groups.flatMap(group => group.rows);
 	const selectedRows = allRows.filter(row => selectedIds.includes(row.sessionId) && row.actions.length);
@@ -305,6 +332,40 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 	};
 	useEffect(() => list.setItemRenderer(renderItem));
 
+	const renderSection = (section: SessionSection) => {
+		if (section.kind === 'workspace') {
+			const { label, otherWorkspace, rows } = section.group;
+			return (
+				<h4 className='session-section nested'>
+					{otherWorkspace?.hasFolder && <span aria-hidden='true' className='codicon codicon-folder' />}
+					{sectionText(label, rows)}
+				</h4>
+			);
+		}
+		const expanded = !collapsed.has(section.key);
+		const toggle = () => setCollapsed(current => {
+			const next = new Set(current);
+			expanded ? next.add(section.key) : next.delete(section.key);
+			return next;
+		});
+		// The list handles Enter and Space for its rows; keep them for the button.
+		return (
+			<h3 className='session-section'>
+				<button
+					aria-expanded={expanded}
+					className='session-fold'
+					type='button'
+					onClick={toggle}
+					onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}
+				>
+					<span aria-hidden='true' className={`codicon codicon-chevron-${expanded ? 'down' : 'right'}`} />
+					{section.text}
+				</button>
+			</h3>
+		);
+	};
+	useEffect(() => list.setSectionRenderer(renderSection));
+
 	const showMemoryDetails = () => {
 		if (!detailsRef.current || !snapshot) {
 			return;
@@ -324,8 +385,8 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 	const selectedMemory = selectedRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
 	const activeRows = allRows.filter(row => !row.suspended);
 	const activeMemory = activeRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
-	const listHeight = groups.length === 0 ? LIST_EMPTY_HEIGHT :
-		Math.min(LIST_MAX_HEIGHT, groups.length * SECTION_HEIGHT + allRows.length * ITEM_HEIGHT);
+	const listHeight = entries.length === 0 ? LIST_EMPTY_HEIGHT : Math.min(LIST_MAX_HEIGHT,
+		entries.reduce((sum, entry) => sum + (entry.kind === 'section' ? SECTION_HEIGHT : ITEM_HEIGHT), 0));
 	return (
 		<PositronDynamicModalDialog
 			content={

@@ -39,7 +39,7 @@ function record(sessionId: string, overrides: Partial<IRuntimeSuspendedSessionIn
 function summarize(groups: ISessionGroup[]) {
 	return groups.map(group => ({
 		label: group.label,
-		...(group.folder && { folder: group.folder }),
+		...(group.otherWorkspace && { otherWorkspace: group.otherWorkspace }),
 		rows: group.rows.map(row => `${row.name}: ${row.status} [${row.actions.join(' ')}]`),
 	}));
 }
@@ -85,13 +85,13 @@ describe('buildSessionGroups', () => {
 				]
 			},
 			{
-				label: 'Suspended in Alpha', folder: 'Alpha', rows: [
+				label: 'Alpha', otherWorkspace: { hasFolder: true }, rows: [
 					'labeled: Suspended [open adopt delete]',
 					'taken: In use by another window []',
 				]
 			},
-			{ label: 'Suspended in churn', folder: 'churn', rows: ['churn: Suspended [open adopt delete]'] },
-			{ label: 'No Folder', rows: ['empty-window: Suspended [adopt delete]'] },
+			{ label: 'churn', otherWorkspace: { hasFolder: true }, rows: ['churn: Suspended [open adopt delete]'] },
+			{ label: 'No Folder', otherWorkspace: { hasFolder: false }, rows: ['empty-window: Suspended [adopt delete]'] },
 		]);
 		expect([groups[0].rows[0].size, groups[1].rows[0].size]).toEqual([
 			{ memoryBytes: 100 },
