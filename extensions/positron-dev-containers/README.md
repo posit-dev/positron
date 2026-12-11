@@ -43,6 +43,34 @@ When you've made changes to your `devcontainer.json` or `Dockerfile`:
 - **Dev Containers: Rebuild Without Cache** - Full rebuild from scratch
 - **Dev Containers: Rebuild and Reopen in Container** - Rebuild and automatically reopen
 
+### Customizations
+
+Positron reads tool customizations from `devcontainer.json`, under `customizations.vscode` (so existing dev containers work unchanged) and `customizations.positron`:
+
+```jsonc
+"customizations": {
+	"vscode": {
+		"extensions": ["ms-python.python", "REditorSupport.r"],
+		"settings": { "editor.tabSize": 2 }
+	},
+	"positron": {
+		// Don't install the R extension; Positron has its own R support
+		"extensions": ["-REditorSupport.r"],
+		"settings": { "editor.tabSize": 4 }
+	}
+}
+```
+
+If only one of the two is present, Positron uses it. If both are present, they are merged and the `positron` values win: a setting or MCP server defined in both comes from `positron`, and `-publisher.name` in `positron` removes an extension listed in `vscode`.
+
+The supported properties are:
+
+- `extensions`: extensions to install from Open VSX. `-publisher.name` removes an extension added by the base image or earlier in the list, and `publisher.name@version` installs a specific version.
+- `settings`: machine settings written into the container.
+- `mcp`: MCP servers (`servers` and `inputs`) added to the container's MCP configuration.
+
+Customizations in the base image's `devcontainer.metadata` label (as set by images and Features built with the dev containers CLI) apply too, before those in `devcontainer.json`. Customizations are applied when Positron first connects to a container, and again whenever they change; settings, MCP servers, and extensions you add or change in the container are kept until then.
+
 ### Key Components
 
 #### Extension Entry Point (`extension.ts`)
@@ -106,3 +134,4 @@ The workflow typically looks like this;
 - Requires Docker or Podman to be installed and running
 - GPU support is platform-dependent
 - Some features have limited support in containers
+- Customizations contributed by Features listed in `devcontainer.json` are not applied (Features baked into the base image are), and `customizations.vscode.devPort` is ignored
