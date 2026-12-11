@@ -90,7 +90,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (special[key]) {
 				if (await special[key].count()) { return { loc: special[key], name: key }; }
 				// ui.sh opens a menu itself, so name the call: without it agents right-clicked by hand.
-				const hint = key === 'menu' ? 'open a context menu with ui.sh click ROLE NAME --right (a menu button\'s with ui.sh choose ROLE NAME ITEM), then read menu or click menuitem NAME --in menu' : undefined;
+				const hint = key === 'menu' ? 'open a context menu with ui.sh click ROLE NAME --right (a menu button\'s with ui.sh click ROLE NAME), then read menu or click menuitem NAME --in menu; ui.sh choose ROLE NAME ITEM opens a menu and clicks the item in one call' : undefined;
 				return { error: (key === 'editor' && await lib.editorAreaHidden()) || `no ${key} is open`, ...(hint ? { hint } : {}) };
 			}
 			const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
