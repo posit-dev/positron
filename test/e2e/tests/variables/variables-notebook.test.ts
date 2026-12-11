@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { test, tags } from '../_test.setup';
+import { test, expect, tags } from '../_test.setup';
 
 test.use({
 	suiteId: __filename
@@ -93,6 +93,11 @@ test.describe('Variables Pane - Notebook', {
 
 		// Verify Variables pane stayed on the notebook session (regression test for #7539)
 		await variables.expectVariableToBe('df', /DataFrame/);
+
+		// Close the Data Explorer before the notebook: closing both at once can stop the kernel from exiting.
+		await editors.clickTab('Data: df');
+		await hotKeys.closeTab();
+		await expect(editors.editorTab('Data: df')).toHaveCount(0);
 	});
 
 	// NOTE: This test must run last. Reloading foregrounds the console and leaves
