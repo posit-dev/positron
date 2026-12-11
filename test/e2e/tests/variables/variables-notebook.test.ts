@@ -9,7 +9,17 @@ test.use({
 	suiteId: __filename
 });
 
-test.afterEach(async function ({ hotKeys, sessions }) {
+test.afterEach(async function ({ app, hotKeys, sessions }) {
+	const { editors } = app.workbench;
+
+	// Close a Data Explorer tab before its notebook: closing both at once can stop the kernel from exiting.
+	const dataExplorerTab = editors.editorTab(/Data: /);
+	if (await dataExplorerTab.count() > 0) {
+		await editors.clickTab(/Data: /);
+		await hotKeys.closeTab();
+		await expect(dataExplorerTab).toHaveCount(0);
+	}
+
 	// A focused notebook makes its kernel session the foreground session; read it before closing.
 	const foregroundSessionId = await sessions.getForegroundSessionId();
 
@@ -93,11 +103,6 @@ test.describe('Variables Pane - Notebook', {
 
 		// Verify Variables pane stayed on the notebook session (regression test for #7539)
 		await variables.expectVariableToBe('df', /DataFrame/);
-
-		// Close the Data Explorer before the notebook: closing both at once can stop the kernel from exiting.
-		await editors.clickTab('Data: df');
-		await hotKeys.closeTab();
-		await expect(editors.editorTab('Data: df')).toHaveCount(0);
 	});
 
 	// NOTE: This test must run last. Reloading foregrounds the console and leaves
