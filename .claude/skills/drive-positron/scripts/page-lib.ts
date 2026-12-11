@@ -190,11 +190,44 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		quickOpen: async () => (await widget.count()) > 0,
 		/** Escape only when one is open: in a running .qmd, Escape interrupts the kernel. */
 		closeQuickInput: async () => { if (await lib.quickOpen()) { await page.keyboard.press('Escape'); } },
-		openQuickInput: async (keys: string, text: string) => {
-			await page.keyboard.press(keys);
-			try { await widget.waitFor({ timeout: 3000 }); } catch { return false; }
-			await widget.locator(s.quickInput.filter).fill(text);
-			return true;
+		/** Whether a quick input is open with focus inside it. */
+		quickHasFocus: () => page.evaluate(q => [...document.querySelectorAll<HTMLElement>(q.widget)].some(w => w.offsetParent !== null && w.contains(document.activeElement)), s.quickInput),
+		/** The failure for a quick input that focus elsewhere closed: where focus is, by element and workbench part or view id. */
+		quickClosed: async (what: string) => {
+			const open = await lib.quickOpen();
+			const focus = await page.evaluate(() => {
+				const a = document.activeElement;
+				if (!a || a === document.body) { return 'no element'; }
+				const tag = a.tagName.toLowerCase();
+				const name = a.getAttribute('aria-label') || a.getAttribute('title') || '';
+				// A webview's iframe is laid over its view, outside the view's DOM.
+				const b = a.getBoundingClientRect();
+				const around: Element[] = tag === 'iframe' ? document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2) : [];
+				for (let e: Element | null = a; e && tag !== 'iframe'; e = e.parentElement) { around.push(e); }
+				const id = around.find(e => e.id.startsWith('workbench.'))?.id;
+				return `${tag === 'iframe' ? 'a webview' : `<${tag}>`}${name ? ` "${name}"` : ''}${id ? ` in ${id}` : ''}`;
+			});
+			return { ok: false as const, error: `${what} ${open ? 'lost focus' : 'closed'} right after it opened; focus is in ${focus}; nothing was run` };
+		},
+		/**
+		 * Opens the quick input and types text. Focus that lands elsewhere just after it opens
+		 * (the Assistant's input, after an error's Explain) closes it: it is opened once more,
+		 * and a second close is reported with where focus is.
+		 */
+		openQuickInput: async (keys: string, text: string, what = 'the quick input') => {
+			for (let tries = 0; tries < 2; tries++) {
+				if (tries) { await lib.blur(); await lib.closeQuickInput(); }
+				await page.keyboard.press(keys);
+				try { await widget.waitFor({ timeout: 3000 }); } catch { return { ok: false as const, error: `${what} did not open` }; }
+				let held = await widget.locator(s.quickInput.filter).fill(text, { timeout: 3000 }).then(() => true, () => false);
+				// Still open and focused through 200 ms: a queued focus has landed by then.
+				for (let i = 0; i < 3 && held; i++) {
+					if (i) { await lib.sleep(100); }
+					held = await lib.quickHasFocus();
+				}
+				if (held) { return { ok: true as const }; }
+			}
+			return lib.quickClosed(what);
 		},
 		/** The drawn rows, without group headings. */
 		rows: () => page.evaluate(({ q, label, list }) => {

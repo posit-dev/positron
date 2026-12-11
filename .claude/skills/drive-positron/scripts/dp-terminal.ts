@@ -55,7 +55,7 @@ const terminal: PageFn<{ index: number; text: string; key: string; read: boolean
 			// running it. Not by its key (Alt+F2, Shift+Alt+F2 on Linux): the
 			// command is not in the terminal's commandsToSkipShell, so xterm sends
 			// the key to the shell (a stray "Q" at the prompt) and nothing opens.
-			if (!await lib.openQuickInput(a.mod + '+Shift+p', '>' + lib.names.palette.openAccessibleView)) { return null; }
+			if (!(await lib.openQuickInput(a.mod + '+Shift+p', '>' + lib.names.palette.openAccessibleView)).ok) { return null; }
 			const p = await lib.pick({ exact: lib.names.palette.openAccessibleView });
 			if (!p.ok) { await lib.closeQuickInput(); return null; }
 			await lib.clickRow(p.row);
