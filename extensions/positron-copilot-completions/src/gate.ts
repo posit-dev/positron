@@ -8,7 +8,7 @@ import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { compileExclusionPatterns, ExclusionMatcher, isPathExcluded } from './exclusionPatterns.js';
 import { isSuggestionsAllowed } from './gateState.js';
-import { isEnabledForLanguage, LanguageEnablement } from './languageEnablement.js';
+import { isEnabledForLanguage } from './languageEnablement.js';
 
 /** Positron's AI main switch. */
 const AI_ENABLED_KEY = 'ai.enabled';
@@ -82,7 +82,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 		return isSuggestionsAllowed({
 			aiEnabled: config.get<boolean>(AI_ENABLED_KEY),
 			providerEnabled: this._providerEnabled,
-			languageConfig: config.get<LanguageEnablement>(ENABLED_KEY),
+			languageConfig: config.get(ENABLED_KEY),
 		});
 	}
 
@@ -92,7 +92,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 	 * gate: check {@link allowed} too.
 	 */
 	isEnabledFor(document: vscode.TextDocument): boolean {
-		const config = vscode.workspace.getConfiguration().get<LanguageEnablement>(ENABLED_KEY);
+		const config = vscode.workspace.getConfiguration().get(ENABLED_KEY);
 		// From the URI path, not `document.fileName`, which uses backslashes on Windows.
 		return isEnabledForLanguage(config, document.languageId, path.posix.basename(document.uri.path));
 	}

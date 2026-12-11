@@ -30,6 +30,10 @@ describe('isSuggestionsAllowed', () => {
 		expect(isSuggestionsAllowed({ ...ALL_ON, languageConfig: { '*': false, 'python': true } })).toBe(true);
 	});
 
+	it('turns off with the language setting set to false instead of a map', () => {
+		expect(isSuggestionsAllowed({ ...ALL_ON, languageConfig: false })).toBe(false);
+	});
+
 	it('stays off while the first provider read is pending or after it failed', () => {
 		// The gate leaves the provider enablement unknown in both cases.
 		expect(isSuggestionsAllowed({ ...ALL_ON, providerEnabled: undefined })).toBe(false);

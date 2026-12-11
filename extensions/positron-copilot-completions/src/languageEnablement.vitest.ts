@@ -22,6 +22,12 @@ describe('isEnabledForLanguage', () => {
 		expect(isEnabledForLanguage(undefined, 'r', 'script.R')).toBe(true);
 		expect(isEnabledForLanguage({ 'python': false }, 'r', 'script.R')).toBe(true);
 	});
+
+	it('counts only true as on, so a mistyped setting turns documents off', () => {
+		expect([false, 'false', 0, null, [], { '*': 'false' }, { 'r': 'yes' }].map(setting => isEnabledForLanguage(setting, 'r', 'script.R')))
+			.toEqual([false, false, false, false, false, false, false]);
+		expect(isEnabledForLanguage(true, 'r', 'script.R')).toBe(true);
+	});
 });
 
 describe('isEnabledForAnyLanguage', () => {
@@ -37,5 +43,11 @@ describe('isEnabledForAnyLanguage', () => {
 	it('is off when * and every listed language are off', () => {
 		expect(isEnabledForAnyLanguage({ '*': false })).toBe(false);
 		expect(isEnabledForAnyLanguage({ '*': false, 'python': false })).toBe(false);
+	});
+
+	it('is off when the setting is false or not a map of booleans', () => {
+		expect([false, 'false', 0, null, [], { '*': 'false' }, { '*': false, 'python': 'yes' }].map(isEnabledForAnyLanguage))
+			.toEqual([false, false, false, false, false, false, false]);
+		expect(isEnabledForAnyLanguage(true)).toBe(true);
 	});
 });

@@ -262,15 +262,18 @@ class CopilotCompletionsController implements vscode.Disposable {
 	}
 
 	private async signOut(): Promise<void> {
+		// Check the gate before either sign-in method, as signIn() does, so
+		// every method says completions are off rather than how to sign out.
+		if (!await this.isAllowed()) {
+			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign out of.'));
+			return;
+		}
+
 		if (getSignInMethod() === 'accounts') {
 			vscode.window.showInformationMessage(vscode.l10n.t('GitHub Copilot Completions uses your GitHub account from the Accounts menu. Sign out of GitHub there.'));
 			return;
 		}
 
-		if (!await this.isAllowed()) {
-			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign out of.'));
-			return;
-		}
 		await this.update();
 		const client = this._client;
 		if (!client) {

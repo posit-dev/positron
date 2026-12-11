@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 import { log } from './extension.js';
 import minimatch from 'minimatch';
-import { isEnabledForAnyLanguage, isEnabledForLanguage, LanguageEnablement } from './languageEnablement.js';
+import { isEnabledForAnyLanguage, isEnabledForLanguage } from './languageEnablement.js';
 
 const DEFAULT_BASE_URL = 'https://gateway.posit.ai';
 
@@ -49,10 +49,11 @@ function isFileExcludedFromAI(uri: vscode.Uri): boolean {
 	});
 }
 
-function getEnabledSetting(): LanguageEnablement | undefined {
+/** The `nextEditSuggestions.enabled` setting, unchecked: settings.json can hold any value. */
+function getEnabledSetting(): unknown {
 	return vscode.workspace
 		.getConfiguration('nextEditSuggestions')
-		.get<LanguageEnablement>('enabled');
+		.get('enabled');
 }
 
 export function isCompletionEnabledForFileType(document: vscode.TextDocument): boolean {

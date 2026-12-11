@@ -6,7 +6,7 @@
 // Imports nothing from `vscode` so the gate's decision can be unit tested;
 // gate.ts reads the settings and calls it.
 
-import { isEnabledForAnyLanguage, LanguageEnablement } from './languageEnablement.js';
+import { isEnabledForAnyLanguage } from './languageEnablement.js';
 
 /** What the gate decides from, as read at the moment of the check. */
 export interface GateInputs {
@@ -17,8 +17,8 @@ export interface GateInputs {
 	 * while the first read is pending or after it failed.
 	 */
 	readonly providerEnabled: boolean | undefined;
-	/** The `copilotCompletions.enabled` setting. */
-	readonly languageConfig: LanguageEnablement | undefined;
+	/** The `copilotCompletions.enabled` setting, unchecked: settings.json can hold any value. */
+	readonly languageConfig: unknown;
 }
 
 /**
