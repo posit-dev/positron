@@ -91,11 +91,11 @@ describe('Manage Suspended Sessions dialog', () => {
 		expect({
 			active: within(active).getAllByRole('button').map(b => b.getAttribute('aria-label')),
 			other: within(other).getAllByRole('button').map(b => b.getAttribute('aria-label')),
-			disk: screen.getByText(/used by 1 suspended session/).textContent,
+			disk: [screen.getByText('2KB'), screen.getByText('of 4KB'), screen.getByText('used by 1 suspended session')].length,
 		}).toEqual({
 			active: ['Suspend R 4.5', 'Quit R 4.5'],
 			other: ['Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
-			disk: '2KB of 4KB used by 1 suspended session',
+			disk: 3,
 		});
 	});
 
@@ -107,7 +107,23 @@ describe('Manage Suspended Sessions dialog', () => {
 			} as IMemoryUsageSnapshot,
 		});
 
-		expect(await screen.findByText('3GB used by 1 active session')).toBeInTheDocument();
+		expect(await screen.findByText('3GB')).toBeInTheDocument();
+		expect(screen.getByText('used by 1 active session')).toBeInTheDocument();
+	});
+
+	it('runs a footer action on the selected sessions that offer it', async () => {
+		const services = show();
+		await userEvent.click(await screen.findByRole('checkbox', { name: 'Select R 4.5' }));
+		await userEvent.click(screen.getByRole('checkbox', { name: 'Select Python 3.12' }));
+
+		const footer = screen.getByText('2 selected').parentElement!;
+		expect(within(footer).getAllByRole('button').map(b => b.textContent)).toEqual(['Suspend', 'Quit', 'Delete', 'Close']);
+
+		await userEvent.click(within(footer).getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(services.suspendStoreService.deleteSuspendedSession).toHaveBeenCalledWith('other'));
+		expect(services.commandService.executeCommand).not.toHaveBeenCalled();
+		expect(screen.getByText('1 selected')).toBeInTheDocument();
 	});
 
 	it('suspends a live session through the suspend command', async () => {

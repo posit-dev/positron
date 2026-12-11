@@ -6,42 +6,79 @@
 .manage-suspended-sessions {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--vscode-spacing-size200);
+	white-space: normal;
 }
 
-.manage-suspended-sessions .usage-bars {
+/* Usage cards. */
+
+.manage-suspended-sessions .usage-cards {
 	display: grid;
-	gap: 6px;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--vscode-spacing-size120);
 }
 
-.manage-suspended-sessions .usage {
-	display: grid;
-	grid-template-columns: 60px 160px 1fr;
-	align-items: center;
-	gap: 8px;
+.manage-suspended-sessions .usage-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size60);
+	padding: var(--vscode-spacing-size120) var(--vscode-spacing-size160);
+	border: var(--vscode-strokeThickness) solid var(--vscode-positronModalDialog-separator, var(--vscode-widget-border));
+	border-radius: var(--vscode-cornerRadius-medium);
 }
 
-.manage-suspended-sessions .usage .progress-bar-item {
+.manage-suspended-sessions .usage-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+}
+
+.manage-suspended-sessions .usage-label,
+.manage-suspended-sessions .session-section {
+	font-size: var(--vscode-fontSize-label2);
+	font-weight: var(--vscode-fontWeight-semiBold);
+	text-transform: uppercase;
+	color: var(--vscode-descriptionForeground);
+}
+
+.manage-suspended-sessions .usage-amount {
+	display: flex;
+	align-items: baseline;
+	gap: var(--vscode-spacing-size60);
+}
+
+.manage-suspended-sessions .usage-value {
+	font-size: var(--vscode-fontSize-heading2);
+	font-weight: var(--vscode-fontWeight-semiBold);
+}
+
+.manage-suspended-sessions .usage-limit,
+.manage-suspended-sessions .usage-caption {
+	font-size: var(--vscode-fontSize-label1);
+	color: var(--vscode-descriptionForeground);
+}
+
+.manage-suspended-sessions .usage-card .progress-bar-item {
 	height: 6px;
 	appearance: none;
-	border: 1px solid var(--vscode-contrastBorder, transparent);
-	border-radius: 3px;
+	border: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, transparent);
+	border-radius: var(--vscode-cornerRadius-circle);
 	overflow: hidden;
 }
 
-.manage-suspended-sessions .usage .progress-bar-item::-webkit-progress-bar {
+.manage-suspended-sessions .usage-card .progress-bar-item::-webkit-progress-bar {
 	background-color: var(--vscode-scrollbarSlider-background);
 }
 
-.manage-suspended-sessions .usage .progress-bar-item::-webkit-progress-value {
+.manage-suspended-sessions .usage-card .progress-bar-item::-webkit-progress-value {
 	background-color: var(--vscode-progressBar-background);
 }
 
 .manage-suspended-sessions .configure-size {
-	justify-self: start;
 	padding: 0;
 	border: none;
 	background: none;
+	font-size: var(--vscode-fontSize-label1);
 	color: var(--vscode-textLink-foreground);
 	cursor: pointer;
 }
@@ -51,25 +88,36 @@
 	text-decoration: underline;
 }
 
-.manage-suspended-sessions .session-section .codicon-folder {
-	margin: 0 4px;
-	font-size: 12px;
-	vertical-align: text-bottom;
-}
-
 .manage-suspended-sessions .store-error {
 	color: var(--vscode-errorForeground);
 }
 
+/* Session list. */
+
 .manage-suspended-sessions .session-sections {
+	display: flex;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size160);
 	max-height: 360px;
 	overflow-y: auto;
+	outline: none;
+}
+
+.manage-suspended-sessions .session-group-header {
+	display: flex;
+	align-items: center;
+	gap: var(--vscode-spacing-size120);
+	padding: 0 var(--vscode-spacing-size80) var(--vscode-spacing-size40);
 }
 
 .manage-suspended-sessions .session-section {
-	margin: 10px 0 4px;
-	font-size: 12px;
-	font-weight: 600;
+	margin: 0;
+}
+
+.manage-suspended-sessions .session-section .codicon-folder {
+	margin: 0 var(--vscode-spacing-size40);
+	font-size: var(--vscode-codiconFontSize-compact);
+	vertical-align: text-bottom;
 }
 
 .manage-suspended-sessions .session-list {
@@ -81,14 +129,37 @@
 .manage-suspended-sessions .session-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 4px 0;
-	border-bottom: 1px solid var(--vscode-positronModalDialog-separator, transparent);
+	gap: var(--vscode-spacing-size120);
+	padding: var(--vscode-spacing-size80);
+	border-radius: var(--vscode-cornerRadius-small);
+}
+
+.manage-suspended-sessions .session-row:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.manage-suspended-sessions .session-row.selected {
+	background-color: var(--vscode-list-inactiveSelectionBackground);
+	outline: var(--vscode-strokeThickness) solid var(--vscode-contrastActiveBorder, transparent);
+}
+
+.manage-suspended-sessions .session-icon {
+	flex: 0 0 auto;
+	font-size: var(--vscode-codiconFontSize-compact);
+	color: var(--vscode-descriptionForeground);
+}
+
+.manage-suspended-sessions .session-icon.codicon-circle-filled {
+	color: var(--vscode-charts-green);
 }
 
 .manage-suspended-sessions .session-text {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size20);
 	min-width: 0;
+	cursor: pointer;
 }
 
 .manage-suspended-sessions .session-name {
@@ -98,16 +169,104 @@
 }
 
 .manage-suspended-sessions .session-details {
+	font-size: var(--vscode-fontSize-label1);
 	color: var(--vscode-descriptionForeground);
-	font-size: 12px;
 }
 
+.manage-suspended-sessions .session-details > span + span::before {
+	content: '\00B7';
+	margin: 0 var(--vscode-spacing-size60);
+}
+
+/* Row actions are quiet at rest and show on hover, focus, or selection. */
 .manage-suspended-sessions .session-actions {
 	display: flex;
-	gap: 4px;
+	flex: 0 0 auto;
+	gap: var(--vscode-spacing-size20);
+	opacity: 0;
 }
 
-.manage-suspended-sessions .session-actions .monaco-text-button {
-	width: auto;
-	padding: 2px 8px;
+.manage-suspended-sessions .session-row:hover .session-actions,
+.manage-suspended-sessions .session-row:focus-within .session-actions,
+.manage-suspended-sessions .session-row.selected .session-actions {
+	opacity: 1;
+}
+
+.manage-suspended-sessions .session-action {
+	padding: var(--vscode-spacing-size20) var(--vscode-spacing-size80);
+	border: none;
+	border-radius: var(--vscode-cornerRadius-small);
+	background: none;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-fontSize-label1);
+	cursor: pointer;
+}
+
+.manage-suspended-sessions .session-action:hover:not(:disabled) {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.manage-suspended-sessions .session-action.destructive:hover:not(:disabled) {
+	color: var(--vscode-errorForeground);
+}
+
+.manage-suspended-sessions .session-action:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.manage-suspended-sessions .session-action:focus-visible,
+.manage-suspended-sessions .session-checkbox:focus-visible {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+.manage-suspended-sessions .session-checkbox {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	appearance: none;
+	border: var(--vscode-strokeThickness) solid var(--vscode-positronCheckbox-border);
+	border-radius: var(--vscode-cornerRadius-small);
+	background: var(--vscode-positronCheckbox-background);
+	color: var(--vscode-positronCheckbox-foreground);
+	cursor: pointer;
+}
+
+.manage-suspended-sessions .session-checkbox:disabled {
+	visibility: hidden;
+}
+
+.manage-suspended-sessions .session-checkbox:checked::before {
+	content: '\eab2';
+	font-family: codicon;
+	font-size: var(--vscode-codiconFontSize-compact);
+	line-height: 1;
+}
+
+.manage-suspended-sessions .no-sessions {
+	padding: var(--vscode-spacing-size240) 0;
+	text-align: center;
+	color: var(--vscode-descriptionForeground);
+}
+
+/* Footer: the selection and its actions on the left, Close on the right. */
+.positron-dynamic-modal-dialog-box .manage-sessions-footer {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: var(--vscode-spacing-size80);
+	padding: 0 var(--vscode-spacing-size160) var(--vscode-spacing-size160);
+}
+
+.manage-sessions-footer .selection-count {
+	color: var(--vscode-descriptionForeground);
+}
+
+.manage-sessions-footer .footer-spacer {
+	flex: 1;
 }
