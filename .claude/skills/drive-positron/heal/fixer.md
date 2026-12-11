@@ -40,8 +40,10 @@ says how a helper is built and checked.
    asserted before, and why the old assertion was wrong, in one or two sentences.
 7. **Check your fix:** run the helper again on the kept instance; helper edits apply without a
    relaunch. If you added or changed a hint or error text that names helper calls, run each call
-   it names there too, in the order it gives, and quote each one's output in `reason`: the
-   reviewer sends back a hint with a call you did not run. Then stop the instance (smoke prints the `stop.sh` line) and run
+   it names there too: steps that follow one another in order, alternatives each on its own. Put
+   a short excerpt per call in `reason` (its `ok` or `error` field and the line that proves it),
+   not the whole output: the reviewer sends back a hint with a call you did not run. Then stop
+   the instance (smoke prints the `stop.sh` line) and run
    `node .claude/skills/drive-positron/test/check.ts`, which must pass (apart from checks the brief
    says already fail without your fix). You may run `smoke.ts --until "<your new case>"` once to
    see the case pass; otherwise do not replay smoke, and do not commit: the workflow commits and
@@ -90,6 +92,9 @@ says how a helper is built and checked.
 13. **A review may send your change back once.** The brief then ends with the reviewer's notes and
     your change is still in the tree. Act on the notes that are right, keep the rest of the rules,
     and write the outcome file again; your `reason` names any note you did not act on and why.
+    A note about a call a hint names is not a request to run it (a revision is short and has no
+    kept instance): read the helper's code, correct the hint so it names only calls the code
+    supports, and say so in `reason`.
 
 ## Driving the app
 

@@ -45,10 +45,12 @@ Smoke and `check.ts` run after you, so do not re-run anything. Your job is what 
     claim the code does not back, or one with no file and line, is a `revise`.
 11. **Calls a message names.** When the diff adds or changes a hint or error text that names
     helper calls (`ui.sh click ... --right`, then `read menu`), each call must do what the text
-    says, in the order it gives. You cannot run them, so check two things: the account quotes each
-    call's output from the fixer's instance, and the helper's code agrees (a call that opens a
-    menu and clicks an item in one go leaves none to read). A call the account does not show
-    run, or one the code says does something else, is a `revise`; name the call.
+    says: steps in the order it gives, alternatives each on its own. You cannot run them, so check
+    two things: the account shows each call's result from the fixer's instance (a short excerpt
+    is enough), and the helper's code agrees (a call that opens a menu and clicks an item in one
+    go leaves none to read). A call the account does not show run, or one the code says does
+    something else, is a `revise`. Name the call, and ask for the hint to be corrected to name
+    only calls the code supports, not for a run: the revision has no instance.
 
 ## Verdict
 
