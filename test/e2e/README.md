@@ -313,6 +313,37 @@ gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main 
 
 ### Testing a PR from a Fork (Posit-internal)
 
+A PR from a fork is not tested automatically. There are two ways to run the full CI on its change. In both, read the full diff first, because the tests run with the test credentials.
+
+| | Copy the PR to a branch of this repository | Run the Full Suite lane on the fork's commit |
+|---|---|---|
+| Who can do it | Each person with write access | A listed approver only |
+| A new push | Tested automatically, as for each PR | Needs a new read of the diff and a new manual run |
+| Test results | Statuses on the new PR | A link that you add to the fork PR by hand |
+| Merge | The usual way, with a green `required-tests` | With the bypass option, because `required-tests` stays red |
+| The contributor's PR | Closed without a merge; the commits keep their author | Merged |
+
+**Copy the PR to a branch** when the work with the contributor is complete or the contributor no longer answers, when you want to add commits of your own, or when you expect more than one or two pushes before the merge. In many cases this is the easier way.
+
+**Run the Full Suite lane on the fork's commit** when the contributor still works on the PR and you want test results before the review ends, or when the change is small and you want the contributor's own PR to be the one that merges.
+
+#### Copy the PR to a branch of this repository
+
+1. Read the full diff of the PR. A push to a branch of this repository starts the PR lane with the test credentials.
+2. Check out the PR, and push it as a branch of this repository:
+
+   ```shell
+   gh pr checkout <number>
+   git switch -c feature/<name>
+   git push -u origin feature/<name>
+   ```
+
+3. Add your own changes to the branch, if you have any.
+4. Open a PR from the new branch. Refer to the original PR in the description, and fill in the release notes, the QA notes and the test tags. You are now the owner of this PR.
+5. Thank the contributor, tell them that the PR was moved, and close their PR without a merge.
+
+#### Run the Full Suite lane on the fork's commit
+
 A run in the Full Suite lane has the test credentials, so the lane runs the commit of a fork only for a listed approver. The list is the `LANE_CREDENTIAL_APPROVERS` variable of `posit-dev/positron-builds`.
 
 1. Read the full diff of the head commit of the PR. Make sure that the change touches only the code and tests you expect. If it changes a workflow, a script, `package.json`, a lockfile or a build file, stop and ask the team before you start the run.
