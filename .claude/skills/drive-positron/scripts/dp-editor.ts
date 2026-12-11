@@ -31,7 +31,8 @@ const goto: PageFn<{ line: number; column: number; mod: string }> = async (page,
 	let now: Awaited<ReturnType<typeof lib.editor>> = before;
 	for (let tries = 0; tries < 2 && !done(now); tries++) {
 		await lib.closeQuickInput();
-		if (!await lib.openQuickInput(a.mod + '+Shift+p', ':' + a.line + (a.column ? ':' + a.column : ''))) { return { ok: false, error: 'the quick open did not open' }; }
+		const o = await lib.openQuickInput(a.mod + '+Shift+p', ':' + a.line + (a.column ? ':' + a.column : ''), 'the quick open');
+		if (!o.ok) { return o; }
 		await page.keyboard.press('Enter');
 		now = await lib.editor();
 		for (let i = 0; i < 10 && !done(now); i++) { await lib.sleep(100); now = await lib.editor(); }

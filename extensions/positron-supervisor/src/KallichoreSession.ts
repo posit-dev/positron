@@ -37,7 +37,7 @@ import { CommMsgRequest } from './jupyter/CommMsgRequest';
 import { SocketSession } from './ws/SocketSession';
 import { KernelExecutionRequestedMessage, KernelOutputMessage } from './ws/KernelMessage';
 import { UICommRequest } from './UICommRequest';
-import { createUniqueId, summarizeError, summarizeAxiosError } from './util';
+import { createUniqueId, summarizeError, summarizeAxiosError, summarizeStartupFailure } from './util';
 import { AdoptedSession } from './AdoptedSession';
 import { DebugRequest } from './jupyter/DebugRequest';
 import { JupyterMessageType } from './jupyter/JupyterMessageType.js';
@@ -1489,54 +1489,30 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			const info = await this.tryStart(true);
 			return info;
 		} catch (err) {
-			if (isAxiosError(err) && err.status === 500) {
-				// When the server returns a 500 error, it means the startup
-				// failed. In this case the API returns a structured startup
-				// error we can use to report the problem with more detail.
-				const startupErr = err.response?.data;
-				let message = startupErr.error.message;
-				if (startupErr.output) {
-					message += `\n${startupErr.output}`;
-				}
-				// Log the command and environment rather than adding them
-				// here, where they would bury the error; point to the log.
-				if (await this.logLaunchDetails(true)) {
-					message += `\n\n${this.launchDetailsPointer()}`;
-				}
-				const event: positron.LanguageRuntimeExit = {
-					runtime_name: this.runtimeMetadata.runtimeName,
-					session_name: this.dynState.sessionName,
-					exit_code: startupErr.exit_code ?? 0,
-					reason: positron.RuntimeExitReason.StartupFailed,
-					message
-				};
-				this._exit.fire(event);
-			} else {
-				// This indicates that startup failed due to a problem on the
-				// client side. We still need to report an exit so that the UI
-				// treats the runtime as exited.
+			// Report an exit so that the UI treats the runtime as exited.
+			const failure = summarizeStartupFailure(err);
+			let message = failure.message;
 
-				// Attempt to extract a message from the error, or just
-				// stringify it if it's not an Error
-				let message = summarizeError(err);
-
-				// The supervisor may be unreachable, so log only what
-				// Positron asked it for.
-				if (await this.logLaunchDetails(false)) {
-					message += `\n\n${this.launchDetailsPointer()}`;
-				}
-				const event: positron.LanguageRuntimeExit = {
-					runtime_name: this.runtimeMetadata.runtimeName,
-					session_name: this.dynState.sessionName,
-					exit_code: 0,
-					reason: positron.RuntimeExitReason.StartupFailed,
-					message
-				};
-				this._exit.fire(event);
+			// Log the command and environment rather than adding them to the
+			// message, where they would bury the error; point to the log. A
+			// 500 means the supervisor is reachable and can be asked for the
+			// environment it resolved; otherwise it may be unreachable, so
+			// log only what Positron asked it for.
+			const askSupervisor = isAxiosError(err) && err.status === 500;
+			if (await this.logLaunchDetails(askSupervisor)) {
+				message += `\n\n${this.launchDetailsPointer()}`;
 			}
+			const event: positron.LanguageRuntimeExit = {
+				runtime_name: this.runtimeMetadata.runtimeName,
+				session_name: this.dynState.sessionName,
+				exit_code: failure.exitCode,
+				reason: positron.RuntimeExitReason.StartupFailed,
+				message
+			};
+			this._exit.fire(event);
 
 			this.onStateChange(positron.RuntimeState.Exited, 'startup failed');
-			throw err;
+			throw failure.error;
 		}
 	}
 

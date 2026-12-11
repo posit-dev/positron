@@ -67,7 +67,11 @@ export function createNodeCompileCacheGenerationEnvironment(portableDirectory: s
 	delete env.VSCODE_NODE_COMPILE_CACHE_MEASUREMENTS;
 	delete env.VSCODE_NODE_COMPILE_CACHE_ROOT;
 	env.VSCODE_GENERATE_NODE_COMPILE_CACHE = '1';
-	env.VSCODE_PORTABLE = portableDirectory;
+	// --- Start Positron ---
+	// Positron reads only POSITRON_PORTABLE.
+	// env.VSCODE_PORTABLE = portableDirectory;
+	env.POSITRON_PORTABLE = portableDirectory;
+	// --- End Positron ---
 	return env;
 }
 

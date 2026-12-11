@@ -22,6 +22,9 @@ import { listMissingRPackages, rMissingPackageProbe } from './missingPackages';
 import { RMetadataExtra } from './r-installation';
 import { warnOnArkVersionMismatch } from './arkVersionCheck';
 import { QuartoParamsBinder } from './quarto-params-binder';
+import { findReposConf, getRVersionsRepoArgs } from './kernel-spec';
+import { launchPpmRepo, resolvePpmRepo, setPpmRepoCode } from './ppm-repo';
+import { affectsRConfig, getRConfig } from './r-config';
 
 /**
  * Longer than the 2 seconds `ArkLsp.deactivate()` waits for the client to
@@ -153,6 +156,13 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 	/** Disposables. Disposed of after main resources (LSP, kernel, etc) */
 	private _disposables: vscode.Disposable[] = [];
 
+	/**
+	 * The Package Manager repository URL that R currently uses, as far as
+	 * Positron knows. Set from the kernel's launch arguments when R starts,
+	 * and updated when the setting is applied to the running session.
+	 */
+	private _ppmRepo?: string;
+
 	/** The current dynamic runtime state */
 	public dynState: positron.LanguageRuntimeDynState;
 
@@ -192,6 +202,14 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		this.onDidChangeRuntimeState(async (state) => {
 			await this.onStateChange(state);
 		});
+
+		// Apply changes to the Package Manager Repository setting to the
+		// running session
+		this._disposables.push(vscode.workspace.onDidChangeConfiguration(async event => {
+			if (affectsRConfig(event, 'packageManagerRepository')) {
+				await this.syncPpmRepo();
+			}
+		}));
 
 		if (metadata.sessionMode === positron.LanguageRuntimeSessionMode.Notebook) {
 			this._disposables.push(new QuartoParamsBinder(this));
@@ -502,6 +520,47 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 			const runtimeError = err as positron.RuntimeMethodError;
 			this._kernel!.emitJupyterLog(
 				`Error setting console width: ${runtimeError.message} ${runtimeError.code})`,
+				vscode.LogLevel.Error);
+		}
+	}
+
+	/**
+	 * Applies the `r.packageManagerRepository` setting to the
+	 * running session, if the setting applies and R does not use it yet.
+	 *
+	 * The setting applies with the same precedence as at launch (see
+	 * `getArkKernelSpec`): it is ignored when an r-versions `Repo:` field or
+	 * a `repos.conf` file applies, or when `r.defaultRepositories`
+	 * is not `auto`. If the setting is cleared, the running session keeps
+	 * its current repository.
+	 */
+	private async syncPpmRepo(): Promise<void> {
+		if (!this._kernel ||
+			this._state === positron.RuntimeState.Uninitialized ||
+			this._state === positron.RuntimeState.Exited) {
+			return;
+		}
+
+		const metadataExtra = this.runtimeMetadata.extraRuntimeData as RMetadataExtra | undefined;
+		const url = resolvePpmRepo({
+			packageManagerRepository: getRConfig<string>('packageManagerRepository'),
+			defaultRepositories: getRConfig<string>('defaultRepositories'),
+			hasRVersionsRepo: getRVersionsRepoArgs(metadataExtra?.packagerMetadata) !== undefined,
+			hasReposConf: findReposConf() !== undefined,
+		});
+		if (!url || url === this._ppmRepo) {
+			return;
+		}
+
+		try {
+			await this.executeSilently(setPpmRepoCode(url));
+			this._ppmRepo = url;
+			this._packageManager?.resetRepositoryIndex();
+			this._kernel.emitJupyterLog(`Set Package Manager repository to ${url}`);
+		} catch (err) {
+			// Not fatal; R keeps its current repository
+			this._kernel?.emitJupyterLog(
+				`Error setting Package Manager repository to ${url}: ${err}`,
 				vscode.LogLevel.Error);
 		}
 	}
@@ -1260,7 +1319,12 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 	private async onStateChange(state: positron.RuntimeState): Promise<void> {
 		this._state = state;
 		if (state === positron.RuntimeState.Ready) {
+			// R (re)started with the repository from the kernel's launch
+			// arguments. A restart reuses the original arguments, so apply
+			// the setting again if it changed since launch.
+			this._ppmRepo = launchPpmRepo(this.kernelSpec?.argv);
 			await this.startDap();
+			await this.syncPpmRepo();
 		} else if (state === positron.RuntimeState.Exited) {
 			this._packageManager?.resetRepositoryIndex();
 			await Promise.all([

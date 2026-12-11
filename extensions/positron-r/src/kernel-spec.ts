@@ -8,6 +8,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { execSync } from 'child_process';
+import { getRConfig } from './r-config';
+import { LEGACY_R_CONFIG_SECTION } from './r-config-source';
 
 import { JupyterKernelSpec } from './positron-supervisor';
 import { getArkKernelPath, getArkEnvironmentVariables } from './kernel';
@@ -16,6 +18,7 @@ import { findCondaExe } from './provider-conda';
 import { PackagerMetadata, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { findPixiExe } from './provider-pixi';
 import { LOGGER } from './extension';
+import { normalizePpmRepo } from './ppm-repo';
 
 /**
  * Set speculative Conda environment variables. While it's preferable to capture
@@ -309,6 +312,8 @@ export async function createJupyterKernelSpec(
 		rBinaryPath?: string;
 		rArchitecture?: string;
 		packagerMetadata?: PackagerMetadata;
+		/** More environment variables for the kernel, such as a rig project's. `r.kernel.env` overrides them. */
+		extraEnv?: Record<string, string>;
 	}): Promise<JupyterKernelSpec> {
 
 	// Path to the kernel executable
@@ -322,11 +327,10 @@ export async function createJupyterKernelSpec(
 	}
 
 	// Check the R kernel log level setting
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const logLevel = config.get<string>('kernel.logLevel') ?? 'warn';
-	const logLevelForeign = config.get<string>('kernel.logLevelExternal') ?? 'warn';
-	const userEnv = config.get<object>('kernel.env') ?? {};
-	const profile = config.get<string>('kernel.profile');
+	const logLevel = getRConfig<string>('kernel.logLevel') ?? 'warn';
+	const logLevelForeign = getRConfig<string>('kernel.logLevelExternal') ?? 'warn';
+	const userEnv = getRConfig<object>('kernel.env') ?? {};
+	const profile = getRConfig<string>('kernel.profile');
 
 
 	/* eslint-disable */
@@ -334,6 +338,7 @@ export async function createJupyterKernelSpec(
 		'RUST_BACKTRACE': '1',
 		'RUST_LOG': logLevelForeign + ',ark=' + logLevel,
 		...getArkEnvironmentVariables(rHomePath),
+		...options?.extraEnv,
 		...userEnv
 	};
 	/* eslint-enable */
@@ -438,8 +443,8 @@ export async function createJupyterKernelSpec(
 		argv.push(...rVersionsRepoArgs);
 	}
 
-	const defaultRepos = config.get<string>('defaultRepositories') ?? 'auto';
-	const ppmRepo = config.get<string>('packageManagerRepository');
+	const defaultRepos = getRConfig<string>('defaultRepositories') ?? 'auto';
+	const ppmRepo = getRConfig<string>('packageManagerRepository');
 	if (!rVersionsRepoArgs && defaultRepos === 'auto') {
 		const reposConf = findReposConf();
 		if (reposConf) {
@@ -450,7 +455,7 @@ export async function createJupyterKernelSpec(
 			// If the user has specified a custom Package Manager URL, use it
 			//
 			// Note: Ark can't handle trailing slashes, so strip them here
-			argv.push(...['--default-ppm-repo', ppmRepo.endsWith('/') ? ppmRepo.slice(0, -1) : ppmRepo]);
+			argv.push(...['--default-ppm-repo', normalizePpmRepo(ppmRepo)]);
 		} else if (vscode.env.uiKind === vscode.UIKind.Web) {
 			// No repos.conf; if we're web mode use Posit's Public Package
 			// Manager
@@ -472,7 +477,7 @@ export async function createJupyterKernelSpec(
 				if (action?.title === openSettings) {
 					vscode.commands.executeCommand(
 						'workbench.action.openSettings',
-						'positron.r.defaultRepositories'
+						'r.defaultRepositories'
 					);
 				}
 			});
@@ -502,7 +507,7 @@ export async function createJupyterKernelSpec(
 	// For temporary, approximate backward compatibility, check both
 	// 'saveAndRestoreWorkspace' and 'restoreWorkspace', which was deprecated in
 	// late October 2025. Remove the latter setting and check in a future release.
-	const shouldSaveAndRestore = config.get<boolean>('saveAndRestoreWorkspace') || config.get<boolean>('restoreWorkspace');
+	const shouldSaveAndRestore = getRConfig<boolean>('saveAndRestoreWorkspace') || vscode.workspace.getConfiguration(LEGACY_R_CONFIG_SECTION).get<boolean>('restoreWorkspace');
 
 	if (shouldSaveAndRestore) {
 		// '--restore-data' is the default but let's be explicit for clarity and
@@ -513,8 +518,8 @@ export async function createJupyterKernelSpec(
 	}
 
 	// If the user has supplied extra arguments to R, pass them along.
-	const extraArgs = config.get<Array<string>>('extraArguments');
-	const quietMode = config.get<boolean>('quietMode');
+	const extraArgs = getRConfig<Array<string>>('extraArguments');
+	const quietMode = getRConfig<boolean>('quietMode');
 	if (quietMode && extraArgs?.indexOf('--quiet') === -1) {
 		extraArgs?.push('--quiet');
 	}
@@ -561,7 +566,7 @@ export function findReposConf(): string | undefined {
  * For file paths, use ark's --repos-conf.
  * Returns the appropriate argv entries, or `undefined` if no repo is specified.
  */
-function getRVersionsRepoArgs(packagerMetadata?: PackagerMetadata): string[] | undefined {
+export function getRVersionsRepoArgs(packagerMetadata?: PackagerMetadata): string[] | undefined {
 	if (!packagerMetadata || !isRVersionsMetadata(packagerMetadata) || !packagerMetadata.repo) {
 		return undefined;
 	}

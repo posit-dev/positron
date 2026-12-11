@@ -6,6 +6,7 @@
 import * as vscode from 'vscode';
 import * as positron from 'positron';
 import * as os from 'os';
+import { getRConfig } from '../r-config';
 
 /**
  * Document paste and drop edit provider for R files that converts files on the clipboard or
@@ -64,7 +65,7 @@ export class RFilePasteAndDropProvider implements vscode.DocumentPasteEditProvid
 	 * Shared logic to extract and format file paths for both paste and drop operations.
 	 */
 	private async getEdit(dataTransfer: vscode.DataTransfer): Promise<{ insertText: string; title: string } | undefined> {
-		const setting = vscode.workspace.getConfiguration('positron.r').get<boolean>('autoConvertFilePaths');
+		const setting = getRConfig<boolean>('autoConvertFilePaths');
 		if (!setting) {
 			return undefined;
 		}

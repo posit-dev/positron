@@ -10,8 +10,41 @@ import { HotKeys } from './hotKeys';
 import { QuickAccess } from './quickaccess';
 import { escapeRegExp } from '../utils/strings';
 import { driverCanExecuteCommands } from '../utils/driverCommand';
+import { withCrossWorkerLock } from '../utils/crossWorkerLock';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 const DEV_BUILD_CHECK_COMMAND = 'posit-assistant.checkForDevBuildUpdate';
+
+/**
+ * Where the workers on this machine keep the install lock and the record of the dev build
+ * one of them installed. Beside the extensions folder the install goes into, so the two
+ * are cleared together.
+ */
+function devBuildStateDir(): string {
+	const dir = join(process.env.POSITRON_TEST_DATA_PATH || join(tmpdir(), 'vscsmoke'), 'assistant-dev-build');
+	mkdirSync(dir, { recursive: true });
+	return dir;
+}
+
+/** The commit of the dev build a worker last installed, for the workers that started before it was there. */
+function readInstalledDevBuild(): string | undefined {
+	try {
+		return readFileSync(join(devBuildStateDir(), 'installed-commit'), 'utf8').trim();
+	} catch {
+		return undefined;
+	}
+}
+
+function recordInstalledDevBuild(commit: string): void {
+	try {
+		writeFileSync(join(devBuildStateDir(), 'installed-commit'), commit);
+	} catch (error) {
+		// The install itself succeeded. Without the record another worker installs the build again.
+		console.log(`[checkForDevBuildUpdate] Could not record the installed dev build: ${error}`);
+	}
+}
 
 // Webview frame selectors (Posit Assistant renders inside a VS Code webview)
 const OUTER_FRAME = '.webview';
@@ -924,6 +957,9 @@ export class PositAssistant {
 	 * toast flow: clicks "Update Now" on the first toast, then clicks "Reload"
 	 * on the follow-up toast to reload Positron.
 	 *
+	 * Workers install one at a time. A worker that is offered a build another worker has
+	 * installed reloads onto that build and does not install it again.
+	 *
 	 * When the check fails or gives no answer, the tests carry on with the installed
 	 * Assistant. A started install that fails or never reports back throws.
 	 *
@@ -945,7 +981,8 @@ export class PositAssistant {
 	 * @param options.afterReload Runs after the reload that applies an update, for a
 	 *   window that needs more than the reload to be usable again (an SSH window
 	 *   reconnecting, say).
-	 * @returns Whether a dev build was installed and the window reloaded.
+	 * @returns Whether the window was reloaded onto a dev build, installed by this worker
+	 *   or by another one.
 	 */
 	async checkForDevBuildUpdate(
 		settings: {
@@ -981,6 +1018,8 @@ export class PositAssistant {
 
 		const required = process.env.POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD === 'true';
 		let reloaded = false;
+		let installed = false;
+		let adopted = false;
 		const giveUp = (reason: string): boolean => {
 			if (required) {
 				throw new Error(`[checkForDevBuildUpdate] ${reason}, and POSITRON_E2E_ASSISTANT_REQUIRE_DEV_BUILD is set.`);
@@ -989,8 +1028,32 @@ export class PositAssistant {
 			return reloaded;
 		};
 
-		// One round, unless the dev build is required: then a second check after the
-		// reload confirms the new build is the one running.
+		// Workers share one extensions folder, so they install one at a time. Two workers
+		// that install the same build together fail: Positron deletes the copy that is
+		// already there before it installs, which is the one the other worker just put in
+		// place. Only the install holds the lock, because a worker's wait for it counts
+		// against that worker's hook timeout.
+		const installOrAdopt = (commit: string, mayAdopt: boolean) => withCrossWorkerLock('install', async (): Promise<'installed' | 'adopt'> => {
+			if (mayAdopt && readInstalledDevBuild() === commit) {
+				return 'adopt';
+			}
+			// Assistant answers with a reload prompt or its error.
+			await toasts.clickButton('Update Now', { notificationFilter: updateAvailable });
+			await toasts.waitForAppear(installResult, { timeout: toastTimeout });
+			const outcome = await this.readNotification(installResult);
+			if (!reloadPrompt.test(outcome)) {
+				throw new Error(`[checkForDevBuildUpdate] ${outcome}`);
+			}
+			recordInstalledDevBuild(commit);
+			return 'installed';
+		}, {
+			dir: devBuildStateDir(),
+			onWait: () => console.log('[checkForDevBuildUpdate] Waiting for another worker to finish installing Posit Assistant.'),
+		});
+
+		// One round when this worker installs the build, unless the dev build is
+		// required: then a second check after the reload confirms the new build is
+		// the one running.
 		while (true) {
 			// 2. Trigger the dev-build update check command and wait for its result.
 			await this.startDevBuildCheck(quickaccess);
@@ -1007,18 +1070,29 @@ export class PositAssistant {
 			if (!updateAvailable.test(message)) {
 				return giveUp('The update check failed');
 			}
-			if (reloaded) {
+			if (installed) {
 				return giveUp('Posit Assistant still reports a newer dev build after updating');
 			}
-			const commit = message.match(/commit (?<commit>[0-9a-f]+)/i)?.groups?.commit ?? 'unknown';
-
-			// 3. Install the build; Assistant answers with a reload prompt or its error.
-			await toasts.clickButton('Update Now', { notificationFilter: updateAvailable });
-			await toasts.waitForAppear(installResult, { timeout: toastTimeout });
-			const outcome = await this.readNotification(installResult);
-			if (!reloadPrompt.test(outcome)) {
-				throw new Error(`[checkForDevBuildUpdate] ${outcome}`);
+			let commit = message.match(/commit (?<commit>[0-9a-f]+)/i)?.groups?.commit;
+			if (!commit) {
+				console.log('[checkForDevBuildUpdate] No commit in the update message; workers can\'t tell this build from another one.');
+				commit = 'unknown';
 			}
+
+			// 3. Install the build, unless another worker installed it while this window
+			//    was already running the old one.
+			if (await installOrAdopt(commit, !adopted) === 'adopt') {
+				// Reload onto the other worker's install; the next check then reports up
+				// to date. If it doesn't (the record is from an earlier run, say), the
+				// next round installs the build after all.
+				await new HotKeys(this.code).reloadWindow(waitForReady);
+				console.log(`[checkForDevBuildUpdate] Reloaded onto Posit Assistant dev build ${commit}, which another worker installed.`);
+				await afterReload?.();
+				reloaded = true;
+				adopted = true;
+				continue;
+			}
+			installed = true;
 
 			// 4. Reload onto the new build. A visible .monaco-workbench is not enough
 			//    afterwards: the provider modal opened against a still-starting extension

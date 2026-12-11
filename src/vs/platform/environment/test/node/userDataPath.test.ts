@@ -20,16 +20,23 @@ suite('User data path', () => {
 	});
 
 	test('getUserDataPath - portable mode', () => {
-		const origPortable = process.env['VSCODE_PORTABLE'];
+		// --- Start Positron ---
+		// Positron reads POSITRON_PORTABLE and ignores VSCODE_PORTABLE.
+		// const origPortable = process.env['VSCODE_PORTABLE'];
+		const origPortable = process.env['POSITRON_PORTABLE'];
 		store.add(toDisposable(() => {
 			if (typeof origPortable === 'string') {
-				process.env['VSCODE_PORTABLE'] = origPortable;
+				// process.env['VSCODE_PORTABLE'] = origPortable;
+				process.env['POSITRON_PORTABLE'] = origPortable;
 			} else {
-				delete process.env['VSCODE_PORTABLE'];
+				// delete process.env['VSCODE_PORTABLE'];
+				delete process.env['POSITRON_PORTABLE'];
 			}
 		}));
 		const portableDir = 'portable-dir';
-		process.env['VSCODE_PORTABLE'] = portableDir;
+		// process.env['VSCODE_PORTABLE'] = portableDir;
+		process.env['POSITRON_PORTABLE'] = portableDir;
+		// --- End Positron ---
 
 		const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
 		assert.ok(path.includes(portableDir));
@@ -44,17 +51,25 @@ suite('User data path', () => {
 		assert.ok(path.includes(cliUserDataDir));
 	});
 
-	test('getUserDataPath - VSCODE_APPDATA', () => {
-		const origAppData = process.env['VSCODE_APPDATA'];
+	// --- Start Positron ---
+	// Positron reads POSITRON_APPDATA and ignores VSCODE_APPDATA.
+	// test('getUserDataPath - VSCODE_APPDATA', () => {
+	// 	const origAppData = process.env['VSCODE_APPDATA'];
+	test('getUserDataPath - POSITRON_APPDATA', () => {
+		const origAppData = process.env['POSITRON_APPDATA'];
 		store.add(toDisposable(() => {
 			if (typeof origAppData === 'string') {
-				process.env['VSCODE_APPDATA'] = origAppData;
+				// process.env['VSCODE_APPDATA'] = origAppData;
+				process.env['POSITRON_APPDATA'] = origAppData;
 			} else {
-				delete process.env['VSCODE_APPDATA'];
+				// delete process.env['VSCODE_APPDATA'];
+				delete process.env['POSITRON_APPDATA'];
 			}
 		}));
 		const appDataDir = 'appdata-dir';
-		process.env['VSCODE_APPDATA'] = appDataDir;
+		// process.env['VSCODE_APPDATA'] = appDataDir;
+		process.env['POSITRON_APPDATA'] = appDataDir;
+		// --- End Positron ---
 
 		const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
 		assert.ok(path.includes(appDataDir));

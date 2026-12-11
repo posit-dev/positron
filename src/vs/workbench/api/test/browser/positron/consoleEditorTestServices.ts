@@ -101,12 +101,14 @@ export class ConsoleEditorTestServices {
 		this._codeEditorService = this._services.add(new TestCodeEditorService(themeService));
 		const textFileService = new class extends mock<ITextFileService>() {
 			override isDirty() { return false; }
-			// Only the events subscribed by MainThreadDocuments's constructor are read here.
+			// The events subscribed by MainThreadDocuments's constructor, plus `get`, which
+			// `isDocumentReadonly` reads when a model is added (no file model: not a file on disk).
 			override files = stubInterface<ITextFileEditorModelManager>({
 				onDidSave: Event.None,
 				onDidChangeDirty: Event.None,
 				onDidChangeEncoding: Event.None,
-				onDidChangeReadonly: Event.None
+				onDidChangeReadonly: Event.None,
+				get: () => undefined
 			});
 			override untitled = stubInterface<IUntitledTextEditorModelManager>({
 				onDidChangeEncoding: Event.None

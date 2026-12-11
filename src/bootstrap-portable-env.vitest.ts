@@ -4,37 +4,33 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, it, expect } from 'vitest';
-import { getPortableEnvOverride, normalizePortableEnv } from './bootstrap-portable-env.js';
+import { getPortableEnvOverride, setPositronPortableEnv } from './bootstrap-portable-env.js';
 
 describe('getPortableEnvOverride', () => {
-	it('prefers POSITRON_PORTABLE over VSCODE_PORTABLE', () => {
+	it('reads POSITRON_PORTABLE', () => {
 		expect(getPortableEnvOverride({ POSITRON_PORTABLE: '/positron', VSCODE_PORTABLE: '/vscode' })).toBe('/positron');
 	});
 
-	it('falls back to VSCODE_PORTABLE when POSITRON_PORTABLE is unset or empty', () => {
-		expect(getPortableEnvOverride({ VSCODE_PORTABLE: '/vscode' })).toBe('/vscode');
-		expect(getPortableEnvOverride({ POSITRON_PORTABLE: '', VSCODE_PORTABLE: '/vscode' })).toBe('/vscode');
-	});
-
-	it('returns undefined when neither is set', () => {
-		expect(getPortableEnvOverride({})).toBeUndefined();
+	it('ignores VSCODE_PORTABLE when POSITRON_PORTABLE is unset or empty', () => {
+		expect(getPortableEnvOverride({ VSCODE_PORTABLE: '/vscode' })).toBeUndefined();
+		expect(getPortableEnvOverride({ POSITRON_PORTABLE: '', VSCODE_PORTABLE: '/vscode' })).toBeUndefined();
 	});
 });
 
-describe('normalizePortableEnv', () => {
-	it('sets POSITRON_PORTABLE and removes VSCODE_PORTABLE when portable', () => {
-		const env: Record<string, string | undefined> = { VSCODE_PORTABLE: '/data' };
+describe('setPositronPortableEnv', () => {
+	it('sets POSITRON_PORTABLE when portable and leaves VSCODE_PORTABLE alone', () => {
+		const env: Record<string, string | undefined> = { VSCODE_PORTABLE: '/vscode' };
 
-		normalizePortableEnv(env, '/data', true);
+		setPositronPortableEnv(env, '/data', true);
 
-		expect(env).toEqual({ POSITRON_PORTABLE: '/data' });
+		expect(env).toEqual({ VSCODE_PORTABLE: '/vscode', POSITRON_PORTABLE: '/data' });
 	});
 
-	it('removes both variables when not portable, so a stale VSCODE_PORTABLE cannot survive', () => {
-		const env: Record<string, string | undefined> = { VSCODE_PORTABLE: '/missing', POSITRON_PORTABLE: '/also-missing', OTHER: 'kept' };
+	it('removes POSITRON_PORTABLE when not portable and leaves VSCODE_PORTABLE alone', () => {
+		const env: Record<string, string | undefined> = { VSCODE_PORTABLE: '/vscode', POSITRON_PORTABLE: '/missing' };
 
-		normalizePortableEnv(env, '/missing', false);
+		setPositronPortableEnv(env, '/missing', false);
 
-		expect(env).toEqual({ OTHER: 'kept' });
+		expect(env).toEqual({ VSCODE_PORTABLE: '/vscode' });
 	});
 });
