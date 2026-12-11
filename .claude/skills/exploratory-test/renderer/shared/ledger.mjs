@@ -253,6 +253,14 @@ export function parseSystemLine(text) {
 }
 
 /**
+ * Whether the ledger's Environment says the run drove Positron Web: the
+ * pipeline's `- Positron Web: ...` line. A run without it drove the desktop app.
+ */
+export function isWebRun(environment) {
+	return (environment ?? []).some(line => /^Positron Web:/.test(String(line).trim().replace(/^[-*]\s+/, '')));
+}
+
+/**
  * A scenario's `Issue: #5678 observed` line, as `{ n, kind }` with kind
  * observed, held, failed or back; null for anything else.
  */

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { modelDisplayName, safeUrl } from '../shared/text.mjs';
-import { osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
+import { clientChip, osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
 import { REPORT_CSS } from './report-css.mjs';
 import { skillVersion } from './page-common.mjs';
 import { reportFromJson } from './report-json.mjs';
@@ -574,6 +574,14 @@ test('header: the OS chip shows a short name and the full one on hover, and noth
 	assert.equal(chip('Ubuntu not recorded (Linux x86_64)'), '');
 	assert.equal(osChip([]), '');
 	assert.equal(osChip(['- Positron (pre-launched, CDP 44987), workspace /tmp/x.']), '');
+});
+
+test('header: the client chip says Web when the Environment names Positron Web, else Desktop, and nothing without an OS', () => {
+	const system = '- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on Ubuntu 24.04.5 LTS (Linux x86_64).';
+	const text = env => /<\/svg>([^<]*)<\/span>$/.exec(clientChip(env))?.[1] ?? '';
+	assert.deepEqual(
+		[text([system, '- Positron Web: the checkout\'s web server on this machine, in a Chromium window (launch.sh --web), not the desktop app.']), text([system]), text(['- Positron Web: x.']), text([])],
+		['Web', 'Desktop', '', '']);
 });
 
 test('header: the OS chip follows the commit chip with no dot before it', () => {

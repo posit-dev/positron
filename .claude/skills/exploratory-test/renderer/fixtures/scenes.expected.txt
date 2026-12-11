@@ -14,7 +14,7 @@
 
 ==== typed steps: verify steps carry PASS or FAIL, a PR run links its PR, and Coverage comes from the ledger
 <header class="head">
-<div class="eyebrow"><span class="kicker">Exploratory test</span><span class="bullet"></span><a class="pr-link" href="https://github.com/posit-dev/positron/pull/1234" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #1234<svg></a><code>midleman/exp-ab-dx-opus</code><code>ed2487a1a2</code><span class="os-chip" title="Ubuntu 22.04, Linux x64"><svg>Ubuntu 22.04</span><div class="hd-act hd-inline"><button type="button" class="mode-tip th-sw" data-tip="Switch to dark mode" aria-label="Switch to dark mode"><svg><svg></button><button type="button" class="sh-btn" aria-label="Share: copy a link to this report"><svg><svg><span class="sh-l">Share</span></button></div></div>
+<div class="eyebrow"><span class="kicker">Exploratory test</span><span class="bullet"></span><a class="pr-link" href="https://github.com/posit-dev/positron/pull/1234" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #1234<svg></a><code>midleman/exp-ab-dx-opus</code><code>ed2487a1a2</code><span class="os-chip" title="Ubuntu 22.04, Linux x64"><svg>Ubuntu 22.04</span><span class="os-chip" title="The Positron desktop app (Electron)"><svg>Desktop</span><div class="hd-act hd-inline"><button type="button" class="mode-tip th-sw" data-tip="Switch to dark mode" aria-label="Switch to dark mode"><svg><svg></button><button type="button" class="sh-btn" aria-label="Share: copy a link to this report"><svg><svg><span class="sh-l">Share</span></button></div></div>
 <h1 class="title">column summaries on slow sources</h1>
 <p class="lead">Column summaries load and pause on schedule. <strong>A column over 10 s never loads, and Continue loads the wrong columns.</strong></p>
 
@@ -948,6 +948,7 @@ console: Quarto previews go blank
 - **Found by:** [exploratory test](https://cdn.example/run1/index.html#f1) on `midleman/exp-ab-dx-opus`
 - **Positron:** 2026.10.0 build 12 (`ed2487a1a2`)
 - **OS:** Ubuntu 22.04 (Linux x64)
+- **Client:** Desktop app
 - **Ark:** 0.1.252+355.f1af004
 - **Kallichore:** 0.1.71
 
@@ -1025,6 +1026,7 @@ Logged in logs/44987-app.log:1182 (Renderer), 2x after each Retry.
 - **Found by:** [exploratory test](https://cdn.example/run1/index.html#f1) on `midleman/exp-ab-dx-opus`
 - **Positron:** 2026.10.0 build 12 (`ed2487a1a2`)
 - **OS:** Ubuntu 22.04 (Linux x64)
+- **Client:** Desktop app
 
 ## Describe the issue
 Anyone with a slow data source sees no summaries and has no way to load them.
@@ -1072,6 +1074,7 @@ The timeout was cut to 10 s.
 - **Found by:** [exploratory test](https://cdn.example/run1/index.html#f1) on `midleman/exp-ab-dx-opus`
 - **Positron:** 2026.10.0 build 12 (`ed2487a1a2`)
 - **OS:** Ubuntu 22.04 (Linux x64)
+- **Client:** Desktop app
 
 ## Describe the issue
 When you open a slow column, its summary never loads.

@@ -15,7 +15,7 @@
 // same untrusted report text, and two copies drift.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileProcess, isPositronLog, parseSystemLine } from '../shared/ledger.mjs';
+import { fileProcess, isPositronLog, isWebRun, parseSystemLine } from '../shared/ledger.mjs';
 import { basename, escapeHtml, isNewTestFile, pathHref, readJson } from '../shared/text.mjs';
 import { REPORT_CSS, FONT_HREF } from './report-css.mjs';
 import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.mjs';
@@ -753,6 +753,20 @@ export function osChip(environment) {
 	const where = [/^linux$/i.test(platform) ? 'Linux' : '', arch].filter(Boolean).join(' ');
 	const title = where ? `${full}, ${where}` : full;
 	return `<span class="os-chip" title="${escapeHtml(title)}">${ICON.computer}${escapeHtml(short)}</span>`;
+}
+
+/**
+ * The header's client chip: Positron Web or the desktop app, which the ledger's
+ * Environment says. Shown only beside an OS chip, so a run that recorded no
+ * Environment claims neither.
+ */
+export function clientChip(environment) {
+	if (!osChip(environment)) {
+		return '';
+	}
+	return isWebRun(environment)
+		? `<span class="os-chip" title="Positron Web: the web server, in a Chromium window">${ICON.globe}Web</span>`
+		: `<span class="os-chip" title="The Positron desktop app (Electron)">${ICON.appWindow}Desktop</span>`;
 }
 
 const kiState = issue => issue.state === 'closed' ? 'Closed' : 'Open';
@@ -1632,7 +1646,7 @@ export function renderReportHtml(report, options = {}) {
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
 	const merged = mergeTitle(report.merge);
-	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
+	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment) + clientChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));
