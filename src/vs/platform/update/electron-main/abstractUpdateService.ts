@@ -137,6 +137,15 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	protected _overwrite: boolean = false;
 	private _hasCheckedForOverwriteOnQuit: boolean = false;
 	private readonly overwriteUpdatesCheckInterval = this._register(new IntervalTimer());
+	// --- Start Positron ---
+	/**
+	 * The update that was pending when the current overwrite round started, so a failure at any
+	 * point of that round (the feed check, the download, or staging) can put it back rather than
+	 * dropping to Idle. Neither state carries it the whole way: win32's `Downloading` holds the
+	 * *new* update. Cleared by `setState` as soon as the round is over.
+	 */
+	private _overwrittenUpdate: { update: IUpdate; explicit: boolean } | undefined;
+	// --- End Positron ---
 	private _internalOrg: string | undefined = undefined;
 
 	/** Disabled for a non-reversible reason (e.g. not built, missing config); ignores `update.mode` changes. */
@@ -162,6 +171,13 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			this.logService.info('update#setState', state.type);
 		}
 		this._state = { state, deferred: options?.deferred ?? false };
+		// --- Start Positron ---
+		// The overwrite round is over once it leaves the states it moves through, whether it
+		// reached Ready (with either update), fell to Idle, or was cancelled.
+		if (state.type !== StateType.Overwriting && state.type !== StateType.Downloading && state.type !== StateType.Downloaded) {
+			this._overwrittenUpdate = undefined;
+		}
+		// --- End Positron ---
 		this._onStateChange.fire(state);
 
 		// Clear transient one-time properties from Idle state after delivering the event.
@@ -943,6 +959,9 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			}
 
 			this._overwrite = true;
+			// --- Start Positron ---
+			this._overwrittenUpdate = { update: this.state.update, explicit };
+			// --- End Positron ---
 			this.setState(State.Overwriting(this.state.update, explicit));
 			this.doCheckForUpdates(explicit, pendingUpdateCommit);
 			return true;
@@ -1078,6 +1097,54 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	protected async cancelPendingUpdate(): Promise<void> {
 		// noop
 	}
+
+	// --- Start Positron ---
+	/**
+	 * The update that was pending when the current overwrite round started, or `undefined` outside
+	 * one. A platform that deletes stale downloads before fetching a new one must keep this one's.
+	 */
+	protected get overwrittenUpdate(): IUpdate | undefined {
+		return this._overwrittenUpdate?.update;
+	}
+
+	/**
+	 * A check, download or staging step failed, or found nothing newer. If that happened during an
+	 * overwrite round, go back to the update that was already pending instead of dropping to Idle:
+	 * it is still on disk and installable, and Idle would also stop the overwrite re-check, leaving
+	 * "Check for Updates" in the menu until the next scheduled check hours later.
+	 *
+	 * @param reason Why the round is being abandoned, for the log.
+	 * @returns The restore, which the caller should chain so a cancellation waits for it, or
+	 * `undefined` when this is not an overwrite round and the caller should handle the failure
+	 * as it normally would.
+	 */
+	protected restoreAfterFailedOverwrite(reason: string): Promise<void> | undefined {
+		const overwritten = this._overwrittenUpdate;
+		if (!overwritten) {
+			return undefined;
+		}
+
+		const type = this.state.type;
+		if (type !== StateType.Overwriting && type !== StateType.Downloading && type !== StateType.Downloaded) {
+			return undefined;
+		}
+
+		const pendingVersion = overwritten.update.version || overwritten.update.productVersion;
+		this.logService.info(`update#restoreAfterFailedOverwrite - ${reason}, keeping the pending ${pendingVersion}`);
+		this._overwrittenUpdate = undefined;
+		return this.restorePendingUpdate(overwritten.update, overwritten.explicit);
+	}
+
+	/**
+	 * Advertise `update`, which an overwrite round cancelled, as the pending update again. This
+	 * default suits a platform whose `cancelPendingUpdate()` leaves the download in place (macOS);
+	 * one that tears it down has to re-stage it.
+	 */
+	protected async restorePendingUpdate(update: IUpdate, explicit: boolean): Promise<void> {
+		this._overwrite = false;
+		this.setState(State.Ready(update, explicit, false));
+	}
+	// --- End Positron ---
 
 	/**
 	 * Aborts in-flight or pending update work when updates are being disabled at runtime. The default cancels a

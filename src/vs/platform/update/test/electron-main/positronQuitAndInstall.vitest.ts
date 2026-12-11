@@ -17,6 +17,7 @@ import { IMeteredConnectionService } from '../../../meteredConnection/common/met
 import { IProductService } from '../../../product/common/productService.js';
 import { INativeHostMainService } from '../../../native/electron-main/nativeHostMainService.js';
 import { IStateService } from '../../../state/node/state.js';
+import { hasKey } from '../../../../base/common/types.js';
 import { stubInterface } from '../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../test/vitest/vitestUtils.js';
 import { AbstractUpdateService } from '../../electron-main/abstractUpdateService.js';
@@ -226,6 +227,29 @@ describe('AbstractUpdateService overwrite updates', () => {
 		backToIdle(): void {
 			this.setState(State.Idle(UpdateType.Archive));
 		}
+
+		/** The platform pipeline has started downloading `version`, as it does once the feed check passes. */
+		startDownload(version: string, overwrite = true): void {
+			this.setState(State.Downloading({ version }, false, overwrite));
+		}
+
+		/** The platform pipeline has finished downloading `version` but not yet staged it. */
+		finishDownload(version: string): void {
+			this.setState(State.Downloaded({ version }, false, true));
+		}
+
+		/** The platform pipeline failed. Mirrors how both platforms handle a failed check or download. */
+		failDownload(): void {
+			if (!this.restoreAfterFailedOverwrite('the test download failed')) {
+				this.setState(State.Idle(UpdateType.Archive, 'the test download failed'));
+			}
+		}
+	}
+
+	/** The state type plus the version it carries, so one assertion pins both. */
+	function stateSummary(service: TestUpdateService): { type: StateType; version?: string } {
+		const state = service.state;
+		return { type: state.type, version: hasKey(state, { update: true }) ? state.update?.version : undefined };
 	}
 
 	function createService(options?: { updateMode?: string; positronVersion?: string; positronBuildNumber?: number }): TestUpdateService {
@@ -474,6 +498,80 @@ describe('AbstractUpdateService overwrite updates', () => {
 
 			expect(calls).toEqual([]);
 			expect(service.state.type).toBe(StateType.Ready);
+			service.dispose();
+		});
+
+		// A newer build ships while an update is pending, the re-check starts downloading it, and
+		// the download fails partway, e.g. because the Mac went back to sleep two seconds into a
+		// dark wake. The staged update is still installable, so the menu must keep offering it.
+
+		it('keeps the pending update when the overwrite download fails after it starts', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			overwriteCheckIntervalMs = 5;
+			const service = createService();
+			service.becomeReady();
+			await vi.waitFor(() => expect(service.state.type).toBe(StateType.Overwriting));
+
+			service.startDownload(NEWER_VERSION);
+			service.failDownload();
+
+			// The pending update, not the one that failed to download.
+			expect(stateSummary(service)).toEqual({ type: StateType.Ready, version: PENDING_VERSION });
+
+			// Back in Ready, the re-check is armed again, so the next wake retries the newer build.
+			await vi.waitFor(() => expect(service.state.type).toBe(StateType.Overwriting));
+			expect(calls).toEqual([
+				'cancelPendingUpdate', `doCheckForUpdates(${PENDING_VERSION})`,
+				'cancelPendingUpdate', `doCheckForUpdates(${PENDING_VERSION})`,
+			]);
+			service.dispose();
+		});
+
+		it('keeps the pending update when the overwrite fails after downloading but before staging', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			const service = createService();
+			service.becomeReady();
+			await service.checkForUpdates(true);
+			expect(service.state.type).toBe(StateType.Overwriting);
+
+			service.startDownload(NEWER_VERSION);
+			service.finishDownload(NEWER_VERSION);
+			service.failDownload();
+
+			expect(stateSummary(service)).toEqual({ type: StateType.Ready, version: PENDING_VERSION });
+			service.dispose();
+		});
+
+		it('still goes to Idle when an ordinary download fails', async () => {
+			// No update was pending, so there is nothing to fall back to.
+			const service = createService();
+			service.setFeed();
+
+			service.startDownload('2026.09.0-2', false);
+			service.failDownload();
+
+			expect(stateSummary(service)).toEqual({ type: StateType.Idle, version: undefined });
+			service.dispose();
+		});
+
+		it('does not bring back the replaced update once an overwrite has succeeded', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			const service = createService();
+			service.becomeReady();
+			await service.checkForUpdates(true);
+
+			// The overwrite round stages the newer build.
+			service.startDownload(NEWER_VERSION);
+			service.becomeReady(NEWER_VERSION);
+
+			// A later, unrelated download fails: the update replaced above is long gone.
+			service.startDownload('2026.09.0-3', false);
+			service.failDownload();
+
+			expect(stateSummary(service)).toEqual({ type: StateType.Idle, version: undefined });
 			service.dispose();
 		});
 

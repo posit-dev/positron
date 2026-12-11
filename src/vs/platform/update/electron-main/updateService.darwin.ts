@@ -113,9 +113,12 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 		}
 
 		// --- Start Positron ---
-		// A failed overwrite check must not cost the user the update that is already staged.
-		if (this.state.type === StateType.Overwriting) {
-			this.restorePendingUpdate(this.state.update, this.state.explicit);
+		// A failed overwrite must not cost the user the update that is already staged. This covers
+		// the download as well as the check: by the time Electron reports an error mid-download,
+		// `onUpdateAvailable` has already moved `Overwriting` on to `Downloading`.
+		const newVersion = this.downloadingFeedUpdate?.version;
+		if (this.restoreAfterFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err})`)) {
+			this.downloadingFeedUpdate = undefined;
 			return;
 		}
 		// --- End Positron ---
@@ -183,8 +186,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 
 		if (!url) {
 			// --- Start Positron ---
-			if (this.state.type === StateType.Overwriting) {
-				this.restorePendingUpdate(this.state.update, this.state.explicit);
+			if (this.restoreAfterFailedOverwrite('the overwrite check has no feed URL')) {
 				return;
 			}
 			// --- End Positron ---
@@ -252,7 +254,6 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 			return;
 		}
 
-		const pendingUpdate = this.state.update;
 		const explicit = this.state.explicit;
 		const headers = getUpdateRequestHeaders(this.productService.version);
 
@@ -273,23 +274,16 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 				return;
 			}
 
-			this.logService.info('update#checkForOverwriteDownload - the feed no longer advertises a newer update, restoring the pending update');
+			this.restoreAfterFailedOverwrite('the feed no longer advertises a newer update');
 		} catch (err) {
 			this.logService.error('update#checkForOverwriteDownload - failed to check for update', err);
+			this.restoreAfterFailedOverwrite(`the overwrite check failed (${err})`);
 		}
-
-		this.restorePendingUpdate(pendingUpdate, explicit);
 	}
 
-	/**
-	 * Abandon an overwrite check and go back to advertising the update that was already staged.
-	 * Unlike win32 there is nothing to re-stage: the pending update lives inside Electron's
-	 * auto-updater, and `cancelPendingUpdate()` is a no-op on macOS, so it is still installable.
-	 */
-	private restorePendingUpdate(update: IUpdate, explicit: boolean): void {
-		this._overwrite = false;
-		this.setState(State.Ready(update, explicit, false));
-	}
+	// The base class's `restorePendingUpdate` is all macOS needs: unlike win32 there is nothing to
+	// re-stage, because Squirrel only swaps its staged update once a new download succeeds and
+	// `cancelPendingUpdate()` is a no-op here, so the pending update is still installable.
 	// --- End Positron ---
 
 	/**
@@ -378,8 +372,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 		this.logService.trace('update#onUpdateNotAvailable - Electron autoUpdater reported no update available');
 
 		// --- Start Positron ---
-		if (this.state.type === StateType.Overwriting) {
-			this.restorePendingUpdate(this.state.update, this.state.explicit);
+		if (this.restoreAfterFailedOverwrite('the overwrite check found no update')) {
 			return;
 		}
 		// --- End Positron ---

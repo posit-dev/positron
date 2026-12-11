@@ -369,17 +369,19 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 					// --- End Positron ---
 					// If we were checking for an overwrite update and found nothing newer,
 					// restore the Ready state with the pending update
-					if (this.state.type === StateType.Overwriting) {
-						// --- Start Positron ---
-						// this._overwrite = false;
-						// this.setState(State.Ready(this.state.update, this.state.explicit, false));
-						// Say so: the overwrite round ends by re-staging the same pending update it
-						// started with, which is indistinguishable in the logs from a successful
-						// overwrite unless the reason is written down.
-						this.logService.info('update#doCheckForUpdates - the overwrite check got no usable update from the feed, keeping the pending update', update);
-						return this.restorePendingUpdate(this.state.update, this.state.explicit).then(() => null);
-						// --- End Positron ---
+					// --- Start Positron ---
+					// if (this.state.type === StateType.Overwriting) {
+					// 	this._overwrite = false;
+					// 	this.setState(State.Ready(this.state.update, this.state.explicit, false));
+					// } else {
+					// Say why: the overwrite round ends by re-staging the same pending update it
+					// started with, which is indistinguishable in the logs from a successful
+					// overwrite unless the reason is written down.
+					const restore = this.restoreAfterFailedOverwrite(`the overwrite check got no usable update from the feed (${JSON.stringify(update)})`);
+					if (restore) {
+						return restore.then(() => null);
 					} else {
+						// --- End Positron ---
 						this.setState(State.Idle(updateType, undefined, explicit || undefined));
 					}
 					return Promise.resolve(null);
@@ -392,8 +394,10 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 				// `isLatestVersion` pre-check in `checkForOverwriteUpdates`), restore Ready
 				// instead of downloading the same installer again.
 				if (this.state.type === StateType.Overwriting && pendingCommit && !hasUpdate(update, pendingCommit)) {
-					this.logService.info(`update#doCheckForUpdates - the overwrite check found ${update.version}, which is not newer than the pending ${pendingCommit}; keeping the pending update`);
-					return this.restorePendingUpdate(this.state.update, this.state.explicit).then(() => null);
+					const restore = this.restoreAfterFailedOverwrite(`the overwrite check found ${update.version}, which is not newer than the pending ${pendingCommit}`);
+					if (restore) {
+						return restore.then(() => null);
+					}
 				}
 				// --- End Positron ---
 
@@ -428,7 +432,12 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 				const startTime = Date.now();
 				this.setState(State.Downloading(update, explicit, this._overwrite, 0, undefined, startTime));
 
-				return this.cleanup(update.version).then(() => {
+				// --- Start Positron ---
+				// During an overwrite, keep the pending update's installer as well: if this download
+				// fails, `restoreAfterFailedOverwrite` re-stages it, and it cannot if it was deleted.
+				// return this.cleanup(update.version).then(() => {
+				return this.cleanup(update.version, this.overwrittenUpdate?.version).then(() => {
+					// --- End Positron ---
 					return this.getUpdatePackagePath(update.version).then(updatePackagePath => {
 						return pfs.Promises.exists(updatePackagePath).then(exists => {
 							if (exists) {
@@ -504,11 +513,16 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 
 				// If we were checking for an overwrite update and it failed,
 				// restore the Ready state with the pending update
-				if (this.state.type === StateType.Overwriting) {
-					// --- Start Positron ---
-					// this._overwrite = false;
-					// this.setState(State.Ready(this.state.update, this.state.explicit, false));
-					return this.restorePendingUpdate(this.state.update, this.state.explicit);
+				// --- Start Positron ---
+				// Not only while `Overwriting`: a failure mid-download arrives in `Downloading`, which
+				// holds the new update, and it must not cost the user the one already staged.
+				// if (this.state.type === StateType.Overwriting) {
+				// 	this._overwrite = false;
+				// 	this.setState(State.Ready(this.state.update, this.state.explicit, false));
+				const newVersion = this.state.type === StateType.Downloading || this.state.type === StateType.Downloaded ? this.state.update?.version : undefined;
+				const restore = this.restoreAfterFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err?.message ?? err})`);
+				if (restore) {
+					return restore;
 					// --- End Positron ---
 				} else {
 					this.setState(State.Idle(this.getUpdateType(), message));
@@ -661,7 +675,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	 * installing anything. The downloaded installer itself survives cancellation, so re-stage it the
 	 * same way the download path does.
 	 */
-	private async restorePendingUpdate(update: IUpdate, explicit: boolean): Promise<void> {
+	protected override async restorePendingUpdate(update: IUpdate, explicit: boolean): Promise<void> {
 		this.logService.info('update#restorePendingUpdate: re-staging the pending update', update.version);
 		this._overwrite = false;
 
@@ -710,16 +724,27 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		return path.join(cachePath, `CodeSetup-${this.productService.quality}-${version}.exe`);
 	}
 
-	private async cleanup(exceptVersion: string | null = null): Promise<void> {
+	// --- Start Positron ---
+	// `alsoKeepVersion` keeps a second version's installer, for the overwrite round (see the caller).
+	// private async cleanup(exceptVersion: string | null = null): Promise<void> {
+	private async cleanup(exceptVersion: string | null = null, alsoKeepVersion?: string): Promise<void> {
+		// --- End Positron ---
 		const relaunchArgumentsFileName = exceptVersion ? `${RELAUNCH_ARGUMENTS_FILE_PREFIX}${exceptVersion}` : undefined;
 		const filter = exceptVersion
 			? (one: string) => one !== relaunchArgumentsFileName && !(new RegExp(`${this.productService.quality}-${exceptVersion}\\.exe$`).test(one))
 			: () => true;
+		// --- Start Positron ---
+		const alsoKeptInstaller = alsoKeepVersion ? `${this.productService.quality}-${alsoKeepVersion}.exe` : undefined;
+		const shouldDelete = alsoKeptInstaller ? (one: string) => filter(one) && !one.endsWith(alsoKeptInstaller) : filter;
+		// --- End Positron ---
 
 		const cachePath = await this.cachePath;
 		const versions = await pfs.Promises.readdir(cachePath);
 
-		const promises = versions.filter(filter).map(one => this.unlink(path.join(cachePath, one)));
+		// --- Start Positron ---
+		// const promises = versions.filter(filter).map(one => this.unlink(path.join(cachePath, one)));
+		const promises = versions.filter(shouldDelete).map(one => this.unlink(path.join(cachePath, one)));
+		// --- End Positron ---
 		await Promise.all(promises);
 	}
 
