@@ -55,7 +55,17 @@
 .manage-suspended-sessions .usage-limit,
 .manage-suspended-sessions .usage-caption {
 	font-size: var(--vscode-fontSize-label1);
+}
+
+/* Secondary text is a step quieter than names and amounts; descriptionForeground alone matches the foreground in some themes. */
+.manage-suspended-sessions .usage-label,
+.manage-suspended-sessions .usage-limit,
+.manage-suspended-sessions .usage-caption,
+.manage-suspended-sessions .session-section,
+.manage-suspended-sessions .session-details,
+.manage-sessions-footer .selection-count {
 	color: var(--vscode-descriptionForeground);
+	opacity: 0.85;
 }
 
 .manage-suspended-sessions .usage-card .progress-bar-item {
@@ -74,7 +84,7 @@
 	background-color: var(--vscode-progressBar-background);
 }
 
-.manage-suspended-sessions .configure-size {
+.manage-suspended-sessions .usage-link {
 	padding: 0;
 	border: none;
 	background: none;
@@ -83,7 +93,7 @@
 	cursor: pointer;
 }
 
-.manage-suspended-sessions .configure-size:hover {
+.manage-suspended-sessions .usage-link:hover {
 	color: var(--vscode-textLink-activeForeground);
 	text-decoration: underline;
 }
@@ -94,44 +104,33 @@
 
 /* Session list. */
 
-.manage-suspended-sessions .session-sections {
-	display: flex;
-	flex-direction: column;
-	gap: var(--vscode-spacing-size160);
-	max-height: 360px;
-	overflow-y: auto;
-	outline: none;
-}
-
-.manage-suspended-sessions .session-group-header {
-	display: flex;
-	align-items: center;
-	gap: var(--vscode-spacing-size120);
-	padding: 0 var(--vscode-spacing-size80) var(--vscode-spacing-size40);
+.manage-suspended-sessions .session-list {
+	position: relative;
 }
 
 .manage-suspended-sessions .session-section {
+	display: flex;
+	align-items: flex-end;
+	height: 100%;
 	margin: 0;
+	padding: 0 var(--vscode-spacing-size80) var(--vscode-spacing-size60);
+	box-sizing: border-box;
 }
 
 .manage-suspended-sessions .session-section .codicon-folder {
 	margin: 0 var(--vscode-spacing-size40);
 	font-size: var(--vscode-codiconFontSize-compact);
-	vertical-align: text-bottom;
-}
-
-.manage-suspended-sessions .session-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
 }
 
 .manage-suspended-sessions .session-row {
 	display: flex;
 	align-items: center;
 	gap: var(--vscode-spacing-size120);
-	padding: var(--vscode-spacing-size80);
+	height: 100%;
+	padding: 0 var(--vscode-spacing-size80);
+	box-sizing: border-box;
 	border-radius: var(--vscode-cornerRadius-small);
+	cursor: default;
 }
 
 .manage-suspended-sessions .session-row:hover {
@@ -141,6 +140,12 @@
 .manage-suspended-sessions .session-row.selected {
 	background-color: var(--vscode-list-inactiveSelectionBackground);
 	outline: var(--vscode-strokeThickness) solid var(--vscode-contrastActiveBorder, transparent);
+	outline-offset: -1px;
+}
+
+.manage-suspended-sessions .session-row.focused {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-list-focusOutline);
+	outline-offset: -1px;
 }
 
 .manage-suspended-sessions .session-icon {
@@ -159,18 +164,21 @@
 	flex-direction: column;
 	gap: var(--vscode-spacing-size20);
 	min-width: 0;
-	cursor: pointer;
 }
 
-.manage-suspended-sessions .session-name {
+.manage-suspended-sessions .session-name,
+.manage-suspended-sessions .session-details {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+.manage-suspended-sessions .session-name {
+	color: var(--vscode-positronModalDialog-foreground);
+}
+
 .manage-suspended-sessions .session-details {
 	font-size: var(--vscode-fontSize-label1);
-	color: var(--vscode-descriptionForeground);
 }
 
 .manage-suspended-sessions .session-details > span + span::before {
@@ -178,18 +186,28 @@
 	margin: 0 var(--vscode-spacing-size60);
 }
 
-/* Row actions are quiet at rest and show on hover, focus, or selection. */
-.manage-suspended-sessions .session-actions {
+/* Row actions share the name's line on hover; the name gives way, and the details stay in view. */
+.manage-suspended-sessions .session-title {
 	display: flex;
-	flex: 0 0 auto;
-	gap: var(--vscode-spacing-size20);
-	opacity: 0;
+	align-items: center;
+	gap: var(--vscode-spacing-size80);
+	min-width: 0;
 }
 
-.manage-suspended-sessions .session-row:hover .session-actions,
-.manage-suspended-sessions .session-row:focus-within .session-actions,
-.manage-suspended-sessions .session-row.selected .session-actions {
-	opacity: 1;
+.manage-suspended-sessions .session-name {
+	flex: 1;
+	min-width: 0;
+}
+
+.manage-suspended-sessions .session-actions {
+	display: none;
+	flex: 0 0 auto;
+	gap: var(--vscode-spacing-size20);
+	margin: calc(-1 * var(--vscode-spacing-size20)) 0;
+}
+
+.manage-suspended-sessions .session-row:hover .session-actions {
+	display: flex;
 }
 
 .manage-suspended-sessions .session-action {
@@ -197,7 +215,7 @@
 	border: none;
 	border-radius: var(--vscode-cornerRadius-small);
 	background: none;
-	color: var(--vscode-foreground);
+	color: var(--vscode-positronModalDialog-foreground);
 	font-size: var(--vscode-fontSize-label1);
 	cursor: pointer;
 }
@@ -215,45 +233,6 @@
 	cursor: default;
 }
 
-.manage-suspended-sessions .session-action:focus-visible,
-.manage-suspended-sessions .session-checkbox:focus-visible {
-	outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
-	outline-offset: 1px;
-}
-
-.manage-suspended-sessions .session-checkbox {
-	flex: 0 0 auto;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 16px;
-	height: 16px;
-	margin: 0;
-	appearance: none;
-	border: var(--vscode-strokeThickness) solid var(--vscode-positronCheckbox-border);
-	border-radius: var(--vscode-cornerRadius-small);
-	background: var(--vscode-positronCheckbox-background);
-	color: var(--vscode-positronCheckbox-foreground);
-	cursor: pointer;
-}
-
-.manage-suspended-sessions .session-checkbox:disabled {
-	visibility: hidden;
-}
-
-.manage-suspended-sessions .session-checkbox:checked::before {
-	content: '\eab2';
-	font-family: codicon;
-	font-size: var(--vscode-codiconFontSize-compact);
-	line-height: 1;
-}
-
-.manage-suspended-sessions .no-sessions {
-	padding: var(--vscode-spacing-size240) 0;
-	text-align: center;
-	color: var(--vscode-descriptionForeground);
-}
-
 /* Footer: the selection and its actions on the left, Close on the right. */
 .positron-dynamic-modal-dialog-box .manage-sessions-footer {
 	display: flex;
@@ -261,10 +240,6 @@
 	align-items: center;
 	gap: var(--vscode-spacing-size80);
 	padding: 0 var(--vscode-spacing-size160) var(--vscode-spacing-size160);
-}
-
-.manage-sessions-footer .selection-count {
-	color: var(--vscode-descriptionForeground);
 }
 
 .manage-sessions-footer .footer-spacer {

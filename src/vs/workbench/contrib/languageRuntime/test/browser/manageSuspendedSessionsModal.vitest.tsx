@@ -13,6 +13,8 @@ import { IMemoryUsageSnapshot, IPositronMemoryUsageService } from '../../../../.
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { stubGridLayoutWithSize } from '../../../../../test/vitest/stubGridLayout.js';
+import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -23,14 +25,23 @@ describe('Manage Suspended Sessions dialog', () => {
 	const ctx = createTestContainer().withReactServices().build();
 	setupRTLRenderer(() => ctx.reactServices);
 
+	let restoreLayout: () => void;
 	beforeEach(() => {
 		// The modal's renderer finds its container through the services singleton.
 		PositronReactServices.services = ctx.reactServices;
+		// The session list is a data grid, which paints only the rows that fit its measured size.
+		restoreLayout = stubGridLayoutWithSize(600, 400);
 	});
 
 	afterEach(async () => {
-		await userEvent.keyboard('{Escape}');
+		for (const close of screen.queryAllByRole('button', { name: 'Close' })) {
+			await userEvent.click(close);
+		}
+		vi.unstubAllGlobals();
+		restoreLayout();
 	});
+
+	const addKey = isMacintosh ? 'Meta' : 'Control';
 
 	const record: IRuntimeSuspendedSessionInfo = {
 		sessionId: 'other',
@@ -42,6 +53,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		workspaceUri: 'file:///projects/churn',
 		skipped: [],
 		diskBytes: 2048,
+		memoryBytes: 32 * 1024 ** 2,
 		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 	};
 
@@ -85,16 +97,15 @@ describe('Manage Suspended Sessions dialog', () => {
 	it('lists sessions by workspace with their actions', async () => {
 		show();
 
-		const other = await screen.findByRole('region', { name: 'Suspended in churn' });
-		const active = screen.getByRole('region', { name: 'Active in This Workspace' });
+		expect(await screen.findByRole('heading', { name: 'Suspended in churn' })).toBeInTheDocument();
 
 		expect({
-			active: within(active).getAllByRole('button').map(b => b.getAttribute('aria-label')),
-			other: within(other).getAllByRole('button').map(b => b.getAttribute('aria-label')),
+			sections: screen.getAllByRole('heading').map(h => h.textContent),
+			rows: screen.getAllByRole('button').filter(b => b.tabIndex === -1).map(b => b.getAttribute('aria-label')),
 			disk: [screen.getByText('2KB'), screen.getByText('of 4KB'), screen.getByText('used by 1 suspended session')].length,
 		}).toEqual({
-			active: ['Suspend R 4.5', 'Quit R 4.5'],
-			other: ['Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
+			sections: ['Active in This Workspace', 'Suspended in churn'],
+			rows: ['Suspend R 4.5', 'Quit R 4.5', 'Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
 			disk: 3,
 		});
 	});
@@ -113,17 +124,33 @@ describe('Manage Suspended Sessions dialog', () => {
 
 	it('runs a footer action on the selected sessions that offer it', async () => {
 		const services = show();
-		await userEvent.click(await screen.findByRole('checkbox', { name: 'Select R 4.5' }));
-		await userEvent.click(screen.getByRole('checkbox', { name: 'Select Python 3.12' }));
+		// One user-event instance, so the held modifier applies to the click.
+		const user = userEvent.setup();
+		await user.click(await screen.findByText('R 4.5'));
+		await user.keyboard(`{${addKey}>}`);
+		await user.click(screen.getByText('Python 3.12'));
+		await user.keyboard(`{/${addKey}}`);
 
-		const footer = screen.getByText('2 selected').parentElement!;
+		const footer = screen.getByText('2 selected (32MB)').parentElement!;
 		expect(within(footer).getAllByRole('button').map(b => b.textContent)).toEqual(['Suspend', 'Quit', 'Delete', 'Close']);
 
 		await userEvent.click(within(footer).getByRole('button', { name: 'Delete' }));
 
 		await waitFor(() => expect(services.suspendStoreService.deleteSuspendedSession).toHaveBeenCalledWith('other'));
 		expect(services.commandService.executeCommand).not.toHaveBeenCalled();
-		expect(screen.getByText('1 selected')).toBeInTheDocument();
+	});
+
+	it('opens the memory details popup from the memory card', async () => {
+		show({
+			snapshot: {
+				totalSystemMemory: 16 * 1024 ** 3, freeSystemMemory: 1024 ** 3,
+				kernelSessions: [{ sessionId: 'live', memoryBytes: 3 * 1024 ** 3 }],
+			} as IMemoryUsageSnapshot,
+		});
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Details...' }));
+
+		expect(await screen.findByRole('table', { name: 'Memory usage breakdown' })).toBeInTheDocument();
 	});
 
 	it('suspends a live session through the suspend command', async () => {

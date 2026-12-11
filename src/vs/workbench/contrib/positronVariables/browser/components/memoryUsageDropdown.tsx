@@ -42,6 +42,8 @@ interface MemoryUsageDropdownProps {
 	renderer: PositronModalReactRenderer;
 	snapshot: IMemoryUsageSnapshot;
 	onDidUpdateMemoryUsage: Event<IMemoryUsageSnapshot>;
+	/** Hides the Manage Sessions link, for a popup opened from that dialog. */
+	hideManageSessions?: boolean;
 }
 
 /**
@@ -303,7 +305,7 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 								<span className='section-header-total'>
 									{' ('}{ByteSize.formatSize(sessionsTotalBytes)}{')'}
 								</span>
-								{suspendEnabled && (
+								{suspendEnabled && !props.hideManageSessions && (
 									<button
 										className='manage-sessions-link'
 										onClick={() => {

@@ -49,26 +49,25 @@ test.describe('Sessions: Manage Suspended Sessions', {
 		await variables.expectVariableToBe('x', '42');
 
 		const dialog = await openManager(app);
-		const active = dialog.getByRole('region', { name: 'Active in This Workspace' });
-		const suspended = dialog.getByRole('region', { name: 'Suspended in This Workspace' });
+		const button = (name: RegExp) => dialog.getByRole('button', { name });
 
 		await test.step('Suspend', async () => {
-			await active.getByRole('button', { name: /^Suspend / }).click();
-			await expect(suspended.getByRole('listitem')).toContainText('Suspended', { timeout: 60000 });
-			await expect(active).toHaveCount(0);
+			await button(/^Suspend /).click();
+			await expect(button(/^Resume /)).toHaveCount(1, { timeout: 60000 });
+			await expect(dialog.getByRole('heading', { name: 'Active in This Workspace' })).toHaveCount(0);
 		});
 
 		await test.step('Resume', async () => {
-			await suspended.getByRole('button', { name: /^Resume / }).click();
-			await expect(active.getByRole('listitem')).toContainText('Idle', { timeout: 60000 });
+			await button(/^Resume /).click();
+			await expect(button(/^Suspend /)).toHaveCount(1, { timeout: 60000 });
 			await closeManager(app);
 			await variables.expectVariableToBe('x', '42');
 		});
 
 		await test.step('Suspend, then delete', async () => {
 			await openManager(app);
-			await active.getByRole('button', { name: /^Suspend / }).click();
-			await suspended.getByRole('button', { name: /^Delete / }).click({ timeout: 60000 });
+			await button(/^Suspend /).click();
+			await button(/^Delete /).click({ timeout: 60000 });
 			await page.getByRole('dialog').filter({ hasText: 'Its saved data will be deleted.' }).getByRole('button', { name: 'Delete' }).click();
 			await expect(dialog.getByText('There are no sessions.')).toBeVisible({ timeout: 30000 });
 			await closeManager(app);
@@ -83,20 +82,17 @@ test.describe('Sessions: Manage Suspended Sessions', {
 
 		await test.step('Suspend and switch workspaces', async () => {
 			const dialog = await openManager(app);
-			const suspended = dialog.getByRole('region', { name: 'Suspended in This Workspace' });
 			await dialog.getByRole('button', { name: /^Suspend / }).click();
-			await expect(suspended.getByRole('listitem')).toContainText('Suspended', { timeout: 60000 });
+			await expect(dialog.getByRole('button', { name: /^Resume / })).toHaveCount(1, { timeout: 60000 });
 			await closeManager(app);
 			await openFolder('test-files/workspaces/long-running-loop');
 		});
 
 		await test.step('Open the session here', async () => {
 			const dialog = await openManager(app);
-			const other = dialog.getByRole('region', { name: 'Suspended in test-files' });
-			await other.getByRole('button', { name: /^Open Here / }).click();
-			await expect(dialog.getByRole('region', { name: 'Active in This Workspace' }).getByRole('listitem').filter({ hasText: 'Idle' }))
-				.not.toHaveCount(0, { timeout: 60000 });
-			await expect(other).toHaveCount(0);
+			await dialog.getByRole('button', { name: /^Open Here / }).click();
+			await expect(dialog.getByRole('heading', { name: 'Suspended in test-files' })).toHaveCount(0, { timeout: 60000 });
+			await expect(dialog.getByText('Idle')).not.toHaveCount(0);
 			await closeManager(app);
 			await variables.expectVariableToBe('y', '7');
 		});

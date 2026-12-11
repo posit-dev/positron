@@ -7,13 +7,14 @@
 import './manageSuspendedSessionsModal.css';
 
 // React.
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 // Other dependencies.
 import { localize } from '../../../../../nls.js';
 import { fromNow } from '../../../../../base/common/date.js';
 import { getErrorMessage } from '../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -22,10 +23,13 @@ import { PositronModalReactRenderer } from '../../../../../base/browser/positron
 import { ProgressBar } from '../../../../../base/browser/ui/positronComponents/progressBar.js';
 import { PositronDynamicModalDialog } from '../../../../browser/positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
 import { FooterButton } from '../../../../browser/positronComponents/positronDynamicModalDialog/components/footerButton.js';
+import { PositronList } from '../../../../browser/positronList/positronList.js';
+import { ListEntry, PositronListInstance, PositronListItemContext } from '../../../../browser/positronList/classes/positronListInstance.js';
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { MemoryUsageDropdown } from '../../../positronVariables/browser/components/memoryUsageDropdown.js';
 import { buildSessionGroups, formatSize, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
 
 /** The setting that limits the disk space suspended sessions use. */
@@ -81,12 +85,13 @@ function renderGroupLabel({ label, folder }: ISessionGroup) {
 	return <>{before}<span aria-hidden='true' className='codicon codicon-folder' />{folder}{after}</>;
 }
 
-/** A usage card: a label, the amount used, a bar, and what uses it. */
-const UsageCard = (props: { label: string; used: number; max: number; value: string; limit?: string; caption: string; action?: ReactNode }) => (
+
+/** A usage card: a label with links, the amount used, a bar, and what uses it. */
+const UsageCard = (props: { label: string; used: number; max: number; value: string; limit?: string; caption: string; links: ReactNode }) => (
 	<div className='usage-card'>
 		<div className='usage-header'>
 			<span className='usage-label'>{props.label}</span>
-			{props.action}
+			<span className='usage-links'>{props.links}</span>
 		</div>
 		<div className='usage-amount'>
 			<span className='usage-value'>{props.value}</span>
@@ -97,8 +102,14 @@ const UsageCard = (props: { label: string; used: number; max: number; value: str
 	</div>
 );
 
-/** The actions that can run on several selected rows, in the order the footer shows them. */
+/** The actions the footer can run on the selected rows, in the order it shows them. */
 const batchActions: readonly SessionRowAction[] = ['resume', 'suspend', 'quit', 'delete'];
+
+/** Row heights in the session list. */
+const ITEM_HEIGHT = 52;
+const SECTION_HEIGHT = 36;
+const LIST_MAX_HEIGHT = 360;
+const LIST_EMPTY_HEIGHT = 72;
 
 /**
  * The Manage Suspended Sessions dialog: this window's sessions, and the
@@ -110,53 +121,76 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 	const [error, setError] = useState<string | undefined>();
 	const [snapshot, setSnapshot] = useState<IMemoryUsageSnapshot | undefined>(() => services.memoryUsageService.currentSnapshot);
 	const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
-	const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-	const [, setSessionsChanged] = useState(0);
-	const sectionsRef = useRef<HTMLDivElement>(null);
+	const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+	const [sessions, setSessions] = useState(() => [...services.runtimeSessionService.activeSessions]);
+	const detailsRef = useRef<HTMLButtonElement>(null);
+
+	const list = useMemo(() => new PositronListInstance<ISessionRow, ISessionGroup>({
+		itemRenderer: () => null,
+		itemHeight: ITEM_HEIGHT,
+		sectionRenderer: group => <h3 className='session-section'>{renderGroupLabel(group)}</h3>,
+		sectionHeight: SECTION_HEIGHT,
+		selectionMode: 'list-multiple-selection',
+		getItemKey: row => row.sessionId,
+	}), []);
 
 	useEffect(() => {
 		const disposables = new DisposableStore();
 		const refresh = async () => {
 			try {
-				const [list, info] = await Promise.all([
+				const [records, info] = await Promise.all([
 					services.suspendStoreService.listSuspendedSessions(),
 					services.suspendStoreService.getStoreInfo(),
 				]);
-				setRecords(list);
+				setRecords(records);
 				setStoreInfo(info);
 				setError(undefined);
 			} catch (err) {
 				setError(getErrorMessage(err));
 			}
 		};
-		const sessionsChanged = () => setSessionsChanged(n => n + 1);
+		// The sessions change in place, so copy them to get a new state value.
+		const changed = () => setSessions([...services.runtimeSessionService.activeSessions]);
 		disposables.add(services.suspendStoreService.onDidChangeStore(refresh));
-		disposables.add(services.runtimeSessionService.onWillStartSession(sessionsChanged));
+		disposables.add(services.runtimeSessionService.onWillStartSession(changed));
 		disposables.add(services.runtimeSessionService.onDidChangeRuntimeState(e => {
-			sessionsChanged();
+			changed();
 			if (e.new_state === RuntimeState.Suspended || e.new_state === RuntimeState.Exited) {
 				refresh();
 			}
 		}));
 		disposables.add(services.runtimeSessionService.onDidDeleteRuntimeSession(() => {
-			sessionsChanged();
+			changed();
 			refresh();
 		}));
 		disposables.add(services.memoryUsageService.onDidUpdateMemoryUsage(setSnapshot));
+		let lastSelected = '';
+		disposables.add(list.onDidUpdate(() => {
+			const ids = list.getSelectedItems().map(row => row.sessionId);
+			if (ids.join('\n') !== lastSelected) {
+				lastSelected = ids.join('\n');
+				setSelectedIds(ids);
+			}
+		}));
+		disposables.add(list);
 		refresh();
 		return () => disposables.dispose();
-	}, [services]);
+	}, [services, list]);
 
-	const memory = new Map(snapshot?.kernelSessions.map(s => [s.sessionId, s.memoryBytes]) ?? []);
-	const groups = buildSessionGroups(services.runtimeSessionService.activeSessions, records, memory);
+	const groups = useMemo(() => {
+		const memory = new Map(snapshot?.kernelSessions.map(s => [s.sessionId, s.memoryBytes]) ?? []);
+		return buildSessionGroups(sessions, records, memory);
+	}, [sessions, records, snapshot]);
+
+	useEffect(() => {
+		list.setEntries(groups.flatMap((group): ListEntry<ISessionRow, ISessionGroup>[] => [
+			{ kind: 'section', section: group },
+			...group.rows.map(row => ({ kind: 'item' as const, item: row })),
+		]));
+	}, [list, groups]);
 
 	const allRows = groups.flatMap(group => group.rows);
-	const selectedRows = allRows.filter(row => selected.has(row.sessionId) && row.actions.length);
-	const setSelection = (rows: readonly ISessionRow[], on: boolean) => setSelected(current => {
-		const next = new Set(current);
-		rows.forEach(row => on ? next.add(row.sessionId) : next.delete(row.sessionId));
-		return next;
-	});
+	const selectedRows = allRows.filter(row => selectedIds.includes(row.sessionId) && row.actions.length);
 
 	/** Asks before an action that loses data; true to go ahead. */
 	const confirm = (action: SessionRowAction, rows: readonly ISessionRow[]) => {
@@ -221,90 +255,77 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		}
 	};
 
-	/** Runs an action on one row, or on each selected row that offers it. */
-	const run = async (action: SessionRowAction, rows: readonly ISessionRow[], batch = false) => {
+	/** Runs an action on the given rows, then returns focus to the list. */
+	const run = async (action: SessionRowAction, rows: readonly ISessionRow[]) => {
 		if (!await confirm(action, rows)) {
 			return;
 		}
-		// The buttons used go away with their row, or with the selection, so keep focus in the dialog.
-		const row = rows[0];
-		if (batch || action === 'delete' || action === 'quit' || action === 'adopt' || (action === 'resume' && !row.session)) {
-			sectionsRef.current?.focus();
-		}
-		if (batch) {
-			setSelection(rows, false);
-		}
-		await Promise.all(rows.map(r => perform(r, action)));
+		// A footer button goes away when no selected row offers its action anymore.
+		list.requestFocus();
+		await Promise.all(rows.map(row => perform(row, action)));
 	};
 
-	const renderRow = (row: ISessionRow) => {
+	// Row buttons are shortcuts for the pointer; the keyboard selects rows and uses the footer.
+	const renderItem = (row: ISessionRow, { selected, cursor, listFocused }: PositronListItemContext) => {
 		const busy = pending.has(row.sessionId);
-		const checkboxId = `manage-sessions-${row.sessionId}`;
 		const details = [
 			busy ? localize('positron.suspendedSessions.working', "Working...") : row.status,
 			describeSize(row),
 			row.lastUsed !== undefined ?
 				localize('positron.suspendedSessions.used', "Used {0}", fromNow(row.lastUsed, true)) : undefined,
 		].filter((detail): detail is string => !!detail);
-		const isSelected = selectedRows.includes(row);
 		return (
-			<li key={row.sessionId} aria-label={row.name} className={`session-row${isSelected ? ' selected' : ''}`}>
-				<input
-					aria-label={localize('positron.suspendedSessions.select', "Select {0}", row.name)}
-					checked={isSelected}
-					className='session-checkbox'
-					disabled={!row.actions.length}
-					id={checkboxId}
-					type='checkbox'
-					onChange={e => setSelection([row], e.target.checked)}
-				/>
+			<div className={positronClassNames('session-row', { selected, focused: cursor && listFocused })}>
 				<span aria-hidden='true' className={`session-icon codicon codicon-${row.suspended ? 'debug-pause' : 'circle-filled'}`} />
-				<label className='session-text' htmlFor={checkboxId}>
-					<span className='session-name'>{row.name}</span>
+				<div className='session-text'>
+					<div className='session-title'>
+						<span className='session-name'>{row.name}</span>
+						<div className='session-actions'>
+							{row.actions.map(action =>
+								<button
+									key={action}
+									aria-label={`${actionLabels[action]} ${row.name}`}
+									className={positronClassNames('session-action', { destructive: action === 'delete' || action === 'quit' })}
+									disabled={busy}
+									tabIndex={-1}
+									type='button'
+									onClick={() => run(action, [row])}
+								>
+									{actionLabels[action]}
+								</button>
+							)}
+						</div>
+					</div>
 					<span className='session-details'>
 						{details.map(detail => <span key={detail}>{detail}</span>)}
 					</span>
-				</label>
-				<div className='session-actions'>
-					{row.actions.map(action =>
-						<button
-							key={action}
-							aria-label={`${actionLabels[action]} ${row.name}`}
-							className={`session-action${action === 'delete' || action === 'quit' ? ' destructive' : ''}`}
-							disabled={busy}
-							type='button'
-							onClick={() => run(action, [row])}
-						>
-							{actionLabels[action]}
-						</button>
-					)}
 				</div>
-			</li>
+			</div>
+		);
+	};
+	useEffect(() => list.setItemRenderer(renderItem));
+
+	const showMemoryDetails = () => {
+		if (!detailsRef.current || !snapshot) {
+			return;
+		}
+		const popup = new PositronModalReactRenderer({ parent: detailsRef.current });
+		popup.render(
+			<MemoryUsageDropdown
+				hideManageSessions
+				anchorElement={detailsRef.current}
+				renderer={popup}
+				snapshot={snapshot}
+				onDidUpdateMemoryUsage={services.memoryUsageService.onDidUpdateMemoryUsage}
+			/>
 		);
 	};
 
-	const renderGroup = (group: ISessionGroup) => {
-		const selectable = group.rows.filter(row => row.actions.length);
-		return (
-			<section key={group.label} aria-label={group.label} className='session-group'>
-				<div className='session-group-header'>
-					<input
-						aria-label={localize('positron.suspendedSessions.selectAll', "Select all in {0}", group.label)}
-						checked={selectable.length > 0 && selectable.every(row => selectedRows.includes(row))}
-						className='session-checkbox'
-						disabled={!selectable.length}
-						type='checkbox'
-						onChange={e => setSelection(selectable, e.target.checked)}
-					/>
-					<h3 className='session-section'>{renderGroupLabel(group)}</h3>
-				</div>
-				<ul className='session-list'>{group.rows.map(renderRow)}</ul>
-			</section>
-		);
-	};
-
+	const selectedMemory = selectedRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
 	const activeRows = allRows.filter(row => !row.suspended);
 	const activeMemory = activeRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
+	const listHeight = groups.length === 0 ? LIST_EMPTY_HEIGHT :
+		Math.min(LIST_MAX_HEIGHT, groups.length * SECTION_HEIGHT + allRows.length * ITEM_HEIGHT);
 	return (
 		<PositronDynamicModalDialog
 			content={
@@ -315,34 +336,38 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 								localize('positron.suspendedSessions.memoryUsageOne', "used by 1 active session") :
 								localize('positron.suspendedSessions.memoryUsage', "used by {0} active sessions", activeRows.length)}
 							label={localize('positron.suspendedSessions.memoryLabel', "Memory")}
+							links={<button ref={detailsRef} className='usage-link' type='button' onClick={showMemoryDetails}>
+								{localize('positron.suspendedSessions.memoryDetails', "Details...")}
+							</button>}
 							max={snapshot.totalSystemMemory}
 							used={activeMemory}
 							value={formatSize(activeMemory)}
 						/>}
 						{storeInfo && <UsageCard
-							action={<button
-								aria-label={localize('positron.suspendedSessions.configureSize', "Configure Disk Space")}
-								className='configure-size'
-								type='button'
-								onClick={() => services.commandService.executeCommand('workbench.action.openSettings', `@id:${MAX_SIZE_SETTING}`)}
-							>
-								{localize('positron.suspendedSessions.configure', "Configure...")}
-							</button>}
 							caption={records.length === 1 ?
 								localize('positron.suspendedSessions.diskUsageOne', "used by 1 suspended session") :
 								localize('positron.suspendedSessions.diskUsage', "used by {0} suspended sessions", records.length)}
 							label={localize('positron.suspendedSessions.diskLabel', "Disk")}
 							limit={localize('positron.suspendedSessions.diskLimit', "of {0}", formatSize(storeInfo.maxBytes))}
+							links={<button
+								aria-label={localize('positron.suspendedSessions.configureSize', "Configure Disk Space")}
+								className='usage-link'
+								type='button'
+								onClick={() => services.commandService.executeCommand('workbench.action.openSettings', `@id:${MAX_SIZE_SETTING}`)}
+							>
+								{localize('positron.suspendedSessions.configure', "Configure...")}
+							</button>}
 							max={storeInfo.maxBytes}
 							used={storeInfo.usedBytes}
 							value={formatSize(storeInfo.usedBytes)}
 						/>}
 					</div>
 					{error && <div className='store-error' role='alert'>{error}</div>}
-					<div ref={sectionsRef} className='session-sections positron-scrollbar' tabIndex={-1}>
-						{groups.length === 0 &&
-							<div className='no-sessions'>{localize('positron.suspendedSessions.none', "There are no sessions.")}</div>}
-						{groups.map(renderGroup)}
+					<div className='session-list' style={{ height: listHeight }}>
+						<PositronList
+							emptyListRenderer={() => localize('positron.suspendedSessions.none', "There are no sessions.")}
+							instance={list}
+						/>
 					</div>
 				</div>
 			}
@@ -350,12 +375,14 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 				<div className='manage-sessions-footer'>
 					{selectedRows.length > 0 && <>
 						<span className='selection-count'>
-							{localize('positron.suspendedSessions.selected', "{0} selected", selectedRows.length)}
+							{selectedMemory > 0 ?
+								localize('positron.suspendedSessions.selectedSize', "{0} selected ({1})", selectedRows.length, formatSize(selectedMemory)) :
+								localize('positron.suspendedSessions.selected', "{0} selected", selectedRows.length)}
 						</span>
 						{batchActions.map(action => {
 							const rows = selectedRows.filter(row => row.actions.includes(action) && !pending.has(row.sessionId));
 							return rows.length > 0 &&
-								<FooterButton key={action} onPressed={() => run(action, rows, true)}>
+								<FooterButton key={action} onPressed={() => run(action, rows)}>
 									{actionLabels[action]}
 								</FooterButton>;
 						})}
@@ -373,6 +400,7 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		/>
 	);
 };
+
 /**
  * Shows the Manage Suspended Sessions dialog.
  */
