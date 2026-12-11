@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -965,4 +965,40 @@ test('windowsQuestion states the six rules and the answer format', () => {
 	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |', 'A shared code path that Linux also runs is NO', 'Whether you can reach that code here is not part of this question', 'Do not decline it for running on another platform']) {
 		assert.ok(q.includes(part), part);
 	}
+});
+
+test('webHints names web-sensitive paths and added calls, and skips tests, CI and harness files', () => {
+	const entries = ['src/vs/server/node/serverServices.ts', 'src/vs/server/test/node/x.vitest.ts', 'src/vs/workbench/foo/electron-main/bar.ts', 'extensions/pins/src/auth.ts', 'src/vs/workbench/plain.ts', '.github/workflows/x.yml', '.claude/skills/drive-positron/scripts/launch.sh'].map(path => ({ path }));
+	const added = addedLinesByPath([
+		'+++ b/extensions/pins/src/auth.ts', '+const s = await vscode.authentication.getSession("posit-connect", []);', '+await vscode.env.openExternal(uri);',
+		'+++ b/src/vs/workbench/plain.ts', '+const x = 1;',
+		'+++ b/.claude/skills/drive-positron/scripts/launch.sh', '+curl http://127.0.0.1/',
+		'+++ /dev/null', '+gone',
+	].join('\n'));
+	assert.deepStrictEqual(webHints(entries, added), [
+		'`src/vs/server/node/serverServices.ts`: the server that Positron Web runs on',
+		'`src/vs/workbench/foo/electron-main/bar.ts`: desktop-only code, which web replaces with a browser fallback',
+		'`extensions/pins/src/auth.ts`: opens or maps an external URI, signs in through an authentication provider',
+	]);
+});
+
+test('webQuestion lists the hints only when there are some', () => {
+	assert.match(webQuestion(['`a.ts`: uses the clipboard']), /decide nothing on their own:\n\n- `a\.ts`: uses the clipboard\n/);
+	assert.doesNotMatch(webQuestion([]), /decide nothing/);
+});
+
+test('parseWeb reads the last WEB line: yes with its note, no, and null for a bare yes or none', () => {
+	assert.deepStrictEqual([
+		parseWeb('GATE: TESTABLE - x\nWINDOWS: NO\nWEB: YES - `auth.ts` signs in with a browser redirect'),
+		parseWeb('WEB: YES - first\nWEB: no'),
+		parseWeb('WEB: YES'),
+		parseWeb('GATE: TESTABLE - x'),
+		parseWeb(undefined),
+	], [{ web: true, note: '`auth.ts` signs in with a browser redirect' }, { web: false, note: '' }, null, null, null]);
+});
+
+test('renderWebRecord says the web answer is recorded only, with its hints', () => {
+	assert.equal(renderWebRecord({ web: true, note: 'a.ts' }, ['`a.ts`: uses the clipboard']),
+		'**Positron Web (recorded only, not used to pick the run):** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
+	assert.equal(renderWebRecord(null, []), '**Positron Web (recorded only, not used to pick the run):** no clear answer\n');
 });

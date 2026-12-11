@@ -231,6 +231,125 @@ export function windowsByRule(entries) {
 	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
 }
 
+/**
+ * Changed paths that often behave differently on Positron Web than in the
+ * desktop app. A hint for the gate's web question, not a decision.
+ */
+const WEB_PATH_HINTS = [
+	[/^src\/vs\/server\//, 'the server that Positron Web runs on'],
+	[/^src\/vs\/code\/browser\//, 'the web entry point'],
+	[/(\.web\.tsx?$|\/browser\/web\.)/, 'web-only workbench code'],
+	[/\/electron-(main|browser|sandbox|utility)\//, 'desktop-only code, which web replaces with a browser fallback'],
+	[/licen[cs]e[^/]*\.tsx?$/i, 'license code, which Positron Web checks and the desktop app does not'],
+];
+
+/** Calls in added lines that often behave differently on Positron Web. */
+const WEB_CODE_HINTS = [
+	[/\basExternalUri\b|\bopenExternal\b/, 'opens or maps an external URI'],
+	[/\bauthentication\.getSession\b|\bregisterAuthenticationProvider\b/, 'signs in through an authentication provider'],
+	[/\benv\.clipboard\b|\bIClipboardService\b/, 'uses the clipboard'],
+	[/\bcreateWebviewPanel\b|\bregisterWebviewViewProvider\b|\bwebview\.html\b/, 'renders a webview'],
+	[/\bextensionKind\b/, 'sets where an extension runs'],
+	[/POSITRON_ENFORCED_SETTINGS|\benforced\b/i, 'reads enforced settings, which Workbench admins set'],
+	[/\b(localhost|127\.0\.0\.1)\b|['"`]file:\/\//, 'assumes localhost or a file: URI'],
+];
+
+/**
+ * Where the change touches code that often behaves differently on Positron
+ * Web: one line per changed path or added-line pattern that matches, for the
+ * gate's web question and its summary. `added` maps each changed path to its
+ * added lines. Tests, docs and CI files are never the change under test.
+ */
+export function webHints(entries, added = new Map()) {
+	const hints = [];
+	for (const { path } of entries) {
+		if (!isProductPath(path)) {
+			continue;
+		}
+		const byPath = WEB_PATH_HINTS.find(([re]) => re.test(path));
+		if (byPath) {
+			hints.push(`\`${path}\`: ${byPath[1]}`);
+			continue;
+		}
+		const text = added.get(path) ?? '';
+		const byCode = WEB_CODE_HINTS.filter(([re]) => re.test(text)).map(([, why]) => why);
+		if (byCode.length) {
+			hints.push(`\`${path}\`: ${byCode.join(', ')}`);
+		}
+	}
+	return hints;
+}
+
+/** Each changed path's added lines, from `git diff -U0` output. */
+export function addedLinesByPath(diff) {
+	const added = new Map();
+	let path = null;
+	for (const line of String(diff ?? '').split('\n')) {
+		if (line.startsWith('+++ ')) {
+			path = line.startsWith('+++ b/') ? line.slice(6) : null;
+		} else if (path && line.startsWith('+')) {
+			added.set(path, `${added.get(path) ?? ''}${line.slice(1)}\n`);
+		}
+	}
+	return added;
+}
+
+/**
+ * The gate's third question: would Positron Web find a bug this change could
+ * cause that the desktop app would not. The answer is recorded in the summary
+ * only; the run's target does not change.
+ */
+export function webQuestion(hints) {
+	return [
+		'Then answer a third question: would a run on Positron Web (the server and a browser window, as Posit Workbench users get it) find a bug this change could cause that a run of the desktop app on Linux would not?',
+		'',
+		'- Answer YES only when you can name the changed code that a web user would see behave differently, and the risk there is larger than what the desktop app would show.',
+		'- A shared code path that the desktop app also runs is NO, even if it is UI.',
+		'- "This may matter on web" is not evidence. Name the code, or answer NO.',
+		'- Use the rows of the platform table above that name web.',
+		...(hints.length ? ['', 'These changed files touch code that often behaves differently on web. Read them before you answer, but they decide nothing on their own:', '', ...hints.map(h => `- ${h}`)] : []),
+		'',
+		'Write it on the third line of your reply:',
+		'',
+		'WEB: YES - <the code that behaves differently on web>',
+		'',
+		'or',
+		'',
+		'WEB: NO',
+	].join('\n');
+}
+
+/** The WEB line of the gate's reply, as parseWindows reads the WINDOWS line. */
+export function parseWeb(text) {
+	if (typeof text !== 'string') {
+		return null;
+	}
+	const line = text.split('\n').reverse().find(l => l.trim().toUpperCase().startsWith('WEB:'));
+	if (!line) {
+		return null;
+	}
+	const rest = line.slice(line.indexOf(':') + 1).trim();
+	if (/^NO\b/i.test(rest)) {
+		return { web: false, note: '' };
+	}
+	const note = /^YES\b/i.test(rest) ? rest.replace(/^YES\s*[-:]?\s*/i, '').trim() : '';
+	// A YES with no stated reason is an excuse, not a decision.
+	return note ? { web: true, note } : null;
+}
+
+/**
+ * The summary lines that record the gate's web answer and hints. Recorded
+ * only: the run's target does not change.
+ */
+export function renderWebRecord(web, hints) {
+	const answer = web === null ? 'no clear answer' : web.web ? `YES - ${cleanNote(web.note)}` : 'NO';
+	return [
+		`**Positron Web (recorded only, not used to pick the run):** ${answer}`,
+		...(hints.length ? ['', `Web hints: ${hints.join('; ')}`] : []),
+		'',
+	].join('\n');
+}
+
 /** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
 export const WINDOWS_HELPERS_FILE = '.claude/skills/drive-positron/scripts/ui.sh';
 
