@@ -414,6 +414,19 @@ def test_close_explorer_twice(de_service: DataExplorerService):
     assert len(de_service.comms) == 0
     assert len(de_service.table_views) == 0
     assert len(de_service.comm_id_to_path) == 0
+    assert not any(de_service.path_to_comm_ids.values())
+
+
+def test_close_explorer_after_shutdown(de_service: DataExplorerService):
+    test_df = pd.DataFrame({"a": [1, 2, 3, 4, 5]})
+    comm_id = de_service.register_table(test_df, "t1", variable_path=["t1"])
+
+    de_service.shutdown()
+    de_service._close_explorer(comm_id)  # noqa: SLF001
+
+    assert len(de_service.comms) == 0
+    assert len(de_service.table_views) == 0
+    assert len(de_service.path_to_comm_ids) == 0
 
 
 # ----------------------------------------------------------------------
