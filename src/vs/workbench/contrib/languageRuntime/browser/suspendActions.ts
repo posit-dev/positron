@@ -18,6 +18,8 @@ import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeS
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
+import { confirmResumeMemory, IResumeMemoryServices } from './suspendedSessions/resumeMemoryCheck.js';
+import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IPositronModalDialogsService } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { LANGUAGE_RUNTIME_ACTION_CATEGORY } from '../common/languageRuntime.js';
@@ -42,10 +44,9 @@ const describeBlockers = (blockers: IRuntimeSuspendBlocker[]) =>
 	blockers.map(b => b.objects?.length ? `${b.message} (${b.objects.join(', ')})` : b.message).join('\n');
 
 /** The services the suspend actions use, taken before any await. */
-interface ISuspendServices {
+interface ISuspendServices extends IResumeMemoryServices {
 	readonly sessionService: IRuntimeSessionService;
 	readonly notificationService: INotificationService;
-	readonly dialogService: IDialogService;
 	readonly quickInputService: IQuickInputService;
 	readonly consoleService: IPositronConsoleService;
 	readonly commandService: ICommandService;
@@ -59,6 +60,9 @@ function getServices(accessor: ServicesAccessor): ISuspendServices {
 		quickInputService: accessor.get(IQuickInputService),
 		consoleService: accessor.get(IPositronConsoleService),
 		commandService: accessor.get(ICommandService),
+		memoryUsageService: accessor.get(IPositronMemoryUsageService),
+		preferencesService: accessor.get(IPreferencesService),
+		suspendStoreService: accessor.get(IRuntimeSuspendStoreService),
 	};
 }
 
@@ -148,6 +152,9 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 
 async function resumeSession(services: ISuspendServices, session: ILanguageRuntimeSession) {
 	try {
+		if (!await confirmResumeMemory(services, session.sessionId, session.dynState.sessionName)) {
+			return;
+		}
 		await services.sessionService.resumeSession(session.sessionId);
 	} catch (err) {
 		showError(services, localize('positron.suspend.resumeFailed',
@@ -337,9 +344,11 @@ registerAction2(class extends Action2 {
 	run(accessor: ServicesAccessor) {
 		showManageSuspendedSessionsModal({
 			commandService: accessor.get(ICommandService),
+			dialogService: accessor.get(IDialogService),
 			memoryUsageService: accessor.get(IPositronMemoryUsageService),
 			modalDialogsService: accessor.get(IPositronModalDialogsService),
 			notificationService: accessor.get(INotificationService),
+			preferencesService: accessor.get(IPreferencesService),
 			runtimeSessionService: accessor.get(IRuntimeSessionService),
 			suspendStoreService: accessor.get(IRuntimeSuspendStoreService),
 		});

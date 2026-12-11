@@ -196,6 +196,8 @@ export interface IPositronMemoryUsageService {
 	readonly onDidChangeEnabled: Event<boolean>;
 	readonly enabled: boolean;
 	readonly currentSnapshot: IMemoryUsageSnapshot | undefined;
+	/** The configured thresholds below which the system is low on memory. */
+	readonly lowMemoryThresholds: ILowMemoryThresholds;
 }
 
 export const IPositronMemoryUsageService = createDecorator<IPositronMemoryUsageService>('positronMemoryUsageService');

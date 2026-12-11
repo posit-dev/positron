@@ -8,6 +8,7 @@ import { userEvent, UserEvent } from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
 import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IMemoryUsageSnapshot, IPositronMemoryUsageService } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -17,6 +18,7 @@ import { stubGridLayoutWithSize } from '../../../../../test/vitest/stubGridLayou
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { showManageSuspendedSessionsModal } from '../../browser/suspendedSessions/manageSuspendedSessionsModal.js';
@@ -69,9 +71,11 @@ describe('Manage Suspended Sessions dialog', () => {
 		});
 		const services = {
 			commandService: stubInterface<ICommandService>({ executeCommand: vi.fn(async () => undefined) }),
+			dialogService: stubInterface<IDialogService>({}),
 			memoryUsageService: stubInterface<IPositronMemoryUsageService>({ currentSnapshot: options.snapshot, onDidUpdateMemoryUsage: Event.None }),
 			modalDialogsService: stubInterface<IPositronModalDialogsService>({ showSimpleModalDialogPrompt: vi.fn(async () => options.confirmed ?? true) }),
 			notificationService: stubInterface<INotificationService>({ error: vi.fn() }),
+			preferencesService: stubInterface<IPreferencesService>({}),
 			runtimeSessionService: stubInterface<IRuntimeSessionService>({
 				activeSessions: [live],
 				onWillStartSession: Event.None,

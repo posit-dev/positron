@@ -18,7 +18,7 @@ import { positronClassNames } from '../../../../../base/common/positronUtilities
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IMemoryUsageSnapshot, IPositronMemoryUsageService } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
+import { IMemoryUsageSnapshot } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { ProgressBar } from '../../../../../base/browser/ui/positronComponents/progressBar.js';
 import { PositronDynamicModalDialog } from '../../../../browser/positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
@@ -28,21 +28,20 @@ import { ListEntry, PositronListInstance, PositronListItemContext } from '../../
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { MemoryUsageDropdown } from '../../../positronVariables/browser/components/memoryUsageDropdown.js';
+import { confirmResumeMemory, IResumeMemoryServices } from './resumeMemoryCheck.js';
 import { buildSessionGroups, formatSize, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
 
 /** The setting that limits the disk space suspended sessions use. */
 const MAX_SIZE_SETTING = 'kernelSupervisor.suspend.maxSizeMB';
 
 /** The services the dialog uses. */
-export interface IManageSuspendedSessionsServices {
+export interface IManageSuspendedSessionsServices extends IResumeMemoryServices {
 	readonly commandService: ICommandService;
-	readonly memoryUsageService: IPositronMemoryUsageService;
 	readonly modalDialogsService: IPositronModalDialogsService;
 	readonly notificationService: INotificationService;
 	readonly runtimeSessionService: IRuntimeSessionService;
-	readonly suspendStoreService: IRuntimeSuspendStoreService;
 }
 
 interface ManageSuspendedSessionsModalProps {
@@ -270,14 +269,12 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 					await services.commandService.executeCommand(SUSPEND_SESSION_COMMAND_ID, row.sessionId);
 					break;
 				case 'resume':
+				case 'adopt':
 					if (row.session) {
 						await services.commandService.executeCommand(RESUME_SESSION_COMMAND_ID, row.sessionId);
-					} else {
+					} else if (await confirmResumeMemory(services, row.sessionId, row.name)) {
 						await services.suspendStoreService.adoptSuspendedSession(row.sessionId);
 					}
-					break;
-				case 'adopt':
-					await services.suspendStoreService.adoptSuspendedSession(row.sessionId);
 					break;
 				case 'open':
 					await services.commandService.executeCommand('vscode.openFolder',

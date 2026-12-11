@@ -97,6 +97,7 @@ export class PositronMemoryUsageService extends Disposable implements IPositronM
 
 	/** The user-configured low-memory thresholds. */
 	private _lowMemoryThresholds: ILowMemoryThresholds;
+	get lowMemoryThresholds(): ILowMemoryThresholds { return this._lowMemoryThresholds; }
 
 	/**
 	 * The low-memory state at the previous measurement. `undefined` before the
