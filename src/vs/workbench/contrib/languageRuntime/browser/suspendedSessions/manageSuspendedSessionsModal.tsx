@@ -144,6 +144,8 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		sectionHeight: SECTION_HEIGHT,
 		selectionMode: 'list-multiple-selection',
 		getItemKey: row => row.sessionId,
+		// The rows draw their own selection and focus.
+		useDefaultStyling: false,
 	}), []);
 
 	useEffect(() => {
@@ -224,19 +226,38 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		if (action !== 'delete' && action !== 'quit') {
 			return Promise.resolve(true);
 		}
-		const quit = action === 'quit';
-		const title = rows.length === 1 ?
-			(quit ?
-				localize('positron.suspendedSessions.confirmQuit', "Quit {0}?", rows[0].name) :
-				localize('positron.suspendedSessions.confirmDelete', "Delete {0}?", rows[0].name)) :
-			(quit ?
-				localize('positron.suspendedSessions.confirmQuitMany', "Quit {0} sessions?", rows.length) :
-				localize('positron.suspendedSessions.confirmDeleteMany', "Delete {0} sessions?", rows.length));
+		const one = rows.length === 1;
+		const sessions = one ? rows[0].name :
+			localize('positron.suspendedSessions.sessionCount', "{0} sessions", rows.length);
+		const undo = localize('positron.suspendedSessions.cantUndo', "You can't undo this action.");
+		if (action === 'quit') {
+			return services.modalDialogsService.showSimpleModalDialogPrompt(
+				one ?
+					localize('positron.suspendedSessions.quitSessionTitle', "Quit Session") :
+					localize('positron.suspendedSessions.quitSessionsTitle', "Quit Sessions"),
+				`${one ?
+					localize('positron.suspendedSessions.confirmQuitOne', "Quit {0}? The data in its memory will be lost.", sessions) :
+					localize('positron.suspendedSessions.confirmQuitMany', "Quit {0}? The data in their memory will be lost.", sessions)}\n\n${undo}`,
+				actionLabels[action],
+			);
+		}
+		// Name the workspace the sessions belong to, or how many there are.
+		const workspaces = new Set(rows.map(row => {
+			const group = groups.find(group => group.rows.some(r => r.sessionId === row.sessionId));
+			return group?.otherWorkspace ? group.label :
+				localize('positron.suspendedSessions.thisWorkspace', "this workspace");
+		}));
+		const from = workspaces.size === 1 ? [...workspaces][0] :
+			localize('positron.suspendedSessions.workspaceCount', "{0} workspaces", workspaces.size);
+		const disk = diskTotal(rows);
+		const question = disk > 0 ?
+			localize('positron.suspendedSessions.confirmDeleteSize', "Permanently delete {0} from {1} to free {2} of disk space?", sessions, from, formatSize(disk)) :
+			localize('positron.suspendedSessions.confirmDeleteNoSize', "Permanently delete {0} from {1}?", sessions, from);
 		return services.modalDialogsService.showSimpleModalDialogPrompt(
-			title,
-			quit ?
-				localize('positron.suspendedSessions.confirmQuitDetail', "The session will end and its data in memory will be lost.") :
-				localize('positron.suspendedSessions.confirmDeleteDetail', "Its saved data will be deleted."),
+			one ?
+				localize('positron.suspendedSessions.deleteSessionTitle', "Delete Session") :
+				localize('positron.suspendedSessions.deleteSessionsTitle', "Delete Sessions"),
+			`${question}\n\n${undo}`,
 			actionLabels[action],
 		);
 	};

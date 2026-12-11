@@ -68,7 +68,7 @@ test.describe('Sessions: Manage Suspended Sessions', {
 			await openManager(app);
 			await button(/^Suspend /).click();
 			await button(/^Delete /).click({ timeout: 60000 });
-			await page.getByRole('dialog').filter({ hasText: 'Its saved data will be deleted.' }).getByRole('button', { name: 'Delete' }).click();
+			await page.getByRole('dialog').filter({ hasText: "You can't undo this action." }).getByRole('button', { name: 'Delete' }).click();
 			await expect(dialog.getByText('There are no sessions.')).toBeVisible({ timeout: 30000 });
 			await closeManager(app);
 		});

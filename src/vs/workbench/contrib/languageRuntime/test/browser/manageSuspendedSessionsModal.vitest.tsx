@@ -169,6 +169,11 @@ describe('Manage Suspended Sessions dialog', () => {
 
 		await waitFor(() => expect(services.suspendStoreService.deleteSuspendedSession).toHaveBeenCalledWith('other'));
 		expect(services.commandService.executeCommand).not.toHaveBeenCalled();
+		expect(services.modalDialogsService.showSimpleModalDialogPrompt).toHaveBeenCalledWith(
+			'Delete Session',
+			'Permanently delete Python 3.12 from churn to free 2KB of disk space?\n\nYou can\'t undo this action.',
+			'Delete',
+		);
 	});
 
 	it('opens the memory details popup from the memory card', async () => {
