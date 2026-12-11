@@ -265,6 +265,7 @@ const cases: Case[] = [
 	{ name: 'ui read Plots', quick: true, run: ['ui.sh', 'read', 'Plots'], check: o => includes(o.json!.tree, 'img "plot') },
 	{ name: 'ui read missing view', run: ['ui.sh', 'read', 'No Such View'], fail: true },
 	{ name: 'ui read of several views, none on screen, says why', run: ['ui.sh', 'read', 'menu', 'dialog'], fail: true, check: o => includes(o.json!.error, 'none of these views is on screen: no menu is open | no dialog is open') },
+	{ name: 'ui click in a menu, none open, names the call that opens one', run: ['ui.sh', 'click', 'menuitem', 'Move To', '--in', 'menu'], fail: true, check: o => includes(o.json!.hint, 'ui.sh click ROLE NAME --right') },
 	{ name: 'plots zoom 50%', run: ['plots.sh', 'zoom', '50%'], check: o => (o.json!.zoom !== '50%' && `zoom ${o.json!.zoom}`) || logged('plots.sh -s=net1: zoom 50% -> Plots: "plot') },
 	// A toast comes a moment after the click and closes within seconds: the click reports it.
 	{ name: 'ui click Copy Plot (toast)', quick: true, run: ['ui.sh', 'click', 'button', 'Copy Plot to Clipboard', '--in', 'Plots'], check: o => (!o.json!.notification && `no notification: ${JSON.stringify(o.json)}`) || logged('-> toast Info: Plot copied') },

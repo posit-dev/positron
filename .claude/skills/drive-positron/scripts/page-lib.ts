@@ -88,7 +88,10 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (!name) { return { loc: page.locator('body'), name: 'page' }; }
 			const key = name.toLowerCase();
 			if (special[key]) {
-				return (await special[key].count()) ? { loc: special[key], name: key } : { error: (key === 'editor' && await lib.editorAreaHidden()) || `no ${key} is open` };
+				if (await special[key].count()) { return { loc: special[key], name: key }; }
+				// ui.sh opens a menu itself, so name the call: without it agents right-clicked by hand.
+				const hint = key === 'menu' ? 'open a context menu with ui.sh click ROLE NAME --right (a menu button\'s with ui.sh choose ROLE NAME ITEM), then read menu or click menuitem NAME --in menu' : undefined;
+				return { error: (key === 'editor' && await lib.editorAreaHidden()) || `no ${key} is open`, ...(hint ? { hint } : {}) };
 			}
 			const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			// Match the heading's text too: the Explorer's folder heading is labelled "Explorer Section: ws".
