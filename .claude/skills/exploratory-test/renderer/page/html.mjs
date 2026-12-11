@@ -722,8 +722,9 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 }
 
 /**
- * The header's OS chip: a short name, the full one on hover. It reads the
- * ledger's Environment line, as the issue body does; a partly unrecorded OS gets no chip.
+ * The header's environment chip: Desktop or Browser (Positron Web) and a short
+ * OS name, the full one on hover. It reads the ledger's Environment, as the
+ * issue body does; a partly unrecorded OS gets no chip.
  */
 export function osChip(environment) {
 	const os = (environment ?? []).map(parseSystemLine).find(Boolean)?.os;
@@ -752,21 +753,8 @@ export function osChip(environment) {
 	// Linux names its platform; on Windows and macOS the name already says it.
 	const where = [/^linux$/i.test(platform) ? 'Linux' : '', arch].filter(Boolean).join(' ');
 	const title = where ? `${full}, ${where}` : full;
-	return `<span class="os-chip" title="${escapeHtml(title)}">${ICON.computer}${escapeHtml(short)}</span>`;
-}
-
-/**
- * The header's client chip: Positron Web or the desktop app, which the ledger's
- * Environment says. Shown only beside an OS chip, so a run that recorded no
- * Environment claims neither.
- */
-export function clientChip(environment) {
-	if (!osChip(environment)) {
-		return '';
-	}
-	return isWebRun(environment)
-		? `<span class="os-chip" title="Positron Web: the web server, in a Chromium window">${ICON.globe}Web</span>`
-		: `<span class="os-chip" title="The Positron desktop app (Electron)">${ICON.appWindow}Desktop</span>`;
+	const web = isWebRun(environment);
+	return `<span class="os-chip" title="${escapeHtml(`Positron ${web ? 'Web' : 'Desktop'} on ${title}`)}">${web ? ICON.globe : ICON.computer}${web ? 'Browser' : 'Desktop'} \u00b7 ${escapeHtml(short)}</span>`;
 }
 
 const kiState = issue => issue.state === 'closed' ? 'Closed' : 'Open';
@@ -1646,7 +1634,7 @@ export function renderReportHtml(report, options = {}) {
 		? `<a class="pr-link" href="${escapeHtml(report.pr.url)}" target="_blank" rel="noopener" title="Open the pull request on GitHub">PR #${report.pr.number}${ICON.external}</a>`
 		: '';
 	const merged = mergeTitle(report.merge);
-	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment) + clientChip(report.environment);
+	const chips = prLink + report.chips.map((c, i) => `<code${i === 1 && merged ? ` title="${escapeHtml(merged)}"` : ''}>${escapeHtml(c)}</code>`).join('') + osChip(report.environment);
 
 	// What Slack and other chat apps show when the link is pasted.
 	const previewText = escapeHtml(previewSummary(report));

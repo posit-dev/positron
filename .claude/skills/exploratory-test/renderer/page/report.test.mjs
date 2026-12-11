@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { modelDisplayName, safeUrl } from '../shared/text.mjs';
-import { clientChip, osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
+import { osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
 import { REPORT_CSS } from './report-css.mjs';
 import { skillVersion } from './page-common.mjs';
 import { reportFromJson } from './report-json.mjs';
@@ -557,31 +557,29 @@ test('issue: parseSystemLine reads the ledger line, and "not recorded" where it 
 	assert.equal(parseSystemLine('- Positron (pre-launched, CDP 44987), workspace /tmp/x.'), null);
 });
 
-test('header: the OS chip shows a short name and the full one on hover, and nothing when the OS is not recorded', () => {
+test('header: the environment chip shows Desktop and a short OS name, the full one on hover, and nothing when the OS is not recorded', () => {
 	const chip = os => {
 		const html = osChip([`- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on ${os}.`, '- Kernels: Ark 0.1.252.']);
 		const m = /^<span class="os-chip" title="([^"]*)"><svg[^>]*>.*<\/svg>(.*)<\/span>$/.exec(html);
 		return m ? { text: m[2], title: m[1] } : html;
 	};
-	assert.deepEqual(chip('Ubuntu 24.04.5 LTS (Linux x86_64)'), { text: 'Ubuntu 24.04', title: 'Ubuntu 24.04.5 LTS, Linux x64' });
-	assert.deepEqual(chip('Debian GNU/Linux 12 (bookworm) (Linux aarch64)'), { text: 'Debian GNU/Linux 12', title: 'Debian GNU/Linux 12 (bookworm), Linux arm64' });
+	assert.deepEqual(chip('Ubuntu 24.04.5 LTS (Linux x86_64)'), { text: 'Desktop \u00b7 Ubuntu 24.04', title: 'Positron Desktop on Ubuntu 24.04.5 LTS, Linux x64' });
+	assert.deepEqual(chip('Debian GNU/Linux 12 (bookworm) (Linux aarch64)'), { text: 'Desktop \u00b7 Debian GNU/Linux 12', title: 'Positron Desktop on Debian GNU/Linux 12 (bookworm), Linux arm64' });
 	// CI's Windows Server 2025 shares this build with Windows 11 24H2, so the chip names neither.
-	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT x86_64)'), { text: 'Windows', title: 'Windows build 26100, x64' });
-	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT ARM64)'), { text: 'Windows', title: 'Windows build 26100, arm64' });
-	assert.deepEqual(chip('macOS 15.2 (Darwin arm64)'), { text: 'macOS 15', title: 'macOS 15.2, arm64' });
-	assert.deepEqual(chip('macOS 10.15.7 (Darwin x86_64)'), { text: 'macOS 10.15', title: 'macOS 10.15.7, x64' });
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT x86_64)'), { text: 'Desktop \u00b7 Windows', title: 'Positron Desktop on Windows build 26100, x64' });
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT ARM64)'), { text: 'Desktop \u00b7 Windows', title: 'Positron Desktop on Windows build 26100, arm64' });
+	assert.deepEqual(chip('macOS 15.2 (Darwin arm64)'), { text: 'Desktop \u00b7 macOS 15', title: 'Positron Desktop on macOS 15.2, arm64' });
+	assert.deepEqual(chip('macOS 10.15.7 (Darwin x86_64)'), { text: 'Desktop \u00b7 macOS 10.15', title: 'Positron Desktop on macOS 10.15.7, x64' });
 	assert.equal(chip('not recorded'), '');
 	assert.equal(chip('Ubuntu not recorded (Linux x86_64)'), '');
 	assert.equal(osChip([]), '');
 	assert.equal(osChip(['- Positron (pre-launched, CDP 44987), workspace /tmp/x.']), '');
 });
 
-test('header: the client chip says Web when the Environment names Positron Web, else Desktop, and nothing without an OS', () => {
-	const system = '- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on Ubuntu 24.04.5 LTS (Linux x86_64).';
-	const text = env => /<\/svg>([^<]*)<\/span>$/.exec(clientChip(env))?.[1] ?? '';
-	assert.deepEqual(
-		[text([system, '- Positron Web: the checkout\'s web server on this machine, in a Chromium window (launch.sh --web), not the desktop app.']), text([system]), text(['- Positron Web: x.']), text([])],
-		['Web', 'Desktop', '', '']);
+test('header: the environment chip says Browser, with a globe, when the Environment names Positron Web', () => {
+	const html = osChip(['- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on Ubuntu 24.04.5 LTS (Linux x86_64).', '- Positron Web: the checkout\'s web server on this machine, in a Chromium window (launch.sh --web), not the desktop app.']);
+	assert.match(html, /^<span class="os-chip" title="Positron Web on Ubuntu 24\.04\.5 LTS, Linux x64"><svg[^>]*><circle /);
+	assert.match(html, /<\/svg>Browser \u00b7 Ubuntu 24\.04<\/span>$/);
 });
 
 test('header: the OS chip follows the commit chip with no dot before it', () => {
@@ -589,7 +587,7 @@ test('header: the OS chip follows the commit chip with no dot before it', () => 
 		'## S01 - Opens', 'Status: pass', 'Result: opens', '', 'Steps:', '1. VERIFY it opens -> PASS', ''].join('\n');
 	const html = render(rep(), { ledger });
 	const eyebrow = /<div class="eyebrow">(.*?)<div class="hd-act/.exec(html)[1];
-	assert.match(eyebrow, /<\/code><span class="os-chip" title="Ubuntu 24\.04\.5 LTS, Linux x64">/);
+	assert.match(eyebrow, /<\/code><span class="os-chip" title="Positron Desktop on Ubuntu 24\.04\.5 LTS, Linux x64">/);
 	assert.equal((eyebrow.match(/class="bullet"/g) ?? []).length, 1);
 });
 
