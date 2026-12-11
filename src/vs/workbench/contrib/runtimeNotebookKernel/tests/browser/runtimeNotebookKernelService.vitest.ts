@@ -247,6 +247,21 @@ describe('Positron - RuntimeNotebookKernelService', () => {
 		await Event.toPromise(session.onDidEndSession);
 	});
 
+	it('suspended runtime is kept on notebook close', async () => {
+		notebookKernelService.selectKernelForNotebook(kernel, notebookDocument);
+		const { session } = await Event.toPromise(runtimeSessionService.onWillStartSession);
+		await waitForRuntimeState(session, RuntimeState.Ready);
+		await runtimeSessionService.suspendSession(session.sessionId, false);
+		const shutdown = vi.spyOn(runtimeSessionService, 'shutdownNotebookSession');
+
+		notebookService.onWillRemoveNotebookDocumentEmitter.fire(notebookDocument);
+		await timeout(0);
+
+		expect(shutdown).not.toHaveBeenCalled();
+		expect(session.getRuntimeState()).toBe(RuntimeState.Suspended);
+		expect(runtimeSessionService.getNotebookSessionForNotebookUri(notebookDocument.uri)).toBe(session);
+	});
+
 	it('kernel source action providers are registered', async () => {
 		// Get the kernel source actions for the notebook.
 		const kernelSourceActions = await notebookKernelService.getKernelSourceActions2(notebookDocument);

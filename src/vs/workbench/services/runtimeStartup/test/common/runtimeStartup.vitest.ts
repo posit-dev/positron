@@ -1630,13 +1630,20 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		return saved.map(session => session.metadata.sessionId);
 	}
 
-	/** Starts a console that can be suspended, in a window whose sessions don't outlive it. */
-	async function startConsole(): Promise<SuspendableTestSession> {
+	/**
+	 * Starts a console, or a notebook session when given a notebook URI, that
+	 * can be suspended, in a window whose sessions don't outlive it.
+	 */
+	async function startConsole(notebookUri?: URI): Promise<SuspendableTestSession> {
 		vi.spyOn(TestRuntimeSessionManager.instance, 'createSession').mockImplementation(async (runtimeMetadata, sessionMetadata) =>
 			new SuspendableTestSession(sessionMetadata, runtimeMetadata));
 		const runtime = createTestLanguageRuntimeMetadata(
 			ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
-		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables, { runtime });
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables, {
+			runtime,
+			notebookUri,
+			sessionMode: notebookUri ? LanguageRuntimeSessionMode.Notebook : LanguageRuntimeSessionMode.Console,
+		});
 		await vi.waitFor(() => expect(session.getRuntimeState()).toBe(RuntimeState.Ready));
 		return session as SuspendableTestSession;
 	}
@@ -1680,6 +1687,16 @@ describe('RuntimeStartupService - suspended sessions', () => {
 
 			expect(persistedSessionIds()).toEqual([session.sessionId]);
 			expect(ephemeralSessionIds()).toEqual([]);
+		});
+
+		it('saves running notebook sessions with the persisted sessions on close when the supervisor suspends them', async () => {
+			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: true }, shutdownAction: 'suspend' });
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startConsole(URI.file('/project/notebook.ipynb'));
+
+			expect(await close()).toBe(false);
+
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
 		});
 
 		it('does not save running consoles on close in an empty window', async () => {
@@ -1783,8 +1800,11 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	});
 
 	describe('startup', () => {
-		/** Saves a console as the window saved it, and restores it suspended. */
-		function saveConsole(sessionState: RuntimeState): string {
+		/**
+		 * Saves a console, or a notebook session when given a notebook URI, as
+		 * the window saved it, and restores it suspended.
+		 */
+		function saveConsole(sessionState: RuntimeState, notebookUri?: URI): string {
 			const sessionId = 'suspended-console';
 			const runtimeMetadata = createTestLanguageRuntimeMetadata(
 				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
@@ -1792,8 +1812,8 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				sessionName: 'console',
 				metadata: {
 					sessionId,
-					sessionMode: LanguageRuntimeSessionMode.Console,
-					notebookUri: undefined,
+					sessionMode: notebookUri ? LanguageRuntimeSessionMode.Notebook : LanguageRuntimeSessionMode.Console,
+					notebookUri,
 					createdTimestamp: 0,
 					startReason: 'test',
 					owner: 'user',
@@ -1858,6 +1878,16 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
 			expect(startRecommended).toHaveBeenCalled();
 			expect(pruneStorage).toHaveBeenCalledWith([expect.objectContaining({ metadata: expect.objectContaining({ sessionId }) })]);
+		});
+
+		it('leaves a notebook session suspended until its notebook opens', async () => {
+			const sessionId = saveConsole(RuntimeState.Idle, URI.file('/project/notebook.ipynb'));
+
+			const { phases, discovered } = openFolder();
+			await discovered;
+
+			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).toBe(RuntimeState.Suspended);
+			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
 		});
 
 		it('never resumes sessions in an empty window', async () => {

@@ -225,6 +225,36 @@ describe('Positron - RuntimeNotebookKernel', () => {
 			.toBe(SessionStartReasonId.NotebookCellsExecuted);
 	});
 
+	it('single cell resumes a suspended session', async () => {
+		// Start a session that replies idle to executions, then suspend it.
+		const session = await startSession();
+		ctx.disposables.add(session.onDidExecute(parent_id => session.receiveStateMessage({ parent_id, state: RuntimeOnlineState.Idle })));
+		await runtimeSessionService.suspendSession(session.sessionId, false);
+		expect(session.getRuntimeState()).toBe(RuntimeState.Suspended);
+		const resumeSpy = vi.spyOn(runtimeSessionService, 'resumeSession');
+
+		// Execute a cell.
+		await kernel.executeNotebookCellsRequest(notebookDocument.uri, [0]);
+
+		// The same session resumed and ran the cell.
+		expect(resumeSpy).toHaveBeenCalledWith(session.sessionId);
+		expect(runtimeSessionService.getNotebookSessionForNotebookUri(notebookDocument.uri)).toBe(session);
+		expect(getExecution(0).execution.complete).toHaveBeenCalledWith({
+			runEndTime: expect.any(Number),
+			lastRunSuccess: true,
+		});
+	});
+
+	it('ensureSessionStarted resumes a suspended session', async () => {
+		const session = await startSession();
+		await runtimeSessionService.suspendSession(session.sessionId, false);
+
+		const started = await kernel.ensureSessionStarted(notebookDocument.uri, { id: SessionStartReasonId.NotebookEditorOpened });
+
+		expect(started).toBe(session);
+		expect(session.getRuntimeState()).toBe(RuntimeState.Ready);
+	});
+
 	it('single cell executes unsuccessfully on error message', async () => {
 		// Start a session.
 		const session = await startSession();
@@ -736,6 +766,22 @@ describe('Positron - RuntimeNotebookKernel - executeCodeInCell', () => {
 
 		expect(runtimeSessionService.getNotebookSessionForNotebookUri(notebookDocument.uri)?.metadata.startReasonId)
 			.toBe(SessionStartReasonId.NotebookCodeFragmentExecuted);
+	});
+
+	it('resumes a suspended session', async () => {
+		const session = await startSession();
+		ctx.disposables.add(session.onDidExecute(parent_id => session.receiveStateMessage({ parent_id, state: RuntimeOnlineState.Idle })));
+		await runtimeSessionService.suspendSession(session.sessionId, false);
+		const resumeSpy = vi.spyOn(runtimeSessionService, 'resumeSession');
+
+		const cell = notebookDocument.cells[0];
+		await kernel.executeCodeInCell(notebookDocument.uri, cell.handle, 'flights');
+
+		expect(resumeSpy).toHaveBeenCalledWith(session.sessionId);
+		expect(getExecution(cell).complete).toHaveBeenCalledWith({
+			runEndTime: expect.any(Number),
+			lastRunSuccess: true,
+		});
 	});
 
 	it('queues behind an in-flight cell execution', async () => {

@@ -42,6 +42,9 @@ import type { EditorLayoutMetadata } from '../../positronNotebook/browser/IPosit
 // Re-export for consumers that import from this module.
 export type { EditorLayoutMetadata };
 
+const isSuspended = (session: ILanguageRuntimeSession) =>
+	session.getRuntimeState() === RuntimeState.Suspended;
+
 /** A notebook kernel for Positron's language runtimes. */
 export class RuntimeNotebookKernel extends Disposable implements INotebookKernel {
 	/**
@@ -186,8 +189,9 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 
 			// Get the notebook's session.
 			let session = this._runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri);
-			if (!session) {
-				// There's no active session for the notebook, start one.
+			if (!session || isSuspended(session)) {
+				// There's no running session for the notebook, start or resume one.
+				const resuming = !!session;
 				const ensureSessionStartedForNotebook = () => this.ensureSessionStarted(
 					notebookUri, { id: SessionStartReasonId.NotebookCellsExecuted },
 				);
@@ -197,12 +201,19 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 				} else {
 					session = await this._progressService.withProgress({
 						location: ProgressLocation.Notification,
-						title: localize(
-							"positron.notebook.kernel.starting",
-							"Starting {0} interpreter for '{1}'",
-							this.label,
-							notebookUri.fsPath,
-						),
+						title: resuming ?
+							localize(
+								"positron.notebook.kernel.resuming",
+								"Resuming {0} interpreter for '{1}'",
+								this.label,
+								notebookUri.fsPath,
+							) :
+							localize(
+								"positron.notebook.kernel.starting",
+								"Starting {0} interpreter for '{1}'",
+								this.label,
+								notebookUri.fsPath,
+							),
 					}, ensureSessionStartedForNotebook);
 				}
 				if (!session) {
@@ -298,8 +309,9 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 			// as pending, mirroring NotebookExecutionService.executeNotebookCells.
 			const cellExecution = this._notebookExecutionStateService.createCellExecution(notebookUri, cell.handle);
 			try {
-				const session = this._runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri)
-					?? await this.ensureSessionStarted(
+				const existing = this._runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri);
+				const session = existing && !isSuspended(existing) ? existing :
+					await this.ensureSessionStarted(
 						notebookUri, { id: SessionStartReasonId.NotebookCodeFragmentExecuted },
 					);
 				// No `cellId` for fragments: the fragment's line numbers don't
@@ -474,11 +486,12 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 	}
 
 	private async doEnsureSessionStarted(notebookUri: URI, startReason: IRuntimeSessionStartReason): Promise<INotebookLanguageRuntimeSession> {
-		// If we've already got a session going, no need to do anything
+		// If we've already got a session going, no need to do anything,
+		// except resume it if it is suspended
 		const session = this._runtimeSessionService
 			.getNotebookSessionForNotebookUri(notebookUri);
 		if (session && session.runtimeMetadata.runtimeId === this.runtime.runtimeId) {
-			return session;
+			return this.resumeIfSuspended(session);
 		}
 
 		// If the runtime startup phase isn't complete, it is possible that the
@@ -520,7 +533,7 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 								`[RuntimeNotebookKernel] Session restored for notebook ${notebookUri.fsPath}`
 							);
 							await this.whenReadyToExecute(session);
-							resolve(session);
+							resolve(this.resumeIfSuspended(session));
 						}
 					}));
 
@@ -572,9 +585,34 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 	}
 
 	/**
+	 * Resumes a suspended session and waits until it can execute. Other
+	 * sessions are returned as they are.
+	 */
+	private async resumeIfSuspended(session: INotebookLanguageRuntimeSession): Promise<INotebookLanguageRuntimeSession> {
+		if (!isSuspended(session)) {
+			return session;
+		}
+		try {
+			await this._runtimeSessionService.resumeSession(session.sessionId);
+			await this.whenReadyToExecute(session);
+			return session;
+		} catch (err) {
+			this._notificationService.error(localize(
+				"positron.notebook.kernel.resuming.failed",
+				"Resuming {0} interpreter for '{1}' failed. Reason: {2}",
+				this.label,
+				session.metadata.notebookUri.fsPath,
+				err.toString(),
+			));
+			throw err;
+		}
+	}
+
+	/**
 	 * Promise that resolves when a session has started and is ready to receive execution requests.
 	 * This is to avoid sending requests when the runtime is not ready, which may lead to
-	 * inconsistent state or behavior.
+	 * inconsistent state or behavior. A restored session that turns out to be suspended
+	 * also resolves it, so the caller can resume it.
 	 */
 	private async whenReadyToExecute(session: INotebookLanguageRuntimeSession) {
 		// Only need to wait if the runtime is in one of these states
@@ -589,7 +627,7 @@ export class RuntimeNotebookKernel extends Disposable implements INotebookKernel
 			);
 			await new Promise<void>(resolve => {
 				const disposable = this._register(session.onDidChangeRuntimeState(state => {
-					if (state === RuntimeState.Ready) {
+					if (state === RuntimeState.Ready || state === RuntimeState.Suspended) {
 						disposable.dispose();
 						resolve();
 					}

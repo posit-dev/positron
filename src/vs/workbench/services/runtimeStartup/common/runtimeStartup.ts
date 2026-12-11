@@ -3487,15 +3487,16 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		this._logService.trace(`Saving workspace sessions: ${activeSessions.map(session =>
 			`${session.sessionName} (${session.metadata.sessionId}, ${session.runtimeMetadata.sessionLocation})`).join(', ')}`);
 
-		// Suspended consoles outlive the window, so they are saved with the
-		// sessions persisted on the machine, as are the consoles the
-		// supervisor suspends after the window closes. An empty window's
-		// storage is not kept, so it keeps them with the ephemeral sessions.
+		// Suspended sessions outlive the window, so they are saved with the
+		// sessions persisted on the machine, as are the console and notebook
+		// sessions the supervisor suspends after the window closes. An empty
+		// window's storage is not kept, so it keeps them with the ephemeral
+		// sessions.
 		const suspendedSessionIds = new Set<string>();
 		if (this._workspaceContextService.getWorkbenchState() !== WorkbenchState.EMPTY) {
 			for (const session of this._runtimeSessionService.activeSessions) {
 				if (isSuspendedState(session.getRuntimeState()) || (suspendOnClose && !!session.checkSuspend &&
-					session.metadata.sessionMode === LanguageRuntimeSessionMode.Console)) {
+					session.metadata.quartoNotebookUri === undefined)) {
 					suspendedSessionIds.add(session.sessionId);
 				}
 			}

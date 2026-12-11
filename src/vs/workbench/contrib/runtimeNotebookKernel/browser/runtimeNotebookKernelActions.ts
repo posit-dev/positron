@@ -8,6 +8,7 @@ import { KeyChord, KeyCode } from '../../../../base/common/keyCodes.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -16,7 +17,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { RuntimeExitReason } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { INotebookLanguageRuntimeSession, IRuntimeSessionService, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { INotebookLanguageRuntimeSession, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SessionStartReasonId, SUSPEND_ENABLED_SETTING } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IActiveNotebookEditor } from '../../notebook/browser/notebookBrowser.js';
 import { NOTEBOOK_KERNEL } from '../../notebook/common/notebookContextKeys.js';
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
@@ -24,7 +25,7 @@ import { POSITRON_NOTEBOOK_COMMAND_MODE } from '../../positronNotebook/browser/p
 import { PositronNotebookInstance } from '../../positronNotebook/browser/PositronNotebookInstance.js';
 import { IPositronNotebookService } from '../../positronNotebook/browser/positronNotebookService.js';
 import { POSITRON_NOTEBOOK_EDITOR_ID, usingPositronNotebooks } from '../../positronNotebook/common/positronNotebookCommon.js';
-import { ActiveNotebookHasRunningRuntime, isNotebookEditorInput } from '../common/activeRuntimeNotebookContextManager.js';
+import { ActiveNotebookHasRunningRuntime, ActiveNotebookRuntimeSuspended, isNotebookEditorInput } from '../common/activeRuntimeNotebookContextManager.js';
 import { IRuntimeNotebookKernelService } from '../common/interfaces/runtimeNotebookKernelService.js';
 import { POSITRON_RUNTIME_NOTEBOOK_KERNELS_EXTENSION_ID } from '../common/runtimeNotebookKernelConfig.js';
 
@@ -269,7 +270,58 @@ export class RuntimeNotebookKernelShutdownAction extends BaseRuntimeNotebookKern
 	}
 }
 
+const SUSPEND_ENABLED = ContextKeyExpr.equals(`config.${SUSPEND_ENABLED_SETTING}`, true);
+
+/** Suspend the active runtime notebook kernel. */
+export class RuntimeNotebookKernelSuspendAction extends BaseRuntimeNotebookKernelAction {
+	public static readonly ID = 'positron.runtimeNotebookKernel.suspend';
+
+	constructor() {
+		const when = ContextKeyExpr.and(SUSPEND_ENABLED, ActiveNotebookHasRunningRuntime);
+		super({
+			id: RuntimeNotebookKernelSuspendAction.ID,
+			title: localize2('positron.command.suspendNotebookInterpreter', 'Suspend Kernel'),
+			f1: true,
+			category,
+			precondition: when,
+			menu: [{ id: MenuId.PositronNotebookKernelSubmenu, order: 30, when }]
+		});
+	}
+
+	override async runWithContext(accessor: ServicesAccessor, context: IRuntimeNotebookKernelActionContext): Promise<void> {
+		if (context.runtimeSession) {
+			await accessor.get(ICommandService).executeCommand(
+				'workbench.action.language.runtime.suspendSession', context.runtimeSession.sessionId);
+		}
+	}
+}
+
+/** Resume the active runtime notebook kernel. */
+export class RuntimeNotebookKernelResumeAction extends BaseRuntimeNotebookKernelAction {
+	public static readonly ID = 'positron.runtimeNotebookKernel.resume';
+
+	constructor() {
+		const when = ContextKeyExpr.and(SUSPEND_ENABLED, ActiveNotebookRuntimeSuspended);
+		super({
+			id: RuntimeNotebookKernelResumeAction.ID,
+			title: localize2('positron.command.resumeNotebookInterpreter', 'Resume Kernel'),
+			f1: true,
+			category,
+			precondition: when,
+			menu: [{ id: MenuId.PositronNotebookKernelSubmenu, order: 30, when }]
+		});
+	}
+
+	override async runWithContext(accessor: ServicesAccessor, context: IRuntimeNotebookKernelActionContext): Promise<void> {
+		if (context.runtimeSession) {
+			await accessor.get(ICommandService).executeCommand(RESUME_SESSION_COMMAND_ID, context.runtimeSession.sessionId);
+		}
+	}
+}
+
 export function registerRuntimeNotebookKernelActions(): void {
 	registerAction2(RuntimeNotebookKernelRestartAction);
 	registerAction2(RuntimeNotebookKernelShutdownAction);
+	registerAction2(RuntimeNotebookKernelSuspendAction);
+	registerAction2(RuntimeNotebookKernelResumeAction);
 }

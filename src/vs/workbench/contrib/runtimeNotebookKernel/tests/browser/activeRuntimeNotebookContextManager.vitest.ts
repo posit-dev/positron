@@ -69,7 +69,11 @@ class MockRuntimeSession extends mock<ILanguageRuntimeSession>() {
 	override get runtimeInfo() { return this._runtimeInfo; }
 	enableDebuggingSupport() { this._runtimeInfo.supported_features!.push(DebuggerRuntimeSupportedFeature); }
 
+	private _state = RuntimeState.Uninitialized;
+	override getRuntimeState() { return this._state; }
+
 	setState(state: RuntimeState) {
+		this._state = state;
 		this._onDidChangeRuntimeState.fire(state);
 	}
 
@@ -220,6 +224,36 @@ describe('ActiveRuntimeNotebookContextManager', () => {
 				expect(manager.activeNotebookRuntimeSupportsDebugging.get()).toBe(false);
 			});
 		}
+	});
+
+	it('suspended session is not running, and running again once resumed', () => {
+		editorService.activeEditor = notebookEditorInput;
+		runtimeSessionService.startSession(notebookSession);
+		notebookSession.setState(RuntimeState.Ready);
+
+		notebookSession.setState(RuntimeState.Suspending);
+		expect(manager.activeNotebookHasRunningRuntime.get()).toBe(false);
+		expect(manager.activeNotebookRuntimeSuspended.get()).toBe(false);
+
+		notebookSession.setState(RuntimeState.Suspended);
+		expect(manager.activeNotebookHasRunningRuntime.get()).toBe(false);
+		expect(manager.activeNotebookRuntimeSuspended.get()).toBe(true);
+
+		notebookSession.setState(RuntimeState.Ready);
+		expect(manager.activeNotebookHasRunningRuntime.get()).toBe(true);
+		expect(manager.activeNotebookRuntimeSuspended.get()).toBe(false);
+	});
+
+	it('open notebook with suspended session', () => {
+		runtimeSessionService.startSession(notebookSession);
+		notebookSession.setState(RuntimeState.Suspended);
+
+		editorService.activeEditor = notebookEditorInput;
+		expect(manager.activeNotebookHasRunningRuntime.get()).toBe(false);
+		expect(manager.activeNotebookRuntimeSuspended.get()).toBe(true);
+
+		editorService.activeEditor = textEditorInput;
+		expect(manager.activeNotebookRuntimeSuspended.get()).toBe(false);
 	});
 
 	it('session ends with active notebook, with debugger', () => {

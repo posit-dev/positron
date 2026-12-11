@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2025-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
@@ -31,6 +31,13 @@ export const ActiveNotebookHasRunningRuntime = new RawContextKey<boolean>(
 	localize('notebookHasRunningInterpreter', 'Whether the active notebook has a running interpreter.'),
 );
 
+/** Whether the active notebook's runtime is suspended. */
+export const ActiveNotebookRuntimeSuspended = new RawContextKey<boolean>(
+	'notebookInterpreterSuspended',
+	false,
+	localize('notebookInterpreterSuspended', 'Whether the active notebook interpreter is suspended.'),
+);
+
 /** Whether the active notebook's runtime supports debugging. */
 export const ActiveNotebookRuntimeSupportsDebugging = new RawContextKey<boolean>(
 	'notebookInterpreterSupportsDebugging',
@@ -56,6 +63,7 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 
 	/** The bound contexts. */
 	public readonly activeNotebookHasRunningRuntime: IContextKey<boolean>;
+	public readonly activeNotebookRuntimeSuspended: IContextKey<boolean>;
 	public readonly activeNotebookRuntimeSupportsDebugging: IContextKey<boolean>;
 	public readonly activeNotebookHasWorkingDirectoryMismatch: IContextKey<boolean>;
 
@@ -76,6 +84,7 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 
 		// Bind the contexts.
 		this.activeNotebookHasRunningRuntime = ActiveNotebookHasRunningRuntime.bindTo(this._contextKeyService);
+		this.activeNotebookRuntimeSuspended = ActiveNotebookRuntimeSuspended.bindTo(this._contextKeyService);
 		this.activeNotebookRuntimeSupportsDebugging = ActiveNotebookRuntimeSupportsDebugging.bindTo(this._contextKeyService);
 		this.activeNotebookHasWorkingDirectoryMismatch = ActiveNotebookHasWorkingDirectoryMismatch.bindTo(this._contextKeyService);
 
@@ -121,9 +130,10 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 
 			if (state === RuntimeState.Ready) {
 				// The session became ready.
-				this.activeNotebookHasRunningRuntime.set(true);
-				this.setActiveNotebookSupportsDebugging(session.runtimeInfo);
+				this.setSessionContexts(session);
 				await this.updateWorkingDirectoryMismatchContextKey();
+			} else if (state === RuntimeState.Suspending || state === RuntimeState.Suspended) {
+				this.setSessionContexts(session);
 			} else if (state === RuntimeState.Exited ||
 				state === RuntimeState.Exiting ||
 				state === RuntimeState.Restarting ||
@@ -150,10 +160,7 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 
 		// The session has just started, initially enable contexts.
 		if (this.isActiveNotebook(notebookUri)) {
-			this.activeNotebookHasRunningRuntime.set(true);
-			if (session.runtimeInfo) {
-				this.setActiveNotebookSupportsDebugging(session.runtimeInfo);
-			}
+			this.setSessionContexts(session);
 		}
 
 		// Listen for working directory changes from the runtime
@@ -173,8 +180,17 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 		}));
 	}
 
+	/** Sets the contexts for the active notebook's session. */
+	private setSessionContexts(session: ILanguageRuntimeSession): void {
+		const state = session.getRuntimeState();
+		this.activeNotebookHasRunningRuntime.set(state !== RuntimeState.Suspending && state !== RuntimeState.Suspended);
+		this.activeNotebookRuntimeSuspended.set(state === RuntimeState.Suspended);
+		this.setActiveNotebookSupportsDebugging(session.runtimeInfo);
+	}
+
 	private disableContexts(): void {
 		this.activeNotebookHasRunningRuntime.set(false);
+		this.activeNotebookRuntimeSuspended.set(false);
 		this.activeNotebookRuntimeSupportsDebugging.set(false);
 		this.activeNotebookHasWorkingDirectoryMismatch.set(false);
 	}
@@ -195,8 +211,7 @@ export class ActiveRuntimeNotebookContextManager extends Disposable {
 			return;
 		}
 
-		this.activeNotebookHasRunningRuntime.set(true);
-		this.setActiveNotebookSupportsDebugging(session.runtimeInfo);
+		this.setSessionContexts(session);
 		await this.updateWorkingDirectoryMismatchContextKey();
 	}
 

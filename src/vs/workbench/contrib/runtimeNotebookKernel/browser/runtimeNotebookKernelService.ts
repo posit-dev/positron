@@ -8,7 +8,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { ILanguageRuntimeMetadata, ILanguageRuntimeService, RuntimeExitReason } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, ILanguageRuntimeService, RuntimeExitReason, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { INotebookLanguageRuntimeSession, IRuntimeSessionService, IRuntimeSessionStartReason, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
 import { IPYNB_VIEW_TYPE } from '../../notebook/browser/notebookBrowser.js';
@@ -236,6 +236,13 @@ export class RuntimeNotebookKernelService extends Disposable implements IRuntime
 			// Clean up any pending kernel selection
 			this._pendingKernelSelections.delete(notebook.uri);
 			this._pendingPositronAutoStarts.delete(notebook.uri);
+
+			// A suspended session keeps its saved state, to resume when the
+			// notebook opens again; shutting it down would delete it.
+			const state = this._runtimeSessionService.getNotebookSessionForNotebookUri(notebook.uri)?.getRuntimeState();
+			if (state === RuntimeState.Suspended || state === RuntimeState.Suspending) {
+				return;
+			}
 
 			await this._runtimeSessionService.shutdownNotebookSession(
 				notebook.uri,
