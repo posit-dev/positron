@@ -11,6 +11,7 @@ import { LOGGER } from './extension';
 import { exec } from 'child_process';
 import { RBinary } from './provider.js';
 import { ReasonDiscovered } from './r-installation.js';
+import { getRConfig } from './r-config';
 
 const execPromise = util.promisify(exec);
 
@@ -135,7 +136,7 @@ export function discoverPixiBinaries(): Promise<RBinary[]> {
 async function scanPixiBinaries(): Promise<RBinary[]> {
 	const rBinaries: RBinary[] = [];
 
-	const enabled = vscode.workspace.getConfiguration('positron.r').get<boolean>('interpreters.pixiDiscovery');
+	const enabled = getRConfig<boolean>('interpreters.pixiDiscovery');
 	if (!enabled) {
 		return [];
 	}

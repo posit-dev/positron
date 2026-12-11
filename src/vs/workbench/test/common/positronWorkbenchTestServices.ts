@@ -144,8 +144,8 @@ export class TestRuntimeSessionManager implements ILanguageRuntimeSessionManager
 		return new TestLanguageRuntimeSession(sessionMetadata, runtimeMetadata);
 	}
 
-	async restoreSession(runtimeMetadata: ILanguageRuntimeMetadata, sessionMetadata: IRuntimeSessionMetadata): Promise<ILanguageRuntimeSession> {
-		return new TestLanguageRuntimeSession(sessionMetadata, runtimeMetadata);
+	async restoreSession(runtimeMetadata: ILanguageRuntimeMetadata, sessionMetadata: IRuntimeSessionMetadata, _sessionName: string, existingSession?: ILanguageRuntimeSession): Promise<ILanguageRuntimeSession> {
+		return existingSession ?? new TestLanguageRuntimeSession(sessionMetadata, runtimeMetadata);
 	}
 
 	async validateMetadata(metadata: ILanguageRuntimeMetadata): Promise<ILanguageRuntimeMetadata> {

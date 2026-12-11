@@ -8,6 +8,7 @@ import * as os from 'os';
 import { RSessionManager } from './session-manager';
 import { getForwardedSessionEnvVars, getRuntimeEnvVars } from './r-process-environment';
 import { prepCliEnvVars } from './uri-handler';
+import { getRConfig } from './r-config';
 
 export class RPackageTaskProvider implements vscode.TaskProvider {
 
@@ -55,8 +56,7 @@ export async function getRPackageTasks(editorFilePath?: string): Promise<vscode.
 	}
 	const binpath = RSessionManager.instance.getLastBinpath();
 
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const installMethod = config.get<InstallMethod>('localPackageInstallMethod', 'devtools');
+	const installMethod = getRConfig<InstallMethod>('localPackageInstallMethod') ?? 'devtools';
 
 	const taskData = [
 		{

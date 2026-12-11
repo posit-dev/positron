@@ -17,7 +17,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 		async ({ settingsFile }, use) => {
 			await settingsFile.append({
 				'python.interpreters.override': [buildPythonPath('override')],
-				'positron.r.interpreters.override': [buildRPath('override')],
+				'r.interpreters.override': [buildRPath('override')],
 			});
 			await use();
 		},

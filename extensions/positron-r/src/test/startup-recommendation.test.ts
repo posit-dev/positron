@@ -112,7 +112,7 @@ suite('R startup recommendation', () => {
 
 	// The r-versions file trigger reads a system file, so only the settings are checked here.
 	suite('full search triggers', () => {
-		const rConfig = () => vscode.workspace.getConfiguration('positron.r');
+		const rConfig = () => vscode.workspace.getConfiguration('r');
 		const modulesConfig = () => vscode.workspace.getConfiguration('positron.environmentModules');
 
 		teardown(async () => {

@@ -717,7 +717,8 @@ declare module 'positron' {
 		description?: string;
 		/**
 		 * Why the runtime is recommended for the workspace, e.g. 'project environment'.
-		 * Set only on the runtime returned as the workspace recommendation.
+		 * Set only on the runtime returned as the workspace recommendation, or
+		 * by `pinnedWorkspaceRuntime` for the interpreter the project needs.
 		 */
 		recommendationReason?: string;
 	}
@@ -1330,6 +1331,11 @@ declare module 'positron' {
 		 * affiliated runtime as saved. The pin decides which interpreter starts,
 		 * not when, so Positron treats the answer as `Implicit`, whatever its
 		 * `startupBehavior`.
+		 *
+		 * The answer can also be the interpreter the workspace's project needs,
+		 * such as the R a rig project names. Set its `picker.recommendationReason`
+		 * (e.g. 'rig project') to say so: Positron then tells the user that the
+		 * project needs it, rather than that a setting names it.
 		 */
 		pinnedWorkspaceRuntime?(): Thenable<LanguageRuntimeMetadata | undefined>;
 

@@ -433,7 +433,11 @@ registerAction2(class ChangeKernelAction extends Action2 {
 			})
 		);
 
-		if (runtime && runtime.runtimeId !== currentRuntimeId) {
+		// The kernel manager ignores a pick of the running kernel's runtime,
+		// except during a kernel change: then the old kernel is still the
+		// document's session, and picking its runtime asks for a new kernel
+		// of it.
+		if (runtime) {
 			// Fire and forget; the kernel state badge will show progress as
 			// the old kernel shuts down and the new one starts up.
 			kernelManager.changeKernelForDocument(documentUri, runtime.runtimeId);

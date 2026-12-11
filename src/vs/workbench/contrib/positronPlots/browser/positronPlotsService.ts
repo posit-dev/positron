@@ -273,8 +273,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	/** Waits for the plot of the active locator to arrive, when the request came first. */
 	private readonly _locatorPlotWait = this._register(new MutableDisposable<DisposableStore>());
 
-	/** The listeners that end a locator() request, per session. Removed with the session. */
-	private readonly _locatorSessionListeners = this._register(new DisposableMap<string, DisposableStore>());
+	/** The listeners of each attached session. Removed with the session. */
+	private readonly _sessionListeners = this._register(new DisposableMap<string, DisposableStore>());
 
 	/** Creates the Positron plots service instance */
 	constructor(
@@ -317,7 +317,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 		// Register for session deletions to clean up render queues
 		this._register(this._runtimeSessionService.onDidDeleteRuntimeSession((sessionId) => {
-			this._locatorSessionListeners.deleteAndDispose(sessionId);
+			this._sessionListeners.deleteAndDispose(sessionId);
 			// Remove the render queue for this session
 			if (this._renderQueues.has(sessionId)) {
 				const renderQueue = this._renderQueues.get(sessionId);
@@ -972,11 +972,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 	 * @param session The language session to attach to.
 	 */
 	private attachRuntime(session: ILanguageRuntimeSession) {
+		// The session is attached again each time it reconnects; replace the
+		// listeners of the previous attach.
+		const sessionListeners = new DisposableStore();
+		this._sessionListeners.set(session.sessionId, sessionListeners);
+
 		// End a locator() request when the session leaves the busy states. Interrupting
 		// and Offline are not listed on purpose: R is still waiting in locator() then.
-		const locatorListeners = new DisposableStore();
-		this._locatorSessionListeners.set(session.sessionId, locatorListeners);
-		locatorListeners.add(session.onDidChangeRuntimeState(state => {
+		sessionListeners.add(session.onDidChangeRuntimeState(state => {
 			switch (state) {
 				case RuntimeState.Idle:
 					// The session also goes idle after each comm request that the kernel
@@ -998,7 +1001,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 		// End a locator() request when the execute request that waits for it goes idle,
 		// for example after an interrupt or an error.
-		locatorListeners.add(session.onDidReceiveRuntimeMessageState(message => {
+		sessionListeners.add(session.onDidReceiveRuntimeMessageState(message => {
 			if (message.state === RuntimeOnlineState.Idle) {
 				this._locatorState.cancelExecution(session.sessionId, message.parent_id);
 			}
@@ -1101,7 +1104,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			}
 		});
 
-		this._register(session.onDidReceiveRuntimeMessageInput((message) => {
+		sessionListeners.add(session.onDidReceiveRuntimeMessageInput((message) => {
 			// Add this code to the recent executions map. If the map is
 			// already at the maximum size, remove the oldest entry.
 			let recentExecutionIds = this._recentExecutionIds.get(session.sessionId);
@@ -1121,7 +1124,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 
 		// Listen for new dynamic plots being emitted, and register each one
 		// with the plots service.
-		this._register(session.onDidCreateClientInstance((event) => {
+		sessionListeners.add(session.onDidCreateClientInstance((event) => {
 			if (event.client.getClientType() === RuntimeClientType.Plot) {
 				const clientId = event.client.getClientId();
 
@@ -1160,12 +1163,14 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 				this.fetchAndUpdateMetadata(commProxy, metadata, plotClient);
 				this.registerPlotClient(plotClient, true);
 
-				if (this._positronConsoleService.shouldPreserveActiveTab(event.message.parent_id)) {
+				// Ark opens plot comms without a parent ID, so fall back to the session's latest execution.
+				const executionId = event.message.parent_id || this.mostRecentExecutionId(session.sessionId);
+				if (executionId && this._positronConsoleService.shouldPreserveActiveTab(executionId)) {
 					void this.renderUnrenderedPlot(plotClient);
 				}
 
 				// Raise the Plots pane so the plot is visible.
-				this._showPlotsPane(event.message.parent_id);
+				this._showPlotsPane(executionId);
 			}
 		}));
 
@@ -1237,10 +1242,10 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 					this.registerWebviewPlotClient(plot, raisePane, message.parent_id);
 				}
 			};
-			this._register(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
-			this._register(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
+			sessionListeners.add(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
+			sessionListeners.add(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
 
-			this._register(session.onDidReceiveRuntimeMessageUpdateOutput((message) => {
+			sessionListeners.add(session.onDidReceiveRuntimeMessageUpdateOutput((message) => {
 				const { surface, raisePane } = getPlotsPaneBehavior();
 				if (!surface) {
 					return;
@@ -1274,7 +1279,7 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		// https://github.com/posit-dev/positron/issues/4997.
 		if (session.runtimeMetadata.uiSubscriptions?.includes(UiRuntimeNotifications.DidChangePlotsRenderSettings)) {
 			const languageId = session.runtimeMetadata.languageId;
-			this._register(this._runtimeSessionService.watchUiClient(session.sessionId, (uiClient) => {
+			sessionListeners.add(this._runtimeSessionService.watchUiClient(session.sessionId, (uiClient) => {
 				const send = () => uiClient.didChangePlotsRenderSettings(
 					this.getRenderSettingsForNewPlots(languageId));
 

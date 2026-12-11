@@ -53,7 +53,7 @@ function doGetUserDataPath(cliArgs: NativeParsedArgs, productName: string): stri
 
 	// 1. Support portable mode
 	// --- Start Positron ---
-	// Read POSITRON_PORTABLE first, with VSCODE_PORTABLE as a deprecated fallback.
+	// Read POSITRON_PORTABLE instead of VSCODE_PORTABLE.
 	// const portablePath = process.env['VSCODE_PORTABLE'];
 	const portablePath = getPositronEnv(process.env, 'PORTABLE');
 	// --- End Positron ---
@@ -63,7 +63,7 @@ function doGetUserDataPath(cliArgs: NativeParsedArgs, productName: string): stri
 
 	// 2. Support global VSCODE_APPDATA environment variable
 	// --- Start Positron ---
-	// Read POSITRON_APPDATA first, with VSCODE_APPDATA as a deprecated fallback.
+	// Read POSITRON_APPDATA instead of VSCODE_APPDATA.
 	// const appDataPath = process.env['VSCODE_APPDATA'];
 	const appDataPath = getPositronEnv(process.env, 'APPDATA');
 	// --- End Positron ---

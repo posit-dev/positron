@@ -62,7 +62,8 @@ export enum ReasonDiscovered {
 
 	adHoc = "adHoc",
 	userSetting = "userSetting",
-	server = "server"
+	server = "server",
+	rigProject = "rigProject"
 }
 
 /**
@@ -215,6 +216,8 @@ export function friendlyReason(reason: ReasonDiscovered | ReasonRejected | null)
 				return 'Found in a location specified via user settings';
 			case ReasonDiscovered.server:
 				return 'Found in a conventional location for R binaries installed on a server';
+			case ReasonDiscovered.rigProject:
+				return 'Named by the rig project in this workspace (.rvenv/rvenv.cfg)';
 		}
 	} else if (Object.values(ReasonRejected).includes(reason as ReasonRejected)) {
 		switch (reason) {

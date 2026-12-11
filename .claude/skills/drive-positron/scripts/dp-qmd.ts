@@ -135,7 +135,7 @@ const cellAction: PageFn<Target> = async (page, a, lib) => {
 		for (let tries = 0; tries < 3 && !at; tries++) {
 			await lib.closeQuickInput();
 			if (tries) { await lib.blur(); }
-			if (!await lib.openQuickInput(a.mod + '+Shift+p', ':' + (end ? cell.endLine : cell.firstCodeLine))) { continue; }
+			if (!(await lib.openQuickInput(a.mod + '+Shift+p', ':' + (end ? cell.endLine : cell.firstCodeLine))).ok) { continue; }
 			await page.keyboard.press('Enter');
 			at = await lineTop(line);
 			for (let i = 0; i < 10; i++) {

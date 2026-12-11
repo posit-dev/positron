@@ -97,6 +97,10 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	padding: 0;
+	border: none;
+	background: none;
+	color: inherit;
 }
 
 .connections-list-item.selected {
