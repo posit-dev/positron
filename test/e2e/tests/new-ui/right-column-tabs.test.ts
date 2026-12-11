@@ -72,7 +72,8 @@ test.describe('New UI: Right Column Tabs', {
 
 		await test.step('The list has a row for each built-in view group', async () => {
 			await expect(rightColumn.viewsList.getByRole('heading', { name: 'Built In' })).toBeVisible();
-			await expect(rightColumn.viewsListRows).toHaveText(BUILT_IN_VIEW_GROUPS);
+			// Ports gets its view after startup, so its place among the rows is not fixed.
+			await expect.poll(async () => (await rightColumn.viewsListRows.allTextContents()).sort()).toEqual([...BUILT_IN_VIEW_GROUPS].sort());
 		});
 
 		await test.step('Arrow keys, Home and End move between rows', async () => {
