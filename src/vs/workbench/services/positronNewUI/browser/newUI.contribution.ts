@@ -101,6 +101,11 @@ export class PositronNewUIStartupContribution extends Disposable implements IWor
 	 * focus to the editor.
 	 */
 	private onDidShowBottomPanel(): void {
+		// When the editor area shows again, the grid tells the bottom panel next to it that
+		// it shows too, even though it stays hidden. The layout still has it hidden then.
+		if (!this._layoutService.isVisible(Parts.PANEL_PART)) {
+			return;
+		}
 		const focusedBefore = getActiveElement();
 		const remaximize = this._rightColumnJustRestored || (this._rightColumnMaximized && !this._layoutService.isAuxiliaryBarMaximized());
 		// Hide it outside the layout's own show call.

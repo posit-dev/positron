@@ -194,6 +194,21 @@ describe('New UI contribution', () => {
 			expect({ panelVisible: visibleParts.has(Parts.PANEL_PART), maximized: rightColumnMaximized }).toEqual({ panelVisible: false, maximized: true });
 		});
 
+		it('leaves the right column restored when the panel is reported as shown but stays hidden', async () => {
+			rightColumnMaximized = true;
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			await createContribution();
+
+			// Leaving the maximized state shows the editor area. The grid then reports the
+			// hidden bottom panel next to it as shown.
+			rightColumnMaximized = false;
+			partVisibilityEmitter.fire({ partId: Parts.PANEL_PART, visible: true });
+			maximizedEmitter.fire();
+			await timeout(0);
+
+			expect({ maximizeCalls: setAuxiliaryBarMaximized.mock.calls, hideCalls: setPartHidden.mock.calls }).toEqual({ maximizeCalls: [], hideCalls: [] });
+		});
+
 		it('does not maximize the right column when the user restored it earlier', async () => {
 			rightColumnMaximized = true;
 			await createContribution();
