@@ -9,7 +9,7 @@ import { Event } from '../../../../../base/common/event.js';
 import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IPositronMemoryUsageService } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
+import { IMemoryUsageSnapshot, IPositronMemoryUsageService } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
@@ -45,7 +45,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 	};
 
-	function show(options: { confirmed?: boolean; adoptError?: Error } = {}) {
+	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot } = {}) {
 		const live = stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'live',
 			getRuntimeState: () => RuntimeState.Idle,
@@ -57,7 +57,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		});
 		const services = {
 			commandService: stubInterface<ICommandService>({ executeCommand: vi.fn(async () => undefined) }),
-			memoryUsageService: stubInterface<IPositronMemoryUsageService>({ currentSnapshot: undefined, onDidUpdateMemoryUsage: Event.None }),
+			memoryUsageService: stubInterface<IPositronMemoryUsageService>({ currentSnapshot: options.snapshot, onDidUpdateMemoryUsage: Event.None }),
 			modalDialogsService: stubInterface<IPositronModalDialogsService>({ showSimpleModalDialogPrompt: vi.fn(async () => options.confirmed ?? true) }),
 			notificationService: stubInterface<INotificationService>({ error: vi.fn() }),
 			runtimeSessionService: stubInterface<IRuntimeSessionService>({
@@ -91,12 +91,23 @@ describe('Manage Suspended Sessions dialog', () => {
 		expect({
 			active: within(active).getAllByRole('button').map(b => b.getAttribute('aria-label')),
 			other: within(other).getAllByRole('button').map(b => b.getAttribute('aria-label')),
-			disk: screen.getByText(/of .* used by suspended sessions/).textContent,
+			disk: screen.getByText(/used by 1 suspended session/).textContent,
 		}).toEqual({
-			active: ['Suspend R 4.5', 'Delete R 4.5'],
+			active: ['Suspend R 4.5', 'Quit R 4.5'],
 			other: ['Open Workspace Python 3.12', 'Open Here Python 3.12', 'Delete Python 3.12'],
-			disk: '2.00KB of 4.00KB used by suspended sessions',
+			disk: '2KB of 4KB used by 1 suspended session',
 		});
+	});
+
+	it('counts only active sessions toward memory', async () => {
+		show({
+			snapshot: {
+				totalSystemMemory: 16 * 1024 ** 3, freeSystemMemory: 1024 ** 3,
+				kernelSessions: [{ sessionId: 'live', memoryBytes: 3 * 1024 ** 3 }],
+			} as IMemoryUsageSnapshot,
+		});
+
+		expect(await screen.findByText('3GB used by 1 active session')).toBeInTheDocument();
 	});
 
 	it('suspends a live session through the suspend command', async () => {

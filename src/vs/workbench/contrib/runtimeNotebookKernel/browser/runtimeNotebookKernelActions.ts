@@ -17,7 +17,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { RuntimeExitReason } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { INotebookLanguageRuntimeSession, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SessionStartReasonId, SUSPEND_ENABLED_SETTING } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { INotebookLanguageRuntimeSession, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SessionStartReasonId, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IActiveNotebookEditor } from '../../notebook/browser/notebookBrowser.js';
 import { NOTEBOOK_KERNEL } from '../../notebook/common/notebookContextKeys.js';
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
@@ -291,7 +291,7 @@ export class RuntimeNotebookKernelSuspendAction extends BaseRuntimeNotebookKerne
 	override async runWithContext(accessor: ServicesAccessor, context: IRuntimeNotebookKernelActionContext): Promise<void> {
 		if (context.runtimeSession) {
 			await accessor.get(ICommandService).executeCommand(
-				'workbench.action.language.runtime.suspendSession', context.runtimeSession.sessionId);
+				SUSPEND_SESSION_COMMAND_ID, context.runtimeSession.sessionId);
 		}
 	}
 }

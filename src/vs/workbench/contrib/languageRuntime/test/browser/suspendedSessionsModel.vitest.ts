@@ -7,7 +7,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
-import { buildSessionGroups, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
+import { buildSessionGroups, formatSize, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
 
 function session(sessionId: string, state: RuntimeState, canSuspend = true): ILanguageRuntimeSession {
 	return stubInterface<ILanguageRuntimeSession>({
@@ -39,6 +39,7 @@ function record(sessionId: string, overrides: Partial<IRuntimeSuspendedSessionIn
 function summarize(groups: ISessionGroup[]) {
 	return groups.map(group => ({
 		label: group.label,
+		...(group.folder && { folder: group.folder }),
 		rows: group.rows.map(row => `${row.name}: ${row.status} [${row.actions.join(' ')}]`),
 	}));
 }
@@ -71,9 +72,9 @@ describe('buildSessionGroups', () => {
 		expect(summarize(groups)).toEqual([
 			{
 				label: 'Active in This Workspace', rows: [
-					'idle: Idle [suspend delete]',
-					'busy: Busy; can\'t suspend now [delete]',
-					'fixed: Can\'t be suspended [delete]',
+					'idle: Idle [suspend quit]',
+					'busy: Busy; can\'t suspend now [quit]',
+					'fixed: Can\'t be suspended [quit]',
 				]
 			},
 			{
@@ -84,12 +85,12 @@ describe('buildSessionGroups', () => {
 				]
 			},
 			{
-				label: 'Suspended in Alpha', rows: [
+				label: 'Suspended in Alpha', folder: 'Alpha', rows: [
 					'labeled: Suspended [open adopt delete]',
 					'taken: In use by another window []',
 				]
 			},
-			{ label: 'Suspended in churn', rows: ['churn: Suspended [open adopt delete]'] },
+			{ label: 'Suspended in churn', folder: 'churn', rows: ['churn: Suspended [open adopt delete]'] },
 			{ label: 'No Folder', rows: ['empty-window: Suspended [adopt delete]'] },
 		]);
 		expect([groups[0].rows[0].size, groups[1].rows[0].size]).toEqual([
@@ -100,5 +101,12 @@ describe('buildSessionGroups', () => {
 
 	it('returns no groups when there are no sessions', () => {
 		expect(buildSessionGroups([], [], new Map())).toEqual([]);
+	});
+});
+
+describe('formatSize', () => {
+	it('rounds to at most one decimal place, and none from 10 up', () => {
+		expect([5 * 1024 ** 3, 2.53 * 1024 ** 3, 12.4 * 1024 ** 2, 512].map(formatSize))
+			.toEqual(['5GB', '2.5GB', '12MB', '512B']);
 	});
 });

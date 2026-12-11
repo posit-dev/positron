@@ -93,10 +93,9 @@
 	text-decoration: underline;
 }
 
-.memory-usage-dropdown .usage-name .codicon {
-	margin-right: 4px;
-	font-size: 12px;
-	vertical-align: text-bottom;
+.memory-usage-dropdown .usage-suspended {
+	font-variant-caps: all-small-caps;
+	color: var(--vscode-descriptionForeground);
 }
 
 .memory-usage-dropdown .usage-row {

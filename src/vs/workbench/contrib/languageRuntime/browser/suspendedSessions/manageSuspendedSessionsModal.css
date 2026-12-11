@@ -21,6 +21,42 @@
 	gap: 8px;
 }
 
+.manage-suspended-sessions .usage .progress-bar-item {
+	height: 6px;
+	appearance: none;
+	border: 1px solid var(--vscode-contrastBorder, transparent);
+	border-radius: 3px;
+	overflow: hidden;
+}
+
+.manage-suspended-sessions .usage .progress-bar-item::-webkit-progress-bar {
+	background-color: var(--vscode-scrollbarSlider-background);
+}
+
+.manage-suspended-sessions .usage .progress-bar-item::-webkit-progress-value {
+	background-color: var(--vscode-progressBar-background);
+}
+
+.manage-suspended-sessions .configure-size {
+	justify-self: start;
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--vscode-textLink-foreground);
+	cursor: pointer;
+}
+
+.manage-suspended-sessions .configure-size:hover {
+	color: var(--vscode-textLink-activeForeground);
+	text-decoration: underline;
+}
+
+.manage-suspended-sessions .session-section .codicon-folder {
+	margin: 0 4px;
+	font-size: 12px;
+	vertical-align: text-bottom;
+}
+
 .manage-suspended-sessions .store-error {
 	color: var(--vscode-errorForeground);
 }
@@ -74,9 +110,4 @@
 .manage-suspended-sessions .session-actions .monaco-text-button {
 	width: auto;
 	padding: 2px 8px;
-}
-
-.manage-suspended-sessions-footer {
-	display: flex;
-	justify-content: flex-end;
 }

@@ -703,7 +703,7 @@ export class KCApi implements PositronSupervisorApi {
 		}
 
 		// Let sessions be suspended to a store on disk
-		if (config.get<boolean>('suspend.enabled', false)) {
+		if (config.get<boolean>('suspend.enabled', true)) {
 			const suspendDir = config.get<string>('suspend.location') ||
 				path.join(this._context.globalStorageUri.fsPath, 'suspended-sessions');
 			// Kallichore refuses a store that others can read, and creates it
@@ -719,7 +719,7 @@ export class KCApi implements PositronSupervisorApi {
 		// shutdown action can change at any time, so any server that can
 		// suspend runs detached.
 		const shutdownTimeout = config.get<string>('shutdownTimeout', 'immediately');
-		const detached = shutdownTimeout !== 'immediately' || config.get<boolean>('suspend.enabled', false);
+		const detached = shutdownTimeout !== 'immediately' || config.get<boolean>('suspend.enabled', true);
 		if (detached) {
 			const kernelWrapper = wrapperPath;
 			if (os.platform() === 'win32') {
@@ -1103,7 +1103,7 @@ export class KCApi implements PositronSupervisorApi {
 	 */
 	private serverShutdownAction(): 'exit' | 'suspend' {
 		const config = vscode.workspace.getConfiguration('kernelSupervisor');
-		return config.get<boolean>('suspend.enabled', false) &&
+		return config.get<boolean>('suspend.enabled', true) &&
 			config.get<string>('shutdownAction') === 'suspend' ? 'suspend' : 'exit';
 	}
 
@@ -1410,7 +1410,7 @@ export class KCApi implements PositronSupervisorApi {
 	 */
 	async updateShutdownAction(action = this.serverShutdownAction()) {
 		const config = vscode.workspace.getConfiguration('kernelSupervisor');
-		if (vscode.env.uiKind === vscode.UIKind.Web || !config.get<boolean>('suspend.enabled', false) ||
+		if (vscode.env.uiKind === vscode.UIKind.Web || !config.get<boolean>('suspend.enabled', true) ||
 			!this._started.isOpen()) {
 			return;
 		}

@@ -14,7 +14,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { toAction } from '../../../../base/common/actions.js';
 import { IRuntimeSuspendBlocker, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
@@ -179,7 +179,7 @@ const sessionIdArg: Pick<ICommandMetadata, 'args'> = {
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.action.language.runtime.suspendSession',
+			id: SUSPEND_SESSION_COMMAND_ID,
 			title: localize2('positron.suspend.suspendSession', "Suspend Interpreter Session..."),
 			category, f1: true, precondition: SUSPEND_ENABLED,
 			metadata: { description: 'Suspend a session', ...sessionIdArg },

@@ -53,8 +53,8 @@ describe('MemoryUsageDropdown', () => {
 		const executeCommand = vi.spyOn(ctx.get(ICommandService), 'executeCommand').mockResolvedValue(undefined);
 		show(true);
 
-		expect(await screen.findByRole('img', { name: 'Suspended' })).toBeInTheDocument();
-		expect(screen.getByText('R 4.4')).toBeInTheDocument();
+		const row = (await screen.findByText('R 4.4')).closest('[role="row"]') as HTMLElement;
+		expect(row).toHaveTextContent('R 4.4Suspended');
 		await userEvent.click(screen.getByRole('button', { name: 'Manage Sessions...' }));
 
 		expect(executeCommand).toHaveBeenCalledWith(MANAGE_SUSPENDED_SESSIONS_COMMAND_ID);

@@ -5,13 +5,14 @@
 
 import { localize } from '../../../../../nls.js';
 import { basename } from '../../../../../base/common/resources.js';
+import { ByteSize } from '../../../../../platform/files/common/files.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 
-/** What a row offers. `resume` and `delete` act on the session object when there is one. */
-export type SessionRowAction = 'suspend' | 'resume' | 'adopt' | 'open' | 'delete';
+/** What a row offers. `resume` and `delete` act on the session object when there is one; `quit` ends a live session. */
+export type SessionRowAction = 'suspend' | 'resume' | 'adopt' | 'open' | 'quit' | 'delete';
 
 /** A session in the dialog. */
 export interface ISessionRow {
@@ -35,7 +36,17 @@ export interface ISessionRow {
 /** A labeled group of rows. */
 export interface ISessionGroup {
 	readonly label: string;
+	/** Set for another workspace's group: the workspace's folder name. */
+	readonly folder?: string;
 	readonly rows: readonly ISessionRow[];
+}
+
+/** Formats a size with at most one decimal place, and none from 10 up. */
+export function formatSize(bytes: number): string {
+	return ByteSize.formatSize(bytes).replace(/\d+(\.\d+)?/, n => {
+		const value = Number(n);
+		return String(Number(value.toFixed(value >= 10 ? 0 : 1)));
+	});
 }
 
 function isLive(state: RuntimeState) {
@@ -102,9 +113,9 @@ export function buildSessionGroups(
 ): ISessionGroup[] {
 	const recordsById = new Map(records.map(record => [record.sessionId, record]));
 	const groups: ISessionGroup[] = [];
-	const addGroup = (label: string, rows: ISessionRow[]) => {
+	const addGroup = (label: string, rows: ISessionRow[], folder?: string) => {
 		if (rows.length) {
-			groups.push({ label, rows });
+			groups.push({ label, folder, rows });
 		}
 	};
 
@@ -118,7 +129,7 @@ export function buildSessionGroups(
 			status: liveStatus(session),
 			size: { memoryBytes: memory.get(session.sessionId) },
 			lastUsed: session.lastUsed || undefined,
-			actions: canSuspendNow(session) ? ['suspend', 'delete'] : ['delete'],
+			actions: canSuspendNow(session) ? ['suspend', 'quit'] : ['quit'],
 			session,
 		}));
 	addGroup(localize('positron.suspendedSessions.active', "Active in This Workspace"), active);
@@ -149,12 +160,15 @@ export function buildSessionGroups(
 	addGroup(localize('positron.suspendedSessions.suspendedHere', "Suspended in This Workspace"), suspendedHere);
 
 	const others = new Map<string, ISessionRow[]>();
+	const folders = new Map<string, string>();
 	const noFolder = localize('positron.suspendedSessions.noFolder', "No Folder");
 	for (const record of unlisted.filter(record => !record.inCurrentWorkspace)) {
-		const label = record.workspaceUri
-			? localize('positron.suspendedSessions.otherWorkspace', "Suspended in {0}",
-				record.workspaceLabel ?? basename(URI.parse(record.workspaceUri)))
-			: noFolder;
+		let label = noFolder;
+		if (record.workspaceUri) {
+			const folder = record.workspaceLabel ?? basename(URI.parse(record.workspaceUri));
+			label = localize('positron.suspendedSessions.otherWorkspace', "Suspended in {0}", folder);
+			folders.set(label, folder);
+		}
 		const actions: SessionRowAction[] = record.workspaceUri ? ['open'] : [];
 		if (isConsole(record)) {
 			actions.push('adopt');
@@ -164,7 +178,7 @@ export function buildSessionGroups(
 	}
 	const byLabel = (a: string, b: string) => Number(a === noFolder) - Number(b === noFolder) || a.localeCompare(b);
 	for (const label of [...others.keys()].sort(byLabel)) {
-		addGroup(label, others.get(label)!);
+		addGroup(label, others.get(label)!, folders.get(label));
 	}
 	return groups;
 }

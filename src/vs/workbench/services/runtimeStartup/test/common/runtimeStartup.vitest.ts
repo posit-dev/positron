@@ -41,6 +41,7 @@ import {
 import { BeforeShutdownEvent, ILifecycleService, ShutdownReason } from '../../../lifecycle/common/lifecycle.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 import { IPositronModalDialogsService } from '../../../positronModalDialogs/common/positronModalDialogs.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { ExecutionEntryType, IExecutionHistoryEntry, IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
 import { IPathService } from '../../../path/common/pathService.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../positronNewFolder/common/positronNewFolder.js';
@@ -266,7 +267,8 @@ function startupTestContainer() {
 		.stub(IProgressService, {})
 		.stub(IWorkbenchEnvironmentService, { remoteAuthority: undefined })
 		.stub(INotificationService, new TestNotificationService())
-		.stub(IRuntimeDiscoveryCache, {});
+		.stub(IRuntimeDiscoveryCache, {})
+		.stub(IRuntimeSuspendStoreService, { listSuspendedSessions: async () => [] });
 }
 
 /** Replaces one of the session service's events. The container is rebuilt for each test, so this doesn't leak. */
@@ -1804,8 +1806,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		 * Saves a console, or a notebook session when given a notebook URI, as
 		 * the window saved it, and restores it suspended.
 		 */
-		function saveConsole(sessionState: RuntimeState, notebookUri?: URI): string {
-			const sessionId = 'suspended-console';
+		function saveConsole(sessionState: RuntimeState, notebookUri?: URI, sessionId = 'suspended-console'): string {
 			const runtimeMetadata = createTestLanguageRuntimeMetadata(
 				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
 			const session: SerializedSessionMetadata = {
@@ -1826,7 +1827,8 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				hasConsole: true,
 				localWindowId: 'window-1',
 			};
-			ctx.get(IStorageService).store('positron.workspaceSessionList.v3', JSON.stringify([session]),
+			const saved = JSON.parse(ctx.get(IStorageService).get('positron.workspaceSessionList.v3', StorageScope.WORKSPACE) ?? '[]');
+			ctx.get(IStorageService).store('positron.workspaceSessionList.v3', JSON.stringify([...saved, session]),
 				StorageScope.WORKSPACE, StorageTarget.MACHINE);
 			vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
 				ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
@@ -1868,16 +1870,34 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(startRecommended).not.toHaveBeenCalled();
 		});
 
-		it('leaves a console the user suspended suspended, and starts other runtimes', async () => {
+		it('resumes the console the user suspended in place of starting a new one, when nothing else runs', async () => {
 			const sessionId = saveConsole(RuntimeState.Suspended);
 
 			const { phases, startRecommended, discovered } = openFolder();
 			await discovered;
 
-			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).toBe(RuntimeState.Suspended);
-			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
-			expect(startRecommended).toHaveBeenCalled();
+			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).not.toBe(RuntimeState.Suspended);
+			expect(phases).toContain(RuntimeStartupPhase.Resuming);
+			expect(startRecommended).not.toHaveBeenCalled();
 			expect(pruneStorage).toHaveBeenCalledWith([expect.objectContaining({ metadata: expect.objectContaining({ sessionId }) })]);
+		});
+
+		it('resumes only the console suspended last when the user suspended them all', async () => {
+			const earlier = saveConsole(RuntimeState.Suspended, undefined, 'earlier');
+			const later = saveConsole(RuntimeState.Suspended, undefined, 'later');
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, {
+				listSuspendedSessions: async () => [
+					{ sessionId: earlier, suspendedAt: '2026-12-01T00:00:00Z' },
+					{ sessionId: later, suspendedAt: '2026-12-02T00:00:00Z' },
+				] as IRuntimeSuspendedSessionInfo[],
+			});
+
+			const { discovered } = openFolder();
+			await discovered;
+
+			const sessionService = ctx.get(IRuntimeSessionService);
+			expect([earlier, later].map(id => sessionService.getSession(id)?.getRuntimeState() === RuntimeState.Suspended))
+				.toEqual([true, false]);
 		});
 
 		it('leaves a notebook session suspended until its notebook opens', async () => {

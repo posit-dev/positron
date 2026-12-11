@@ -26,7 +26,8 @@ export interface ILanguageRuntimeGlobalEvent {
 	event: IRuntimeClientEvent;
 }
 
-/** Commands that act on a suspended or suspending session; each takes a session ID. */
+/** Commands that suspend a session or act on a suspended one; each takes a session ID. */
+export const SUSPEND_SESSION_COMMAND_ID = 'workbench.action.language.runtime.suspendSession';
 export const RESUME_SESSION_COMMAND_ID = 'workbench.action.language.runtime.resumeSession';
 export const CANCEL_SUSPEND_COMMAND_ID = 'workbench.action.language.runtime.cancelSuspend';
 export const DELETE_SESSION_COMMAND_ID = 'workbench.action.language.runtime.deleteSession';

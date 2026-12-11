@@ -30,6 +30,7 @@ import { IPositronNewFolderService } from '../../positronNewFolder/common/positr
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
 import { IPositronModalDialogsService } from '../../positronModalDialogs/common/positronModalDialogs.js';
 import { ExecutionEntryType, IExecutionHistoryService } from '../../positronHistory/common/executionHistoryService.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Barrier, Limiter, raceTimeout, RunOnceScheduler } from '../../../../base/common/async.js';
@@ -379,6 +380,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		@IPositronModalDialogsService private readonly _positronModalDialogsService: IPositronModalDialogsService,
 		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
 		@ICommandService private readonly _commandService: ICommandService,
+		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService,
 	) {
 
 		super();
@@ -3321,7 +3323,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * Resumes the restored consoles that were suspended without the user
 	 * asking: by the supervisor after the window closed, when it was idle, or
 	 * by the host. A console that was already suspended when it was saved was
-	 * suspended by the user, and stays suspended. Empty windows never resume
+	 * suspended by the user, and stays suspended, unless all the restored
+	 * consoles are and nothing else is running: then the one suspended last
+	 * resumes in place of starting a new session. Empty windows never resume
 	 * sessions.
 	 */
 	private async resumeSuspendedSessions() {
@@ -3331,26 +3335,55 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// The restored sessions are sorted with the console in front first, so
 		// it starts resuming first.
-		const sessions = (await this.getRestoredSessions())
+		const suspended = (await this.getRestoredSessions())
 			.filter(restored => restored.metadata.sessionMode === LanguageRuntimeSessionMode.Console &&
-				!isSuspendedState(restored.sessionState))
-			.map(restored => this._runtimeSessionService.getSession(restored.metadata.sessionId))
-			.filter((session): session is ILanguageRuntimeSession =>
-				session?.getRuntimeState() === RuntimeState.Suspended);
-		if (sessions.length === 0) {
-			return;
+				this._runtimeSessionService.getSession(restored.metadata.sessionId)?.getRuntimeState() === RuntimeState.Suspended);
+		let sessionIds = suspended
+			.filter(restored => !isSuspendedState(restored.sessionState))
+			.map(restored => restored.metadata.sessionId);
+		if (sessionIds.length === 0) {
+			if (this._runtimeSessionService.hasStartingOrRunningConsole()) {
+				return;
+			}
+			const sessionId = await this.lastSuspendedSessionId(suspended.filter(restored => {
+				const behavior = this.getStartupBehavior(restored.runtimeMetadata.languageId);
+				return behavior !== LanguageStartupBehavior.Disabled && behavior !== LanguageStartupBehavior.Manual;
+			}));
+			if (!sessionId) {
+				return;
+			}
+			sessionIds = [sessionId];
 		}
 
 		// Each resume resolves when its kernel is ready, before its data is
 		// restored.
 		this.setStartupPhase(RuntimeStartupPhase.Resuming);
-		await Promise.all(sessions.map(async session => {
+		await Promise.all(sessionIds.map(async sessionId => {
 			try {
-				await this._runtimeSessionService.resumeSession(session.sessionId);
+				await this._runtimeSessionService.resumeSession(sessionId);
 			} catch (err) {
-				this._logService.error(`[Runtime startup] Could not resume session ${session.sessionId}: ${err}`);
+				this._logService.error(`[Runtime startup] Could not resume session ${sessionId}: ${err}`);
 			}
 		}));
+	}
+
+	/**
+	 * Finds the session suspended last, by the time the suspend store
+	 * recorded; sessions it doesn't know keep their order.
+	 */
+	private async lastSuspendedSessionId(sessions: SerializedSessionMetadata[]): Promise<string | undefined> {
+		if (sessions.length < 2) {
+			return sessions[0]?.metadata.sessionId;
+		}
+		let records: IRuntimeSuspendedSessionInfo[] = [];
+		try {
+			records = await this._suspendStoreService.listSuspendedSessions();
+		} catch (err) {
+			this._logService.warn(`[Runtime startup] Could not list suspended sessions: ${err}`);
+		}
+		const suspendedAt = new Map(records.map(record => [record.sessionId, Date.parse(record.suspendedAt ?? '') || 0]));
+		const time = (session: SerializedSessionMetadata) => suspendedAt.get(session.metadata.sessionId) ?? 0;
+		return sessions.reduce((last, session) => time(session) > time(last) ? session : last).metadata.sessionId;
 	}
 
 	/**

@@ -14,7 +14,9 @@ import { IHoverManager } from '../../../../../platform/hover/browser/hoverManage
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
-import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -450,6 +452,21 @@ describe('ConsoleTab', () => {
 			});
 
 			expect(executeCommand).toHaveBeenCalledWith('workbench.action.positronConsole.hideTabs', { focusConsole: true });
+		});
+
+		it('has a Suspend item that suspends the session when suspend is on', async () => {
+			(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration(SUSPEND_ENABLED_SETTING, true);
+			const executeCommand = vi.spyOn(ctx.reactServices.commandService, 'executeCommand').mockResolvedValue(undefined);
+			const { user, tab } = renderTab('menu-session-4', 'My Python Session');
+			vi.spyOn(ctx.reactServices.runtimeSessionService, 'getSession')
+				.mockReturnValue(stubInterface<ILanguageRuntimeSession>({ checkSuspend: vi.fn() }));
+
+			await user.pointer({ keys: '[MouseRight]', target: tab });
+			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
+			await actions.find(action => action.label === 'Suspend')!.run();
+
+			expect(actions.map(action => action.label)).toEqual(['Rename...', 'Suspend', 'Delete', 'Show Resource Monitor', '', 'Hide Tabs']);
+			expect(executeCommand).toHaveBeenCalledWith(SUSPEND_SESSION_COMMAND_ID, 'menu-session-4');
 		});
 
 		it('leaves Rename out of a notebook console\'s menu', async () => {

@@ -161,6 +161,15 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 	const isHighlighting = highlightedIds !== null && highlightedIds.size > 0;
 
 	const renderRow = (row: UsageRowEntry, index: number) => {
+		if (row.suspended) {
+			return (
+				<div key={`suspended-${index}`} className='usage-row' role='row'>
+					<span className='usage-name' role='cell'>{row.name}</span>
+					<span className='usage-suspended' role='cell'>{suspendedLabel}</span>
+				</div>
+			);
+		}
+
 		// Scale bars so the longest one uses 85% of the container width,
 		// reserving the remaining space for the percentage label.
 		const barWidthPct = (row.bytes / maxBytes) * 85;
@@ -188,10 +197,7 @@ export const MemoryUsageDropdown = (props: MemoryUsageDropdownProps) => {
 
 		return (
 			<div key={`${row.barClass}-${index}`} className='usage-row' role='row'>
-				<span className='usage-name' role='cell'>
-					{row.suspended && <span aria-label={suspendedLabel} className='codicon codicon-debug-pause' role='img' />}
-					{row.name}
-				</span>
+				<span className='usage-name' role='cell'>{row.name}</span>
 				<div
 					className='usage-row-hover-target'
 					{...hoverHandlers}

@@ -24,6 +24,7 @@ import { isMacintosh } from '../../../../../base/common/platform.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { RuntimeIcon } from './runtimeIcon.js';
+import { RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { getFittedSessionName, getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
 import { ResourceUsageStats } from './resourceUsageStats.js';
@@ -347,6 +348,24 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			});
 		}
 
+		// Add the suspend or resume action
+		const session = services.runtimeSessionService.getSession(positronConsoleInstance.sessionId);
+		if (session?.checkSuspend &&
+			services.configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) === true) {
+			const suspended = consoleState === PositronConsoleState.Suspended;
+			actions.push({
+				id: suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID,
+				label: suspended ?
+					localize('positron.console.resumeInstance', "Resume") :
+					localize('positron.console.suspendInstance', "Suspend"),
+				tooltip: '',
+				class: undefined,
+				enabled: suspended || consoleState === PositronConsoleState.Ready || consoleState === PositronConsoleState.Busy,
+				run: () => services.commandService.executeCommand(
+					suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID, positronConsoleInstance.sessionId)
+			});
+		}
+
 		// Add the delete action
 		actions.push({
 			id: 'workbench.action.positronConsole.deleteConsoleSession',
@@ -637,6 +656,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 				showResourceMonitor && // Only show resource usage if enabled in settings
 				resourceUsageHistory.length > 0 && // Only show resource usage if we have data
 				consoleState !== PositronConsoleState.Exited && // Only show resource usage if the console is not exited
+				consoleState !== PositronConsoleState.Suspended && // A suspended session has no process
 				(
 					<div className='resource-usage-section'>
 						<ResourceUsageGraph
