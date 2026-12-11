@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { mainWindow } from '../../../../../base/browser/window.js';
+import { timeout } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -11,9 +12,9 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { PaneComposite } from '../../../../browser/panecomposite.js';
-import { IVisibleEditorPane } from '../../../../common/editor.js';
+import { GroupModelChangeKind, IVisibleEditorPane } from '../../../../common/editor.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
-import { IViewContainerModel, IViewDescriptorService, ViewContainer } from '../../../../common/views.js';
+import { IViewContainerModel, IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IExtensionService } from '../../../../services/extensions/common/extensions.js';
 import { IEditorsChangeEvent, IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -49,16 +50,21 @@ describe('PositronViewGroupEditorService', () => {
 	let openEditor: ReturnType<typeof vi.fn<(input: EditorInput, options: { index?: number; inactive?: boolean }, group: IEditorGroup) => Promise<IVisibleEditorPane | undefined>>>;
 	let stored: Map<string, string>;
 	let group: IEditorGroup;
+	/** Every editor group. */
+	let groups: IEditorGroup[];
+	/** The view groups that are registered. Undefined means every one is. */
+	let registeredGroupIds: string[] | undefined;
 	/** Resolves when the extensions are in. */
 	let extensionsRegistered: Promise<boolean>;
 
 	function createService(): PositronViewGroupEditorService {
 		return disposables.add(new PositronViewGroupEditorService(
 			stubInterface<IEditorService>({ openEditor: openEditor as unknown as IEditorService['openEditor'], onDidEditorsChange: editorsChange.event }),
-			stubInterface<IEditorGroupsService>({ groups: [group], activeGroup: group, getGroup: id => id === group.id ? group : undefined, onDidAddGroup: Event.None, onDidRemoveGroup: Event.None }),
+			stubInterface<IEditorGroupsService>({ get groups() { return groups; }, activeGroup: group, getGroup: id => id === group.id ? group : undefined, onDidAddGroup: Event.None, onDidRemoveGroup: Event.None }),
 			stubInterface<IWorkbenchLayoutService>({ isAuxiliaryBarMaximized: () => maximized, setAuxiliaryBarMaximized }),
 			stubInterface<IViewDescriptorService>({
-				getViewContainerById: id => stubInterface<ViewContainer>({ id, icon: Codicon.variableGroup }),
+				getViewContainerById: id => registeredGroupIds && !registeredGroupIds.includes(id) ? null : stubInterface<ViewContainer>({ id, icon: Codicon.variableGroup }),
+				getViewContainerLocation: viewContainer => viewContainer.id === EXPLORER_ID ? ViewContainerLocation.Sidebar : ViewContainerLocation.AuxiliaryBar,
 				getViewContainerModel: () => stubInterface<IViewContainerModel>({ title: 'Session' }),
 			}),
 			stubInterface<IStorageService>({
@@ -68,6 +74,11 @@ describe('PositronViewGroupEditorService', () => {
 			}),
 			stubInterface<IExtensionService>({ whenInstalledExtensionsRegistered: () => extensionsRegistered }),
 		));
+	}
+
+	/** A tab change that is not a tab opening. */
+	function tabChange(): IEditorsChangeEvent {
+		return { groupId: 1, event: { kind: GroupModelChangeKind.EDITOR_ACTIVE } };
 	}
 
 	/** The editor tab of a view group, if it is open. */
@@ -114,6 +125,8 @@ describe('PositronViewGroupEditorService', () => {
 			},
 			openEditor: vi.fn(async () => undefined),
 		});
+		groups = [group];
+		registeredGroupIds = undefined;
 		openEditor = vi.fn(async (input: EditorInput, options: { index?: number; inactive?: boolean }) => {
 			if (openResult === 'fails') {
 				return undefined;
@@ -277,6 +290,8 @@ describe('PositronViewGroupEditorService', () => {
 		const service = createService();
 		await service.moveToEditor(SESSION_CONTAINER_ID);
 
+		// The right column has dropped the view group by the time it releases it.
+		source.build.mockReturnValue(undefined);
 		service.release(SESSION_CONTAINER_ID);
 
 		expect({
@@ -301,15 +316,47 @@ describe('PositronViewGroupEditorService', () => {
 			.toEqual({ withHostedTab: JSON.stringify({ groupIds: [1], groupCount: 1 }), afterClose: false });
 	});
 
+	it('view-only editor groups are not saved before the first save, so the cleanup reads the last session\'s', async () => {
+		const lastSession = JSON.stringify({ groupIds: [2], groupCount: 2 });
+		stored.set(VIEW_ONLY_EDITOR_GROUPS_KEY, lastSession);
+		const service = createService();
+		await service.moveToEditor(SESSION_CONTAINER_ID);
+
+		editorsChange.fire(tabChange());
+		const beforeFirstSave = stored.get(VIEW_ONLY_EDITOR_GROUPS_KEY);
+		service.saveViewOnlyEditorGroups();
+		await group.closeEditor(tabOf(SESSION_CONTAINER_ID));
+		editorsChange.fire(tabChange());
+
+		expect({ beforeFirstSave, afterFirstSave: stored.has(VIEW_ONLY_EDITOR_GROUPS_KEY) }).toEqual({ beforeFirstSave: lastSession, afterFirstSave: false });
+	});
+
+	it('a copy of a view group tab in another editor group closes the older tab', async () => {
+		const service = createService();
+		await service.moveToEditor(SESSION_CONTAINER_ID);
+		const tab = tabOf(SESSION_CONTAINER_ID);
+		const closeOlderTab = vi.fn<IEditorGroup['closeEditor']>(async () => true);
+		groups.push(stubInterface<IEditorGroup>({ id: 2, contains: () => true, closeEditor: closeOlderTab }));
+
+		editorsChange.fire({ groupId: 1, event: { kind: GroupModelChangeKind.EDITOR_ACTIVE, editor: tab } });
+		await Promise.resolve();
+		const afterOtherChange = closeOlderTab.mock.calls.length;
+		editorsChange.fire({ groupId: 1, event: { kind: GroupModelChangeKind.EDITOR_OPEN, editor: tab } });
+		await Promise.resolve();
+
+		expect({ afterOtherChange, closed: closeOlderTab.mock.calls.map(([input, options]) => [input === tab, options]), hosted: service.isHosted(SESSION_CONTAINER_ID) })
+			.toEqual({ afterOtherChange: 0, closed: [[true, { preserveFocus: true }]], hosted: true });
+	});
+
 	it('the place of each view group tab is saved on every tab change, and the key is removed when there is none', async () => {
 		const service = createService();
 		tabs.push(disposables.add(new PositronViewGroupEditorInput('some.file', 'File', undefined)));
 		await service.moveToEditor(SESSION_CONTAINER_ID);
-		editorsChange.fire(stubInterface<IEditorsChangeEvent>());
+		editorsChange.fire(tabChange());
 		const whileHosted = stored.get(HOSTED_VIEW_GROUPS_KEY);
 
 		await group.closeEditor(tabOf(SESSION_CONTAINER_ID));
-		editorsChange.fire(stubInterface<IEditorsChangeEvent>());
+		editorsChange.fire(tabChange());
 
 		expect({ whileHosted, afterClose: stored.has(HOSTED_VIEW_GROUPS_KEY) }).toEqual({
 			whileHosted: JSON.stringify([{ groupId: SESSION_CONTAINER_ID, editorGroupId: 1, index: 1, active: true }]),
@@ -365,7 +412,7 @@ describe('PositronViewGroupEditorService', () => {
 		openEditor.mockImplementationOnce(async (input: EditorInput) => {
 			tabs.push(input);
 			activeTab = input;
-			editorsChange.fire(stubInterface<IEditorsChangeEvent>());
+			editorsChange.fire(tabChange());
 			savedMidway.push(stored.get(HOSTED_VIEW_GROUPS_KEY));
 			return stubInterface<IVisibleEditorPane>();
 		});
@@ -395,18 +442,30 @@ describe('PositronViewGroupEditorService', () => {
 			.toEqual({ hosted: false, openedInRightColumn: 0, saved: false });
 	});
 
+	it('a right column view group that has no view yet is put back at once', async () => {
+		stored.set(HOSTED_VIEW_GROUPS_KEY, JSON.stringify([{ groupId: SESSION_CONTAINER_ID, editorGroupId: 1, index: 0, active: true }]));
+		// The right column lists a view group only once it has a view.
+		source.groupIds.mockReturnValue([]);
+		const service = createService();
+
+		await service.restoreViewGroupTabs();
+
+		expect({ hosted: service.isHosted(SESSION_CONTAINER_ID), tab: tabOf(SESSION_CONTAINER_ID)?.groupId, canMoveByHand: service.canMoveToEditor(SESSION_CONTAINER_ID) })
+			.toEqual({ hosted: true, tab: SESSION_CONTAINER_ID, canMoveByHand: false });
+	});
+
 	it('a view group from an extension that is not there yet keeps its place and opens when the extensions are in', async () => {
 		const remembered = JSON.stringify([{ groupId: CONSOLE_ID, editorGroupId: 1, index: 0, active: true }]);
 		stored.set(HOSTED_VIEW_GROUPS_KEY, remembered);
-		source.groupIds.mockReturnValue([]);
+		registeredGroupIds = [];
 		let registerExtensions = () => { };
 		extensionsRegistered = new Promise(resolve => registerExtensions = () => resolve(true));
 		const service = createService();
 
 		const restored = service.restoreViewGroupTabs();
-		await vi.waitFor(() => expect(source.groupIds).toHaveBeenCalled());
+		await timeout(0);
 		const whileWaiting = { hosted: service.isHosted(CONSOLE_ID), saved: stored.get(HOSTED_VIEW_GROUPS_KEY) };
-		source.groupIds.mockReturnValue([CONSOLE_ID]);
+		registeredGroupIds = [CONSOLE_ID];
 		registerExtensions();
 		await restored;
 

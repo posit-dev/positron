@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
@@ -16,7 +17,7 @@ import { POSITRON_PLOTS_CONTAINER_ID } from '../../../../services/positronPlots/
 import { TUNNEL_VIEW_CONTAINER_ID } from '../../../../services/remote/common/remoteExplorerService.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, VIEW_ONLY_EDITOR_GROUPS_KEY, VIEWER_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, VIEW_GROUP_EDITOR_SCHEME, VIEW_ONLY_EDITOR_GROUPS_KEY, VIEWER_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { DEBUG_PANEL_ID } from '../../../debug/common/debug.js';
 import { Markers } from '../../../markers/common/markers.js';
 import { POSITRON_HELP_VIEW_ID } from '../../../positronHelp/browser/positronHelpService.js';
@@ -136,6 +137,28 @@ describe('view groups in editor tabs, startup', () => {
 		expect({ whileOn, afterDispose: registered() }).toEqual({
 			whileOn: { moveToEditor: true, moveToRightColumn: true, editorPane: true },
 			afterDispose: { moveToEditor: false, moveToRightColumn: false, editorPane: false },
+		});
+	});
+});
+
+describe('Move View to Right Column', () => {
+	afterEach(() => setNewUIEnabled(false));
+
+	it('is enabled on any view group tab\'s menu, and listed in the Command Palette only while such a tab is active', async () => {
+		setNewUIEnabled(true);
+		const instantiationService = stubInterface<IInstantiationService>({ invokeFunction: (() => ({ restoreViewGroupTabs: async () => { }, saveViewOnlyEditorGroups: () => { } })) as IInstantiationService['invokeFunction'] });
+		const contribution = new PositronViewGroupEditorContribution(recordingStorage({}).service, editorGroups([{ id: 1, count: 0 }]).service, instantiationService);
+		const menuItem = (menu: MenuId) => MenuRegistry.getMenuItems(menu).filter(isIMenuItem).find(item => item.command.id === MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID);
+
+		const tabMenu = menuItem(MenuId.EditorTitleContext);
+		const palette = menuItem(MenuId.CommandPalette);
+		await Promise.resolve();
+		contribution.dispose();
+
+		expect({ enabledWhen: tabMenu?.command.precondition?.serialize(), tabMenuWhen: tabMenu?.when?.serialize(), paletteWhen: palette?.when?.serialize() }).toEqual({
+			enabledWhen: 'positronNewUI.enabled',
+			tabMenuWhen: `positronNewUI.enabled && resourceScheme == '${VIEW_GROUP_EDITOR_SCHEME}'`,
+			paletteWhen: `positronNewUI.enabled && activeEditor == '${PositronViewGroupEditorInput.EDITOR_ID}'`,
 		});
 	});
 });

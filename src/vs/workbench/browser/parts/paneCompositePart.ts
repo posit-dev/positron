@@ -644,7 +644,12 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 		// A view group shown in an editor tab stays there. Opening it shows that tab and
 		// leaves this part as it is, hidden or not.
 		if (positronHostedViewGroups.isHosted(id)) {
-			positronHostedViewGroups.host?.reveal(id, !!focus);
+			// Wait until the tab shows. A caller that asked for focus focuses a view next, and
+			// the Terminal view, when focused while not visible, opens itself again without end.
+			await positronHostedViewGroups.host?.reveal(id, !!focus);
+			if (!positronHostedViewGroups.isHosted(id) || (focus && !positronHostedViewGroups.isVisible(id))) {
+				return undefined;
+			}
 			return this.positronBuildViewGroup(id)?.composite;
 		}
 		// --- End Positron ---

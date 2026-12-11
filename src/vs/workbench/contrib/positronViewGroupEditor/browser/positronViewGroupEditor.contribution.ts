@@ -132,6 +132,8 @@ class MoveViewGroupToEditorAction extends Action2 {
 /**
  * Move View to Right Column. It moves the view group of an editor tab back to
  * the right column: the tab the menu was opened on, or else the active tab.
+ * A tab's menu offers it for any view group tab, in front or not. The Command
+ * Palette has no tab to go by, so it lists it only while such a tab is active.
  */
 class MoveViewGroupToRightColumnAction extends Action2 {
 	constructor() {
@@ -139,13 +141,15 @@ class MoveViewGroupToRightColumnAction extends Action2 {
 			id: MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID,
 			title: localize2('positron.newUI.moveViewGroupToRightColumn', "Move View to Right Column"),
 			category: Categories.View,
-			f1: true,
-			precondition: ContextKeyExpr.and(PositronNewUIEnabledContext, ActiveEditorContext.isEqualTo(PositronViewGroupEditorInput.EDITOR_ID)),
-			menu: {
+			precondition: PositronNewUIEnabledContext,
+			menu: [{
 				id: MenuId.EditorTitleContext,
 				when: ContextKeyExpr.and(PositronNewUIEnabledContext, ResourceContextKey.Scheme.isEqualTo(VIEW_GROUP_EDITOR_SCHEME)),
 				group: '0_positronNewUI',
-			},
+			}, {
+				id: MenuId.CommandPalette,
+				when: ContextKeyExpr.and(PositronNewUIEnabledContext, ActiveEditorContext.isEqualTo(PositronViewGroupEditorInput.EDITOR_ID)),
+			}],
 		});
 	}
 

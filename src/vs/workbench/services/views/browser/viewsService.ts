@@ -329,7 +329,15 @@ export class ViewsService extends Disposable implements IViewsService {
 		const location = this.viewDescriptorService.getViewContainerLocation(viewContainer);
 		const compositeDescriptor = this.getComposite(viewContainer.id, location!);
 		if (compositeDescriptor) {
-			const paneComposite = await this.openComposite(compositeDescriptor.id, location!) as IPaneComposite | undefined;
+			// --- Start Positron ---
+			// A view group in an editor tab can be behind a file. An open that asks for focus
+			// brings its tab to the front first, so that the view is on screen when it gets
+			// focus. The Terminal view, focused while not on screen, opens itself again
+			// without end.
+			// const paneComposite = await this.openComposite(compositeDescriptor.id, location!) as IPaneComposite | undefined;
+			const positronFocusTab = positronHostedViewGroups.isHosted(viewContainer.id) ? focus : undefined;
+			const paneComposite = await this.openComposite(compositeDescriptor.id, location!, positronFocusTab) as IPaneComposite | undefined;
+			// --- End Positron ---
 			if (paneComposite?.openView) {
 				return paneComposite.openView<T>(id, focus) || null;
 			} else if (focus) {

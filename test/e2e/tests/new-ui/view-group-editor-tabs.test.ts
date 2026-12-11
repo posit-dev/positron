@@ -24,6 +24,7 @@ const OUTLINE_GROUP_ID = 'workbench.panel.positronOutlineContainer';
 const VARIABLES_EMPTY_MESSAGE = '.view-empty-state-message:not([inert] *):text-is("Variables created in your session appear here.")';
 const HELP_GROUP_ID = 'workbench.panel.positronHelp';
 const PROBLEMS_GROUP_ID = 'workbench.panel.markers';
+const PLOTS_GROUP_ID = 'workbench.panel.positronPlotsContainer';
 
 test.describe('New UI: View Groups in Editor Tabs', {
 	tag: [tags.LAYOUTS]
@@ -172,6 +173,41 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm').first()).toBeVisible();
 	});
 
+	test('Focus Terminal shows the Terminal editor tab that is behind a file', async ({ app, openFile }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await rightColumn.pickFromOpenViewMenu('Terminal');
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, TERMINAL_GROUP_ID);
+		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm').first()).toBeVisible();
+		await openFile('README.md');
+		await expect(rightColumn.editorTab('Terminal')).toHaveAttribute('aria-selected', 'false');
+
+		await app.workbench.quickaccess.runCommand('workbench.action.terminal.focus');
+
+		await expect(rightColumn.editorTab('Terminal')).toHaveAttribute('aria-selected', 'true');
+		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm').first()).toBeVisible();
+		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm :focus')).toHaveCount(1);
+	});
+
+	test('Moving the only tab out of a maximized right column shows the editor area', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		const editorArea = page.locator('.part.editor');
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
+		await rightColumn.expectOpenTabs(['Console']);
+
+		await app.workbench.quickaccess.runCommand('workbench.action.toggleMaximizedAuxiliaryBar');
+		await expect(editorArea).toBeHidden();
+
+		await app.workbench.contextMenu.triggerAndClick({
+			menuTrigger: rightColumn.tab('Console'),
+			menuTriggerButton: 'right',
+			menuItemLabel: 'Move to Editor Area',
+		});
+
+		await expect(editorArea).toBeVisible();
+		await expect(rightColumn.editorTab('Console')).toHaveAttribute('aria-selected', 'true');
+		await rightColumn.expectViewsListShown();
+	});
+
 	test('Run and Debug shows its own actions above its views in an editor tab', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 		await app.code.driver.executeCommand('workbench.view.debug');
@@ -306,6 +342,56 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await rightColumn.expectActiveTab('Session');
 			await expect(rightColumn.column.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});
+	});
+
+	test('Move View to Right Column works from the menu of a view group tab that is not in front', async ({ app, openFile }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
+		await openFile('README.md');
+		await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'false');
+
+		await app.workbench.contextMenu.triggerAndClick({
+			menuTrigger: rightColumn.editorTab('Session'),
+			menuTriggerButton: 'right',
+			menuItemLabel: 'Move View to Right Column',
+		});
+
+		await expect(rightColumn.editorTab('Session')).toHaveCount(0);
+		await rightColumn.expectOpenTabs(['Console', 'Session']);
+		await rightColumn.expectActiveTab('Session');
+	});
+
+	test('Copy into New Window moves a view group tab to the new window', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
+		await rightColumn.editorTab(/^Session/).click();
+
+		const separateWindow = await waitForAnyNewWindow(app.code.electronApp!, async () => {
+			await app.workbench.quickaccess.runCommand('workbench.action.copyEditorToNewWindow');
+		});
+
+		// A view group has one set of content, so the main window's tab closes.
+		await expect(separateWindow.getByRole('tab', { name: /^Session/ })).toBeVisible();
+		await expect(separateWindow.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
+		await expect(rightColumn.editorTab(/^Session/)).toHaveCount(0);
+		await separateWindow.close();
+		await rightColumn.expectOpenTabs(['Console']);
+	});
+
+	test('Plots alone in a second editor group comes back after a reload', async ({ app, hotKeys }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		await app.workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
+		await app.workbench.quickaccess.runCommand('workbench.action.newGroupRight');
+		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, PLOTS_GROUP_ID);
+		await expect(rightColumn.editorTab(/^Plots, Editor Group 2/)).toBeVisible();
+
+		// Plots gets its view only when the Plots service starts, which can be after the tabs
+		// are put back.
+		await hotKeys.reloadWindow(true);
+
+		await expect(rightColumn.editorTab(/^Plots, Editor Group 2/)).toHaveAttribute('aria-selected', 'true');
+		await app.workbench.editors.expectEditorGroupCount(2);
+		await expect(rightColumn.viewGroupInEditorTab.getByRole('heading', { name: 'Plots' })).toBeVisible();
 	});
 
 	test('A view group in an editor tab comes back in the same editor group after a reload', async ({ app, hotKeys }) => {

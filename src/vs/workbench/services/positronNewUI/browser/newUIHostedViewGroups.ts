@@ -60,9 +60,10 @@ export interface IPositronViewGroupHost {
 	isHosted(groupId: string): boolean;
 	/**
 	 * Shows the view group's editor tab. Without focus, the tab stays behind
-	 * a file that is in front in the same editor group.
+	 * a file that is in front in the same editor group. Resolves when the tab
+	 * shows, or at once when it stays behind.
 	 */
-	reveal(groupId: string, focus: boolean): void;
+	reveal(groupId: string, focus: boolean): Promise<void>;
 	/** Closes the view group's editor tab. The view group ends up closed. */
 	close(groupId: string): void;
 	/**

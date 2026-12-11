@@ -198,8 +198,13 @@ export class PositronViewGroupEditorPane extends EditorPane {
 		if (!shown) {
 			return;
 		}
+		const hosted = positronHostedViewGroups.isHosted(shown.groupId);
+		// Another pane shows the view group already, as when its tab went to another editor group.
+		if (hosted && shown.built.element.parentElement && shown.built.element.parentElement !== this.container) {
+			return;
+		}
 		// A view group that was released is disposed by the right column. Leave it alone.
-		if (positronHostedViewGroups.isHosted(shown.groupId)) {
+		if (hosted) {
 			shown.built.composite.setVisible(false);
 		}
 		if (shown.built.element.parentElement === this.container) {
