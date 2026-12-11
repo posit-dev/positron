@@ -66,7 +66,27 @@
 				"command": "copilotCompletions.showLog",
 				"title": "%command.showLog.title%"
 			}
-		]
+		],
+		"menus": {
+			"commandPalette": [
+				{
+					"command": "copilotCompletions.signIn",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.signOut",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.restart",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.showLog",
+					"when": "config.ai.enabled"
+				}
+			]
+		}
 	},
 	"scripts": {
 		"compile": "gulp compile-extension:positron-copilot-completions",

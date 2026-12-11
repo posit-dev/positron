@@ -29,21 +29,24 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 
 	private _providerEnabled = false;
 	private _ready = false;
+	private readonly _whenReady: Promise<void>;
+	private _resolveReady!: () => void;
 
 	constructor(log: vscode.LogOutputChannel) {
 		this._disposables.push(this._onDidChange);
+		this._whenReady = new Promise<void>(resolve => this._resolveReady = resolve);
 
 		positron.ai.isProviderEnabled(COPILOT_PROVIDER_ID).then(
 			enabled => {
 				this._providerEnabled = enabled;
-				this._ready = true;
+				this.markReady();
 				this._onDidChange.fire();
 			},
 			err => {
 				// Fail closed: leave Copilot suggestions off. A later enablement
 				// change corrects it via the listener below.
 				log.error(`Failed to read Copilot provider enablement; leaving suggestions disabled: ${err}`);
-				this._ready = true;
+				this.markReady();
 				this._onDidChange.fire();
 			}
 		);
@@ -52,7 +55,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 			positron.ai.onDidChangeProviderEnablement(e => {
 				if (e.id === COPILOT_PROVIDER_ID) {
 					this._providerEnabled = e.enabled;
-					this._ready = true;
+					this.markReady();
 					this._onDidChange.fire();
 				}
 			}),
@@ -76,6 +79,20 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 	 */
 	get ready(): boolean {
 		return this._ready;
+	}
+
+	/**
+	 * Resolves once the first read of the provider enablement has settled,
+	 * whether it succeeded or failed. Commands wait for it so they don't
+	 * report "turned off" only because the read hasn't answered yet.
+	 */
+	whenReady(): Promise<void> {
+		return this._whenReady;
+	}
+
+	private markReady(): void {
+		this._ready = true;
+		this._resolveReady();
 	}
 
 	dispose(): void {

@@ -32,6 +32,12 @@ const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
  */
 const HAS_SIGNED_IN_KEY = 'copilotCompletions.hasSignedIn';
 
+/**
+ * Context key, true while the gate allows suggestions. Hides Sign In, Sign Out
+ * and Restart in the Command Palette while completions are turned off.
+ */
+const ALLOWED_CONTEXT_KEY = 'copilotCompletions.allowed';
+
 /** Opens the Accounts menu's account list, where the user signs out of GitHub. */
 const MANAGE_ACCOUNTS_COMMAND = 'workbench.action.manageAccounts';
 
@@ -112,8 +118,15 @@ class CopilotCompletionsController implements vscode.Disposable {
 		this._statusItem.name = vscode.l10n.t('GitHub Copilot Completions');
 		this._disposables.push(this._gate, this._exclusions, this._statusItem);
 
+		// Set the context key straight from the gate, not from doUpdate: that
+		// runs on the serialized update chain, so the key would lag behind the
+		// gate while a start is in flight.
+		this.updateAllowedContext();
 		this._disposables.push(
-			this._gate.onDidChange(() => this.update()),
+			this._gate.onDidChange(() => {
+				this.updateAllowedContext();
+				this.update();
+			}),
 			vscode.authentication.onDidChangeSessions(e => {
 				if (isGitHubProvider(e.provider.id)) {
 					this.update();
@@ -126,7 +139,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			}),
 			vscode.commands.registerCommand('copilotCompletions.signIn', () => this.signIn()),
 			vscode.commands.registerCommand('copilotCompletions.signOut', () => this.signOut()),
-			vscode.commands.registerCommand('copilotCompletions.restart', () => this.update(true)),
+			vscode.commands.registerCommand('copilotCompletions.restart', () => this.restart()),
 			vscode.commands.registerCommand('copilotCompletions.showLog', () => this._log.show()),
 			vscode.commands.registerCommand(SHOW_MENU_COMMAND, () => this.showMenu()),
 			vscode.window.onDidChangeWindowState(state => {
@@ -176,7 +189,39 @@ class CopilotCompletionsController implements vscode.Disposable {
 		return this._updating;
 	}
 
+	/**
+	 * Whether the gate allows suggestions, once its first read has settled.
+	 * Commands can run while the extension is active but completions are off
+	 * (a keybinding activates the extension even with `ai.enabled` off), so
+	 * each one checks this first.
+	 */
+	private async isAllowed(): Promise<boolean> {
+		await this._gate.whenReady();
+		return this._gate.allowed;
+	}
+
+	/** Mirror the gate into {@link ALLOWED_CONTEXT_KEY}; a failure only leaves the palette stale. */
+	private updateAllowedContext(): void {
+		const allowed = this._gate.allowed;
+		Promise.resolve(vscode.commands.executeCommand('setContext', ALLOWED_CONTEXT_KEY, allowed)).catch(err => {
+			this._log.warn(`Failed to set ${ALLOWED_CONTEXT_KEY} to ${allowed}: ${err}`);
+		});
+	}
+
+	private async restart(): Promise<void> {
+		if (!await this.isAllowed()) {
+			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is no language server to restart.'));
+			return;
+		}
+		await this.update(true);
+	}
+
 	private async signIn(): Promise<void> {
+		if (!await this.isAllowed()) {
+			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign in to.'));
+			return;
+		}
+
 		if (getSignInMethod() === 'accounts') {
 			try {
 				await signInToGitHub();
@@ -222,6 +267,10 @@ class CopilotCompletionsController implements vscode.Disposable {
 			return;
 		}
 
+		if (!await this.isAllowed()) {
+			vscode.window.showWarningMessage(vscode.l10n.t('GitHub Copilot Completions is turned off, so there is nothing to sign out of.'));
+			return;
+		}
 		await this.update();
 		const client = this._client;
 		if (!client) {
@@ -273,7 +322,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
 		}
 		items.push(
-			{ label: `$(debug-restart) ${vscode.l10n.t('Restart Language Server')}`, run: () => this.update(true) },
+			{ label: `$(debug-restart) ${vscode.l10n.t('Restart Language Server')}`, run: () => this.restart() },
 			{ label: `$(output) ${vscode.l10n.t('Show Log')}`, run: () => this._log.show() },
 		);
 
