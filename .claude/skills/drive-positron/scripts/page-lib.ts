@@ -188,13 +188,21 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 
 		// ---- Quick input (Command Palette, Quick Open, pickers)
 		quickOpen: async () => (await widget.count()) > 0,
-		/** Escape only when one is open: in a running .qmd, Escape interrupts the kernel. */
-		closeQuickInput: async () => { if (await lib.quickOpen()) { await page.keyboard.press('Escape'); } },
-		/** Whether a quick input is open with focus inside it. */
-		quickHasFocus: () => page.evaluate(q => [...document.querySelectorAll<HTMLElement>(q.widget)].some(w => w.offsetParent !== null && w.contains(document.activeElement)), s.quickInput),
+		/**
+		 * Escape only when one is open and takes the key: in a running .qmd, Escape interrupts
+		 * the kernel. One left open with focus elsewhere is given focus first.
+		 */
+		closeQuickInput: async () => {
+			if (!await lib.quickOpen()) { return; }
+			if (!await lib.quickHasFocus()) { await widget.locator(s.quickInput.filter).focus({ timeout: 1000 }).catch(() => { }); }
+			if (await lib.quickHasFocus()) { await page.keyboard.press('Escape'); }
+		},
+		/** Whether a quick input is open with focus inside it; with text, one whose filter still reads text (not another that replaced it). */
+		quickHasFocus: (text?: string) => page.evaluate(({ q, text }) => [...document.querySelectorAll<HTMLElement>(q.widget)]
+			.some(w => w.offsetParent !== null && w.contains(document.activeElement) && (text === undefined || w.querySelector<HTMLInputElement>(q.filter)?.value === text)), { q: s.quickInput, text }),
 		/** The failure for a quick input that focus elsewhere closed: where focus is, by element and workbench part or view id. */
 		quickClosed: async (what: string) => {
-			const open = await lib.quickOpen();
+			const how = !await lib.quickOpen() ? 'closed' : await lib.quickHasFocus() ? 'gave way to another quick input' : 'lost focus';
 			const focus = await page.evaluate(() => {
 				const a = document.activeElement;
 				if (!a || a === document.body) { return 'no element'; }
@@ -207,7 +215,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				const id = around.find(e => e.id.startsWith('workbench.'))?.id;
 				return `${tag === 'iframe' ? 'a webview' : `<${tag}>`}${name ? ` "${name}"` : ''}${id ? ` in ${id}` : ''}`;
 			});
-			return { ok: false as const, error: `${what} ${open ? 'lost focus' : 'closed'} right after it opened; focus is in ${focus}; nothing was run` };
+			return { ok: false as const, error: `${what} ${how} right after it opened; focus is in ${focus}; nothing was run` };
 		},
 		/**
 		 * Opens the quick input and types text. Focus that lands elsewhere just after it opens
@@ -220,11 +228,14 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				if (tries) { await lib.closeQuickInput(); await (refocus ? refocus() : lib.blur()); }
 				await page.keyboard.press(keys);
 				try { await widget.waitFor({ timeout: 3000 }); } catch { return { ok: false as const, error: `${what} did not open` }; }
-				let held = await widget.locator(s.quickInput.filter).fill(text, { timeout: 3000 }).then(() => true, () => false);
-				// Still open and focused through 200 ms: a queued focus has landed by then.
+				const unfilled: unknown = await widget.locator(s.quickInput.filter).fill(text, { timeout: 3000 }).then(() => null, e => e ?? 'failed');
+				// Not a focus loss: the quick input is there and focused, and would not take the text.
+				if (unfilled && await lib.quickHasFocus()) { throw unfilled; }
+				// Still open, focused and reading text through 200 ms: a queued focus has landed by then.
+				let held = !unfilled;
 				for (let i = 0; i < 3 && held; i++) {
 					if (i) { await lib.sleep(100); }
-					held = await lib.quickHasFocus();
+					held = await lib.quickHasFocus(text);
 				}
 				if (held) { return { ok: true as const }; }
 			}
