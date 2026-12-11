@@ -92,6 +92,11 @@ const includes = (what: unknown, needle: string) => flat(what).includes(needle) 
 /** The run's action log, where every action and reading leaves a line. */
 const logged = (needle: string) => { const f = join(root, 'actions.log'); return includes(existsSync(f) ? readFileSync(f, 'utf8').split('\n').slice(-20) : '', needle); };
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
+/**
+ * Positron Web names its user data with no authority, so a user settings file changed on disk never
+ * reaches the window, and settings.sh refuses --user there; the Settings editor then shows nothing modified.
+ */
+const webUserSettings = web ? 'Positron Web never picks up its user settings file changed on disk, so settings.sh refuses --user there' : undefined;
 /** On the Windows runner the R completion list never fills; a Windows machine with the daily build fills it. */
 const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 /**
@@ -512,13 +517,13 @@ const cases: Case[] = [
 	{ name: 'settings set workspace', quick: true, run: ['settings.sh', 'set', 'smoke.number', '42'], check: o => (o.json!.value !== 42 && `value ${JSON.stringify(o.json!.value)}`) || includes(readFileSync(join(ws, '.vscode/settings.json'), 'utf8'), '"smoke.number": 42') },
 	// Merged, not overwritten: the first key is still there.
 	{ name: 'settings set workspace, second key', run: ['settings.sh', 'set', 'smoke.text', 'hello'], check: o => includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.number": 42') || includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.text": "hello"') },
-	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled') },
+	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled'), known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'settings set without a value', run: ['settings.sh', 'set', 'smoke.number'], fail: true },
 	// The Settings editor's More Actions draws its menu inside a shadow root: choose must count it as what opened.
 	// Its name ends in the shortcut, (Shift+F9) or (\u21e7F9) on macOS, so the case names it without one.
-	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'] },
+	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'], known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'palette-run Open Settings (UI)', run: ['palette-run.sh', 'Preferences: Open Settings (UI)'] },
-	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.') },
+	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.'), known: webUserSettings, knownWhen: /Editor Font Size\. Modified\./ },
 	{ name: 'ui choose Reset Setting from a menu drawn in a shadow root', run: ['ui.sh', 'choose', 'button', 'More Actions...', 'Reset Setting', '--in', 'dialog', '--nth', '1'], check: o => (o.json!.chose !== 'Reset Setting' && `chose ${o.json!.chose}`) || includes(o.json!.diff, '+ - treeitem "Editor Font Size. Controls the font size in pixels."') },
 	{ name: 'ui click Close Modal Editor (Settings)', run: ['ui.sh', 'click', 'button', 'Close Modal Editor', '--in', 'dialog'], check: o => includes(o.json!.note, 'closed') },
 	// An enum setting's select box draws its list in the workbench context view, outside the dialog, and reuses that element each time it opens.

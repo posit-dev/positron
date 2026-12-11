@@ -97,8 +97,9 @@
 #                       <repo parent>/positron-license/pdol/target/debug/pdol,
 #                       or POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE in
 #                       the environment. After `--`, --folder-uri opens that
-#                       folder, --log LEVEL goes to the server, and anything
-#                       else goes to the browser (--no-sandbox, GL switches).
+#                       folder (in the URL, ?folder=), --log LEVEL goes to the
+#                       server, and anything else goes to the browser
+#                       (--no-sandbox, GL switches).
 #                       macOS and Linux only; not with --app, --agents,
 #                       --reuse-profile or --file-uri.
 #   --browser <path>    The Chromium --web starts. Default:
@@ -360,15 +361,16 @@ if [[ "$WEB" == "1" ]]; then
 	# (--no-sandbox, GL switches) are Chromium's, as they are Electron's.
 	SERVER_APP_ARGS=()
 	BROWSER_ARGS=()
+	WEB_FOLDER=""
 	for (( i = 0; i < ${#EXTRA_ARGS[@]}; i++ )); do
 		arg="${EXTRA_ARGS[i]}"
 		case "$arg" in
 			--folder-uri=*)
-				# Resolved, because the server ignores a folder that is not its
+				# Resolved, because the window ignores a folder that is not its
 				# canonical path (/tmp for /private/tmp on macOS).
 				folder=$(node -e 'console.log(require("url").fileURLToPath(process.argv[1]))' "${arg#*=}") || usage_error "--folder-uri: not a file URL: ${arg#*=}"
 				[[ -d "$folder" ]] || usage_error "--folder-uri: no folder at $folder"
-				SERVER_APP_ARGS+=(--default-folder "$(cd "$folder" && pwd -P)") ;;
+				WEB_FOLDER="$(cd "$folder" && pwd -P)" ;;
 			--file-uri|--file-uri=*) usage_error "--web cannot open a --file-uri; open the folder and then the file" ;;
 			--log=*) SERVER_APP_ARGS+=("$arg") ;;
 			--log) SERVER_APP_ARGS+=("$arg" "${EXTRA_ARGS[i + 1]-}"); i=$(( i + 1 )) ;;
@@ -687,7 +689,11 @@ if [[ "$WEB" == "1" ]]; then
 	[[ -n "${POSITRON_LICENSE_KEY_FILE:-}" && -z "${POSITRON_LICENSE_KEY:-}" ]] && SERVER_ARGS+=(--license-key-file "$POSITRON_LICENSE_KEY_FILE")
 	SERVER_ARGS+=(${SERVER_APP_ARGS[@]+"${SERVER_APP_ARGS[@]}"})
 	SERVER_LOG="$RUN_DIR/server.log"
-	URL="http://127.0.0.1:$SERVER_PORT/?tkn=$TOKEN"
+	# The folder goes in the URL, as Workbench opens one, not --default-folder:
+	# the server names that folder with authority "remote" and the window
+	# connects as 127.0.0.1:PORT, so file changes on disk (a file R writes)
+	# would never reach the window.
+	URL=$(node -e 'const u = new URL(`http://127.0.0.1:${process.argv[1]}/`); u.searchParams.set("tkn", process.argv[2]); if (process.argv[3]) { u.searchParams.set("folder", process.argv[3]); } console.log(u.href)' "$SERVER_PORT" "$TOKEN" "$WEB_FOLDER")
 	echo "[launch.sh] starting the web server: $REPO/scripts/code-server.sh ${SERVER_ARGS[*]/$TOKEN/<token>}" >&2
 	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} VSCODE_SKIP_PRELAUNCH=1 "$REPO/scripts/code-server.sh" "${SERVER_ARGS[@]}" \
 		</dev/null >>"$SERVER_LOG" 2>&1 &
@@ -713,6 +719,15 @@ if [[ "$WEB" == "1" ]]; then
 		sleep 1
 	done
 	echo "[launch.sh] web server serving after ${i}s; starting $BROWSER" >&2
+	# Allow the page the clipboard, as a person's paste does: the editor's paste
+	# reads it through the async Clipboard API, and without the permission a
+	# helper's paste (editor.sh type, nb.sh type) inserts nothing.
+	mkdir -p "$RUN_DIR/browser/Default"
+	node -e '
+		const [file, origin] = process.argv.slice(1);
+		const allow = { [`${origin},*`]: { setting: 1 } };
+		require("fs").writeFileSync(file, JSON.stringify({ profile: { content_settings: { exceptions: { clipboard: allow } } } }));
+	' "$RUN_DIR/browser/Default/Preferences" "http://127.0.0.1:$SERVER_PORT"
 	# The same switches as the desktop app's: a covered window keeps painting.
 	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} "$BROWSER" --user-data-dir="$RUN_DIR/browser" --remote-debugging-port="$CDP_PORT" \
 		--no-first-run --no-default-browser-check --disable-popup-blocking --password-store=basic --use-mock-keychain \

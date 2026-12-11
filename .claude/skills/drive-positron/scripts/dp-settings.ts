@@ -8,8 +8,9 @@
 // merged in with jsonc-parser so the file's other settings and comments stay.
 // The page says where both files are: the window's configuration names the
 // profile's settings file and the folder, as URIs that fsPath turns into file
-// paths (/c:/... is c:\... on Windows). A folder that is not on this machine
-// (a remote window) is refused, not written. settings.sh wraps this.
+// paths (/c:/... is c:\... on Windows); on Positron Web, the files on its
+// server. A folder that is not on this machine (a remote window) is refused,
+// not written. settings.sh wraps this.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
@@ -18,17 +19,15 @@ import { commandWord, Exit, fsPath, inPage, log, parse, shownPath, usage, type J
 
 /**
  * The user settings file and the open folder, from the window's configuration
- * (the preload's vscode.context), which has no role or name to read instead.
+ * (lib.windowConfig: the desktop preload's, or Positron Web's, whose files are
+ * on its server on this machine), which has no role or name to read instead.
  * runs in run-code
  */
-const paths: PageFn<Record<string, never>> = async page => page.evaluate(() => {
-	type Uri = { scheme?: string; authority?: string; path?: string };
-	const c = (globalThis as unknown as { vscode?: { context?: { configuration?: () => { profiles?: { profile?: { settingsResource?: Uri } }; workspace?: { uri?: Uri; configPath?: Uri } } } } })
-		.vscode?.context?.configuration?.();
+const paths: PageFn<Record<string, never>> = async (_page, _a, lib) => {
+	const c = await lib.windowConfig();
 	if (!c) { return { ok: false, error: 'the window does not expose its configuration' }; }
-	const parts = (u?: Uri) => u?.path ? { scheme: u.scheme, authority: u.authority, path: u.path } : null;
-	return { ok: true, user: parts(c.profiles?.profile?.settingsResource), folder: parts(c.workspace?.uri), workspaceFile: parts(c.workspace?.configPath) };
-});
+	return { ok: true, web: c.web, user: c.userSettings, folder: c.folder, workspaceFile: c.workspaceFile };
+};
 
 /** VALUE as JSON when it parses (true, 3, "x", [1]), else as the string it is. */
 function value(text: string): unknown {
@@ -48,6 +47,9 @@ export const settingsCommands: Record<string, (argv: string[]) => Json | string>
 		if (!w.ok) { return w; }
 		let file: string;
 		if (where === 'user') {
+			// Positron Web names its user data with no authority, and the server's file
+			// events come back with one, so the window never sees a change made on disk.
+			if (w.web) { return { ok: false, error: 'on Positron Web the window does not pick up a user settings file changed on disk (its user data URI has no authority, so file events never match it): not written', hint: 'set it for the workspace (no --user), which applies at once, or in the Settings editor' }; }
 			const user = w.user as UriParts | null;
 			if (!user) { return { ok: false, error: 'the window names no user settings file' }; }
 			// The desktop app names the profile's files with vscode-userdata:,

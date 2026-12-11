@@ -86,18 +86,25 @@ function openFile(session: string, file: string): Json {
 		// The active tab must be this file, by its path when the tab has one (two
 		// tabs can share a name), else by its title: a custom editor (a .parquet
 		// or .csv viewer) may title its tab differently.
-		const want = ((p.row.description ? p.row.description.replace(/^.* /, '') + '/' : '') + a.name).replace(/\\/g, '/');
-		const read = () => page.evaluate(({ n, group, label }) => {
+		// Quick Open's folder is relative to the workspace on the desktop app, and the
+		// full path on Positron Web; a full path must be the file's whole path.
+		const desc = (p.row.description ?? '').replace(/\\/g, '/');
+		const full = /^(\/|[A-Za-z]:)/.test(desc);
+		// As read() puts the tab's path: c:/x for C:\x.
+		const want = full ? `${desc.replace(/\/$/, '')}/${a.name}`.replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`)
+			: ((desc ? desc.replace(/^.* /, '') + '/' : '') + a.name);
+		const cfg = await lib.windowConfig();
+		const read = () => page.evaluate(({ n, group, label, rootPath }) => {
 			const t = document.querySelector(`${group.active} ${group.activeTab}`);
 			const shown = t?.querySelector(label.name)?.textContent ?? '';
 			const path = (t?.querySelector(label.icon)?.getAttribute('aria-label') ?? '').split(' \u2022 ')[0];
 			const named = [shown, t?.getAttribute('title') ?? '', t?.getAttribute('aria-label') ?? ''].some(x => x === n || x.includes(n));
-			const cfg = (window as unknown as { vscode?: { context?: { configuration?: () => { workspace?: { uri?: { path?: string } } } } } }).vscode?.context?.configuration?.();
 			// One form for both: on Windows the tab says C:\Users\..., the workspace URI /c:/Users/...
 			const norm = (s: string) => s.replace(/\\/g, '/').replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`);
-			return { tab: named ? n : shown, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(cfg?.workspace?.uri?.path ?? '') };
-		}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label });
-		const right = (x: Awaited<ReturnType<typeof read>>) => x.tab === a.name && (!x.path || (x.root && !p.row.description ? x.path === x.root + '/' + a.name : x.path.endsWith('/' + want)));
+			return { tab: named ? n : shown, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(rootPath) };
+		}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label, rootPath: cfg?.folder?.path ?? '' });
+		const right = (x: Awaited<ReturnType<typeof read>>) => x.tab === a.name && (!x.path || (full ? x.path === want
+			: x.root && !desc ? x.path === x.root + '/' + a.name : x.path.endsWith('/' + want)));
 		let now = await read();
 		for (let i = 0; i < 10 && !right(now); i++) { await lib.sleep(300); now = await read(); }
 		return {

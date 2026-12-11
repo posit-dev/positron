@@ -17,6 +17,9 @@
 # check that it did: read the setting's effect, or the Settings editor.
 # Refuses a window with a .code-workspace open, whose settings live in that file,
 # and a folder that is not on this machine (a remote window's vscode-remote://).
+# On Positron Web (launch.sh --web) the workspace file applies at once, but
+# --user is refused: that window never picks up its user settings file changed
+# on disk.
 # "file" is a file path, with a lower-case drive on Windows (c:\Users\...).
 #
 # Stdout: one JSON line, e.g.

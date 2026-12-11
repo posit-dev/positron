@@ -79,19 +79,20 @@ test('--web starts the server and a browser on its URL, and says so', { skip }, 
 	assert.ok(json);
 	assert.equal(json.web, true);
 	assert.equal(json.extHostPort, null);
-	assert.match(json.url, new RegExp(`^http://127\\.0\\.0\\.1:${json.serverPort}/\\?tkn=[0-9a-f]{32}$`));
+	assert.match(json.url, new RegExp(`^http://127\\.0\\.0\\.1:${json.serverPort}/\\?tkn=[0-9a-f]{32}&folder=`));
 	assert.ok(alive(json.pid) && alive(json.serverPid));
 	assert.equal(readFileSync(join(json.runDir, 'web-server'), 'utf8').trim(), `${json.serverPid} ${json.serverPort}`);
 });
 
-test('--web gives the server the profile copy, the folder and --log', { skip }, () => {
+test('--web gives the server the profile copy and --log, and the window the folder in its URL', { skip }, () => {
 	assert.ok(json, String(run?.stderr));
 	const args = argsOf('server');
 	const after = (flag: string) => args[args.indexOf(flag) + 1];
 	assert.equal(after('--user-data-dir'), json.userDataDir);
 	assert.equal(after('--extensions-dir'), json.extensionsDir);
 	assert.equal(after('--logsPath'), `${json.runDir}/logs`);
-	assert.equal(after('--default-folder'), ws);
+	assert.ok(!args.includes('--default-folder'), args.join(' '));
+	assert.equal(new URL(json.url).searchParams.get('folder'), ws);
 	assert.equal(after('--log'), 'debug');
 	assert.equal(after('--connection-token'), new URL(json.url).searchParams.get('tkn'));
 	assert.ok(args.includes('--disable-workspace-trust'), args.join(' '));

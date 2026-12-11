@@ -46,6 +46,8 @@ export const css = {
 	},
 	workbench: {
 		root: '.monaco-workbench', // the element to give focus to when taking it out of a webview; no role
+		webConfiguration: 'meta#vscode-workbench-web-configuration', // Positron Web's window configuration (folder, user data path), in data-settings; the desktop app has none
+		webConfigurationAttr: 'data-settings', // the attribute of webConfiguration that holds it, as JSON
 		sash: '.monaco-sash', // part edges to drag: not in the tree at all
 		sashHorizontal: '.monaco-sash.horizontal',
 		sashVertical: '.monaco-sash.vertical',

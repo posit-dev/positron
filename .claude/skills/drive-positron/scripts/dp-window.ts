@@ -11,7 +11,7 @@
 
 import { existsSync, readFileSync, statSync } from 'fs';
 import { dirname, join, resolve } from 'path';
-import { cliRun, commandWord, count, countOf, Exit, inPage, log, parse, pause, samePath, seconds, shownPath, usage, type Json, type PageFn, type UriParts } from './dp-lib.ts';
+import { cliRun, commandWord, count, countOf, Exit, inPage, log, parse, pause, playwrightCli, samePath, seconds, shownPath, usage, type Json, type PageFn, type UriParts } from './dp-lib.ts';
 import { paletteRun } from './dp-palette.ts';
 import { names } from './selectors.ts';
 
@@ -19,21 +19,18 @@ import { names } from './selectors.ts';
  * The window as it reads now: title, folder, the profile it runs on, whether
  * the workbench is drawn (its status bar), and the dialogs open; with mark,
  * leaves that mark on the page, which a reload clears. The window's
- * configuration (the preload's vscode.context) names the folder and profile.
+ * configuration (lib.windowConfig) names the folder and profile.
  * runs in run-code
  */
 const probe: PageFn<{ mark: string }> = async (page, a, lib) => {
 	const info = await page.evaluate(({ mark, statusbar }) => {
-		type Uri = { scheme?: string; authority?: string; path?: string };
-		type Cfg = { workspace?: { uri?: Uri; configPath?: Uri }; userDataDir?: string };
-		const w = window as unknown as { dpWindowMark?: string; vscode?: { context?: { configuration?: () => Cfg } } };
+		const w = window as unknown as { dpWindowMark?: string };
 		const was = w.dpWindowMark ?? '';
 		if (mark) { w.dpWindowMark = mark; }
-		const cfg = w.vscode?.context?.configuration?.();
-		const u = cfg?.workspace?.uri ?? cfg?.workspace?.configPath;
-		return { mark: was, title: document.title, folder: u?.path ? { scheme: u.scheme, authority: u.authority, path: u.path } : null, userDataDir: cfg?.userDataDir ?? '', drawn: !!document.querySelector(statusbar) };
+		return { mark: was, title: document.title, drawn: !!document.querySelector(statusbar) };
 	}, { mark: a.mark, statusbar: lib.css.part.statusbar });
-	return { ok: true, ...info, windows: page.context().pages().length, dialogs: await lib.dialogs() };
+	const cfg = await lib.windowConfig();
+	return { ok: true, ...info, folder: cfg?.folder ?? cfg?.workspaceFile ?? null, userDataDir: cfg?.userDataDir ?? '', windows: page.context().pages().length, dialogs: await lib.dialogs() };
 };
 
 /** probe, with the folder's URI as its file path (c:\... on Windows), or the URI itself when it is not on this machine. */
@@ -85,10 +82,21 @@ function comeBack(session: string, mark: string, seconds: number, port: number):
 	const end = Date.now() + seconds * 1000;
 	let failed = 0;
 	let reattached = false;
+	let leaveSite = false;
 	let last: Json = { ok: false, error: 'no read yet' };
 	while (Date.now() < end) {
 		pause(0.5);
 		const r = readWindow(session, '');
+		// Positron Web: a page that vetoes its unload has the browser ask "Leave site?"
+		// (Reload), which holds the session; answer it as a person reloading would.
+		if (!r.ok && /modal state/.test(String(r.error))) {
+			const shown = playwrightCli([`-s=${session}`, 'snapshot']);
+			const modal = `${shown.stdout ?? ''}${shown.stderr ?? ''}`;
+			if (!/"beforeunload" dialog/.test(modal)) { return { ok: false, error: `a browser dialog holds the page: ${modal.split('\n').filter(l => l.startsWith('- ')).join(' ') || 'unknown'}` }; }
+			playwrightCli([`-s=${session}`, 'dialog-accept']);
+			leaveSite = true;
+			continue;
+		}
 		if (r.ok) {
 			failed = 0;
 			last = r;
@@ -97,7 +105,7 @@ function comeBack(session: string, mark: string, seconds: number, port: number):
 				// reconnect: "Interpreters Disconnected"): look for one for 2 s before answering.
 				let after = r;
 				for (const until = Date.now() + 2000; !(after.dialogs as unknown[]).length && Date.now() < until;) { pause(0.5); const x = readWindow(session, ''); if (x.ok) { after = x; } }
-				return { ...after, reattached };
+				return { ...after, reattached, leaveSite };
 			}
 			// A dialog before the reload (unsaved changes?) holds it.
 			if (r.mark === mark && (r.dialogs as unknown[]).length) { return { ok: false, error: 'a dialog is waiting for an answer, and the window has not reloaded; answer it with notifications.sh --click', dialogs: r.dialogs }; }
@@ -165,7 +173,8 @@ export const windowCommands: Record<string, (argv: string[]) => Json | string> =
 			return { ok: true, windows: all, opened: all.length, note: `the session still drives window ${(all.find(w => (w as { driven?: boolean }).driven) ?? all[0]).n}; window.sh select N drives another, shot.sh --window N shoots one` };
 		}
 		const acted = cmd === 'reload' ? paletteRun(s, names.palette.reloadWindow) : paletteRun(s, names.palette.openFolder);
-		if (!acted.ok) { return acted; }
+		// A "Leave site?" prompt under the click leaves the page without an answer; comeBack answers it.
+		if (!acted.ok && !/no result from the page|modal state/.test(String(acted.error))) { return acted; }
 		if (cmd === 'open-folder') {
 			const r = inPage(s, chooseFolder, { path: folder });
 			// The click reloads the page under it.
@@ -175,6 +184,10 @@ export const windowCommands: Record<string, (argv: string[]) => Json | string> =
 		if (!now.ok) { return { ...now, was }; }
 		if (cmd === 'open-folder' && !(typeof now.folder === 'string' && samePath(now.folder, folder))) { return { ok: false, error: `the window reloaded on ${now.folder ?? 'no folder'}, not ${folder}`, title: now.title, folder: now.folder, was }; }
 		log('window.sh', s, cmd === 'reload' ? 'reload window' : `open folder ${folder}`, `${JSON.stringify(now.title)}, folder ${now.folder ?? 'none'}${now.reattached ? ', attached again' : ''}`);
-		return { ok: true, did: cmd, title: now.title, folder: now.folder, was, reattached: !!(now.reattached || before.reattached), ...((now.dialogs as unknown[]).length ? { dialogs: now.dialogs, note: 'a dialog opened after the reload: answer it with notifications.sh --click BUTTON' } : {}) };
+		return {
+			ok: true, did: cmd, title: now.title, folder: now.folder, was, reattached: !!(now.reattached || before.reattached),
+			...(now.leaveSite ? { leaveSitePrompt: true, leaveSiteNote: 'the browser asked "Leave site?" before the reload (the page vetoed its unload), and window.sh answered it; a person reloading sees that prompt' } : {}),
+			...((now.dialogs as unknown[]).length ? { dialogs: now.dialogs, note: 'a dialog opened after the reload: answer it with notifications.sh --click BUTTON' } : {}),
+		};
 	},
 };
