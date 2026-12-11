@@ -285,7 +285,7 @@ New tests are not complete until they run successfully in Github Actions. The te
 
 There are three lanes:
 
-- **PR lane.** The [Test: PR (dispatch)](https://github.com/posit-dev/positron/actions/workflows/test-pr-dispatch.yml) workflow starts the tests in `positron-builds` for each PR and waits for the result. The PR shows one `required-tests` check and one status for each lane (for example `unit / vitest` and `e2e / electron`). The PR lane runs with the test credentials. A PR from a fork is not tested automatically. A maintainer runs it through the Full Suite lane.
+- **PR lane.** The [Test: PR (dispatch)](https://github.com/posit-dev/positron/actions/workflows/test-pr-dispatch.yml) workflow starts the tests in `positron-builds` for each PR and waits for the result. The PR shows one `required-tests` check and one status for each lane (for example `unit / vitest` and `e2e / electron`). The PR lane runs with the test credentials. A PR from a fork is not tested automatically, and its `required-tests` check fails with a message. A maintainer runs it through the Full Suite lane: see [Testing a PR from a Fork](#testing-a-pr-from-a-fork-posit-internal).
 - **Merge lane.** Each push to `main`, `prerelease/**`, or `release/**` runs the full suite with credentials.
 - **Full Suite lane.** Posit staff can run the tests, with credentials, against `main`, a release tag, or a commit of this repository.
 
@@ -301,7 +301,7 @@ gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main 
   -f notify_on=never
 ```
 
-- A commit that is not on `main` must be given by its full SHA, and it must be on a branch of this repository. The lane refuses a branch name, because a branch can move after the run starts. The lane also refuses the commit of a fork.
+- A commit that is not on `main` must be given by its full SHA, and it must be on a branch of this repository. The lane refuses a branch name, because a branch can move after the run starts. The lane also refuses the commit of a fork, unless a listed approver starts the run: see [Testing a PR from a Fork](#testing-a-pr-from-a-fork-posit-internal).
 - The run has the test credentials, so no test skips for a missing credential.
 - With no inputs but `positron_ref`, the lane runs every e2e test on Ubuntu (Electron and Chromium) and Windows, and the extension host suites. That is the full suite, and it uses many runners.
 - `grep` accepts tags (comma-separated), test titles, or file names. Set it to run fewer tests.
@@ -310,6 +310,16 @@ gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main 
 - `notify_on` is `failures_only` by default, which posts a failed run to Slack. Use `never` for a run that is only for you.
 - To repeat one test, set `grep` to its title and `repeat_each` to the number of runs.
 - More lanes are off by default: the web lane on Rocky, openSUSE, SLES and Debian (`run_e2e_web_rocky` and so on), `run_e2e_pyrefly`, `run_e2e_remote_ssh`, `run_e2e_connect`, `run_e2e_jupyter`, and Workbench on the last stable release, on Rocky and on openSUSE (`run_e2e_workbench_stable`, `run_e2e_workbench_rocky`, `run_e2e_workbench_suse`).
+
+### Testing a PR from a Fork (Posit-internal)
+
+A run in the Full Suite lane has the test credentials, so the lane runs the commit of a fork only for a listed approver. The list is the `LANE_CREDENTIAL_APPROVERS` variable of `posit-dev/positron-builds`.
+
+1. Read the full diff of the head commit of the PR. Make sure that the change touches only the code and tests you expect. If it changes a workflow, a script, `package.json`, a lockfile or a build file, stop and ask the team before you start the run.
+2. Start the Full Suite lane with the full SHA of the commit that you read, as `positron_ref`. The lane refuses a branch name and a PR ref for a fork.
+3. Add a link to the run in the PR. The run does not report a status to the PR.
+4. After a new push to the fork, read the new diff and start a new run with the new SHA.
+5. To merge, the PR needs one approval, as each PR does. The `required-tests` check stays red on a PR from a fork, so merge with the bypass option in the merge box, or with `gh pr merge <number> --admin --squash`. Members of the `positron-dev` team can do this. Merge only after the Full Suite run passes.
 
 ### Github Actions Test Artifacts
 
