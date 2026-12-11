@@ -72,7 +72,7 @@ export function CellTagsBar({ cell, standalone }: { cell: IPositronNotebookCell;
 		}
 		// Match by tag value (not a `[data-tag="..."]` selector, which breaks on
 		// values with quotes or other selector syntax).
-		// eslint-disable-next-line no-restricted-syntax -- enumerating the bar's own tag labels to find one by value, not reaching into structure
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- enumerating the bar's own tag labels to find one by value, not reaching into structure
 		const labels = Array.from(bar.querySelectorAll<HTMLButtonElement>('.positron-notebook-cell-tag-label'));
 		labels.find(label => label.dataset.tag === pendingTag)?.focus();
 	});
@@ -159,7 +159,7 @@ export function CellTagsBar({ cell, standalone }: { cell: IPositronNotebookCell;
 				// command-mode keybindings move the cell selection.
 				e.preventDefault();
 				e.stopPropagation();
-				// eslint-disable-next-line no-restricted-syntax -- enumerating the bar's own buttons in DOM order for roving focus, not reaching into structure via a fragile selector
+				// eslint-disable-next-line eslint-js/no-restricted-syntax -- enumerating the bar's own buttons in DOM order for roving focus, not reaching into structure via a fragile selector
 				const buttons = Array.from(barRef.current?.querySelectorAll('button') ?? []);
 				if (buttons.length === 0) {
 					return;

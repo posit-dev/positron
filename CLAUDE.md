@@ -4,20 +4,20 @@ Positron is a next-generation data science IDE built on VS Code with first-class
 
 ## Build System
 
-**NEVER run direct TypeScript compilation on the main project** (`npx tsc`, `tsc --noEmit`, etc. against `src/tsconfig.json`). This project is too large and it will fail or hang. The background daemons handle all compilation. If you need to verify code compiles:
+**NEVER run direct TypeScript compilation on the main project** (`pnpm exec tsc`, `npx tsc`, `tsc --noEmit`, etc. against `src/tsconfig.json`). This project is too large and it will fail or hang. The background daemons handle all compilation. If you need to verify code compiles:
 
-1. Check daemon status first: `npm run build-ps`
-2. Start missing daemons in the background if needed: `npm run build-start`
+1. Check daemon status first: `pnpm run build-ps`
+2. Start missing daemons in the background if needed: `pnpm run build-start`
 3. Complete your task while the daemons compile in the background (30-60 seconds initial startup)
-4. Check errors from the latest TypeScript compilation cycle: `npm run build-check`
+4. Check errors from the latest TypeScript compilation cycle: `pnpm run build-check`
 	- Blocks until all daemons finish their current compilation cycle - do not `sleep` before it
 	- Prints the errors for the last compilation cycle - call once and read the full output
 
 Edge cases:
 
-- Restart build daemons to fix missing package errors after `npm install`: `npm run build-stop && npm run build-start && npm run build-check`
+- Restart build daemons to fix missing package errors after `pnpm install`: `pnpm run build-stop && pnpm run build-start && pnpm run build-check`
 
-**Exception for vitest test files:** `npm run build-check` excludes `*.vitest.ts` files, so it won't surface type errors in tests. To check those, run `npm run test:positron:check-ts`. It checks each config listed in the root `tsconfig.json` (`vitest.tsconfig.json` for `src/`, a `tsconfig.vitest.json` for `test/e2e` and each extension with Vitest files) and completes in seconds. CI runs it in the `vitest` job, so a type error in a test fails the PR. The editor uses the same configs, so the Problems pane matches. Filter to a specific file with: `npm run test:positron:check-ts 2>&1 | grep '<file>.vitest.ts'`.
+**Exception for vitest test files:** `pnpm run build-check` excludes `*.vitest.ts` files, so it won't surface type errors in tests. To check those, run `pnpm run test:positron:check-ts`. It checks each config listed in the root `tsconfig.json` (`vitest.tsconfig.json` for `src/`, a `tsconfig.vitest.json` for `test/e2e` and each extension with Vitest files) and completes in seconds. CI runs it in the `vitest` job, so a type error in a test fails the PR. The editor uses the same configs, so the Problems pane matches. Filter to a specific file with: `pnpm run test:positron:check-ts 2>&1 | grep '<file>.vitest.ts'`.
 
 ### Reproducing CI Failures Locally (Posit-internal)
 
@@ -84,21 +84,21 @@ Positron has three test categories:
 ### Running tests
 
 - **Vitest** (`*.vitest.ts` / `*.vitest.tsx`, **no build daemons needed**):
-	- `npm run test:positron`: run all
-	- `npx vitest run src/path/to/<file>.vitest.ts`: run a specific file
-	- `npx vitest --watch src/path/to/<file>.vitest.ts`: watch mode (re-runs on save; press `q` to quit, `h` for keyboard help)
-	- `npx vitest run --coverage --coverage.include='**/myFile.tsx' <test-file>`: scoped coverage
-	- `npx vitest run --update <file>`: update inline snapshots
+	- `pnpm run test:positron`: run all
+	- `pnpm exec vitest run src/path/to/<file>.vitest.ts`: run a specific file
+	- `pnpm exec vitest --watch src/path/to/<file>.vitest.ts`: watch mode (re-runs on save; press `q` to quit, `h` for keyboard help)
+	- `pnpm exec vitest run --coverage --coverage.include='**/myFile.tsx' <test-file>`: scoped coverage
+	- `pnpm exec vitest run --update <file>`: update inline snapshots
 - **Core Mocha** (`*.test.ts` / `*.integrationTest.ts` in `src/vs/`, requires build daemons):
-	- Ensure build daemons are running first: `npm run build-start && npm run build-check`
-	- `npm run test:core` (or `./scripts/test.sh`): run all
+	- Ensure build daemons are running first: `pnpm run build-start && pnpm run build-check`
+	- `pnpm run test:core` (or `./scripts/test.sh`): run all
 	- `./scripts/test.sh --run src/path/to/<file>.test.ts`: run a specific file
 	- `./scripts/test.sh --runGlob <glob>.test.js`: run files matching a glob (use `.js` extension)
 - **Extension host** (`extensions/<extension-name>/*.test.ts`):
-	- `npm run test-extension -- -l <extension-name> --grep <pattern>`: run one extension's tests
-	- `npm run test:ext-host` (or `./scripts/test-integration.sh`): run the full CI driver
+	- `pnpm run test-extension -l <extension-name> --grep <pattern>`: run one extension's tests
+	- `pnpm run test:ext-host` (or `./scripts/test-integration.sh`): run the full CI driver
 	- positron-python has its own test setup -- see `extensions/positron-python/CLAUDE.md`
-- **E2E** (Playwright, full app): `npx playwright test test/e2e/tests/<test-name>.test.ts --project e2e-electron --grep '<pattern>'`
+- **E2E** (Playwright, full app): `pnpm exec playwright test test/e2e/tests/<test-name>.test.ts --project e2e-electron --grep '<pattern>'`
 	- **Run it in the background, not the foreground.** Use Bash `run_in_background: true`
 	  (or `nohup ... &` for runs longer than the tool timeout) and tail the log, rather than
 	  blocking on the call. A single e2e test takes 1-7 minutes and a suite takes tens of
@@ -142,10 +142,9 @@ failure, and any bug that is not a test failure.
 - Use tabs for indentation in TypeScript/JavaScript, not spaces
 - Never use em-dashes, en-dashes, smart quotes, or other non-ASCII punctuation. Use ASCII hyphens and straight quotes
 - The pre-commit hook checks staged files for unicode, indentation, copyright headers, formatting, and eslint issues
-- To run manually: `npm run precommit` (all staged files) or `npm run precommit -- <file>` (specific file)
-- To auto-fix formatting issues in TypeScript/JavaScript files:
-  - Formatting: `node scripts/format.mts <file> [file2] ...`
-  - ESLint: `npx eslint --fix <file> [file2] ...`
+- To run manually: `pnpm run precommit` (all staged files) or `pnpm run precommit <file>` (specific file)
+- To auto-fix formatting issues in TypeScript/JavaScript files: `node scripts/format.mts <file> [file2] ...`
+- To lint TypeScript/JavaScript files: `pnpm run oxlint <file> [file2] ...`. It runs the rules of `eslint.config.js` with oxlint, fails on warnings as well as errors, and doesn't fix them
 - When registering user-facing configuration, follow the **[guidance on settings](.claude/rules/configuration.md)**. Setting keys, titles, and display names omit redundant terms ("Positron", "Setting", etc.); `localize()` IDs keep the `positron.` prefix.
 - When building or reviewing UI, follow the **[accessibility guidance](.claude/rules/accessibility.md)**. It aims for WCAG 2.2 AA, with keyboard and screen reader support first.
 - When planning a UI change that adds, removes, or conditionally shows UI, or adds or changes an action, copy the plan template from the **[UI planning guidance](.claude/rules/planning-ui-changes.md)** into the plan and fill it in, then review the plan with its plan review prompt before writing code. Skip it for purely visual tweaks.

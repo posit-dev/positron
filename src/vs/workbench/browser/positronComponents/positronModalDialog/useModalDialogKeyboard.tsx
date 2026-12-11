@@ -92,7 +92,7 @@ function isFromQuickPick(target: EventTarget | null): boolean {
  * @param dialogBox An element in the dialog's document.
  */
 function isModalMessageBoxOpen(dialogBox: HTMLElement): boolean {
-	// eslint-disable-next-line no-restricted-syntax
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	return DOM.getDocument(dialogBox).querySelector('.monaco-dialog-modal-block') !== null;
 }
 
@@ -182,7 +182,7 @@ export function useModalDialogKeyboard(options: IModalDialogKeyboardOptions): vo
 					}
 
 					// Get the first default button that is not disabled. If there is one, click it.
-					// eslint-disable-next-line no-restricted-syntax
+					// eslint-disable-next-line eslint-js/no-restricted-syntax
 					const defaultButton = dialogBox.querySelector<HTMLElement>(
 						'button.default:not([disabled])'
 					);
@@ -210,7 +210,7 @@ export function useModalDialogKeyboard(options: IModalDialogKeyboardOptions): vo
 				// Tab moves between dialog elements. This code works to keep the focus in the dialog.
 				case 'Tab': {
 					// Get the focusable elements.
-					// eslint-disable-next-line no-restricted-syntax
+					// eslint-disable-next-line eslint-js/no-restricted-syntax
 					const focusableElements = Array.from(dialogBox.querySelectorAll<HTMLElement>('*'))
 						.filter(isTabbable);
 

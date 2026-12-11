@@ -197,7 +197,8 @@ export class BrowserViewBridgeSession extends Disposable {
 	 * Opens a session group for the view, and attaches to its page.
 	 */
 	private async connect(): Promise<{ readonly groupId: string; readonly sessionId: string }> {
-		const groupId = await this._cdpService.createSessionGroup(this._browserId);
+		// The preview's pages are local, so the group uses no remote network.
+		const groupId = await this._cdpService.createSessionGroup(this._browserId, undefined);
 		if (this._store.isDisposed) {
 			await this._cdpService.destroySessionGroup(groupId);
 			throw new Error(VIEWER_CONTENT_CHANGED_MESSAGE);

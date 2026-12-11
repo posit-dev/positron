@@ -19,7 +19,7 @@
 	"dependencies": {
 		"@aws-sdk/credential-providers": "^3.734.0",
 		"@aws-sdk/types": "^3.734.0",
-		"ai-config": "file:../../ai-lib/packages/ai-config"
+		"ai-config": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "22.x"

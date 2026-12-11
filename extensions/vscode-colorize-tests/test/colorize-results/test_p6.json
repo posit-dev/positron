@@ -28,8 +28,8 @@
 		"t": "source.perl.6 meta.class.perl.6 storage.type.class.perl.6",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -136,8 +136,8 @@
 		"t": "source.perl.6 storage.type.variable.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -196,8 +196,8 @@
 		"t": "source.perl.6 storage.type.variable.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -232,8 +232,8 @@
 		"t": "source.perl.6 storage.type.declare.routine.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -460,8 +460,8 @@
 		"t": "source.perl.6 storage.type.declare.routine.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -616,8 +616,8 @@
 		"t": "source.perl.6 storage.type.variable.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1336,8 +1336,8 @@
 		"t": "source.perl.6 storage.type.variable.perl",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"

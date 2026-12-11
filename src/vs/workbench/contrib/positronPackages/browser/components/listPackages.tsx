@@ -792,7 +792,7 @@ export const ListPackages = (props: React.PropsWithChildren<ViewsProps>) => {
 		// Anchor on the cursor row so the menu opens next to it rather than at the pane's corner.
 		// The class is PositronList's default row styling, applied by the list itself. Falling back
 		// to the wrapper keeps the menu reachable if the row is scrolled out of the rendered window.
-		// eslint-disable-next-line no-restricted-syntax -- the row belongs to PositronList's DOM and carries no role or text of its own to query by.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the row belongs to PositronList's DOM and carries no role or text of its own to query by.
 		const cursorRow = e.currentTarget.querySelector('.positron-list-row.focused');
 		showPackageContextMenu(listInstance.getSelectedItems(), (cursorRow as HTMLElement | null) ?? e.currentTarget);
 	};

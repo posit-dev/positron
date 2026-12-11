@@ -35,7 +35,7 @@ describe('LatexOutput', () => {
 
 	it('renders a container with the latex-output class', () => {
 		const { container } = rtl.render(<LatexOutput content='E = mc^2' />);
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		expect(container.querySelector('.positron-notebook-latex-output')).toBeInTheDocument();
 	});
 

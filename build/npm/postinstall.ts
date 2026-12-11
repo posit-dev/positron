@@ -7,20 +7,23 @@ import * as fs from 'fs';
 import path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
-import { createRequire } from 'module';
 // --- Start Positron ---
-// import { dirs } from './dirs.ts';
-import { dirs, skipCoreInstall } from './dirs.ts';
+import { createRequire } from 'module';
 // --- End Positron ---
-import { root, stateFile, stateContentsFile, computeState, computeContents, isUpToDate } from './installStateHash.ts';
+import { separateRoots, distroRoots } from './dirs.ts';
 import { ensureElectronTypes } from './electronTypes.ts';
 // --- Start Positron ---
 import { initAiLibSubmodule } from './initAiLibSubmodule.ts';
 // --- End Positron ---
 import { finishCloudSandbox } from './cloudSandbox.ts';
+// --- Start Positron ---
+// import { getNativeBuildEnv, nativeBuildKeys } from './pnpm/nativeBuildEnv.ts';
+import { getNativeBuildEnv, nativeBuildKeys, readNativeBuildConfig } from './pnpm/nativeBuildEnv.ts';
+// --- End Positron ---
+import { getPinnedPnpmVersion, getPnpmCommand } from '../lib/pnpm.ts';
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const rootNpmrcConfigKeys = getNpmrcConfigKeys(path.join(root, '.npmrc'));
+const root = fs.realpathSync.native(path.dirname(path.dirname(import.meta.dirname)));
+const pnpm = getPnpmCommand();
 
 function log(dir: string, message: string) {
 	if (process.stdout.isTTY) {
@@ -30,17 +33,19 @@ function log(dir: string, message: string) {
 	}
 }
 
+/**
+ * Runs `command` and throws if it fails. It throws instead of exiting, so that the postinstall
+ * waits for the installs that run next to it (see `main`) before it reports the failure.
+ */
 function run(command: string, args: string[], opts: child_process.SpawnSyncOptions) {
 	log(opts.cwd as string || '.', '$ ' + command + ' ' + args.join(' '));
 
 	const result = child_process.spawnSync(command, args, opts);
 
 	if (result.error) {
-		console.error(`ERR Failed to spawn process: ${result.error}`);
-		process.exit(1);
+		throw new Error(`Failed to spawn ${command}: ${result.error}`);
 	} else if (result.status !== 0) {
-		console.error(`ERR Process exited with code: ${result.status}`);
-		process.exit(result.status);
+		throw new Error(`${command} exited with ${result.status !== null ? `code ${result.status}` : `signal ${result.signal}`}`);
 	}
 }
 
@@ -50,19 +55,10 @@ function spawnAsync(command: string, args: string[], opts: child_process.SpawnOp
 		let output = '';
 		child.stdout?.on('data', (data: Buffer) => { output += data.toString(); });
 		child.stderr?.on('data', (data: Buffer) => { output += data.toString(); });
-		// Name the command and cwd on failure so a crash points at the process that
-		// died. Concurrent installs interleave output, and a bare "exited with code"
-		// (e.g. a native module aborting with the Windows 0xC0000409 / 3221226505 exit
-		// code) doesn't say which dir crashed; the cwd is what identifies it.
-		const where = opts.cwd ? ` (cwd: ${opts.cwd})` : '';
-		const commandLine = `${command} ${args.join(' ')}`.trim();
-		child.on('error', (err) => {
-			reject(new Error(`Failed to spawn "${commandLine}"${where}: ${err.message}`));
-		});
-		child.on('close', (code, signal) => {
+		child.on('error', reject);
+		child.on('close', (code) => {
 			if (code !== 0) {
-				const sig = signal ? `, signal: ${signal}` : '';
-				reject(new Error(`Command "${commandLine}"${where} exited with code: ${code}${sig}\n${output}`));
+				reject(new Error(`Process exited with code: ${code}\n${output}`));
 			} else {
 				resolve(output);
 			}
@@ -70,289 +66,178 @@ function spawnAsync(command: string, args: string[], opts: child_process.SpawnOp
 	});
 }
 
-// --- Start Positron ---
 /**
- * Whether the given dir packages prebuilt per-arch *runtime* native bindings that
- * must match the cross-build *target* architecture rather than the host. Keyed off a
- * direct dependency on @duckdb/node-api (which pulls in @duckdb/node-bindings-<os>-<arch>
- * as optional deps); this excludes host-tool dirs (ai-lib, build, ...) whose native
- * optional deps -- e.g. the TypeScript 7 compiler binary -- must stay on the host arch.
- * See the call site in npmInstallAsync and issue #15042.
+ * Installs a separate pnpm install root. The install is frozen when the install that runs this
+ * script is: in CI (pnpm's default), `pnpm ci` (passed on by the root `.pnpmfile.mjs`), or with
+ * `pnpm_config_frozen_lockfile=true` or `PNPM_CONFIG_FROZEN_LOCKFILE=true`. Otherwise it updates an
+ * outdated lockfile, also when the outer install is a local `pnpm install --frozen-lockfile`: pnpm
+ * doesn't pass that option on to scripts.
  */
-function dirShipsPrebuiltRuntimeBindings(dir: string): boolean {
-	const packageJsonPath = path.join(root, dir, 'package.json');
-	if (!fs.existsSync(packageJsonPath)) {
-		return false;
-	}
-	try {
-		const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-		return Boolean(pkg.dependencies?.['@duckdb/node-api'] || pkg.optionalDependencies?.['@duckdb/node-api']);
-	} catch {
-		return false;
-	}
-}
-// --- End Positron ---
-
-async function npmInstallAsync(dir: string, opts?: child_process.SpawnOptions): Promise<void> {
-	const finalOpts: child_process.SpawnOptions = {
-		env: { ...process.env },
-		...(opts ?? {}),
-		cwd: path.join(root, dir),
-		shell: true,
-	};
-
-	// --- Start Positron ---
-	// When cross-building (e.g. an x64 build on an arm64 macOS machine) the build
-	// sets `npm_config_arch` to the *target* architecture. node-gyp reads that to
-	// compile native modules for the target, but npm ignores `arch` when choosing
-	// which platform-specific optional dependencies to install -- it filters those
-	// by the package's `cpu` field, which npm derives from `process.arch` unless the
-	// `--cpu` (`npm_config_cpu`) config overrides it. Without this, packages that
-	// ship prebuilt per-arch bindings via optional dependencies (e.g. @duckdb/node-api
-	// -> @duckdb/node-bindings-darwin-*) get the host-arch binding bundled instead of
-	// the target's, and fail to load at runtime with MODULE_NOT_FOUND.
-	//
-	// This must be scoped, NOT applied globally: `--cpu` also steers the optional
-	// deps of *build-time* tools that run on the host during install (e.g. the
-	// native TypeScript 7 compiler ships `@typescript/typescript-<os>-<arch>` and
-	// runs `tsc` on the host), and forcing those to the target arch makes the host
-	// tool unable to load its own binary. So only translate the arch for dirs that
-	// ship prebuilt per-arch *runtime* bindings we package into the app -- detected
-	// by a direct dependency on @duckdb/node-api, which excludes host-tool dirs like
-	// ai-lib and build. See
-	const env = finalOpts.env;
-	if (env && env['npm_config_arch'] && !env['npm_config_cpu'] && dirShipsPrebuiltRuntimeBindings(dir)) {
-		env['npm_config_cpu'] = env['npm_config_arch'];
-	}
-	// --- End Positron ---
-
-	const command = process.env['npm_command'] || 'install';
-
+async function pnpmInstallAsync(dir: string, env: NodeJS.ProcessEnv): Promise<void> {
 	if (process.env['VSCODE_REMOTE_DEPENDENCIES_CONTAINER_NAME'] && /^(.build\/distro\/npm\/)?remote$/.test(dir)) {
 		const syncOpts: child_process.SpawnSyncOptions = {
-			env: finalOpts.env,
+			env,
 			cwd: root,
 			stdio: 'inherit',
 			shell: true,
 		};
 		const userinfo = os.userInfo();
+		const pnpmVersion = getPinnedPnpmVersion(root);
+		if (!pnpmVersion) {
+			throw new Error('The root package.json must pin pnpm in its packageManager field.');
+		}
+		// The container gets the pinned pnpm in the mounted musl Node.js and keeps its own store
+		// inside the mounted repository, so it never writes to the host's pnpm store.
+		const storeDir = '/root/vscode/.build/pnpm-store-container';
+		const containerPlatform = process.env['VSCODE_REMOTE_DEPENDENCIES_CONTAINER_PLATFORM'];
 		log(dir, `Installing dependencies inside container ${process.env['VSCODE_REMOTE_DEPENDENCIES_CONTAINER_NAME']}...`);
 
-		if (process.env['npm_config_arch'] === 'arm64') {
-			run('sudo', ['docker', 'run', '--rm', '--privileged', 'vscodehub.azurecr.io/multiarch/qemu-user-static@sha256:fe60359c92e86a43cc87b3d906006245f77bfc0565676b80004cc666e4feb9f0', '--reset', '-p', 'yes'], syncOpts);
-		}
 		run('sudo', [
 			'docker', 'run',
+			...(containerPlatform ? ['--platform', containerPlatform] : []),
 			'-e', 'GITHUB_TOKEN',
 			'-v', `${process.env['VSCODE_HOST_MOUNT']}:/root/vscode`,
 			'-v', `${process.env['VSCODE_HOST_MOUNT']}/.build/.gitconfig-distro:/root/.gitconfig`,
 			'-v', `${process.env['VSCODE_NPMRC_PATH']}:/root/.npmrc`,
 			'-w', path.resolve('/root/vscode', dir),
 			process.env['VSCODE_REMOTE_DEPENDENCIES_CONTAINER_NAME'],
-			'sh', '-c', `\"chown -R root:root ${path.resolve('/root/vscode', dir)} && export PATH="/root/vscode/.build/nodejs-musl/usr/local/bin:$PATH" && npm i -g node-gyp-build && npm ci\"`
+			'sh', '-c', `\"chown -R root:root ${path.resolve('/root/vscode', dir)} && export PATH="/root/vscode/.build/nodejs-musl/usr/local/bin:$PATH" && npm i -g node-gyp-build pnpm@${pnpmVersion} && pnpm install --frozen-lockfile --store-dir ${storeDir}\"`
 		], syncOpts);
 		run('sudo', ['chown', '-R', `${userinfo.uid}:${userinfo.gid}`, `${path.resolve(root, dir)}`], syncOpts);
+		if (fs.existsSync(path.join(root, '.build', 'pnpm-store-container'))) {
+			run('sudo', ['chown', '-R', `${userinfo.uid}:${userinfo.gid}`, path.join(root, '.build', 'pnpm-store-container')], syncOpts);
+		}
 	} else {
 		log(dir, 'Installing dependencies...');
-		const output = await spawnAsync(npm, command.split(' '), finalOpts);
+		const output = await spawnAsync(pnpm.command, [...pnpm.args, 'install'], { env, cwd: path.join(root, dir), shell: pnpm.shell });
 		if (output.trim()) {
 			for (const line of output.trim().split('\n')) {
 				log(dir, line);
 			}
 		}
 	}
-	removeParcelWatcherPrebuild(dir);
 }
 
-function setNpmrcConfig(dir: string, env: NodeJS.ProcessEnv) {
-	const npmrcPath = path.join(root, dir, '.npmrc');
-	const lines = fs.readFileSync(npmrcPath, 'utf8').split('\n');
-
-	for (const line of lines) {
-		const trimmedLine = line.trim();
-		if (trimmedLine && !trimmedLine.startsWith('#')) {
-			const [key, value] = trimmedLine.split('=');
-			env[`npm_config_${key}`] = value.replace(/^"(.*)"$/, '$1');
+/**
+ * Applies native module build variables (`undefined` removes a variable).
+ */
+function applyEnv(env: NodeJS.ProcessEnv, values: Record<string, string | undefined>): NodeJS.ProcessEnv {
+	for (const [key, value] of Object.entries(values)) {
+		if (value === undefined) {
+			delete env[key];
+		} else {
+			env[key] = value;
 		}
 	}
+	return env;
+}
 
-	// Use our bundled node-gyp version
-	env['npm_config_node_gyp'] =
-		process.platform === 'win32'
-			? path.join(import.meta.dirname, 'gyp', 'node_modules', '.bin', 'node-gyp.cmd')
-			: path.join(import.meta.dirname, 'gyp', 'node_modules', '.bin', 'node-gyp');
+/**
+ * Removes the native build variables that the workspace's `.pnpmfile.mjs` passed to this script,
+ * for roots without a pnpmfile that don't build for Electron.
+ */
+function clearNativeBuildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	for (const key of nativeBuildKeys) {
+		delete env[`npm_config_${key}`];
+	}
+	return env;
+}
 
-	// Force node-gyp to use process.config on macOS
-	// which defines clang variable as expected. Otherwise we
-	// run into compilation errors due to incorrect compiler
-	// configuration.
-	// NOTE: This means the process.config should contain
-	// the correct clang variable. So keep the version check
-	// in preinstall sync with this logic.
-	// Change was first introduced in https://github.com/nodejs/node/commit/6e0a2bb54c5bbeff0e9e33e1a0c683ed980a8a0f
-	if ((dir === 'remote' || dir === 'build') && process.platform === 'darwin') {
-		env['npm_config_force_process_config'] = 'true';
+function getRemoteEnv(): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	if (process.env['VSCODE_REMOTE_CC']) {
+		env['CC'] = process.env['VSCODE_REMOTE_CC'];
 	} else {
-		delete env['npm_config_force_process_config'];
+		delete env['CC'];
 	}
-
-	if (dir === 'build') {
-		// Temporarily lock the target version.
-		// Node 24 V8 headers require C++20, but tree-sitter hard-pin "c++17" in their binding.gyp.
-		// This is fixed in v0.25.1 however the version is not published to npm, refs
-		// https://github.com/tree-sitter/node-tree-sitter/issues/268.
-		// env['npm_config_target'] = process.versions.node;
-		env['npm_config_arch'] = process.arch;
+	if (process.env['VSCODE_REMOTE_CXX']) {
+		env['CXX'] = process.env['VSCODE_REMOTE_CXX'];
+	} else {
+		delete env['CXX'];
 	}
-}
-
-function removeParcelWatcherPrebuild(dir: string) {
-	const parcelModuleFolder = path.join(root, dir, 'node_modules', '@parcel');
-	if (!fs.existsSync(parcelModuleFolder)) {
-		return;
-	}
-
-	const parcelModules = fs.readdirSync(parcelModuleFolder);
-	for (const moduleName of parcelModules) {
-		if (moduleName.startsWith('watcher-')) {
-			const modulePath = path.join(parcelModuleFolder, moduleName);
-			fs.rmSync(modulePath, { recursive: true, force: true });
-			log(dir, `Removed @parcel/watcher prebuilt module ${modulePath}`);
-		}
-	}
-}
-
-function getNpmrcConfigKeys(npmrcPath: string): string[] {
-	if (!fs.existsSync(npmrcPath)) {
-		return [];
-	}
-	const lines = fs.readFileSync(npmrcPath, 'utf8').split('\n');
-	const keys: string[] = [];
-	for (const line of lines) {
-		const trimmedLine = line.trim();
-		if (trimmedLine && !trimmedLine.startsWith('#')) {
-			const eqIndex = trimmedLine.indexOf('=');
-			if (eqIndex > 0) {
-				keys.push(trimmedLine.substring(0, eqIndex).trim());
-			}
-		}
-	}
-	return keys;
-}
-
-function clearInheritedNpmrcConfig(dir: string, env: NodeJS.ProcessEnv): void {
-	const dirNpmrcPath = path.join(root, dir, '.npmrc');
-	if (fs.existsSync(dirNpmrcPath)) {
-		return;
-	}
-
-	for (const key of rootNpmrcConfigKeys) {
-		const envKey = `npm_config_${key.replace(/-/g, '_')}`;
-		delete env[envKey];
-	}
+	if (process.env['CXXFLAGS']) { delete env['CXXFLAGS']; }
+	if (process.env['CFLAGS']) { delete env['CFLAGS']; }
+	if (process.env['LDFLAGS']) { delete env['LDFLAGS']; }
+	if (process.env['VSCODE_REMOTE_CXXFLAGS']) { env['CXXFLAGS'] = process.env['VSCODE_REMOTE_CXXFLAGS']; }
+	if (process.env['VSCODE_REMOTE_LDFLAGS']) { env['LDFLAGS'] = process.env['VSCODE_REMOTE_LDFLAGS']; }
+	return env;
 }
 
 // --- Start Positron ---
 /**
- * Reads a single key's value from an .npmrc file, stripping surrounding quotes.
- * Returns undefined if the file or key is absent.
- */
-function readNpmrcValue(npmrcPath: string, key: string): string | undefined {
-	if (!fs.existsSync(npmrcPath)) {
-		return undefined;
-	}
-	for (const line of fs.readFileSync(npmrcPath, 'utf8').split('\n')) {
-		const trimmed = line.trim();
-		if (!trimmed || trimmed.startsWith('#')) {
-			continue;
-		}
-		const eq = trimmed.indexOf('=');
-		if (eq <= 0 || trimmed.substring(0, eq).trim() !== key) {
-			continue;
-		}
-		return trimmed.substring(eq + 1).trim().replace(/^"(.*)"$/, '$1');
-	}
-	return undefined;
-}
-
-/**
- * positron-data-driver-sqlite depends on the native module better-sqlite3, which
- * the extension install compiles for Electron's ABI (the desktop extension host
- * runs under Electron's Node; see the extension's .npmrc and the root .npmrc).
- * The same SQLite worker also runs in the server/remote extension host, which is
- * plain Node.js with a different ABI, so the Electron binary fails to load there
- * with a NODE_MODULE_VERSION mismatch.
+ * positron-data-driver-sqlite depends on the native module better-sqlite3, which the workspace
+ * install builds for Electron's ABI (the desktop extension host runs under Electron's Node; see the
+ * `nativeBuild` field of the root package.json). The same SQLite worker also runs in the
+ * server/remote extension host, which is plain Node.js with a different ABI, so the Electron binary
+ * fails to load there with a NODE_MODULE_VERSION mismatch.
  *
- * Fetch a Node-ABI build of the addon and stash it next to the default Electron
- * one as `better_sqlite3-node.node`. The worker (sqliteWorker.ts) loads this
- * variant when it is not running under Electron. The Node target is read from
- * remote/.npmrc so it stays in sync with the version the server build uses.
+ * Fetch a Node-ABI build of the addon and stash it next to the default Electron one as
+ * `better_sqlite3-node.node`. The worker (sqliteWorker.ts) loads this variant when it is not running
+ * under Electron. The Node target is the `nativeBuild` target of remote/package.json, so it stays
+ * in sync with the version the server build uses.
  */
 async function buildSqliteServerBinding(): Promise<void> {
 	const dir = 'extensions/positron-data-driver-sqlite';
-	const moduleDir = path.join(root, dir, 'node_modules', 'better-sqlite3');
+	const linkedModuleDir = path.join(root, dir, 'node_modules', 'better-sqlite3');
+	if (!fs.existsSync(linkedModuleDir)) {
+		return;
+	}
+	// pnpm links the package from its virtual store; resolve its dependencies (prebuild-install)
+	// from there.
+	const moduleDir = fs.realpathSync(linkedModuleDir);
 	const releaseDir = path.join(moduleDir, 'build', 'Release');
 	const defaultBinary = path.join(releaseDir, 'better_sqlite3.node');
 	const serverBinary = path.join(releaseDir, 'better_sqlite3-node.node');
 
-	// Skip if the extension was not installed in this pass (e.g. a filtered
-	// POSITRON_EXTENSIONS_FILTER install that excludes it).
 	if (!fs.existsSync(defaultBinary)) {
 		return;
 	}
 
-	// The default binary is the Electron-ABI build. A correct server binding is a
-	// *distinct* (Node-ABI) build, so if a server binary already exists and differs
-	// from the default, it is already good -- skip the (network-bound) rebuild. This
-	// makes the step idempotent and cheap, so it can also run on the "up to date"
-	// path to self-heal a missing or stale (Electron-ABI) server binary. A server
-	// binary byte-identical to the default is the failure we must repair: it means a
-	// previous run copied the Electron binary without rebuilding it.
+	// The default binary is the Electron-ABI build. A correct server binding is a *distinct*
+	// (Node-ABI) build, so if a server binary already exists and differs from the default, it is
+	// already good -- skip the (network-bound) rebuild. A server binary byte-identical to the
+	// default is the failure we must repair: a previous run copied the Electron binary without
+	// rebuilding it.
 	const electronBinary = fs.readFileSync(defaultBinary);
 	if (fs.existsSync(serverBinary) && !fs.readFileSync(serverBinary).equals(electronBinary)) {
 		return;
 	}
 
-	const nodeTarget = readNpmrcValue(path.join(root, 'remote', '.npmrc'), 'target') ?? process.versions.node;
+	const nodeTarget = readNativeBuildConfig(path.join(root, 'remote'))?.target ?? process.versions.node;
 	log(dir, `Building Node-ABI (node ${nodeTarget}) better-sqlite3 binary for the server extension host...`);
 
-	// The postinstall runs under the root npm install, so the environment carries the
-	// root .npmrc's Electron build config (npm_config_runtime=electron, npm_config_target,
-	// npm_config_disturl) plus any nodedir/devdir npm derived from it. node-gyp and
-	// prebuild-install read those env vars and they OVERRIDE the --target/--dist-url we
-	// pass below -- node-gyp would build against the Electron headers and emit an
-	// Electron-ABI (.node) instead of the Node-ABI binary we need. Strip them so the
-	// rebuild targets plain Node via our explicit flags.
+	// The postinstall runs under the workspace install, whose pnpmfile passes the root
+	// `nativeBuild` (Electron) as npm_config_* variables. node-gyp and prebuild-install read those
+	// and they OVERRIDE the --target/--dist-url passed below. Strip them so the rebuild targets
+	// plain Node via the explicit flags.
 	const childEnv: NodeJS.ProcessEnv = { ...process.env };
-	for (const key of [...rootNpmrcConfigKeys, 'nodedir', 'devdir', 'build_from_source', 'force_process_config']) {
-		delete childEnv[`npm_config_${key.replace(/-/g, '_')}`];
+	for (const key of [...nativeBuildKeys, 'nodedir', 'devdir']) {
+		delete childEnv[`npm_config_${key}`];
 	}
 
-	// prebuild-install / node-gyp both write to build/Release/better_sqlite3.node,
-	// so preserve the Electron binary, produce the Node binary, copy it aside, then
-	// restore the Electron binary as the default.
+	// prebuild-install / node-gyp both write to build/Release/better_sqlite3.node, so preserve the
+	// Electron binary, produce the Node binary, copy it aside, then restore the Electron binary as
+	// the default.
 	const requireFromModule = createRequire(path.join(moduleDir, 'package.json'));
 	try {
 		try {
 			const prebuildInstall = requireFromModule.resolve('prebuild-install/bin.js');
 			await spawnAsync(process.execPath, [prebuildInstall, '-r', 'node', '-t', nodeTarget, '--tag-prefix', 'v', '--arch', process.arch], { cwd: moduleDir, env: childEnv });
 		} catch (prebuildErr) {
-			// No prebuilt Node-ABI binary for this platform (e.g. musl): build from
-			// source against the Node headers for the target version. The postinstall
-			// process itself runs under Node, so node-gyp emits a Node-ABI binary.
+			// No prebuilt Node-ABI binary for this platform (e.g. musl): build from source against
+			// the Node headers for the target version, with the node-gyp that pnpm passes to scripts.
 			log(dir, `prebuild-install unavailable (${prebuildErr instanceof Error ? prebuildErr.message.split('\n')[0] : prebuildErr}); building from source...`);
-			const nodeGyp = process.platform === 'win32'
-				? path.join(import.meta.dirname, 'gyp', 'node_modules', '.bin', 'node-gyp.cmd')
-				: path.join(import.meta.dirname, 'gyp', 'node_modules', '.bin', 'node-gyp');
-			await spawnAsync(nodeGyp, ['rebuild', '--release', `--target=${nodeTarget}`, `--arch=${process.arch}`, '--dist-url=https://nodejs.org/dist'], { cwd: moduleDir, shell: true, env: childEnv });
+			const nodeGyp = process.env['npm_config_node_gyp'];
+			if (!nodeGyp) {
+				throw new Error('Run the postinstall with pnpm: it passes the node-gyp to build better-sqlite3 with in npm_config_node_gyp.');
+			}
+			await spawnAsync(process.execPath, [nodeGyp, 'rebuild', '--release', `--target=${nodeTarget}`, `--arch=${process.arch}`, '--dist-url=https://nodejs.org/dist'], { cwd: moduleDir, env: childEnv });
 		}
-		// Verify the rebuild actually produced a Node-ABI binary before copying it.
-		// If the default is still byte-identical to the Electron binary, the rebuild
-		// silently no-op'd (e.g. a download that exited 0 without overwriting); fail
-		// loudly rather than ship an Electron-ABI binary that the server extension
-		// host cannot load (NODE_MODULE_VERSION mismatch).
+		// Verify the rebuild actually produced a Node-ABI binary before copying it. If the default
+		// is still byte-identical to the Electron binary, the rebuild silently no-op'd; fail loudly
+		// rather than ship an Electron-ABI binary that the server extension host cannot load.
 		if (fs.readFileSync(defaultBinary).equals(electronBinary)) {
-			throw new Error(`better-sqlite3 Node-ABI rebuild (node ${nodeTarget}) did not replace the Electron binary; refusing to write an Electron-ABI server binding. Re-run with VSCODE_FORCE_INSTALL=1 and network access.`);
+			throw new Error(`better-sqlite3 Node-ABI rebuild (node ${nodeTarget}) did not replace the Electron binary; refusing to write an Electron-ABI server binding.`);
 		}
 		fs.copyFileSync(defaultBinary, serverBinary);
 		log(dir, `Wrote ${path.relative(root, serverBinary)}`);
@@ -362,61 +247,72 @@ async function buildSqliteServerBinding(): Promise<void> {
 }
 
 /**
- * Merge the package.json files for remote and remote/web into a package.json for remote/reh-web.
- * NOTE: Must be run AFTER `npm install` has been run in the `build` directory and BEFORE `npm install`
- * is run in the `remote/reh-web` directory.
+ * positron-data-driver-odbc depends on the native module odbc. Its install script (node-pre-gyp)
+ * downloads a prebuilt binary, but the root `nativeBuild` sets `npm_config_build_from_source`,
+ * which makes it compile from source instead. That needs the unixODBC headers (sql.h), which the
+ * macOS build machines don't have, and an x64 build on an arm64 Mac can't link against the
+ * host's unixODBC anyway. pnpm-workspace.yaml therefore skips odbc's install script, and this
+ * runs it without `npm_config_build_from_source`.
+ *
+ * The binary is N-API, so the same one loads in Electron and in the server's Node.js. Where no
+ * prebuilt binary exists (e.g. Linux arm64, Windows arm64), node-pre-gyp falls back to building
+ * from source. node-pre-gyp reads the architecture from `target_arch`, not `npm_config_arch`, so
+ * pass the target architecture of cross builds explicitly. It does nothing when the binary is
+ * already installed.
  */
-function generateRehWebPackageJson() {
-	// Note: these are dynamic imports because these dependencies are only available once the
-	// `build` directory has `npm install` executed in it (see for loop below -- `npm install`
-	// will be executed for `build` a while before `remote/reh-web` due to the array order of
-	// `dirs`).
-	const require = createRequire(import.meta.url);
-	const gulp = require('gulp');
-	const mergeJson = require('gulp-merge-json');
+async function installOdbcBinding(): Promise<void> {
+	const dir = 'extensions/positron-data-driver-odbc';
+	const linkedModuleDir = path.join(root, dir, 'node_modules', 'odbc');
+	if (!fs.existsSync(linkedModuleDir)) {
+		return;
+	}
+	const moduleDir = fs.realpathSync(linkedModuleDir);
+	const nodePreGyp = createRequire(path.join(moduleDir, 'package.json')).resolve('@mapbox/node-pre-gyp/bin/node-pre-gyp');
+	const childEnv: NodeJS.ProcessEnv = { ...process.env };
+	delete childEnv['npm_config_build_from_source'];
+	const targetArch = process.env['npm_config_arch'] || process.arch;
 
-	const remoteDir = path.join(import.meta.dirname, '..', '..', 'remote');
-	const packageJsonDirPath = path.join(remoteDir, 'reh-web');
+	log(dir, `Installing the odbc binary (${process.platform}-${targetArch})...`);
+	await spawnAsync(process.execPath, [nodePreGyp, 'install', '--fallback-to-build', `--target_arch=${targetArch}`], { cwd: moduleDir, env: childEnv });
+}
 
-	// If both package.json files contain the same dependency, the one from remote/web will be used
-	// because it is the last one in the stream.
-	gulp.src([
-		path.join(remoteDir, 'package.json'),
-		path.join(remoteDir, 'web', 'package.json'),
-	])
-		// Merge the package.json files
-		.pipe(
-			mergeJson({
-				fileName: 'package.json',
-				// Rename "name" to positron-reh-web and add "product-label" used by
-				// Workbench's nginx static URL routing.
-				endObj: {
-					name: 'positron-reh-web',
-					'product-label': 'positron',
-				},
-				transform: (mergedJson: { dependencies?: { [x: string]: any } }) => {
-					// Sort the dependencies alphabetically
-					if (mergedJson.dependencies) {
-						mergedJson.dependencies = Object.keys(
-							mergedJson.dependencies
-						)
-							.sort()
-							.reduce((obj, key: string) => {
-								obj[key] = mergedJson.dependencies![key];
-								return obj;
-							}, {} as { [key: string]: any });
-					}
-					return mergedJson;
-				},
-			})
-		)
-		// Write the merged package.json file to remote/reh-web
-		.pipe(gulp.dest(packageJsonDirPath))
-		// `git add` the files in remote/reh-web so that line normalization is handled on Windows
-		.on('end', () => {
-			const packageJsonPath = path.join(packageJsonDirPath, 'package.json');
-			child_process.execSync(`git add --renormalize ${packageJsonPath}`);
-		});
+/**
+ * Merges remote/package.json and remote/web/package.json into remote/reh-web/package.json, the
+ * dependencies of the server build for the web. If both declare the same dependency, remote/web's
+ * wins. Runs before the install of remote, whose workspace has remote/reh-web as a member.
+ */
+function generateRehWebPackageJson(): void {
+	const remoteDir = path.join(root, 'remote');
+	const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+	const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+	const merge = (target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> => {
+		for (const [key, value] of Object.entries(source)) {
+			const existing = target[key];
+			target[key] = isObject(existing) && isObject(value) ? merge({ ...existing }, value) : value;
+		}
+		return target;
+	};
+
+	const merged = merge(merge({}, readJson(path.join(remoteDir, 'package.json'))), readJson(path.join(remoteDir, 'web', 'package.json')));
+	// remote/reh-web is a member of the remote workspace: the root of that workspace pins pnpm and
+	// configures its native module builds.
+	delete merged['packageManager'];
+	delete merged['nativeBuild'];
+	// Rename to positron-reh-web and add the "product-label" used by Workbench's nginx static URL
+	// routing.
+	merged['name'] = 'positron-reh-web';
+	merged['product-label'] = 'positron';
+	if (isObject(merged['dependencies'])) {
+		const dependencies = merged['dependencies'];
+		merged['dependencies'] = Object.fromEntries(Object.keys(dependencies).sort().map(key => [key, dependencies[key]]));
+	}
+
+	const packageJsonPath = path.join(remoteDir, 'reh-web', 'package.json');
+	const contents = JSON.stringify(merged, null, '\t');
+	if (!fs.existsSync(packageJsonPath) || fs.readFileSync(packageJsonPath, 'utf8') !== contents) {
+		fs.writeFileSync(packageJsonPath, contents);
+		log('remote/reh-web', 'Generated package.json from remote/package.json and remote/web/package.json');
+	}
 }
 
 /**
@@ -497,6 +393,49 @@ async function syncSubmoduleIfSafe(submodulePath: string): Promise<void> {
 	log(submodulePath, `Syncing submodule ${currentSha.slice(0, 7)} → ${recordedSha.slice(0, 7)}...`);
 	run('git', ['submodule', 'update', '--', submodulePath], { cwd: root, stdio: 'inherit' });
 }
+
+/**
+ * Build the ai-lib workspace packages (from the ai-lib submodule), in dependency order:
+ * ai-config -> ai-credentials -> ai-provider-bridge.
+ *
+ * The `build:ai-lib` script runs one `pnpm --filter` per package, chained with `&&`. A single
+ * `pnpm --filter a --filter b --filter c run build` does not keep that order: ai-provider-bridge
+ * declares its ai-lib dependencies as `*`, not `workspace:*`, so pnpm sees no edge between the
+ * packages and builds all three in parallel, and the bridge bundle fails to resolve ai-config's
+ * missing dist/ on a clean checkout.
+ *
+ * These emit dist/ via tsc, and Positron imports them at COMPILE time (the authentication extension
+ * imports `ai-config/node`; core imports `ai-provider-bridge/headless`), resolved by each package's
+ * exports map to dist/. They are members of the pnpm workspace, which links them and installs their
+ * dependencies, but nothing else builds them.
+ */
+async function buildAiLib(): Promise<void> {
+	if (!fs.existsSync(path.join(root, 'ai-lib', 'packages'))) {
+		// ai-lib submodule not checked out (e.g. a shallow/partial checkout that doesn't need it).
+		return;
+	}
+	log('ai-lib/packages', 'Building ai-lib packages (ai-config -> ai-credentials -> ai-provider-bridge)...');
+	await spawnAsync(pnpm.command, [...pnpm.args, 'run', 'build:ai-lib'], { cwd: root, shell: pnpm.shell });
+}
+
+/**
+ * Replace the SQL analyzer's Git LFS pointer with the module, when the checkout was made without
+ * git-lfs. A no-op when the module is already there. positron-sql has no npm install of its own to
+ * hang this on, and an extension's postinstall is skipped on a cache hit anyway, so it runs here
+ * on every install, like the steps above. See extensions/positron-sql/scripts/fetch-analyzer.mts.
+ */
+async function fetchSqlAnalyzer(): Promise<void> {
+	// A warning rather than a failure: only the SQL extension needs the module, and it says what is
+	// missing when it loads, so an install without network access still completes.
+	try {
+		const output = await spawnAsync(process.execPath, [path.join(root, 'extensions', 'positron-sql', 'scripts', 'fetch-analyzer.mts')], { cwd: root });
+		if (output.trim()) {
+			log('extensions/positron-sql', output.trim());
+		}
+	} catch (error) {
+		console.warn(`[positron-sql] Warning: the SQL analyzer was not fetched. ${error instanceof Error ? error.message : error}`);
+	}
+}
 // --- End Positron ---
 
 function ensureAgentHarnessLink(sourceRelativePath: string, linkPath: string): 'existing' | 'junction' | 'symlink' | 'hard link' {
@@ -525,46 +464,6 @@ function ensureAgentHarnessLink(sourceRelativePath: string, linkPath: string): '
 	}
 }
 
-// --- Start Positron ---
-/**
- * Returns the dirs that take `file:` dependencies on other dirs, along with
- * those dependencies, ordered dependencies first. Installing a dir runs the
- * `prepare` script of each linked dependency, which compiles into that
- * dependency's out/ in place, so these dirs must not be installed concurrently.
- */
-function getLinkedDirs(): string[] {
-	const deps = new Map<string, string[]>();
-	for (const dir of dirs) {
-		const packageJsonPath = path.join(root, dir, 'package.json');
-		if (dir === '' || !fs.existsSync(packageJsonPath)) {
-			continue;
-		}
-		const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-		const linked = Object.values<string>({ ...packageJson.dependencies, ...packageJson.devDependencies })
-			.filter(spec => spec.startsWith('file:'))
-			.map(spec => path.posix.join(dir, spec.slice('file:'.length)))
-			.filter(linkedDir => dirs.includes(linkedDir));
-		if (linked.length > 0) {
-			deps.set(dir, linked);
-		}
-	}
-
-	const ordered: string[] = [];
-	const visit = (dir: string) => {
-		if (!ordered.includes(dir)) {
-			for (const dep of deps.get(dir) ?? []) {
-				visit(dep);
-			}
-			ordered.push(dir);
-		}
-	};
-	for (const dir of deps.keys()) {
-		visit(dir);
-	}
-	return ordered;
-}
-// --- End Positron ---
-
 async function runWithConcurrency(tasks: (() => Promise<void>)[], concurrency: number): Promise<void> {
 	const errors: Error[] = [];
 	let index = 0;
@@ -590,264 +489,101 @@ async function runWithConcurrency(tasks: (() => Promise<void>)[], concurrency: n
 	}
 }
 
-// --- Start Positron ---
-/**
- * Build the ai-lib workspace packages (from the ai-lib submodule), in dependency
- * order: ai-config -> ai-credentials -> ai-provider-bridge.
- *
- * These emit dist/ via tsc, and Positron imports them at COMPILE time (the
- * authentication extension imports `ai-config/node`; core imports
- * `ai-provider-bridge/headless`), resolved by each package's exports
- * map to dist/. The build used to be a side effect of the authentication
- * extension's own postinstall, but npm skips that postinstall whenever the
- * extension's node_modules is restored from cache -- so on cache-hit runs (the
- * common case) dist/ was never built and compilation failed with "Cannot find
- * module".
- *
- * Building here -- next to the always-run buildSqliteServerBinding, in both the
- * up-to-date and full postinstall paths -- makes dist/ deterministic regardless
- * of the extension cache state. dist/ is also cached on its own (cache-paths.sh,
- * keyed on the ai-lib submodule gitlink) so full cache-hit runs that skip
- * postinstall entirely still get it restored.
- */
-async function buildAiLib({ force }: { force: boolean }): Promise<void> {
-	const aiLibPackagesDir = path.join(root, 'ai-lib', 'packages');
-	if (!fs.existsSync(aiLibPackagesDir)) {
-		// ai-lib submodule not checked out (e.g. a shallow/partial checkout that
-		// doesn't need it); nothing to build.
-		return;
-	}
-	// In the up-to-date fast path (force=false) skip the rebuild if dist/ is
-	// already present -- nothing changed, so rebuilding would just add tsc +
-	// generate-schema to every `npm install`. ai-provider-bridge builds LAST in the
-	// dependency order, so its dist/ is the reliable "all three built" marker. The
-	// full install path passes force=true because deps just changed and dist/ may
-	// be stale or absent.
-	if (!force && fs.existsSync(path.join(aiLibPackagesDir, 'ai-provider-bridge', 'dist', 'index.js'))) {
-		return;
-	}
-	log('ai-lib/packages', 'Building ai-lib packages (ai-config -> ai-credentials -> ai-provider-bridge)...');
-	// shell: true is required on Windows, where `npm` resolves to npm.cmd -- Node's
-	// child_process.spawn refuses to launch a .cmd directly (EINVAL) without it.
-	await spawnAsync(npm, ['run', 'build:ai-lib'], { cwd: root, shell: true });
-}
-
-/**
- * Replace the SQL analyzer's Git LFS pointer with the module, when the checkout was made without
- * git-lfs. A no-op when the module is already there. positron-sql has no npm install of its own to
- * hang this on, and an extension's postinstall is skipped on a cache hit anyway, so it runs here
- * on every install, like the steps above. See extensions/positron-sql/scripts/fetch-analyzer.mts.
- */
-async function fetchSqlAnalyzer(): Promise<void> {
-	// A warning rather than a failure: only the SQL extension needs the module, and it says what is
-	// missing when it loads, so an install without network access still completes.
-	try {
-		const output = await spawnAsync(process.execPath, [path.join(root, 'extensions', 'positron-sql', 'scripts', 'fetch-analyzer.mts')], { cwd: root });
-		if (output.trim()) {
-			log('extensions/positron-sql', output.trim());
-		}
-	} catch (error) {
-		console.warn(`[positron-sql] Warning: the SQL analyzer was not fetched. ${error instanceof Error ? error.message : error}`);
-	}
-}
-
-/**
- * Run outside a root `npm ci`, npm hasn't exported the root .npmrc as npm_config_* vars, and
- * native extension installs inherit the Electron target from them (e.g. positron-data-driver-sqlite).
- */
-function exportRootNpmrcConfig(): void {
-	const rootNpmrcPath = path.join(root, '.npmrc');
-	for (const key of rootNpmrcConfigKeys) {
-		process.env[`npm_config_${key.replace(/-/g, '_')}`] ??= readNpmrcValue(rootNpmrcPath, key);
-	}
-}
-
-// --- End Positron ---
-
 async function main() {
 	// --- Start Positron ---
-	if (skipCoreInstall) {
-		exportRootNpmrcConfig();
-	}
-	// Sync the submodules before anything else — extensions install runs
-	// install-kernel, which reads the ark submodule's working tree, and the
-	// authentication extension's postinstall, which builds ai-config from the
-	// ai-lib submodule. Unlike ark, ai-lib has no install step of its own to
-	// initialize it, so a missing ai-lib checkout is initialized here first —
-	// there is no working tree to lose. npm has already created
-	// ai-lib/packages/<pkg>/node_modules by this point (the root package.json takes
-	// `file:` deps on those packages), so the init has to be able to clone into a
-	// directory that is not empty -- see initAiLibSubmodule.
-	try {
-		initAiLibSubmodule(root, message => log('ai-lib', message));
-		await syncSubmoduleIfSafe('extensions/positron-r/ark');
-		await syncSubmoduleIfSafe('ai-lib');
-	} catch (err) {
-		console.error('Error syncing submodules:', err);
-		throw err;
-	}
+	// Sync the submodules before anything else: install-kernel reads the ark submodule's working
+	// tree, and the ai-lib packages are workspace members. The root .pnpmfile.mjs initializes a
+	// missing ai-lib checkout before pnpm reads the workspace; this covers a postinstall run on its
+	// own.
+	initAiLibSubmodule(root, message => log('ai-lib', message));
+	await syncSubmoduleIfSafe('extensions/positron-r/ark');
+	await syncSubmoduleIfSafe('ai-lib');
 	// --- End Positron ---
 	await ensureElectronTypes();
 
-	if (!process.env['VSCODE_FORCE_INSTALL'] && isUpToDate()) {
-		finishCloudSandbox();
-		log('.', 'All dependencies up to date, skipping postinstall.');
-		// Even when no dependencies changed, ensure the SQLite server (Node-ABI)
-		// binding exists and is not a stale Electron-ABI copy. This is idempotent
-		// and cheap when the binary is already correct (see buildSqliteServerBinding),
-		// so a cached/already-installed node_modules still gets repaired here.
-		await buildSqliteServerBinding();
-		// Likewise ensure the ai-lib packages' dist/ exists (Positron imports them
-		// at compile time). Nothing changed, so skip the rebuild if they're already
-		// there.
-		await buildAiLib({ force: false });
-		// --- Start Positron ---
-		await fetchSqlAnalyzer();
-		// --- End Positron ---
-		child_process.execSync('git config pull.rebase merges');
-		child_process.execSync('git config blame.ignoreRevsFile .git-blame-ignore-revs');
-		return;
+	// Older branches, such as release branches, skip their install scripts when
+	// node_modules/.postinstall-state matches their inputs. Remove it on every install here, so
+	// that switching back to such a branch doesn't skip an install that it needs.
+	for (const file of ['.postinstall-state', '.postinstall-state-contents']) {
+		fs.rmSync(path.join(root, 'node_modules', file), { force: true });
 	}
-
-	const _state = computeState();
 
 	const nativeTasks: (() => Promise<void>)[] = [];
 	const parallelTasks: (() => Promise<void>)[] = [];
-	// --- Start Positron ---
-	const linkedDirs = getLinkedDirs();
-	// --- End Positron ---
 
-	for (const dir of dirs) {
-		if (dir === '') {
-			removeParcelWatcherPrebuild(dir);
-			continue; // already executed in root
-		}
+	for (const dir of [...separateRoots, ...distroRoots]) {
+		const install = (env: NodeJS.ProcessEnv) => () => pnpmInstallAsync(dir, env);
 
 		if (dir === 'build') {
-			nativeTasks.push(() => {
-				const env: NodeJS.ProcessEnv = { ...process.env };
-				if (process.env['CC']) { env['CC'] = 'gcc'; }
-				if (process.env['CXX']) { env['CXX'] = 'g++'; }
-				if (process.env['CXXFLAGS']) { env['CXXFLAGS'] = ''; }
-				if (process.env['LDFLAGS']) { env['LDFLAGS'] = ''; }
-				setNpmrcConfig('build', env);
-				return npmInstallAsync('build', { env });
-			});
-			continue;
-		}
-
-		if (/^(.build\/distro\/npm\/)?remote$/.test(dir)) {
-			const remoteDir = dir;
-			nativeTasks.push(() => {
-				const env: NodeJS.ProcessEnv = { ...process.env };
-				if (process.env['VSCODE_REMOTE_CC']) {
-					env['CC'] = process.env['VSCODE_REMOTE_CC'];
-				} else {
-					delete env['CC'];
-				}
-				if (process.env['VSCODE_REMOTE_CXX']) {
-					env['CXX'] = process.env['VSCODE_REMOTE_CXX'];
-				} else {
-					delete env['CXX'];
-				}
-				if (process.env['CXXFLAGS']) { delete env['CXXFLAGS']; }
-				if (process.env['CFLAGS']) { delete env['CFLAGS']; }
-				if (process.env['LDFLAGS']) { delete env['LDFLAGS']; }
-				if (process.env['VSCODE_REMOTE_CXXFLAGS']) { env['CXXFLAGS'] = process.env['VSCODE_REMOTE_CXXFLAGS']; }
-				if (process.env['VSCODE_REMOTE_LDFLAGS']) { env['LDFLAGS'] = process.env['VSCODE_REMOTE_LDFLAGS']; }
-				if (process.env['VSCODE_REMOTE_NODE_GYP']) { env['npm_config_node_gyp'] = process.env['VSCODE_REMOTE_NODE_GYP']; }
-				setNpmrcConfig('remote', env);
-				return npmInstallAsync(remoteDir, { env });
-			});
-			continue;
-		}
-
+			// build/.pnpmfile.mjs sets the native module build variables: the `nativeBuild` field of
+			// build/package.json, the running Node.js version and the host architecture.
+			const env: NodeJS.ProcessEnv = { ...process.env };
+			if (process.env['CC']) { env['CC'] = 'gcc'; }
+			if (process.env['CXX']) { env['CXX'] = 'g++'; }
+			if (process.env['CXXFLAGS']) { env['CXXFLAGS'] = ''; }
+			if (process.env['LDFLAGS']) { env['LDFLAGS'] = ''; }
+			nativeTasks.push(install(env));
+		} else if (dir === 'remote') {
+			// --- Start Positron ---
+			generateRehWebPackageJson();
+			// --- End Positron ---
+			// remote/.pnpmfile.mjs sets the native module build variables of remote/package.json.
+			nativeTasks.push(install(getRemoteEnv()));
 		// --- Start Positron ---
-		const isRehWebDir = /^(.build\/distro\/npm\/)?remote\/reh-web$/.test(dir);
-		if (isRehWebDir) {
-			const rehWebDir = dir;
-			nativeTasks.push(() => {
-				const env: NodeJS.ProcessEnv = { ...process.env };
-				if (process.env['VSCODE_REMOTE_CC']) {
-					env['CC'] = process.env['VSCODE_REMOTE_CC'];
-				} else {
-					delete env['CC'];
-				}
-				if (process.env['VSCODE_REMOTE_CXX']) {
-					env['CXX'] = process.env['VSCODE_REMOTE_CXX'];
-				} else {
-					delete env['CXX'];
-				}
-				if (process.env['CXXFLAGS']) { delete env['CXXFLAGS']; }
-				if (process.env['CFLAGS']) { delete env['CFLAGS']; }
-				if (process.env['LDFLAGS']) { delete env['LDFLAGS']; }
-				if (process.env['VSCODE_REMOTE_CXXFLAGS']) { env['CXXFLAGS'] = process.env['VSCODE_REMOTE_CXXFLAGS']; }
-				if (process.env['VSCODE_REMOTE_LDFLAGS']) { env['LDFLAGS'] = process.env['VSCODE_REMOTE_LDFLAGS']; }
-				if (process.env['VSCODE_REMOTE_NODE_GYP']) { env['npm_config_node_gyp'] = process.env['VSCODE_REMOTE_NODE_GYP']; }
-				generateRehWebPackageJson();
-				setNpmrcConfig('remote', env);
-				return npmInstallAsync(rehWebDir, { env });
-			});
+		} else if (dir === 'test/e2e') {
+			// Not installed here: release builds don't need the e2e tests' dependencies, so the
+			// places that run the e2e tests install test/e2e themselves (`pnpm --dir test/e2e
+			// install`), as before the move to pnpm. See separateRoots in dirs.ts.
+			log(dir, 'Not installed by the root install; to run the e2e tests: pnpm --dir test/e2e install');
 			continue;
+			// --- End Positron ---
+		} else if (dir === '.build/distro/npm/remote') {
+			// Distro roots have no `nativeBuild` field or pnpmfile: build for the remote server like remote/.
+			nativeTasks.push(install(applyEnv(getRemoteEnv(), getNativeBuildEnv(path.join(root, 'remote')))));
+		} else {
+			parallelTasks.push(install(clearNativeBuildEnv({ ...process.env })));
 		}
-
-		// extensions contains native modules (@parcel/watcher) that need sequential installation
-		// to avoid node-gyp race conditions during parallel builds
-		if (dir === 'extensions') {
-			nativeTasks.push(() => {
-				const env = { ...process.env };
-				clearInheritedNpmrcConfig(dir, env);
-				return npmInstallAsync(dir, { env });
-			});
-			continue;
-		}
-
-		if (linkedDirs.includes(dir)) {
-			continue;
-		}
-		// --- End Positron ---
-
-		const taskDir = dir;
-		parallelTasks.push(() => {
-			const env = { ...process.env };
-			clearInheritedNpmrcConfig(taskDir, env);
-			return npmInstallAsync(taskDir, { env });
-		});
 	}
 
-	// --- Start Positron ---
-	// Linked dirs run one at a time, alongside the other parallel installs.
-	// Queued first since this chain is the longest task.
-	parallelTasks.unshift(async () => {
-		for (const dir of linkedDirs) {
-			const env = { ...process.env };
-			clearInheritedNpmrcConfig(dir, env);
-			await npmInstallAsync(dir, { env });
+	// The native roots install in parallel: each has its own node_modules, and their native modules
+	// build with the headers that the preinstall installed before any of them, so their builds don't
+	// download headers into node-gyp's shared cache at the same time. Set
+	// VSCODE_SEQUENTIAL_NATIVE_INSTALLS to install them one at a time instead. Every install
+	// finishes before a failure is reported.
+	let nativeResults: PromiseSettledResult<void>[];
+	if (process.env['VSCODE_SEQUENTIAL_NATIVE_INSTALLS']) {
+		log('.', `Running ${nativeTasks.length} native pnpm installs one at a time (VSCODE_SEQUENTIAL_NATIVE_INSTALLS)...`);
+		nativeResults = [];
+		for (const task of nativeTasks) {
+			nativeResults.push(...await Promise.allSettled([task()]));
 		}
-	});
-	// --- End Positron ---
-
-	// Native dirs (build, remote) run sequentially to avoid node-gyp conflicts
-	for (const task of nativeTasks) {
-		await task();
+	} else {
+		log('.', `Running ${nativeTasks.length} native pnpm installs in parallel...`);
+		nativeResults = await Promise.allSettled(nativeTasks.map(task => task()));
+	}
+	const nativeFailures = nativeResults.filter(result => result.status === 'rejected');
+	for (const failure of nativeFailures.slice(1)) {
+		console.error(failure.reason);
+	}
+	if (nativeFailures.length > 0) {
+		throw nativeFailures[0].reason;
 	}
 
-	// JS-only dirs run in parallel
+	// JS-only roots run in parallel
 	const concurrency = Math.min(os.cpus().length, 8);
-	log('.', `Running ${parallelTasks.length} npm installs with concurrency ${concurrency}...`);
+	log('.', `Running ${parallelTasks.length} pnpm installs with concurrency ${concurrency}...`);
 	await runWithConcurrency(parallelTasks, concurrency);
 
 	// --- Start Positron ---
-	// The SQLite data driver's native binding must also load in the server/remote
-	// extension host (plain Node, a different ABI than the desktop Electron host).
+	// The SQLite data driver's native binding must also load in the server/remote extension host
+	// (plain Node, a different ABI than the desktop Electron host).
 	await buildSqliteServerBinding();
-	// Build the ai-lib packages' dist/ (imported by Positron at compile time, and
-	// by the esm package bundling below via ai-credentials/types).
-	// Kept here rather than in the authentication postinstall, which npm skips
-	// whenever that extension is restored from cache. Deps just changed, so force a
-	// rebuild rather than trusting a possibly-stale dist/. When the core install was
-	// skipped, dist/ came from the same exact-hit cache as the deps, so it is current.
-	await buildAiLib({ force: !skipCoreInstall });
+	// The ODBC data driver's native binding, without building it from source where a prebuilt
+	// binary exists.
+	await installOdbcBinding();
+	// Build the ai-lib packages' dist/ (imported by Positron at compile time, and by the ESM package
+	// bundling below via ai-credentials/types).
+	await buildAiLib();
 	await fetchSqlAnalyzer();
 	// --- End Positron ---
 
@@ -856,32 +592,19 @@ async function main() {
 
 	// --- Start Positron ---
 	// Build ESM package dependencies once during postinstall for reuse across all build pipelines.
-	// Dynamic import to avoid loading esbuild before the build directory's npm install completes.
-	// Skipped with the core install: the output is restored from the npm-core cache.
-	if (!skipCoreInstall) {
-		try {
-			console.log('Building ESM package dependencies...');
-			const { buildESMPackageDependencies } = await import('./build-esm-package-dependencies.ts');
-			buildESMPackageDependencies('.build/esm-package-dependencies');
-			console.log('ESM package dependencies built successfully.');
-		} catch (err) {
-			console.error('Error building ESM package dependencies:', err);
-			throw err;
-		}
+	// Dynamic import to avoid loading esbuild before the build directory's install completes.
+	try {
+		console.log('Building ESM package dependencies...');
+		const { buildESMPackageDependencies } = await import('./build-esm-package-dependencies.ts');
+		buildESMPackageDependencies('.build/esm-package-dependencies');
+		console.log('ESM package dependencies built successfully.');
+	} catch (err) {
+		console.error('Error building ESM package dependencies:', err);
+		throw err;
 	}
 	// --- End Positron ---
 
 	finishCloudSandbox();
-
-	// --- Start Positron ---
-	// The state covers only the dirs installed, so don't record a partial install as complete.
-	// fs.writeFileSync(stateFile, JSON.stringify(_state));
-	// fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));
-	if (!skipCoreInstall) {
-		fs.writeFileSync(stateFile, JSON.stringify(_state));
-		fs.writeFileSync(stateContentsFile, JSON.stringify(computeContents()));
-	}
-	// --- End Positron ---
 
 	// Symlink .claude/ files to their canonical locations to test Claude agent harness
 	const claudeDir = path.join(root, '.claude');
@@ -897,40 +620,6 @@ async function main() {
 	const claudeSkillsLinkType = ensureAgentHarnessLink(path.join('..', '.agents', 'skills'), claudeSkillsLink);
 	if (claudeSkillsLinkType !== 'existing') {
 		log('.', `Created ${claudeSkillsLinkType} .claude/skills -> .agents/skills`);
-	}
-
-	// foundry-local-sdk's libraryPath redirects its shared libraries but not its
-	// two N-API addons. Packaged builds provision all native files together, so
-	// patch the lazy loader to resolve the addons from libraryPath as well.
-	for (const dir of ['', 'remote']) {
-		const nativeLoaderFile = path.join(root, dir, 'node_modules', 'foundry-local-sdk', 'dist', 'detail', 'native.js');
-		if (!fs.existsSync(nativeLoaderFile)) {
-			continue;
-		}
-		const content = fs.readFileSync(nativeLoaderFile, 'utf8');
-		const marker = '// VSCODE_PATCH:foundry-addons-from-library-path';
-		if (content.includes(marker)) {
-			continue;
-		}
-		const replacements: readonly [string, string][] = [
-			[
-				`const addonPath = resolve(prebuildDir, "foundry_local_node.node");\nconst preloadAddonPath = resolve(prebuildDir, "foundry_local_preload.node");`,
-				`${marker}\nlet addonPath = resolve(prebuildDir, "foundry_local_node.node");\nlet preloadAddonPath = resolve(prebuildDir, "foundry_local_preload.node");`,
-			],
-			[
-				`if (!existsSync(fullPath)) {\n        throw new Error(\`libraryPath does not contain \${expected}: \${libraryPath}\`);\n    }`,
-				`if (!existsSync(fullPath)) {\n        throw new Error(\`libraryPath does not contain \${expected}: \${libraryPath}\`);\n    }\n    const configuredAddonPath = resolve(libraryPath, "foundry_local_node.node");\n    const configuredPreloadAddonPath = resolve(libraryPath, "foundry_local_preload.node");\n    if (!existsSync(configuredAddonPath) || !existsSync(configuredPreloadAddonPath)) {\n        throw new Error(\`libraryPath does not contain both Foundry Local addons: \${libraryPath}\`);\n    }\n    addonPath = configuredAddonPath;\n    preloadAddonPath = configuredPreloadAddonPath;`,
-			],
-		];
-		let patched = content;
-		for (const [needle, replacement] of replacements) {
-			if (!patched.includes(needle)) {
-				throw new Error(`Unexpected foundry-local-sdk native loader shape in ${nativeLoaderFile}`);
-			}
-			patched = patched.replace(needle, replacement);
-		}
-		fs.writeFileSync(nativeLoaderFile, patched);
-		log(dir || '.', 'Patched foundry-local-sdk native loader (addons from libraryPath)');
 	}
 }
 

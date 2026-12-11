@@ -1399,7 +1399,7 @@ export class QuartoOutputContribution extends Disposable implements IEditorContr
 			if (request.content.type === 'text') {
 				await this._clipboardService.writeText(request.content.text);
 			} else if (request.content.type === 'image') {
-				await this._clipboardService.writeImage(request.content.dataUrl);
+				await this._clipboardService.writeImageDataUri(request.content.dataUrl);
 			}
 			// Show success feedback
 			viewZone.showCopySuccess();

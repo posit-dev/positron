@@ -4,12 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
+import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { OPTIONS, parseArgs } from '../../node/argv.js';
 import { getUserDataPath } from '../../node/userDataPath.js';
 import product from '../../../product/common/product.js';
 
 suite('User data path', () => {
+
+	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('getUserDataPath - default', () => {
 		const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
@@ -21,14 +24,7 @@ suite('User data path', () => {
 		// Positron reads POSITRON_PORTABLE and ignores VSCODE_PORTABLE.
 		// const origPortable = process.env['VSCODE_PORTABLE'];
 		const origPortable = process.env['POSITRON_PORTABLE'];
-		try {
-			const portableDir = 'portable-dir';
-			// process.env['VSCODE_PORTABLE'] = portableDir;
-			process.env['POSITRON_PORTABLE'] = portableDir;
-
-			const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
-			assert.ok(path.includes(portableDir));
-		} finally {
+		store.add(toDisposable(() => {
 			if (typeof origPortable === 'string') {
 				// process.env['VSCODE_PORTABLE'] = origPortable;
 				process.env['POSITRON_PORTABLE'] = origPortable;
@@ -36,8 +32,14 @@ suite('User data path', () => {
 				// delete process.env['VSCODE_PORTABLE'];
 				delete process.env['POSITRON_PORTABLE'];
 			}
-		}
+		}));
+		const portableDir = 'portable-dir';
+		// process.env['VSCODE_PORTABLE'] = portableDir;
+		process.env['POSITRON_PORTABLE'] = portableDir;
 		// --- End Positron ---
+
+		const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
+		assert.ok(path.includes(portableDir));
 	});
 
 	test('getUserDataPath - --user-data-dir', () => {
@@ -55,14 +57,7 @@ suite('User data path', () => {
 	// 	const origAppData = process.env['VSCODE_APPDATA'];
 	test('getUserDataPath - POSITRON_APPDATA', () => {
 		const origAppData = process.env['POSITRON_APPDATA'];
-		try {
-			const appDataDir = 'appdata-dir';
-			// process.env['VSCODE_APPDATA'] = appDataDir;
-			process.env['POSITRON_APPDATA'] = appDataDir;
-
-			const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
-			assert.ok(path.includes(appDataDir));
-		} finally {
+		store.add(toDisposable(() => {
 			if (typeof origAppData === 'string') {
 				// process.env['VSCODE_APPDATA'] = origAppData;
 				process.env['POSITRON_APPDATA'] = origAppData;
@@ -70,9 +65,13 @@ suite('User data path', () => {
 				// delete process.env['VSCODE_APPDATA'];
 				delete process.env['POSITRON_APPDATA'];
 			}
-		}
-	});
-	// --- End Positron ---
+		}));
+		const appDataDir = 'appdata-dir';
+		// process.env['VSCODE_APPDATA'] = appDataDir;
+		process.env['POSITRON_APPDATA'] = appDataDir;
+		// --- End Positron ---
 
-	ensureNoDisposablesAreLeakedInTestSuite();
+		const path = getUserDataPath(parseArgs(process.argv, OPTIONS), product.nameShort);
+		assert.ok(path.includes(appDataDir));
+	});
 });

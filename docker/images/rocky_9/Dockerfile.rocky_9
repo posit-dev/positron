@@ -46,6 +46,15 @@ ENV LIBGL_ALWAYS_SOFTWARE=1
 ENV QT_QUICK_BACKEND=software
 ENV QT_XCB_GL_INTEGRATION=none
 
+# Pin the Rocky repos to dl.rockylinux.org: the mirrorlist can pair an
+# up-to-date AppStream mirror with a stale BaseOS one, and dnf then cannot
+# resolve packages split across the two. The images are rebuilt rarely, so
+# the load on the official repos is small. $releasever keeps this on the
+# current 9.x point release.
+RUN sed -i -e 's|^mirrorlist=|#mirrorlist=|' \
+    -e 's|^#baseurl=http://dl.rockylinux.org/|baseurl=https://dl.rockylinux.org/|' \
+    /etc/yum.repos.d/rocky*.repo
+
 # Enable EPEL and CRB repositories. CRB (CodeReady Builder) is EL9's rename of
 # EL8's PowerTools; it carries the -devel packages EPEL builds against.
 # Pin [epel] to the primary mirror: the metalink round-robin keeps landing

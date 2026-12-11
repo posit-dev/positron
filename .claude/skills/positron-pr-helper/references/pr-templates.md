@@ -201,7 +201,7 @@ This PR adds comprehensive test coverage for [what's being tested]. The tests ve
 
 Run the new tests:
 ```bash
-npx playwright test [test-file-name] --project e2e-electron
+pnpm exec playwright test [test-file-name] --project e2e-electron
 ```
 ```
 

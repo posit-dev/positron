@@ -22,6 +22,7 @@ import { IContextKeyService } from '../../../../../platform/contextkey/common/co
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { ISizeService } from '../../../../../platform/theme/common/sizeService.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
@@ -55,6 +56,7 @@ describe('PositronHelpService', () => {
 		// internally and only affects the HTML the pane would render.
 		.stub(IFileService, { readFile: () => Promise.reject(new Error('not needed')) })
 		.stub(IThemeService, { onDidColorThemeChange: Event.None })
+		.stub(ISizeService, { onDidChangeSizes: Event.None, getSize: () => undefined })
 		.stub(IViewsService, { openView: () => Promise.resolve(null) })
 		.stub(IContextKeyService, new MockContextKeyService())
 		.stub(IRuntimeSessionService, { onDidChangeRuntimeState: Event.None, onDidChangeForegroundSession: Event.None })

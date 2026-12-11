@@ -4,8 +4,8 @@
 		"t": "source.python keyword.control.import.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -28,8 +28,8 @@
 		"t": "source.python keyword.control.import.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -64,8 +64,8 @@
 		"t": "source.python meta.class.python storage.type.class.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -208,8 +208,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -496,8 +496,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -652,8 +652,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -724,8 +724,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -808,8 +808,8 @@
 		"t": "source.python meta.function.python meta.function.parameters.python meta.lambda-function.python storage.type.function.lambda.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -952,8 +952,8 @@
 		"t": "source.python meta.function.python meta.function.parameters.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1000,8 +1000,8 @@
 		"t": "source.python meta.function.python meta.function.parameters.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1048,8 +1048,8 @@
 		"t": "source.python meta.function.python meta.function.parameters.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1144,8 +1144,8 @@
 		"t": "source.python meta.function.python meta.function.parameters.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1288,8 +1288,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1300,8 +1300,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1312,8 +1312,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1444,8 +1444,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1468,8 +1468,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1564,8 +1564,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1660,8 +1660,8 @@
 		"t": "source.python meta.function-call.python meta.function-call.arguments.python meta.lambda-function.python storage.type.function.lambda.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2632,8 +2632,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2776,8 +2776,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -2860,8 +2860,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -2908,8 +2908,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3112,8 +3112,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3280,8 +3280,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3316,8 +3316,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3424,8 +3424,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -3868,8 +3868,8 @@
 		"t": "source.python meta.class.python storage.type.class.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -3928,8 +3928,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4252,8 +4252,8 @@
 		"t": "source.python meta.function.python storage.type.function.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4396,8 +4396,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -4732,8 +4732,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -4900,8 +4900,8 @@
 		"t": "source.python meta.member.access.python meta.function-call.python meta.function-call.arguments.python string.regexp.quoted.single.python storage.type.string.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5224,8 +5224,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5284,8 +5284,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5512,8 +5512,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5536,8 +5536,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5668,8 +5668,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5692,8 +5692,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -5740,8 +5740,8 @@
 		"t": "source.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -6208,8 +6208,8 @@
 		"t": "source.python string.regexp.quoted.multi.python storage.type.string.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -6352,8 +6352,8 @@
 		"t": "source.python string.quoted.docstring.raw.multi.python storage.type.string.python",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -6412,8 +6412,8 @@
 		"t": "source.python string.quoted.docstring.raw.multi.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -6448,8 +6448,8 @@
 		"t": "source.python string.quoted.docstring.raw.multi.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -6484,8 +6484,8 @@
 		"t": "source.python string.quoted.docstring.raw.multi.python keyword.control.flow.python",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"

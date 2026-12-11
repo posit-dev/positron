@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import es from 'event-stream';
+import { through, merge, mapStreamSync } from './streams.ts';
 import fs from 'fs';
 // --- Start Positron ---
 // child_process is no longer imported directly; child processes are spawned via
@@ -14,16 +14,17 @@ import glob from 'glob';
 import { gulp, filter, rename, buffer, vinylZip, jsonEditor } from './gulp/facade.ts';
 import path from 'path';
 import crypto from 'crypto';
-import { Stream } from 'stream';
+import { Readable, Stream } from 'stream';
 import File from 'vinyl';
 import { createStatsStream } from './stats.ts';
 import * as util2 from './util.ts';
 import fancyLog from 'fancy-log';
 import ansiColors from 'ansi-colors';
 import * as jsoncParser from 'jsonc-parser';
-import { getProductionDependencies } from './dependencies.ts';
+import { getProductionDependencies, type IProductionDependency } from './dependencies.ts';
 import { type IExtensionDefinition, getExtensionStream } from './builtInExtensions.ts';
 import { fetchUrls, fetchGithub } from './fetch.ts';
+import minimatch from 'minimatch';
 import { createTsgoStream, spawnTsgo } from './tsgo.ts';
 // --- Start Positron ---
 // Spawn child processes via spawnWithRetry so transient macOS `spawn EBADF`
@@ -35,7 +36,7 @@ import watcher from './watch/index.ts';
 import os from 'os';
 import { getBootstrapExtensionStream } from './bootstrapExtensions.ts';
 import { isPrunedExtensionDependencyFile } from './positron-path-budget.ts';
-import { DUCKDB_EXTENSIONS, DUCKDB_RUNTIME_PACKAGES, DUCKDB_SOURCE_EXTENSION, assertDuckdbVersionsMatch, isDuckdbRuntimeFile } from './positron-duckdb-runtime.ts';
+import { DUCKDB_EXTENSIONS, DUCKDB_SOURCE_EXTENSION, assertDuckdbVersionsMatch, isDuckdbRuntimeFile } from './positron-duckdb-runtime.ts';
 // --- End Positron ---
 
 import { createRequire } from 'module';
@@ -45,12 +46,12 @@ const root = path.dirname(path.dirname(import.meta.dirname));
 // const commit = getVersion(root);
 // const sourceMappingURLBase = `https://main.vscode-cdn.net/sourcemaps/${commit}`;
 
-function minifyExtensionResources(input: Stream): Stream {
-	const jsonFilter = filter(['**/*.json', '**/*.code-snippets'], { restore: true });
+function minifyExtensionResources(input: Stream, patterns: string[] = ['**/*.json', '**/*.code-snippets']): Stream {
+	const jsonFilter = filter(patterns, { restore: true });
 	return input
 		.pipe(jsonFilter)
 		.pipe(buffer())
-		.pipe(es.mapSync((f: File) => {
+		.pipe(mapStreamSync((f: File) => {
 			const errors: jsoncParser.ParseError[] = [];
 			const value = jsoncParser.parse(f.contents!.toString('utf8'), errors, { allowTrailingComma: true });
 			if (errors.length === 0) {
@@ -67,7 +68,7 @@ function updateExtensionPackageJSON(input: Stream, update: (data: any) => any): 
 	return input
 		.pipe(packageJsonFilter)
 		.pipe(buffer())
-		.pipe(es.mapSync((f: File) => {
+		.pipe(mapStreamSync((f: File) => {
 			const data = JSON.parse(f.contents!.toString('utf8'));
 			f.contents = Buffer.from(JSON.stringify(update(data)));
 			return f;
@@ -96,36 +97,47 @@ const positronWebpackExtensions = new Set([
  * Stages one copy of the DuckDB runtime in `extensions/node_modules`. Applies the
  * same `.moduleignore` filters as the shared production dependencies. See
  * positron-duckdb-runtime.ts.
+ *
+ * With pnpm, the runtime packages are not all in the source extension's
+ * node_modules (`@duckdb/node-bindings` and its platform package are next to
+ * `@duckdb/node-api` in pnpm's store), so they are taken from the production
+ * dependencies of the source extension, laid out as a separate install of it.
  */
 function sharedDuckdbRuntimeStream(): Stream {
 	assertDuckdbVersionsMatch(path.join(root, 'extensions'));
-	const sourceRoot = path.join('extensions', DUCKDB_SOURCE_EXTENSION);
-	const src = DUCKDB_RUNTIME_PACKAGES.map(pkg => `${sourceRoot}/node_modules/${pkg}/**`);
-	return gulp.src(src, { base: sourceRoot, dot: true })
-		.pipe(rename(p => p.dirname = `extensions/${p.dirname}`))
+	const sourceRoot = path.join(root, 'extensions', DUCKDB_SOURCE_EXTENSION);
+	const runtimeDependencies = getProductionDependencies(sourceRoot)
+		.map(dependency => ({ dependency, relative: path.relative(sourceRoot, dependency.folder).split(path.sep).join('/') }))
+		.filter(({ relative }) => isDuckdbRuntimeFile(`${relative}/`));
+	return merge(
+		...runtimeDependencies.map(({ dependency, relative }) =>
+			getSharedExtensionDependencyStream(path.relative(root, dependency.source).split(path.sep).join('/'), `extensions/${relative}`))
+	)
 		.pipe(util2.cleanNodeModules(path.join(root, 'build', '.moduleignore')))
 		.pipe(util2.cleanNodeModules(path.join(root, 'build', `.moduleignore.${process.platform}`)));
 }
 // --- End Positron ---
+/**
+ * The esbuild scripts of the extensions whose build doesn't use `esbuild.mts`, with their arguments.
+ * With `typeCheckAfterBuild`, the type check runs after the script instead of alongside it.
+ */
+const esbuildScriptsByExtension: Record<string, { readonly script: string; readonly args: readonly string[]; readonly typeCheckAfterBuild?: boolean }> = {
+	// Builds the bundles that ship, without the test bundles that would make the integration tests run
+	// the extension tests too. The source maps go to `dist-sourcemaps`, which the product build uploads
+	// (see `build/azure-pipelines/copilot/upload-sourcemaps-steps.yml`). The script ends with Copilot's
+	// postinstall, which deletes and copies again `node_modules/@github/copilot/sdk`, whose declarations
+	// the type check reads.
+	'copilot': { script: '.esbuild.mts', args: ['--sourcemaps', '--shipped-bundles-only'], typeCheckAfterBuild: true },
+};
 
 function fromLocal(extensionPath: string, forWeb: boolean): Stream {
 
-	let esbuildConfigFileName = forWeb
+	const esbuildScript = !forWeb ? esbuildScriptsByExtension[path.basename(extensionPath)] : undefined;
+	const esbuildConfigFileName = esbuildScript?.script ?? (forWeb
 		? 'esbuild.browser.mts'
-		: 'esbuild.mts';
+		: 'esbuild.mts');
 
-	let hasEsbuild = fs.existsSync(path.join(extensionPath, esbuildConfigFileName));
-
-	// Fallback: check for .esbuild.mts/.esbuild.ts (used by extensions with their own build system, e.g. copilot)
-	if (!hasEsbuild && !forWeb) {
-		for (const fallback of ['.esbuild.mts', '.esbuild.ts']) {
-			if (fs.existsSync(path.join(extensionPath, fallback))) {
-				esbuildConfigFileName = fallback;
-				hasEsbuild = true;
-				break;
-			}
-		}
-	}
+	const hasEsbuild = fs.existsSync(path.join(extensionPath, esbuildConfigFileName));
 
 	// --- Start Positron ---
 	const webpackConfigFileName = forWeb
@@ -140,15 +152,14 @@ function fromLocal(extensionPath: string, forWeb: boolean): Stream {
 	let isBundled = false;
 
 	if (hasEsbuild) {
-		const isStandardEsbuild = !esbuildConfigFileName.startsWith('.');
-		input = isStandardEsbuild
-			? es.merge(
-				fromLocalEsbuild(extensionPath, esbuildConfigFileName),
-				// Standard esbuild extensions need a separate type check step
-				...getBuildRootsForExtension(extensionPath).map(root => typeCheckExtensionStream(root, forWeb)),
-			)
-			// Extensions with their own build system (e.g. .esbuild.mts) handle type checking internally
-			: fromLocalEsbuild(extensionPath, esbuildConfigFileName);
+		const typeCheckRoots = getBuildRootsForExtension(extensionPath);
+		input = esbuildScript?.typeCheckAfterBuild
+			? fromLocalEsbuild(extensionPath, esbuildConfigFileName, esbuildScript.args, () => Promise.all(typeCheckRoots.map(root => typeCheckExtension(root, forWeb))))
+			: merge(
+				fromLocalEsbuild(extensionPath, esbuildConfigFileName, esbuildScript?.args ?? []),
+				// Esbuild extensions need a separate type check step
+				...typeCheckRoots.map(root => typeCheckExtensionStream(root, forWeb)),
+			);
 		isBundled = true;
 		// --- Start Positron ---
 	} else if (hasWebpack) {
@@ -186,16 +197,67 @@ export function typeCheckExtensionStream(extensionPath: string, forWeb: boolean)
 	return createTsgoStream(tsconfigPath, { taskName: 'typechecking extension (tsgo)', noEmit: true });
 }
 
+
+/**
+ * A file of a packaged extension: `path` inside the extension and `localPath`, the file on disk
+ * (different for a dependency that pnpm hoisted out of the extension's `node_modules`).
+ */
+interface IExtensionFile {
+	readonly path: string;
+	readonly localPath: string;
+}
+
+// --- Start Positron ---
+// Positron streams the files sequentially with createSequentialFileStream instead (see
+// posit-dev/positron#14998), so this is unused.
+// function toVinylFiles(extensionPath: string, entries: readonly IExtensionFile[]): File[] {
+// 	return entries.map(entry => new File({
+// 		path: path.join(extensionPath, entry.path),
+// 		stat: fs.statSync(entry.localPath),
+// 		base: extensionPath,
+// 		contents: fs.createReadStream(entry.localPath)
+// 	}));
+// }
+// --- End Positron ---
+
+/**
+ * Finds the folder of an installed package the way Node.js resolves it from `fromFolder`. With
+ * pnpm's hoisted layout a package can be in the folder's own node_modules or in a parent's.
+ */
+function findPackageFolder(fromFolder: string, packageName: string): string {
+	for (let current = path.resolve(fromFolder); ; current = path.dirname(current)) {
+		const candidate = path.join(current, 'node_modules', packageName);
+		if (fs.existsSync(path.join(candidate, 'package.json'))) {
+			return candidate;
+		}
+		if (path.dirname(current) === current) {
+			throw new Error(`Cannot find package ${packageName} from ${fromFolder}`);
+		}
+	}
+}
+
 function fromLocalNormal(extensionPath: string): Stream {
 	const vsce = require('@vscode/vsce') as typeof import('@vscode/vsce');
-	const result = es.through();
+	const result = through();
+
+	// The extension is packaged as is, without its dependencies: pnpm can hoist them out of the
+	// extension's folder, where vsce doesn't look for them.
+	const packageJson = JSON.parse(fs.readFileSync(path.join(extensionPath, 'package.json'), 'utf8'));
+	const dependencies = [...Object.keys(packageJson.dependencies ?? {}), ...Object.keys(packageJson.optionalDependencies ?? {})];
+	if (dependencies.length > 0) {
+		throw new Error(`Extension ${path.basename(extensionPath)} has production dependencies (${dependencies.join(', ')}) but is packaged without bundling, so they would be missing. Bundle it with esbuild.mts (and esbuild.browser.mts for the web), or package its dependencies explicitly (packagedDependenciesByExtension in build/lib/extensions.ts).`);
+	}
 
 	// --- Start PWB: from Positron ---
 	// Replace vsce.listFiles with listExtensionFiles to queue the work
-	listExtensionFiles({ cwd: extensionPath, packageManager: vsce.PackageManager.Npm })
+	// --- Start Positron ---
+	// Stream the files sequentially (createSequentialFileStream) instead of opening a read stream
+	// for every file up front, to avoid exhausting the open-file limit. See posit-dev/positron#14998.
+	listExtensionFiles({ cwd: extensionPath, packageManager: vsce.PackageManager.None })
 		.then(fileNames => {
-			createSequentialFileStream(extensionPath, fileNames).pipe(result);
+			createSequentialFileStream(extensionPath, fileNames.map(fileName => ({ path: fileName, localPath: path.join(extensionPath, fileName) }))).pipe(result);
 		})
+	// --- End Positron ---
 		.catch(err => result.emit('error', err));
 	// --- End PWB: from Positron ---
 
@@ -216,7 +278,7 @@ function fromLocalNormal(extensionPath: string): Stream {
 // internally consistent, so shelling out there sidesteps the problem entirely.
 function fromLocalWebpack(extensionPath: string, webpackConfigFileName: string): Stream {
 	const vsce = require('@vscode/vsce') as typeof import('@vscode/vsce');
-	const result = es.through();
+	const result = through();
 	const extensionName = path.basename(extensionPath);
 
 	// Invoke webpack's JS entry directly with the current Node binary rather
@@ -228,7 +290,7 @@ function fromLocalWebpack(extensionPath: string, webpackConfigFileName: string):
 
 	if (!fs.existsSync(webpackJs)) {
 		setImmediate(() => result.emit('error', new Error(
-			`fromLocalWebpack: ${webpackJs} not found. Did you run 'npm install' in ${extensionName}?`
+			`fromLocalWebpack: ${webpackJs} not found. Did you run 'pnpm install'?`
 		)));
 		return result.pipe(createStatsStream(extensionName));
 	}
@@ -266,7 +328,7 @@ function fromLocalWebpack(extensionPath: string, webpackConfigFileName: string):
 		// stream for every file up front, matching fromLocalEsbuild and
 		// fromLocalNormal. Avoids exhausting the open-file limit (EMFILE/EBADF)
 		// when packaging extensions with many files. See posit-dev/positron#14998.
-		createSequentialFileStream(extensionPath, fileNames).pipe(result);
+		createSequentialFileStream(extensionPath, fileNames.map(fileName => ({ path: fileName, localPath: path.join(extensionPath, fileName) }))).pipe(result);
 	}).catch(err => {
 		console.error(extensionPath);
 		result.emit('error', err);
@@ -276,15 +338,37 @@ function fromLocalWebpack(extensionPath: string, webpackConfigFileName: string):
 }
 // --- End Positron ---
 
-function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string): Stream {
+/**
+ * Returns whether the `.vscodeignore` of an extension packages the file at `filePath` (a path with
+ * `/` separators, relative to the extension folder), like `vsce` does: a file is packaged unless a
+ * pattern ignores it, and a negated pattern (`!`) packages it again. A pattern without a wildcard in
+ * its last segment also matches the files in a folder of that name.
+ */
+export function createVscodeignoreFilter(extensionPath: string): (filePath: string) => boolean {
+	const ignoreFilePath = path.join(extensionPath, '.vscodeignore');
+	const patterns = fs.existsSync(ignoreFilePath)
+		? fs.readFileSync(ignoreFilePath, 'utf8').split(/[\r\n]/).map(line => line.trim()).filter(line => line && !line.startsWith('#'))
+		: [];
+	const allPatterns = [
+		...patterns,
+		...patterns.filter(pattern => !/(^|\/)[^/]*\*[^/]*$/.test(pattern)).map(pattern => pattern.endsWith('/') ? `${pattern}**` : `${pattern}/**`),
+	];
+	const ignored = allPatterns.filter(pattern => !pattern.startsWith('!'));
+	const negated = allPatterns.filter(pattern => pattern.startsWith('!')).map(pattern => pattern.slice(1));
+	const matches = (filePath: string, pattern: string) => minimatch(filePath, pattern, { dot: true });
+	return filePath => !ignored.some(pattern => matches(filePath, pattern)) || negated.some(pattern => matches(filePath, pattern));
+}
+
+function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string, esbuildArgs: readonly string[], afterBuild?: () => Promise<unknown>): Stream {
 	const vsce = require('@vscode/vsce') as typeof import('@vscode/vsce');
-	const result = es.through();
+	const result = through();
 	const extensionName = path.basename(extensionPath);
 
 	// Extensions built with esbuild can still externalize runtime dependencies.
 	// Ensure those externals are included in the packaged built-in extension.
 	const packagedDependenciesByExtension: Record<string, string[]> = {
 		'git': ['@vscode/fs-copyfile'],
+		'copilot': ['@github/copilot', '@vscode/copilot-typescript-server-plugin'],
 		// --- Start Positron ---
 		// The extension forks the language server from node_modules at
 		// runtime, so the package (and its native crypt32*.node and
@@ -295,6 +379,10 @@ function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string):
 	const packagedDependencies = packagedDependenciesByExtension[extensionName] ?? [];
 
 	const esbuildScript = path.join(extensionPath, esbuildConfigFileName);
+	// --- Start Positron ---
+	// The production dependencies that the extension ships in node_modules (see extensionsWithNpmDeps).
+	let npmDependencies: IProductionDependency[] = [];
+	// --- End Positron ---
 
 	// Run esbuild, then collect the files
 	// --- Start Positron ---
@@ -302,7 +390,7 @@ function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string):
 	// macOS `spawn EBADF` under a descriptor spike is retried rather than
 	// failing the build. See spawnRetry.ts. stderr is accumulated manually
 	// to preserve the original error-count reporting.
-	spawnWithRetry(process.argv[0], [esbuildScript], { cwd: extensionPath, stdio: ['ignore', 'pipe', 'pipe'] }).then(proc => new Promise<void>((resolve, reject) => {
+	spawnWithRetry(process.argv[0], [esbuildScript, ...esbuildArgs], { cwd: extensionPath, stdio: ['ignore', 'pipe', 'pipe'] }).then(proc => new Promise<void>((resolve, reject) => {
 		let stderr = '';
 		proc.stdout?.on('data', (data: Buffer) => {
 			fancyLog(`${ansiColors.green('esbuilding')}: ${data.toString('utf8')}`);
@@ -323,82 +411,112 @@ function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string):
 			}
 			return resolve();
 		});
-	})).then(() => {
+	})).then(() => afterBuild?.()).then(() => {
 		// After esbuild completes, collect all files using vsce
 
 		// The upstream strategy is currently to ignore external
-		// dependencies, and some built-in extensions (e.g. git) do not
-		// package correctly with the Npm strategy. However, several
-		// Positron extensions have npm dependencies that need to be
-		// packaged. This list is used to determine which extensions
-		// should be packaged with the Npm strategy.
+		// dependencies. However, several Positron extensions have npm
+		// dependencies that need to be packaged. This list is used to
+		// determine which extensions ship their production dependencies in
+		// node_modules. vsce's Npm strategy (`npm list --production`) can't read
+		// pnpm's layout, so the files are listed without dependencies and the
+		// dependencies are added below. Each of these extensions is a layout
+		// root in build/npm/dirs.ts, so that its dependencies are laid out as a
+		// separate install of the extension, as they were with npm.
 		const extensionsWithNpmDeps = [
 			'positron-duckdb',
 			'positron-data-driver-databricks',
 			'positron-data-driver-pins'
 		];
-
-		// If the extension has npm dependencies, use the Npm package manager
-		// dependency strategy.
 		const packageJsonConfig = require(path.join(extensionPath, 'package.json'));
-		const packageManager = extensionsWithNpmDeps.includes(packageJsonConfig.name) ?
-			vsce.PackageManager.Npm :
-			vsce.PackageManager.None;
+		npmDependencies = extensionsWithNpmDeps.includes(packageJsonConfig.name) ? getProductionDependencies(extensionPath) : [];
+		const packageManager = vsce.PackageManager.None;
 		// --- End Positron ---
 		// --- Start PWB ---
 		// Replace vsce.listFiles with listExtensionFiles to queue the work
 		return listExtensionFiles({ cwd: extensionPath, packageManager: packageManager });
 		// --- End PWB ---
 	}).then(fileNames => {
-		if (packagedDependencies.length > 0) {
-			const packagedDependencyFileNames = packagedDependencies.flatMap(dependency =>
-				glob.sync(path.join(extensionPath, 'node_modules', dependency, '**'), { nodir: true, dot: true })
-					.map(filePath => path.relative(extensionPath, filePath))
-					.filter(filePath => {
-						// Exclude non-.node files from build directories to avoid timestamp-sensitive
-						// artifacts (e.g. Makefile) that break macOS universal builds due to SHA mismatches.
-						const parts = filePath.split(path.sep);
-						const buildIndex = parts.indexOf('build');
-						if (buildIndex !== -1) {
-							return filePath.endsWith('.node');
-						}
-						return true;
-					})
-			);
-
-			fileNames = Array.from(new Set([...fileNames, ...packagedDependencyFileNames]));
+		const entries = new Map<string, IExtensionFile>(fileNames.map(fileName => [fileName, { path: fileName, localPath: path.join(extensionPath, fileName) }]));
+		// Like `vsce package`, which packages the files of the dependencies that the `.vscodeignore` selects.
+		const isPackaged = createVscodeignoreFilter(extensionPath);
+		for (const dependency of packagedDependencies) {
+			// The package can be hoisted out of the extension's node_modules; it is packaged at
+			// node_modules/<dependency> inside the extension. Only the package's own files are
+			// packaged: its dependencies (e.g. build-time node-addon-api) can be nested in it.
+			const dependencyFolder = findPackageFolder(extensionPath, dependency);
+			for (const localPath of glob.sync(path.join(dependencyFolder, '**'), { nodir: true, dot: true, ignore: path.join(dependencyFolder, 'node_modules', '**') })) {
+				const filePath = path.join('node_modules', dependency, path.relative(dependencyFolder, localPath));
+				// Exclude non-.node files from build directories to avoid timestamp-sensitive
+				// artifacts (e.g. Makefile) that break macOS universal builds due to SHA mismatches.
+				const parts = filePath.split(path.sep);
+				if (parts.indexOf('build') !== -1 && !filePath.endsWith('.node')) {
+					continue;
+				}
+				if (!isPackaged(parts.join('/'))) {
+					continue;
+				}
+				entries.set(filePath, { path: filePath, localPath });
+			}
 		}
 
 		// --- Start Positron ---
 		// esbuild writes the bundle to dist/, so nothing loads out/. It exists
 		// only when a local build daemon compiles the extension with tsc.
-		fileNames = fileNames.filter(fileName => !fileName.startsWith('out/'));
+		for (const filePath of [...entries.keys()]) {
+			if (filePath.startsWith('out/')) {
+				entries.delete(filePath);
+			}
+		}
+
+		// The extensions that ship their production dependencies in node_modules
+		// (see extensionsWithNpmDeps above). They are laid out as a separate
+		// install of the extension (it is a layout root in build/npm/dirs.ts), and
+		// read from pnpm's store. The .vscodeignore applies to them, as it did
+		// with vsce's Npm strategy.
+		for (const dependency of npmDependencies) {
+			const folder = path.relative(extensionPath, dependency.folder);
+			for (const localPath of glob.sync(path.join(dependency.source, '**'), { nodir: true, dot: true, ignore: path.join(dependency.source, 'node_modules', '**') })) {
+				const filePath = path.join(folder, path.relative(dependency.source, localPath));
+				if (isPackaged(filePath.split(path.sep).join('/'))) {
+					entries.set(filePath, { path: filePath, localPath });
+				}
+			}
+		}
 
 		// Remove the files in the production dependencies of the extension that
 		// no code loads at runtime. These extensions ship node_modules without
 		// change, and most of them have no .vscodeignore. As a result, the
 		// longest paths in the shipped tree were TypeScript declarations. See
 		// positron-path-budget.ts and posit-dev/positron#14702.
-		const prunedFileNames = fileNames.filter(fileName => !isPrunedExtensionDependencyFile(fileName));
-
-		if (prunedFileNames.length !== fileNames.length) {
-			fancyLog(`Pruned ${ansiColors.yellow(String(fileNames.length - prunedFileNames.length))} unused dependency files from ${ansiColors.cyan(extensionName)}`);
-			fileNames = prunedFileNames;
+		let pruned = 0;
+		for (const filePath of [...entries.keys()]) {
+			if (isPrunedExtensionDependencyFile(filePath)) {
+				entries.delete(filePath);
+				pruned++;
+			}
+		}
+		if (pruned > 0) {
+			fancyLog(`Pruned ${ansiColors.yellow(String(pruned))} unused dependency files from ${ansiColors.cyan(extensionName)}`);
 		}
 
 		// DuckDB ships once in the shared node_modules. See positron-duckdb-runtime.ts.
 		if (DUCKDB_EXTENSIONS.has(extensionName)) {
-			fileNames = fileNames.filter(fileName => !isDuckdbRuntimeFile(fileName));
+			for (const filePath of [...entries.keys()]) {
+				if (isDuckdbRuntimeFile(filePath)) {
+					entries.delete(filePath);
+				}
+			}
 		}
 
 		// Stream the files sequentially rather than eagerly opening a read
 		// stream for every file up front. Extensions with npm dependencies
-		// (e.g. positron-data-driver-databricks, which bundles @azure/msal-node)
-		// enumerate thousands of node_modules files here; opening a descriptor
-		// for all of them at once exhausts the open-file limit and fails the
-		// Windows build with EMFILE. createSequentialFileStream opens one file
-		// at a time, matching fromLocalNormal. See posit-dev/positron#14998.
-		createSequentialFileStream(extensionPath, fileNames).pipe(result);
+		// enumerate many node_modules files here; opening a descriptor for all
+		// of them at once exhausts the open-file limit and fails the Windows
+		// build with EMFILE. createSequentialFileStream opens one file at a
+		// time, matching fromLocalNormal. See posit-dev/positron#14998.
+		// Readable.from(toVinylFiles(extensionPath, [...entries.values()])).pipe(result);
+		createSequentialFileStream(extensionPath, [...entries.values()]).pipe(result);
 		// --- End Positron ---
 	}).catch(err => {
 		console.error(extensionPath);
@@ -537,7 +655,7 @@ export function fromVsix(vsixPath: string, { name: extensionName, version, sha25
 
 	return gulp.src(vsixPath)
 		.pipe(buffer())
-		.pipe(es.mapSync((f: File) => {
+		.pipe(mapStreamSync((f: File) => {
 			const hash = crypto.createHash('sha256');
 			hash.update(f.contents as Buffer);
 			const checksum = hash.digest('hex');
@@ -718,7 +836,7 @@ export function packageNativeLocalExtensionsStream(forWeb: boolean): Stream {
  * @returns a stream
  */
 export function packageAllLocalExtensionsStream(forWeb: boolean): Stream {
-	return es.merge([
+	return merge([
 		packageNonNativeLocalExtensionsStream(forWeb),
 		packageNativeLocalExtensionsStream(forWeb)
 	]);
@@ -749,7 +867,7 @@ function doPackageLocalExtensionsStream(forWeb: boolean, native: boolean): Strea
 	// Process the local extensions serially to avoid running out of file
 	// descriptors (EMFILE) when building.
 
-	const serialStream = es.through();
+	const serialStream = through();
 	const queue = [...localExtensionsDescriptions];
 
 	function processNext() {
@@ -764,7 +882,7 @@ function doPackageLocalExtensionsStream(forWeb: boolean, native: boolean): Strea
 		}
 		const stream = fromLocal(extension.path, forWeb)
 			.pipe(rename(p => p.dirname = `extensions/${extension.name}/${p.dirname}`))
-			.pipe(es.through(undefined, processNext));
+			.pipe(through(undefined, processNext));
 
 		stream.pipe(serialStream, { end: false });
 	}
@@ -779,13 +897,12 @@ function doPackageLocalExtensionsStream(forWeb: boolean, native: boolean): Strea
 		result = localExtensionsStream;
 	} else {
 		// also include shared production node modules
-		const productionDependencies = getProductionDependencies('extensions/');
-		const dependenciesSrc = productionDependencies.map(d => path.relative(root, d)).map(d => [`${d}/**`, `!${d}/**/{test,tests}/**`]).flat();
+		const dependenciesStreams = getSharedExtensionDependencyFolders().map(({ folder, destination }) => getSharedExtensionDependencyStream(folder, destination));
 
-		if (dependenciesSrc.length) {
-			result = es.merge(
+		if (dependenciesStreams.length) {
+			result = merge(
 				localExtensionsStream,
-				gulp.src(dependenciesSrc, { base: '.' })
+				merge(...dependenciesStreams)
 					.pipe(util2.cleanNodeModules(path.join(root, 'build', '.moduleignore')))
 					.pipe(util2.cleanNodeModules(path.join(root, 'build', `.moduleignore.${process.platform}`))));
 		} else {
@@ -796,7 +913,7 @@ function doPackageLocalExtensionsStream(forWeb: boolean, native: boolean): Strea
 		// The DuckDB extensions are all non-native, so stage their shared
 		// runtime in the same pass that leaves out their own copies.
 		if (!native) {
-			result = es.merge(result, sharedDuckdbRuntimeStream());
+			result = merge(result, sharedDuckdbRuntimeStream());
 		}
 		// --- End Positron ---
 	}
@@ -807,47 +924,98 @@ function doPackageLocalExtensionsStream(forWeb: boolean, native: boolean): Strea
 	);
 }
 
+const sharedTypeScriptDestination = 'extensions/node_modules/typescript';
+const unusedTypeScriptLibFiles = new Set([
+	'tsc.js',
+	'_tsc.js',
+	'tsc6.js',
+	'_tsc6.js',
+	'typescriptServices.js',
+	'_typescriptServices.js',
+]);
+
 /**
- * Package the built-in copilot extension specifically.
- * This is used by non-CI local builds where copilot is not downloaded as a VSIX
- * but must be compiled from source and included in the build.
+ * Whether the built-in extensions need the file at `relativePath` (a path with `/` separators,
+ * relative to the package folder) of the TypeScript that they share. They use only `package.json`
+ * and the files in `lib`, and of those neither the compiler (`tsc`), nor the `typescriptServices`
+ * bundle, nor the type declarations other than the standard library's, `typescript.d.ts` and
+ * `protocol.d.ts`. `.moduleignore` leaves out more of them when the product is packaged.
+ */
+export function isPackagedTypeScriptFile(relativePath: string): boolean {
+	const [first, second, ...rest] = relativePath.split('/');
+	if (relativePath === '' || (first === 'package.json' && second === undefined)) {
+		return true;
+	}
+	if (first !== 'lib') {
+		return false;
+	}
+	if (second === undefined || rest.length > 0) {
+		return true;
+	}
+	if (unusedTypeScriptLibFiles.has(second)) {
+		return false;
+	}
+	return !second.endsWith('.d.ts') || second === 'lib.d.ts' || /^lib\..*\.d\.ts$/.test(second) || second === 'protocol.d.ts' || second === 'typescript.d.ts';
+}
+
+/**
+ * Returns the production dependencies of `extensions/package.json` (shared by the built-in
+ * extensions) with their destination in the build: their folder in the layout of `extensions`
+ * (`extensions/node_modules/...`, see `layoutRoots` in `build/npm/dirs.ts`). `folder` holds the
+ * files of the package (in pnpm's virtual store with the isolated linker).
+ */
+function getSharedExtensionDependencyFolders(): { folder: string; destination: string }[] {
+	const extensionsNodeModules = path.join(root, 'extensions', 'node_modules');
+	const result = new Map<string, string>();
+	for (const { folder, source } of getProductionDependencies('extensions/')) {
+		const relative = path.relative(extensionsNodeModules, folder);
+		if (relative.startsWith('..')) {
+			throw new Error(`Unexpected location of a shared extension dependency: ${folder}`);
+		}
+		const destination = path.posix.join('extensions', 'node_modules', relative.split(path.sep).join('/'));
+		const existing = result.get(destination);
+		if (existing && existing !== source) {
+			throw new Error(`Shared extension dependencies ${existing} and ${source} would both be packaged at ${destination}`);
+		}
+		result.set(destination, source);
+	}
+	return [...result].map(([destination, folder]) => ({ folder: path.relative(root, folder).split(path.sep).join('/'), destination }));
+}
+
+/**
+ * Returns the files of a shared extension dependency, read from `folder` and placed at
+ * `destination`. The files are moved rather than renamed, so that the filters that follow match
+ * their packaged path, and not the folder of the package in pnpm's virtual store (`.pnpm`).
+ */
+export function getSharedExtensionDependencyStream(folder: string, destination: string): Stream {
+	return gulp.src([`${folder}/**`, `!${folder}/**/{test,tests}/**`], { base: folder })
+		.pipe(filter(file => destination !== sharedTypeScriptDestination || isPackagedTypeScriptFile(file.relative.split(path.sep).join('/'))))
+		.pipe(mapStreamSync((file: File) => {
+			const relative = file.relative;
+			file.base = file.cwd;
+			file.path = path.join(file.cwd, destination, relative);
+			return file;
+		}));
+}
+
+/**
+ * Packages the built-in Copilot extension like the other local extensions (see
+ * {@link doPackageLocalExtensionsStream}), on its own because the platform Compile jobs build it
+ * after preparing it (see `build/azure-pipelines/copilot/builtin-steps.yml`). Its packaged
+ * dependencies hold the parts of `node_modules` that Copilot loads at runtime, with the native files
+ * of the build machine, which packaging the product replaces with those of the target platform (see
+ * `prepareBuiltInCopilotRipgrepShim` in `copilot.ts`).
  */
 export function packageCopilotExtensionStream(): Stream {
 	const extensionPath = path.join(root, 'extensions', 'copilot');
 	if (!fs.existsSync(extensionPath)) {
-		return es.readArray([]);
+		return Readable.from([]);
 	}
 
-	const localExtensionsStream = minifyExtensionResources(
+	return minifyExtensionResources(
 		fromLocal(extensionPath, false)
 			.pipe(rename(p => p.dirname = `extensions/copilot/${p.dirname}`))
-	);
-
-	const productionDependencies = getProductionDependencies('extensions/copilot');
-	const dependenciesSrc = productionDependencies.map(d => path.relative(root, d)).map(d => [`${d}/**`, `!${d}/**/{test,tests}/**`]).flat();
-
-	// --- Start PWB: keep the extension's own @github/copilot package ---
-	// build/.moduleignore strips `@github/copilot/**` because the agent host uses the runtime
-	// bundled with @github/copilot-sdk. The built-in Copilot extension still loads
-	// `@github/copilot/sdk` at runtime, and prepareBuiltInCopilotRipgrepShim materializes native
-	// files into that folder. Upstream CI ships the extension from a VSIX so it is unaffected, but
-	// local builds (which PWB uses) would otherwise drop the package. Package it separately,
-	// stripping only the standalone CLI payloads the extension doesn't use.
-	const extensionCopilotPackage = path.relative(root, path.join(extensionPath, 'node_modules', '@github', 'copilot'));
-	const extensionCopilotPackageSrc = [
-		`${extensionCopilotPackage}/**`,
-		...['prebuilds', 'clipboard', 'ripgrep', 'pvrecorder', 'foundry-local-sdk', 'mxc-bin', 'sharp'].map(dir => `!${extensionCopilotPackage}/${dir}/**`),
-		`!${extensionCopilotPackage}/**/keytar.node`,
-	];
-
-	return es.merge(
-		localExtensionsStream,
-		gulp.src([...dependenciesSrc, `!${extensionCopilotPackage}/**`], { base: '.' })
-			.pipe(util2.cleanNodeModules(path.join(root, 'build', '.moduleignore')))
-			.pipe(util2.cleanNodeModules(path.join(root, 'build', `.moduleignore.${process.platform}`))),
-		gulp.src(extensionCopilotPackageSrc, { base: '.', allowEmpty: true })
 	).pipe(util2.setExecutableBit(['**/*.sh']));
-	// --- End PWB ---
 }
 
 export function packageMarketplaceExtensionsStream(forWeb: boolean): Stream {
@@ -856,7 +1024,7 @@ export function packageMarketplaceExtensionsStream(forWeb: boolean): Stream {
 		...(forWeb ? webBuiltInExtensions : [])
 	];
 	const marketplaceExtensionsStream = minifyExtensionResources(
-		es.merge(
+		merge(
 			...marketplaceExtensionsDescriptions
 				.map(extension => {
 					const src = getExtensionStream(extension).pipe(rename(p => p.dirname = `extensions/${p.dirname}`));
@@ -878,7 +1046,7 @@ export function packageMarketplaceExtensionsStream(forWeb: boolean): Stream {
 
 // --- Start Positron ---
 export function packageBootstrapExtensionsStream(): Stream {
-	return es.merge(
+	return merge(
 		...bootstrapExtensions
 			.map(extension => {
 				const src = getBootstrapExtensionStream(extension).pipe(rename(p => {
@@ -1017,6 +1185,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
 	{ script: 'markdown-math/esbuild.notebook.mts', tsconfig: 'markdown-math/notebook/tsconfig.json' },
 	{ script: 'mermaid-markdown-features/esbuild.webview.mts', tsconfig: 'mermaid-markdown-features/preview-src/tsconfig.json' },
 	{ script: 'notebook-renderers/esbuild.notebook.mts', tsconfig: 'notebook-renderers/tsconfig.json' },
+	{ script: 'pdf-preview/esbuild.webview.mts', tsconfig: 'pdf-preview/preview-src/tsconfig.json' },
 	{ script: 'simple-browser/esbuild.webview.mts', tsconfig: 'simple-browser/preview-src/tsconfig.json' },
 	// --- Start Positron ---
 	{ script: 'positron-ipywidgets/renderer/esbuild.js', tsconfig: 'positron-ipywidgets/renderer/tsconfig.json' },
@@ -1041,9 +1210,8 @@ const generatedMediaOutputDirectories = [
 	'markdown-language-features/markdown-editor-out',
 	'markdown-language-features/notebook-out',
 	'markdown-math/notebook-out',
-	'mermaid-markdown-features/chat-webview-out',
-	'mermaid-markdown-features/markdown-preview-out',
-	'mermaid-markdown-features/notebook-out',
+	// Upstream 1.149 merged the three mermaid outputs into webview-out (see its esbuild.webview.mts).
+	'mermaid-markdown-features/webview-out',
 	'notebook-renderers/renderer-out',
 ];
 
@@ -1053,16 +1221,16 @@ const generatedMediaOutputDirectories = [
  * `createSequentialFileStream` opens the next file only after something reads
  * the current one, so a filter later in the stream would stall the build.
  */
-function withoutGeneratedMediaFiles(extensionPath: string, fileNames: string[]): string[] {
+function withoutGeneratedMediaFiles(extensionPath: string, entries: readonly IExtensionFile[]): IExtensionFile[] {
 	const extensionName = path.basename(extensionPath);
 	const prefixes = generatedMediaOutputDirectories
 		.filter(dir => dir.startsWith(`${extensionName}/`))
 		.map(dir => `${dir.slice(extensionName.length + 1)}/`);
 	if (prefixes.length === 0) {
-		return [...fileNames];
+		return [...entries];
 	}
-	return fileNames.filter(fileName => {
-		const posixFileName = fileName.split(path.sep).join('/');
+	return entries.filter(entry => {
+		const posixFileName = entry.path.split(path.sep).join('/');
 		return !prefixes.some(prefix => posixFileName.startsWith(prefix));
 	});
 }
@@ -1102,7 +1270,7 @@ function watchTypeCheckExtensionMedia(tsconfigPath: string, config: { taskName: 
 			// Always emit 'end' (even on tsgo error) so the debounce resets to idle
 			// and can process future file changes. Errors are already logged by
 			// spawnTsgo's runReporter, so swallowing the stream error is safe.
-			const result = es.through();
+			const result = through();
 			tsgoStream.on('end', () => result.emit('end'));
 			tsgoStream.on('error', () => result.emit('end'));
 			return result;
@@ -1135,12 +1303,13 @@ export function getBuildRootsForExtension(extensionPath: string): string[] {
  * running out of file descriptors (EMFILE) when building.
  *
  * @param extensionPath The root path of the extension
- * @param fileNames The list of file names to emit, relative to `extensionPath`
+ * @param entries The files to emit: each one's path relative to `extensionPath`, and the file on
+ *   disk to read it from (outside the extension for a dependency in pnpm's store)
  * @returns A stream that emits the files in order
  */
-function createSequentialFileStream(extensionPath: string, fileNames: string[]): Stream {
-	const stream = es.through();
-	const queue = withoutGeneratedMediaFiles(extensionPath, fileNames);
+function createSequentialFileStream(extensionPath: string, entries: readonly IExtensionFile[]): Stream {
+	const stream = through();
+	const queue = withoutGeneratedMediaFiles(extensionPath, entries);
 	let ended = false;
 
 	const finish = () => {
@@ -1169,11 +1338,11 @@ function createSequentialFileStream(extensionPath: string, fileNames: string[]):
 			return;
 		}
 
-		const relativePath = queue.shift()!;
-		const absolutePath = path.join(extensionPath, relativePath);
+		const entry = queue.shift()!;
+		const absolutePath = path.join(extensionPath, entry.path);
 		let stats: fs.Stats;
 		try {
-			stats = fs.statSync(absolutePath);
+			stats = fs.statSync(entry.localPath);
 		} catch (error) {
 			ended = true;
 			queue.length = 0;
@@ -1183,7 +1352,7 @@ function createSequentialFileStream(extensionPath: string, fileNames: string[]):
 
 		let fileStream: fs.ReadStream;
 		try {
-			fileStream = fs.createReadStream(absolutePath);
+			fileStream = fs.createReadStream(entry.localPath);
 		} catch (error) {
 			ended = true;
 			queue.length = 0;
@@ -1358,7 +1527,7 @@ export async function copyExtensionBinaries(outputRoot: string) {
 
 		// Copy each set of binaries from the source to the destination. The
 		// destination keeps the source's file mode, including the executable bit.
-		es.merge(
+		merge(
 			...binaryMetadata.map((bin: any) => {
 				const srcLoc = path.resolve('extensions', bin.base, bin.from);
 				const destLoc = path.resolve(outputRoot, bin.base, bin.to);

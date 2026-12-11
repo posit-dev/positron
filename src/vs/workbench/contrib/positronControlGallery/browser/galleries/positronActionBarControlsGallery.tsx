@@ -59,7 +59,7 @@ const CheckKnob = (props: {
  */
 const PreviewBar = (props: PropsWithChildren) => (
 	<PositronActionBarContextProvider>
-		{/* eslint-disable-next-line no-restricted-syntax -- the harness shows one control at a fixed width; overflow behavior is PositronDynamicActionBar's concern, not what this fixture is for. */}
+		{/* eslint-disable-next-line eslint-js/no-restricted-syntax -- the harness shows one control at a fixed width; overflow behavior is PositronDynamicActionBar's concern, not what this fixture is for. */}
 		<PositronActionBar borderBottom borderTop paddingLeft={8} paddingRight={8}>
 			{props.children}
 		</PositronActionBar>

@@ -36,7 +36,7 @@ its work by hand, that is [`script-fallbacks.md`](script-fallbacks.md) instead.
 ## `resolve-test-key.js`
 
 Turns a loose test reference into an exact `testName|||specPath` key by reading
-the hierarchy from `npx playwright test --list` (~2s, all projects, deduped --
+the hierarchy from `pnpm exec playwright test --list` (~2s, all projects, deduped --
 the key has no project dimension). Takes the input as a leading positional or
 `--input`; no other flags.
 

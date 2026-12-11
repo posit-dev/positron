@@ -23,6 +23,7 @@ import { EditorGroupColumn, editorGroupToColumn } from '../../services/editor/co
 import { IEditorService } from '../../services/editor/common/editorService.js';
 import { IEditorGroupsService } from '../../services/editor/common/editorGroupsService.js';
 import { ITextFileService } from '../../services/textfile/common/textfiles.js';
+import { IFilesConfigurationService } from '../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IWorkbenchEnvironmentService } from '../../services/environment/common/environmentService.js';
 import { IWorkingCopyFileService } from '../../services/workingCopy/common/workingCopyFileService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
@@ -43,11 +44,13 @@ import { IHiddenTextEditorRegistration, IMainThreadHiddenEditorManager, MainPosi
 class TextEditorSnapshot {
 
 	readonly id: string;
+	readonly model: ITextModel;
 
 	constructor(
 		readonly editor: IActiveCodeEditor,
 	) {
-		this.id = `${editor.getId()},${editor.getModel().id}`;
+		this.model = editor.getModel();
+		this.id = `${editor.getId()},${this.model.id}`;
 	}
 }
 
@@ -131,7 +134,7 @@ class MainThreadDocumentAndEditorStateComputer {
 		@IPaneCompositePartService private readonly _paneCompositeService: IPaneCompositePartService,
 	) {
 		this._modelService.onModelAdded(this._updateStateOnModelAdd, this, this._toDispose);
-		this._modelService.onModelRemoved(_ => this._updateState(), this, this._toDispose);
+		this._modelService.onModelRemoved(this._updateStateOnModelRemove, this, this._toDispose);
 		this._editorService.onDidActiveEditorChange(_ => this._updateState(), this, this._toDispose);
 
 		this._codeEditorService.onCodeEditorAdd(this._onDidAddEditor, this, this._toDispose);
@@ -188,6 +191,37 @@ class MainThreadDocumentAndEditorStateComputer {
 
 		this._onDidChangeState(new DocumentAndEditorStateDelta(
 			[], [model],
+			[], [],
+			undefined, undefined
+		));
+	}
+
+	private _updateStateOnModelRemove(model: ITextModel): void {
+		if (!this._currentState) {
+			// too early
+			this._updateState();
+			return;
+		}
+
+		if (!this._currentState.documents.has(model)) {
+			// not synchronized (too large, simple widget), nothing to remove
+			return;
+		}
+
+		for (const snapshot of this._currentState.textEditors.values()) {
+			if (snapshot.model === model) {
+				// an editor shows this model, compute the full state
+				this._updateState();
+				return;
+			}
+		}
+
+		// small (fast) delta, avoids recomputing the full state for each
+		// removed model which is quadratic when many models are disposed at once
+		this._currentState.documents.delete(model);
+
+		this._onDidChangeState(new DocumentAndEditorStateDelta(
+			[model], [],
 			[], [],
 			undefined, undefined
 		));
@@ -308,12 +342,13 @@ export class MainThreadDocumentsAndEditors extends Disposable implements IMainTh
 		@IClipboardService private readonly _clipboardService: IClipboardService,
 		@IPathService pathService: IPathService,
 		@IConfigurationService configurationService: IConfigurationService,
-		@IQuickDiffModelService quickDiffModelService: IQuickDiffModelService
+		@IQuickDiffModelService quickDiffModelService: IQuickDiffModelService,
+		@IFilesConfigurationService filesConfigurationService: IFilesConfigurationService
 	) {
 		super();
 		this._proxy = extHostContext.getProxy(ExtHostContext.ExtHostDocumentsAndEditors);
 
-		this._mainThreadDocuments = this._register(new MainThreadDocuments(extHostContext, this._modelService, this._textFileService, fileService, textModelResolverService, environmentService, uriIdentityService, workingCopyFileService, pathService));
+		this._mainThreadDocuments = this._register(new MainThreadDocuments(extHostContext, this._modelService, this._textFileService, fileService, filesConfigurationService, textModelResolverService, environmentService, uriIdentityService, workingCopyFileService, pathService));
 		extHostContext.set(MainContext.MainThreadDocuments, this._mainThreadDocuments);
 
 		this._mainThreadEditors = this._register(new MainThreadTextEditors(this, extHostContext, codeEditorService, this._editorService, this._editorGroupService, configurationService, quickDiffModelService, uriIdentityService));
@@ -383,7 +418,9 @@ export class MainThreadDocumentsAndEditors extends Disposable implements IMainTh
 
 			// second update dependent document/editor states
 			removedDocuments.forEach(this._mainThreadDocuments.handleModelRemoved, this._mainThreadDocuments);
-			delta.addedDocuments.forEach(this._mainThreadDocuments.handleModelAdded, this._mainThreadDocuments);
+			delta.addedDocuments.forEach((model, index) => {
+				this._mainThreadDocuments.handleModelAdded(model, extHostDelta.addedDocuments?.[index]?.isReadonly);
+			});
 
 			removedEditors.forEach(this._mainThreadEditors.handleTextEditorRemoved, this._mainThreadEditors);
 			addedEditors.forEach(this._mainThreadEditors.handleTextEditorAdded, this._mainThreadEditors);
@@ -398,6 +435,7 @@ export class MainThreadDocumentsAndEditors extends Disposable implements IMainTh
 			EOL: model.getEOL(),
 			languageId: model.getLanguageId(),
 			isDirty: this._textFileService.isDirty(model.uri),
+			isReadonly: this._mainThreadDocuments.isDocumentReadonly(model.uri),
 			encoding: this._textFileService.getEncoding(model.uri)
 		};
 	}

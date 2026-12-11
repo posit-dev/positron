@@ -18,10 +18,10 @@
 # CACHING STRATEGY (Volatile/Stable Split):
 #
 # VOLATILE CACHE (~1GB):
-#   • Extensions: python, assistant, r
+#   • Extensions: python, r
 #   • Change frequency: 71% of PRs (1,282 changes / 6 months)
 #   • Invalidates often but fast to rebuild
-#   • NOTE: Extension list defined in build/npm/dirs.ts (single source of truth)
+#   • NOTE: Extension list defined in .github/cache-scripts/volatile-extensions.sh
 #
 # STABLE CACHE (~2-3GB):
 #   • Extensions: All others (~25+ extensions)
@@ -29,8 +29,16 @@
 #   • Invalidates rarely, big CI time savings
 #
 # SINGLE SOURCE OF TRUTH:
-# Volatile extension list: build/npm/dirs.ts (volatileExtensions array)
+# Volatile extension list: .github/cache-scripts/volatile-extensions.sh
 # This script reads from that file - never modify the list here!
+#
+# PNPM LOCKFILE:
+# The root pnpm-lock.yaml (with pnpm-workspace.yaml and .pnpmfile.mjs) is
+# folded into both keys. pnpm fills an extension's node_modules with links into
+# the root node_modules/.pnpm, whose folder names carry the package versions. CI
+# skips the install only when every cache hits, so an extension cache saved with
+# another lockfile would restore links that point at folders the core cache no
+# longer has.
 #
 # NODE.JS VERSION:
 # Extension caches do NOT include Node.js version in keys (unlike npm-core).
@@ -73,10 +81,12 @@ done
 # ============================================================================
 # SECTION 2: Load Configuration
 # ============================================================================
-# Load volatile extensions list from single source of truth (build/npm/dirs.ts).
-# This ensures we never get out of sync between this script and the actual build.
+# Load volatile extensions list from single source of truth (volatile-extensions.sh).
+# This ensures we never get out of sync between this script and cache-paths.sh.
 
-VOLATILE_EXTENSIONS_RAW=$(node -e "const {volatileExtensions} = require('./build/npm/dirs.ts'); console.log(volatileExtensions.join('\n'))")
+# shellcheck source=volatile-extensions.sh
+source "$(dirname "${BASH_SOURCE[0]}")/volatile-extensions.sh"
+VOLATILE_EXTENSIONS_RAW="$VOLATILE_EXTENSIONS_LIST"
 
 # Convert to bash array for easier processing
 VOLATILE_EXTENSIONS=()
@@ -84,7 +94,7 @@ while IFS= read -r line; do
 	VOLATILE_EXTENSIONS+=("$line")
 done <<< "$VOLATILE_EXTENSIONS_RAW"
 
-echo "Loaded ${#VOLATILE_EXTENSIONS[@]} volatile extensions from build/npm/dirs.ts"
+echo "Loaded ${#VOLATILE_EXTENSIONS[@]} volatile extensions from volatile-extensions.sh"
 
 # Get all git submodules in extensions/ and .vscode/
 # (e.g., positron-copilot-chat is a submodule we need to track)
@@ -107,9 +117,10 @@ fi
 # Hash all package.json files to detect dependency changes.
 #
 # Why package.json and not package-lock.json?
-# Lock files are modified during npm install (postinstall updates), making them
-# unsuitable for cache keys. package.json only changes when dependencies are
-# intentionally added/removed/updated.
+# The extensions have no lockfiles of their own: the root pnpm-lock.yaml pins
+# their dependencies, and it is folded in separately (see SECTION 5.5).
+# package.json only changes when dependencies are intentionally
+# added/removed/updated.
 #
 # Why `tr '\n' '\0' | xargs -0 cat` instead of `xargs cat`?
 # Some vendored fixtures can have spaces in their paths (e.g. a test fixture
@@ -260,6 +271,15 @@ else
 fi
 
 # ============================================================================
+# SECTION 5.5: Hash Component 4 - Root pnpm install files
+# ============================================================================
+# See "PNPM LOCKFILE" above. Missing files hash as empty.
+
+echo "Hashing root pnpm install files..."
+PNPM_FILES_HASH=$(for f in pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.mjs; do echo "== $f"; cat "$f" 2>/dev/null || true; done | sha256sum | cut -d' ' -f1)
+echo "  -> pnpm install files: $PNPM_FILES_HASH"
+
+# ============================================================================
 # SECTION 6: Combine & Output Final Hash
 # ============================================================================
 # Combine all three components into a single deterministic hash.
@@ -267,7 +287,7 @@ fi
 
 echo "Generating final hash..."
 
-EXTENSIONS_HASH=$(echo "${FILES_HASH}-${GIT_TREE_HASH}-${SUBMODULE_SHAS}" | sha256sum | cut -d' ' -f1)
+EXTENSIONS_HASH=$(echo "${FILES_HASH}-${GIT_TREE_HASH}-${SUBMODULE_SHAS}-${PNPM_FILES_HASH}" | sha256sum | cut -d' ' -f1)
 
 # Validate hash is not empty
 if [ -z "$EXTENSIONS_HASH" ]; then
@@ -283,9 +303,9 @@ fi
 # Show human-readable summary
 FILTER_DESC=""
 if [ "$FILTER" == "volatile" ]; then
-	FILTER_DESC=" (VOLATILE: python, assistant, r)"
+	FILTER_DESC=" (VOLATILE: python, r)"
 elif [ "$FILTER" == "stable" ]; then
-	FILTER_DESC=" (STABLE: all except python, assistant, r)"
+	FILTER_DESC=" (STABLE: all except python, r)"
 fi
 
 echo ""
@@ -295,3 +315,4 @@ echo "  Components:"
 echo "    • package.json: $FILES_HASH"
 echo "    • git tree:     $GIT_TREE_HASH"
 echo "    • submodules:   ${SUBMODULE_SHAS:-none}"
+echo "    - pnpm files:   $PNPM_FILES_HASH"

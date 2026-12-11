@@ -80,7 +80,8 @@ export const openWindowCommand = (accessor: ServicesAccessor, toOpen: IWindowOpe
 
 export const newWindowCommand = (accessor: ServicesAccessor, options?: IOpenEmptyWindowOptions) => {
 	const hostService = accessor.get(IHostService);
-	hostService.openWindow(options);
+	// Only the Sessions view opens a window in Agents mode, not callers of this command
+	hostService.openWindow(options && { ...options, agentsModeScope: undefined });
 };
 
 // Command registration
@@ -765,6 +766,7 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 				pinned: true
 			},
 			languageId: args?.languageId,
+			untitledOrigin: 'newFileCommand',
 		});
 	}
 });

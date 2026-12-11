@@ -4467,7 +4467,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			return;
 		}
 		const attribution = this._submittingAttribution ??
-			{ source: CodeAttributionSource.Interactive };
+		{ source: CodeAttributionSource.Interactive };
 		this._runtimeItemSubmittingInput = new RuntimeItemPendingInput(
 			generateUuid(),
 			this._session?.dynState.inputPrompt ?? '',

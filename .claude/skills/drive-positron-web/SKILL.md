@@ -129,16 +129,16 @@ When inspecting the page:
 Open the reported URL with a literal session name and reuse it for every command:
 
 ```bash
-npx @playwright/cli -s=posweb open "$URL"
-npx @playwright/cli -s=posweb snapshot
-npx @playwright/cli -s=posweb find "Run Cell"
-npx @playwright/cli -s=posweb click e153
-npx @playwright/cli -s=posweb highlight e153
-npx @playwright/cli -s=posweb \
+pnpm exec playwright-cli -s=posweb open "$URL"
+pnpm exec playwright-cli -s=posweb snapshot
+pnpm exec playwright-cli -s=posweb find "Run Cell"
+pnpm exec playwright-cli -s=posweb click e153
+pnpm exec playwright-cli -s=posweb highlight e153
+pnpm exec playwright-cli -s=posweb \
 	screenshot --hires --filename="$PWD/shots/01.png"
-npx @playwright/cli -s=posweb console
-npx @playwright/cli -s=posweb requests
-npx @playwright/cli -s=posweb \
+pnpm exec playwright-cli -s=posweb console
+pnpm exec playwright-cli -s=posweb requests
+pnpm exec playwright-cli -s=posweb \
 	eval '(() => document.title)()'
 ```
 

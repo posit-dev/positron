@@ -3,7 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+// --- Start Positron ---
+// getActiveElement, isAncestorOfActiveElement and isHTMLElement are only used by the agents banner, which Positron omits.
+// import { $, Dimension, addDisposableListener, append, clearNode, getActiveElement, isAncestorOfActiveElement, isHTMLElement, reset } from '../../../../base/browser/dom.js';
 import { $, Dimension, addDisposableListener, append, clearNode, reset } from '../../../../base/browser/dom.js';
+// --- End Positron ---
 import { renderFormattedText } from '../../../../base/browser/formattedTextRenderer.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
@@ -20,6 +24,11 @@ import { KeyCode } from '../../../../base/common/keyCodes.js';
 import { splitRecentLabel } from '../../../../base/common/labels.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ILink, LinkedText } from '../../../../base/common/linkedText.js';
+// --- Start Positron ---
+// autorun, derived and observableFromEvent are only used by the agents banner, which Positron omits.
+// import { autorun, derived, observableFromEvent, observableValue } from '../../../../base/common/observable.js';
+import { observableValue } from '../../../../base/common/observable.js';
+// --- End Positron ---
 import { parse } from '../../../../base/common/marshalling.js';
 import { Schemas, matchesScheme } from '../../../../base/common/network.js';
 import { OS } from '../../../../base/common/platform.js';
@@ -37,6 +46,7 @@ import { ConfigurationTarget, IConfigurationService } from '../../../../platform
 import { ContextKeyExpr, ContextKeyExpression, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 // --- Start Positron ---
 // Only used by the upstream agents banner, which Positron omits.
+// import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 // import { IDefaultAccountService } from '../../../../platform/defaultAccount/common/defaultAccount.js';
 // --- End Positron ---
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -81,8 +91,13 @@ import { GettingStartedIndexList } from './gettingStartedList.js';
 // --- Start Positron ---
 // Upstream imports for the agents app promotion banner; not used in Positron.
 // import { createAgentsBanner } from '../../chat/browser/agentSessions/agentSessionsBanner.js';
+// import { AgentsWindowGraphic, AgentsWindowGraphicDesign } from '../../chat/browser/agentSessions/agentsWindowGraphic.js';
+// import { WelcomeSignInCard } from '../../chat/browser/agentSessions/welcomeSignInCard.js';
+// import { AgentsWindowGraphicVariant, getWelcomePageCardSurface, WelcomeSignInStyle } from '../../chat/common/constants.js';
 // import { IChatEntitlementService } from '../../../services/chat/common/chatEntitlementService.js';
 // --- End Positron ---
+import { GettingStartedFocusOutline } from './gettingStartedFocusOutline.js';
+import { ISizeService } from '../../../../platform/theme/common/sizeService.js';
 import { AccessibilityVerbositySettingId } from '../../accessibility/browser/accessibilityConfiguration.js';
 import { AccessibleViewAction } from '../../accessibility/browser/accessibleViewActions.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindingLabel/keybindingLabel.js';
@@ -155,6 +170,20 @@ export type GettingStartedActionEvent = {
 
 type RecentEntry = (IRecentFolder | IRecentWorkspace) & { id: string };
 
+// --- Start Positron ---
+// Only used to fit the agents window graphic, which Positron omits.
+//
+// /**
+//  * Sets the classes through which the page's CSS lays out the Agents window graphic: shown with room
+//  * to spare, shown with tighter spacing, or dropped so that only the Agents window button is shown.
+//  */
+// function setAgentsWindowGraphicLayout(categoriesContainer: HTMLElement, layout: 'spacious' | 'compact' | 'dropped' | undefined): void {
+// 	categoriesContainer.classList.toggle('agents-window-graphic-shown', layout === 'spacious' || layout === 'compact');
+// 	categoriesContainer.classList.toggle('agents-window-graphic-spacious', layout === 'spacious');
+// 	categoriesContainer.classList.toggle('agents-window-graphic-dropped', layout === 'dropped');
+// }
+// --- End Positron ---
+
 const REDUCED_MOTION_KEY = 'workbench.welcomePage.preferReducedMotion';
 export class GettingStartedPage extends EditorPane {
 
@@ -201,6 +230,9 @@ export class GettingStartedPage extends EditorPane {
 	private detailsRenderer: GettingStartedDetailsRenderer;
 
 	private readonly categoriesSlideDisposables: DisposableStore;
+	private readonly focusOutline: GettingStartedFocusOutline;
+	private readonly categoriesSlideShown = observableValue<boolean>(this, false);
+	private layoutAgentsWindowGraphic: (() => void) | undefined;
 	private showFeaturedWalkthrough = true;
 
 	// --- Start Positron ---
@@ -256,11 +288,13 @@ export class GettingStartedPage extends EditorPane {
 		// --- End Positron ---
 		@IMarkdownRendererService private readonly markdownRendererService: IMarkdownRendererService,
 		// --- Start Positron ---
-		// Upstream injects IChatEntitlementService and IDefaultAccountService for the agents app
-		// promotion banner, which Positron removes (see footer block below). Drop the unused injections.
+		// Upstream injects IChatEntitlementService, IDefaultAccountService and IContextMenuService for the
+		// agents app promotion banner, which Positron removes (see footer block below). Drop the unused injections.
 		// @IChatEntitlementService private readonly chatEntitlementService: IChatEntitlementService,
 		// @IDefaultAccountService private readonly defaultAccountService: IDefaultAccountService,
+		// @IContextMenuService private readonly contextMenuService: IContextMenuService,
 		// --- End Positron ---
+		@ISizeService sizeService: ISizeService,
 	) {
 
 		super(GettingStartedPage.ID, group, telemetryService, themeService, storageService);
@@ -271,6 +305,7 @@ export class GettingStartedPage extends EditorPane {
 				tabindex: 0,
 				'aria-label': localize('welcomeAriaLabel', "Overview of how to get up to speed with your editor.")
 			});
+		this.focusOutline = this._register(new GettingStartedFocusOutline(this.container, sizeService, themeService));
 		this.stepMediaComponent = $('.getting-started-media');
 		this.stepMediaComponent.id = generateUuid();
 
@@ -317,9 +352,9 @@ export class GettingStartedPage extends EditorPane {
 			ourCategory.title = category.title;
 			ourCategory.description = category.description;
 
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelectorAll<HTMLDivElement>(`[x-category-title-for="${category.id}"]`).forEach(step => (step as HTMLDivElement).innerText = ourCategory.title);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelectorAll<HTMLDivElement>(`[x-category-description-for="${category.id}"]`).forEach(step => (step as HTMLDivElement).innerText = ourCategory.description);
 		}));
 
@@ -345,7 +380,7 @@ export class GettingStartedPage extends EditorPane {
 			ourStep.done = step.done;
 
 			if (category.id === this.currentWalkthrough?.id) {
-				// eslint-disable-next-line no-restricted-syntax
+				// eslint-disable-next-line eslint-js/no-restricted-syntax
 				const badgeelements = assertReturnsDefined(this.window.document.querySelectorAll(`[data-done-step-id="${step.id}"]`));
 				badgeelements.forEach(badgeelement => {
 					if (step.done) {
@@ -468,7 +503,7 @@ export class GettingStartedPage extends EditorPane {
 	private registerDispatchListeners() {
 		this.dispatchListeners.clear();
 
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		this.container.querySelectorAll('[x-dispatch]').forEach(element => {
 			const dispatch = element.getAttribute('x-dispatch') ?? '';
 			let command, argument;
@@ -883,11 +918,11 @@ export class GettingStartedPage extends EditorPane {
 			return;
 		}
 		if (id) {
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			let stepElement = this.container.querySelector<HTMLDivElement>(`[data-step-id="${id}"]`);
 			if (!stepElement) {
 				// Selected an element that is not in-context, just fallback to whatever.
-				// eslint-disable-next-line no-restricted-syntax
+				// eslint-disable-next-line eslint-js/no-restricted-syntax
 				stepElement = this.container.querySelector<HTMLDivElement>(`[data-step-id]`);
 				if (!stepElement) {
 					// No steps around... just ignore.
@@ -895,12 +930,12 @@ export class GettingStartedPage extends EditorPane {
 				}
 				id = assertReturnsDefined(stepElement.getAttribute('data-step-id'));
 			}
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			stepElement.parentElement?.querySelectorAll<HTMLElement>('.expanded').forEach(node => {
 				if (node.getAttribute('data-step-id') !== id) {
 					node.classList.remove('expanded');
 					node.setAttribute('aria-expanded', 'false');
-					// eslint-disable-next-line no-restricted-syntax
+					// eslint-disable-next-line eslint-js/no-restricted-syntax
 					const codiconElement = node.querySelector('.codicon');
 					if (codiconElement) {
 						codiconElement.removeAttribute('tabindex');
@@ -916,7 +951,7 @@ export class GettingStartedPage extends EditorPane {
 			stepElement.classList.add('expanded');
 			stepElement.setAttribute('aria-expanded', 'true');
 			this.buildMediaComponent(id, true);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const codiconElement = stepElement.querySelector('.codicon');
 			if (codiconElement) {
 				codiconElement.setAttribute('tabindex', '0');
@@ -1085,6 +1120,36 @@ export class GettingStartedPage extends EditorPane {
 		// --- End Positron ---
 
 		this.categoriesPageScrollbar?.scanDomNode();
+
+		// --- Start Positron ---
+		// The Positron welcome page has no agents banner or graphic (see above), so there is nothing to fit.
+		//
+		// // The graphics, the banner's text and the section styles differ in height, so fit again whenever any of them changes
+		// this.categoriesSlideDisposables.add(autorun(reader => {
+		// 	const shownGraphic = graphic.read(reader);
+		// 	agentsWindowGraphic.shownBannerCopy.read(reader);
+		// 	// The banner leads the page below its title, while the other graphic sits above the button in the footer.
+		// 	// Only move the element when its place changes. Moving it blurs its button, so focus it again.
+		// 	const parent = shownGraphic === AgentsWindowGraphicVariant.Banner ? categoriesContainer : footer;
+		// 	if (agentsBanner.element.parentElement !== parent) {
+		// 		const focused = isAncestorOfActiveElement(agentsBanner.element) ? getActiveElement() : undefined;
+		// 		parent.insertBefore(agentsBanner.element, parent === footer ? footer.firstChild : leftColumn);
+		// 		if (isHTMLElement(focused)) {
+		// 			focused.focus();
+		// 		}
+		// 	}
+		// 	categoriesContainer.setAttribute('data-agents-window-graphic', shownGraphic ?? AgentsWindowGraphicVariant.None);
+		// 	categoriesContainer.setAttribute('data-agents-window-section-style', agentsWindowGraphic.sectionStyle.read(reader));
+		// 	categoriesContainer.setAttribute('data-welcome-card-surface', cardSurface.read(reader));
+		// 	// The sign-in card replaces the sign-in button at the bottom of the page.
+		// 	const shownSignInCard = agentsBanner.visible.read(reader) ? agentsBanner.shownSignInCard.read(reader) : undefined;
+		// 	categoriesContainer.setAttribute('data-welcome-sign-in', shownSignInCard ?? WelcomeSignInStyle.Button);
+		// 	categoriesContainer.classList.toggle('welcome-sign-in-card-shown', shownSignInCard !== undefined);
+		// 	layoutAgentsWindowGraphic();
+		// }));
+		// this.layoutAgentsWindowGraphic = layoutAgentsWindowGraphic;
+		// this.categoriesSlideDisposables.add(toDisposable(() => this.layoutAgentsWindowGraphic = undefined));
+		// --- End Positron ---
 
 		this.updateCategoryProgress();
 		this.registerDispatchListeners();
@@ -1471,14 +1536,44 @@ export class GettingStartedPage extends EditorPane {
 		this.container.classList.toggle('width-constrained', size.width <= 400);
 		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
 		// --- End Positron ---
+		this.layoutAgentsWindowGraphic?.();
+		this.focusOutline.update();
 
 		this.categoriesPageScrollbar?.scanDomNode();
 		this.detailsPageScrollbar?.scanDomNode();
 		this.detailsScrollbar.value?.scanDomNode();
 	}
 
+	// --- Start Positron ---
+	// Only used to fit the agents window graphic, which Positron omits.
+	//
+	// /**
+	//  * Shows the Agents window graphic above the Agents window button only if the page then fits without
+	//  * scrolling. With room to spare, the graphic and button are set apart from the startup checkbox.
+	//  * Otherwise tighter spacing makes room for the graphic, and if that isn't enough only the button is shown.
+	//  * The banner leads the page instead, so it is never dropped: without room to spare, it is only made smaller.
+	//  */
+	// private fitAgentsWindowGraphic(categoriesContainer: HTMLElement, design: AgentsWindowGraphicDesign | undefined): void {
+	// 	let layout: 'spacious' | 'compact' | 'dropped' | undefined;
+	// 	if (design) {
+	// 		layout = design === AgentsWindowGraphicVariant.Banner ? 'compact' : 'dropped';
+	// 		if (categoriesContainer.isConnected && this.categoriesSlide.clientHeight > 0) {
+	// 			for (const candidate of ['spacious', 'compact'] as const) {
+	// 				setAgentsWindowGraphicLayout(categoriesContainer, candidate);
+	// 				if (this.categoriesSlide.scrollHeight <= this.categoriesSlide.clientHeight) {
+	// 					layout = candidate;
+	// 					break;
+	// 				}
+	// 			}
+	// 		}
+	// 	}
+	// 	setAgentsWindowGraphicLayout(categoriesContainer, layout);
+	// 	this.categoriesPageScrollbar?.scanDomNode();
+	// }
+	// --- End Positron ---
+
 	private updateCategoryProgress() {
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		this.window.document.querySelectorAll('.category-progress').forEach(element => {
 			const categoryID = element.getAttribute('x-data-category-id');
 			const category = this.gettingStartedCategories.find(c => c.id === categoryID);
@@ -1486,7 +1581,7 @@ export class GettingStartedPage extends EditorPane {
 
 			const stats = this.getWalkthroughCompletionStats(category);
 
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const bar = assertReturnsDefined(element.querySelector('.progress-bar-inner')) as HTMLDivElement;
 			bar.setAttribute('aria-valuemin', '0');
 			bar.setAttribute('aria-valuenow', '' + stats.stepsComplete);
@@ -1931,18 +2026,21 @@ export class GettingStartedPage extends EditorPane {
 	}
 
 	private setSlide(toEnable: 'details' | 'categories', firstLaunch: boolean = false) {
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const slideManager = assertReturnsDefined(this.container.querySelector('.gettingStarted'));
+		this.categoriesSlideShown.set(toEnable === 'categories', undefined);
+		this.categoriesSlide.inert = toEnable === 'details';
+		this.stepsSlide.inert = toEnable === 'categories';
 		if (toEnable === 'categories') {
 			slideManager.classList.remove('showDetails');
 			slideManager.classList.add('showCategories');
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector<HTMLButtonElement>('.prev-button.button-link')!.style.display = 'none';
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideDetails')!.querySelectorAll('button').forEach(button => button.disabled = true);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('button').forEach(button => button.disabled = false);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = false);
 			// --- Start Positron ---
 			this.setSlideInert(false, true);
@@ -1950,18 +2048,18 @@ export class GettingStartedPage extends EditorPane {
 		} else {
 			slideManager.classList.add('showDetails');
 			slideManager.classList.remove('showCategories');
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const prevButton = this.container.querySelector<HTMLButtonElement>('.prev-button.button-link');
 			prevButton!.style.display = this.editorInput?.showWelcome || this.editorInput?.returnToCommand || this.prevWalkthrough ? 'block' : 'none';
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			const moreTextElement = prevButton!.querySelector('.moreText');
 			moreTextElement!.textContent = firstLaunch ? localize('welcome', "Welcome") : localize('goBack', "Go Back");
 
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideDetails')!.querySelectorAll('button').forEach(button => button.disabled = false);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('button').forEach(button => button.disabled = true);
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = true);
 			// --- Start Positron ---
 			this.setSlideInert(true, false);
@@ -1987,9 +2085,9 @@ export class GettingStartedPage extends EditorPane {
 	 * @param details Whether the details slide should be inert.
 	 */
 	private setSlideInert(categories: boolean, details: boolean) {
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const categoriesSlide = this.container.querySelector<HTMLElement>('.gettingStartedSlideCategories');
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const detailsSlide = this.container.querySelector<HTMLElement>('.gettingStartedSlideDetails');
 		if (categoriesSlide) { categoriesSlide.inert = categories; }
 		if (detailsSlide) { detailsSlide.inert = details; }

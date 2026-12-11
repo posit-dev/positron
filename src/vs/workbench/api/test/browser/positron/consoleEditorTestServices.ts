@@ -19,6 +19,7 @@ import { TestLanguageConfigurationService } from '../../../../../editor/test/com
 import { TestTreeSitterLibraryService } from '../../../../../editor/test/common/services/testTreeSitterLibraryService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { IFilesConfigurationService } from '../../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { TestDialogService } from '../../../../../platform/dialogs/test/common/testDialogService.js';
 import { ITextEditorDiffInformation } from '../../../../../platform/editor/common/editor.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
@@ -100,11 +101,14 @@ export class ConsoleEditorTestServices {
 		this._codeEditorService = this._services.add(new TestCodeEditorService(themeService));
 		const textFileService = new class extends mock<ITextFileService>() {
 			override isDirty() { return false; }
-			// Only the events subscribed by MainThreadDocuments's constructor are read here.
+			// The events subscribed by MainThreadDocuments's constructor, plus `get`, which
+			// `isDocumentReadonly` reads when a model is added (no file model: not a file on disk).
 			override files = stubInterface<ITextFileEditorModelManager>({
 				onDidSave: Event.None,
 				onDidChangeDirty: Event.None,
-				onDidChangeEncoding: Event.None
+				onDidChangeEncoding: Event.None,
+				onDidChangeReadonly: Event.None,
+				get: () => undefined
 			});
 			override untitled = stubInterface<IUntitledTextEditorModelManager>({
 				onDidChangeEncoding: Event.None
@@ -160,6 +164,10 @@ export class ConsoleEditorTestServices {
 				override createQuickDiffModelReference() {
 					return undefined;
 				}
+			},
+			new class extends mock<IFilesConfigurationService>() {
+				override onDidChangeReadonly = Event.None;
+				override isReadonly() { return false; }
 			}
 		);
 	}

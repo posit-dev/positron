@@ -136,8 +136,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -268,8 +268,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -376,8 +376,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -868,8 +868,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -988,8 +988,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1168,8 +1168,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1324,8 +1324,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1468,8 +1468,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1612,8 +1612,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1816,8 +1816,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1912,8 +1912,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2092,8 +2092,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2416,8 +2416,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2548,8 +2548,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2992,8 +2992,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4612,8 +4612,8 @@
 		"t": "text.html.markdown markup.list.unnumbered.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4696,8 +4696,8 @@
 		"t": "text.html.markdown markup.list.unnumbered.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4816,8 +4816,8 @@
 		"t": "text.html.markdown markup.list.unnumbered.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -4900,8 +4900,8 @@
 		"t": "text.html.markdown markup.list.unnumbered.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5080,8 +5080,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5140,8 +5140,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5356,8 +5356,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5416,8 +5416,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5476,8 +5476,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5620,8 +5620,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5680,8 +5680,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5740,8 +5740,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5932,8 +5932,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -5992,8 +5992,8 @@
 		"t": "text.html.markdown markup.math.block.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -6400,8 +6400,8 @@
 		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -6688,8 +6688,8 @@
 		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -6916,8 +6916,8 @@
 		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown meta.function.math.tex storage.type.function.math.tex punctuation.definition.function.math.tex",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -7190,6 +7190,894 @@
 	{
 		"c": "$$",
 		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "<!--",
+		"t": "text.html.markdown comment.block.html punctuation.definition.comment.html",
+		"r": {
+			"hc_black": "comment: #7CA668",
+			"2026-light": "punctuation.definition.comment: #6E7781",
+			"2026-dark": "punctuation.definition.comment: #8B949E",
+			"positron_dark": "comment: #6A9955",
+			"positron_light": "comment: #008000",
+			"hc_light": "comment: #515151"
+		}
+	},
+	{
+		"c": " Escaped dollars must not hide code spans (#335663) ",
+		"t": "text.html.markdown comment.block.html",
+		"r": {
+			"hc_black": "comment: #7CA668",
+			"2026-light": "comment: #6E7781",
+			"2026-dark": "comment: #8B949E",
+			"positron_dark": "comment: #6A9955",
+			"positron_light": "comment: #008000",
+			"hc_light": "comment: #515151"
+		}
+	},
+	{
+		"c": "-->",
+		"t": "text.html.markdown comment.block.html punctuation.definition.comment.html",
+		"r": {
+			"hc_black": "comment: #7CA668",
+			"2026-light": "punctuation.definition.comment: #6E7781",
+			"2026-dark": "punctuation.definition.comment: #8B949E",
+			"positron_dark": "comment: #6A9955",
+			"positron_light": "comment: #008000",
+			"hc_light": "comment: #515151"
+		}
+	},
+	{
+		"c": "Literal ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": " before ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "admin",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": " and ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "admin",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": " before ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": ".",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Odd ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\\\\\$\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": " before ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "code",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": "`",
+		"t": "text.html.markdown meta.paragraph.markdown markup.inline.raw.string.markdown punctuation.definition.raw.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "markup.inline.raw: #0550AE",
+			"2026-dark": "markup.inline.raw: #79C0FF",
+			"positron_dark": "markup.inline.raw: #CE9178",
+			"positron_light": "markup.inline.raw: #800000",
+			"hc_light": "markup.inline.raw: #0F4A85"
+		}
+	},
+	{
+		"c": " and ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": " after.",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Even ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x\\$ ",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "+",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown punctuation.math.operator.latex",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": " y",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown line.separator.math.tex punctuation.line.separator.math.tex",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": " and ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x\\$$ ",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "+",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown punctuation.math.operator.latex",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": " y",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown line.separator.math.tex punctuation.line.separator.math.tex",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": ".",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Adjacent ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": " and ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": ".",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Adjacent with a final escaped dollar: ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x\\$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": ". And ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\$",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.begin.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x\\$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown punctuation.definition.math.end.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": ".",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Not a single opener: ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown constant.character.escape.markdown",
+		"r": {
+			"hc_black": "constant.character: #569CD6",
+			"2026-light": "constant.character.escape: #EE0000",
+			"2026-dark": "constant.character.escape: #D7BA7D",
+			"positron_dark": "constant.character.escape: #D7BA7D",
+			"positron_light": "constant.character.escape: #EE0000",
+			"hc_light": "constant.character.escape: #EE0000"
+		}
+	},
+	{
+		"c": "$$x$.",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "Continue ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "x\\$$ past the escaped delimiter",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "    ",
+		"t": "text.html.markdown meta.paragraph.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": "and close here\\\\",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown meta.embedded.math.markdown",
+		"r": {
+			"hc_black": "meta.embedded: #FFFFFF",
+			"2026-light": "meta.embedded: #000000",
+			"2026-dark": "meta.embedded: #D4D4D4",
+			"positron_dark": "meta.embedded: #D4D4D4",
+			"positron_light": "meta.embedded: #000000",
+			"hc_light": "meta.embedded: #292929"
+		}
+	},
+	{
+		"c": "$$",
+		"t": "text.html.markdown meta.paragraph.markdown markup.math.inline.markdown",
+		"r": {
+			"hc_black": "default: #FFFFFF",
+			"2026-light": "default: #202020",
+			"2026-dark": "default: #BBBEBF",
+			"positron_dark": "default: #CCCCCC",
+			"positron_light": "default: #3B3B3B",
+			"hc_light": "default: #292929"
+		}
+	},
+	{
+		"c": " outside.",
+		"t": "text.html.markdown meta.paragraph.markdown",
 		"r": {
 			"hc_black": "default: #FFFFFF",
 			"2026-light": "default: #202020",

@@ -4,8 +4,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex punctuation.definition.function.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -16,8 +16,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -100,8 +100,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex punctuation.definition.function.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -112,8 +112,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -160,8 +160,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex punctuation.definition.function.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -172,8 +172,8 @@
 		"t": "text.tex.latex meta.preamble.latex keyword.control.preamble.latex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -217,7 +217,7 @@
 	},
 	{
 		"c": "\\",
-		"t": "text.tex.latex meta.function.begin-document.latex support.function.be.latex punctuation.definition.function.latex",
+		"t": "text.tex.latex support.function.be.latex punctuation.definition.function.latex",
 		"r": {
 			"hc_black": "support.function: #DCDCAA",
 			"2026-light": "support.function: #795E26",
@@ -229,7 +229,7 @@
 	},
 	{
 		"c": "begin",
-		"t": "text.tex.latex meta.function.begin-document.latex support.function.be.latex",
+		"t": "text.tex.latex support.function.be.latex",
 		"r": {
 			"hc_black": "support.function: #DCDCAA",
 			"2026-light": "support.function: #795E26",
@@ -241,7 +241,7 @@
 	},
 	{
 		"c": "{",
-		"t": "text.tex.latex meta.function.begin-document.latex punctuation.definition.arguments.begin.latex",
+		"t": "text.tex.latex punctuation.definition.arguments.begin.latex",
 		"r": {
 			"hc_black": "default: #FFFFFF",
 			"2026-light": "default: #202020",
@@ -253,7 +253,7 @@
 	},
 	{
 		"c": "document",
-		"t": "text.tex.latex meta.function.begin-document.latex variable.parameter.function.latex",
+		"t": "text.tex.latex variable.parameter.function.latex",
 		"r": {
 			"hc_black": "variable: #9CDCFE",
 			"2026-light": "variable.parameter.function: #1F2328",
@@ -265,7 +265,7 @@
 	},
 	{
 		"c": "}",
-		"t": "text.tex.latex meta.function.begin-document.latex punctuation.definition.arguments.end.latex",
+		"t": "text.tex.latex punctuation.definition.arguments.end.latex",
 		"r": {
 			"hc_black": "default: #FFFFFF",
 			"2026-light": "default: #202020",
@@ -436,8 +436,8 @@
 		"t": "text.tex.latex keyword.control.newline.tex",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -973,7 +973,7 @@
 	},
 	{
 		"c": "\\",
-		"t": "text.tex.latex meta.function.end-document.latex support.function.be.latex punctuation.definition.function.latex",
+		"t": "text.tex.latex support.function.be.latex punctuation.definition.function.latex",
 		"r": {
 			"hc_black": "support.function: #DCDCAA",
 			"2026-light": "support.function: #795E26",
@@ -985,7 +985,7 @@
 	},
 	{
 		"c": "end",
-		"t": "text.tex.latex meta.function.end-document.latex support.function.be.latex",
+		"t": "text.tex.latex support.function.be.latex",
 		"r": {
 			"hc_black": "support.function: #DCDCAA",
 			"2026-light": "support.function: #795E26",
@@ -997,7 +997,7 @@
 	},
 	{
 		"c": "{",
-		"t": "text.tex.latex meta.function.end-document.latex punctuation.definition.arguments.begin.latex",
+		"t": "text.tex.latex punctuation.definition.arguments.begin.latex",
 		"r": {
 			"hc_black": "default: #FFFFFF",
 			"2026-light": "default: #202020",
@@ -1009,7 +1009,7 @@
 	},
 	{
 		"c": "document",
-		"t": "text.tex.latex meta.function.end-document.latex variable.parameter.function.latex",
+		"t": "text.tex.latex variable.parameter.function.latex",
 		"r": {
 			"hc_black": "variable: #9CDCFE",
 			"2026-light": "variable.parameter.function: #1F2328",
@@ -1021,7 +1021,7 @@
 	},
 	{
 		"c": "}",
-		"t": "text.tex.latex meta.function.end-document.latex punctuation.definition.arguments.end.latex",
+		"t": "text.tex.latex punctuation.definition.arguments.end.latex",
 		"r": {
 			"hc_black": "default: #FFFFFF",
 			"2026-light": "default: #202020",

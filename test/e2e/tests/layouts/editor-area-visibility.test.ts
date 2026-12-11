@@ -21,9 +21,12 @@ test.describe('Editor Area Visibility', {
 		const { layouts, editorActionBar } = app.workbench;
 
 		await openDataFile('data-files/small_file.csv');
-		await editorActionBar.verifyOpenInNewWindow(app.web, 'Data: small_file.csv');
+		const newWindow = await editorActionBar.verifyOpenInNewWindow(app.web, 'Data: small_file.csv', true, true);
 
 		// The main window keeps its editor area, so the editor can be moved back into it
 		await layouts.expectEditorAreaToBeVisible(true);
+
+		// Close the new window so later tests drive the main window
+		await newWindow?.close();
 	});
 });

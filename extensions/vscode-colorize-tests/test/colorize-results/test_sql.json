@@ -4,8 +4,8 @@
 		"t": "source.sql meta.create.sql keyword.other.create.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -28,8 +28,8 @@
 		"t": "source.sql meta.create.sql keyword.other.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -76,8 +76,8 @@
 		"t": "source.sql keyword.other.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -100,8 +100,8 @@
 		"t": "source.sql keyword.other.alias.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -112,8 +112,8 @@
 		"t": "source.sql keyword.other.DML.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -136,8 +136,8 @@
 		"t": "source.sql keyword.other.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -376,8 +376,8 @@
 		"t": "source.sql keyword.other.DML.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"
@@ -400,8 +400,8 @@
 		"t": "source.sql keyword.other.sql",
 		"r": {
 			"hc_black": "keyword: #569CD6",
-			"2026-light": "keyword: #CF222E",
-			"2026-dark": "keyword: #FF7B72",
+			"2026-light": "keyword: #0550AE",
+			"2026-dark": "keyword: #569CD6",
 			"positron_dark": "keyword: #569CD6",
 			"positron_light": "keyword: #0000FF",
 			"hc_light": "keyword: #0F4A85"

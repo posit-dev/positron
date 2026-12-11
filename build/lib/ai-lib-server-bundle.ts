@@ -14,6 +14,7 @@ import { pathToFileURL } from 'url';
 import { getAiLibServerModules } from './ai-lib-dependencies.ts';
 import { gulp } from './gulp/facade.ts';
 import * as task from './gulp/task.ts';
+import { getServerNodeVersion } from './node.ts';
 
 const REPO_ROOT = fs.realpathSync(path.dirname(path.dirname(import.meta.dirname)));
 
@@ -446,12 +447,12 @@ function readManifest(moduleDir: string): PackageManifest {
 	return JSON.parse(fs.readFileSync(path.join(moduleDir, 'package.json'), 'utf8'));
 }
 
-/** `node<major>` from the Node version the server ships (`remote/.npmrc`). */
+/** `node<major>` from the Node version the server ships (`nativeBuild.target` in `remote/package.json`). */
 function getNodeTarget(): string {
-	const npmrc = fs.readFileSync(path.join(REPO_ROOT, 'remote', '.npmrc'), 'utf8');
-	const major = /^target="(?<major>\d+)\./m.exec(npmrc)?.groups?.major;
+	const { nodeVersion } = getServerNodeVersion(REPO_ROOT);
+	const major = /^(?<major>\d+)\./.exec(nodeVersion)?.groups?.major;
 	if (!major) {
-		throw new Error('Cannot read the Node target from remote/.npmrc');
+		throw new Error(`Cannot read the Node major version from the server's Node version "${nodeVersion}"`);
 	}
 	return `node${major}`;
 }

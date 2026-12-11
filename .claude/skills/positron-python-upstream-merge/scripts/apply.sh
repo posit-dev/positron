@@ -32,17 +32,16 @@ fi
 
 # git apply exits non-zero when it leaves conflicts, which is expected. Any other failure
 # (no conflicted paths left behind) means the patch was not applied.
+# Upstream's package-lock.json is left out: Positron installs the extension with pnpm, as a member
+# of the root workspace, so it has no lockfile of its own; the root pnpm-lock.yaml is regenerated
+# with `pnpm install` after the merge commit.
 apply_status=0
-git diff --binary --no-renames "$start_ref" "$end_ref" |
+git diff --binary --no-renames "$start_ref" "$end_ref" -- . ':(exclude)package-lock.json' |
 	git apply --3way --directory="$subdir" || apply_status=$?
 if [ "$apply_status" != 0 ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
 	echo "git apply failed (exit $apply_status) without leaving conflicts; see the errors above." >&2
 	exit "$apply_status"
 fi
-
-# Positron uses a different npm version, so keep its lockfile and regenerate it with
-# `npm install` after the merge commit.
-git checkout HEAD -- "$subdir/package-lock.json"
 
 # Upstream sometimes commits build artifacts that Positron ignores (e.g. *.tsbuildinfo).
 # This runs after the patch so it sees the merged .gitignore files. Paths Positron already

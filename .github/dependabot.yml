@@ -12,10 +12,15 @@ updates:
       interval: "weekly"
   # --- Start Positron ---
   # Upstream bumps @vscode/markdown-editor daily; we take it via upstream merges instead.
+  # # The "npm" ecosystem also covers pnpm. extensions/markdown-language-features is a member of
+  # # the root pnpm workspace, so point Dependabot at the workspace's root: it then updates the
+  # # member's package.json together with pnpm-lock.yaml. `allow` keeps it to the Markdown editor.
   # - package-ecosystem: "npm"
-  #   directory: "/extensions/markdown-language-features"
+  #   directory: "/"
   #   schedule:
   #     interval: "daily"
+  #     time: "16:00"
+  #     timezone: "America/Los_Angeles"
   #   allow:
   #     - dependency-name: "@vscode/markdown-editor"
   # --- End Positron ---

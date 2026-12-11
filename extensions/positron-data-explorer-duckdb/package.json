@@ -25,8 +25,8 @@
   },
   "devDependencies": {
     "@types/node": "14.x",
-    "positron-data-explorer-formatting": "file:../positron-data-explorer-formatting",
-    "positron-data-explorer-protocol": "file:../positron-data-explorer-protocol",
+    "positron-data-explorer-formatting": "workspace:*",
+    "positron-data-explorer-protocol": "workspace:*",
     "typescript": "^4.5.5"
   }
 }

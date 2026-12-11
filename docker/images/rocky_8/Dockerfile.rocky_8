@@ -45,6 +45,15 @@ ENV LIBGL_ALWAYS_SOFTWARE=1
 ENV QT_QUICK_BACKEND=software
 ENV QT_XCB_GL_INTEGRATION=none
 
+# Pin the Rocky repos to dl.rockylinux.org: the mirrorlist can pair an
+# up-to-date AppStream mirror with a stale BaseOS one, and dnf then cannot
+# install gcc (nothing provides libgcc = <new>). The images are rebuilt
+# rarely, so the load on the official repos is small. $releasever keeps
+# this on the current 8.x point release.
+RUN sed -i -e 's|^mirrorlist=|#mirrorlist=|' \
+    -e 's|^#baseurl=http://dl.rockylinux.org/|baseurl=https://dl.rockylinux.org/|' \
+    /etc/yum.repos.d/Rocky-*.repo
+
 # Enable EPEL and PowerTools repositories.
 # Pin [epel] to the primary mirror: the metalink round-robin keeps landing
 # on mirrors with bad checksums or TLS, which fails rig's dnf call.

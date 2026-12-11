@@ -15,9 +15,9 @@ rm -f extensions/positron-python/python-env-tools/pet extensions/positron-python
 rm -f extensions/positron-r/resources/ark/ark extensions/positron-r/resources/ark/VERSION
 rm -f extensions/positron-supervisor/resources/kallichore/kcserver extensions/positron-supervisor/resources/kallichore/VERSION
 
-npm --prefix extensions/positron-python run install-pet
-npm --prefix extensions/positron-r run install-kernel
-npm --prefix extensions/positron-supervisor run install-kallichore
+pnpm --dir extensions/positron-python run install-pet
+pnpm --dir extensions/positron-r run install-kernel
+pnpm --dir extensions/positron-supervisor run install-kallichore
 
 echo
 echo "Interpreter binaries reinstalled. Restart your Python/R sessions (or reload the window)."

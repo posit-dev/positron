@@ -1055,7 +1055,7 @@ describe('PositronTree rendering and loading states', () => {
 
 		await waitFor(() => {
 			const row = screen.getByText('r0').closest('.positron-tree-row');
-			// eslint-disable-next-line no-restricted-syntax -- the loading twisty has no accessible name; assert its state class
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- the loading twisty has no accessible name; assert its state class
 			expect(row?.querySelector('.positron-tree-twisty')).toHaveClass('positron-tree-twisty-loading');
 		});
 		expect(instance.isLoading('r0')).toBe(true);

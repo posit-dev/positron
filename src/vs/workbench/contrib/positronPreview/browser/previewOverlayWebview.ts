@@ -313,7 +313,7 @@ export class PreviewOverlayWebview extends Disposable implements IPreviewSurface
 	private getAppWindow(): Window & typeof globalThis {
 		// The webview builds its iframe itself (webview/browser/webviewElement.ts),
 		// so there's no element reference to it.
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const outer = this.webview.container.querySelector('iframe');
 		if (!outer?.contentWindow) {
 			throw new Error('The Viewer\'s content hasn\'t loaded yet.');

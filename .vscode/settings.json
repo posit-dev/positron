@@ -8,10 +8,13 @@
 		"scripts/test-integration.sh": true,
 	},
 	"chat.editing.explainChanges.enabled": true,
+	"chat.artifactIntegrations.githubPullRequests.autoMarkReadyIgnoredChecks": [
+		"VS Code PR Check",
+		"Proof of Presence"
+	],
 	// --- Editor ---
 	"editor.insertSpaces": false,
 	"editor.experimental.asyncTokenization": true,
-	"editor.experimental.asyncTokenizationVerification": true,
 	"editor.occurrencesHighlightDelay": 0,
 	// "editor.experimental.preferTreeSitter.typescript": true,
 	// "editor.experimental.preferTreeSitter.regex": true,
@@ -62,6 +65,7 @@
 		"**/node_modules/**/*.*": true,
 		"**/yarn.lock": true,
 		"**/package-lock.json": true,
+		"**/pnpm-lock.yaml": true,
 		"**/Cargo.lock": true,
 		"out/**": true,
 		"out-build/**": true,
@@ -117,7 +121,7 @@
 	},
 	// --- TypeScript ---
 	"js/ts.experimental.useTsgo": true,
-	"js/ts.tsdk.path": "node_modules/typescript/lib",
+	"js/ts.tsdk.path": "node_modules/@typescript/native",
 	"js/ts.preferences.importModuleSpecifier": "relative",
 	"js/ts.preferences.quoteStyle": "single",
 	"js/ts.tsc.autoDetect": "off",
@@ -183,14 +187,11 @@
 	"git.diagnosticsCommitHook.sources": {
 		"*": "error",
 		"ts": "warning",
-		"eslint": "warning"
+		"oxc": "warning"
 	},
 	"git.worktreeIncludeFiles": [
 		".build/typings/electron.d.ts",
 		"product.overrides.json"
-	],
-	"git.worktreeSymlinkFolders": [
-		"node_modules/"
 	],
 	// --- GitHub ---
 	"githubPullRequests.experimental.createView": true,
@@ -231,7 +232,10 @@
 	],
 	// --- Tools ---
 	"npm.exclude": "**/extensions/**",
-	"eslint.useFlatConfig": true,
+	"npm.packageManager": "pnpm",
+	// The oxc extension (oxc.oxc-vscode) runs the rules of eslint.config.js with oxlint, like CI does.
+	"eslint.enable": false,
+	"oxc.enable.oxfmt": false,
 	"emmet.excludeLanguages": [],
 	"gulp.autoDetect": "off",
 	"rust-analyzer.linkedProjects": [
@@ -253,8 +257,6 @@
 		"sash"
 	],
 	// --- Workbench ---
-	"editor.aiStats.enabled": true, // Team selfhosting on ai stats
-	"multiDiffEditor.experimental.fileList": true,
 	"azureMcp.enabledServices": [
 		"kusto" // Needed for kusto tool in data.prompt.md
 	],

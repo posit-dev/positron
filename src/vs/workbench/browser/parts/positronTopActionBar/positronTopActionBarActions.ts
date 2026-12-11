@@ -6,7 +6,7 @@
 import { localize } from '../../../../nls.js';
 import { ServicesAccessor } from '../../../../editor/browser/editorExtensions.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
-import { PositronTopActionBarVisibleContext } from '../../../common/contextkeys.js';
+import { IsSessionsWindowContext, PositronTopActionBarVisibleContext } from '../../../common/contextkeys.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IWorkbenchLayoutService, LayoutSettings, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -38,7 +38,9 @@ export class PositronToggleTopActionBarVisibilityAction extends Action2 {
 			menu: [{
 				id: MenuId.MenubarAppearanceMenu,
 				group: '1_workbench_layout',
-				order: 0
+				order: 0,
+				// The Agents window has no Positron top action bar.
+				when: IsSessionsWindowContext.negate()
 			}]
 		});
 	}
