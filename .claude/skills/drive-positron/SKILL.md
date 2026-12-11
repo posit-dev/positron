@@ -104,7 +104,12 @@ looks), and `--app`, `--agents`, `--reuse-profile` and `--file-uri` do not
 apply. Web differs from the desktop app in ways the helpers cannot hide: no
 native file dialogs or system clipboard, browser shortcuts (Ctrl+W) never
 reach the browser through CDP, and the window's own logs and state are in the
-browser, not in `runDir` (`logs/` holds the server's).
+browser, not in `runDir` (`logs/` holds the server's). Web also saves edits
+after a delay by default (`files.autoSave`), so a file seldom shows as unsaved,
+and a reload with a session running raises the browser's "Leave site?" prompt,
+which `window.sh` answers and reports as `leaveSitePrompt`. `settings.sh
+--user` is refused there: that window never picks up its user settings file
+changed on disk; set the workspace's instead.
 
 Attach Playwright under a literal session name, and use that name in every
 command and helper (`--session positron`):

@@ -61,15 +61,29 @@ export const EXPLORE_TIME_UP = `Time is up: your time for exploring has run out.
  * checkout ships. The issue button copies them into System details, so they
  * come from the files, not from the agent. An unread value is `not recorded`.
  */
-export function environmentLines({ product, codeVersion, commit, os, ark, kallichore }) {
+export function environmentLines({ product, codeVersion, commit, os, ark, kallichore, web = false }) {
 	// A dev build's number is 0, which is a value.
 	const or = value => (value === undefined || value === null || value === '' ? 'not recorded' : value);
 	const kernels = [ark && `Ark ${ark}`, kallichore && `Kallichore ${kallichore}`].filter(Boolean);
 	return [
 		`- Positron ${or(product?.positronVersion)} build ${or(product?.positronBuildNumber)}, dev build of ${or(commit)} (Code - OSS ${or(codeVersion)}), on ${or(os)}.`,
 		...(kernels.length ? [`- Kernels: ${kernels.join(', ')}.`] : []),
+		...(web ? [`- ${WEB_ENVIRONMENT}`] : []),
 	];
 }
+
+/** The Environment line of a run on Positron Web, after the one that names the machine the server runs on. */
+export const WEB_ENVIRONMENT = 'Positron Web: the checkout\'s web server on this machine, in a Chromium window (launch.sh --web), not the desktop app.';
+
+/**
+ * What the explorer is told when the run is on Positron Web. drive-positron's
+ * SKILL.md says what web cannot test; a gap there is not a finding.
+ */
+export const WEB_BRIEF = [
+	'## Positron Web',
+	'',
+	'This run tests Positron Web, not the desktop app: launch it with drive-positron\'s `launch.sh --web`. Its SKILL.md says what web cannot test; put a scenario that needs one of those under Not run, not in a finding.',
+].join('\n');
 
 /** environmentLines' facts, read from the checkout at `repo` and this machine. */
 export function readEnvironment(repo) {
@@ -132,7 +146,7 @@ export function sessionName(dir) {
 }
 
 /** The explorer's prompt: explorer.md, the brief, the main build, the Environment lines, and what a local run sets up for it. */
-export function explorePrompt(dir, brief, environment = [], mainBrief = '') {
+export function explorePrompt(dir, brief, environment = [], mainBrief = '', web = false) {
 	return [
 		readFileSync(EXPLORER_PATH, 'utf8').trim(),
 		'',
@@ -143,6 +157,7 @@ export function explorePrompt(dir, brief, environment = [], mainBrief = '') {
 		brief.trim(),
 		'',
 		...(mainBrief ? [mainBrief.trim(), ''] : []),
+		...(web ? [WEB_BRIEF, ''] : []),
 		...(environment.length ? [environmentBrief(environment), ''] : []),
 		`Run directory: \`${dir}\``,
 		'',
@@ -160,8 +175,8 @@ export function explorePrompt(dir, brief, environment = [], mainBrief = '') {
  * `{ role, model, durationMs, turns, costUsd }`, or null when it failed. Its
  * time limit is the minutes in `timeLimitPath`, if any.
  */
-export async function explore(dir, { brief, repo, runAgent, model = 'opus', timeLimitPath = null, environment = environmentLines(readEnvironment(repo)), mainBrief = '', log = () => { } }) {
-	const prompt = explorePrompt(dir, brief, environment, mainBrief);
+export async function explore(dir, { brief, repo, runAgent, model = 'opus', timeLimitPath = null, web = false, environment = environmentLines({ ...readEnvironment(repo), web }), mainBrief = '', log = () => { } }) {
+	const prompt = explorePrompt(dir, brief, environment, mainBrief, web);
 	writeFileSync(join(dir, 'explore-prompt.md'), prompt);
 	log('new explore agent');
 	try {
@@ -416,7 +431,7 @@ async function main(argv) {
 			repo: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' }, 'base-name': { type: 'string' },
 			brief: { type: 'string' }, 'time-limit': { type: 'string' }, 'main-build': { type: 'string' }, 'no-main-build': { type: 'boolean' },
 			'duration-ms': { type: 'string' }, turns: { type: 'string' }, model: { type: 'string' },
-			'no-agent-prompts': { type: 'boolean' }, 'skip-checkout-check': { type: 'boolean' },
+			'no-agent-prompts': { type: 'boolean' }, 'skip-checkout-check': { type: 'boolean' }, web: { type: 'boolean' },
 		},
 	});
 	const [command, given] = positionals;
@@ -424,7 +439,7 @@ async function main(argv) {
 	const replay = given && existsSync(join(given, 'report.json'));
 	const fresh = !given && values.brief && existsSync(values.brief) && (limit === 'none' || /^\d+$/.test(limit));
 	if (command !== 'run' || !(replay || fresh)) {
-		console.error('usage: node pipeline.mjs run --brief <file> --repo <checkout> --base <sha> --head <sha> [--base-name <ref>] [--time-limit <minutes>|none] [--main-build <dir> | --no-main-build] [--no-agent-prompts] [--skip-checkout-check]');
+		console.error('usage: node pipeline.mjs run --brief <file> --repo <checkout> --base <sha> --head <sha> [--base-name <ref>] [--time-limit <minutes>|none] [--main-build <dir> | --no-main-build] [--web] [--no-agent-prompts] [--skip-checkout-check]');
 		console.error('       node pipeline.mjs run <run dir> --repo <checkout> --base <sha> --head <sha> [--base-name <ref>] [--duration-ms <n> --turns <n> --model <id>] [--no-agent-prompts]');
 		return 2;
 	}
@@ -458,7 +473,11 @@ async function main(argv) {
 	}
 	// A build of main the explorer replays each finding on; without one, no finding gets an Origin.
 	// By default the latest daily, downloaded once a day into the state directory.
-	const found = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'], cacheDir: join(STATE_DIR, 'main'), log }) : null;
+	// The daily builds are the desktop app, so a finding on Positron Web has nothing to replay on.
+	if (fresh && values.web && !values['no-main-build']) {
+		log('no daily build of Positron Web; exploring without one, so no finding gets an Origin');
+	}
+	const found = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'] || values.web, cacheDir: join(STATE_DIR, 'main'), log }) : null;
 	// Without main's commit in the checkout, every `needs` lookup would fail and read as missing.
 	const mainBuild = found && ensureCommit(values.repo, found.commit) ? found : null;
 	if (found && !mainBuild) {
@@ -485,7 +504,7 @@ async function main(argv) {
 		console.log(`run directory: ${dir}`);
 		log(minutes === 'none' ? 'exploring with no time limit' : `exploring for ${minutes} minutes${mainBuild ? `, ${MAIN_REPLAY_MINUTES} of them for replays on main ${mainBuild.version}` : ''}; write other minutes to ${timeLimitPath} to change it, or 0 to stop now`);
 		const mainBrief = mainBuild ? mainBuildBrief(mainBuild, { repo: values.repo, base: values.base }) : '';
-		explored = await explore(dir, { brief: readFileSync(values.brief, 'utf8'), repo: values.repo, runAgent, timeLimitPath, mainBrief, log });
+		explored = await explore(dir, { brief: readFileSync(values.brief, 'utf8'), repo: values.repo, runAgent, timeLimitPath, mainBrief, web: !!values.web, log });
 	}
 	const explorer = explored ?? { model: values.model ?? 'opus', durationMs: number(values['duration-ms']), turns: number(values.turns), costUsd: null };
 	// A replay keeps the check its run recorded.
