@@ -82,7 +82,7 @@ export const WEB_ENVIRONMENT = 'Positron Web: the checkout\'s web server on this
 export const WEB_BRIEF = [
 	'## Positron Web',
 	'',
-	'This run tests Positron Web, not the desktop app: launch it with drive-positron\'s `launch.sh --web`. Its SKILL.md says what web cannot test; put a scenario that needs one of those under Not run, not in a finding.',
+	'This run tests Positron Web, not the desktop app: every instance you launch takes drive-positron\'s `launch.sh --web`. Its SKILL.md says what web cannot test; put a scenario that needs one of those under Not run, not in a finding.',
 ].join('\n');
 
 /** environmentLines' facts, read from the checkout at `repo` and this machine. */

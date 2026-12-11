@@ -96,7 +96,10 @@
 #                       browser). Needs a license: the issuer at
 #                       <repo parent>/positron-license/pdol/target/debug/pdol,
 #                       or POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE in
-#                       the environment. After `--`, --folder-uri opens that
+#                       the environment. A key is issued for one connection
+#                       token: $DRIVE_POSITRON_WEB_TOKEN names the token, so a
+#                       key issued ahead (as CI does, with no issuer left for
+#                       the run) serves every launch. After `--`, --folder-uri opens that
 #                       folder (in the URL, ?folder=), --log LEVEL goes to the
 #                       server, and anything else goes to the browser
 #                       (--no-sandbox, GL switches).
@@ -345,6 +348,10 @@ if [[ "$WEB" == "1" ]]; then
 	ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
 	if [[ ! -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
 		echo "[launch.sh] --web: Positron Web needs a license, and there is no issuer at $ISSUER and no POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE. Link a built positron-license checkout there, or set one of the two (Posit-internal)." >&2
+		exit 2
+	fi
+	if [[ -n "${DRIVE_POSITRON_WEB_TOKEN:-}" && ! "$DRIVE_POSITRON_WEB_TOKEN" =~ ^[A-Za-z0-9_-]{8,}$ ]]; then
+		echo "[launch.sh] --web: DRIVE_POSITRON_WEB_TOKEN must be 8 or more letters, digits, - or _." >&2
 		exit 2
 	fi
 	if [[ -z "$BROWSER" ]]; then
@@ -681,7 +688,7 @@ if [[ "$WEB" == "1" ]]; then
 	while IFS= read -r name; do
 		[[ -n "$name" ]] && UNSET_ARGS+=(-u "$name")
 	done <<<"$UNSET_NAMES"
-	TOKEN=$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')
+	TOKEN=${DRIVE_POSITRON_WEB_TOKEN:-$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')}
 	SERVER_ARGS=(--host 127.0.0.1 --port "$SERVER_PORT" --connection-token "$TOKEN"
 		--user-data-dir "$DEST_UDD" --extensions-dir "$EXT_DIR" --logsPath "$RUN_DIR/logs"
 		--disable-telemetry --disable-experiments --accept-server-license-terms)

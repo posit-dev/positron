@@ -69,6 +69,7 @@ on:
           - auto
           - linux
           - windows
+          - web
       # Minutes to explore; the agent is told when they are up and stopped 10
       # minutes later. Setup and the build are not counted. 15 is about the
       # least that yields a useful run.
@@ -162,7 +163,7 @@ jobs:
       model: ${{ steps.comment.outputs.model || steps.dispatch.outputs.model }}
       focus: ${{ steps.comment.outputs.focus || steps.dispatch.outputs.focus }}
       time_limit: ${{ steps.comment.outputs.time_limit || steps.dispatch.outputs.time_limit }}
-      # auto, linux or windows. A command that names two sets two_oses instead.
+      # auto, linux, windows or web. A command that names two sets two_oses instead.
       os: ${{ steps.comment.outputs.os || steps.dispatch.outputs.os }}
       two_oses: ${{ steps.comment.outputs.two_oses }}
       # run, focus, os or off: whether worthiness runs, and if not, why.
@@ -250,7 +251,7 @@ jobs:
             *) seen=bad ;;
           esac
           if [ "$seen" = bad ] || [ "$(printf '%s' "$seen" | fold -w1 | sort -u | wc -l)" -ne 4 ] \
-            || ! [[ "$os" =~ ^(auto|linux|windows)$ ]]; then
+            || ! [[ "$os" =~ ^(auto|linux|windows|web)$ ]]; then
             echo "::error::Could not read the /explore command."
             exit 1
           fi
@@ -273,7 +274,7 @@ jobs:
               --jq '[.[] | select(.user.type == "Bot") | .body
                 | select(contains("<!-- exploratory-test -->") and (contains("\nFocus: ") | not))
                 | {run: (capture("actions/runs/(?<r>[0-9]+)").r | tonumber), sha: capture("Exploratory testing\\*\\* (?<s>[0-9a-f]{7})").s,
-                  os: ((capture("Exploratory testing\\*\\* [0-9a-f]{7} \u00b7 (?<o>Windows|Linux)").o // "") | ascii_downcase)}]' \
+                  os: ((capture("Exploratory testing\\*\\* [0-9a-f]{7} \u00b7 (?<o>Windows|Linux|Web)").o // "") | ascii_downcase)}]' \
               | jq -sc 'add // []')
             for status in queued in_progress; do
               gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/test-exploratory.yml/runs?status=${status}&per_page=100" \
@@ -425,7 +426,7 @@ jobs:
           esac
           focus=$(printf '%s' "$FOCUS" | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//')
           # An auto-run sends no OS, so it reads as auto.
-          case "$(printf '%s' "$OS" | tr '[:upper:]' '[:lower:]')" in linux) os=linux ;; windows) os=windows ;; *) os=auto ;; esac
+          case "$(printf '%s' "$OS" | tr '[:upper:]' '[:lower:]')" in linux) os=linux ;; windows) os=windows ;; web) os=web ;; *) os=auto ;; esac
           if [ -n "$focus" ]; then worthiness=focus
           elif [ "$os" != auto ]; then worthiness=os
           elif [ "$WORTHINESS_CHECK" != "true" ]; then worthiness=off
@@ -479,7 +480,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
         run: |
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="This \`/explore\` named two operating systems, and one run uses one. Comment \`/explore windows\` and \`/explore linux\` separately to start two runs." > /dev/null
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="This \`/explore\` named two targets, and one run uses one. Comment \`/explore windows\`, \`/explore linux\` or \`/explore web\` separately to start more than one run." > /dev/null
 
       - name: Say why the run was blocked
         if: needs.resolve.outputs.blocked != ''
@@ -593,7 +594,7 @@ jobs:
       windows_note: ${{ steps.verdict.outputs.windows_note }}
       # The note only when the gate, not the person, picked Windows, as dispatch's
       # os step decides; ack and report show it in the comment.
-      os_note: ${{ needs.resolve.outputs.os != 'linux' && needs.resolve.outputs.os != 'windows' && steps.verdict.outputs.windows_note || '' }}
+      os_note: ${{ needs.resolve.outputs.os == 'auto' && steps.verdict.outputs.windows_note || '' }}
     env:
       POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       LANE: explore-gate/${{ github.run_id }}-${{ github.run_attempt }}
@@ -783,7 +784,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # linux or windows: the OS this run uses.
+      # linux, windows or web: what this run explores on. web is Positron Web on Linux.
       os: ${{ steps.os.outputs.os }}
       run_id: ${{ steps.dispatch.outputs.run_id }}
       run_attempt: ${{ steps.run.outputs.attempt }}
@@ -796,14 +797,16 @@ jobs:
       MAIN_REPLAY: ${{ ((github.event_name == 'workflow_dispatch' && !inputs.main_replay) || vars.EXPLORE_MAIN_REPLAY == 'off') && 'off' || 'on' }}
     steps:
       # The OS a person named, else the gate's pick. A gate that was skipped,
-      # failed or gave no Windows answer means Linux. ack repeats this.
+      # failed or gave no Windows answer means Linux. The gate never picks web:
+      # only a person does, until web runs show what the gate should look for.
+      # ack repeats this.
       - name: Choose the OS
         id: os
         env:
           ASKED: ${{ needs.resolve.outputs.os }}
           GATE_WINDOWS: ${{ needs.worthiness.outputs.windows }}
         run: |
-          if [ "$ASKED" = linux ] || [ "$ASKED" = windows ]; then os=$ASKED
+          if [ "$ASKED" = linux ] || [ "$ASKED" = windows ] || [ "$ASKED" = web ]; then os=$ASKED
           elif [ "$GATE_WINDOWS" = true ]; then os=windows
           else os=linux
           fi

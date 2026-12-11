@@ -141,3 +141,21 @@ test('--web without a license fails before it copies the profile', { skip }, () 
 	assert.match(String(r.stderr), /needs a license/);
 	assert.doesNotMatch(String(r.stderr), /slim copy/);
 });
+
+test('--web takes its connection token from DRIVE_POSITRON_WEB_TOKEN, so a key issued ahead serves it, and refuses a bad one', { skip }, () => {
+	const bad = launch([], [], { DRIVE_POSITRON_WEB_TOKEN: 'x y' });
+	assert.equal(bad.status, 2, String(bad.stderr));
+	assert.match(String(bad.stderr), /DRIVE_POSITRON_WEB_TOKEN must be/);
+	const r = launch([], [], { DRIVE_POSITRON_WEB_TOKEN: 'issued-ahead-0123' });
+	const out = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		assert.equal(new URL(out.url).searchParams.get('tkn'), 'issued-ahead-0123');
+		const args = argsOf('server');
+		assert.equal(args[args.indexOf('--connection-token') + 1], 'issued-ahead-0123');
+	} finally {
+		for (const pid of [out?.pid, out?.serverPid]) {
+			if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+		}
+	}
+});

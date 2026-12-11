@@ -13,7 +13,7 @@ import { missingFiles, readRunDir, withoutKnownDuplicates, writeRunPage } from '
 import { skillVersion } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { reportFromJson } from '../../../.claude/skills/exploratory-test/renderer/page/report-json.mjs';
 import { MAIN_REPLAY_OFF, readKnownIssues } from '../../../.claude/skills/exploratory-test/renderer/agents/finish.mjs';
-import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, readEnvironment, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
+import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, readEnvironment, WEB_BRIEF, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 import { commitsBehind, ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
 import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/shared/main-check.mjs';
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
@@ -74,6 +74,8 @@ mustEnv('ANTHROPIC_API_KEY');
 // Shots stay relative (`shots/<file>`): index.html and report.json are
 // published beside shots/, so they resolve without a base URL in the prompt.
 const RENDER_PATH = fileURLToPath(new URL('../../../.claude/skills/exploratory-test/renderer/render.mjs', import.meta.url)).replaceAll('\\', '/');
+// The workflow launched Positron Web (its server and a Chromium window), not the desktop app.
+const WEB = process.env.EXPLORE_OS === 'web';
 const CI_OVERRIDES = [
 	`**Write the run directory to \`${WORK_DIR}\`**, not to any path under \`~/.claude\`. Put \`report.json\`, \`ledger.md\` and \`actions.log\` directly in it, screenshots in \`${WORK_DIR}/shots/\`, and the files your scenarios use in \`${WORK_DIR}/files/\` (the skill's Test files rule).`,
 	'**Do NOT clean up the pre-launched instance.** Do not run `stop.sh` against it, do not close the `positron` Playwright session, do not remove the run directory. The machine is destroyed when the job ends, and cleanup would delete the screenshots before they are uploaded. Instances you launched yourself are yours to stop.',
@@ -87,7 +89,7 @@ const COLD_START_LINUX = `To make a tool read as absent, drop its directory from
 
 \`\`\`bash
 COLD_PATH=$(echo "$PATH" | sed -e 's#:/root/.local/bin##' -e 's#:/root/.venv/bin##')
-env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
+env PATH="$COLD_PATH" LAUNCH_ENV_ROOT="$PWD/.harness" /tmp/launch-cold.sh${WEB ? ' --web' : ''} --repo "$PWD" --pass-env ANTHROPIC_API_KEY --source-user-data-dir /tmp/positron-seed -- <app args>
 \`\`\`
 
 `;
@@ -124,7 +126,7 @@ Everything you write here is published: the skill's Credentials section applies 
 
 ## The running app
 
-Positron is already launched and a Playwright session named \`positron\` is attached to it on CDP port ${CDP_PORT}. Use it for anything the running app can show you.
+${WEB ? 'Positron Web is already launched, its server and a Chromium window on it,' : 'Positron is already launched'} and a Playwright session named \`positron\` is attached to it on CDP port ${CDP_PORT}. Use it for anything the running app can show you.
 
 When you need a state the running app cannot reach -- a tool absent at startup, a cold cache, a fresh profile -- launch your own instance rather than bending this one. \`launch.sh\` picks free ports and its own run directory, so it runs alongside this one safely. Attach it under a different session name and leave the \`positron\` session alone. Stop the instances you launched once you are done with them; never stop this one. Record any instance you launched under State manipulation in Run details.
 
@@ -182,7 +184,8 @@ async function main() {
 	// Without main's commit in the checkout, every `needs` lookup would fail and
 	// read as missing. Here, not at load, since the commit may need a fetch.
 	// MAIN_REPLAY=off (the workflow's main_replay input) switches it off: no build, no groups.
-	const replayOff = process.env.MAIN_REPLAY === 'off';
+	// The daily builds are the desktop app, so a web run has nothing to replay on.
+	const replayOff = process.env.MAIN_REPLAY === 'off' || WEB;
 	const found = !replayOff && process.env.MAIN_BUILD ? readMainBuild(process.env.MAIN_BUILD) : null;
 	const MAIN_BUILD = found && ensureCommit(REPO_ROOT, found.commit) ? found : null;
 	// Minutes of exploring, or null for no limit, with time for the main replays
@@ -232,7 +235,8 @@ async function main() {
 		...(knownBrief ? [knownBrief, ''] : []),
 		// The app arguments the workflow launched the PR instance with, which a packaged build needs too (--no-sandbox as root).
 		...(MAIN_BUILD ? [mainBuildBrief(MAIN_BUILD, { repo: REPO_ROOT, base: BASE_SHA, appArgs: process.env.APP_ARGS ?? '' }), ''] : []),
-		environmentBrief(environmentLines(readEnvironment(REPO_ROOT))),
+		...(WEB ? [WEB_BRIEF, ''] : []),
+		environmentBrief(environmentLines({ ...readEnvironment(REPO_ROOT), web: WEB })),
 		'',
 		'Write the report to `report.json` in the run directory. Return a two or three line summary and nothing else.',
 	].join('\n');

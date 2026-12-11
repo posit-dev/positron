@@ -9,12 +9,12 @@ const MAX_FOCUS = 500;
 
 /**
  * Parses the text after `/explore`: an optional time limit such as `20m`, an
- * optional OS word (`win`, `windows`, `linux`, and `window` as the last word or,
- * when no time limit was taken yet, before one that ends the input), then the
- * focus text. The time limit may also follow an OS word. The same OS named
- * twice counts once; two different OSes set `twoOses`.
+ * optional target word (`win`, `windows`, `linux`, `web` for Positron Web, and
+ * `window` as the last word or, when no time limit was taken yet, before one
+ * that ends the input), then the focus text. The time limit may also follow a
+ * target word. The same target named twice counts once; two different ones set `twoOses`.
  * @param {string} rest
- * @returns {{ timeLimit: string, os: 'auto' | 'linux' | 'windows', twoOses: boolean, focus: string }}
+ * @returns {{ timeLimit: string, os: 'auto' | 'linux' | 'windows' | 'web', twoOses: boolean, focus: string }}
  */
 export function parseCommand(rest) {
 	// Collapse CR, LF and runs of spaces so the focus fits on one output line.
@@ -33,7 +33,7 @@ export function parseCommand(rest) {
 		if (w === 'win' || w === 'windows' || (w === 'window' && windowAlone())) {
 			return 'windows';
 		}
-		return w === 'linux' ? 'linux' : undefined;
+		return w === 'linux' || w === 'web' ? w : undefined;
 	};
 	const os = osOf(words[0]);
 	let twoOses = false;
