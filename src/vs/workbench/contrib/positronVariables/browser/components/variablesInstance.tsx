@@ -596,7 +596,7 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 			onKeyDown={keyDownHandler}
 			onWheel={keepWheelFromWorkbench}
 		>
-			{suspended || !variableEntries.length ?
+			{!variableEntries.length ?
 				<VariablesEmpty initializing={initializing} suspended={suspended} /> :
 				<List
 					ref={listRef}
