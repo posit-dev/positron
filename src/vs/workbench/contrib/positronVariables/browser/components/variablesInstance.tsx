@@ -596,8 +596,8 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 			onKeyDown={keyDownHandler}
 			onWheel={keepWheelFromWorkbench}
 		>
-			{!variableEntries.length ?
-				<VariablesEmpty initializing={initializing} /> :
+			{suspended || !variableEntries.length ?
+				<VariablesEmpty initializing={initializing} suspended={suspended} /> :
 				<List
 					ref={listRef}
 					className='list positron-scrollbar'

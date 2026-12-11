@@ -42,6 +42,7 @@ import { IPositronHelpService } from '../../workbench/contrib/positronHelp/brows
 import { IRuntimeSessionService } from '../../workbench/services/runtimeSession/common/runtimeSessionService.js';
 import { IWorkbenchEnvironmentService } from '../../workbench/services/environment/common/environmentService.js';
 import { IRuntimeStartupService } from '../../workbench/services/runtimeStartup/common/runtimeStartupService.js';
+import { IRuntimeSuspendStoreService } from '../../workbench/services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { IPositronPreviewService } from '../../workbench/contrib/positronPreview/browser/positronPreviewSevice.js';
 import { IPositronNewFolderService } from '../../workbench/services/positronNewFolder/common/positronNewFolder.js';
 import { ILanguageRuntimeService } from '../../workbench/services/languageRuntime/common/languageRuntimeService.js';
@@ -140,6 +141,7 @@ export class PositronReactServices {
 		@IQuickInputService public readonly quickInputService: IQuickInputService,
 		@IRuntimeSessionService public readonly runtimeSessionService: IRuntimeSessionService,
 		@IRuntimeStartupService public readonly runtimeStartupService: IRuntimeStartupService,
+		@IRuntimeSuspendStoreService public readonly runtimeSuspendStoreService: IRuntimeSuspendStoreService,
 		@IStorageService public readonly storageService: IStorageService,
 		@ITelemetryService public readonly telemetryService: ITelemetryService,
 		@ITerminalService public readonly terminalService: ITerminalService,

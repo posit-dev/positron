@@ -98,6 +98,13 @@ describe('VariablesInstance', () => {
 		expect(executeCommand).toHaveBeenCalledWith(RESUME_SESSION_COMMAND_ID, 'r');
 	});
 
+	it('says variables are unavailable instead of loading while suspended', () => {
+		renderInstances(['r'], 'r', RuntimeState.Suspended);
+
+		expect(screen.getByText('Variables are not available while this session is suspended.')).toBeInTheDocument();
+		expect(screen.queryByText('...')).not.toBeInTheDocument();
+	});
+
 	it('offers to discard objects that failed to restore', async () => {
 		const restore = vi.fn(async () => { });
 		renderInstances(['r'], 'r', RuntimeState.Idle, {

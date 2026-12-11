@@ -238,3 +238,33 @@
 		justify-content: flex-end;
 	}
 }
+
+/* Suspended badge */
+.tab-button .suspended-badge {
+	display: inline-block;
+	font-size: 11px;
+	font-variant-caps: all-small-caps;
+	letter-spacing: 0.5px;
+	line-height: 1;
+	/* Trim to the small caps' height so the text centers in the border */
+	text-box: trim-both ex alphabetic;
+	white-space: nowrap;
+	color: var(--vscode-descriptionForeground);
+	border: 1px solid var(--vscode-descriptionForeground);
+	border-radius: 3px;
+	padding: 3px 4px;
+}
+
+.tab-button .suspended-badge--narrow {
+	display: none;
+}
+
+/* Show only the size when there is no room for the label */
+@container (max-width: 130px) {
+	.tab-button .suspended-badge--wide {
+		display: none;
+	}
+	.tab-button .suspended-badge--narrow {
+		display: inline-block;
+	}
+}

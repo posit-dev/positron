@@ -28,6 +28,7 @@ import { RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COM
 import { getFittedSessionName, getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
 import { ResourceUsageStats } from './resourceUsageStats.js';
+import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
 import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
@@ -99,6 +100,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	const [consoleState, setConsoleState] = useState(positronConsoleInstance.state);
 	const [fittedSessionName, setFittedSessionName] = useState(sessionDisplayName);
 	const [mouseInside, setMouseInside] = useState(false);
+	const [suspendedMemoryBytes, setSuspendedMemoryBytes] = useState<number>();
 	const unreadExecutionCount = useObservedValue(positronConsoleInstance.unreadExecutionCount);
 	const [showResourceMonitor, setShowResourceMonitor] = useState(() =>
 		services.configurationService.getValue<boolean>('console.showResourceMonitor') ?? true
@@ -171,6 +173,29 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			disposableStore.dispose();
 		};
 	}, [services.configurationService, services.runtimeSessionService, positronConsoleInstance]);
+
+	// Read the memory a suspended session used from the suspend store.
+	const suspended = consoleState === PositronConsoleState.Suspended;
+	useEffect(() => {
+		if (!suspended) {
+			setSuspendedMemoryBytes(undefined);
+			return;
+		}
+		const store = services.runtimeSuspendStoreService;
+		let disposed = false;
+		const refresh = async () => {
+			const records = await store.listSuspendedSessions();
+			if (!disposed) {
+				setSuspendedMemoryBytes(records.find(r => r.sessionId === positronConsoleInstance.sessionId)?.memoryBytes);
+			}
+		};
+		refresh();
+		const listener = store.onDidChangeStore(refresh);
+		return () => {
+			disposed = true;
+			listener.dispose();
+		};
+	}, [services.runtimeSuspendStoreService, positronConsoleInstance.sessionId, suspended]);
 
 	// Fit the session name to the space the tab has for it, ellipsizing it as the
 	// tab narrows. This runs in a layout effect so that the measurement happens
@@ -656,7 +681,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 				showResourceMonitor && // Only show resource usage if enabled in settings
 				resourceUsageHistory.length > 0 && // Only show resource usage if we have data
 				consoleState !== PositronConsoleState.Exited && // Only show resource usage if the console is not exited
-				consoleState !== PositronConsoleState.Suspended && // A suspended session has no process
+				!suspended && // A suspended session has no process
 				(
 					<div className='resource-usage-section'>
 						<ResourceUsageGraph
@@ -672,6 +697,26 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 						)}
 					</div>
 				)}
+
+			{/* Suspended badge, in place of resource usage */}
+			{isActiveTab && showResourceMonitor && suspended && (
+				<div className='resource-usage-section'>
+					{suspendedMemoryBytes ? (
+						<>
+							<span className='suspended-badge suspended-badge--wide'>
+								{localize('positron.console.tab.suspendedWithSize', "Suspended ({0})", formatCompactMemory(suspendedMemoryBytes))}
+							</span>
+							<span className='suspended-badge suspended-badge--narrow'>
+								{formatCompactMemory(suspendedMemoryBytes)}
+							</span>
+						</>
+					) : (
+						<span className='suspended-badge'>
+							{localize('positron.console.tab.suspended', "Suspended")}
+						</span>
+					)}
+				</div>
+			)}
 		</div>
 	);
 };

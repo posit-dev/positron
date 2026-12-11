@@ -14,11 +14,13 @@ import { usePositronVariablesContext } from '../positronVariablesContext.js';
 // VariablesEmptyProps interface.
 interface VariablesEmptyProps {
 	initializing: boolean;
+	suspended?: boolean;
 }
 
 /**
  * Localized strings.
  */
+const titleSuspended = localize('positron.variables.empty.suspended', "Variables are not available while this session is suspended.");
 const titleFilter = localize('positron.noVariables.filter', 'No variables match the current filter.');
 const variablesHint = localize('positron.variables.empty.variablesHint', "Variables created in your session appear here.");
 const docsAriaLabel = localize('positron.variables.empty.docsAriaLabel', "View documentation for the Variables pane");
@@ -32,6 +34,13 @@ export const VariablesEmpty = (props: VariablesEmptyProps) => {
 
 	const context = usePositronVariablesContext();
 	const hasFilter = context.activePositronVariablesInstance?.hasFilterText();
+
+	// A suspended session can't report its variables.
+	if (props.suspended) {
+		return <div className='variables-empty'>
+			<div className='title'>{titleSuspended}</div>
+		</div>;
+	}
 
 	if (props.initializing) {
 		return <div className='variables-empty'>
