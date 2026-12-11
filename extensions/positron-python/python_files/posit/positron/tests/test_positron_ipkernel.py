@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import ntpath
 import os
 import sys
 import types
-from pathlib import Path
+import warnings
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from ipykernel.compiler import get_tmp_directory
@@ -715,6 +717,66 @@ class TestEditorDunderFile:
             shell.run_cell("pass").raise_error()
 
         assert shell.user_ns["__file__"] == "user_value"
+
+
+# Editor URIs as sent on Windows, with the path that each one must convert to.
+# VS Code's `URI.toString()` encodes the drive colon as `%3A`.
+WINDOWS_EDITOR_URIS = [
+    ("file:///c%3A/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///C%3a/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///c:/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///c%3A/Users/x/my%20file%2525.py", r"C:\Users\x\my file%25.py"),
+    ("file://server/share/x/a.py", r"\\server\share\x\a.py"),
+]
+
+
+class _WindowsPath(PureWindowsPath):
+    cwd = staticmethod(Path.cwd)
+
+
+class TestWindowsEditorPath:
+    """Tests for converting Windows editor URIs to paths, on any platform."""
+
+    @pytest.fixture(autouse=True)
+    def _windows_url2pathname(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Use the Windows implementation of url2pathname on every platform.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            import nturl2path
+
+        monkeypatch.setattr("positron.positron_ipkernel.url2pathname", nturl2path.url2pathname)
+
+    @pytest.fixture(autouse=True)
+    def _clean_dunder_file(self, shell: PositronShell) -> Iterable[None]:
+        yield
+        shell.user_ns.pop("__file__", None)
+        shell.user_ns_hidden.pop("__file__", None)
+
+    @pytest.mark.parametrize(("uri", "expected"), WINDOWS_EDITOR_URIS)
+    def test_sets_dunder_file(self, shell: PositronShell, uri: str, expected: str) -> None:
+        with patch_positron_execute_request({"code_location": {"uri": uri}}):
+            shell._set_editor_file()  # noqa: SLF001
+
+        assert ntpath.normcase(shell.user_ns["__file__"]) == ntpath.normcase(expected)
+
+    @pytest.mark.parametrize(("uri", "expected"), WINDOWS_EDITOR_URIS)
+    def test_adds_editor_dir_to_sys_path(
+        self, shell: PositronShell, uri: str, expected: str
+    ) -> None:
+        sys_path_before = sys.path.copy()
+        # On POSIX, Path treats a Windows path as one name. Parse it as a
+        # Windows path so that the parent directory is correct.
+        try:
+            with (
+                patch_positron_execute_request({"code_location": {"uri": uri}}),
+                patch("positron.positron_ipkernel.Path", _WindowsPath),
+            ):
+                added_path = shell._add_editor_dir_to_sys_path()  # noqa: SLF001
+        finally:
+            sys.path[:] = sys_path_before
+
+        assert added_path is not None
+        assert ntpath.normcase(added_path) == ntpath.normcase(ntpath.dirname(expected))
 
 
 @pytest.mark.parametrize(
