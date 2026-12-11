@@ -269,6 +269,17 @@ describe('New UI contribution', () => {
 			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), focused: focusPart.mock.calls }).toEqual({ visible: true, focused: [[Parts.AUXILIARYBAR_PART]] });
 		});
 
+		it('toggleRightColumn does nothing with the setting off, whether the column shows or not', () => {
+			setNewUIEnabled(false);
+
+			runToggle();
+			visibleParts.add(Parts.AUXILIARYBAR_PART);
+			runToggle();
+
+			expect({ visible: visibleParts.has(Parts.AUXILIARYBAR_PART), hidden: setPartHidden.mock.calls, focused: focusPart.mock.calls })
+				.toEqual({ visible: true, hidden: [], focused: [] });
+		});
+
 		it('runs from the terminal, which does not send the key to the shell', () => {
 			expect(DEFAULT_COMMANDS_TO_SKIP_SHELL).toContain(TOGGLE_RIGHT_COLUMN_COMMAND_ID);
 		});

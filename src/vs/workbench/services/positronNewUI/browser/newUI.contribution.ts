@@ -204,8 +204,14 @@ registerWorkbenchContribution2(PositronNewUIViewGroupsContribution.ID, PositronN
  * active editor group. Otherwise the layout decides
  * where focus goes. Showing focuses the column's active view. With no tab
  * open, it focuses the first row of the column's views list.
+ *
+ * With the New UI off it does nothing. The command's precondition does not
+ * stop a caller that runs the command by id.
  */
 export function toggleRightColumn(accessor: ServicesAccessor): void {
+	if (!isNewUIEnabled()) {
+		return;
+	}
 	const layoutService = accessor.get(IWorkbenchLayoutService);
 	const paneCompositePartService = accessor.get(IPaneCompositePartService);
 	const editorService = accessor.get(IEditorService);
