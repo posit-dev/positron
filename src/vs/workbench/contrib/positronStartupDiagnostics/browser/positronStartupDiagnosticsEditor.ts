@@ -36,6 +36,7 @@ import {
 } from '../../../services/runtimeStartup/common/runtimeDiscoveryCacheService.js';
 import { getRuntimeDisplayPath, ILanguageRuntimeService } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IConfigurationService, isConfigured } from '../../../../platform/configuration/common/configuration.js';
+import { deprecatedRSettingWins } from '../common/deprecatedRSettings.js';
 import { IOutputService } from '../../../services/output/common/output.js';
 import { IAdminPolicyService } from '../../../../platform/policy/common/adminPolicyService.js';
 import * as perf from '../../../../base/common/performance.js';
@@ -371,12 +372,19 @@ class PositronStartupDiagnosticsContentProvider implements ITextModelContentProv
 		];
 		for (const [key, _label] of rSettings) {
 			const value = this._configurationService.getValue(key);
-			md.li(`\`${key}\`: ${fmt(value)}`);
-			// The R extension still reads the deprecated `positron.r.*` alias
-			// when the `r.*` key is not set.
 			const deprecatedKey = `positron.${key}`;
-			if (isConfigured(this._configurationService.inspect(deprecatedKey))) {
-				md.li(`\`${deprecatedKey}\` (deprecated): ${fmt(this._configurationService.getValue(deprecatedKey))}`);
+			const deprecated = this._configurationService.inspect(deprecatedKey);
+			if (!isConfigured(deprecated) && deprecated.policyValue === undefined) {
+				md.li(`\`${key}\`: ${fmt(value)}`);
+				continue;
+			}
+			const deprecatedValue = fmt(this._configurationService.getValue(deprecatedKey));
+			if (deprecatedRSettingWins(this._configurationService.inspect(key), deprecated)) {
+				md.li(`\`${key}\`: ${fmt(value)} (not in effect)`);
+				md.li(`\`${deprecatedKey}\` (deprecated): ${deprecatedValue} (in effect)`);
+			} else {
+				md.li(`\`${key}\`: ${fmt(value)} (in effect)`);
+				md.li(`\`${deprecatedKey}\` (deprecated): ${deprecatedValue} (not in effect)`);
 			}
 		}
 	}

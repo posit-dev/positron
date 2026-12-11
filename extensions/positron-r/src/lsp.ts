@@ -18,7 +18,8 @@ import {
 	LanguageClientOptions,
 	State,
 	StreamInfo,
-	RevealOutputChannelOn
+	RevealOutputChannelOn,
+	Trace
 } from 'vscode-languageclient/node';
 
 import { Socket } from 'net';
@@ -27,7 +28,7 @@ import { R_DOCUMENT_SELECTORS } from './provider';
 import { VirtualDocumentProvider } from './virtual-documents';
 import { isQuartoInlineOutputEnabled } from './quarto';
 import { getRConfig, rConfigKey } from './r-config';
-import { R_LSP_SETTINGS, rLspSettingName } from './r-config-source';
+import { R_CONFIG_SECTION, R_LSP_SETTINGS, rLspSettingName } from './r-config-source';
 import {
 	QUARTO_CELLS_NOTEBOOK_TYPE,
 	claimQuartoCells,
@@ -438,7 +439,8 @@ export class ArkLsp implements vscode.Disposable {
 		};
 
 		// The client reads its trace setting from `<id>.trace.server`, so this
-		// is the namespace of the R settings.
+		// is the namespace of the R settings. See `applyLegacyTraceSetting`
+		// for the deprecated key.
 		const id = 'r';
 
 		const message = `Creating language client ${this._dynState.sessionName} for session ${this._metadata.sessionId} on port ${port}`;
@@ -495,6 +497,7 @@ export class ArkLsp implements vscode.Disposable {
 						this._initializing = undefined;
 						// Register Positron-specific LSP extension methods
 						this.registerPositronLspExtensions(client);
+						this.applyLegacyTraceSetting(client);
 						out.resolve();
 					}
 					// Claimed at Running, not at construction, so the console keeps
@@ -674,6 +677,28 @@ export class ArkLsp implements vscode.Disposable {
 	 *
 	 * @param client The language client instance
 	 */
+	/**
+	 * Applies a trace level set with the deprecated `positron.r.trace.server`
+	 * key. The client reads only `r.trace.server`, and reads it again on each
+	 * configuration change. Its listener can run after this one, so this one
+	 * applies the level after the change event.
+	 */
+	private applyLegacyTraceSetting(client: LanguageClient): void {
+		const apply = () => {
+			if (client.state !== State.Running) {
+				return;
+			}
+			const resolved = getRConfig<string>('trace.server') ?? 'off';
+			const current = vscode.workspace.getConfiguration(R_CONFIG_SECTION).get<string>('trace.server') ?? 'off';
+			if (resolved !== current) {
+				client.setTrace(Trace.fromString(resolved))
+					.catch(err => LOGGER.warn(`Failed to apply positron.r.trace.server: ${err}`));
+			}
+		};
+		apply();
+		this.activationDisposables.push(vscode.workspace.onDidChangeConfiguration(() => setTimeout(apply, 0)));
+	}
+
 	private registerPositronLspExtensions(client: LanguageClient) {
 		// Provide virtual documents.
 		const vdocDisposable = vscode.workspace.registerTextDocumentContentProvider('ark',

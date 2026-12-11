@@ -49,7 +49,8 @@ function isEnforced<T>(inspected: InspectedValues<T> | undefined, manifestDefaul
  * from the most specific to the least, the `r.*` key wins over the alias. So a
  * `positron.r.*` value in the workspace settings still overrides an `r.*` value
  * in the user settings. When neither key is set, the `r.*` key supplies the
- * default.
+ * default. The Runtime Startup Diagnostics page follows the same rule, in
+ * `deprecatedRSettingWins`: change both together.
  *
  * @param current The values of the `r.*` key.
  * @param legacy The values of the `positron.r.*` key.
