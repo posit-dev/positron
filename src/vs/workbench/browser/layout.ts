@@ -63,6 +63,10 @@ import { ITelemetryService } from '../../platform/telemetry/common/telemetry.js'
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { CodeWindow, mainWindow } from '../../base/browser/window.js';
 import { localize } from '../../nls.js';
+// --- Start Positron ---
+import { windowStorageKey, getNewUIRightColumnStartingWidth, layoutStorageKey } from '../services/positronNewUI/common/newUIStorageKeys.js';
+import { isNewUIEnabled } from '../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 //#region Layout Implementation
 
@@ -909,7 +913,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Sidebar View Container To Restore
 		if (this.isVisible(Parts.SIDEBAR_PART)) {
-			let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
+			// --- Start Positron ---
+			// The New UI keeps its own last active tab.
+			// let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
+			let viewContainerToRestore = this.storageService.get(windowStorageKey(SidebarPart.activeViewletSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
+			// --- End Positron ---
 			if (
 				!this.environmentService.isBuilt ||
 				lifecycleService.startupKind === StartupKind.ReloadedWindow ||
@@ -933,7 +941,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Panel View Container To Restore
 		if (this.isVisible(Parts.PANEL_PART)) {
-			const viewContainerToRestore = this.storageService.get(PanelPart.activePanelSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
+			// --- Start Positron ---
+			// The New UI keeps its own last active tab.
+			// const viewContainerToRestore = this.storageService.get(PanelPart.activePanelSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
+			const viewContainerToRestore = this.storageService.get(windowStorageKey(PanelPart.activePanelSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Panel)?.id);
+			// --- End Positron ---
 
 			if (viewContainerToRestore) {
 				this.state.initialization.views.containerToRestore.panel = viewContainerToRestore;
@@ -944,7 +956,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Auxiliary View to restore
 		if (this.isVisible(Parts.AUXILIARYBAR_PART)) {
-			const viewContainerToRestore = this.storageService.get(AuxiliaryBarPart.activeViewSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
+			// --- Start Positron ---
+			// The New UI keeps its own last active tab.
+			// const viewContainerToRestore = this.storageService.get(AuxiliaryBarPart.activeViewSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
+			const viewContainerToRestore = this.storageService.get(windowStorageKey(AuxiliaryBarPart.activeViewSettingsKey), StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
+			// --- End Positron ---
 			if (viewContainerToRestore) {
 				this.state.initialization.views.containerToRestore.auxiliaryBar = viewContainerToRestore;
 			} else {
@@ -1657,7 +1673,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 				if (e.affectsConfiguration(ZenModeSettings.HIDE_ACTIVITYBAR) || e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_LOCATION)) {
 					const zenModeHideActivityBar = this.configurationService.getValue<boolean>(ZenModeSettings.HIDE_ACTIVITYBAR);
 					const activityBarLocation = this.configurationService.getValue<ActivityBarPosition>(LayoutSettings.ACTIVITY_BAR_LOCATION);
-					this.setActivityBarHidden(zenModeHideActivityBar ? true : (activityBarLocation === ActivityBarPosition.TOP || activityBarLocation === ActivityBarPosition.BOTTOM));
+					// --- Start Positron ---
+					// The New UI keeps the activity bar hidden in Zen mode too.
+					// this.setActivityBarHidden(zenModeHideActivityBar ? true : (activityBarLocation === ActivityBarPosition.TOP || activityBarLocation === ActivityBarPosition.BOTTOM));
+					this.setActivityBarHidden(isNewUIEnabled() || zenModeHideActivityBar ? true : (activityBarLocation === ActivityBarPosition.TOP || activityBarLocation === ActivityBarPosition.BOTTOM));
+					// --- End Positron ---
 				}
 
 				// Status Bar
@@ -3514,7 +3534,9 @@ class LayoutStateModel extends Disposable {
 		// See positronCustomViews.ts -> positronFourPaneDsLayout
 		// Cannot execute the layout action because not enough of the workbench has been initialized
 		// to correctly proportion the views.
-		const layoutInitialized = this.storageService.getBoolean(Layout.LAYOUT_INITIALIZED_STORAGE_KEY, StorageScope.PROFILE);
+		// The New UI keeps its own copy of this flag, so its first start does not
+		// use up the user's first start defaults.
+		const layoutInitialized = this.storageService.getBoolean(windowStorageKey(Layout.LAYOUT_INITIALIZED_STORAGE_KEY), StorageScope.PROFILE);
 		if (!layoutInitialized) {
 			LayoutStateKeys.SIDEBAR_HIDDEN.defaultValue = false;
 			LayoutStateKeys.PANEL_HIDDEN.defaultValue = false;
@@ -3524,7 +3546,7 @@ class LayoutStateModel extends Disposable {
 			LayoutStateKeys.SIDEBAR_SIZE.defaultValue = Math.round(mainContainerDimension.width * 0.15);
 			LayoutStateKeys.PANEL_LAST_NON_MAXIMIZED_HEIGHT.defaultValue = Math.round(mainContainerDimension.height * 0.4);
 			LayoutStateKeys.AUXILIARYBAR_SIZE.defaultValue = Math.round(mainContainerDimension.width * 0.3);
-			this.storageService.store(Layout.LAYOUT_INITIALIZED_STORAGE_KEY, true, StorageScope.PROFILE, StorageTarget.USER);
+			this.storageService.store(windowStorageKey(Layout.LAYOUT_INITIALIZED_STORAGE_KEY), true, StorageScope.PROFILE, StorageTarget.USER);
 		}
 		// --- End Positron ---
 
@@ -3599,6 +3621,14 @@ class LayoutStateModel extends Disposable {
 			this.setInitializationValue(LayoutStateKeys.SIDEBAR_SIZE, Math.min(300, configuration.mainContainerDimension.width / 4));
 			this.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_SIZE, Math.min(300, configuration.mainContainerDimension.width / 4));
 		}
+
+		// --- Start Positron ---
+		// The New UI keeps its own right column width. The first time, start
+		// wide enough to show its usual tabs next to the view's toolbar.
+		if (isNewUIEnabled() && this.storageService.get(layoutStorageKey(LayoutStateModel.STORAGE_PREFIX, LayoutStateKeys.AUXILIARYBAR_SIZE.name), LayoutStateKeys.AUXILIARYBAR_SIZE.scope) === undefined) {
+			this.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_SIZE, getNewUIRightColumnStartingWidth(configuration.mainContainerDimension.width));
+		}
+		// --- End Positron ---
 	}
 
 	private applyAuxiliaryBarMaximizedOverride(): void {
@@ -3704,11 +3734,19 @@ class LayoutStateModel extends Disposable {
 
 	private saveKeyToStorage<T extends StorageKeyType>(key: WorkbenchLayoutStateKey<T>): void {
 		const value = this.stateCache.get(key.name) as T;
-		this.storageService.store(`${LayoutStateModel.STORAGE_PREFIX}${key.name}`, typeof value === 'object' ? JSON.stringify(value) : value, key.scope, key.target);
+		// --- Start Positron ---
+		// While the New UI is on, the values it changes are saved under New UI
+		// names, so the user's own values stay as they left them.
+		// this.storageService.store(`${LayoutStateModel.STORAGE_PREFIX}${key.name}`, typeof value === 'object' ? JSON.stringify(value) : value, key.scope, key.target);
+		this.storageService.store(layoutStorageKey(LayoutStateModel.STORAGE_PREFIX, key.name), typeof value === 'object' ? JSON.stringify(value) : value, key.scope, key.target);
+		// --- End Positron ---
 	}
 
 	private loadKeyFromStorage<T extends StorageKeyType>(key: WorkbenchLayoutStateKey<T>): T | undefined {
-		const value = this.storageService.get(`${LayoutStateModel.STORAGE_PREFIX}${key.name}`, key.scope);
+		// --- Start Positron ---
+		// const value = this.storageService.get(`${LayoutStateModel.STORAGE_PREFIX}${key.name}`, key.scope);
+		const value = this.storageService.get(layoutStorageKey(LayoutStateModel.STORAGE_PREFIX, key.name), key.scope);
+		// --- End Positron ---
 		if (value !== undefined) {
 			this.isNew[key.scope] = false; // remember that we had previous state for this scope
 

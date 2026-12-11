@@ -586,7 +586,7 @@
     "semver": "^7.6.0",
     "shell-quote": "^1.11.0",
     "stream-to-pull-stream": "^1.7.3",
-    "tar": "^7.5.19",
+    "tar": "^8.1.4",
     "text-table": "^0.2.0",
     "yargs": "^17.7.2"
   },

@@ -54,8 +54,13 @@ MIME_TYPE = {
 def _render_to_plot_result(
     render: Callable[[RenderSize | None, float, str], bytes],
     settings: PlotRenderSettings,
+    pixels_per_inch: Callable[[], float | None] | None = None,
 ) -> PlotResult:
-    """Render a plot and return a PlotResult with base64-encoded data."""
+    """
+    Render a plot and return a PlotResult with base64-encoded data.
+
+    `pixels_per_inch`, if given, reports the pixels per inch the render was drawn at.
+    """
     # Render settings always hold a pixel size; the renderer takes a unit-tagged size.
     size = (
         RenderSize(width=settings.size.width, height=settings.size.height, unit=PlotUnit.Pixels)
@@ -67,6 +72,7 @@ def _render_to_plot_result(
         data=base64.b64encode(rendered).decode(),
         mime_type=MIME_TYPE[settings.format.value],
         settings=settings,
+        pixels_per_inch=pixels_per_inch() if pixels_per_inch is not None else None,
     )
 
 
@@ -121,6 +127,11 @@ class Plot:
     on_close
         An optional callback to invoke when the plot is closed. Used to clean up
         external resources (e.g., closing the matplotlib figure).
+    origin
+        The source location of the code that produced the plot, if known.
+    pixels_per_inch
+        An optional callable that returns the pixels per inch, at a pixel ratio of 1, of the
+        plot's last render. Sent with every render so the frontend can convert pixels to inches.
     """
 
     def __init__(
@@ -135,6 +146,7 @@ class Plot:
         plots_service: PlotsService,
         on_close: Callable[[], None] | None = None,
         origin: PlotOrigin | None = None,
+        pixels_per_inch: Callable[[], float | None] | None = None,
     ) -> None:
         self._comm = comm
         self._render = render
@@ -146,6 +158,7 @@ class Plot:
         self._plots_service = plots_service
         self._on_close = on_close
         self._origin = origin
+        self._pixels_per_inch = pixels_per_inch
 
         self._closed = False
 
@@ -215,7 +228,7 @@ class Plot:
         if settings is None:
             return None
         try:
-            return _render_to_plot_result(self._render, settings)
+            return _render_to_plot_result(self._render, settings, self._pixels_per_inch)
         except Exception:
             logger.warning("Failed to generate pre-render", exc_info=True)
             return None
@@ -281,7 +294,12 @@ class Plot:
         # Pre-render at the settings a plot view last asked for, not a Save or Copy Plot render's.
         if settings is not None and not preview:
             self._last_render_settings = settings
-        result = PlotResult(data=data, mime_type=MIME_TYPE[format_], settings=settings).dict()
+        result = PlotResult(
+            data=data,
+            mime_type=MIME_TYPE[format_],
+            settings=settings,
+            pixels_per_inch=self._pixels_per_inch() if self._pixels_per_inch is not None else None,
+        ).dict()
         self._comm.send_result(data=result)
 
     def _handle_get_intrinsic_size(self) -> None:
@@ -361,6 +379,7 @@ class PlotsService:
         on_close: Callable[[], None] | None = None,
         *,
         pre_render: bool = True,
+        pixels_per_inch: Callable[[], float | None] | None = None,
     ) -> Plot:
         """
         Create a plot for the execute_request currently being handled.
@@ -380,6 +399,8 @@ class PlotsService:
         pre_render
             Whether to send a pre-render with comm_open. Pass False when the plot has nothing
             drawn yet, so the frontend doesn't show an empty image that a later show replaces.
+        pixels_per_inch
+            An optional callable that returns the pixels per inch of the plot's last render.
 
         See Also
         --------
@@ -398,7 +419,7 @@ class PlotsService:
         render_settings = self._current_render_settings
         if pre_render and render_settings is not None:
             try:
-                rendered = _render_to_plot_result(render, render_settings)
+                rendered = _render_to_plot_result(render, render_settings, pixels_per_inch)
                 open_data["pre_render"] = rendered.dict()
             except Exception:
                 logger.warning("Failed to generate pre-render for comm_open", exc_info=True)
@@ -417,6 +438,7 @@ class PlotsService:
             self,
             on_close,
             origin,
+            pixels_per_inch,
         )
         self.register_plot(plot)
         return plot

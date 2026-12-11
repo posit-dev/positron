@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { collectROptions, R_OPTION_SETTINGS } from '../r-options-settings';
 
 function rConfig(): vscode.WorkspaceConfiguration {
-	return vscode.workspace.getConfiguration('positron.r');
+	return vscode.workspace.getConfiguration('r');
 }
 
 async function setRSetting(key: string, value: unknown): Promise<void> {
@@ -23,7 +23,7 @@ type SettingLevels = { globalValue?: unknown; workspaceValue?: unknown; workspac
  */
 function configWithLevels(levels: Record<string, SettingLevels>): vscode.WorkspaceConfiguration {
 	return {
-		inspect: (setting: string) => ({ key: `positron.r.${setting}`, ...levels[setting] }),
+		inspect: (setting: string) => ({ key: `r.${setting}`, ...levels[setting] }),
 	} as unknown as vscode.WorkspaceConfiguration;
 }
 

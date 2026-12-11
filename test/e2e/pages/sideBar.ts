@@ -7,7 +7,6 @@
 import { Code } from '../infra/code';
 
 const HIDE_SECONDARY_SIDE_BAR = '[aria-label^="Hide Secondary Side Bar"]';
-const SESSION_BUTTON = '[aria-label="Session"]:has-text("Session")';
 
 /*
  *  Reuseable Positron sidebar functionality for tests to leverage.
@@ -23,6 +22,7 @@ export class SideBar {
 
 	async openSession() {
 		this.code.logger.log('Opening session');
-		await this.code.driver.currentPage.locator(SESSION_BUTTON).click();
+		// The tab's name can end with its keybinding, for example "Session (Ctrl+Shift+H)".
+		await this.code.driver.currentPage.getByLabel('Active View Switcher').getByRole('tab', { name: /^Session\b/ }).click();
 	}
 }

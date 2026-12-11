@@ -5,13 +5,14 @@
 
 import { assert } from 'chai';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
-import { Uri, workspace, WorkspaceFolder } from 'vscode';
+import { FileSystem, Uri, WorkspaceFolder } from 'vscode';
 import * as sinon from 'sinon';
 import { Commands } from '../../../../client/common/constants';
 import { CommandManager } from '../../../../client/common/application/commandManager';
 import { ICommandManager, IWorkspaceService } from '../../../../client/common/application/types';
 import { WorkspaceService } from '../../../../client/common/application/workspace';
 import { CreatePyprojectTomlCommandHandler } from '../../../../client/common/application/commands/createPyprojectToml';
+import { mockedVSCodeNamespaces } from '../../../vscode-mock';
 
 suite('Create pyproject.toml Command', () => {
     let createPyprojectTomlCommandHandler: CreatePyprojectTomlCommandHandler;
@@ -30,8 +31,7 @@ suite('Create pyproject.toml Command', () => {
             writeFile: sinon.stub(),
         };
 
-        // Replace workspace.fs with our mock
-        (workspace as any).fs = mockFs;
+        when(mockedVSCodeNamespaces.workspace!.fs).thenReturn(mockFs as unknown as FileSystem);
 
         // Store references to the stubs for test use
         workspaceStatStub = mockFs.stat;

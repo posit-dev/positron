@@ -28,6 +28,7 @@ describe('getSessionStartReasonLabel', () => {
 				languageName: 'R',
 				runtimeName: 'R 4.4.1',
 				extensionId: new ExtensionIdentifier(extensionId),
+				picker: undefined,
 			}),
 			metadata: stubInterface<IRuntimeSessionMetadata>({
 				startReason,
@@ -71,6 +72,7 @@ describe('getSessionStartReasonLabel', () => {
 			  "notebookKernelSelected": "The R 4.4.1 kernel was selected for analysis.ipynb",
 			  "notebookKernelSelectionDeferred": "The R 4.4.1 kernel was selected for analysis.ipynb and started once Positron found it",
 			  "pinnedRuntime": "Positron started the default R interpreter set in the Positron R extension's settings",
+			  "projectPinnedRuntime": "Positron started the default R interpreter set in the Positron R extension's settings",
 			  "quartoInlineOutput": "analysis.ipynb needed a kernel for inline output",
 			  "restartUninitializedSession": "A restart was requested before this interpreter had started",
 			  "startupBehaviorAlways": "Startup Behavior is set to "Always" for R",
@@ -80,6 +82,21 @@ describe('getSessionStartReasonLabel', () => {
 			  "userStartedAgentSession": "You started an agent console session for this interpreter",
 			}
 		`);
+	});
+
+	it('names the project that needs the interpreter', () => {
+		const session = createSession('detail', SessionStartReasonId.ProjectPinnedRuntime);
+		const withReason = {
+			...session,
+			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({
+				languageName: 'R',
+				runtimeName: 'R 4.6.0',
+				extensionId: new ExtensionIdentifier('positron.positron-r'),
+				picker: { group: 'R', groupOrder: 0, label: 'R 4.6.0', recommendationReason: 'rig project' },
+			}),
+		};
+		expect(getSessionStartReasonLabel(withReason, extensions))
+			.toBe('Positron started the R interpreter that this workspace\'s rig project needs');
 	});
 
 	it('uses the extension ID when the extension is not registered', () => {
@@ -136,6 +153,7 @@ describe('describeSessionStartReason', () => {
 		languageName: 'R',
 		runtimeName: 'R 4.4.1',
 		extensionId: new ExtensionIdentifier('positron.positron-r'),
+		picker: undefined,
 	});
 	const notebookUri = URI.file('/work/analysis.ipynb');
 
@@ -181,6 +199,7 @@ describe('describeSessionStartReasonForLog', () => {
 		languageName: 'R',
 		runtimeName: 'R 4.4.1',
 		extensionId: new ExtensionIdentifier('positron.positron-r'),
+		picker: undefined,
 	});
 
 	it('adds the start reason ID and the requesting extension, since some reasons share a description', () => {

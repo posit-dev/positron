@@ -5,7 +5,7 @@
 
 import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
 import { IUntitledTextResourceEditorInput } from '../../../../common/editor.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { ACTIVE_GROUP, IEditorService } from '../../../../services/editor/common/editorService.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -127,6 +127,7 @@ describe('data connections inspect actions', () => {
 			input,
 		}));
 		ctx.instantiationService.stub(IEditorService, stubInterface<IEditorService>({
+			activeEditor: undefined,
 			openEditor: openEditor as unknown as IEditorService['openEditor'],
 		}));
 		ctx.instantiationService.stub(INotificationService, stubInterface<INotificationService>({ info }));
@@ -154,7 +155,7 @@ describe('data connections inspect actions', () => {
 			contents: '[]',
 			languageId: 'json',
 			options: { pinned: true },
-		});
+		}, ACTIVE_GROUP);
 	});
 
 	it('shows the only configured connection\'s code as JSON, without asking which to show', async () => {
@@ -169,7 +170,7 @@ describe('data connections inspect actions', () => {
 				null, 2),
 			languageId: 'json',
 			options: { pinned: true },
-		});
+		}, ACTIVE_GROUP);
 		expect(pick).not.toHaveBeenCalled();
 	});
 
@@ -183,7 +184,7 @@ describe('data connections inspect actions', () => {
 
 		expect(openEditor).toHaveBeenCalledWith(expect.objectContaining({
 			contents: expect.stringContaining('conn-b'),
-		}));
+		}), ACTIVE_GROUP);
 	});
 
 	it('opens nothing when the connection code picker is dismissed', async () => {
@@ -216,7 +217,7 @@ describe('data connections inspect actions', () => {
 				null, 2),
 			languageId: 'json',
 			options: { pinned: true },
-		});
+		}, ACTIVE_GROUP);
 		expect(pick).not.toHaveBeenCalled();
 	});
 
@@ -228,7 +229,7 @@ describe('data connections inspect actions', () => {
 
 		expect(openEditor).toHaveBeenCalledWith(expect.objectContaining({
 			contents: expect.stringContaining('conn-b-table'),
-		}));
+		}), ACTIVE_GROUP);
 	});
 
 	it('opens nothing when the connection picker is dismissed', async () => {
@@ -295,7 +296,7 @@ describe('data connections inspect actions', () => {
 			}, null, 2),
 			languageId: 'json',
 			options: { pinned: true },
-		});
+		}, ACTIVE_GROUP);
 		// Direction and domain, but no connection picker.
 		expect(pick).toHaveBeenCalledTimes(2);
 	});
@@ -315,7 +316,7 @@ describe('data connections inspect actions', () => {
 		}));
 		expect(openEditor).toHaveBeenCalledWith(expect.objectContaining({
 			contents: expect.stringContaining('conn-b-source'),
-		}));
+		}), ACTIVE_GROUP);
 	});
 
 	it.each([

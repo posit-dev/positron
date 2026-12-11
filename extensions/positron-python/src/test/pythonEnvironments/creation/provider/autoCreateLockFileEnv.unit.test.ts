@@ -154,6 +154,21 @@ suite('Auto Create Lock File Env', () => {
             );
         });
 
+        test('uv sync: selects the UV_PROJECT_ENVIRONMENT env, resolved against the workspace root', async () => {
+            sinon.stub(process, 'env').value({ ...process.env, UV_PROJECT_ENVIRONMENT: 'envs/project' });
+            sinon.stub(platformApis, 'isWindows').returns(false);
+            stubSuccessfulExec();
+            selectLanguageRuntimeFromPathStub.resolves('runtime-id');
+
+            await syncUvEnv(workspace, runtimeManager);
+
+            sinon.assert.calledOnceWithExactly(
+                selectLanguageRuntimeFromPathStub,
+                path.join(workspace.uri.fsPath, 'envs', 'project', 'bin', 'python'),
+                true,
+            );
+        });
+
         test('uv sync: shows an error when the new venv cannot be selected, and still reports success', async () => {
             stubSuccessfulExec();
             selectLanguageRuntimeFromPathStub.resolves(undefined);

@@ -5,7 +5,7 @@
 
 import * as nls from '../../../../nls.js';
 import * as perf from '../../../../base/common/performance.js';
-import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -233,6 +233,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	// (metadata.languageId) of the runtime.
 	private readonly _mostRecentlyStartedRuntimesByLanguageId = new Map<string, ILanguageRuntimeMetadata>();
 
+	// The listener for the end of each started session, keyed by session ID.
+	private readonly _sessionEndListeners = this._register(new DisposableMap<string>());
+
 	// The runtime each language's extension recommended for this workspace,
 	// from the ask at startup or the ask after discovery. Keyed by languageId.
 	private readonly _recommendedRuntimesByLanguageId = new Map<string, ILanguageRuntimeMetadata>();
@@ -423,6 +426,10 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 			perf.mark(`code/positron/runtimeSessionWillStart/${e.session.sessionId}`);
 		}));
 
+		this._register(this._runtimeSessionService.onDidDeleteRuntimeSession(sessionId => {
+			this._sessionEndListeners.deleteAndDispose(sessionId);
+		}));
+
 		this._register(this._runtimeSessionService.onDidFailStartRuntime(e => {
 			// Update the set of workspace sessions
 			this.saveWorkspaceSessions(e.sessionId);
@@ -470,7 +477,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 				this.checkArchitectureMismatch(session, session.runtimeInfo);
 			}
 
-			this._register(session.onDidEndSession(exit => {
+			// A session starts again each time it reconnects; replace the
+			// listener of the previous start.
+			this._sessionEndListeners.set(session.sessionId, session.onDidEndSession(exit => {
 				// Ignore if shutting down; sessions 'exit' during shutdown as
 				// they disconnect from the extension host.
 				if (this._shuttingDown) {
@@ -1190,8 +1199,6 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 			return;
 		}
 
-		// Look the session up by ID: an extension host restart replaces the
-		// session object but keeps its ID.
 		const session = this._runtimeSessionService.getSession(session_id);
 		if (!session) {
 			return;
@@ -3092,10 +3099,14 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// Read the start reason before saving, since saving removes the
 		// pinned interpreter from _pinnedAffiliations.
+		// A pin with a recommendation reason is the interpreter the project
+		// needs, not one a setting names.
 		const pinned = this._pinnedAffiliations.get(affiliatedRuntimeMetadata.languageId);
-		const reason = pinned?.metadata.runtimeId === affiliatedRuntimeMetadata.runtimeId ?
-			SessionStartReasonId.PinnedRuntime :
-			SessionStartReasonId.AffiliatedRuntime;
+		const reason = pinned?.metadata.runtimeId !== affiliatedRuntimeMetadata.runtimeId ?
+			SessionStartReasonId.AffiliatedRuntime :
+			pinned.metadata.picker?.recommendationReason ?
+				SessionStartReasonId.ProjectPinnedRuntime :
+				SessionStartReasonId.PinnedRuntime;
 
 		// Save the start time of the affiliated runtime. For the pinned
 		// interpreter, this is where it is first saved.

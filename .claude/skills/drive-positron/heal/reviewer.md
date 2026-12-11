@@ -43,6 +43,14 @@ Smoke and `check.ts` run after you, so do not re-run anything. Your job is what 
     a certain way, open the product file and line it cites and check the code does that. When the
     account names a state (selected, deselected, first, empty), check the code branches on it. A
     claim the code does not back, or one with no file and line, is a `revise`.
+11. **Calls a message names.** When the diff adds or changes a hint or error text that names
+    helper calls (`ui.sh click ... --right`, then `read menu`), read each call's code and check it
+    does what the text says: steps in the order it gives, alternatives each on its own (a call
+    that opens a menu and clicks an item in one go leaves none to read). A call the code
+    contradicts is a `revise`; name the call. The account should show about one line of result
+    for each call the fixer could run (placeholders filled from the failing step; not a call for
+    another platform or another app state); when one is missing, add a note, but do not revise
+    for it.
 
 ## Verdict
 

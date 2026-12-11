@@ -16,7 +16,7 @@ import { delay } from '../util';
 
 // Pins the machine's current R, so these tests need R installed.
 suite('R pinned runtime', () => {
-	const rConfig = () => vscode.workspace.getConfiguration('positron.r');
+	const rConfig = () => vscode.workspace.getConfiguration('r');
 	const interpretersConfig = () => vscode.workspace.getConfiguration('interpreters');
 	const rInterpretersConfig = () => vscode.workspace.getConfiguration('interpreters', { languageId: 'r' });
 

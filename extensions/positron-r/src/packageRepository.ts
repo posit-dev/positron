@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { LOGGER } from './extension';
 import { findReposConf } from './kernel-spec';
 import { isRVersionsMetadata, PackagerMetadata } from './r-installation';
+import { getRConfig } from './r-config';
 
 /**
  * Which repository an R session installs packages from.
@@ -59,8 +60,7 @@ export function resolveRRepositoryUrl(
 		return rVersionsRepo;
 	}
 
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const defaultRepos = config.get<string>('defaultRepositories') ?? 'auto';
+	const defaultRepos = getRConfig<string>('defaultRepositories') ?? 'auto';
 
 	if (defaultRepos === 'posit-ppm') {
 		return PUBLIC_PPM_CRAN_REPO;
@@ -76,7 +76,7 @@ export function resolveRRepositoryUrl(
 		return parseReposConf(readFileImpl(reposConf));
 	}
 
-	const ppmRepo = config.get<string>('packageManagerRepository');
+	const ppmRepo = getRConfig<string>('packageManagerRepository');
 	if (ppmRepo) {
 		return stripTrailingSlash(ppmRepo);
 	}

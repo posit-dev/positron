@@ -1041,7 +1041,7 @@ def test_search_schema(dxf: DataExplorerFixture):
     }
 
     # Make a data frame with those column names
-    test_df = pd.DataFrame(frame_data, columns=column_names)
+    test_df = pd.DataFrame(frame_data, columns=column_names)  # pyright: ignore[reportArgumentType]  # pandas 2 inline types reject list columns
     dfp = pl.DataFrame(frame_data, schema=column_names)
 
     dxf.register_table("test_df", test_df)

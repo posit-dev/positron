@@ -15,7 +15,7 @@ suiteSetup(async () => {
 	}
 
 	// Set Ark kernel process log level to trace
-	await vscode.workspace.getConfiguration().update('positron.r.kernel.logLevel', 'trace', vscode.ConfigurationTarget.Global);
+	await vscode.workspace.getConfiguration().update('r.kernel.logLevel', 'trace', vscode.ConfigurationTarget.Global);
 
 	// To be safe
 	await testKit.closeAllEditors();

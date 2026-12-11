@@ -44,7 +44,7 @@ const SIGNIN_PROVIDERS: ModelProvider[] = ['anthropic', 'openai', 'positai'];
 const HELLO_PROMPT = 'Reply with only the word hello.';
 
 test.describe('Posit Assistant Sign-in - Workbench', {
-	tag: [tags.WORKBENCH, tags.ASSISTANT],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S, tags.ASSISTANT],
 }, () => {
 
 	test.beforeAll(async function ({ app, settings }) {

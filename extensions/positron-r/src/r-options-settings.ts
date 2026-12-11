@@ -16,7 +16,7 @@ export type ROptionValue = boolean | number | string[];
 
 /**
  * Positron settings that set an R option in ark. `setting` is the key under
- * `positron.r`. Ark's `doc/configuration.md` documents each option and names
+ * `r`. Ark's `doc/configuration.md` documents each option and names
  * its setting here. `values` lists the strings that a `stringArray` setting
  * allows.
  */
@@ -49,7 +49,7 @@ export const R_OPTION_SETTINGS: ReadonlyArray<{
  * less specific level. In a list, entries that the setting does not allow are
  * left out.
  *
- * @param config The `positron.r` configuration
+ * @param config The `r` configuration
  * @returns A map from R option name to value
  */
 export function collectROptions(config: vscode.WorkspaceConfiguration): Record<string, ROptionValue> {

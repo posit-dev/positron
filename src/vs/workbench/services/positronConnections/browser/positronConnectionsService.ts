@@ -22,7 +22,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from '../../positronDataConnections/common/positronDataConnectionsConfiguration.js';
 import { raceTimeout } from '../../../../base/common/async.js';
 import { IRuntimeClientInstance, RuntimeClientState } from '../../languageRuntime/common/languageRuntimeClientInstance.js';
-import { IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
+import { IPositronDataConnectionsService } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { discoveredProfileId } from '../../positronDataConnections/browser/positronDataConnectionsService.js';
 import { IDataConnectionProfile } from '../../positronDataConnections/common/interfaces/dataConnectionDriver.js';
 import { isRuntimeConnectionLanguage, isRuntimeDataConnectionDriverId, RUNTIME_DATA_CONNECTION_LANGUAGES, RuntimeConnectionLanguage } from '../common/runtimeDataConnections.js';
@@ -120,6 +120,9 @@ export class PositronConnectionsService extends Disposable implements IPositronC
 		this._register(this.runtimeSessionService.onDidStartRuntime((runtime) => {
 			this.attachRuntime(runtime);
 		}));
+		this._register(this.runtimeSessionService.onDidDeleteRuntimeSession(sessionId => {
+			this.watchConnectionsListeners.deleteAndDispose(sessionId);
+		}));
 
 		this.addStoredConnections().catch((e) => {
 			this.logService.error('Error while adding stored connections', e);
@@ -210,7 +213,7 @@ export class PositronConnectionsService extends Disposable implements IPositronC
 	 */
 	private async revealRuntimeConnection(profileId: string) {
 		try {
-			await this.viewsService.openView(POSITRON_DATA_CONNECTIONS_VIEW_ID, false);
+			await this.dataConnectionsService.showTree();
 			this.dataConnectionsService.revealConnection(profileId, { preserveFocus: true });
 		} catch (e) {
 			this.logService.error(`Error while revealing runtime connection ${profileId}`, e);
@@ -491,7 +494,11 @@ export class PositronConnectionsService extends Disposable implements IPositronC
 	}
 
 	attachRuntime(session: ILanguageRuntimeSession) {
-		this._register(session.onDidCreateClientInstance(async ({ message, client }) => {
+		// The session is attached again each time it reconnects; replace the
+		// listener of the previous attach.
+		const store = new DisposableStore();
+		this.watchConnectionsListeners.set(session.sessionId, store);
+		store.add(session.onDidCreateClientInstance(async ({ message, client }) => {
 			if (client.getClientType() !== RuntimeClientType.Connection) {
 				return;
 			}

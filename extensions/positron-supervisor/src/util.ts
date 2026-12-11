@@ -6,6 +6,7 @@
 import { AxiosError, isAxiosError } from 'axios';
 import { Buffer } from 'buffer';
 import * as vscode from 'vscode';
+import { StartupError } from './kcclient/api';
 
 /**
  * Creates a short, unique ID. Use to help create unique identifiers for
@@ -41,6 +42,45 @@ export function summarizeError(err: any): string {
 	}
 	// For anything else, return the JSON representation
 	return JSON.stringify(err);
+}
+
+/**
+ * Describes why a session failed to start.
+ */
+export interface StartupFailure {
+	/** The message to report in the session's exit event. */
+	message: string;
+
+	/** The exit code to report in the session's exit event. */
+	exitCode: number;
+
+	/** The error to reject the start with. */
+	error: unknown;
+}
+
+/**
+ * Summarizes an error thrown while starting a session.
+ *
+ * When the supervisor reports the failure, it responds with HTTP 500 and a
+ * structured startup error. The start then rejects with the supervisor's
+ * message, because callers that show the rejection would otherwise show only
+ * the generic HTTP error text. A failure on the client side rejects with the
+ * original error.
+ *
+ * @param err The error thrown while starting the session.
+ */
+export function summarizeStartupFailure(err: unknown): StartupFailure {
+	if (isAxiosError(err) && err.status === 500) {
+		const startupError = err.response?.data as StartupError | undefined;
+		if (startupError?.error?.message) {
+			let message = startupError.error.message;
+			if (startupError.output) {
+				message += `\n${startupError.output}`;
+			}
+			return { message, exitCode: startupError.exit_code ?? 0, error: new Error(message) };
+		}
+	}
+	return { message: summarizeError(err), exitCode: 0, error: err };
 }
 
 /**

@@ -20,6 +20,8 @@ import {
 	completeOAuthDeviceCodeLoginWithCode,
 } from './modelProviderShared.js';
 import { fillSecretValue } from '../utils/secretInput.js';
+import { CoreProviderModal } from './coreProviderModal.js';
+import { driverCanExecuteCommands } from '../utils/driverCommand.js';
 
 const CONFIGURE_PROVIDERS_COMMAND = 'posit-assistant.configureProviders';
 
@@ -27,11 +29,18 @@ const MODAL_EDITOR = '.monaco-modal-editor-block';
 const MODAL_CLOSE_BUTTON = `${MODAL_EDITOR} .modal-editor-action-container .codicon-close`;
 
 const PROVIDER_LIST = '[data-testid="provider-list"]';
-const PROVIDER_CARD = (provider: ModelProvider) => `[data-testid="provider-card-${provider}"]`;
-// Assistant groups rows into Connected, Needs attention, Checking, and Not connected sections, and connected rows no longer say "Connected".
-const CONNECTED_SECTION_CARD = (provider: ModelProvider) => `[data-testid="provider-section-connected"] ${PROVIDER_CARD(provider)}`;
-const CHECKING_CARD = (provider: ModelProvider) => `[data-testid="provider-section-checking"] ${PROVIDER_CARD(provider)}`;
+// The list holds only providers that are set up, being checked, or need attention; the rest are items in the Add menu.
+const PROVIDER_ROW = (provider: ModelProvider) => `[data-testid="provider-list-connected"] [data-testid="provider-card-${provider}"]`;
+// Posit Assistant states for a row whose credential works: `connected` for a key, `signed-in` for OAuth.
+const CONNECTED_ROW_STATE = '[data-row-state="connected"], [data-row-state="signed-in"]';
+// An Assistant build without `data-row-state` shows a row that needs attention only by its tint.
+const ATTENTION_ROW = '.bg-error, .bg-warning';
+const CHECKING_TEXT = 'Checking';
+const CONNECT_ROW_ACTION = '[data-row-action="connect"], [data-row-action="sign-in"]';
 const PROVIDER_ACTION = (kind: string, provider: ModelProvider) => `[data-testid="provider-action-${kind}-${provider}"]`;
+const ROW_MENU = (provider: ModelProvider) => `[data-testid="provider-menu-${provider}"]`;
+const ADD_MENU = '[data-testid="provider-add-menu"]';
+const ADD_MENU_ITEM = (provider: ModelProvider) => `[data-testid="provider-add-item-${provider}"]`;
 const API_KEY_INPUT = '[data-testid="provider-api-key-input"]';
 const BASE_URL_INPUT = '[data-testid="provider-base-url-input"]';
 const FOUNDRY_AUTH_METHOD = '[data-testid="foundry-auth-method"]';
@@ -45,34 +54,81 @@ const SNOWFLAKE_MANUAL_TOGGLE = 'Enter a Bearer token manually instead';
 // The disconnect confirmation replaces the provider list; its buttons are Cancel then the confirm action.
 const CONFIRM_VIEW = 'div.space-y-4:has(> div > h2)';
 
+/** What Assistant's configure providers command opened: its own panel's frame, or Positron's own modal. */
+type ProviderSurface = FrameLocator | 'coreModal';
+
 /**
  * Page object for Posit Assistant's "AI Providers" panel, a webview the extension opens in a modal editor.
  * Keeps the `loginModelProvider` / `logoutModelProvider` signatures of the old core provider modal.
+ *
+ * Signing in and out also work against Positron 2026.09 and 2026.10, where Positron still owns sign-in and
+ * the same command opens Positron's own modal. Which one is driven follows what opens, as Assistant decides
+ * it, not the Positron version.
  */
 export class ProviderManager {
-	constructor(private code: Code, private toasts: Toasts, private quickaccess: QuickAccess) { }
+	private coreModal: CoreProviderModal;
+
+	constructor(private code: Code, private toasts: Toasts, private quickaccess: QuickAccess) {
+		this.coreModal = new CoreProviderModal(code, toasts);
+	}
 
 	/**
 	 * Opens the panel and returns its frame. Editor webviews are overlays that sit outside the editor DOM,
 	 * so the panel can't be told apart from the chat sidebar by position; find the one holding the provider list.
 	 */
 	async open(timeout = 45000): Promise<FrameLocator> {
+		const surface = await this.openSurface(timeout);
+		if (surface === 'coreModal') {
+			await this.coreModal.close();
+			throw new Error('This Positron configures providers in its own modal, which has no Posit Assistant provider manager panel');
+		}
+		return surface;
+	}
+
+	/** Runs the configure providers command and returns whichever provider screen it opened. */
+	private async openSurface(timeout = 45000): Promise<ProviderSurface> {
 		// The palette hides the command until Assistant sees AI turn on, so retry until it's registered and shown.
-		let frame: FrameLocator | undefined;
+		let surface: ProviderSurface | undefined;
+		// The command is not awaited to its end: it can stay pending for as long as Positron's own modal
+		// is open. It is also never started again while a run is still going. A second palette run would
+		// type into the first one's quick input, and a second run on a Positron that is still setting up
+		// its providers opens a second copy of its modal.
+		let running: Promise<void> | undefined;
 		await expect(async () => {
-			await this.runConfigureProvidersCommand();
-			frame = await this.frame(10000);
+			if (!running) {
+				const run = this.runConfigureProvidersCommand();
+				const settled = () => {
+					if (running === run) {
+						running = undefined;
+					}
+				};
+				run.then(settled, settled);
+				running = run;
+			}
+			surface = await Promise.race([
+				this.surface(10000),
+				// A run that fails (the command isn't registered yet) ends the attempt; one that finishes leaves it to the wait.
+				running.then(() => new Promise<never>(() => { })),
+			]);
 		}).toPass({ timeout });
-		return frame!;
+		return surface!;
+	}
+
+	private async surface(timeout: number): Promise<ProviderSurface> {
+		let found: ProviderSurface | undefined;
+		await expect.poll(async () => {
+			found = await this.findFrame() ?? (await this.coreModal.isOpen() ? 'coreModal' : undefined);
+			return found !== undefined;
+		}, { message: 'No provider screen opened', timeout }).toBe(true);
+		return found!;
 	}
 
 	/**
-	 * Runs the configure providers command by id when the test driver is there, and through the
-	 * command palette otherwise: Workbench builds don't include the driver (`window.driver`).
+	 * Runs the configure providers command by id when the test driver can do that, and through the
+	 * command palette otherwise.
 	 */
 	private async runConfigureProvidersCommand(): Promise<void> {
-		const hasDriver = await this.code.driver.currentPage.evaluate(() => Reflect.has(window, 'driver'));
-		if (hasDriver) {
+		if (await driverCanExecuteCommands(this.code.driver.currentPage)) {
 			await this.code.driver.executeCommand(CONFIGURE_PROVIDERS_COMMAND);
 		} else {
 			await this.quickaccess.runCommand(CONFIGURE_PROVIDERS_COMMAND);
@@ -80,21 +136,25 @@ export class ProviderManager {
 	}
 
 	async frame(timeout = 15000): Promise<FrameLocator> {
-		const page = this.code.driver.currentPage;
-		const webviews = page.locator('iframe.webview');
 		let found: FrameLocator | undefined;
 		await expect.poll(async () => {
-			const count = await webviews.count();
-			for (let i = 0; i < count; i++) {
-				const candidate = webviews.nth(i).contentFrame().locator('#active-frame').contentFrame();
-				if (await candidate.locator(PROVIDER_LIST).count() > 0) {
-					found = candidate;
-					return true;
-				}
-			}
-			return false;
+			found = await this.findFrame();
+			return found !== undefined;
 		}, { message: 'Provider manager webview did not load', timeout }).toBe(true);
 		return found!;
+	}
+
+	/** The panel's frame if it is loaded now. */
+	private async findFrame(): Promise<FrameLocator | undefined> {
+		const webviews = this.code.driver.currentPage.locator('iframe.webview');
+		const count = await webviews.count();
+		for (let i = 0; i < count; i++) {
+			const candidate = webviews.nth(i).contentFrame().locator('#active-frame').contentFrame();
+			if (await candidate.locator(PROVIDER_LIST).count() > 0) {
+				return candidate;
+			}
+		}
+		return undefined;
 	}
 
 	async loginModelProvider(provider: ModelProvider, options: LoginModelProviderOptions = {}) {
@@ -105,10 +165,24 @@ export class ProviderManager {
 		test.skip(missing.length > 0, `${provider} sign-in needs ${missing.join(' and ')} in the environment`);
 
 		await test.step(`Connect to ${provider} in the provider manager`, async () => {
-			const frame = await this.open();
+			const frame = await this.openSurface();
+			if (frame === 'coreModal') {
+				await this.coreModal.login(provider, options);
+				return;
+			}
 			try {
-				const card = frame.locator(PROVIDER_CARD(provider));
 				if (await this.isConnected(frame, provider, timeout)) {
+					return;
+				}
+
+				if (getProviderAuthType(provider) === 'aws') {
+					// Positron's authentication extension signs Bedrock in from the AWS credential chain, which can finish after the panel renders.
+					await this.expectConnected(frame, provider, timeout,
+						`${provider} isn't connected. It needs valid AWS credentials in the environment (keys or an active profile).`);
+					return;
+				}
+
+				if (!await this.startConnect(frame, provider, timeout)) {
 					return;
 				}
 
@@ -131,8 +205,6 @@ export class ProviderManager {
 								`No API key provided for ${provider}. Set the ${getProviderEnvVarName(provider)} environment variable or pass apiKey in options.`
 							);
 						}
-						await this.clickConnect(frame, provider);
-
 						if (provider === 'ms-foundry') {
 							await frame.locator(FOUNDRY_AUTH_METHOD).selectOption('apikey');
 						}
@@ -151,7 +223,6 @@ export class ProviderManager {
 						break;
 					}
 					case 'oauth': {
-						await card.locator(PROVIDER_ACTION('sign-in', provider)).click();
 						const userCode = frame.locator(DEVICE_USER_CODE);
 						await expect(userCode).toHaveText(/\S/, { timeout: 30000 });
 						const verificationCode = (await userCode.textContent())!.trim();
@@ -162,11 +233,6 @@ export class ProviderManager {
 						await frame.getByRole('button', { name: 'Back', exact: true }).click();
 						break;
 					}
-					case 'aws':
-						// Positron's authentication extension signs Bedrock in from the AWS credential chain, which can finish after the panel renders.
-						await this.expectConnected(frame, provider, timeout,
-							`${provider} isn't connected. It needs valid AWS credentials in the environment (keys or an active profile).`);
-						return;
 					default:
 						throw new Error(`The provider manager page object doesn't support ${provider} yet`);
 				}
@@ -182,16 +248,28 @@ export class ProviderManager {
 		const { timeout = 15000 } = options;
 
 		await test.step(`Disconnect ${provider} in the provider manager`, async () => {
-			const frame = await this.open();
+			const frame = await this.openSurface();
+			if (frame === 'coreModal') {
+				await this.coreModal.logout(provider, options);
+				return;
+			}
 			try {
 				await this.waitForStatus(frame, provider, timeout);
 
+				const rowMenu = frame.locator(PROVIDER_ROW(provider)).locator(ROW_MENU(provider));
+				if (await rowMenu.count() === 0) {
+					// Not in the list, or a row with no secondary actions (e.g. host-managed); nothing to disconnect here.
+					return;
+				}
+				await rowMenu.click();
+
 				// OAuth rows use sign-out; API key rows use disconnect or clear, depending on whether a key source remains.
-				// Rows under Needs attention keep these actions too, so their credential is cleared as well.
-				const card = frame.locator(PROVIDER_CARD(provider));
-				const action = card.locator(['sign-out', 'disconnect', 'clear'].map(kind => PROVIDER_ACTION(kind, provider)).join(', '));
+				// Rows that need attention keep these actions too, so their credential is cleared as well.
+				const action = frame.locator(['sign-out', 'disconnect', 'clear'].map(kind => PROVIDER_ACTION(kind, provider)).join(', '));
+				await expect(frame.getByRole('menu')).toBeVisible();
 				if (await action.count() === 0) {
-					// Not connected, or connected from the environment (e.g. an env var key); nothing to disconnect here.
+					// Connected from the environment (e.g. an env var key): the menu only offers Edit.
+					await this.code.driver.currentPage.keyboard.press('Escape');
 					return;
 				}
 				await action.first().click();
@@ -200,8 +278,8 @@ export class ProviderManager {
 
 				// The confirmation stays up, hiding the list, until the clear succeeds; on failure it never goes away.
 				await expect(confirmView, `Disconnecting ${provider} didn't finish`).toHaveCount(0, { timeout });
-				await expect(card).toBeVisible({ timeout });
-				await expect(this.connectedCard(frame, provider), `${provider} is still connected`).toHaveCount(0, { timeout });
+				await expect(frame.locator(PROVIDER_LIST)).toBeVisible({ timeout });
+				await expect(this.connectedRow(frame, provider), `${provider} is still connected`).toHaveCount(0, { timeout });
 			} finally {
 				await this.close();
 			}
@@ -216,12 +294,12 @@ export class ProviderManager {
 			const frame = await this.open();
 			try {
 				await this.expectConnected(frame, provider, timeout);
-				const card = frame.locator(PROVIDER_CARD(provider));
+				const card = frame.locator(PROVIDER_ROW(provider));
 				// Posit Assistant names the button "Managed, <provider>" and describes it with the host note.
 				const managed = card.getByRole('button', { name: /^Managed\b/ });
 				await expect(managed).toBeDisabled();
 				await expect(managed).toHaveAccessibleDescription(new RegExp(`Managed by ${managedBy}`));
-				await expect(card.locator('[data-testid^="provider-action-"]')).toHaveCount(0);
+				await expect(card.locator(`[data-testid^="provider-action-"], ${ROW_MENU(provider)}`)).toHaveCount(0);
 			} finally {
 				await this.close();
 			}
@@ -239,9 +317,8 @@ export class ProviderManager {
 			);
 		}
 
-		await this.clickConnect(frame, provider);
 		const apiKeyInput = frame.locator(API_KEY_INPUT);
-		const manualToggle = frame.getByLabel(SNOWFLAKE_MANUAL_TOGGLE);
+		const manualToggle = frame.getByRole('checkbox', { name: SNOWFLAKE_MANUAL_TOGGLE });
 		await expect(apiKeyInput.or(manualToggle)).toBeVisible({ timeout: 15000 });
 		if (await manualToggle.isVisible()) {
 			await manualToggle.check();
@@ -265,19 +342,35 @@ export class ProviderManager {
 			);
 		}
 
-		await this.clickConnect(frame, provider);
 		await frame.getByLabel('Authentication method').selectOption('api-key');
 		await fillSecretValue(frame.getByLabel('Workspace URL'), workspace);
 		await fillSecretValue(frame.getByLabel('Personal access token'), token);
 		await frame.getByRole('button', { name: 'Continue', exact: true }).click();
 	}
 
-	/** Not-connected rows offer Connect; rows that need signing in again offer Sign In under the same label. */
-	private async clickConnect(frame: FrameLocator, provider: ModelProvider) {
-		await frame.locator(PROVIDER_CARD(provider))
-			.locator(`${PROVIDER_ACTION('connect', provider)}, ${PROVIDER_ACTION('sign-in', provider)}`)
-			.first()
-			.click();
+	/**
+	 * Starts the provider's connect flow: its form for a key, or the device code for OAuth.
+	 * Returns false when the provider turned out to be connected already.
+	 */
+	private async startConnect(frame: FrameLocator, provider: ModelProvider, timeout: number): Promise<boolean> {
+		// A provider with leftovers (a rejected key, a saved base URL) keeps a row, with Connect on it.
+		const rowConnect = frame.locator(PROVIDER_ROW(provider)).locator(CONNECT_ROW_ACTION);
+		if (await rowConnect.count() > 0) {
+			await rowConnect.first().click();
+			return true;
+		}
+
+		await frame.locator(ADD_MENU).click();
+		const item = frame.locator(ADD_MENU_ITEM(provider));
+		const connected = this.connectedRow(frame, provider);
+		// A credential check that ends after the list was read moves the provider from the menu to the list.
+		await expect(item.or(connected), `${provider} is neither in the Add menu nor connected`).toBeVisible({ timeout });
+		if (!await item.isVisible()) {
+			await this.code.driver.currentPage.keyboard.press('Escape');
+			return false;
+		}
+		await item.click();
+		return true;
 	}
 
 	/** Closes the modal editor through its header, which disposes the panel. Escape goes to the focused webview instead. */
@@ -288,28 +381,30 @@ export class ProviderManager {
 		await expect(page.locator(MODAL_EDITOR)).toHaveCount(0, { timeout: 15000 });
 	}
 
-	/**
-	 * The provider's row while it is connected. The bootstrapped Assistant (1.13.1) has no status sections and
-	 * marks a connected row with "Connected" text instead; drop that fallback once the bootstrap includes them.
-	 */
-	private connectedCard(frame: FrameLocator, provider: ModelProvider): Locator {
-		return frame.locator(CONNECTED_SECTION_CARD(provider))
-			.or(frame.locator(PROVIDER_CARD(provider)).filter({ hasText: /Connected/ }));
+	/** The provider's row while it is connected: in the list, checked, healthy, and with no Connect left to do. */
+	private connectedRow(frame: FrameLocator, provider: ModelProvider): Locator {
+		const row = PROVIDER_ROW(provider);
+		// The Assistant release pinned in product.json can be older than the attribute; remove this once it has it.
+		const withoutState = frame.locator(`${row}:not([data-row-state]):not(${ATTENTION_ROW})`)
+			.filter({ hasNotText: CHECKING_TEXT })
+			.filter({ hasNot: frame.locator(CONNECT_ROW_ACTION) });
+		return frame.locator(`${row}:is(${CONNECTED_ROW_STATE})`).or(withoutState);
 	}
 
 	/** Fails with `message` unless the provider's row shows as connected within `timeout`. */
 	private async expectConnected(frame: FrameLocator, provider: ModelProvider, timeout: number, message = `${provider} isn't connected`) {
-		await expect(this.connectedCard(frame, provider), message).toBeVisible({ timeout });
+		await expect(this.connectedRow(frame, provider), message).toBeVisible({ timeout });
 	}
 
-	/** Waits for the row to appear and for any credential check, which parks it under Checking, to settle. */
+	/** Waits for the dialog to be usable and for the provider's credential check, if one is running, to settle. */
 	private async waitForStatus(frame: FrameLocator, provider: ModelProvider, timeout: number) {
-		await expect(frame.locator(PROVIDER_CARD(provider))).toBeVisible({ timeout });
-		await expect(frame.locator(CHECKING_CARD(provider)), `${provider} is still being checked`).toHaveCount(0, { timeout });
+		await expect(frame.locator(ADD_MENU)).toBeEnabled({ timeout });
+		const checking = frame.locator(PROVIDER_ROW(provider)).filter({ hasText: CHECKING_TEXT });
+		await expect(checking, `${provider} is still being checked`).toHaveCount(0, { timeout });
 	}
 
 	private async isConnected(frame: FrameLocator, provider: ModelProvider, timeout: number): Promise<boolean> {
 		await this.waitForStatus(frame, provider, timeout);
-		return await this.connectedCard(frame, provider).count() > 0;
+		return await this.connectedRow(frame, provider).count() > 0;
 	}
 }

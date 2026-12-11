@@ -3,7 +3,7 @@
 	"nameShort": "Positron",
 	"nameLong": "Positron",
 	"version": "",
-	"positronVersion": "2026.12.0",
+	"positronVersion": "2027.01.0",
 	"positronBuildNumber": 0,
 	"positronLlmsDocsUrl": "https://cdn.posit.co/positron/releases/docs",
 	"applicationName": "positron",
@@ -100,10 +100,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2026.12.3",
+			"version": "2027.1.3",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "ef60a54b09f57de877b1eb04287a78892f182b5fc584688fdbb5150004e8ee5f",
+			"sha256": "e22dde0d7b0822b7b8b6486e3ce0c94157240be677d96559d54e590fdf977339",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
@@ -132,7 +132,7 @@
 	"bootstrapExtensions": [
 		{
 			"name": "charliermarsh.ruff",
-			"version": "2026.98.0",
+			"version": "2026.100.0",
 			"repo": "https://github.com/astral-sh/ruff-vscode",
 			"metadata": {
 				"publisherId": {
@@ -226,7 +226,7 @@
 		},
 		{
 			"name": "meta.pyrefly",
-			"version": "1.5.2",
+			"version": "1.5.3",
 			"repo": "https://github.com/facebook/pyrefly",
 			"metadata": {
 				"publisherId": {
@@ -256,7 +256,7 @@
 		},
 		{
 			"name": "posit.publisher",
-			"version": "2.12.0",
+			"version": "2.14.0",
 			"repo": "https://github.com/posit-dev/publisher",
 			"metadata": {
 				"id": "ccc4be7e-a835-4fcf-b439-79c25a0ae11e",
@@ -267,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.140.0",
-			"sha256": "05b677ba48900db5b8c2dafd4a96e4ff16545117a945b455fc191612d083ed22",
+			"version": "1.141.0",
+			"sha256": "33b8b83712e5786d53a2a35d50178da494c79a3c8858cc1fd23bc6c0c68d83ed",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
@@ -320,8 +320,8 @@
 		},
 		{
 			"name": "posit.assistant",
-			"version": "1.15.1",
-			"sha256": "75e48a8393b505987c5157e812c89d8a00b1c8ac27d573253b796834ac0171d7",
+			"version": "1.16.0",
+			"sha256": "f502a59e07b8bdb5a88c75f12ef9eaadb03a8295406f26394260a813ccc135d6",
 			"metadata": {
 				"publisherId": "090804ff-7eb2-4fbd-bb61-583e34f2b070",
 				"displayName": "Posit Assistant"
@@ -693,7 +693,8 @@
 	],
 	"trustedExtensionAuthAccess": {
 		"github": [
-			"posit.assistant"
+			"posit.assistant",
+			"positron.positron-copilot-completions"
 		],
 		"github-enterprise": [
 			"posit.assistant"
@@ -710,6 +711,9 @@
 		],
 		"ms-foundry": [
 			"posit.assistant"
+		],
+		"posit-connect": [
+			"positron.positron-data-driver-pins"
 		],
 		"bedrock": [
 			"positron.authentication",

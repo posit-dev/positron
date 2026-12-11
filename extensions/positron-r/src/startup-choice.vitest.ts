@@ -41,9 +41,10 @@ describe('compareRInstallations', () => {
 });
 
 /** Inputs for a folder with R files, no pin, and nothing that forces the full search. */
-function inputs(overrides: Partial<RStartupInputs<FakeR>> & { triggers?: Partial<RFullSearchTriggers>; current?: FakeR; installs?: FakeR[]; pinned?: FakeR } = {}): RStartupInputs<FakeR> {
-	const { triggers, current, installs = [], pinned, ...rest } = overrides;
+function inputs(overrides: Partial<RStartupInputs<FakeR>> & { triggers?: Partial<RFullSearchTriggers>; current?: FakeR; installs?: FakeR[]; pinned?: FakeR; project?: FakeR } = {}): RStartupInputs<FakeR> {
+	const { triggers, current, installs = [], pinned, project, ...rest } = overrides;
 	return {
+		projectR: async () => project,
 		pinnedR: async () => pinned,
 		manualStartup: false,
 		pinOnly: false,
@@ -159,6 +160,28 @@ describe('chooseStartupR', () => {
 		expect(await choose(inputs({ current, pinned, manualStartup: true, looksLikeRProject })))
 			.toEqual({ name: 'pinned', startupBehavior: 'implicit' });
 		expect(looksLikeRProject).not.toHaveBeenCalled();
+	});
+
+	describe('the R a rig project names', () => {
+		const project = r('4.6.0', { name: 'project' });
+		const pinned = r('4.3.0', { name: 'pinned' });
+
+		it('wins over the pinned R and starts right away, without checking the folder', async () => {
+			const looksLikeRProject = vi.fn(async () => false);
+			expect(await choose(inputs({ current, project, pinned, looksLikeRProject })))
+				.toEqual({ name: 'project', startupBehavior: 'immediate' });
+			expect(looksLikeRProject).not.toHaveBeenCalled();
+		});
+
+		it('is returned when only a pinned R could be', async () => {
+			expect(await choose(inputs({ project, pinOnly: true })))
+				.toEqual({ name: 'project', startupBehavior: 'immediate' });
+		});
+
+		it('is implicit under manual', async () => {
+			expect(await choose(inputs({ project, pinned, manualStartup: true })))
+				.toEqual({ name: 'project', startupBehavior: 'implicit' });
+		});
 	});
 
 	// The full search here finds 4.5.1 and not the current R, so the result shows whether it ran.

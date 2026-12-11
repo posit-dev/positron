@@ -7,7 +7,7 @@ NumPy and Polars to handle cases where one or the other may not be available.
 
 import math
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import polars as pl
@@ -91,7 +91,7 @@ def _get_histogram_numpy(data, num_bins, method="fd", *, to_numpy=False):
         data = data.to_numpy()
 
     assert num_bins is not None
-    hist_params = {"bins": num_bins} if method == "fixed" else {"bins": method}
+    hist_params: dict[str, Any] = {"bins": num_bins} if method == "fixed" else {"bins": method}
 
     if data.dtype == object:
         # For decimals, we convert to float which is lossy but works for now

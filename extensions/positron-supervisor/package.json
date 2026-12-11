@@ -185,10 +185,10 @@
         "shortTitle": "%command.restartSupervisor.title%"
       },
       {
-        "command": "positron.mcp.copyConnectionDetails",
+        "command": "positron.mcp.showConnectionDetails",
         "category": "%command.positron.mcp.category%",
-        "title": "%command.copyConnectionDetails.title%",
-        "shortTitle": "%command.copyConnectionDetails.title%"
+        "title": "%command.showConnectionDetails.title%",
+        "shortTitle": "%command.showConnectionDetails.title%"
       },
       {
         "command": "positron.mcp.configureAgent",
@@ -225,7 +225,7 @@
   },
   "positron": {
     "binaryDependencies": {
-      "kallichore": "0.1.78"
+      "kallichore": "0.1.79"
     }
   },
   "extensionDependencies": [
