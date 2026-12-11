@@ -39,7 +39,9 @@ says how a helper is built and checked.
    there is flagged at the top of the report. If you change one, `checks` says which check, what it
    asserted before, and why the old assertion was wrong, in one or two sentences.
 7. **Check your fix:** run the helper again on the kept instance; helper edits apply without a
-   relaunch. Then stop the instance (smoke prints the `stop.sh` line) and run
+   relaunch. If you added or changed a hint or error text that names helper calls, run each call
+   it names there too, in the order it gives, and quote each one's output in `reason`: the
+   reviewer sends back a hint with a call you did not run. Then stop the instance (smoke prints the `stop.sh` line) and run
    `node .claude/skills/drive-positron/test/check.ts`, which must pass (apart from checks the brief
    says already fail without your fix). You may run `smoke.ts --until "<your new case>"` once to
    see the case pass; otherwise do not replay smoke, and do not commit: the workflow commits and
