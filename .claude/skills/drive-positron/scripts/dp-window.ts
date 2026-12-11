@@ -178,7 +178,9 @@ export const windowCommands: Record<string, (argv: string[]) => Json | string> =
 		if (cmd === 'open-folder') {
 			const r = inPage(s, chooseFolder, { path: folder });
 			// The click reloads the page under it.
-			if (!r.ok && !(r.cliFailed && /closed|destroyed|navigat|detached/i.test(String(r.error)))) { return r; }
+			// Navigating away tears the page down; on Positron Web with a session running, the
+			// "Leave site?" prompt blocks it instead, and comeBack answers it.
+			if (!r.ok && !(r.cliFailed && /closed|destroyed|navigat|detached/i.test(String(r.error))) && !/modal state/.test(String(r.error))) { return r; }
 		}
 		const now = comeBack(s, mark, timeout, port);
 		if (!now.ok) { return { ...now, was }; }
@@ -186,7 +188,7 @@ export const windowCommands: Record<string, (argv: string[]) => Json | string> =
 		log('window.sh', s, cmd === 'reload' ? 'reload window' : `open folder ${folder}`, `${JSON.stringify(now.title)}, folder ${now.folder ?? 'none'}${now.reattached ? ', attached again' : ''}`);
 		return {
 			ok: true, did: cmd, title: now.title, folder: now.folder, was, reattached: !!(now.reattached || before.reattached),
-			...(now.leaveSite ? { leaveSitePrompt: true, leaveSiteNote: 'the browser asked "Leave site?" before the reload (the page vetoed its unload), and window.sh answered it; a person reloading sees that prompt' } : {}),
+			...(now.leaveSite ? { leaveSitePrompt: true, leaveSiteNote: `the browser asked "Leave site?" before the ${cmd === 'reload' ? 'reload' : 'folder opened'} (the page vetoed its unload), and window.sh answered it; a person doing this sees that prompt` } : {}),
 			...((now.dialogs as unknown[]).length ? { dialogs: now.dialogs, note: 'a dialog opened after the reload: answer it with notifications.sh --click BUTTON' } : {}),
 		};
 	},

@@ -361,8 +361,17 @@ if [[ "$WEB" == "1" ]]; then
 	# scripts/code-server.js mints a key when it finds this issuer; else the
 	# server reads POSITRON_LICENSE_KEY. Fail now, not after the profile copy.
 	ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
-	if [[ ! -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
+	# A packaged server also takes a license file beside its license-manager, which no token binds.
+	SERVER_LIC=""
+	[[ -n "$SERVER_BIN" ]] && SERVER_LIC=$(ls "$(dirname "$(dirname "$SERVER_BIN")")"/resources/activation/linux/*/license.lic 2>/dev/null | head -1 || true)
+	if [[ ! -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" && -z "$SERVER_LIC" ]]; then
 		echo "[launch.sh] --web: Positron Web needs a license, and there is no issuer at $ISSUER and no POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE. Link a built positron-license checkout there, or set one of the two (Posit-internal)." >&2
+		exit 2
+	fi
+	# A key is issued for one connection token; with no issuer to issue one for a
+	# new token, the key's own token has to be the one the server gets.
+	if [[ ! -x "$ISSUER" && -z "$SERVER_LIC" && ( -n "${POSITRON_LICENSE_KEY:-}" || -n "${POSITRON_LICENSE_KEY_FILE:-}" ) && -z "${DRIVE_POSITRON_WEB_TOKEN:-}" ]]; then
+		echo "[launch.sh] --web: a license key is valid only for the connection token it was issued for. Set DRIVE_POSITRON_WEB_TOKEN to that token." >&2
 		exit 2
 	fi
 	if [[ -n "${DRIVE_POSITRON_WEB_TOKEN:-}" && ! "$DRIVE_POSITRON_WEB_TOKEN" =~ ^[A-Za-z0-9_-]{8,}$ ]]; then
@@ -706,7 +715,7 @@ if [[ "$WEB" == "1" ]]; then
 	TOKEN=${DRIVE_POSITRON_WEB_TOKEN:-$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')}
 	# scripts/code-server.js runs the issuer for the checkout's server; a
 	# packaged one does not, so issue its key here.
-	if [[ -n "$SERVER_BIN" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
+	if [[ -n "$SERVER_BIN" && -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
 		POSITRON_LICENSE_KEY=$("$ISSUER" --connection-token "$TOKEN") || { echo "[launch.sh] --web: the license issuer at $ISSUER failed." >&2; exit 1; }
 		export POSITRON_LICENSE_KEY
 	fi

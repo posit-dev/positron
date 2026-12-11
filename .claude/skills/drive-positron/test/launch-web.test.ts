@@ -32,7 +32,8 @@ const argsOf = (file: string) => readFileSync(join(tmp, file), 'utf8').split('\0
 function launch(launcherArgs: string[], appArgs: string[] = [], env: Record<string, string> = {}) {
 	return spawnSync('bash', [join(scripts, 'launch.sh'), '--web', '--repo', repo, '--browser', browser, '--source-user-data-dir', join(tmp, 'seed'), ...launcherArgs, '--', ...appArgs], {
 		encoding: 'utf8',
-		env: { ...process.env, POSITRON_LICENSE_KEY: 'test-key', ...env, POSITRON_LAUNCH_TMP: join(tmp, 'runs'), STUB_DIR: tmp },
+		// A key holds for the token it was issued for, which launch.sh then uses.
+		env: { ...process.env, POSITRON_LICENSE_KEY: 'test-key', DRIVE_POSITRON_WEB_TOKEN: '0123456789abcdef0123456789abcdef', ...env, POSITRON_LAUNCH_TMP: join(tmp, 'runs'), STUB_DIR: tmp },
 	});
 }
 
@@ -133,6 +134,12 @@ test('--web refuses --app and --file-uri, and --browser needs --web', { skip }, 
 	const desktop = spawnSync('bash', [join(scripts, 'launch.sh'), '--browser', browser], { encoding: 'utf8' });
 	assert.equal(desktop.status, 2, String(desktop.stderr));
 	assert.match(String(desktop.stderr), /--browser is for --web/);
+});
+
+test('--web refuses a license key with no token to match it, when there is no issuer', { skip }, () => {
+	const r = launch([], [], { DRIVE_POSITRON_WEB_TOKEN: '' });
+	assert.equal(r.status, 2, String(r.stderr));
+	assert.match(String(r.stderr), /valid only for the connection token it was issued for/);
 });
 
 test('--web without a license fails before it copies the profile', { skip }, () => {

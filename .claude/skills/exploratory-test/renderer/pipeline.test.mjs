@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkoutProblems, completeRun, costPasses, environmentLines, explore, EXPLORE_TIME_UP, explorePrompt, finishRun, recordBranchCheck, REFORMAT_MESSAGE, MAIN_REPLAY_MINUTES, sessionName, replayMinutes, WEB_BRIEF, WEB_ENVIRONMENT, withMainReplay } from './pipeline.mjs';
+import { checkoutProblems, completeRun, costPasses, environmentLines, explore, EXPLORE_TIME_UP, explorePrompt, finishRun, matchingMainBuild, recordBranchCheck, REFORMAT_MESSAGE, MAIN_REPLAY_MINUTES, sessionName, replayMinutes, WEB_BRIEF, WEB_ENVIRONMENT, withMainReplay } from './pipeline.mjs';
 import { parseSystemLine } from './shared/ledger.mjs';
 import { reportFromJson } from './page/report-json.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
@@ -378,4 +378,14 @@ test('replayMinutes reads MAIN_REPLAY_MINUTES, 0 included, and falls back to 6',
 	assert.equal(replayMinutes('15'), 15);
 	assert.equal(replayMinutes('ten'), 6);
 	assert.equal(replayMinutes('-5'), 6);
+});
+
+test('matchingMainBuild keeps a server build for a web run and a desktop one otherwise, and says why it drops one', () => {
+	const server = { platform: 'server/x86_64' };
+	const desktop = { platform: 'deb/x86_64' };
+	const logged = [];
+	assert.deepEqual(
+		[matchingMainBuild(server, true), matchingMainBuild(desktop, false), matchingMainBuild(null, true), matchingMainBuild(desktop, true, l => logged.push(l)), matchingMainBuild(server, false, l => logged.push(l))],
+		[server, desktop, null, null, null]);
+	assert.match(logged.join('\n'), /the desktop app, not what this run explores[\s\S]*Positron Web's server, not what this run explores/);
 });

@@ -24,7 +24,7 @@ import { parseArgs } from 'node:util';
 import { runClaude, stopAgents, WRAP_UP_MINUTES } from './agents/claude-cli.mjs';
 import { applyVerifyReply, MAIN_REPLAY_OFF, parseVerifyReply, readReport, reportPath, writeReport, writeVerifyPrompt } from './agents/finish.mjs';
 import { readCheckedReport } from './lint-json.mjs';
-import { ensureCommit, localMainBuild, mainBuildBrief, platformFor, serverPlatformFor } from './main-build.mjs';
+import { ensureCommit, isServerBuild, localMainBuild, mainBuildBrief, platformFor, serverPlatformFor } from './main-build.mjs';
 
 export const EXPLORE_MINUTES = 30;
 // Added to the time limit when the run has a main build, so replaying findings
@@ -51,6 +51,18 @@ const STATE_DIR = join(homedir(), '.local', 'state', 'exploratory-test');
 
 /** What the verifier is told when its last message has no json block. */
 export const REFORMAT_MESSAGE = 'Your last message has no json block, and only the last message is read. Reply again in full, in the format your instructions give: the json block, then your notes.';
+
+/**
+ * `build` when it is what the run explores, Positron Web's server for a web
+ * run and the desktop app otherwise; else null, with the reason logged.
+ */
+export function matchingMainBuild(build, web, log = () => { }) {
+	if (!build || isServerBuild(build) === web) {
+		return build;
+	}
+	log(`the main build is ${isServerBuild(build) ? 'Positron Web\'s server' : 'the desktop app'}, not what this run explores; exploring without one, so no finding gets an Origin`);
+	return null;
+}
 
 /** What the explorer is told once its time is up, as CI's is; the limit can change, so no minutes. */
 export const EXPLORE_TIME_UP = `Time is up: your time for exploring has run out. Stop exploring now. Finish the ledger, putting every scenario you did not reach under Not run, then write report.json and check it. The run is stopped in ${WRAP_UP_MINUTES} minutes.`;
@@ -478,7 +490,9 @@ async function main(argv) {
 		log(`no daily build of Positron Web's server for this machine (${process.platform}/${process.arch}), only for Linux; exploring without one, so no finding gets an Origin`);
 	}
 	const platform = values.web ? serverPlatformFor() : platformFor();
-	const found = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'] || (values.web && !platform && !values['main-build']), platform, cacheDir: join(STATE_DIR, values.web ? 'main-server' : 'main'), log }) : null;
+	const fetched = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'] || (values.web && !platform && !values['main-build']), platform, cacheDir: join(STATE_DIR, values.web ? 'main-server' : 'main'), log }) : null;
+	// A desktop build cannot say whether a web finding is new, nor the server a desktop one.
+	const found = matchingMainBuild(fetched, !!values.web, log);
 	// Without main's commit in the checkout, every `needs` lookup would fail and read as missing.
 	const mainBuild = found && ensureCommit(values.repo, found.commit) ? found : null;
 	if (found && !mainBuild) {
