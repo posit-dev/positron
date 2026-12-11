@@ -56,9 +56,9 @@ export function mcpLauncherLaunch(storageUri: vscode.Uri): McpLaunch {
  * outlive Positron, and a running bridge would hold the install folder open
  * and fail the next update. The copy is named by its contents, since Windows
  * will not replace an executable while it runs; copies of other versions are
- * removed once no bridge is running them. Where policy forbids running
- * programs from the user's profile, as AppLocker can, the bridge runs from the
- * install folder instead.
+ * removed once no bridge is running them. Where the copy cannot be made, or
+ * policy forbids running programs from the user's profile, as AppLocker can,
+ * the bridge runs from the install folder instead.
  *
  * @param storageUri The extension's global storage directory.
  * @param supervisorPath The supervisor binary.
@@ -74,33 +74,35 @@ export async function installMcpBridge(
 		return supervisorPath;
 	}
 	const directory = path.dirname(mcpLauncherPath(storageUri));
-	const contents = await fs.readFile(supervisorPath);
-	const hash = createHash('sha256')
-		.update(new Uint8Array(contents.buffer, contents.byteOffset, contents.byteLength))
-		.digest('hex');
-	const name = `kcserver-${hash.substring(0, 16)}${path.extname(supervisorPath)}`;
-	const target = path.join(directory, name);
-	if (!await exists(target)) {
-		log(`Copying ${supervisorPath} to ${target} to run as the MCP bridge`);
-		await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-		const temporary = `${target}.${randomUUID()}.tmp`;
-		try {
-			await fs.copyFile(supervisorPath, temporary);
-			await rename(temporary, target);
-		} catch (error) {
-			// Another window may have put the same copy in place first.
-			if (!await exists(target)) {
-				throw error;
-			}
-		} finally {
-			await fs.rm(temporary, { force: true });
-		}
-	}
+	let name: string;
+	let target: string;
 	try {
+		const contents = await fs.readFile(supervisorPath);
+		const hash = createHash('sha256')
+			.update(new Uint8Array(contents.buffer, contents.byteOffset, contents.byteLength))
+			.digest('hex');
+		name = `kcserver-${hash.substring(0, 16)}${path.extname(supervisorPath)}`;
+		target = path.join(directory, name);
+		if (!await exists(target)) {
+			log(`Copying ${supervisorPath} to ${target} to run as the MCP bridge`);
+			await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+			const temporary = `${target}.${randomUUID()}.tmp`;
+			try {
+				await fs.copyFile(supervisorPath, temporary);
+				await rename(temporary, target);
+			} catch (error) {
+				// Another window may have put the same copy in place first.
+				if (!await exists(target)) {
+					throw error;
+				}
+			} finally {
+				await fs.rm(temporary, { force: true });
+			}
+		}
 		// Started as the launcher starts it.
 		await execFileAsync('cmd.exe', ['/d', '/c', '@', target, '--version'], { timeout: 10000 });
 	} catch (error) {
-		log(`Could not run ${target}, so the MCP bridge will run from ${supervisorPath}: ${summarizeError(error)}`);
+		log(`Could not copy or run the MCP bridge in ${directory}, so it will run from ${supervisorPath}: ${summarizeError(error)}`);
 		return supervisorPath;
 	}
 	for (const entry of await fs.readdir(directory)) {
