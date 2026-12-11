@@ -56,6 +56,36 @@ suite('Sends after kernel exit', () => {
 		}
 	});
 
+	test('rejects the LSP start on a suspended kernel', async () => {
+		const session = createSession();
+		markConnected(session);
+		session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Suspended, reason: 'test' } });
+		try {
+			await assert.rejects(
+				settled(session.startPositronLsp('positron-lsp-r-test', '127.0.0.1')),
+				/the session is suspended/);
+		} finally {
+			session.dispose();
+		}
+	});
+
+	test('accepts sends again once a suspended session resumes on the same websocket', async () => {
+		const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+		await once(server, 'listening');
+		const { port } = server.address() as AddressInfo;
+
+		const session = createSession({ basePath: `http://127.0.0.1:${port}` });
+		try {
+			await settled(session.connect());
+			session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Suspended, reason: 'test' } });
+			session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Starting, reason: 'test' } });
+			await settled(session.sendCommand(newCommand()));
+		} finally {
+			session.dispose();
+			server.close();
+		}
+	});
+
 	test('rejects a send that was waiting for the connection when the kernel exited', async () => {
 		const session = createSession();
 		markConnected(session);

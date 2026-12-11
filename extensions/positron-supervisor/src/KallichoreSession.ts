@@ -2665,6 +2665,18 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			this.log(`The kernel is back online.`, vscode.LogLevel.Info);
 			this._connected.open();
 		}
+		if (newState === positron.RuntimeState.Suspended) {
+			// No kernel receives messages while suspended. Reject sends, such
+			// as `startPositronLsp()`, that would otherwise wait indefinitely.
+			this._connected.cancel(new Error(
+				`Cannot send message to session ${this.metadata.sessionId}: the session is suspended`
+			));
+		} else if (this._runtimeState === positron.RuntimeState.Suspended && this._socket) {
+			// The websocket outlives the suspended kernel, so `connect()` will
+			// not run to replace the cancelled barrier.
+			this._connected = new Barrier();
+			this._connected.open();
+		}
 		if (newState === positron.RuntimeState.Starting) {
 			if (this._restarting) {
 				this.log(`The kernel has started up after a restart.`, vscode.LogLevel.Info);
