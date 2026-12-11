@@ -212,11 +212,12 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		/**
 		 * Opens the quick input and types text. Focus that lands elsewhere just after it opens
 		 * (the Assistant's input, after an error's Explain) closes it: it is opened once more,
-		 * and a second close is reported with where focus is.
+		 * and a second close is reported with where focus is. refocus puts focus where the
+		 * caller needs it before the second open, for a command that acts on the focused element.
 		 */
-		openQuickInput: async (keys: string, text: string, what = 'the quick input') => {
+		openQuickInput: async (keys: string, text: string, what = 'the quick input', refocus?: () => Promise<unknown>) => {
 			for (let tries = 0; tries < 2; tries++) {
-				if (tries) { await lib.blur(); await lib.closeQuickInput(); }
+				if (tries) { await lib.closeQuickInput(); await (refocus ? refocus() : lib.blur()); }
 				await page.keyboard.press(keys);
 				try { await widget.waitFor({ timeout: 3000 }); } catch { return { ok: false as const, error: `${what} did not open` }; }
 				let held = await widget.locator(s.quickInput.filter).fill(text, { timeout: 3000 }).then(() => true, () => false);
@@ -227,7 +228,10 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				}
 				if (held) { return { ok: true as const }; }
 			}
-			return lib.quickClosed(what);
+			const failed = await lib.quickClosed(what);
+			// One that lost focus without closing would take the next keys.
+			await lib.closeQuickInput();
+			return failed;
 		},
 		/** The drawn rows, without group headings. */
 		rows: () => page.evaluate(({ q, label, list }) => {
