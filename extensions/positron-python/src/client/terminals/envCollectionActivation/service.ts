@@ -228,6 +228,16 @@ export class TerminalEnvVarCollectionService implements IExtensionActivationServ
             traceVerbose('Activating environments in terminal is disabled for', resource?.fsPath);
             return;
         }
+        // --- Start Positron ---
+        // A module interpreter's activated environment is the whole module
+        // environment. applyModuleTerminalEnvironment applies it to terminals
+        // instead, honoring applyToTerminals and leaving out module bookkeeping.
+        const activeInterpreter = await this.interpreterService.getActiveInterpreter(resource);
+        if (activeInterpreter?.envType === EnvironmentType.Module) {
+            envVarCollection.clear();
+            return;
+        }
+        // --- End Positron ---
         const activatedEnv = await this.environmentActivationService.getActivatedEnvironmentVariables(
             resource,
             undefined,

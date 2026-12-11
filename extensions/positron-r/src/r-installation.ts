@@ -165,6 +165,28 @@ export function isRVersionsMetadata(metadata: PackagerMetadata): metadata is RVe
 }
 
 /**
+ * Extract the list of environment modules to load from an R installation's
+ * packager metadata, if it is module-based. Module-discovered installations
+ * carry the full list of modules; r-versions entries with a `Module:` field
+ * carry a single module.
+ *
+ * @param packagerMetadata The packager metadata to inspect.
+ * @returns The modules to load, or an empty array if not module-based.
+ */
+export function getModulesFromMetadata(packagerMetadata: PackagerMetadata | undefined): string[] {
+	if (!packagerMetadata) {
+		return [];
+	}
+	if (isModuleMetadata(packagerMetadata)) {
+		return packagerMetadata.modules;
+	}
+	if (isRVersionsMetadata(packagerMetadata) && packagerMetadata.module) {
+		return [packagerMetadata.module];
+	}
+	return [];
+}
+
+/**
  * Why an R installation was discovered or rejected, in English, for the R
  * output log. Not localized. The user-facing wording for a rejection is
  * rejectionSentence() in environmentHealth.ts; update both when adding a reason.
