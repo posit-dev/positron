@@ -115,6 +115,19 @@
 	display: none;
 }
 
+/*
+ * With labels off, the label draws the view group's icon. The tab already shows that icon,
+ * so the label hides and the tab gets narrower.
+ */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.icon.positron-closable-tab > .action-label {
+	display: none;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.icon.positron-closable-tab {
+	padding: 0 2px 0 8px;
+	gap: 2px;
+}
+
 /* The view group's icon, before the name, as on an editor tab. */
 .monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab > .positron-tab-icon {
 	flex-shrink: 0;

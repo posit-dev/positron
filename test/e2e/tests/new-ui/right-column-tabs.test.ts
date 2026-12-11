@@ -238,4 +238,22 @@ test.describe('New UI: Right Column Tabs', {
 		await app.workbench.debug.stop();
 		await app.workbench.debug.clearBreakpoints();
 	});
+
+	test('With labels off, each tab shows its icon once', async ({ app, settings }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await settings.set({ 'workbench.secondarySideBar.showLabels': false });
+		try {
+			await rightColumn.expectOpenTabs(['Help', 'Console']);
+			for (const name of ['Help', 'Console']) {
+				// The setting takes a moment to reach the tab row.
+				await expect(rightColumn.tab(name)).toHaveClass(/(^| )icon( |$)/);
+				// The label draws the view group's icon too. It has no width, so it counts
+				// as hidden while its icon still shows over the tab's own icon.
+				await expect(rightColumn.tab(name).locator('.action-label')).toHaveCSS('display', 'none');
+			}
+		} finally {
+			await settings.remove(['workbench.secondarySideBar.showLabels']);
+		}
+	});
 });
