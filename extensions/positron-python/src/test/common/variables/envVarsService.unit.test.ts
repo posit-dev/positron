@@ -19,7 +19,12 @@ const PATHS = getSearchPathEnvVarNames();
 
 suite('Environment Variables Service', () => {
     const filename = 'x/y/z/.env';
-    const processEnvPath = getSearchPathEnvVarNames()[0];
+    // --- Start Positron ---
+    // restoreKeys() uses the casing of the path variable in process.env, which depends on what
+    // launched the tests: pnpm on Windows passes it as PATH where npm kept Path.
+    const processEnvPath =
+        Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? getSearchPathEnvVarNames()[0];
+    // --- End Positron ---
     let pathUtils: TypeMoq.IMock<IPathUtils>;
     let fs: TypeMoq.IMock<IFileSystem>;
     let variablesService: EnvironmentVariablesService;
