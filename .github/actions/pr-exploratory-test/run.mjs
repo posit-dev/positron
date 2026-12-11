@@ -13,8 +13,8 @@ import { missingFiles, readRunDir, withoutKnownDuplicates, writeRunPage } from '
 import { skillVersion } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { reportFromJson } from '../../../.claude/skills/exploratory-test/renderer/page/report-json.mjs';
 import { MAIN_REPLAY_OFF, readKnownIssues } from '../../../.claude/skills/exploratory-test/renderer/agents/finish.mjs';
-import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, readEnvironment, WEB_BRIEF, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
-import { commitsBehind, ensureCommit, isServerBuild, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
+import { completeRun, costPasses, environmentBrief, environmentLines, EXPLORE_TIME_UP, matchingMainBuild, readEnvironment, WEB_BRIEF, withMainReplay } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
+import { commitsBehind, ensureCommit, mainBuildBrief, readMainBuild } from '../../../.claude/skills/exploratory-test/renderer/main-build.mjs';
 import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/shared/main-check.mjs';
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
@@ -186,12 +186,7 @@ async function main() {
 	// MAIN_REPLAY=off (the workflow's main_replay input) switches it off: no build, no groups.
 	// A web run's MAIN_BUILD is main's daily of Positron Web's server, which the workflow downloads instead.
 	const replayOff = process.env.MAIN_REPLAY === 'off';
-	const read = !replayOff && process.env.MAIN_BUILD ? readMainBuild(process.env.MAIN_BUILD) : null;
-	// A desktop build cannot say whether a web finding is new, nor the server a desktop one.
-	const found = read && isServerBuild(read) === WEB ? read : null;
-	if (read && !found) {
-		console.log(`[exploratory] the main build is ${isServerBuild(read) ? 'Positron Web\'s server' : 'the desktop app'}, not what this run explores; no finding gets an Origin`);
-	}
+	const found = matchingMainBuild(!replayOff && process.env.MAIN_BUILD ? readMainBuild(process.env.MAIN_BUILD) : null, WEB, line => console.log(`[exploratory] ${line}`));
 	const MAIN_BUILD = found && ensureCommit(REPO_ROOT, found.commit) ? found : null;
 	// Minutes of exploring, or null for no limit, with time for the main replays
 	// added. The agent is not told the limit, only when it is up, and is stopped

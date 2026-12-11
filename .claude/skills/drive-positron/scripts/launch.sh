@@ -99,7 +99,8 @@
 #                       the environment. A key is issued for one connection
 #                       token: $DRIVE_POSITRON_WEB_TOKEN names the token, so a
 #                       key issued ahead (as CI does, with no issuer left for
-#                       the run) serves every launch. After `--`, --folder-uri opens that
+#                       the run) serves every launch; with a key and no issuer
+#                       it is required. After `--`, --folder-uri opens that
 #                       folder (in the URL, ?folder=), --log LEVEL goes to the
 #                       server, and anything else goes to the browser
 #                       (--no-sandbox, GL switches).
@@ -110,8 +111,9 @@
 #                       cdn.posit.co/positron/dailies/server, in place of the
 #                       checkout's scripts/code-server.sh. A packaged server
 #                       runs no issuer, so with only the issuer at hand
-#                       launch.sh issues the key itself. Linux only, as the
-#                       builds are.
+#                       launch.sh issues the key itself. A license.lic beside
+#                       the build's license-manager also serves, for any
+#                       token. Linux only, as the builds are.
 #   --browser <path>    The Chromium --web starts. Default:
 #                       $DRIVE_POSITRON_BROWSER, else Playwright's Chromium,
 #                       else an installed Google Chrome or Chromium.

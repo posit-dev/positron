@@ -107,11 +107,8 @@ force_stop_tree() {
 	fi
 }
 
-# A --web run's server, which outlives its browser. Its children are collected
-# before any is signaled: a stopped parent's children are reparented and lost.
-# Stopped on every way out, a browser that would not stop included, so the
-# server and its kernels are never left behind. Returns 1 when its port is
-# still held after a forced stop.
+# A --web run's server outlives its browser, so every way out stops it. Children
+# are collected before any is signaled: a stopped parent's are reparented and lost.
 tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; tree "$c"; done; }
 WEB_RUN_DIR="$RUN_DIR"
 if [[ -z "$WEB_RUN_DIR" ]]; then
