@@ -88,7 +88,7 @@
 #
 # Which language server answered: a file can have several (Python: Pyrefly
 # and Positron's Python Language Server; launch.sh --no-pyrefly leaves one).
-# Turn on the trace with settings.sh set positron.r.trace.server verbose
+# Turn on the trace with settings.sh set r.trace.server verbose
 # --user (python.trace.server for Python), then grep the run's logs for the
 # request: grep -rl "textDocument/completion" <runDir>/logs. Each client logs
 # to its own output channel's file: R Language Server.log (under

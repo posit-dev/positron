@@ -18,7 +18,7 @@ import { RMetadataExtra } from '../r-installation';
 // Links to the machine's current R, so these tests need R installed.
 suite('R current R check', () => {
 	teardown(async () => {
-		await vscode.workspace.getConfiguration('positron.r').update('customBinaries', undefined, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('r').update('customBinaries', undefined, vscode.ConfigurationTarget.Global);
 	});
 
 	// A path from a setting, such as `/usr/local/bin/R` from CRAN's installer, can be a
