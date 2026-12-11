@@ -27,6 +27,13 @@ import { SummaryRowActionBar } from './summaryRowActionBar/summaryRowActionBar.j
 import { SummaryProfilesNotice } from './summaryProfilesNotice/summaryProfilesNotice.js';
 import { NoSearchResults } from './noSearchResults.js';
 import { createBareFontInfoFromRawSettings } from '../../../../../../editor/common/config/fontInfoFromSettings.js';
+import { usePositronConfiguration } from '../../../../../../base/browser/positronReactHooks.js';
+import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY } from '../../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
+import { DataExplorerWidthClass, getWidthClass } from '../../../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
+import { observeElementSize } from '../../../../positronDataGrid/utilities/observeElementSize.js';
+import { NarrowLayoutBar } from './narrowLayoutBar.js';
+import { ColumnSummaryCards } from './columnSummaryCards.js';
+import { DataExplorerPart, getFocusedPart, revealColumnAndFocus } from '../utility/dataExplorerFocus.js';
 
 /**
  * Constants.
@@ -70,6 +77,22 @@ export const DataExplorer = () => {
 	const [summaryProfilesRetrying, setSummaryProfilesRetrying] = useState(
 		() => context.instance.tableSchemaDataGridInstance.columnProfilesRetrying
 	);
+	const [measuredWidthClass, setMeasuredWidthClass] = useState<DataExplorerWidthClass | undefined>(undefined);
+	const [narrowShowsData, setNarrowShowsData] = useState(() => context.instance.narrowShowsData);
+
+	// The part of the Data Explorer that last had focus. When a layout change unmounts the part
+	// that had focus, focus moves to the matching part of the new layout.
+	const lastFocusedPartRef = useRef<DataExplorerPart | undefined>(undefined);
+
+	// The grid to focus after Show Data or Show Summary, and the column to put its cursor on.
+	const pendingNarrowFocusRef = useRef<{ grid: DataExplorerPart; columnIndex: number } | undefined>(undefined);
+
+	// The width class the Data Explorer shows. With the adaptive layout off it is always wide.
+	// With it on, it is undefined until the first width is measured, so that no grid mounts at a
+	// layout it is about to leave.
+	const adaptiveLayout = usePositronConfiguration<boolean>(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY) === true;
+	const widthClass: DataExplorerWidthClass | undefined = adaptiveLayout ? measuredWidthClass : 'wide';
+	const showsSummaryOnly = widthClass === 'narrow' && !narrowShowsData;
 
 	// The summary panel's notice row, which reports that the summaries could not be calculated and
 	// stays put for as long as a retry of them is running. It has to survive the retry rather than
@@ -276,15 +299,21 @@ export const DataExplorer = () => {
 			}
 		}));
 
+		// Add the onDidChangeNarrowShowsData event handler.
+		disposableStore.add(context.instance.onDidChangeNarrowShowsData(showsData => {
+			setNarrowShowsData(showsData);
+		}));
+
 		// Return the cleanup function that will dispose of the event handlers.
 		return () => disposableStore.dispose();
 	}, [columnsCollapsed, services.accessibilityService, context.instance]);
 
 	// Automatic layout useLayoutEffect.
 	useLayoutEffect(() => {
-		// Set the initial width.
+		// Set the initial width and width class.
 		const initialWidth = dataExplorerRef.current.offsetWidth;
 		setWidth(initialWidth);
+		setMeasuredWidthClass(previous => getWidthClass(initialWidth, previous));
 
 		// Set the initial columns width - use stored width or default
 		const savedWidth = context.instance.summaryWidth;
@@ -294,8 +323,12 @@ export const DataExplorer = () => {
 		setColumnsWidth(columnsWidth);
 
 		// Collapse the summary panel if it would take up more than 50%
-		// of the width and isn't already collapsed
-		if (columnsWidth > (initialWidth * 0.5) && !context.instance.isSummaryCollapsed) {
+		// of the width and isn't already collapsed. In the adaptive layout, the width class takes
+		// the place of this: a narrow Data Explorer shows the narrow layout instead, so the
+		// collapsed state means only the user's own choice.
+		const adaptiveLayoutAtMount =
+			services.configurationService.getValue<boolean>(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY) === true;
+		if (!adaptiveLayoutAtMount && columnsWidth > (initialWidth * 0.5) && !context.instance.isSummaryCollapsed) {
 			context.instance.collapseSummary();
 			// Set the summary panel collapsed state manually here in case the
 			// onDidCollapseSummary event is not registered by the time this
@@ -303,20 +336,117 @@ export const DataExplorer = () => {
 			setColumnsCollapsed(true);
 		}
 
-		// Allocate and initialize the data explorer resize observer.
-		const resizeObserver = new ResizeObserver(entries => {
-			setWidth(entries[0].contentRect.width);
-		});
+	}, [services.configurationService, context.instance]);
 
-		// Start observing the size of the data explorer.
-		resizeObserver.observe(dataExplorerRef.current);
+	// Observe the width of the data explorer. With the adaptive layout on, this also works in a
+	// floating window. With it off, this uses the main window's ResizeObserver, as before.
+	useLayoutEffect(() => {
+		// The observer is replaced when the setting changes. Measure now, in case the width changed
+		// while the old observer could not see it.
+		if (adaptiveLayout) {
+			const currentWidth = dataExplorerRef.current.offsetWidth;
+			setWidth(currentWidth);
+			setMeasuredWidthClass(previous => getWidthClass(currentWidth, previous));
+		}
 
-		// Return the cleanup function that will disconnect the resize observer.
-		return () => resizeObserver.disconnect();
-	}, [context.instance]);
+		const widthObserver = observeElementSize(dataExplorerRef.current, newWidth => {
+			setWidth(newWidth);
+			setMeasuredWidthClass(previous => getWidthClass(newWidth, previous));
+		}, adaptiveLayout);
+
+		// Return the cleanup function that will stop observing the width.
+		return () => widthObserver.dispose();
+	}, [adaptiveLayout]);
+
+	// When the adaptive layout turns off, the summary comes back beside the data grid at the Data
+	// Explorer's current width. Collapse it if it would take up more than half, as on mount.
+	const adaptiveLayoutRef = useRef(adaptiveLayout);
+	useLayoutEffect(() => {
+		const wasAdaptiveLayout = adaptiveLayoutRef.current;
+		adaptiveLayoutRef.current = adaptiveLayout;
+		if (!wasAdaptiveLayout || adaptiveLayout) {
+			return;
+		}
+
+		const currentWidth = dataExplorerRef.current.offsetWidth;
+		if (currentWidth > 0 && columnsWidth > (currentWidth * 0.5) && !context.instance.isSummaryCollapsed) {
+			context.instance.collapseSummary();
+			setColumnsCollapsed(true);
+		}
+	}, [adaptiveLayout, columnsWidth, context.instance]);
+
+	// Tell the instance which width class shows, so the editor can set its context key.
+	useEffect(() => {
+		if (widthClass) {
+			context.instance.setWidthClass(widthClass);
+		}
+	}, [context.instance, widthClass]);
+
+	// Track the part of the Data Explorer that has focus.
+	useEffect(() => {
+		const dataExplorer = dataExplorerRef.current;
+		const focusInHandler = () => {
+			lastFocusedPartRef.current = getFocusedPart(dataExplorer);
+		};
+		const focusOutHandler = (e: FocusEvent) => {
+			// Forget the part only when focus moves out of the Data Explorer. Focus that is lost
+			// because a layout change unmounted the focused part has no related target, and is
+			// restored by the effect below.
+			if (e.relatedTarget instanceof Node && !dataExplorer.contains(e.relatedTarget)) {
+				lastFocusedPartRef.current = undefined;
+			}
+		};
+		dataExplorer.addEventListener('focusin', focusInHandler);
+		dataExplorer.addEventListener('focusout', focusOutHandler);
+		return () => {
+			dataExplorer.removeEventListener('focusin', focusInHandler);
+			dataExplorer.removeEventListener('focusout', focusOutHandler);
+		};
+	}, []);
+
+	// When a layout change unmounts the part that had focus, move focus to the matching part of
+	// the new layout, on the same column. This runs as a passive effect, after the grids of the new
+	// layout have subscribed to their focus requests.
+	useEffect(() => {
+		const lastFocusedPart = lastFocusedPartRef.current;
+		if (!lastFocusedPart) {
+			return;
+		}
+
+		// Restore focus only when it fell to the page body because the focused part unmounted.
+		// Focus that moved elsewhere, such as into a webview's iframe, which sends no related
+		// target, stays where it is.
+		const activeElement = DOM.getActiveElement();
+		if (activeElement && activeElement !== activeElement.ownerDocument.body) {
+			if (!dataExplorerRef.current.contains(activeElement)) {
+				lastFocusedPartRef.current = undefined;
+			}
+			return;
+		}
+
+		// Find the column that had focus.
+		const tableData = context.instance.tableDataDataGridInstance;
+		const tableSummary = context.instance.tableSchemaDataGridInstance;
+		const columnIndex = lastFocusedPart === 'summary' ?
+			tableSummary.cursorRowIndex :
+			tableData.cursorColumnIndex;
+
+		// Focus the data grid, unless only the summary shows.
+		lastFocusedPartRef.current = showsSummaryOnly ? 'summary' : 'data';
+		return revealColumnAndFocus(
+			showsSummaryOnly ? tableSummary : tableData,
+			columnIndex,
+			showsSummaryOnly ? 'row' : 'column'
+		);
+	}, [context.instance, showsSummaryOnly, widthClass]);
 
 	// ColumnsWidth Layout useEffect.
 	useLayoutEffect(() => {
+		// The columns only exist in the wide layout.
+		if (widthClass !== 'wide') {
+			return;
+		}
+
 		// Set up the columns.
 		let tableSchemaColumn: HTMLDivElement;
 		let tableDataColumn: HTMLDivElement;
@@ -349,7 +479,39 @@ export const DataExplorer = () => {
 				setAnimateColumnsWidth(false);
 			}
 		}
-	}, [animateColumnsWidth, columnsCollapsed, columnsWidth, layout]);
+	}, [animateColumnsWidth, columnsCollapsed, columnsWidth, layout, widthClass]);
+
+	/**
+	 * Switches the narrow layout between the summary and the data grid. Focus moves to the grid
+	 * that appears, on the same column.
+	 * @param showsData true to show the data grid; false to show the summary.
+	 */
+	const narrowShowsDataHandler = (showsData: boolean) => {
+		const tableData = context.instance.tableDataDataGridInstance;
+		const tableSummary = context.instance.tableSchemaDataGridInstance;
+		pendingNarrowFocusRef.current = showsData ?
+			{ grid: 'data', columnIndex: tableSummary.cursorRowIndex } :
+			{ grid: 'summary', columnIndex: tableData.cursorColumnIndex };
+		if (showsData) {
+			tableData.selectColumn(tableSummary.cursorRowIndex);
+			tableData.setCursorColumn(tableSummary.cursorRowIndex);
+		}
+		context.instance.setNarrowShowsData(showsData);
+	};
+
+	// After Show Data or Show Summary, focus the grid that appears, on the same column. This runs
+	// as a passive effect, after the new grid has subscribed to its focus requests.
+	useEffect(() => {
+		const pendingNarrowFocus = pendingNarrowFocusRef.current;
+		if (!pendingNarrowFocus) {
+			return;
+		}
+		pendingNarrowFocusRef.current = undefined;
+		lastFocusedPartRef.current = pendingNarrowFocus.grid;
+		return pendingNarrowFocus.grid === 'data' ?
+			revealColumnAndFocus(context.instance.tableDataDataGridInstance, pendingNarrowFocus.columnIndex, 'column') :
+			revealColumnAndFocus(context.instance.tableSchemaDataGridInstance, pendingNarrowFocus.columnIndex, 'row');
+	}, [context.instance, narrowShowsData]);
 
 	/**
 	 * onBeginResize handler.
@@ -370,23 +532,12 @@ export const DataExplorer = () => {
 		context.instance.summaryWidth = newColumnsWidth;
 	};
 
-	// Render.
-	return (
-		<div
-			ref={dataExplorerRef}
-			className={positronClassNames(
-				'data-explorer',
-				{ 'summary-on-left': layout === PositronDataExplorerLayout.SummaryOnLeft },
-				{ 'summary-on-right': layout === PositronDataExplorerLayout.SummaryOnRight },
-				{ 'summary-loading': summaryLoading },
-				{ 'summary-showing-notice': summaryNotice },
-				{ 'summary-collapsed': columnsCollapsed }
-			)}
-		>
-			<div ref={columnNameExemplarRef} className='column-name-exemplar' />
-			<div ref={typeNameExemplarRef} className='type-name-exemplar' />
-			<div ref={sortIndexExemplarRef} className='sort-index-exemplar' />
-
+	/**
+	 * Renders the wide layout: the summary beside the data grid.
+	 * @returns The rendered wide layout.
+	 */
+	const renderWideLayout = () => (
+		<>
 			<div ref={leftColumnRef} className='left-column'>
 				{layout === PositronDataExplorerLayout.SummaryOnLeft && !summaryLoading &&
 					<SummaryRowActionBar
@@ -401,7 +552,9 @@ export const DataExplorer = () => {
 						retrying={summaryProfilesRetrying}
 					/>
 				}
-				<div className='data-grid-container'>
+				<div className='data-grid-container' data-part={layout === PositronDataExplorerLayout.SummaryOnLeft ? 'summary' : 'data'}
+					data-testid={layout === PositronDataExplorerLayout.SummaryOnLeft ? 'data-explorer-summary' : 'data-explorer-data'}
+				>
 					<PositronDataGrid
 						instance={layout === PositronDataExplorerLayout.SummaryOnLeft ?
 							context.instance.tableSchemaDataGridInstance :
@@ -450,7 +603,9 @@ export const DataExplorer = () => {
 						retrying={summaryProfilesRetrying}
 					/>
 				}
-				<div className='data-grid-container'>
+				<div className='data-grid-container' data-part={layout === PositronDataExplorerLayout.SummaryOnLeft ? 'data' : 'summary'}
+					data-testid={layout === PositronDataExplorerLayout.SummaryOnLeft ? 'data-explorer-data' : 'data-explorer-summary'}
+				>
 					<PositronDataGrid
 						instance={layout === PositronDataExplorerLayout.SummaryOnLeft ?
 							context.instance.tableDataDataGridInstance :
@@ -460,6 +615,106 @@ export const DataExplorer = () => {
 					{layout === PositronDataExplorerLayout.SummaryOnLeft && <NoSearchResults />}
 				</div>
 			</div>
+		</>
+	);
+
+	/**
+	 * Renders the summary's action bar and its profile failure notice.
+	 * @returns The rendered summary header.
+	 */
+	const renderSummaryHeader = () => (
+		<>
+			{!summaryLoading &&
+				<SummaryRowActionBar
+					instance={context.instance.tableSchemaDataGridInstance}
+				/>
+			}
+			{summaryNotice &&
+				<SummaryProfilesNotice
+					failure={summaryProfilesFailure}
+					instance={context.instance.tableSchemaDataGridInstance}
+					partial={summaryProfilesPartial}
+					retrying={summaryProfilesRetrying}
+				/>
+			}
+		</>
+	);
+
+	/**
+	 * Renders the narrow layout: the summary only, or the data grid only.
+	 * @returns The rendered narrow layout.
+	 */
+	const renderNarrowLayout = () => (
+		<div className='narrow-layout'>
+			<NarrowLayoutBar
+				showsData={narrowShowsData}
+				onShowDataChanged={narrowShowsDataHandler}
+			/>
+			{showsSummaryOnly && renderSummaryHeader()}
+			<div
+				className='data-grid-container'
+				data-part={showsSummaryOnly ? 'summary' : 'data'}
+				data-testid={showsSummaryOnly ? 'data-explorer-summary' : 'data-explorer-data'}
+			>
+				{showsSummaryOnly ?
+					<PositronDataGrid
+						key='summary'
+						instance={context.instance.tableSchemaDataGridInstance}
+					/> :
+					<>
+						<PositronDataGrid
+							key='data'
+							instance={context.instance.tableDataDataGridInstance}
+						/>
+						<NoSearchResults />
+					</>
+				}
+			</div>
+		</div>
+	);
+
+	/**
+	 * Renders the medium layout: the column summary cards above the data grid.
+	 * @returns The rendered medium layout.
+	 */
+	const renderMediumLayout = () => (
+		<div className='medium-layout'>
+			{renderSummaryHeader()}
+			{!summaryLoading && <ColumnSummaryCards instance={context.instance} />}
+			<div
+				className='data-grid-container'
+				data-part='data'
+				data-testid='data-explorer-data'
+			>
+				<PositronDataGrid instance={context.instance.tableDataDataGridInstance} />
+				<NoSearchResults />
+			</div>
+		</div>
+	);
+
+	// Render.
+	return (
+		<div
+			ref={dataExplorerRef}
+			className={positronClassNames(
+				'data-explorer',
+				{ 'summary-on-left': widthClass === 'wide' && layout === PositronDataExplorerLayout.SummaryOnLeft },
+				{ 'summary-on-right': widthClass === 'wide' && layout === PositronDataExplorerLayout.SummaryOnRight },
+				{ 'width-class-narrow': widthClass === 'narrow' },
+				{ 'width-class-medium': widthClass === 'medium' },
+				{ 'summary-loading': summaryLoading },
+				{ 'summary-showing-notice': summaryNotice },
+				{ 'summary-collapsed': widthClass === 'wide' && columnsCollapsed }
+			)}
+			data-testid='data-explorer'
+		>
+			<div ref={columnNameExemplarRef} className='column-name-exemplar' />
+			<div ref={typeNameExemplarRef} className='type-name-exemplar' />
+			<div ref={sortIndexExemplarRef} className='sort-index-exemplar' />
+
+			{widthClass === 'narrow' && renderNarrowLayout()}
+			{widthClass === 'medium' && renderMediumLayout()}
+			{widthClass === 'wide' && renderWideLayout()}
 		</div >
 	);
 };
