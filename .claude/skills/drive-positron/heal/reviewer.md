@@ -48,8 +48,9 @@ Smoke and `check.ts` run after you, so do not re-run anything. Your job is what 
     does what the text says: steps in the order it gives, alternatives each on its own (a call
     that opens a menu and clicks an item in one go leaves none to read). A call the code
     contradicts is a `revise`; name the call. The account should show about one line of result
-    for each call the fixer could run (not one with a placeholder, or for another platform or
-    state); when one is missing, add a note, but do not revise for it.
+    for each call the fixer could run (placeholders filled from the failing step; not a call for
+    another platform or another app state); when one is missing, add a note, but do not revise
+    for it.
 
 ## Verdict
 

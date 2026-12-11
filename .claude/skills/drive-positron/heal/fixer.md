@@ -40,10 +40,11 @@ says how a helper is built and checked.
    asserted before, and why the old assertion was wrong, in one or two sentences.
 7. **Check your fix:** run the helper again on the kept instance; helper edits apply without a
    relaunch. If you added or changed a hint or error text that names helper calls, run each call
-   you can there too: steps that follow one another in order, alternatives each on its own. A
-   call with a placeholder, or one for another platform or state, you check against the helper's
-   code instead. Put about one line per call in `reason` (its `ok` or `error` field), not the
-   output. Then stop the instance (smoke prints the `stop.sh` line) and run
+   you can there too: steps that follow one another in order, alternatives each on its own. Fill
+   a placeholder (`ROLE`, `NAME`, a file) with the value from the failing step and run the call
+   like any other. Only a call for another platform or another app state you check against the
+   helper's code instead. Put about one line per call in `reason` (its `ok` or `error` field),
+   not the output. Then stop the instance (smoke prints the `stop.sh` line) and run
    `node .claude/skills/drive-positron/test/check.ts`, which must pass (apart from checks the brief
    says already fail without your fix). You may run `smoke.ts --until "<your new case>"` once to
    see the case pass; otherwise do not replay smoke, and do not commit: the workflow commits and
