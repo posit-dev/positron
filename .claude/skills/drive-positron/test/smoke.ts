@@ -8,9 +8,11 @@
 // JSON. From the repo root (needs a built checkout, R, and the positron-python
 // venv; about 14 minutes, --quick about 2):
 //
-//   node .claude/skills/drive-positron/test/smoke.ts [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
+//   node .claude/skills/drive-positron/test/smoke.ts [--web] [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
 //   node .claude/skills/drive-positron/test/smoke.ts --list
 //
+// --web runs the cases on Positron Web (launch.sh --web) instead of the
+// desktop app; it needs a web license (see launch.sh --help).
 // --quick runs only the cases marked quick: one happy path per helper, and
 // the cases they stand on. --keep leaves the instance running at the end and
 // prints how to stop it.
@@ -46,6 +48,7 @@ const dash = process.argv.indexOf('--');
 const own = process.argv.slice(0, dash < 0 ? undefined : dash);
 const keep = own.includes('--keep');
 const quickOnly = own.includes('--quick');
+const web = own.includes('--web');
 const flag = (name: string) => {
 	const v = flagValue(own, name);
 	if (v instanceof Error) { console.log(v.message); process.exit(2); }
@@ -89,6 +92,11 @@ const includes = (what: unknown, needle: string) => flat(what).includes(needle) 
 /** The run's action log, where every action and reading leaves a line. */
 const logged = (needle: string) => { const f = join(root, 'actions.log'); return includes(existsSync(f) ? readFileSync(f, 'utf8').split('\n').slice(-20) : '', needle); };
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
+/**
+ * Positron Web names its user data with no authority, so a user settings file changed on disk never
+ * reaches the window, and settings.sh refuses --user there; the Settings editor then shows nothing modified.
+ */
+const webUserSettings = web ? 'Positron Web never picks up its user settings file changed on disk, so settings.sh refuses --user there' : undefined;
 /** On the Windows runner the R completion list never fills; a Windows machine with the daily build fills it. */
 const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 /**
@@ -509,13 +517,13 @@ const cases: Case[] = [
 	{ name: 'settings set workspace', quick: true, run: ['settings.sh', 'set', 'smoke.number', '42'], check: o => (o.json!.value !== 42 && `value ${JSON.stringify(o.json!.value)}`) || includes(readFileSync(join(ws, '.vscode/settings.json'), 'utf8'), '"smoke.number": 42') },
 	// Merged, not overwritten: the first key is still there.
 	{ name: 'settings set workspace, second key', run: ['settings.sh', 'set', 'smoke.text', 'hello'], check: o => includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.number": 42') || includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.text": "hello"') },
-	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled') },
+	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled'), known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'settings set without a value', run: ['settings.sh', 'set', 'smoke.number'], fail: true },
 	// The Settings editor's More Actions draws its menu inside a shadow root: choose must count it as what opened.
 	// Its name ends in the shortcut, (Shift+F9) or (\u21e7F9) on macOS, so the case names it without one.
-	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'] },
+	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'], known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'palette-run Open Settings (UI)', run: ['palette-run.sh', 'Preferences: Open Settings (UI)'] },
-	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.') },
+	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.'), known: webUserSettings, knownWhen: /Editor Font Size\. Modified\./ },
 	{ name: 'ui choose Reset Setting from a menu drawn in a shadow root', run: ['ui.sh', 'choose', 'button', 'More Actions...', 'Reset Setting', '--in', 'dialog', '--nth', '1'], check: o => (o.json!.chose !== 'Reset Setting' && `chose ${o.json!.chose}`) || includes(o.json!.diff, '+ - treeitem "Editor Font Size. Controls the font size in pixels."') },
 	{ name: 'ui click Close Modal Editor (Settings)', run: ['ui.sh', 'click', 'button', 'Close Modal Editor', '--in', 'dialog'], check: o => includes(o.json!.note, 'closed') },
 	// An enum setting's select box draws its list in the workbench context view, outside the dialog, and reuses that element each time it opens.
@@ -652,7 +660,7 @@ function cleanup(): void {
 for (const sig of ['SIGINT', 'SIGTERM'] as const) { process.on(sig, () => { cleanup(); process.exit(130); }); }
 
 function launch(): void {
-	launchFixture({ session: SESSION, root, appArgs, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
+	launchFixture({ session: SESSION, root, appArgs, web, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
 }
 
 /**
@@ -704,7 +712,7 @@ try {
 	if (own.includes('--list')) { console.log(JSON.stringify(cases.map(c => ({ name: c.name, group: groupOf.get(c) })))); process.exit(0); }
 	run = selectCases(cases, { quick: quickOnly, until, fromStart }, groups);
 } catch (e) { console.log(String(e instanceof Error ? e.message : e)); process.exit(2); }
-const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, launch: 'FAIL', launchProblem: '', cases: [] };
+const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, web, launch: 'FAIL', launchProblem: '', cases: [] };
 const start = Date.now();
 const tally = { PASS: 0, FAIL: 0, KNOWN: 0 };
 let current: { name: string; args: string[]; t0: number; group?: string } | null = null;
@@ -713,7 +721,7 @@ try {
 	launch();
 	settle();
 	pickNames();
-	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (cdp ${instance!.cdpPort})`);
+	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (${web ? 'web, ' : ''}cdp ${instance!.cdpPort})`);
 	results.launch = 'PASS';
 	for (const c of run) {
 		if (c.wait) { spawnSync('sleep', [String(c.wait / 1000)]); }

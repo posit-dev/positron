@@ -29,7 +29,7 @@ export const SMOKE_SESSION = 'net1';
 /** smoke.ts writes instance.json here at launch; a --keep run leaves it for heal/fix-loop.ts to stop. */
 export const SMOKE_ROOT = '/private/tmp/dp-smoke-net1';
 
-export interface SmokeResults { startedAt: string; until: string | null; quick: boolean; launch: 'PASS' | 'FAIL'; launchProblem: string; cases: CaseResult[] }
+export interface SmokeResults { startedAt: string; until: string | null; quick: boolean; web?: boolean; launch: 'PASS' | 'FAIL'; launchProblem: string; cases: CaseResult[] }
 
 /** A section of smoke.ts: its cases start at `first`, and `setup` builds what they need from earlier sections. */
 export interface Group<T> { id: string; first: string; setup: T[] }

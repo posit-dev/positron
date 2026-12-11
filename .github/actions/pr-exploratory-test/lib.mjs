@@ -742,7 +742,7 @@ export function turnCapWarning({ numTurns, maxTurns }) {
 }
 
 /** The OS names the PR comment title shows, by the `os` input. */
-const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
+const OS_LABELS = { windows: 'Windows', linux: 'Linux', web: 'Web' };
 
 /** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
 const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };

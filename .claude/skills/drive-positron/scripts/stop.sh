@@ -19,6 +19,12 @@
 # instances.log. Do not signal the Electron helper processes yourself: the app
 # reads that as a window crash, respawns them, and then ignores the stop.
 #
+# A launch.sh --web instance is a browser (on the CDP port) and a web server:
+# it stops the browser as above, then the server and everything it started
+# (extension host, kernels), found from the run directory's web-server file,
+# --run-dir or the run instances.log names for the port. Without --run-dir it
+# keeps the run directory, as for the desktop app.
+#
 # Exits non-zero when the instance is still reachable after the timeout, or when
 # --run-dir does not look like a launch.sh run directory.
 
@@ -101,6 +107,40 @@ force_stop_tree() {
 	fi
 }
 
+# A --web run's server outlives its browser, so every way out stops it. Children
+# are collected before any is signaled: a stopped parent's are reparented and lost.
+tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; tree "$c"; done; }
+WEB_RUN_DIR="$RUN_DIR"
+if [[ -z "$WEB_RUN_DIR" ]]; then
+	# No instances.log yet is no web server, not an error.
+	WEB_RUN_DIR=$(sed -n "s|.* start cdp=$CDP_PORT pid=[^ ]* ||p" "${POSITRON_LAUNCH_TMP:-/tmp}/positron-dev-launch/instances.log" 2>/dev/null | tail -1 || true)
+fi
+stop_web_server() {
+	[[ "$IS_WINDOWS" != "1" && -n "$WEB_RUN_DIR" && -f "$WEB_RUN_DIR/web-server" ]] || return 0
+	local SERVER_PID SERVER_PORT SERVER_PIDS alive pid
+	read -r SERVER_PID SERVER_PORT <"$WEB_RUN_DIR/web-server" || true
+	if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+		SERVER_PIDS="$SERVER_PID $(tree "$SERVER_PID" | tr '\n' ' ')"
+		echo "[stop.sh] stopping the web server (port $SERVER_PORT): $SERVER_PIDS" >&2
+		# shellcheck disable=SC2086 # deliberate word splitting: one PID per word
+		kill -TERM $SERVER_PIDS 2>/dev/null || true
+		for _ in $(seq 1 "$TIMEOUT"); do
+			alive=0
+			for pid in $SERVER_PIDS; do kill -0 "$pid" 2>/dev/null && alive=1; done
+			(( alive == 0 )) && break
+			sleep 1
+		done
+		# shellcheck disable=SC2086
+		kill -KILL $SERVER_PIDS 2>/dev/null || true
+		if lsof -ti "tcp:$SERVER_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+			echo "[stop.sh] the web server port $SERVER_PORT is still in use after a forced stop." >&2
+			return 1
+		fi
+		echo "[stop.sh] web server stopped" >&2
+	fi
+	rm -f "$WEB_RUN_DIR/web-server"
+}
+
 if ! cdp_alive; then
 	echo "[stop.sh] nothing listening on CDP port $CDP_PORT" >&2
 else
@@ -108,6 +148,7 @@ else
 	if [[ -z "$PIDS" ]]; then
 		echo "[stop.sh] CDP port $CDP_PORT answers but no listening PID was found." >&2
 		echo "[stop.sh] Stop the instance by hand before reusing the port." >&2
+		stop_web_server || true
 		exit 1
 	fi
 	echo "[stop.sh] stopping PID(s) on CDP port $CDP_PORT: $(echo "$PIDS" | tr '\n' ' ')" >&2
@@ -139,12 +180,15 @@ else
 
 	if cdp_alive; then
 		echo "[stop.sh] CDP port $CDP_PORT is still answering after a forced stop." >&2
+		stop_web_server || true
 		exit 1
 	fi
 	echo "[stop.sh] instance stopped" >&2
 	# The counterpart of the start line launch.sh writes.
 	{ echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stop cdp=$CDP_PORT" >> "${POSITRON_LAUNCH_TMP:-/tmp}/positron-dev-launch/instances.log"; } 2>/dev/null || true
 fi
+
+stop_web_server || exit 1
 
 # Remove the run directory only when it looks like one launch.sh generated. The
 # path may be POSIX or Windows form, and the glob matches either.

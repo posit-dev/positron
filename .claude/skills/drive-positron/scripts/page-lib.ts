@@ -345,11 +345,14 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		 */
 		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[] }) => {
 			const shownAs = lib.shownAs;
+			// Positron Web shows a file's folder as its full path, so the root's is the workspace's own.
+			const rootPath = m.settle?.includes('root') ? ((await lib.windowConfig())?.folder?.path ?? '').replace(/\/$/, '') : '';
 			// Each keeps the rows it prefers; it settles the match when one is left.
 			// Add a case here rather than an option beside them.
 			const tieBreakers: Record<'root' | 'copies', <R extends { label: string; description: string }>(rs: R[]) => R[]> = {
-				// A bare file name means the one at the workspace root, which has no folder beside it.
-				root: rs => rs.filter(r => !r.description),
+				// A bare file name means the one at the workspace root, which has no folder beside it
+				// (on the web, its folder is the workspace's path).
+				root: rs => rs.filter(r => !r.description || (!!rootPath && r.description.replace(/\\/g, '/').replace(/\/$/, '') === rootPath)),
 				// Rows that read the same are one command registered twice, its id beside each: either runs it.
 				copies: rs => rs.every(r => shownAs(r) === shownAs(rs[0])) ? rs.slice(0, 1) : rs,
 			};
@@ -460,6 +463,43 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				await page.waitForTimeout(150);
 			}
 		},
+		// ---- The window's configuration
+		/**
+		 * What the window was opened on: its folder or .code-workspace file, the
+		 * user settings file and the profile folder, as URIs; null when the page
+		 * has no configuration. The desktop app's preload names them
+		 * (vscode.context). Positron Web names them in its configuration meta tag,
+		 * and the URL's ?folder=, ?workspace= or ?ew (empty window) wins over the
+		 * tag, as the web workbench reads them. Web's own files are on its server,
+		 * vscode-remote: URIs of the machine launch.sh --web runs the server on, so
+		 * they come back as file: URIs; `web` says which it was.
+		 */
+		windowConfig: () => page.evaluate(({ meta, attr }) => {
+			type Uri = { scheme?: string; authority?: string; path?: string };
+			type Desktop = { profiles?: { profile?: { settingsResource?: Uri } }; workspace?: { uri?: Uri; configPath?: Uri }; userDataDir?: string };
+			const parts = (u?: Uri | null) => u?.path ? { scheme: u.scheme, authority: u.authority, path: u.path } : null;
+			const c = (globalThis as unknown as { vscode?: { context?: { configuration?: () => Desktop } } }).vscode?.context?.configuration?.();
+			if (c) {
+				return { web: false, folder: parts(c.workspace?.uri), workspaceFile: parts(c.workspace?.configPath), userSettings: parts(c.profiles?.profile?.settingsResource), userDataDir: c.userDataDir ?? '' };
+			}
+			const tag = document.querySelector(meta)?.getAttribute(attr);
+			if (!tag) { return null; }
+			const w = JSON.parse(tag) as { folderUri?: Uri; workspaceUri?: Uri; userDataPath?: string };
+			let folder: Uri | null = w.folderUri ?? null, workspaceFile: Uri | null = w.workspaceUri ?? null;
+			const fromUrl = (v: string): Uri => {
+				if (v.startsWith('/')) { return { scheme: 'vscode-remote', path: v }; }
+				const u = new URL(v);
+				return { scheme: u.protocol.replace(/:$/, ''), authority: u.host, path: decodeURIComponent(u.pathname) };
+			};
+			const q = new URL(location.href).searchParams;
+			if (q.has('ew')) { folder = workspaceFile = null; }
+			if (q.get('folder')) { folder = fromUrl(q.get('folder')!); workspaceFile = null; }
+			if (q.get('workspace')) { workspaceFile = fromUrl(q.get('workspace')!); folder = null; }
+			const local = (u: Uri | null) => u?.path ? { scheme: u.scheme === 'vscode-remote' ? 'file' : u.scheme, authority: u.scheme === 'vscode-remote' ? '' : u.authority, path: u.path } : null;
+			const data = w.userDataPath ?? '';
+			return { web: true, folder: local(folder), workspaceFile: local(workspaceFile), userSettings: data ? { scheme: 'file', authority: '', path: `${data}/User/settings.json` } : null, userDataDir: data };
+		}, { meta: s.workbench.webConfiguration, attr: s.workbench.webConfigurationAttr }),
+
 		/**
 		 * Menu items, else buttons (Positron's context menus draw buttons). innerText keeps a
 		 * label and description apart ("uv Use uv", not "uvUse uv").

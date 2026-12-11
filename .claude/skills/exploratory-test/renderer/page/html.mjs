@@ -15,7 +15,7 @@
 // same untrusted report text, and two copies drift.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileProcess, isPositronLog, parseSystemLine } from '../shared/ledger.mjs';
+import { fileProcess, isPositronLog, isWebRun, parseSystemLine } from '../shared/ledger.mjs';
 import { basename, escapeHtml, isNewTestFile, pathHref, readJson } from '../shared/text.mjs';
 import { REPORT_CSS, FONT_HREF } from './report-css.mjs';
 import { knownIssueOutcomes, openedLabel, readIssueRefs } from '../known-issues.mjs';
@@ -722,8 +722,9 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 }
 
 /**
- * The header's OS chip: a short name, the full one on hover. It reads the
- * ledger's Environment line, as the issue body does; a partly unrecorded OS gets no chip.
+ * The header's environment chip: Desktop or Browser (Positron Web) and a short
+ * OS name, the full one on hover. It reads the ledger's Environment, as the
+ * issue body does; a partly unrecorded OS gets no chip.
  */
 export function osChip(environment) {
 	const os = (environment ?? []).map(parseSystemLine).find(Boolean)?.os;
@@ -752,7 +753,8 @@ export function osChip(environment) {
 	// Linux names its platform; on Windows and macOS the name already says it.
 	const where = [/^linux$/i.test(platform) ? 'Linux' : '', arch].filter(Boolean).join(' ');
 	const title = where ? `${full}, ${where}` : full;
-	return `<span class="os-chip" title="${escapeHtml(title)}">${ICON.computer}${escapeHtml(short)}</span>`;
+	const web = isWebRun(environment);
+	return `<span class="os-chip" title="${escapeHtml(`Positron ${web ? 'Web' : 'Desktop'} on ${title}`)}">${web ? ICON.globe : ICON.computer}${web ? 'Browser' : 'Desktop'} \u00b7 ${escapeHtml(short)}</span>`;
 }
 
 const kiState = issue => issue.state === 'closed' ? 'Closed' : 'Open';

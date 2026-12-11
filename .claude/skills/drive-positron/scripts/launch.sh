@@ -15,7 +15,7 @@
 #
 # Usage:
 #   launch.sh [--agents] [--source-user-data-dir <path>] [--repo <vscode-repo-root>]
-#             [--app <packaged Positron binary>]
+#             [--app <packaged Positron binary>] [--web [--browser <chromium>] [--server <positron-server>]]
 #             [--reuse-profile <run dir>]
 #             [--clone-extensions] [--full] [--no-default-app-args]
 #             [--keep-first-run-prompts] [--no-pyrefly] [--pass-env <NAME>]...
@@ -85,6 +85,38 @@
 #                       Positron.app/Contents/MacOS/Positron. It gets the same
 #                       profile copy, ports and logs; no checkout is needed and
 #                       pre-launch does not run.
+#   --web               Start Positron Web instead of the desktop app: the
+#                       checkout's server (scripts/code-server.sh) on the
+#                       profile copy, and a Chromium on its URL whose CDP port
+#                       is the cdpPort printed, so attach, stop.sh and the
+#                       helpers work as for the desktop app. stop.sh stops the
+#                       server too. The JSON line adds "web": true, url,
+#                       serverPid, serverPort and serverLog; logs/ holds the
+#                       server's logs (the window's own logs stay in the
+#                       browser). Needs a license: the issuer at
+#                       <repo parent>/positron-license/pdol/target/debug/pdol,
+#                       or POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE in
+#                       the environment. A key is issued for one connection
+#                       token: $DRIVE_POSITRON_WEB_TOKEN names the token, so a
+#                       key issued ahead (as CI does, with no issuer left for
+#                       the run) serves every launch; with a key and no issuer
+#                       it is required. After `--`, --folder-uri opens that
+#                       folder (in the URL, ?folder=), --log LEVEL goes to the
+#                       server, and anything else goes to the browser
+#                       (--no-sandbox, GL switches).
+#                       macOS and Linux only; not with --app, --agents,
+#                       --reuse-profile or --file-uri.
+#   --server <path>     The server --web starts: a packaged build's
+#                       bin/positron-server, such as main's daily from
+#                       cdn.posit.co/positron/dailies/server, in place of the
+#                       checkout's scripts/code-server.sh. A packaged server
+#                       runs no issuer, so with only the issuer at hand
+#                       launch.sh issues the key itself. A license.lic beside
+#                       the build's license-manager also serves, for any
+#                       token. Linux only, as the builds are.
+#   --browser <path>    The Chromium --web starts. Default:
+#                       $DRIVE_POSITRON_BROWSER, else Playwright's Chromium,
+#                       else an installed Google Chrome or Chromium.
 #   --source-user-data-dir <path>
 #                       The profile to copy, such as a minimal seed made with
 #                       mkdir -p /tmp/seed/User and a settings.json, or one
@@ -258,6 +290,10 @@ DEFAULT_APP_ARGS=1
 FIRST_RUN_PROMPTS=0
 NO_PYREFLY=0
 REUSE=""
+WEB=0
+BROWSER="${DRIVE_POSITRON_BROWSER:-}"
+BROWSER_GIVEN=0
+SERVER_BIN=""
 
 # Supplied by the launcher, not the caller: without --disable-workspace-trust a
 # fresh profile starts in restricted mode with extensions disabled, which reads
@@ -272,8 +308,11 @@ fi
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--source-user-data-dir=*|--repo=*|--reuse-profile=*|--app=*|--pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;  # --flag=value is --flag value, as in the dp.ts helpers
+		--source-user-data-dir=*|--repo=*|--reuse-profile=*|--app=*|--pass-env=*|--browser=*|--server=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;  # --flag=value is --flag value, as in the dp.ts helpers
 		--agents) AGENTS=1; shift ;;
+		--web) WEB=1; shift ;;
+		--browser) BROWSER="${2-}"; BROWSER_GIVEN=1; shift 2 || usage_error "$1 needs a value" ;;
+		--server) SERVER_BIN="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
 		--source-user-data-dir) SOURCE_UDD="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
 		--repo) REPO="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
 		--app) APP="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
@@ -291,6 +330,19 @@ while [[ $# -gt 0 ]]; do
 done
 join_uri_args ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
+if [[ "$WEB" == "1" ]]; then
+	[[ "$IS_WINDOWS" == "1" ]] && usage_error "--web runs on macOS and Linux only"
+	[[ -n "$APP" ]] && usage_error "--web starts the checkout's server; it cannot start a packaged --app"
+	[[ "$AGENTS" == "1" ]] && usage_error "--web cannot open the Agents window"
+	[[ -n "$REUSE" ]] && usage_error "--web cannot --reuse-profile: the window's state is in the browser, not the profile"
+	# The server reads the license from the environment, which the secret strip would empty.
+	PASS_ENV+=(--keep POSITRON_LICENSE_KEY --keep POSITRON_LICENSE_KEY_FILE)
+elif [[ "$BROWSER_GIVEN" == "1" ]]; then
+	usage_error "--browser is for --web"
+elif [[ -n "$SERVER_BIN" ]]; then
+	usage_error "--server is for --web"
+fi
+
 if [[ -n "$APP" ]]; then
 	[[ -f "$APP" && -x "$APP" ]] || usage_error "--app: no executable at $APP"
 elif [[ -z "$REPO" ]]; then
@@ -300,6 +352,64 @@ elif [[ -z "$REPO" ]]; then
 		echo "Could not find a Positron checkout in $PWD. Pass --repo <path>." >&2
 		exit 2
 	fi
+fi
+
+if [[ "$WEB" == "1" ]]; then
+	if [[ -n "$SERVER_BIN" ]]; then
+		[[ -f "$SERVER_BIN" && -x "$SERVER_BIN" ]] || usage_error "--server: no executable at $SERVER_BIN"
+	else
+		[[ -x "$REPO/scripts/code-server.sh" ]] || { echo "[launch.sh] --web: no scripts/code-server.sh in $REPO. Pass --repo <positron checkout>." >&2; exit 2; }
+	fi
+	# scripts/code-server.js mints a key when it finds this issuer; else the
+	# server reads POSITRON_LICENSE_KEY. Fail now, not after the profile copy.
+	ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
+	# A packaged server also takes a license file beside its license-manager, which no token binds.
+	SERVER_LIC=""
+	[[ -n "$SERVER_BIN" ]] && SERVER_LIC=$(ls "$(dirname "$(dirname "$SERVER_BIN")")"/resources/activation/linux/*/license.lic 2>/dev/null | head -1 || true)
+	if [[ ! -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" && -z "$SERVER_LIC" ]]; then
+		echo "[launch.sh] --web: Positron Web needs a license, and there is no issuer at $ISSUER and no POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE. Link a built positron-license checkout there, or set one of the two (Posit-internal)." >&2
+		exit 2
+	fi
+	# A key is issued for one connection token; with no issuer to issue one for a
+	# new token, the key's own token has to be the one the server gets.
+	if [[ ! -x "$ISSUER" && -z "$SERVER_LIC" && ( -n "${POSITRON_LICENSE_KEY:-}" || -n "${POSITRON_LICENSE_KEY_FILE:-}" ) && -z "${DRIVE_POSITRON_WEB_TOKEN:-}" ]]; then
+		echo "[launch.sh] --web: a license key is valid only for the connection token it was issued for. Set DRIVE_POSITRON_WEB_TOKEN to that token." >&2
+		exit 2
+	fi
+	if [[ -n "${DRIVE_POSITRON_WEB_TOKEN:-}" && ! "$DRIVE_POSITRON_WEB_TOKEN" =~ ^[A-Za-z0-9_-]{8,}$ ]]; then
+		echo "[launch.sh] --web: DRIVE_POSITRON_WEB_TOKEN must be 8 or more letters, digits, - or _." >&2
+		exit 2
+	fi
+	if [[ -z "$BROWSER" ]]; then
+		BROWSER=$(cd "$REPO" && node -e 'try { const p = require("playwright").chromium.executablePath(); if (require("fs").existsSync(p)) { console.log(p); } } catch {}' 2>/dev/null || true)
+	fi
+	if [[ -z "$BROWSER" ]]; then
+		for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+			"$(command -v google-chrome || true)" "$(command -v chromium || true)" "$(command -v chromium-browser || true)"; do
+			[[ -n "$candidate" && -x "$candidate" ]] && { BROWSER="$candidate"; break; }
+		done
+	fi
+	[[ -n "$BROWSER" && -x "$BROWSER" ]] || { echo "[launch.sh] --web: no Chromium found${BROWSER:+ at $BROWSER}. Run npx playwright install chromium, or pass --browser <path>." >&2; exit 2; }
+	# Sort the app arguments: the folder and --log are the server's, the rest
+	# (--no-sandbox, GL switches) are Chromium's, as they are Electron's.
+	SERVER_APP_ARGS=()
+	BROWSER_ARGS=()
+	WEB_FOLDER=""
+	for (( i = 0; i < ${#EXTRA_ARGS[@]}; i++ )); do
+		arg="${EXTRA_ARGS[i]}"
+		case "$arg" in
+			--folder-uri=*)
+				# Resolved, because the window ignores a folder that is not its
+				# canonical path (/tmp for /private/tmp on macOS).
+				folder=$(node -e 'console.log(require("url").fileURLToPath(process.argv[1]))' "${arg#*=}") || usage_error "--folder-uri: not a file URL: ${arg#*=}"
+				[[ -d "$folder" ]] || usage_error "--folder-uri: no folder at $folder"
+				WEB_FOLDER="$(cd "$folder" && pwd -P)" ;;
+			--file-uri|--file-uri=*) usage_error "--web cannot open a --file-uri; open the folder and then the file" ;;
+			--log=*) SERVER_APP_ARGS+=("$arg") ;;
+			--log) SERVER_APP_ARGS+=("$arg" "${EXTRA_ARGS[i + 1]-}"); i=$(( i + 1 )) ;;
+			*) BROWSER_ARGS+=("$arg") ;;
+		esac
+	done
 fi
 
 if [[ -n "$REUSE" ]]; then
@@ -324,15 +434,15 @@ fi
 
 # Hold every socket open until all four are bound. Picking them one at a time
 # can return the same freed port twice, and a shared CDP/inspect port breaks attach.
-read -r CDP_PORT EXTHOST_PORT MAIN_PORT AGENTHOST_PORT < <(node -e '
+read -r CDP_PORT EXTHOST_PORT MAIN_PORT AGENTHOST_PORT SERVER_PORT < <(node -e '
 	const net = require("net");
-	const servers = [0, 1, 2, 3].map(() => net.createServer());
+	const servers = [0, 1, 2, 3, 4].map(() => net.createServer());
 	Promise.all(servers.map(s => new Promise(r => s.listen(0, "127.0.0.1", r)))).then(() => {
 		console.log(servers.map(s => s.address().port).join(" "));
 		servers.forEach(s => s.close());
 	});
 ') || true
-if [[ -z "$AGENTHOST_PORT" ]]; then
+if [[ -z "$SERVER_PORT" ]]; then
 	echo "[launch.sh] could not pick free debug ports" >&2
 	exit 1
 fi
@@ -508,7 +618,7 @@ fi
 unset ELECTRON_RUN_AS_NODE
 
 CODE_SH="$REPO/scripts/code.sh"
-if [[ -z "$APP" && ! -x "$CODE_SH" ]]; then
+if [[ -z "$APP" && "$WEB" != "1" && ! -x "$CODE_SH" ]]; then
 	echo "Could not find an executable Code OSS launcher at $CODE_SH. Pass --repo <vscode-repo-root>." >&2
 	exit 2
 fi
@@ -554,7 +664,7 @@ if (( ${#EXTRA_ARGS[@]} )); then
 fi
 
 LOG_FILE="$RUN_DIR/code.log"
-echo "[launch.sh] launching: ${APP:-$CODE_SH} ${ARGS[*]}" >&2
+[[ "$WEB" == "1" ]] || echo "[launch.sh] launching: ${APP:-$CODE_SH} ${ARGS[*]}" >&2
 echo "[launch.sh] logs: $LOG_FILE" >&2
 
 # Run pre-launch synchronously so download or compilation errors are visible
@@ -599,7 +709,73 @@ UNSET_NAMES=$(cd "$ENV_ROOT" && npx --no-install tsx test/e2e/scripts/app-env-un
 # symptom reads as an R-specific bug. Do not "simplify" this back to a direct
 # spawn. macOS and Linux use kqueue and kernel epoll, need no device handle,
 # and keep the plain background spawn below.
-if [[ "$IS_WINDOWS" == "1" ]]; then
+if [[ "$WEB" == "1" ]]; then
+	UNSET_ARGS=()
+	while IFS= read -r name; do
+		[[ -n "$name" ]] && UNSET_ARGS+=(-u "$name")
+	done <<<"$UNSET_NAMES"
+	TOKEN=${DRIVE_POSITRON_WEB_TOKEN:-$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')}
+	# scripts/code-server.js runs the issuer for the checkout's server; a
+	# packaged one does not, so issue its key here.
+	if [[ -n "$SERVER_BIN" && -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
+		POSITRON_LICENSE_KEY=$("$ISSUER" --connection-token "$TOKEN") || { echo "[launch.sh] --web: the license issuer at $ISSUER failed." >&2; exit 1; }
+		export POSITRON_LICENSE_KEY
+	fi
+	SERVER_ARGS=(--host 127.0.0.1 --port "$SERVER_PORT" --connection-token "$TOKEN"
+		--user-data-dir "$DEST_UDD" --extensions-dir "$EXT_DIR" --logsPath "$RUN_DIR/logs"
+		--disable-telemetry --disable-experiments --accept-server-license-terms)
+	[[ "$DEFAULT_APP_ARGS" == "1" ]] && SERVER_ARGS+=(--disable-workspace-trust)
+	[[ -n "${POSITRON_LICENSE_KEY_FILE:-}" && -z "${POSITRON_LICENSE_KEY:-}" ]] && SERVER_ARGS+=(--license-key-file "$POSITRON_LICENSE_KEY_FILE")
+	SERVER_ARGS+=(${SERVER_APP_ARGS[@]+"${SERVER_APP_ARGS[@]}"})
+	SERVER_LOG="$RUN_DIR/server.log"
+	# The folder goes in the URL, as Workbench opens one, not --default-folder:
+	# the server names that folder with authority "remote" and the window
+	# connects as 127.0.0.1:PORT, so file changes on disk (a file R writes)
+	# would never reach the window.
+	URL=$(node -e 'const u = new URL(`http://127.0.0.1:${process.argv[1]}/`); u.searchParams.set("tkn", process.argv[2]); if (process.argv[3]) { u.searchParams.set("folder", process.argv[3]); } console.log(u.href)' "$SERVER_PORT" "$TOKEN" "$WEB_FOLDER")
+	SERVER_CMD=${SERVER_BIN:-$REPO/scripts/code-server.sh}
+	echo "[launch.sh] starting the web server: $SERVER_CMD ${SERVER_ARGS[*]/$TOKEN/<token>}" >&2
+	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} VSCODE_SKIP_PRELAUNCH=1 "$SERVER_CMD" "${SERVER_ARGS[@]}" \
+		</dev/null >>"$SERVER_LOG" 2>&1 &
+	SERVER_PID=$!
+	disown "$SERVER_PID" 2>/dev/null || true
+	# Until the JSON line is out, a failure stops the server and what it started
+	# (each process's children first collected, as a stopped parent loses them).
+	tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; tree "$c"; done; }
+	stop_server() { local pids; pids="$SERVER_PID $(tree "$SERVER_PID")"; kill $pids 2>/dev/null || true; sleep 2; kill -KILL $pids 2>/dev/null || true; }
+	trap stop_server EXIT
+	# stop.sh reads this to stop the server with the browser.
+	echo "$SERVER_PID $SERVER_PORT" >"$RUN_DIR/web-server"
+	# Poll the page, not the port: the server binds before it can serve.
+	echo "[launch.sh] waiting for the web server on port $SERVER_PORT (timeout 300s)..." >&2
+	for (( i = 1; i <= 300; i++ )); do
+		if ! is_process_alive "$SERVER_PID"; then
+			echo "[launch.sh] the web server exited before it served. Log tail:" >&2
+			tail -n 80 "$SERVER_LOG" >&2
+			exit 1
+		fi
+		curl -sf -o /dev/null --max-time 2 "$URL" 2>/dev/null && break
+		(( i == 300 )) && { echo "[launch.sh] timed out waiting for the web server. Log tail:" >&2; tail -n 80 "$SERVER_LOG" >&2; exit 1; }
+		sleep 1
+	done
+	echo "[launch.sh] web server serving after ${i}s; starting $BROWSER" >&2
+	# Allow the page the clipboard, as a person's paste does: the editor's paste
+	# reads it through the async Clipboard API, and without the permission a
+	# helper's paste (editor.sh type, nb.sh type) inserts nothing.
+	mkdir -p "$RUN_DIR/browser/Default"
+	node -e '
+		const [file, origin] = process.argv.slice(1);
+		const allow = { [`${origin},*`]: { setting: 1 } };
+		require("fs").writeFileSync(file, JSON.stringify({ profile: { content_settings: { exceptions: { clipboard: allow } } } }));
+	' "$RUN_DIR/browser/Default/Preferences" "http://127.0.0.1:$SERVER_PORT"
+	# The same switches as the desktop app's: a covered window keeps painting.
+	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} "$BROWSER" --user-data-dir="$RUN_DIR/browser" --remote-debugging-port="$CDP_PORT" \
+		--no-first-run --no-default-browser-check --disable-popup-blocking --password-store=basic --use-mock-keychain \
+		--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-size=1600,1000 \
+		${BROWSER_ARGS[@]+"${BROWSER_ARGS[@]}"} "$URL" </dev/null >>"$LOG_FILE" 2>&1 &
+	PID=$!
+	disown $PID 2>/dev/null || true
+elif [[ "$IS_WINDOWS" == "1" ]]; then
 	# Route through generated wrapper scripts rather than inline quoting: the
 	# command line crosses bash -> PowerShell -> cmd, and each layer would
 	# otherwise need its own escaping. Both files stay in $RUN_DIR for
@@ -743,8 +919,11 @@ node -e '
 		repo: process.argv[6],
 		agents: '"$AGENTS"' === 1,
 		app: process.argv[7] || null,
+		// --web: the debug ports above belong to the desktop app, and are unused.
+		...(process.argv[8] ? { extHostPort: null, mainPort: null, agentHostPort: null, web: true, url: process.argv[8], serverPid: +process.argv[9], serverPort: +process.argv[10], serverLog: process.argv[11], server: process.argv[12] || null } : {}),
 	}));
-' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP"
+' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP" "${URL:-}" "${SERVER_PID:-}" "${SERVER_PORT:-}" "${SERVER_LOG:-}" "${SERVER_BIN:-}"
+trap - EXIT
 
 # One line per start and stop, beside every run directory, so how many
 # instances ran at once can be read without trusting whoever launched them.

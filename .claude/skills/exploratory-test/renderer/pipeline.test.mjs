@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkoutProblems, completeRun, costPasses, environmentLines, explore, EXPLORE_TIME_UP, explorePrompt, finishRun, recordBranchCheck, REFORMAT_MESSAGE, MAIN_REPLAY_MINUTES, sessionName, replayMinutes, withMainReplay } from './pipeline.mjs';
+import { checkoutProblems, completeRun, costPasses, environmentLines, explore, EXPLORE_TIME_UP, explorePrompt, finishRun, matchingMainBuild, recordBranchCheck, REFORMAT_MESSAGE, MAIN_REPLAY_MINUTES, sessionName, replayMinutes, WEB_BRIEF, WEB_ENVIRONMENT, withMainReplay } from './pipeline.mjs';
 import { parseSystemLine } from './shared/ledger.mjs';
 import { reportFromJson } from './page/report-json.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
@@ -362,6 +362,15 @@ test('the brief has a Main build section only when one is given', () => {
 	assert.match(prompt, /# Brief\n\nTest it\.\n\n## Main build\n\nBinary: `\/x\/Positron`\n/);
 });
 
+test('a run on Positron Web says so in the Environment, after the line lint reads, and the brief tells the explorer to launch it', () => {
+	const lines = environmentLines({ os: 'Ubuntu 24.04 LTS (Linux x86_64)', ark: '0.1.252', web: true });
+	assert.deepEqual(lines.slice(1), ['- Kernels: Ark 0.1.252.', `- ${WEB_ENVIRONMENT}`]);
+	assert.deepEqual(parseSystemLine(lines[0]).os, 'Ubuntu 24.04 LTS (Linux x86_64)');
+	assert.match(explorePrompt('/run', 'Test it.', lines, '', true), /# Brief\n\nTest it\.\n\n## Positron Web\n\n[^\n]*launch\.sh --web/);
+	assert.ok(explorePrompt('/run', 'Test it.', lines, '', true).includes(WEB_BRIEF));
+	assert.doesNotMatch(explorePrompt('/run', 'Test it.', environmentLines({})), /## Positron Web|launch\.sh --web/);
+});
+
 test('replayMinutes reads MAIN_REPLAY_MINUTES, 0 included, and falls back to 6', () => {
 	assert.equal(replayMinutes(undefined), 6);
 	assert.equal(replayMinutes(''), 6);
@@ -369,4 +378,14 @@ test('replayMinutes reads MAIN_REPLAY_MINUTES, 0 included, and falls back to 6',
 	assert.equal(replayMinutes('15'), 15);
 	assert.equal(replayMinutes('ten'), 6);
 	assert.equal(replayMinutes('-5'), 6);
+});
+
+test('matchingMainBuild keeps a server build for a web run and a desktop one otherwise, and says why it drops one', () => {
+	const server = { platform: 'server/x86_64' };
+	const desktop = { platform: 'deb/x86_64' };
+	const logged = [];
+	assert.deepEqual(
+		[matchingMainBuild(server, true), matchingMainBuild(desktop, false), matchingMainBuild(null, true), matchingMainBuild(desktop, true, l => logged.push(l)), matchingMainBuild(server, false, l => logged.push(l))],
+		[server, desktop, null, null, null]);
+	assert.match(logged.join('\n'), /the desktop app, not what this run explores[\s\S]*Positron Web's server, not what this run explores/);
 });
