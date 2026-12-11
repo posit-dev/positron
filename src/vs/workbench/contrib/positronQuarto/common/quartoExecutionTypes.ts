@@ -359,6 +359,20 @@ export interface ICachedCellOutput {
 }
 
 /**
+ * The layout version of the output cache files, stored as `metadata.quarto_cache_version` in each file.
+ * `positron.notebooks.getOutputCache()` reports it as `schema`. A file with another version is not read.
+ */
+export const CACHE_VERSION = 1;
+
+/**
+ * Whether a pushed cell can be applied. A cell is matched by its content hash and stored under its
+ * id, so one with neither is unusable.
+ */
+export function isPushableCell(cell: Pick<ICachedCellOutput, 'cellId' | 'contentHash'>): boolean {
+	return cell.cellId.length > 0 && cell.contentHash.length > 0;
+}
+
+/**
  * Cached document containing cell outputs.
  */
 export interface ICachedDocument {
@@ -395,6 +409,9 @@ export const DEFAULT_CACHE_CONFIG: IQuartoCacheConfig = {
 export interface IQuartoOutputCacheService {
 	readonly _serviceBrand: undefined;
 
+	/** The directory the cache files are written to. */
+	readonly cacheDirectory: URI;
+
 	/**
 	 * Load cached outputs for a document.
 	 * Returns undefined if no cache exists or cache is invalid.
@@ -405,6 +422,21 @@ export interface IQuartoOutputCacheService {
 	 * Save output for a cell. Marks the document as dirty for debounced write.
 	 */
 	saveOutput(documentUri: URI, cellId: string, contentHash: string, label: string | undefined, output: ICellOutput, source?: string): void;
+
+	/**
+	 * Parse an ipynb string in Positron's cache format into cached cells, without touching the cache.
+	 *
+	 * @returns The document, or `undefined` when the JSON is not a Positron cache file.
+	 * @throws When the text is not valid JSON, or the file has a `quarto_cache_version` other than {@link CACHE_VERSION}.
+	 */
+	parseIpynb(documentUri: URI, text: string): ICachedDocument | undefined;
+
+	/**
+	 * Merge cells into the cache of a document no editor is drawing: each cell replaces the cache
+	 * entry of the same cell id, and entries for cells not mentioned stay. The file is on disk when
+	 * the promise resolves. A cell with an empty cell id or content hash is not applied.
+	 */
+	mergeCells(documentUri: URI, cells: readonly ICachedCellOutput[]): Promise<{ merged: number; invalid: number }>;
 
 	/**
 	 * Replace the cached output that has the same `outputId` in a cell, e.g.

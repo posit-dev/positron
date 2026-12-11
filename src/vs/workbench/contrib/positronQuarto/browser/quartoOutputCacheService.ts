@@ -24,15 +24,14 @@ import {
 	IClearCacheResult,
 	DEFAULT_CACHE_CONFIG,
 	DATA_EXPLORER_MIME_TYPE,
+	isPushableCell,
+	CACHE_VERSION,
 	OBJECT_EXPLORER_MIME_TYPE,
 } from '../common/quartoExecutionTypes.js';
 import { isQuartoOrRmdFile } from '../common/positronQuartoConfig.js';
 
 // Cache directory name within global storage
 const CACHE_DIR_NAME = 'quarto-inline-outputs';
-
-// Cache file format version
-const CACHE_VERSION = 1;
 
 /**
  * ipynb format cell structure for cache files.
@@ -119,6 +118,11 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 	private readonly _dirtyDocuments = new Set<string>();
 	private readonly _pendingWrites = new Map<string, Promise<void>>();
 	private readonly _writeTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+
+	/** The directory the cache files are written to. */
+	get cacheDirectory(): URI {
+		return this._cacheDir;
+	}
 
 	constructor(
 		@IFileService private readonly _fileService: IFileService,
@@ -361,6 +365,34 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 		this.markDirty(documentUri);
 
 		this._logService.debug('[QuartoOutputCacheService] Saved output for cell', cellId, 'in', documentUri.toString());
+	}
+
+	async mergeCells(documentUri: URI, cells: readonly ICachedCellOutput[]): Promise<{ merged: number; invalid: number }> {
+		const valid = cells.filter(isPushableCell);
+		const invalid = cells.length - valid.length;
+		if (valid.length === 0) {
+			return { merged: 0, invalid };
+		}
+
+		// A document that no editor loaded this session has no in-memory entry. `saveOutput` would
+		// create an empty one, and the next write would replace the file with it, losing the cells this
+		// push does not mention. Loading first brings the disk entries in. (It returns early when memory
+		// already holds cells.)
+		await this.loadCache(documentUri);
+
+		for (const cell of valid) {
+			// `saveOutput` appends to an existing entry, so drop the old one first. It would remove an
+			// entry with the same hash and a different id only when it creates a new entry. Two cells with
+			// identical code therefore share one entry here, and the later one wins.
+			this.clearCellOutputs(documentUri, cell.cellId);
+			for (const output of cell.outputs) {
+				this.saveOutput(documentUri, cell.cellId, cell.contentHash, cell.label, output, cell.source);
+			}
+		}
+
+		// The write is debounced; a caller may read the file straight away.
+		await this.flushCache(documentUri);
+		return { merged: valid.length, invalid };
 	}
 
 	replaceOutput(documentUri: URI, cellId: string, output: ICellOutput): void {
@@ -875,6 +907,18 @@ export class QuartoOutputCacheService extends Disposable implements IQuartoOutpu
 			lastUpdated: ipynb.metadata?.last_updated ?? Date.now(),
 			cells,
 		};
+	}
+
+	parseIpynb(documentUri: URI, text: string): ICachedDocument | undefined {
+		const parsed: unknown = JSON.parse(text);
+		if (!this._validateCacheStructure(parsed)) {
+			return undefined;
+		}
+		// The loader deletes a file with another version. A file handed in by a caller is only refused.
+		if (parsed.metadata.quarto_cache_version !== CACHE_VERSION) {
+			throw new Error(`the file has quarto_cache_version ${parsed.metadata.quarto_cache_version}, but this Positron reads version ${CACHE_VERSION}`);
+		}
+		return this._ipynbToCachedDocument(documentUri, parsed);
 	}
 
 	/**

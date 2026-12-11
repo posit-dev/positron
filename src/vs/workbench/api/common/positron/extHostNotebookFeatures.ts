@@ -5,6 +5,8 @@
 
 import * as extHostProtocol from './extHost.positron.protocol.js';
 import type * as positron from 'positron';
+import type * as vscode from 'vscode';
+import { URI } from '../../../../base/common/uri.js';
 import { INotebookContextDTO, NotebookCellType } from '../../../common/positron/notebookAssistant.js';
 
 /**
@@ -142,5 +144,23 @@ export class ExtHostNotebookFeatures implements extHostProtocol.ExtHostNotebookF
 	async clearCellOutputs(notebookUri: string, cellIndices?: number[]): Promise<void> {
 		return this._proxy.$clearCellOutputs(notebookUri, cellIndices);
 	}
-}
 
+	/**
+	 * Gets where the notebook output cache lives.
+	 * @returns The cache directory and its layout version.
+	 */
+	async getOutputCache(): Promise<positron.notebooks.OutputCache | undefined> {
+		const cache = await this._proxy.$getOutputCache();
+		return cache ? { uri: URI.revive(cache.uri), schema: cache.schema } : undefined;
+	}
+
+	/**
+	 * Loads cell outputs from a file in Positron's output cache format into a Quarto document.
+	 * @param notebookUri The URI of the document as a string.
+	 * @param file The file to read.
+	 * @returns How many cells were applied and skipped, and whether an editor redrew.
+	 */
+	async loadOutputsFromFile(notebookUri: string, file: vscode.Uri): Promise<positron.notebooks.LoadOutputsResult> {
+		return this._proxy.$loadOutputsFromFile(notebookUri, file);
+	}
+}
