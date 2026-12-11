@@ -308,6 +308,13 @@ class RemoteExtensionHostAgentServer extends Disposable implements IServerAPI {
 		this._handleWebSocketConnection(upgraded, isReconnection, reconnectionToken);
 	}
 
+	// --- Start Positron ---
+	public hasValidConnectionToken(req: http.IncomingMessage): boolean {
+		const parsedUrl = parseRequestUrl(req.url ?? '');
+		return !!parsedUrl && httpRequestHasValidConnectionToken(this._connectionToken, req, parsedUrl.searchParams);
+	}
+	// --- End Positron ---
+
 	public handleServerError(err: Error): void {
 		this._logService.error(`Error occurred in server`);
 		this._logService.error(err);
@@ -702,6 +709,11 @@ export interface IServerAPI {
 	 * starting up behind that page.
 	 */
 	readonly unlicensed?: boolean;
+	/**
+	 * Whether the request carries this server's connection token. Called from
+	 * server-main.js for the routes it serves itself.
+	 */
+	hasValidConnectionToken?(req: http.IncomingMessage): boolean;
 	// --- End Positron ---
 }
 

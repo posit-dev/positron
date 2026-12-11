@@ -25,7 +25,7 @@ import * as https from 'https';
 // --- End PWB ---
 
 // --- Start Positron ---
-import { spawn } from 'child_process';
+import { ChildProcess, spawn } from 'child_process';
 import { getUserDataPath } from './vs/platform/environment/node/userDataPath.js';
 import { FileAccess } from './vs/base/common/network.js';
 import { SupervisorHandshakeBroker } from './server-supervisor-handshake.js';
@@ -66,6 +66,11 @@ const parsedArgs = minimist(process.argv.slice(2), {
 // checks it so the two handlers do not both call process.exit.
 let shuttingDownGracefully = false;
 // --- End PWB ---
+
+// --- Start Positron ---
+// The kernel supervisor started for Posit Workbench, once it has reported in.
+let kernelSupervisor: { process: ChildProcess; broker: SupervisorHandshakeBroker } | undefined;
+// --- End Positron ---
 
 const extensionLookupArgs = ['list-extensions', 'locate-extension'];
 const extensionInstallArgs = ['install-extension', 'install-builtin-extension', 'uninstall-extension', 'update-extensions'];
@@ -131,6 +136,16 @@ if (shouldSpawnCli) {
 			perf.mark('code/server/firstRequest');
 		}
 		const remoteExtensionHostAgentServer = await getRemoteExtensionHostAgentServer();
+		// --- Start Positron ---
+		// Posit Workbench asks the session to suspend (rserver sends this path bare)
+		if (req.method === 'POST' && req.url?.startsWith('/suspend-session')) {
+			if (!remoteExtensionHostAgentServer.hasValidConnectionToken?.(req)) {
+				res.writeHead(403, { 'Content-Type': 'text/plain' });
+				return void res.end('Forbidden');
+			}
+			return suspendSession(res, new URL(req.url, 'http://localhost').searchParams.get('force') === '1');
+		}
+		// --- End Positron ---
 		return remoteExtensionHostAgentServer.handleRequest(req, res);
 	});
 	// PWB Modify Start: Add upgradedHead parameter to handleUpgrade for server proxy support
@@ -595,7 +610,8 @@ async function startKernelSupervisor() {
 		'--handshake-socket', broker.socketPath,
 		'--transport', transport,
 		'--log-file', logFile,
-		'--resource-sample-interval', '0']);
+		'--resource-sample-interval', '0',
+		...suspendArgs(userDataPath)]);
 	supervisorProcess.stdout.on('data', (data) => {
 		process.stdout.write(data);
 	});
@@ -624,6 +640,9 @@ async function startKernelSupervisor() {
 		await broker.ready(SUPERVISOR_HANDSHAKE_TIMEOUT_MS);
 		process.env['POSITRON_SUPERVISOR_HANDSHAKE_SOCKET'] = broker.socketPath;
 		process.stdout.write(`Positron Kernel Supervisor handshake complete.\n`);
+		kernelSupervisor = { process: supervisorProcess, broker };
+		// The supervisor stops the kernels when the server exits
+		process.on('exit', () => supervisorProcess.kill());
 	} catch (err) {
 		// The pre-warm failed; tear down the broker and let each window launch
 		// its own supervisor via the desktop-style path.
@@ -631,5 +650,108 @@ async function startKernelSupervisor() {
 			`details; the supervisor will be started per-window instead. Error: ${err}\n`);
 		broker.dispose();
 	}
+}
+
+/**
+ * The kernel supervisor's suspend arguments. Posit Workbench enables suspend
+ * by naming the session (POSITRON_SUSPEND_INSTANCE_ID) and decides itself when
+ * sessions suspend, so the supervisor never suspends or stops them on its own
+ * when no window is connected.
+ */
+function suspendArgs(userDataPath: string): string[] {
+	const instanceId = process.env['POSITRON_SUSPEND_INSTANCE_ID'];
+	if (!instanceId) {
+		return [];
+	}
+	const args = [
+		'--suspend-dir', process.env['POSITRON_SUSPEND_DIR'] || path.join(userDataPath, 'suspended-sessions'),
+		'--instance-id', instanceId,
+		'--no-client-grace', '0'];
+	const maxSizeMb = Number(process.env['POSITRON_SUSPEND_MAX_SIZE_MB']);
+	if (maxSizeMb > 0) {
+		args.push('--suspend-max-size', String(maxSizeMb * 1024 * 1024));
+	}
+	return args;
+}
+
+interface SupervisorSuspendResult {
+	results: { status: string; blockers?: { message: string }[]; error?: string }[];
+	cancelled?: boolean;
+	exiting?: boolean;
+}
+
+/** Sends a request to the kernel supervisor and reads its JSON response. */
+function postToSupervisor(payload: string, urlPath: string, body: object): Promise<SupervisorSuspendResult> {
+	const connection = JSON.parse(payload);
+	const data = JSON.stringify(body);
+	return new Promise((resolve, reject) => {
+		const req = http.request({
+			...(connection.socket_path ? { socketPath: connection.socket_path } : { host: '127.0.0.1', port: connection.port }),
+			path: urlPath,
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'Content-Length': Buffer.byteLength(data),
+				...(connection.bearer_token ? { Authorization: `Bearer ${connection.bearer_token}` } : {}),
+			},
+		}, res => {
+			let text = '';
+			res.setEncoding('utf8');
+			res.on('data', chunk => text += chunk);
+			res.on('end', () => {
+				try {
+					resolve(JSON.parse(text));
+				} catch {
+					reject(new Error(`${res.statusCode}: ${text}`));
+				}
+			});
+		});
+		req.on('error', reject);
+		req.end(data);
+	});
+}
+
+/**
+ * Suspends every kernel session and exits with code 0, which Posit Workbench
+ * records as a suspended session. Answers 200 when the server is about to
+ * exit, and 409 with what is blocking the suspend otherwise.
+ */
+async function suspendSession(res: http.ServerResponse, force: boolean): Promise<void> {
+	const respond = (status: number, text: string) => new Promise<void>(resolve => {
+		res.writeHead(status, { 'Content-Type': 'text/plain' });
+		res.end(text, () => resolve());
+	});
+
+	if (!process.env['POSITRON_SUSPEND_INSTANCE_ID']) {
+		return respond(409, 'Session suspend is not enabled.');
+	}
+	const supervisor = kernelSupervisor;
+	if (!supervisor?.broker.payload) {
+		return respond(409, 'The kernel supervisor is not running.');
+	}
+
+	let result: SupervisorSuspendResult;
+	try {
+		result = await postToSupervisor(supervisor.broker.payload, '/suspend',
+			{ mode: force ? 'best_effort' : 'strict', reason: 'host', shutdown: true });
+	} catch (err) {
+		return respond(409, `The kernel supervisor did not respond: ${err}`);
+	}
+	if (!result.exiting) {
+		const reasons = new Set(result.results.filter(r => r.status !== 'suspended').flatMap(r =>
+			r.blockers?.length ? r.blockers.map(b => b.message) : [r.error || r.status]));
+		return respond(409, result.cancelled ? 'The session was reopened.' : [...reasons].join('; '));
+	}
+
+	await respond(200, 'Suspended');
+	await new Promise(resolve => {
+		if (supervisor.process.exitCode !== null) {
+			resolve(undefined);
+		}
+		supervisor.process.once('exit', resolve);
+		setTimeout(resolve, 30_000);
+	});
+	console.log('Sessions suspended; exiting.');
+	process.exit(0);
 }
 // --- End Positron ---

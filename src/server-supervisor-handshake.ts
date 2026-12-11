@@ -156,6 +156,11 @@ export class SupervisorHandshakeBroker {
 		});
 	}
 
+	/** The connection details kcserver reported, once it has. */
+	public get payload(): string | undefined {
+		return this._cached;
+	}
+
 	/**
 	 * Awaits kcserver reporting its connection details over the handshake
 	 * socket.
