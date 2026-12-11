@@ -46,12 +46,13 @@ Write the brief to a file in your scratch directory. The pipeline adds
 The pipeline fetches the latest daily build of main, once a day, and the
 explorer replays each finding on it, which decides the finding's Origin. Pass
 `--no-main-build` only when the person asks to skip it. On a platform with no
-daily (Intel Mac, Windows, Positron Web), or when the fetch fails, the run goes on and no
-finding gets an Origin; relay the reason the pipeline prints.
+daily (Intel Mac, Windows, or Positron Web anywhere but Linux), or when the fetch
+fails, the run goes on and no finding gets an Origin; relay the reason the pipeline prints.
 
 To explore Positron Web instead of the desktop app ("explore web"), add
 `--web`: the explorer launches it with drive-positron's `launch.sh --web`,
-which needs a web license (see its `--help`).
+which needs a web license (see its `--help`). On Linux each finding is replayed
+on main's daily of Positron Web's server.
 
 ## Run it
 

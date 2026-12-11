@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '../scripts');
 const skip = process.platform === 'win32' ? '--web runs on macOS and Linux only' : false;
 
-interface Launched { pid: number; cdpPort: number; runDir: string; userDataDir: string; extensionsDir: string; web: boolean; url: string; serverPid: number; serverPort: number; serverLog: string; extHostPort: number | null }
+interface Launched { pid: number; cdpPort: number; runDir: string; userDataDir: string; extensionsDir: string; web: boolean; url: string; serverPid: number; serverPort: number; serverLog: string; server: string | null; extHostPort: number | null }
 let tmp = '';
 let repo = '';
 let browser = '';
@@ -158,4 +158,34 @@ test('--web takes its connection token from DRIVE_POSITRON_WEB_TOKEN, so a key i
 			if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
 		}
 	}
+});
+
+test('--web --server starts a packaged server, issues its key when only the issuer is at hand, and is refused without --web', { skip }, () => {
+	const server = join(tmp, 'pkg', 'bin', 'positron-server');
+	mkdirSync(dirname(server), { recursive: true });
+	stub(server, 'pkgserver', '--port', 'ok');
+	const issuer = join(tmp, 'positron-license', 'pdol', 'target', 'debug', 'pdol');
+	mkdirSync(dirname(issuer), { recursive: true });
+	writeFileSync(issuer, '#!/usr/bin/env bash\necho "issued-for-$2"\n');
+	chmodSync(issuer, 0o755);
+	const r = launch(['--server', server], [], { POSITRON_LICENSE_KEY: '', DRIVE_POSITRON_WEB_TOKEN: 'replay-token-0123' });
+	const out = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		assert.equal(out.server, server);
+		const args = argsOf('pkgserver');
+		assert.equal(args[args.indexOf('--connection-token') + 1], 'replay-token-0123');
+		assert.match(readFileSync(join(tmp, 'pkgserver.env'), 'utf8'), /^POSITRON_LICENSE_KEY=issued-for-replay-token-0123$/m);
+	} finally {
+		for (const pid of [out?.pid, out?.serverPid]) {
+			if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+		}
+		rmSync(join(tmp, 'positron-license'), { recursive: true, force: true });
+	}
+	const desktop = spawnSync('bash', [join(scripts, 'launch.sh'), '--server', server], { encoding: 'utf8' });
+	assert.equal(desktop.status, 2, String(desktop.stderr));
+	assert.match(String(desktop.stderr), /--server is for --web/);
+	const missing = launch(['--server', join(tmp, 'nope')]);
+	assert.equal(missing.status, 2, String(missing.stderr));
+	assert.match(String(missing.stderr), /--server: no executable/);
 });

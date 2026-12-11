@@ -24,7 +24,7 @@ import { parseArgs } from 'node:util';
 import { runClaude, stopAgents, WRAP_UP_MINUTES } from './agents/claude-cli.mjs';
 import { applyVerifyReply, MAIN_REPLAY_OFF, parseVerifyReply, readReport, reportPath, writeReport, writeVerifyPrompt } from './agents/finish.mjs';
 import { readCheckedReport } from './lint-json.mjs';
-import { ensureCommit, localMainBuild, mainBuildBrief } from './main-build.mjs';
+import { ensureCommit, localMainBuild, mainBuildBrief, platformFor, serverPlatformFor } from './main-build.mjs';
 
 export const EXPLORE_MINUTES = 30;
 // Added to the time limit when the run has a main build, so replaying findings
@@ -473,11 +473,12 @@ async function main(argv) {
 	}
 	// A build of main the explorer replays each finding on; without one, no finding gets an Origin.
 	// By default the latest daily, downloaded once a day into the state directory.
-	// The daily builds are the desktop app, so a finding on Positron Web has nothing to replay on.
-	if (fresh && values.web && !values['no-main-build']) {
-		log('no daily build of Positron Web; exploring without one, so no finding gets an Origin');
+	// A web run replays on main's daily of Positron Web's server, which is built for Linux only.
+	if (fresh && values.web && !values['no-main-build'] && !values['main-build'] && !serverPlatformFor()) {
+		log(`no daily build of Positron Web's server for this machine (${process.platform}/${process.arch}), only for Linux; exploring without one, so no finding gets an Origin`);
 	}
-	const found = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'] || values.web, cacheDir: join(STATE_DIR, 'main'), log }) : null;
+	const platform = values.web ? serverPlatformFor() : platformFor();
+	const found = fresh ? await localMainBuild({ given: values['main-build'], skip: values['no-main-build'] || (values.web && !platform && !values['main-build']), platform, cacheDir: join(STATE_DIR, values.web ? 'main-server' : 'main'), log }) : null;
 	// Without main's commit in the checkout, every `needs` lookup would fail and read as missing.
 	const mainBuild = found && ensureCommit(values.repo, found.commit) ? found : null;
 	if (found && !mainBuild) {
