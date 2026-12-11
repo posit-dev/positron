@@ -15,7 +15,7 @@
 #
 # Usage:
 #   launch.sh [--agents] [--source-user-data-dir <path>] [--repo <vscode-repo-root>]
-#             [--app <packaged Positron binary>]
+#             [--app <packaged Positron binary>] [--web [--browser <chromium>]]
 #             [--reuse-profile <run dir>]
 #             [--clone-extensions] [--full] [--no-default-app-args]
 #             [--keep-first-run-prompts] [--no-pyrefly] [--pass-env <NAME>]...
@@ -85,6 +85,25 @@
 #                       Positron.app/Contents/MacOS/Positron. It gets the same
 #                       profile copy, ports and logs; no checkout is needed and
 #                       pre-launch does not run.
+#   --web               Start Positron Web instead of the desktop app: the
+#                       checkout's server (scripts/code-server.sh) on the
+#                       profile copy, and a Chromium on its URL whose CDP port
+#                       is the cdpPort printed, so attach, stop.sh and the
+#                       helpers work as for the desktop app. stop.sh stops the
+#                       server too. The JSON line adds "web": true, url,
+#                       serverPid, serverPort and serverLog; logs/ holds the
+#                       server's logs (the window's own logs stay in the
+#                       browser). Needs a license: the issuer at
+#                       <repo parent>/positron-license/pdol/target/debug/pdol,
+#                       or POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE in
+#                       the environment. After `--`, --folder-uri opens that
+#                       folder, --log LEVEL goes to the server, and anything
+#                       else goes to the browser (--no-sandbox, GL switches).
+#                       macOS and Linux only; not with --app, --agents,
+#                       --reuse-profile or --file-uri.
+#   --browser <path>    The Chromium --web starts. Default:
+#                       $DRIVE_POSITRON_BROWSER, else Playwright's Chromium,
+#                       else an installed Google Chrome or Chromium.
 #   --source-user-data-dir <path>
 #                       The profile to copy, such as a minimal seed made with
 #                       mkdir -p /tmp/seed/User and a settings.json, or one
@@ -258,6 +277,9 @@ DEFAULT_APP_ARGS=1
 FIRST_RUN_PROMPTS=0
 NO_PYREFLY=0
 REUSE=""
+WEB=0
+BROWSER="${DRIVE_POSITRON_BROWSER:-}"
+BROWSER_GIVEN=0
 
 # Supplied by the launcher, not the caller: without --disable-workspace-trust a
 # fresh profile starts in restricted mode with extensions disabled, which reads
@@ -272,8 +294,10 @@ fi
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--source-user-data-dir=*|--repo=*|--reuse-profile=*|--app=*|--pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;  # --flag=value is --flag value, as in the dp.ts helpers
+		--source-user-data-dir=*|--repo=*|--reuse-profile=*|--app=*|--pass-env=*|--browser=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;  # --flag=value is --flag value, as in the dp.ts helpers
 		--agents) AGENTS=1; shift ;;
+		--web) WEB=1; shift ;;
+		--browser) BROWSER="${2-}"; BROWSER_GIVEN=1; shift 2 || usage_error "$1 needs a value" ;;
 		--source-user-data-dir) SOURCE_UDD="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
 		--repo) REPO="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
 		--app) APP="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
@@ -291,6 +315,17 @@ while [[ $# -gt 0 ]]; do
 done
 join_uri_args ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
+if [[ "$WEB" == "1" ]]; then
+	[[ "$IS_WINDOWS" == "1" ]] && usage_error "--web runs on macOS and Linux only"
+	[[ -n "$APP" ]] && usage_error "--web starts the checkout's server; it cannot start a packaged --app"
+	[[ "$AGENTS" == "1" ]] && usage_error "--web cannot open the Agents window"
+	[[ -n "$REUSE" ]] && usage_error "--web cannot --reuse-profile: the window's state is in the browser, not the profile"
+	# The server reads the license from the environment, which the secret strip would empty.
+	PASS_ENV+=(--keep POSITRON_LICENSE_KEY --keep POSITRON_LICENSE_KEY_FILE)
+elif [[ "$BROWSER_GIVEN" == "1" ]]; then
+	usage_error "--browser is for --web"
+fi
+
 if [[ -n "$APP" ]]; then
 	[[ -f "$APP" && -x "$APP" ]] || usage_error "--app: no executable at $APP"
 elif [[ -z "$REPO" ]]; then
@@ -300,6 +335,46 @@ elif [[ -z "$REPO" ]]; then
 		echo "Could not find a Positron checkout in $PWD. Pass --repo <path>." >&2
 		exit 2
 	fi
+fi
+
+if [[ "$WEB" == "1" ]]; then
+	[[ -x "$REPO/scripts/code-server.sh" ]] || { echo "[launch.sh] --web: no scripts/code-server.sh in $REPO. Pass --repo <positron checkout>." >&2; exit 2; }
+	# scripts/code-server.js mints a key when it finds this issuer; else the
+	# server reads POSITRON_LICENSE_KEY. Fail now, not after the profile copy.
+	ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
+	if [[ ! -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
+		echo "[launch.sh] --web: Positron Web needs a license, and there is no issuer at $ISSUER and no POSITRON_LICENSE_KEY or POSITRON_LICENSE_KEY_FILE. Link a built positron-license checkout there, or set one of the two (Posit-internal)." >&2
+		exit 2
+	fi
+	if [[ -z "$BROWSER" ]]; then
+		BROWSER=$(cd "$REPO" && node -e 'try { const p = require("playwright").chromium.executablePath(); if (require("fs").existsSync(p)) { console.log(p); } } catch {}' 2>/dev/null || true)
+	fi
+	if [[ -z "$BROWSER" ]]; then
+		for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+			"$(command -v google-chrome || true)" "$(command -v chromium || true)" "$(command -v chromium-browser || true)"; do
+			[[ -n "$candidate" && -x "$candidate" ]] && { BROWSER="$candidate"; break; }
+		done
+	fi
+	[[ -n "$BROWSER" && -x "$BROWSER" ]] || { echo "[launch.sh] --web: no Chromium found${BROWSER:+ at $BROWSER}. Run npx playwright install chromium, or pass --browser <path>." >&2; exit 2; }
+	# Sort the app arguments: the folder and --log are the server's, the rest
+	# (--no-sandbox, GL switches) are Chromium's, as they are Electron's.
+	SERVER_APP_ARGS=()
+	BROWSER_ARGS=()
+	for (( i = 0; i < ${#EXTRA_ARGS[@]}; i++ )); do
+		arg="${EXTRA_ARGS[i]}"
+		case "$arg" in
+			--folder-uri=*)
+				# Resolved, because the server ignores a folder that is not its
+				# canonical path (/tmp for /private/tmp on macOS).
+				folder=$(node -e 'console.log(require("url").fileURLToPath(process.argv[1]))' "${arg#*=}") || usage_error "--folder-uri: not a file URL: ${arg#*=}"
+				[[ -d "$folder" ]] || usage_error "--folder-uri: no folder at $folder"
+				SERVER_APP_ARGS+=(--default-folder "$(cd "$folder" && pwd -P)") ;;
+			--file-uri|--file-uri=*) usage_error "--web cannot open a --file-uri; open the folder and then the file" ;;
+			--log=*) SERVER_APP_ARGS+=("$arg") ;;
+			--log) SERVER_APP_ARGS+=("$arg" "${EXTRA_ARGS[i + 1]-}"); i=$(( i + 1 )) ;;
+			*) BROWSER_ARGS+=("$arg") ;;
+		esac
+	done
 fi
 
 if [[ -n "$REUSE" ]]; then
@@ -324,15 +399,15 @@ fi
 
 # Hold every socket open until all four are bound. Picking them one at a time
 # can return the same freed port twice, and a shared CDP/inspect port breaks attach.
-read -r CDP_PORT EXTHOST_PORT MAIN_PORT AGENTHOST_PORT < <(node -e '
+read -r CDP_PORT EXTHOST_PORT MAIN_PORT AGENTHOST_PORT SERVER_PORT < <(node -e '
 	const net = require("net");
-	const servers = [0, 1, 2, 3].map(() => net.createServer());
+	const servers = [0, 1, 2, 3, 4].map(() => net.createServer());
 	Promise.all(servers.map(s => new Promise(r => s.listen(0, "127.0.0.1", r)))).then(() => {
 		console.log(servers.map(s => s.address().port).join(" "));
 		servers.forEach(s => s.close());
 	});
 ') || true
-if [[ -z "$AGENTHOST_PORT" ]]; then
+if [[ -z "$SERVER_PORT" ]]; then
 	echo "[launch.sh] could not pick free debug ports" >&2
 	exit 1
 fi
@@ -508,7 +583,7 @@ fi
 unset ELECTRON_RUN_AS_NODE
 
 CODE_SH="$REPO/scripts/code.sh"
-if [[ -z "$APP" && ! -x "$CODE_SH" ]]; then
+if [[ -z "$APP" && "$WEB" != "1" && ! -x "$CODE_SH" ]]; then
 	echo "Could not find an executable Code OSS launcher at $CODE_SH. Pass --repo <vscode-repo-root>." >&2
 	exit 2
 fi
@@ -554,7 +629,7 @@ if (( ${#EXTRA_ARGS[@]} )); then
 fi
 
 LOG_FILE="$RUN_DIR/code.log"
-echo "[launch.sh] launching: ${APP:-$CODE_SH} ${ARGS[*]}" >&2
+[[ "$WEB" == "1" ]] || echo "[launch.sh] launching: ${APP:-$CODE_SH} ${ARGS[*]}" >&2
 echo "[launch.sh] logs: $LOG_FILE" >&2
 
 # Run pre-launch synchronously so download or compilation errors are visible
@@ -599,7 +674,53 @@ UNSET_NAMES=$(cd "$ENV_ROOT" && npx --no-install tsx test/e2e/scripts/app-env-un
 # symptom reads as an R-specific bug. Do not "simplify" this back to a direct
 # spawn. macOS and Linux use kqueue and kernel epoll, need no device handle,
 # and keep the plain background spawn below.
-if [[ "$IS_WINDOWS" == "1" ]]; then
+if [[ "$WEB" == "1" ]]; then
+	UNSET_ARGS=()
+	while IFS= read -r name; do
+		[[ -n "$name" ]] && UNSET_ARGS+=(-u "$name")
+	done <<<"$UNSET_NAMES"
+	TOKEN=$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')
+	SERVER_ARGS=(--host 127.0.0.1 --port "$SERVER_PORT" --connection-token "$TOKEN"
+		--user-data-dir "$DEST_UDD" --extensions-dir "$EXT_DIR" --logsPath "$RUN_DIR/logs"
+		--disable-telemetry --disable-experiments --accept-server-license-terms)
+	[[ "$DEFAULT_APP_ARGS" == "1" ]] && SERVER_ARGS+=(--disable-workspace-trust)
+	[[ -n "${POSITRON_LICENSE_KEY_FILE:-}" && -z "${POSITRON_LICENSE_KEY:-}" ]] && SERVER_ARGS+=(--license-key-file "$POSITRON_LICENSE_KEY_FILE")
+	SERVER_ARGS+=(${SERVER_APP_ARGS[@]+"${SERVER_APP_ARGS[@]}"})
+	SERVER_LOG="$RUN_DIR/server.log"
+	URL="http://127.0.0.1:$SERVER_PORT/?tkn=$TOKEN"
+	echo "[launch.sh] starting the web server: $REPO/scripts/code-server.sh ${SERVER_ARGS[*]/$TOKEN/<token>}" >&2
+	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} VSCODE_SKIP_PRELAUNCH=1 "$REPO/scripts/code-server.sh" "${SERVER_ARGS[@]}" \
+		</dev/null >>"$SERVER_LOG" 2>&1 &
+	SERVER_PID=$!
+	disown "$SERVER_PID" 2>/dev/null || true
+	# Until the JSON line is out, a failure stops the server and what it started
+	# (each process's children first collected, as a stopped parent loses them).
+	tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; tree "$c"; done; }
+	stop_server() { local pids; pids="$SERVER_PID $(tree "$SERVER_PID")"; kill $pids 2>/dev/null || true; sleep 2; kill -KILL $pids 2>/dev/null || true; }
+	trap stop_server EXIT
+	# stop.sh reads this to stop the server with the browser.
+	echo "$SERVER_PID $SERVER_PORT" >"$RUN_DIR/web-server"
+	# Poll the page, not the port: the server binds before it can serve.
+	echo "[launch.sh] waiting for the web server on port $SERVER_PORT (timeout 300s)..." >&2
+	for (( i = 1; i <= 300; i++ )); do
+		if ! is_process_alive "$SERVER_PID"; then
+			echo "[launch.sh] the web server exited before it served. Log tail:" >&2
+			tail -n 80 "$SERVER_LOG" >&2
+			exit 1
+		fi
+		curl -sf -o /dev/null --max-time 2 "$URL" 2>/dev/null && break
+		(( i == 300 )) && { echo "[launch.sh] timed out waiting for the web server. Log tail:" >&2; tail -n 80 "$SERVER_LOG" >&2; exit 1; }
+		sleep 1
+	done
+	echo "[launch.sh] web server serving after ${i}s; starting $BROWSER" >&2
+	# The same switches as the desktop app's: a covered window keeps painting.
+	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} "$BROWSER" --user-data-dir="$RUN_DIR/browser" --remote-debugging-port="$CDP_PORT" \
+		--no-first-run --no-default-browser-check --disable-popup-blocking --password-store=basic --use-mock-keychain \
+		--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-size=1600,1000 \
+		${BROWSER_ARGS[@]+"${BROWSER_ARGS[@]}"} "$URL" </dev/null >>"$LOG_FILE" 2>&1 &
+	PID=$!
+	disown $PID 2>/dev/null || true
+elif [[ "$IS_WINDOWS" == "1" ]]; then
 	# Route through generated wrapper scripts rather than inline quoting: the
 	# command line crosses bash -> PowerShell -> cmd, and each layer would
 	# otherwise need its own escaping. Both files stay in $RUN_DIR for
@@ -743,8 +864,11 @@ node -e '
 		repo: process.argv[6],
 		agents: '"$AGENTS"' === 1,
 		app: process.argv[7] || null,
+		// --web: the debug ports above belong to the desktop app, and are unused.
+		...(process.argv[8] ? { extHostPort: null, mainPort: null, agentHostPort: null, web: true, url: process.argv[8], serverPid: +process.argv[9], serverPort: +process.argv[10], serverLog: process.argv[11] } : {}),
 	}));
-' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP"
+' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP" "${URL:-}" "${SERVER_PID:-}" "${SERVER_PORT:-}" "${SERVER_LOG:-}"
+trap - EXIT
 
 # One line per start and stop, beside every run directory, so how many
 # instances ran at once can be read without trusting whoever launched them.

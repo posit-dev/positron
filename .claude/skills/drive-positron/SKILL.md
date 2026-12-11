@@ -94,6 +94,18 @@ pass its executable with `--app`, such as
 `launch.sh --app <dir>/Positron.app/Contents/MacOS/Positron -- ...`. It gets
 the same profile copy, ports and logs, and pre-launch does not run.
 
+To drive Positron Web instead of the desktop app, add `--web` (macOS and
+Linux). It starts the checkout's web server on the profile copy and a Chromium
+on the server's URL, and `cdpPort` is that browser's, so attach, every helper
+and `stop.sh` work as below; `stop.sh` stops the server and its kernels too.
+`--folder-uri` opens the folder and `--log` goes to the server; other app
+arguments go to the browser. It needs a license (the header says where it
+looks), and `--app`, `--agents`, `--reuse-profile` and `--file-uri` do not
+apply. Web differs from the desktop app in ways the helpers cannot hide: no
+native file dialogs or system clipboard, browser shortcuts (Ctrl+W) never
+reach the browser through CDP, and the window's own logs and state are in the
+browser, not in `runDir` (`logs/` holds the server's).
+
 Attach Playwright under a literal session name, and use that name in every
 command and helper (`--session positron`):
 

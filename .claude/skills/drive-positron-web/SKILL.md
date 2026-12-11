@@ -7,6 +7,8 @@ description: "Start Positron Web from source and control it with browser automat
 
 Use this skill only when the web build is relevant to the behavior under test. For ordinary UI verification, use `.claude/skills/drive-positron`: it exercises the Electron application, starts without a web license, and covers native desktop layers.
 
+To use the drive-positron helpers (console, notebooks, editor, plots and the rest) on Positron Web, start it with `.claude/skills/drive-positron/scripts/launch.sh --web` instead of `start-web.sh`, and follow the drive-positron skill: it starts the server and a browser the helpers attach to, and `stop.sh` stops both.
+
 Positron Web cannot validate:
 
 - native file dialogs;

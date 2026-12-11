@@ -1,0 +1,142 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+// launch.sh --web and stop.sh on it. A stub checkout's code-server.sh serves
+// HTTP and a stub browser answers CDP's /json/version; each records its
+// arguments, so no server or browser is needed.
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
+
+const scripts = join(dirname(fileURLToPath(import.meta.url)), '../scripts');
+const skip = process.platform === 'win32' ? '--web runs on macOS and Linux only' : false;
+
+interface Launched { pid: number; cdpPort: number; runDir: string; userDataDir: string; extensionsDir: string; web: boolean; url: string; serverPid: number; serverPort: number; serverLog: string; extHostPort: number | null }
+let tmp = '';
+let repo = '';
+let browser = '';
+let ws = '';
+let json: Launched | undefined;
+let run: ReturnType<typeof spawnSync> | undefined;
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const argsOf = (file: string) => readFileSync(join(tmp, file), 'utf8').split('\0');
+
+function launch(launcherArgs: string[], appArgs: string[] = [], env: Record<string, string> = {}) {
+	return spawnSync('bash', [join(scripts, 'launch.sh'), '--web', '--repo', repo, '--browser', browser, '--source-user-data-dir', join(tmp, 'seed'), ...launcherArgs, '--', ...appArgs], {
+		encoding: 'utf8',
+		env: { ...process.env, POSITRON_LICENSE_KEY: 'test-key', ...env, POSITRON_LAUNCH_TMP: join(tmp, 'runs'), STUB_DIR: tmp },
+	});
+}
+
+/** A stub that records its arguments to $STUB_DIR/<name> and serves HTTP on the port the named flag gives. */
+function stub(path: string, name: string, portFlag: string, body: string): void {
+	writeFileSync(path, [
+		'#!/usr/bin/env bash',
+		`printf '%s\\0' "$@" > "$STUB_DIR/${name}"`,
+		`env > "$STUB_DIR/${name}.env"`,
+		`port=; prev=; for a in "$@"; do case $a in ${portFlag}=*) port=\${a#*=};; esac; [[ $prev == ${portFlag} ]] && port=$a; prev=$a; done`,
+		`exec node -e 'require("http").createServer((q, r) => r.end(process.argv[2])).listen(+process.argv[1], "127.0.0.1")' "$port" '${body}'`,
+		'',
+	].join('\n'));
+	chmodSync(path, 0o755);
+}
+
+before(() => {
+	if (skip) { return; }
+	tmp = realpathSync(mkdtempSync(join(tmpdir(), 'launch-web-')));
+	mkdirSync(join(tmp, 'seed', 'User'), { recursive: true });
+	writeFileSync(join(tmp, 'seed', 'User', 'settings.json'), '{ "editor.fontSize": 15 }\n');
+	repo = join(tmp, 'repo');
+	mkdirSync(join(repo, 'scripts'), { recursive: true });
+	mkdirSync(join(repo, 'build', 'lib'), { recursive: true });
+	writeFileSync(join(repo, 'build', 'lib', 'preLaunch.ts'), '');
+	stub(join(repo, 'scripts', 'code-server.sh'), 'server', '--port', 'ok');
+	browser = join(tmp, 'chromium');
+	stub(browser, 'browser', '--remote-debugging-port', '{"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/browser/x"}');
+	ws = join(tmp, 'ws');
+	mkdirSync(ws);
+	run = launch([], ['--folder-uri', pathToFileURL(ws).href, '--log', 'debug', '--no-sandbox']);
+	json = run.status === 0 ? JSON.parse(String(run.stdout).trim().split('\n').pop()!) : undefined;
+});
+
+after(() => {
+	for (const pid of [json?.pid, json?.serverPid]) {
+		if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+	}
+	if (tmp) { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('--web starts the server and a browser on its URL, and says so', { skip }, () => {
+	assert.equal(run?.status, 0, String(run?.stderr));
+	assert.ok(json);
+	assert.equal(json.web, true);
+	assert.equal(json.extHostPort, null);
+	assert.match(json.url, new RegExp(`^http://127\\.0\\.0\\.1:${json.serverPort}/\\?tkn=[0-9a-f]{32}$`));
+	assert.ok(alive(json.pid) && alive(json.serverPid));
+	assert.equal(readFileSync(join(json.runDir, 'web-server'), 'utf8').trim(), `${json.serverPid} ${json.serverPort}`);
+});
+
+test('--web gives the server the profile copy, the folder and --log', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	const args = argsOf('server');
+	const after = (flag: string) => args[args.indexOf(flag) + 1];
+	assert.equal(after('--user-data-dir'), json.userDataDir);
+	assert.equal(after('--extensions-dir'), json.extensionsDir);
+	assert.equal(after('--logsPath'), `${json.runDir}/logs`);
+	assert.equal(after('--default-folder'), ws);
+	assert.equal(after('--log'), 'debug');
+	assert.equal(after('--connection-token'), new URL(json.url).searchParams.get('tkn'));
+	assert.ok(args.includes('--disable-workspace-trust'), args.join(' '));
+	assert.match(readFileSync(join(json.userDataDir, 'User', 'settings.json'), 'utf8'), /"editor.fontSize": 15/);
+});
+
+test('--web keeps the license in the server environment', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	assert.match(readFileSync(join(tmp, 'server.env'), 'utf8'), /^POSITRON_LICENSE_KEY=test-key$/m);
+});
+
+test('--web gives the browser the CDP port, its own profile, the other app arguments and the URL last', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	const args = argsOf('browser').filter(a => a !== '');
+	assert.ok(args.includes(`--remote-debugging-port=${json.cdpPort}`), args.join(' '));
+	assert.ok(args.includes(`--user-data-dir=${json.runDir}/browser`), args.join(' '));
+	assert.ok(args.includes('--no-sandbox'), args.join(' '));
+	assert.ok(!args.includes('--log') && !args.some(a => a.startsWith('--folder-uri')), args.join(' '));
+	assert.equal(args.at(-1), json.url);
+});
+
+test('stop.sh stops the browser and the server, and removes the run directory', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	const s = spawnSync('bash', [join(scripts, 'stop.sh'), '--cdp-port', String(json.cdpPort), '--run-dir', json.runDir, '--timeout', '5'], { encoding: 'utf8', env: { ...process.env, POSITRON_LAUNCH_TMP: join(tmp, 'runs') } });
+	assert.equal(s.status, 0, s.stderr);
+	assert.match(s.stderr, /web server stopped/);
+	assert.ok(!alive(json.serverPid), 'server still running');
+	assert.ok(!existsSync(json.runDir));
+});
+
+test('--web refuses --app and --file-uri, and --browser needs --web', { skip }, () => {
+	const app = launch(['--app', browser]);
+	assert.equal(app.status, 2, String(app.stderr));
+	assert.match(String(app.stderr), /packaged --app/);
+	const file = launch([], ['--file-uri', pathToFileURL(join(ws, 'x.R')).href]);
+	assert.equal(file.status, 2, String(file.stderr));
+	assert.match(String(file.stderr), /--file-uri/);
+	const desktop = spawnSync('bash', [join(scripts, 'launch.sh'), '--browser', browser], { encoding: 'utf8' });
+	assert.equal(desktop.status, 2, String(desktop.stderr));
+	assert.match(String(desktop.stderr), /--browser is for --web/);
+});
+
+test('--web without a license fails before it copies the profile', { skip }, () => {
+	const r = launch([], [], { POSITRON_LICENSE_KEY: '', POSITRON_LICENSE_KEY_FILE: '' });
+	assert.equal(r.status, 2, String(r.stderr));
+	assert.match(String(r.stderr), /needs a license/);
+	assert.doesNotMatch(String(r.stderr), /slim copy/);
+});
