@@ -8,9 +8,11 @@
 // JSON. From the repo root (needs a built checkout, R, and the positron-python
 // venv; about 14 minutes, --quick about 2):
 //
-//   node .claude/skills/drive-positron/test/smoke.ts [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
+//   node .claude/skills/drive-positron/test/smoke.ts [--web] [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
 //   node .claude/skills/drive-positron/test/smoke.ts --list
 //
+// --web runs the cases on Positron Web (launch.sh --web) instead of the
+// desktop app; it needs a web license (see launch.sh --help).
 // --quick runs only the cases marked quick: one happy path per helper, and
 // the cases they stand on. --keep leaves the instance running at the end and
 // prints how to stop it.
@@ -46,6 +48,7 @@ const dash = process.argv.indexOf('--');
 const own = process.argv.slice(0, dash < 0 ? undefined : dash);
 const keep = own.includes('--keep');
 const quickOnly = own.includes('--quick');
+const web = own.includes('--web');
 const flag = (name: string) => {
 	const v = flagValue(own, name);
 	if (v instanceof Error) { console.log(v.message); process.exit(2); }
@@ -652,7 +655,7 @@ function cleanup(): void {
 for (const sig of ['SIGINT', 'SIGTERM'] as const) { process.on(sig, () => { cleanup(); process.exit(130); }); }
 
 function launch(): void {
-	launchFixture({ session: SESSION, root, appArgs, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
+	launchFixture({ session: SESSION, root, appArgs, web, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
 }
 
 /**
@@ -704,7 +707,7 @@ try {
 	if (own.includes('--list')) { console.log(JSON.stringify(cases.map(c => ({ name: c.name, group: groupOf.get(c) })))); process.exit(0); }
 	run = selectCases(cases, { quick: quickOnly, until, fromStart }, groups);
 } catch (e) { console.log(String(e instanceof Error ? e.message : e)); process.exit(2); }
-const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, launch: 'FAIL', launchProblem: '', cases: [] };
+const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, web, launch: 'FAIL', launchProblem: '', cases: [] };
 const start = Date.now();
 const tally = { PASS: 0, FAIL: 0, KNOWN: 0 };
 let current: { name: string; args: string[]; t0: number; group?: string } | null = null;
@@ -713,7 +716,7 @@ try {
 	launch();
 	settle();
 	pickNames();
-	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (cdp ${instance!.cdpPort})`);
+	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (${web ? 'web, ' : ''}cdp ${instance!.cdpPort})`);
 	results.launch = 'PASS';
 	for (const c of run) {
 		if (c.wait) { spawnSync('sleep', [String(c.wait / 1000)]); }
