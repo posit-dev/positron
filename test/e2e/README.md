@@ -316,7 +316,17 @@ gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main 
 A run in the Full Suite lane has the test credentials, so the lane runs the commit of a fork only for a listed approver. The list is the `LANE_CREDENTIAL_APPROVERS` variable of `posit-dev/positron-builds`.
 
 1. Read the full diff of the head commit of the PR. Make sure that the change touches only the code and tests you expect. If it changes a workflow, a script, `package.json`, a lockfile or a build file, stop and ask the team before you start the run.
-2. Start the Full Suite lane with the full SHA of the commit that you read, as `positron_ref`. The lane refuses a branch name and a PR ref for a fork.
+2. Start the Full Suite lane with the full SHA of the commit that you read. The lane refuses a branch name and a PR ref for a fork.
+
+   ```shell
+   gh workflow run test-full-suite.yml --repo posit-dev/positron-builds --ref main \
+     -f positron_ref=<full SHA of the head commit> \
+     -f grep='<tags for the area of the change>' \
+     -f run_e2e_web=false -f run_e2e_windows=false \
+     -f notify_on=never
+   ```
+
+   This sample runs the tagged e2e tests on Ubuntu (Electron) and the extension host suites. Remove `run_e2e_web=false` or `run_e2e_windows=false` to add the web or Windows lane when the change can behave differently there. Remove `grep` to run every test.
 3. Add a link to the run in the PR. The run does not report a status to the PR.
 4. After a new push to the fork, read the new diff and start a new run with the new SHA.
 5. To merge, the PR needs one approval, as each PR does. The `required-tests` check stays red on a PR from a fork, so merge with the bypass option in the merge box, or with `gh pr merge <number> --admin --squash`. Members of the `positron-dev` team can do this. Merge only after the Full Suite run passes.
