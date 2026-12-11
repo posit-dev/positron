@@ -18,6 +18,7 @@ import { findCondaExe } from './provider-conda';
 import { PackagerMetadata, isPixiMetadata, isCondaMetadata, isModuleMetadata, isRVersionsMetadata } from './r-installation';
 import { findPixiExe } from './provider-pixi';
 import { LOGGER } from './extension';
+import { normalizePpmRepo } from './ppm-repo';
 
 /**
  * Set speculative Conda environment variables. While it's preferable to capture
@@ -454,7 +455,7 @@ export async function createJupyterKernelSpec(
 			// If the user has specified a custom Package Manager URL, use it
 			//
 			// Note: Ark can't handle trailing slashes, so strip them here
-			argv.push(...['--default-ppm-repo', ppmRepo.endsWith('/') ? ppmRepo.slice(0, -1) : ppmRepo]);
+			argv.push(...['--default-ppm-repo', normalizePpmRepo(ppmRepo)]);
 		} else if (vscode.env.uiKind === vscode.UIKind.Web) {
 			// No repos.conf; if we're web mode use Posit's Public Package
 			// Manager
@@ -565,7 +566,7 @@ export function findReposConf(): string | undefined {
  * For file paths, use ark's --repos-conf.
  * Returns the appropriate argv entries, or `undefined` if no repo is specified.
  */
-function getRVersionsRepoArgs(packagerMetadata?: PackagerMetadata): string[] | undefined {
+export function getRVersionsRepoArgs(packagerMetadata?: PackagerMetadata): string[] | undefined {
 	if (!packagerMetadata || !isRVersionsMetadata(packagerMetadata) || !packagerMetadata.repo) {
 		return undefined;
 	}
