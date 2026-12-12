@@ -1,0 +1,38 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * A focus ring for focusable elements that wrap other content, such as a whole view
+ * pane. The default focus outline is drawn on the element's own edge, where positioned
+ * children paint over it. This ring is drawn on a layer above the content instead.
+ */
+.monaco-workbench .positron-focus-ring {
+	position: relative;
+}
+
+/*
+ * Isolation keeps the ring's z-index inside the element, so the ring does not draw
+ * over notifications or hovers that overlap it. It only applies while the element
+ * itself has focus: the console's suggest list and history popup live inside its
+ * pane and must draw above other parts of the window while the console input has focus.
+ */
+.monaco-workbench .positron-focus-ring:focus {
+	outline: none !important;
+	isolation: isolate;
+}
+
+/*
+ * Hidden while the mouse button is down, like the default outline. The z-index sits
+ * just below the drop overlay that shows while a view is dragged onto a pane.
+ */
+.monaco-workbench .positron-focus-ring:focus:not(:active)::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 9999;
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
