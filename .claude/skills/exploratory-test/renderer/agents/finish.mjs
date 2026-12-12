@@ -553,14 +553,29 @@ export function unconfirmedMissing(repoRoot, mainCommit, headSha, ids) {
 	}
 	// The whole ID, not part of a longer one: `positron.brand` must not match `positron.brandNew`.
 	const whole = id => `(^|[^A-Za-z0-9_.-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_.-])`;
-	// 0: found; 1: not found; anything else: git could not tell.
-	const found = (commit, id) => {
+	// The files that hold a pattern; null when git could not tell (1 is no match).
+	const filesWith = (commit, pattern) => {
 		try {
-			execFileSync('git', ['-C', repoRoot, 'grep', '-q', '-E', '-e', whole(id), commit, '--', 'src', 'extensions'], { stdio: 'ignore' });
-			return true;
+			const out = execFileSync('git', ['-C', repoRoot, 'grep', '-l', '-E', '-e', pattern, commit, '--', 'src', 'extensions'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+			return new Set(out.split('\n').filter(Boolean));
 		} catch (err) {
-			return err.status === 1 ? false : null;
+			return err.status === 1 ? new Set() : null;
 		}
+	};
+	// A setting read as section and key, `getConfiguration('quarto.cells').get('autoLoadParameters')`,
+	// never spells the whole ID: a file with the quoted section and the whole key counts too.
+	const found = (commit, id) => {
+		const files = filesWith(commit, whole(id));
+		if (files === null || files.size || !id.includes('.')) {
+			return files === null ? null : files.size > 0;
+		}
+		const at = id.lastIndexOf('.');
+		const section = filesWith(commit, `['"\`]${id.slice(0, at).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`);
+		const key = filesWith(commit, whole(id.slice(at + 1)));
+		if (section === null || key === null) {
+			return null;
+		}
+		return [...section].some(f => key.has(f));
 	};
 	return ids.filter(id => !(found(headSha, id) === true && found(mainCommit, id) === false));
 }

@@ -582,13 +582,16 @@ function driftRepo(dir) {
 	return { repo: dir, before, after: git('rev-parse', 'HEAD') };
 }
 
-test('drift leaves no label', () => withTmpDir('drift-', dir => {
+test('drift leaves no label when main does not fail, and Inherited stands when it fails the same way', () => withTmpDir('drift-', dir => {
 	const { repo, before, after } = driftRepo(dir);
 	const parsed = parseVerifyReply(reply(verdicts([1, 'confirmed', { fix: ['a.ts'] }], [2, 'confirmed', { fix: ['b.ts'] }])));
-	const main = { steps: [{ step: 2, n: 3, m: 3, saw: 'x', shots: ['shots/M.png'], same: true }] };
-	const out = applyVerification(withMain(main, main), parsed, { mainBuild: { ...MAIN, commit: before }, repoRoot: repo, baseSha: after });
-	assert.deepEqual(out.verification.origin, { 2: 'inherited' });
-	assert.deepEqual(out.verification.originReason, { 1: { reason: 'drift', detail: '' } });
+	const passes = { steps: [{ step: 2, n: 0, m: 3, saw: 'x', shots: ['shots/M.png'] }] };
+	const out = applyVerification(withMain(passes, passes), parsed, { mainBuild: { ...MAIN, commit: before }, repoRoot: repo, baseSha: after });
+	assert.equal(out.verification.origin, undefined);
+	assert.deepEqual(out.verification.originReason[1], { reason: 'drift', detail: '' });
+	const fails = { steps: [{ step: 2, n: 3, m: 3, saw: 'x', shots: ['shots/M.png'], same: true }] };
+	const same = applyVerification(withMain(fails, fails), parsed, { mainBuild: { ...MAIN, commit: before }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(same.verification.origin, { 1: 'inherited', 2: 'inherited' });
 }));
 
 test('fixDrift: drift when a commit is unknown or the files differ, unchecked with no usable files', () => withTmpDir('drift-', dir => {
@@ -621,7 +624,8 @@ function changeRepo(dir) {
 	const base = commit('base');
 	writeFileSync(join(dir, 'src', 'other.ts'), 'unrelated\n');
 	const main = commit('main moves on');
-	writeFileSync(join(dir, 'src', 'new.ts'), 'register("positron.brandNew");\n');
+	writeFileSync(join(dir, 'src', 'new.ts'), 'register("positron.brandNew");\nconfig(\'quarto.cells\').get(\'autoLoad\');\nconfig("quarto.apart");\n');
+	writeFileSync(join(dir, 'src', 'apart.ts'), 'get("lonely");\n');
 	const head = commit('the change adds a file');
 	return { repo: dir, base, main, head };
 }
@@ -652,6 +656,11 @@ test('a missing ID is matched whole, not as part of a longer ID', () => withTmpD
 	const { repo, main, head } = changeRepo(dir);
 	assert.deepEqual(unconfirmedMissing(repo, main, head, ['positron.brand']), ['positron.brand'], 'only positron.brandNew is in the head');
 	assert.deepEqual(unconfirmedMissing(repo, main, head, ['positron.brandNew']), []);
+}));
+
+test('a setting read as its section and key counts as in the head, but not when they sit in different files', () => withTmpDir('drift-', dir => {
+	const { repo, main, head } = changeRepo(dir);
+	assert.deepEqual(unconfirmedMissing(repo, main, head, ['quarto.cells.autoLoad', 'quarto.apart.lonely']), ['quarto.apart.lonely']);
 }));
 
 // Main replay switched off on purpose: no groups at all, so the page is the plain table.
