@@ -38,6 +38,42 @@
 	position: relative;
 }
 
+/* A compact tab shows the session icon, with its status in the top-right corner */
+.tab-button--compact {
+	/* The right padding balances the left border, so the icon centers on the tab */
+	padding: 5px 1px 5px 0;
+}
+
+.tab-button--compact .tab-header {
+	justify-content: center;
+}
+
+/* Scaled rather than resized, so that image and font icon themes both grow */
+.tab-button--compact .tab-header .runtime-session-icon {
+	margin-left: 0;
+	transform: translateY(-1px) scale(1.3);
+}
+
+/*
+ * Font icon themes draw glyphs wider than the icon's 16px box, which runtimeIcon.css and
+ * agentSessionIcon.css offset to line up detailed tabs. A compact tab centers them instead.
+ */
+.tab-button--compact .tab-header.show-file-icons .runtime-session-icon::before {
+	width: 20px;
+	text-align: center;
+	background-position: center;
+	transform: none;
+}
+
+/* The status icon is the header's only codicon */
+.tab-button--compact .tab-header > .codicon[class*='codicon-'] {
+	position: absolute;
+	top: -2px;
+	right: -1px;
+	z-index: 1;
+	font-size: 9px;
+}
+
 .tab-button:hover {
 	background-color: var(--vscode-list-hoverBackground);
 }

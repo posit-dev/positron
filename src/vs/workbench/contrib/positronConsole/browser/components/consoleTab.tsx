@@ -23,6 +23,7 @@ import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browse
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { LANGUAGE_RUNTIME_RENAME_SESSION_ID } from '../../../languageRuntime/browser/languageRuntimeActions.js';
 import { RuntimeIcon } from './runtimeIcon.js';
 import { getFittedSessionName, getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
@@ -72,13 +73,14 @@ function getUnreadExecutionsAriaLabel(sessionName: string, count: number): strin
 interface ConsoleTabProps {
 	readonly positronConsoleInstance: IPositronConsoleInstance;
 	readonly width: number; // The width of the console tab list.
+	readonly compact?: boolean; // Set when the tab list only has room for icons.
 	readonly hideSessionName: boolean; // Set when any tab has no room for its name.
 	readonly hoverManager: IHoverManager | undefined; // Shared by every tab in the list.
 	readonly onSessionNameHiddenChange: (sessionId: string, hidden: boolean) => void;
 	readonly onChangeSession: (instance: IPositronConsoleInstance) => void;
 }
 
-export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, hoverManager, onSessionNameHiddenChange, onChangeSession }: ConsoleTabProps) => {
+export const ConsoleTab = ({ positronConsoleInstance, width, compact, hideSessionName, hoverManager, onSessionNameHiddenChange, onChangeSession }: ConsoleTabProps) => {
 
 	// Context
 	const services = usePositronReactServicesContext();
@@ -226,7 +228,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	//
 	// Unread executions always get a tooltip, since the dot alone doesn't
 	// say how many there were; it names the session only if the tab can't.
-	const nameIsCutShort = hideSessionName || fittedSessionName !== sessionName;
+	const nameIsCutShort = compact || hideSessionName || fittedSessionName !== sessionName;
 	const tooltip = isRenamingSession ? undefined :
 		hasUnreadExecutions ? getUnreadExecutionsTooltip(nameIsCutShort ? sessionName : undefined, unreadExecutionCount) :
 			nameIsCutShort ? sessionName : undefined;
@@ -334,8 +336,9 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 		// The actions that are built below.
 		const actions: IAction[] = [];
 
-		// Notebook consoles are named after their notebook and can't be renamed.
-		if (!isNotebookConsole) {
+		// Notebook consoles are named after their notebook and can't be renamed. A compact tab
+		// renames through a command, which needs a session.
+		if (!isNotebookConsole && (!compact || services.runtimeSessionService.getSession(positronConsoleInstance.sessionId))) {
 			// Add the rename action
 			actions.push({
 				id: 'workbench.action.positronConsole.renameConsoleSession',
@@ -398,6 +401,12 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	 * Shows the rename console session prompt in the UI.
 	 */
 	const showRenameInputField = async () => {
+		// A compact tab has no room for the input, so the command prompts for the name instead.
+		if (compact) {
+			await services.commandService.executeCommand(LANGUAGE_RUNTIME_RENAME_SESSION_ID, positronConsoleInstance.sessionId);
+			return;
+		}
+
 		// Show a prompt to rename the console session in the UI
 		setIsRenamingSession(true);
 	};
@@ -576,7 +585,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 				getUnreadExecutionsAriaLabel(sessionName, unreadExecutionCount) :
 				sessionName}
 			aria-selected={positronConsoleContext.activePositronConsoleInstance?.sessionMetadata.sessionId === positronConsoleInstance.sessionId}
-			className={`tab-button ${positronConsoleContext.activePositronConsoleInstance?.sessionMetadata.sessionId === positronConsoleInstance.sessionId && 'tab-button--active'}`}
+			className={`tab-button ${positronConsoleContext.activePositronConsoleInstance?.sessionMetadata.sessionId === positronConsoleInstance.sessionId && 'tab-button--active'}${compact ? ' tab-button--compact' : ''}`}
 			data-testid={`console-tab-${positronConsoleInstance.sessionMetadata.sessionId}`}
 			role='tab'
 			tabIndex={isActiveTab ? 0 : -1}
@@ -607,7 +616,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 						onKeyDown={handleInputKeyDown}
 						onMouseDown={e => e.stopPropagation()} // Allows text selection in the input field
 					/>
-				) : (
+				) : !compact && (
 					<>
 						<p ref={sessionNameRef} className='session-name'>{hideSessionName ? '' : fittedSessionName}</p>
 						{/* Marks executions that ran while the tab was not being looked at; the delete button replaces it on hover */
@@ -633,7 +642,8 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			</div>
 
 			{/* Resource usage section */}
-			{isActiveTab && // Only show resource usage for the active tab
+			{!compact &&
+				isActiveTab && // Only show resource usage for the active tab
 				showResourceMonitor && // Only show resource usage if enabled in settings
 				resourceUsageHistory.length > 0 && // Only show resource usage if we have data
 				consoleState !== PositronConsoleState.Exited && // Only show resource usage if the console is not exited
