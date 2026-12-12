@@ -558,14 +558,16 @@ class PositronShell(ZMQInteractiveShell):
             if editor_path is None:
                 return None
 
-            editor_dir = str(Path(editor_path).parent)
-            working_dir = str(self.kernel.ui_service.working_directory or Path.cwd())
+            editor_dir = Path(editor_path).parent
+            working_dir = Path(self.kernel.ui_service.working_directory or Path.cwd())
 
-            # If editor directory differs from working directory, add to sys.path
-            if editor_dir != working_dir and editor_dir not in sys.path:
-                sys.path.insert(0, editor_dir)
+            # Compare as paths, not strings: on Windows, path comparison ignores
+            # case, and the drive letter's case depends on the Python version.
+            sys_paths = {Path(p) for p in sys.path if isinstance(p, str)}
+            if editor_dir != working_dir and editor_dir not in sys_paths:
+                sys.path.insert(0, str(editor_dir))
                 logger.debug(f"Added editor directory to sys.path: {editor_dir}")
-                return editor_dir
+                return str(editor_dir)
         except Exception:
             logger.warning("Failed to update sys.path with editor directory", exc_info=True)
         return None

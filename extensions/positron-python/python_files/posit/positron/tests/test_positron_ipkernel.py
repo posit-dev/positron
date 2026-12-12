@@ -778,6 +778,26 @@ class TestWindowsEditorPath:
         assert added_path is not None
         assert ntpath.normcase(added_path) == ntpath.normcase(ntpath.dirname(expected))
 
+    @pytest.mark.parametrize("working_dir", [r"c:\Users\x", r"C:\USERS\X"])
+    def test_does_not_add_working_dir_in_other_case(
+        self, shell: PositronShell, monkeypatch: pytest.MonkeyPatch, working_dir: str
+    ) -> None:
+        """The drive letter's case depends on the Python version, so compare paths ignoring case."""
+        monkeypatch.setattr(shell.kernel.ui_service, "working_directory", _WindowsPath(working_dir))
+        sys_path_before = sys.path.copy()
+        try:
+            with (
+                patch_positron_execute_request(
+                    {"code_location": {"uri": "file:///C%3A/Users/x/a.py"}}
+                ),
+                patch("positron.positron_ipkernel.Path", _WindowsPath),
+            ):
+                added_path = shell._add_editor_dir_to_sys_path()  # noqa: SLF001
+        finally:
+            sys.path[:] = sys_path_before
+
+        assert added_path is None
+
 
 @pytest.mark.parametrize(
     ("tkinter_imported", "active_eventloop", "already_shown", "expected"),
