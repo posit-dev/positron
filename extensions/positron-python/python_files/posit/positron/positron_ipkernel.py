@@ -519,7 +519,7 @@ class PositronShell(ZMQInteractiveShell):
         # On Windows, url2pathname only finds the drive if the colon is literal,
         # and otherwise returns `\c:\Users\...`. Decode only the drive colon:
         # url2pathname unquotes the rest of the path itself.
-        url_path = re.sub(r"^/([A-Za-z])%3A", r"/\1:", editor_uri.path, flags=re.IGNORECASE)
+        url_path = re.sub(r"^/([A-Za-z])%3[Aa]", r"/\1:", editor_uri.path)
         if editor_uri.netloc:
             url_path = f"//{editor_uri.netloc}{url_path}"
         return url2pathname(url_path)

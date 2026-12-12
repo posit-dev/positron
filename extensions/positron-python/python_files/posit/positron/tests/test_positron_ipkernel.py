@@ -670,16 +670,19 @@ class TestEditorSysPath:
         assert sys.path == sys_path_before
 
 
+@pytest.fixture
+def clean_dunder_file(shell: PositronShell) -> Iterable[None]:
+    """Remove `__file__` from the user namespace before and after the test."""
+    shell.user_ns.pop("__file__", None)
+    shell.user_ns_hidden.pop("__file__", None)
+    yield
+    shell.user_ns.pop("__file__", None)
+    shell.user_ns_hidden.pop("__file__", None)
+
+
+@pytest.mark.usefixtures("clean_dunder_file")
 class TestEditorDunderFile:
     """Tests for setting `__file__` to the file that code was executed from."""
-
-    @pytest.fixture(autouse=True)
-    def _clean_dunder_file(self, shell: PositronShell) -> Iterable[None]:
-        shell.user_ns.pop("__file__", None)
-        shell.user_ns_hidden.pop("__file__", None)
-        yield
-        shell.user_ns.pop("__file__", None)
-        shell.user_ns_hidden.pop("__file__", None)
 
     def test_sets_dunder_file_from_editor(self, shell: PositronShell, tmp_path: Path) -> None:
         """`__file__` is the executed file, and stays set for later console input."""
@@ -734,6 +737,7 @@ class _WindowsPath(PureWindowsPath):
     cwd = staticmethod(Path.cwd)
 
 
+@pytest.mark.usefixtures("clean_dunder_file")
 class TestWindowsEditorPath:
     """Tests for converting Windows editor URIs to paths, on any platform."""
 
@@ -748,12 +752,6 @@ class TestWindowsEditorPath:
             nturl2path = pytest.importorskip("nturl2path")
 
         monkeypatch.setattr("positron.positron_ipkernel.url2pathname", nturl2path.url2pathname)
-
-    @pytest.fixture(autouse=True)
-    def _clean_dunder_file(self, shell: PositronShell) -> Iterable[None]:
-        yield
-        shell.user_ns.pop("__file__", None)
-        shell.user_ns_hidden.pop("__file__", None)
 
     @pytest.mark.parametrize(("uri", "expected"), WINDOWS_EDITOR_URIS)
     def test_sets_dunder_file(self, shell: PositronShell, uri: str, expected: str) -> None:
