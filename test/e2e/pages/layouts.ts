@@ -84,7 +84,31 @@ export class Layouts {
 	 */
 	get sidebar(): Locator { return this.code.driver.currentPage.locator(SIDEBAR); }
 
+	/**
+	 * Locator for a view pane, found by the title in its header. The header can be
+	 * hidden (a view alone in its container), but its title is still in the page.
+	 * @param title The view's title, e.g. 'Plots'.
+	 */
+	viewPane(title: string): Locator {
+		const page = this.code.driver.currentPage;
+		return page.locator('.pane').filter({
+			has: page.locator(':scope > .pane-header h3.title', { hasText: new RegExp(`^${title}$`, 'i') })
+		});
+	}
+
 	constructor(private code: Code, private workbench: Workbench) { }
+
+	/**
+	 * Run a view's "Focus on X View" command by its id, without the Command Palette.
+	 * The palette can rank another command first when given a command id.
+	 * @param focusCommand The command id. Usually `<view id>.focus`, but some views
+	 * register their own, e.g. 'positronVariables.focus'.
+	 */
+	async focusView(focusCommand: string): Promise<void> {
+		await test.step(`Run ${focusCommand}`, async () => {
+			await this.code.driver.executeCommand(focusCommand);
+		});
+	}
 
 	/**
 	 * Enter a known positron layout.
@@ -229,6 +253,167 @@ export class Layouts {
 			}
 		});
 	}
+
+	/**
+	 * Assert that an element has focus and that its focus ring shows on all four edges.
+	 *
+	 * Takes a screenshot of the focused element and checks that the pixels along each
+	 * edge are the theme's focus border color. A child that paints over the edge, an
+	 * ancestor that cuts it off, or a webview drawn above it all show up as gaps.
+	 * @param focused The element that should have focus.
+	 */
+	async expectFullFocusRing(focused: Locator): Promise<void> {
+		await test.step('Expect a full focus ring on the focused element', async () => {
+			const page = this.code.driver.currentPage;
+			try {
+				await expect(focused).toBeFocused();
+			} catch (error) {
+				const actual = await page.evaluate(readFocusedElement);
+				throw new Error(`Focus is on ${actual.description}\n${error}`);
+			}
+
+			// The last screenshot taken, attached to the report if the ring never shows
+			let lastScreenshot: Buffer | undefined;
+			try {
+				await expect(async () => {
+					const target = await page.evaluate(readFocusedElement);
+					lastScreenshot = await page.screenshot({ clip: target.clip });
+					const gaps = await page.evaluate(findFocusRingGaps, {
+						png: lastScreenshot.toString('base64'),
+						clip: target.clip,
+						box: target.box,
+						color: target.color,
+						cornerSize: FOCUS_RING_CORNER_SIZE,
+					});
+					expect(gaps, `focus ring gaps on ${target.description}`).toEqual([]);
+				}).toPass({ timeout: 15000 });
+			} catch (error) {
+				if (lastScreenshot) {
+					await test.info().attach('focused-element', { body: lastScreenshot, contentType: 'image/png' });
+				}
+				throw error;
+			}
+		});
+	}
+}
+
+/**
+ * Pixels at each end of an edge that the ring check skips, in CSS pixels. Corners
+ * can be rounded or anti-aliased.
+ */
+const FOCUS_RING_CORNER_SIZE = 4;
+
+/**
+ * Runs in the page. Returns the focused element's box clamped to the window, a
+ * screenshot area a little larger than the box, and the theme's focus border color
+ * as RGB.
+ */
+function readFocusedElement() {
+	const element = document.activeElement as HTMLElement;
+	const rect = element.getBoundingClientRect();
+	const box = {
+		left: Math.max(0, rect.left),
+		top: Math.max(0, rect.top),
+		right: Math.min(window.innerWidth, rect.right),
+		bottom: Math.min(window.innerHeight, rect.bottom),
+	};
+
+	// Whole pixels with a small margin, so rounding never cuts off an edge
+	const margin = 2;
+	const clipLeft = Math.max(0, Math.floor(box.left) - margin);
+	const clipTop = Math.max(0, Math.floor(box.top) - margin);
+	const clipRight = Math.min(window.innerWidth, Math.ceil(box.right) + margin);
+	const clipBottom = Math.min(window.innerHeight, Math.ceil(box.bottom) + margin);
+
+	const probe = document.createElement('div');
+	probe.style.color = 'var(--vscode-focusBorder)';
+	(document.querySelector('.monaco-workbench') ?? document.body).appendChild(probe);
+	const channels = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
+	probe.remove();
+
+	const classes = typeof element.className === 'string' ? element.className.trim().split(/\s+/).join('.') : '';
+	return {
+		box,
+		clip: { x: clipLeft, y: clipTop, width: clipRight - clipLeft, height: clipBottom - clipTop },
+		color: [channels[0], channels[1], channels[2]],
+		description: `${element.tagName.toLowerCase()}${classes ? '.' + classes : ''} at x ${rect.left} y ${rect.top}, ${rect.width} x ${rect.height}, scale ${window.devicePixelRatio}`,
+	};
+}
+
+/**
+ * Runs in the page, so it can only use its arguments. Decodes a screenshot that
+ * contains the focused element and returns one entry per edge where the focus ring is
+ * not fully visible, e.g. "left: 60% hidden, first gap at 12px". An empty list means
+ * the ring is complete.
+ */
+async function findFocusRingGaps({ png, clip, box, color, cornerSize }: {
+	png: string;
+	clip: { x: number; y: number; width: number; height: number };
+	box: { left: number; top: number; right: number; bottom: number };
+	color: number[];
+	cornerSize: number;
+}) {
+	const bytes = Uint8Array.from(atob(png), character => character.charCodeAt(0));
+	const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+	const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+	const context = canvas.getContext('2d')!;
+	context.drawImage(bitmap, 0, 0);
+	const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+
+	// Device pixels per CSS pixel. The 1px ring covers about this many pixel rows, and
+	// may start part of a row off when the element has a fractional position.
+	const scale = bitmap.width / clip.width;
+	const depth = Math.ceil(scale) + 2;
+	const corner = Math.round(cornerSize * scale);
+
+	// The element's edges in screenshot pixels
+	const left = Math.floor((box.left - clip.x) * scale);
+	const top = Math.floor((box.top - clip.y) * scale);
+	const right = Math.ceil((box.right - clip.x) * scale) - 1;
+	const bottom = Math.ceil((box.bottom - clip.y) * scale) - 1;
+
+	const matches = (x: number, y: number) => {
+		if (x < 0 || y < 0 || x >= bitmap.width || y >= bitmap.height) {
+			return false;
+		}
+		const offset = (y * bitmap.width + x) * 4;
+		const distance = Math.abs(pixels[offset] - color[0]) + Math.abs(pixels[offset + 1] - color[1]) + Math.abs(pixels[offset + 2] - color[2]);
+		return distance <= 60;
+	};
+
+	// Each edge: where it runs, and the direction that steps into the element. The
+	// search starts one pixel outside the edge to allow for rounding.
+	const edges = [
+		{ name: 'top', from: left, to: right, point: (i: number) => [i, top - 1], inward: [0, 1] },
+		{ name: 'bottom', from: left, to: right, point: (i: number) => [i, bottom + 1], inward: [0, -1] },
+		{ name: 'left', from: top, to: bottom, point: (i: number) => [left - 1, i], inward: [1, 0] },
+		{ name: 'right', from: top, to: bottom, point: (i: number) => [right + 1, i], inward: [-1, 0] },
+	];
+
+	const gaps: string[] = [];
+	for (const edge of edges) {
+		let checked = 0;
+		let hidden = 0;
+		let firstGap = -1;
+		for (let i = edge.from + corner; i <= edge.to - corner; i++) {
+			const [x, y] = edge.point(i);
+			let found = false;
+			for (let step = 0; step < depth && !found; step++) {
+				found = matches(x + edge.inward[0] * step, y + edge.inward[1] * step);
+			}
+			checked++;
+			if (!found) {
+				hidden++;
+				if (firstGap < 0) {
+					firstGap = i - edge.from;
+				}
+			}
+		}
+		if (hidden > 0) {
+			gaps.push(`${edge.name}: ${Math.round(100 * hidden / checked)}% hidden, first gap at ${Math.round(firstGap / scale)}px`);
+		}
+	}
+	return gaps;
 }
 
 function getPaneViewTabs(locator: Locator) {
