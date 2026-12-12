@@ -42,6 +42,7 @@ describe('DynamicPlotInstance', () => {
 	const selectSizingPolicy = vi.fn();
 	// Describe-level so each plot client stub shares the same event.
 	const onDidChangeSizingPolicy = new Emitter<IPositronPlotSizingPolicy>();
+	const onDidChangeScale = new Emitter<number>();
 	const onDidFailRenderUpdate = new Emitter<Error>();
 
 	const ctx = createTestContainer()
@@ -59,9 +60,13 @@ describe('DynamicPlotInstance', () => {
 	let lastRenderStale = false;
 	// Set when the only image is R's first one, drawn at a size the pane never asked for.
 	let lastRenderIsPreRender = false;
+	let plotScale = 1;
+	let scaleApplies = true;
 	beforeEach(() => {
+		scaleApplies = true;
 		lastRenderStale = false;
 		lastRenderIsPreRender = false;
+		plotScale = 1;
 	});
 
 	function makeFailingPlotClient(lastRender?: IRenderedPlot, error: Error = tooSmallError(), sizingPolicy: IPositronPlotSizingPolicy = new PlotSizingPolicyAuto()): PlotClientInstance {
@@ -76,6 +81,11 @@ describe('DynamicPlotInstance', () => {
 			renderWithSizingPolicy,
 			onDidCompleteRender: Event.None,
 			onDidChangeSizingPolicy: onDidChangeSizingPolicy.event,
+			onDidChangeScale: onDidChangeScale.event,
+			get scale() { return plotScale; },
+			get scaleApplies() { return scaleApplies; },
+			lastPreRender: undefined,
+			onDidReceivePreRender: Event.None,
 			onDidFailRenderUpdate: onDidFailRenderUpdate.event,
 			onDidChangeState: Event.None,
 		});
@@ -89,6 +99,16 @@ describe('DynamicPlotInstance', () => {
 		return rtl.render(plotAt(plotClient));
 	}
 
+	it('draws again when the scale changes', async () => {
+		renderPlot(makeFailingPlotClient(earlierRender));
+		await vi.waitFor(() => expect(renderWithSizingPolicy).toHaveBeenCalled());
+		const before = renderWithSizingPolicy.mock.calls.length;
+
+		act(() => onDidChangeScale.fire(2));
+
+		expect(renderWithSizingPolicy).toHaveBeenCalledTimes(before + 1);
+	});
+
 	describe('when a render fails', () => {
 		it('suggests a larger plot area when the runtime says the plot is too small', async () => {
 			const error = tooSmallError();
@@ -97,6 +117,33 @@ describe('DynamicPlotInstance', () => {
 			expect(await screen.findByText(/plot area is too small\. Try making it larger/)).toBeInTheDocument();
 			expect(promptNotification).not.toHaveBeenCalled();
 			expect(logWarn).toHaveBeenCalledWith(expect.stringContaining(error.message));
+		});
+
+		it('suggests a smaller scale when a scaled plot is too small', async () => {
+			plotScale = 2;
+			renderPlot(makeFailingPlotClient());
+
+			expect(await screen.findByText(/at 2x scale because the plot area is too small\. Try a smaller scale\./)).toBeInTheDocument();
+		});
+
+		it('shows only the pane message, not the image at the old scale, when the user picks a scale that is too big', async () => {
+			renderPlot(makeFailingPlotClient(earlierRender));
+			await vi.waitFor(() => expect(logWarn).toHaveBeenCalled());
+
+			plotScale = 2;
+			act(() => onDidChangeScale.fire(2));
+
+			expect(await screen.findByText(/at 2x scale because the plot area is too small\. Try a smaller scale\./)).toBeInTheDocument();
+			expect(screen.queryByRole('img', { name: 'My Plot' })).not.toBeInTheDocument();
+			expect(promptNotification).not.toHaveBeenCalled();
+		});
+
+		it('does not blame the scale when the plot is drawn unscaled at its intrinsic size', async () => {
+			plotScale = 2;
+			scaleApplies = false;
+			renderPlot(makeFailingPlotClient());
+
+			expect(await screen.findByText(/plot area is too small\. Try making it larger/)).toBeInTheDocument();
 		});
 
 		it.each([

@@ -36,6 +36,10 @@
 	color: var(--vscode-errorForeground);
 }
 
+.save-plot-content .save-plot-note {
+	color: var(--vscode-descriptionForeground);
+}
+
 .save-plot-content .save-plot-pdf-page {
 	display: flex;
 	flex-direction: row;

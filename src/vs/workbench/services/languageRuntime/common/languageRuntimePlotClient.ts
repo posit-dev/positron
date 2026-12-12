@@ -16,6 +16,7 @@ import { PlotSizingPolicyIntrinsic } from '../../positronPlots/common/sizingPoli
 import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest, reportedPixelsPerInch } from './positronPlotRenderQueue.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IAgentAttribution } from '../../positronConsole/common/positronConsoleCodeExecution.js';
+import { canScalePlot, DEFAULT_PLOT_SCALE, MAX_PLOT_SCALE, MIN_PLOT_SCALE, normalizePlotScale } from '../../positronPlots/common/plotScale.js';
 
 /**
  * The settings a plot is rendered at.
@@ -24,6 +25,8 @@ interface RenderSettings {
 	size?: PlotSize;
 	pixel_ratio: number;
 	format?: PlotRenderFormat;
+	/** The scale its text, points, and lines are drawn at; undefined is 1. See plotScale.ts. */
+	scale?: number;
 }
 
 /**
@@ -39,6 +42,15 @@ function plotResultToRenderedPlot(preRender: PlotResult & { settings: NonNullabl
 		renderTimeMs: 0,
 		pixelsPerInch: reportedPixelsPerInch(preRender),
 	};
+}
+
+/**
+ * A runtime's pre-render, which is drawn at scale 1 whatever the plot's scale.
+ */
+export interface IPlotPreRender {
+	readonly plot: IRenderedPlot;
+	/** The ID of the execute request whose output it is, if known. */
+	readonly executionId?: string;
 }
 
 export const OldFreezeSlowPlotsConfigKey = 'positron.plots.freezeSlowPlots';
@@ -118,6 +130,9 @@ export interface IPositronPlotMetadata {
 	/** The zoom level for displaying the plot */
 	zoom_level?: ZoomLevel;
 
+	/** The scale the plot's text, points, and lines are drawn at; undefined is 1. See plotScale.ts. */
+	scale?: number;
+
 	/** The origin (source file location) of the plot, if known. */
 	origin?: PlotOrigin;
 
@@ -155,6 +170,22 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	 * Set while _lastRender is the runtime's pre-render, drawn at a size no view asked for.
 	 */
 	private _lastRenderIsPreRender = false;
+
+	/**
+	 * The data of the last pre-render a scaled plot couldn't show, so a show event that brings
+	 * the same content again doesn't draw the plot again. An update sets it too, since it
+	 * changes the content, so a later show event that brings back older content draws again.
+	 */
+	private _lastUnusedPreRenderData: string | undefined;
+
+	/** The runtime's newest pre-render; see {@link lastPreRender}. */
+	private _lastPreRender: IPlotPreRender | undefined;
+
+	/**
+	 * Event that fires when the runtime sends a pre-render, whether or not it is shown.
+	 */
+	readonly onDidReceivePreRender: Event<IPlotPreRender>;
+	private readonly _preRenderEmitter = this._register(new Emitter<IPlotPreRender>());
 
 	/**
 	 * The timer used to throttle plot rendering requests.
@@ -233,6 +264,12 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	private readonly _zoomLevelEmitter = new Emitter<ZoomLevel>();
 
 	/**
+	 * Event that fires when the scale is changed.
+	 */
+	readonly onDidChangeScale: Event<number>;
+	private readonly _scaleEmitter = this._register(new Emitter<number>());
+
+	/**
 	 * Event that fires when the plot's metadata is updated.
 	 */
 	onDidUpdateMetadata: Event<IPositronPlotMetadata>;
@@ -248,8 +285,10 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		private readonly _commProxy: PositronPlotCommProxy,
 		private readonly _configurationService: IConfigurationService,
 		private _sizingPolicy: IPositronPlotSizingPolicy,
-		public readonly metadata: IPositronPlotMetadata
-
+		public readonly metadata: IPositronPlotMetadata,
+		// The execute request the session runs now. Ark sends plot events with no parent
+		// header, so this stands in for the event's own execution.
+		private readonly _currentExecutionId?: () => string | undefined,
 	) {
 		super();
 		// If the plot comes with a pre-rendering, set it as the last render. This
@@ -257,7 +296,10 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		// also used to bypass render request if the pre-rendering render policy
 		// (size, pixel ratio, and format) matches.
 		if (metadata.pre_render?.settings) {
-			this._lastRender = plotResultToRenderedPlot(metadata.pre_render as PlotResult & { settings: NonNullable<PlotResult['settings']> });
+			this._lastPreRender = { plot: plotResultToRenderedPlot(metadata.pre_render as PlotResult & { settings: NonNullable<PlotResult['settings']> }) };
+		}
+		if (this._lastPreRender && this.scale === DEFAULT_PLOT_SCALE) {
+			this._lastRender = this._lastPreRender.plot;
 			this._lastRenderIsPreRender = true;
 		}
 
@@ -298,6 +340,10 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		// Connect the zoom level emitter event
 		this.onDidChangeZoomLevel = this._zoomLevelEmitter.event;
 
+		// Connect the scale emitter event
+		this.onDidChangeScale = this._scaleEmitter.event;
+		this.onDidReceivePreRender = this._preRenderEmitter.event;
+
 		// Connect the metadata update emitter event
 		this.onDidUpdateMetadata = this._updateMetadataEmitter.event;
 
@@ -310,17 +356,22 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 		// Listen for plot updates
 		this._register(this._commProxy.onDidRenderUpdate(async (evt) => {
-			this._lastEventExecutionId = this._commProxy.eventParentId;
+			this._lastEventExecutionId = this.eventExecutionId();
 			const preRender = evt.pre_render;
+			this._lastUnusedPreRenderData = preRender?.data;
 
 			// What a view last asked for, before a pre-render below replaces the last render.
 			const viewRequest = this._lastRenderIsPreRender ?
 				this.viewRenderRequest(false) : this.viewRenderRequest();
 
-			// If there's a pre-rendering, check if we can use it for immediate display
-			if (preRender?.settings) {
-				const preRenderPlot = plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
+			const preRenderPlot = preRender?.settings && plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
+			if (preRenderPlot) {
+				this.receivePreRender(preRenderPlot);
+			}
 
+			// If there's a pre-rendering, check if we can use it for immediate display.
+			// Runtimes pre-render at scale 1, so a scaled plot draws itself again instead.
+			if (preRender?.settings && preRenderPlot && this.scale === DEFAULT_PLOT_SCALE) {
 				// Capture the view's request BEFORE updating _lastRender; otherwise the
 				// fallback to _lastRender would compare against the pre-render itself and
 				// always short-circuit, never queuing a full re-render.
@@ -373,15 +424,17 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 
 		// Listen for plot show events
 		this._register(this._commProxy.onDidShowPlot(async (evt) => {
-			this._lastEventExecutionId = this._commProxy.eventParentId;
+			this._lastEventExecutionId = this.eventExecutionId();
 			const preRender = evt.pre_render;
 
 			// If there's a pre-rendering with new content, use it for immediate display.
 			// For brand-new plots, comm_open already placed the same pre-render in _lastRender
 			// via the constructor, so the URIs match and we skip the redundant DOM update.
-			if (preRender?.settings) {
-				const preRenderPlot = plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
-
+			const preRenderPlot = preRender?.settings && plotResultToRenderedPlot(preRender as PlotResult & { settings: NonNullable<PlotResult['settings']> });
+			if (preRenderPlot) {
+				this.receivePreRender(preRenderPlot);
+			}
+			if (preRender?.settings && preRenderPlot && this.scale === DEFAULT_PLOT_SCALE) {
 				// What the view last asked for. Until a view asks, the last render is
 				// itself a pre-render, and the view checks it when it first renders.
 				const viewRequest = this._lastRenderIsPreRender ?
@@ -409,6 +462,16 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 						}
 					});
 				}
+			} else if (preRender?.settings && this._lastRender && preRender.data !== this._lastUnusedPreRenderData) {
+				// A scaled plot can't use the pre-render, which is drawn at scale 1, so it
+				// draws the new content again at its own scale.
+				this._lastUnusedPreRenderData = preRender.data;
+				this.queuePlotUpdateRequest().catch(err => {
+					if (!isCancellationError(err)) {
+						this._lastRenderStale = true;
+						this._failRenderUpdateEmitter.fire(err);
+					}
+				});
 			}
 
 			this._didShowPlotEmitter.fire();
@@ -446,19 +509,75 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	}
 
 	/**
+	 * The scale the plot's text, points, and lines are drawn at in the Plots pane and editors.
+	 * It doesn't apply to the intrinsic size. See plotScale.ts.
+	 */
+	get scale(): number {
+		return normalizePlotScale(this.metadata.scale);
+	}
+
+	set scale(scale: number) {
+		const normalized = normalizePlotScale(scale);
+		if (normalized !== scale) {
+			throw new Error(`Invalid plot scale ${scale}; it must be a number from ${MIN_PLOT_SCALE} to ${MAX_PLOT_SCALE}.`);
+		}
+		if (this.scale !== scale) {
+			this.metadata.scale = scale;
+			this._scaleEmitter.fire(scale);
+		}
+	}
+
+	/**
+	 * Whether the scale applies to the plot as shown. It doesn't on Intrinsic, unless the plot has
+	 * no intrinsic size of its own and so draws at the Auto size.
+	 */
+	get scaleApplies(): boolean {
+		return !(this._sizingPolicy instanceof PlotSizingPolicyIntrinsic && this.intrinsicSize);
+	}
+
+	/**
+	 * The runtime's newest pre-render, which is drawn at scale 1 whatever the plot's scale. R
+	 * sends one before `locator()` asks for a point, at the size the point maps to.
+	 */
+	get lastPreRender(): IPlotPreRender | undefined {
+		return this._lastPreRender;
+	}
+
+	/**
+	 * The execution that caused the event being dispatched: its parent, or the session's current
+	 * execute request when the runtime sent the event with no parent. Read it synchronously.
+	 */
+	private eventExecutionId(): string | undefined {
+		return this._commProxy.eventParentId || this._currentExecutionId?.();
+	}
+
+	private receivePreRender(plot: IRenderedPlot): void {
+		this._lastPreRender = { plot, executionId: this._lastEventExecutionId };
+		this._preRenderEmitter.fire(this._lastPreRender);
+	}
+
+	/**
 	 * Renders the plot once at an exact size. Does not touch the plot's render state or fire events.
 	 *
 	 * @param size The size (pixel fractions are floored; inches are sent as given). If undefined, the plot is drawn at its intrinsic size.
 	 * @param pixelRatio The device pixel ratio
 	 * @param format The image format
-	 * @param unit The unit of `size`. Inches are valid only for vector formats, and the pixel ratio doesn't scale them.
+	 * @param options `unit`: the unit of `size`. Inches are valid only for vector formats, and the
+	 *   pixel ratio doesn't scale them. `scale`: the scale to draw text, points, and lines at;
+	 *   ignored where it can't apply (see `canScalePlot`).
 	 */
-	public renderOnce(size: IPlotSize | undefined, pixelRatio: number, format = PlotRenderFormat.Png, unit = PlotUnit.Pixels): IOneTimeRender {
+	public renderOnce(
+		size: IPlotSize | undefined,
+		pixelRatio: number,
+		format = PlotRenderFormat.Png,
+		{ unit = PlotUnit.Pixels, scale = DEFAULT_PLOT_SCALE }: { unit?: PlotUnit; scale?: number } = {},
+	): IOneTimeRender {
 		return this._commProxy.renderOnce({
 			size: size && (unit === PlotUnit.Pixels ? { width: Math.floor(size.width), height: Math.floor(size.height) } : size),
 			unit,
 			pixel_ratio: pixelRatio,
 			format,
+			scale,
 		});
 	}
 
@@ -486,6 +605,9 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 	 * Check if the render settings match
 	 */
 	private settingsEqual(left: RenderSettings, right: RenderSettings): boolean {
+		if ((left.scale ?? DEFAULT_PLOT_SCALE) !== (right.scale ?? DEFAULT_PLOT_SCALE)) {
+			return false;
+		}
 		if (left.size?.height !== right.size?.height) {
 			return false;
 		}
@@ -531,13 +653,14 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 			height: Math.floor(size.height),
 			width: Math.floor(size.width)
 		};
+		const scale = canScalePlot(format, sizeInt) ? this.scale : DEFAULT_PLOT_SCALE;
 
 		// Compare against the last render request. It is normal for the same
 		// render request to be made multiple times, e.g. when the UI component
 		// is redrawn without changing the plot size. A render with no size is at
 		// the plot's intrinsic size, and matches a last render with no size.
 		if (this._lastRender && !this._lastRenderStale && this.settingsEqual(
-			{ size: sizeInt, pixel_ratio, format },
+			{ size: sizeInt, pixel_ratio, format, scale },
 			this._lastRender
 		)) {
 			// The last render request was the same size; return the last render
@@ -550,7 +673,8 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		const request: RenderRequest = {
 			size: sizeInt,
 			pixel_ratio,
-			format
+			format,
+			scale,
 		};
 		const deferred = new DeferredRender(request, preview);
 
@@ -749,7 +873,8 @@ export class PlotClientInstance extends Disposable implements IPositronPlotClien
 		const req = new DeferredRender({
 			size: sizeInt,
 			pixel_ratio: pixel_ratio,
-			format: render.format ?? PlotRenderFormat.Png
+			format: render.format ?? PlotRenderFormat.Png,
+			scale: render.scale,
 		});
 
 		this.scheduleRender(req, 0);

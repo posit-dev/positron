@@ -17,9 +17,11 @@ import { DropDownListBox } from '../../../../browser/positronComponents/dropDown
 import { DropDownListBoxItem } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBoxItem.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
+import { DEFAULT_PLOT_SCALE } from '../../../../services/positronPlots/common/plotScale.js';
 import { PlotSizeEditor } from './plotSizeEditor.js';
 import { defaultSaveResolution, normalizeSaveResolutions, SaveResolutionsConfigKey } from './saveResolution.js';
 import { usePlotSizeDialog } from './usePlotSizeDialog.js';
+import { PlotScaleStepper } from './plotScaleStepper.js';
 
 export interface CopyPlotOptions {
 	plotClient: PlotClientInstance;
@@ -53,12 +55,18 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 		renderer.services.configurationService.getValue(SaveResolutionsConfigKey)));
 	const [resolution, setResolution] = useState(() => defaultSaveResolution(
 		resolutions, DOM.getWindow(renderer.container).devicePixelRatio, options.resolution));
+	// The copy starts at the scale the plot is shown at, which is 1 at the intrinsic size;
+	// changing it here doesn't change the plot's.
+	const [scale, setScale] = useState(() => options.plotClient.lastRender
+		? options.plotClient.lastRender.scale ?? DEFAULT_PLOT_SCALE
+		: options.plotClient.scale);
 
 	const copyHandler = () => dialog.run(PlotRenderFormat.Png, options.onCopy);
 	const dialog = usePlotSizeDialog({
 		plotClient: options.plotClient,
 		renderer,
 		resolution,
+		scale,
 		logLabel: 'Copy Plot',
 		errorMessage: message => localize('positron.copyPlotModalDialog.copyError', "Error copying plot: {0}", message),
 		onAccept: () => void copyHandler(),
@@ -101,6 +109,12 @@ const CopyPlotModalDialog = ({ options, renderer }: CopyPlotModalDialogProps) =>
 								}}
 							/>
 						</label>
+						<PlotScaleStepper
+							disabled={dialog.busy}
+							hoverManager={dialog.hoverManager}
+							scale={scale}
+							onChange={setScale}
+						/>
 					</PlotSizeEditor>
 				</div>
 			</ContentArea>

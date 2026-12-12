@@ -26,7 +26,7 @@ export class FakeRender implements IOneTimeRender {
 	get started() { return this.startedDeferred.p; }
 }
 
-export const rendered = (size: IPlotSize, uri: string): IRenderedPlot => ({ size, pixel_ratio: 1, uri, renderTimeMs: 0 });
+export const rendered = (size: IPlotSize, uri: string, scale?: number): IRenderedPlot => ({ size, pixel_ratio: 1, uri, renderTimeMs: 0, scale });
 
 export const plot = (width: number, height: number): IRenderedPlot => rendered({ width, height }, `u${width}`);
 
@@ -34,6 +34,10 @@ export interface FakePlotOptions {
 	/** The last render's size; undefined for a plot that has not rendered at a size. */
 	lastRenderSize?: IPlotSize;
 	intrinsicSize?: IntrinsicSize;
+	/** The plot's scale; defaults to 1. */
+	scale?: number;
+	/** The scale the last render was drawn at; defaults to the plot's scale. */
+	lastRenderScale?: number;
 	/** The plot's language; defaults to R. */
 	language?: string;
 	/** The pixels per inch the kernel reported with the last render; undefined for none. */
@@ -65,8 +69,8 @@ export function setupPlotDialog(getServices: () => PositronReactServices) {
 		state.closeEmitter.dispose();
 	});
 
-	function createClient({ lastRenderSize, intrinsicSize, language = 'r', pixelsPerInch }: FakePlotOptions) {
-		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat, _unit?: PlotUnit) => {
+	function createClient({ lastRenderSize, intrinsicSize, scale = 1, lastRenderScale = scale, language = 'r', pixelsPerInch }: FakePlotOptions) {
+		const renderOnce = vi.fn((_size: IPlotSize | undefined, _pixelRatio: number, _format?: PlotRenderFormat, _options?: { unit?: PlotUnit; scale?: number }) => {
 			const render = new FakeRender();
 			state.renders.push(render);
 			return render;
@@ -74,9 +78,10 @@ export function setupPlotDialog(getServices: () => PositronReactServices) {
 		const client = stubInterface<PlotClientInstance>({
 			metadata: { id: 'plot-1', created: 0, session_id: 'session-1', code: 'plot()', language, name: 'plot', zoom_level: ZoomLevel.Fit },
 			// A plot drawn at its intrinsic size has a last render with no size.
-			lastRender: lastRenderSize ? { ...rendered(lastRenderSize, 'last'), pixelsPerInch }
+			lastRender: lastRenderSize ? { ...rendered(lastRenderSize, 'last', lastRenderScale), pixelsPerInch }
 				: pixelsPerInch !== undefined ? { pixel_ratio: 1, uri: 'last', renderTimeMs: 0, pixelsPerInch } : undefined,
 			intrinsicSize,
+			scale,
 			renderOnce,
 			onDidClose: state.closeEmitter.event,
 		});

@@ -11,7 +11,7 @@ import { createTestContainer } from '../../../../../test/vitest/positronTestCont
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PLOT_LOCATOR_BANNER_HEIGHT } from '../../browser/components/plotLocatorBanner.js';
 import { DynamicPlotInstance } from '../../browser/components/dynamicPlotInstance.js';
-import { IPositronPlotMetadata, PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
+import { IPlotPreRender, IPositronPlotMetadata, PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
 import { IRenderedPlot } from '../../../../services/languageRuntime/common/positronPlotRenderQueue.js';
 import { IPositronPlotsService, ZoomLevel } from '../../../../services/positronPlots/common/positronPlots.js';
 import { IPlotSize, IPositronPlotSizingPolicy } from '../../../../services/positronPlots/common/sizingPolicy.js';
@@ -32,7 +32,12 @@ describe('Plot locator mode', () => {
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
+	// The runtime's newest pre-render, drawn at scale 1.
+	let lastPreRender: IPlotPreRender | undefined;
+	const preRenderEmitter = new Emitter<IPlotPreRender>();
+
 	beforeEach(() => {
+		lastPreRender = undefined;
 		plotsService.activeLocator = undefined;
 		plotsService.locatorPoints = undefined;
 		plotsService.resolvedLocatorPoints.length = 0;
@@ -40,6 +45,7 @@ describe('Plot locator mode', () => {
 
 	afterAll(() => {
 		renderEmitter.dispose();
+		preRenderEmitter.dispose();
 		plotsService.dispose();
 	});
 
@@ -47,11 +53,15 @@ describe('Plot locator mode', () => {
 		return stubInterface<PlotClientInstance>({
 			id: PLOT_ID,
 			metadata: stubInterface<IPositronPlotMetadata>({ id: PLOT_ID, session_id: SESSION_ID, name: 'My plot' }),
-			lastRender: stubInterface<IRenderedPlot>({ uri, size: { width: WIDTH, height: HEIGHT } }),
+			lastRender: stubInterface<IRenderedPlot>({ uri, size: { width: WIDTH, height: HEIGHT }, scale: 1 }),
 			lastRenderStale: false,
+			get lastPreRender() { return lastPreRender; },
+			onDidReceivePreRender: preRenderEmitter.event,
 			sizingPolicy: stubInterface<IPositronPlotSizingPolicy>({ getPlotSize: () => ({ width: WIDTH, height: HEIGHT }) }),
 			onDidCompleteRender: renderEmitter.event,
 			onDidChangeSizingPolicy: Event.None,
+			onDidChangeScale: Event.None,
+			scale: 1,
 			onDidFailRenderUpdate: Event.None,
 			onDidChangeState: Event.None,
 			getIntrinsicSize: () => Promise.resolve(undefined),
@@ -71,9 +81,15 @@ describe('Plot locator mode', () => {
 		return screen.getByRole('img', { name: 'My plot' });
 	}
 
-	function startLocator(plotId = PLOT_ID, size: IPlotSize = { width: WIDTH, height: HEIGHT }) {
-		act(() => plotsService.setActiveLocator({ sessionId: SESSION_ID, plotId, size }));
+	function startLocator(plotId = PLOT_ID, size: IPlotSize = { width: WIDTH, height: HEIGHT }, executionId?: string) {
+		act(() => plotsService.setActiveLocator({ sessionId: SESSION_ID, plotId, size, executionId }));
 	}
+
+	const scaledImage = () => stubInterface<IRenderedPlot>({ uri: 'data:image/png;base64,scaled', size: { width: 300, height: 150 }, scale: 2 });
+	const preRenderOf = (data: string, executionId?: string): IPlotPreRender => ({
+		plot: stubInterface<IRenderedPlot>({ uri: `data:image/png;base64,${data}`, size: { width: 300, height: 150 } }),
+		executionId,
+	});
 
 	/**
 	 * Gives the image a layout box and natural size, as a browser would.
@@ -276,11 +292,80 @@ describe('Plot locator mode', () => {
 
 		// The image the kernel sent for the request arrives and loads.
 		const uri = 'data:image/png;base64,def';
-		act(() => renderEmitter.fire(stubInterface<IRenderedPlot>({ uri, size: { width: 300, height: 150 } })));
+		act(() => renderEmitter.fire(stubInterface<IRenderedPlot>({ uri, size: { width: 300, height: 150 }, scale: 1 })));
 		expect(img).toHaveAttribute('src', uri);
 		loadImage(img, 400, 200);
 		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
 		expect(plotsService.resolvedLocatorPoints).toEqual([{ x: 0.25, y: 0.25 }]);
+	});
+
+	it('shows a scaled plot at scale 1 for the click, as R drew it, and its scaled image after', async () => {
+		const user = userEvent.setup();
+		const img = renderPlot();
+		act(() => renderEmitter.fire(scaledImage()));
+		// R pre-renders at scale 1 at the size it asks for the point on.
+		act(() => preRenderEmitter.fire(preRenderOf('prerender', 'exec-1')));
+		startLocator(PLOT_ID, { width: 300, height: 150 }, 'exec-1');
+
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,prerender');
+		loadImage(img, 400, 200);
+		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
+		expect(plotsService.resolvedLocatorPoints).toEqual([{ x: 0.25, y: 0.25 }]);
+
+		act(() => plotsService.setActiveLocator(undefined));
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,scaled');
+	});
+
+	it('shows the pre-render when it arrives after the locator request', async () => {
+		const user = userEvent.setup();
+		const img = renderPlot();
+		act(() => renderEmitter.fire(scaledImage()));
+		startLocator(PLOT_ID, { width: 300, height: 150 }, 'exec-1');
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,scaled');
+
+		act(() => preRenderEmitter.fire(preRenderOf('late', 'exec-1')));
+
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,late');
+		loadImage(img, 400, 200);
+		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
+		expect(plotsService.resolvedLocatorPoints).toEqual([{ x: 0.25, y: 0.25 }]);
+	});
+
+	it('takes no clicks on an older pre-render of the same size from another execution', async () => {
+		const user = userEvent.setup();
+		lastPreRender = preRenderOf('old', 'exec-0');
+		const img = renderPlot();
+		act(() => renderEmitter.fire(scaledImage()));
+		startLocator(PLOT_ID, { width: 300, height: 150 }, 'exec-1');
+		loadImage(img, 400, 200);
+
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,scaled');
+		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
+		expect(plotsService.resolvedLocatorPoints).toEqual([]);
+	});
+
+	it('takes no clicks on a pre-render it cannot match to a locator request with no execution', async () => {
+		const user = userEvent.setup();
+		lastPreRender = preRenderOf('unknown');
+		const img = renderPlot();
+		act(() => renderEmitter.fire(scaledImage()));
+		startLocator(PLOT_ID, { width: 300, height: 150 });
+		loadImage(img, 400, 200);
+
+		expect(img).toHaveAttribute('src', 'data:image/png;base64,scaled');
+		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
+		expect(plotsService.resolvedLocatorPoints).toEqual([]);
+	});
+
+	it('takes no clicks on a scaled image when no pre-render fits the request', async () => {
+		const user = userEvent.setup();
+		const img = renderPlot();
+		act(() => renderEmitter.fire(scaledImage()));
+		startLocator(PLOT_ID, { width: 300, height: 150 });
+		loadImage(img, 400, 200);
+
+		await user.pointer({ keys: '[MouseLeft]', target: img, coords: { clientX: 100, clientY: 50 } });
+		expect(plotsService.resolvedLocatorPoints).toEqual([]);
 	});
 
 	it('takes no clicks until the image has loaded', async () => {

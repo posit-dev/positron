@@ -8,6 +8,7 @@ import { CancellationError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PlotClientInstance } from '../../../../services/languageRuntime/common/languageRuntimePlotClient.js';
+import { PlotRenderFormat } from '../../../../services/positronPlots/common/positronPlots.js';
 import { usePlotPreview } from '../../browser/modalDialogs/usePlotPreview.js';
 import { FakeRender, plot } from '../vitest/plotDialogTestUtils.js';
 
@@ -37,7 +38,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('starts waiting then drawing then idle', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(result.current.status).toBe('waiting');
 		await act(async () => { renders[0].startedDeferred.complete(); });
@@ -49,7 +50,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('ignores a replaced draw that fails', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		act(() => result.current.request({ width: 300, height: 100 }));
 		await act(async () => { void renders[0].result.error(new Error('boom')); });
@@ -59,7 +60,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('replaces a pending draw of the same size at a new pixel ratio', () => {
-		const { result, rerender } = renderHook(({ ratio }) => usePlotPreview(client, ratio), { initialProps: { ratio: 1 } });
+		const { result, rerender } = renderHook(({ ratio }) => usePlotPreview(client, ratio, 1), { initialProps: { ratio: 1 } });
 		act(() => result.current.request({ width: 200, height: 100 }));
 		rerender({ ratio: 2 });
 		act(() => result.current.request({ width: 200, height: 100 }));
@@ -69,7 +70,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('cancels the previous draw on a new request and ignores its result', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		act(() => result.current.request({ width: 300, height: 100 }));
 		expect(renders[0].cancel).toHaveBeenCalledOnce();
@@ -83,7 +84,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('cancels a pending draw when the shown size is requested again', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await finish(0, 200, 100);
 		act(() => result.current.request({ width: 300, height: 100 }));
@@ -97,7 +98,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('does not redraw the same size', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(renders).toHaveLength(1);
@@ -107,7 +108,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('becomes unavailable and clears a failure when the plot closes', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await act(async () => { void renders[0].result.error(new Error('boom')); });
 		act(() => result.current.request({ width: 300, height: 100 }));
@@ -126,14 +127,14 @@ describe('usePlotPreview', () => {
 	});
 
 	it('cancels the waiting draw on unmount', () => {
-		const { result, unmount } = renderHook(() => usePlotPreview(client, 1));
+		const { result, unmount } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		unmount();
 		expect(renders[0].cancel).toHaveBeenCalled();
 	});
 
 	it('does not report a cancelled render as a failure', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await act(async () => { void renders[0].result.error(new CancellationError()); });
 		expect(result.current.status).toBe('idle');
@@ -142,7 +143,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('reports a failed render and clears it on the next request', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await finish(0, 200, 100);
 		act(() => result.current.request({ width: 300, height: 100 }));
@@ -165,15 +166,15 @@ describe('usePlotPreview', () => {
 	});
 
 	it('draws at the intrinsic size for a request with no size', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 2));
+		const { result } = renderHook(() => usePlotPreview(client, 2, 1));
 		act(() => result.current.request(undefined));
-		expect(client.renderOnce).toHaveBeenCalledWith(undefined, 2);
+		expect(client.renderOnce).toHaveBeenCalledWith(undefined, 2, PlotRenderFormat.Png, { scale: 1 });
 		await finish(0, 640, 480);
 		expect(result.current.shownSize).toBeUndefined();
 	});
 
 	it('does not redraw a repeated no-size request', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		expect(result.current.shownSize).toBeNull();
 		act(() => result.current.request(undefined));
 		await finish(0, 640, 480);
@@ -187,7 +188,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('replaces a pending no-size draw with a sized one', () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request(undefined));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		expect(renders[0].cancel).toHaveBeenCalledOnce();
@@ -195,7 +196,7 @@ describe('usePlotPreview', () => {
 	});
 
 	it('reports the requested size of the shown preview', async () => {
-		const { result } = renderHook(() => usePlotPreview(client, 1));
+		const { result } = renderHook(() => usePlotPreview(client, 1, 1));
 		act(() => result.current.request({ width: 200, height: 100 }));
 		await finish(0, 200, 100);
 		expect(result.current.shownSize).toEqual({ width: 200, height: 100 });

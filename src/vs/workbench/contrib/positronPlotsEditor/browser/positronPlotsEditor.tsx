@@ -8,6 +8,7 @@ import * as DOM from '../../../../base/browser/dom.js';
 import { IReactComponentContainer, ISize, PositronReactRenderer } from '../../../../base/browser/positronReactRenderer.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { EditorActivation, IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -21,9 +22,16 @@ import { PositronPlotsEditorInput } from './positronPlotsEditorInput.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { createSuggestedFileNameForPlot, IPositronPlotClient, IPositronPlotsService, isZoomablePlotClient, ZoomLevel } from '../../../services/positronPlots/common/positronPlots.js';
 import { PlotClientInstance } from '../../../services/languageRuntime/common/languageRuntimePlotClient.js';
+import { DEFAULT_PLOT_SCALE } from '../../../services/positronPlots/common/plotScale.js';
 
 /** True when the plot editor shows a plot the kernel can redraw at a new size. */
 export const POSITRON_PLOTS_EDITOR_DYNAMIC_PLOT = new RawContextKey<boolean>('positronPlotsEditorDynamicPlot', false);
+
+/** The scale of the plot in the plot editor, for its Scale menu. */
+export const POSITRON_PLOTS_EDITOR_SCALE = new RawContextKey<number>('positronPlotsEditorScale', DEFAULT_PLOT_SCALE);
+
+/** True when the scale applies to the plot in the plot editor: it doesn't at the intrinsic size. */
+export const POSITRON_PLOTS_EDITOR_SCALE_APPLIES = new RawContextKey<boolean>('positronPlotsEditorScaleApplies', false);
 
 export interface IPositronPlotsEditorOptions extends IEditorOptions {
 }
@@ -55,6 +63,10 @@ export class PositronPlotsEditor extends EditorPane implements IPositronPlotsEdi
 	private _plotClient: IPositronPlotClient | undefined;
 	private _zoomContextKey: IContextKey<string>;
 	private _dynamicPlotContextKey: IContextKey<boolean>;
+	private _scaleContextKey: IContextKey<number>;
+	private _scaleAppliesContextKey: IContextKey<boolean>;
+	// Keeps the scale context keys in step with the current input's plot.
+	private readonly _scaleListeners = this._register(new MutableDisposable<DisposableStore>());
 
 	get identifier(): string | undefined {
 		return this._identifier;
@@ -109,6 +121,30 @@ export class PositronPlotsEditor extends EditorPane implements IPositronPlotsEdi
 		this._container.onclick = () => this.takeFocus();
 		this._zoomContextKey = this._contextKeyService.createKey('positronPlotsEditorZoomLevel', '');
 		this._dynamicPlotContextKey = POSITRON_PLOTS_EDITOR_DYNAMIC_PLOT.bindTo(this._contextKeyService);
+		this._scaleContextKey = POSITRON_PLOTS_EDITOR_SCALE.bindTo(this._contextKeyService);
+		this._scaleAppliesContextKey = POSITRON_PLOTS_EDITOR_SCALE_APPLIES.bindTo(this._contextKeyService);
+	}
+
+	/**
+	 * Keeps the scale context keys in step with a dynamic plot, for the editor's Scale menu.
+	 */
+	private trackScale(plotClient: IPositronPlotClient): void {
+		if (!(plotClient instanceof PlotClientInstance)) {
+			this._scaleListeners.clear();
+			this._scaleContextKey.reset();
+			this._scaleAppliesContextKey.reset();
+			return;
+		}
+		const update = () => {
+			this._scaleContextKey.set(plotClient.scale);
+			this._scaleAppliesContextKey.set(plotClient.scaleApplies);
+		};
+		const listeners = new DisposableStore();
+		listeners.add(plotClient.onDidChangeScale(update));
+		listeners.add(plotClient.onDidChangeSizingPolicy(update));
+		listeners.add(plotClient.onDidSetIntrinsicSize(update));
+		this._scaleListeners.value = listeners;
+		update();
 	}
 
 	private renderContainer(plotClient: IPositronPlotClient): void {
@@ -151,6 +187,7 @@ export class PositronPlotsEditor extends EditorPane implements IPositronPlotsEdi
 		await super.setInput(input, options, context, token);
 
 		this._dynamicPlotContextKey.set(this._plotClient instanceof PlotClientInstance);
+		this.trackScale(this._plotClient);
 
 		input.setName(this._plotClient.metadata.name ?? this._plotClient.metadata.suggested_file_name ?? createSuggestedFileNameForPlot(this.storageService));
 

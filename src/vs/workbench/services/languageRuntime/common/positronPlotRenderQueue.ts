@@ -4,8 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { DeferredPromise } from '../../../../base/common/async.js';
+import { decodeBase64, encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { canScalePlot, DEFAULT_PLOT_SCALE, enlargeSvg, scaledRenderSettings } from '../../positronPlots/common/plotScale.js';
 import { IPlotSize } from '../../positronPlots/common/sizingPolicy.js';
 import { ILanguageRuntimeSession } from '../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from './languageRuntimeService.js';
@@ -38,6 +40,9 @@ export interface IRenderedPlot {
 
 	/** The format of the rendered plot */
 	format?: PlotRenderFormat;
+
+	/** The scale the plot's text, points, and lines were drawn at; undefined is 1. See plotScale.ts. */
+	scale?: number;
 
 	/** The plot's image URI. The URI includes the plot itself as a base64-encoded string. */
 	uri: string;
@@ -86,6 +91,9 @@ export interface PlotOperationRequest {
 	/** For render operations: the format of the plot */
 	format?: PlotRenderFormat;
 
+	/** For render operations: the scale to draw the plot at; undefined is 1 */
+	scale?: number;
+
 	/** For render operations: whether the render is a one-off that no plot view displays */
 	preview?: boolean;
 }
@@ -108,6 +116,12 @@ export interface RenderRequest {
 
 	/** The format of the plot */
 	format: PlotRenderFormat;
+
+	/**
+	 * The scale to draw the plot's text, points, and lines at; undefined is 1. Ignored for a
+	 * format or size that can't be scaled (see `canScalePlot`).
+	 */
+	scale?: number;
 }
 
 /**
@@ -335,6 +349,7 @@ export class PositronPlotRenderQueue extends Disposable {
 			unit: deferredRender.renderRequest.unit,
 			pixel_ratio: deferredRender.renderRequest.pixel_ratio,
 			format: deferredRender.renderRequest.format,
+			scale: deferredRender.renderRequest.scale,
 			preview: deferredRender.preview
 		};
 
@@ -367,6 +382,7 @@ export class PositronPlotRenderQueue extends Disposable {
 			unit: request.unit,
 			pixel_ratio: request.pixel_ratio,
 			format: request.format,
+			scale: request.scale,
 			preview: true
 		}, comm);
 		this._oneTimeOperations.add(deferredOperation);
@@ -524,23 +540,32 @@ export class PositronPlotRenderQueue extends Disposable {
 		const operationRequest = queuedOperation.operation.operationRequest;
 
 		if (operationRequest.type === OperationType.Render) {
-			// Handle render operation
+			// Handle render operation. A scaled plot is drawn on a smaller page and enlarged. Scale
+			// is for pixel sizes; a size in inches is a PDF page, which scale doesn't apply to.
+			const format = operationRequest.format!;
 			const unit = operationRequest.unit ?? PlotUnit.Pixels;
-			queuedOperation.comm.render(operationRequest.size && { ...operationRequest.size, unit },
-				operationRequest.pixel_ratio!,
-				operationRequest.format!,
+			const scale = unit === PlotUnit.Pixels && canScalePlot(format, operationRequest.size)
+				? operationRequest.scale ?? DEFAULT_PLOT_SCALE : DEFAULT_PLOT_SCALE;
+			const sent = scaledRenderSettings(operationRequest.size, operationRequest.pixel_ratio!, format, scale);
+			queuedOperation.comm.render(sent.size && { ...sent.size, unit },
+				sent.pixelRatio,
+				format,
 				operationRequest.preview).then((response) => {
 					// The render was successful; record the render time
 					const finishedTime = Date.now();
 					const renderTimeMs = finishedTime - startedTime;
 
-					// The server returned a rendered plot image; save it and resolve the promise
-					const uri = `data:${response.mime_type};base64,${padBase64(response.data)}`;
+					// The server returned a rendered plot image; save it and resolve the promise.
+					// The result reports the requested size, not the smaller page it was drawn on.
+					const data = format === PlotRenderFormat.Svg && scale !== DEFAULT_PLOT_SCALE
+						? encodeBase64(VSBuffer.fromString(enlargeSvg(decodeBase64(padBase64(response.data)).toString(), scale)))
+						: padBase64(response.data);
 					const renderResult: IRenderedPlot = {
 						size: operationRequest.size,
 						pixel_ratio: operationRequest.pixel_ratio!,
-						format: operationRequest.format,
-						uri,
+						format,
+						scale,
+						uri: `data:${response.mime_type};base64,${data}`,
 						renderTimeMs,
 						pixelsPerInch: reportedPixelsPerInch(response),
 					};
