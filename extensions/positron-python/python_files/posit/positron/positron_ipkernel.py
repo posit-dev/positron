@@ -515,9 +515,13 @@ class PositronShell(ZMQInteractiveShell):
         if editor_uri.scheme != "file":
             return None
 
-        url_path = (
-            f"//{editor_uri.netloc}{editor_uri.path}" if editor_uri.netloc else editor_uri.path
-        )
+        # VS Code encodes a Windows drive colon as `%3A` (`/c%3A/Users/...`).
+        # On Windows, url2pathname only finds the drive if the colon is literal,
+        # and otherwise returns `\c:\Users\...`. Decode only the drive colon:
+        # url2pathname unquotes the rest of the path itself.
+        url_path = re.sub(r"^/([A-Za-z])%3[Aa]", r"/\1:", editor_uri.path)
+        if editor_uri.netloc:
+            url_path = f"//{editor_uri.netloc}{url_path}"
         return url2pathname(url_path)
 
     def _set_editor_file(self) -> None:
@@ -554,14 +558,16 @@ class PositronShell(ZMQInteractiveShell):
             if editor_path is None:
                 return None
 
-            editor_dir = str(Path(editor_path).parent)
-            working_dir = str(self.kernel.ui_service.working_directory or Path.cwd())
+            editor_dir = Path(editor_path).parent
+            working_dir = Path(self.kernel.ui_service.working_directory or Path.cwd())
 
-            # If editor directory differs from working directory, add to sys.path
-            if editor_dir != working_dir and editor_dir not in sys.path:
-                sys.path.insert(0, editor_dir)
+            # Compare as paths, not strings: on Windows, path comparison ignores
+            # case, and the drive letter's case depends on the Python version.
+            sys_paths = {Path(p) for p in sys.path if isinstance(p, str)}
+            if editor_dir != working_dir and editor_dir not in sys_paths:
+                sys.path.insert(0, str(editor_dir))
                 logger.debug(f"Added editor directory to sys.path: {editor_dir}")
-                return editor_dir
+                return str(editor_dir)
         except Exception:
             logger.warning("Failed to update sys.path with editor directory", exc_info=True)
         return None

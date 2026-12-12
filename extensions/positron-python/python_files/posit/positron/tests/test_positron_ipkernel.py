@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import ntpath
 import os
 import sys
 import types
-from pathlib import Path
+import warnings
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from ipykernel.compiler import get_tmp_directory
@@ -668,16 +670,19 @@ class TestEditorSysPath:
         assert sys.path == sys_path_before
 
 
+@pytest.fixture
+def clean_dunder_file(shell: PositronShell) -> Iterable[None]:
+    """Remove `__file__` from the user namespace before and after the test."""
+    shell.user_ns.pop("__file__", None)
+    shell.user_ns_hidden.pop("__file__", None)
+    yield
+    shell.user_ns.pop("__file__", None)
+    shell.user_ns_hidden.pop("__file__", None)
+
+
+@pytest.mark.usefixtures("clean_dunder_file")
 class TestEditorDunderFile:
     """Tests for setting `__file__` to the file that code was executed from."""
-
-    @pytest.fixture(autouse=True)
-    def _clean_dunder_file(self, shell: PositronShell) -> Iterable[None]:
-        shell.user_ns.pop("__file__", None)
-        shell.user_ns_hidden.pop("__file__", None)
-        yield
-        shell.user_ns.pop("__file__", None)
-        shell.user_ns_hidden.pop("__file__", None)
 
     def test_sets_dunder_file_from_editor(self, shell: PositronShell, tmp_path: Path) -> None:
         """`__file__` is the executed file, and stays set for later console input."""
@@ -715,6 +720,84 @@ class TestEditorDunderFile:
             shell.run_cell("pass").raise_error()
 
         assert shell.user_ns["__file__"] == "user_value"
+
+
+# Editor URIs as sent on Windows, with the path that each one must convert to.
+# VS Code's `URI.toString()` encodes the drive colon as `%3A`.
+WINDOWS_EDITOR_URIS = [
+    ("file:///c%3A/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///C%3a/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///c:/Users/x/a.py", r"C:\Users\x\a.py"),
+    ("file:///c%3A/Users/x/my%20file%2525.py", r"C:\Users\x\my file%25.py"),
+    ("file://server/share/x/a.py", r"\\server\share\x\a.py"),
+]
+
+
+class _WindowsPath(PureWindowsPath):
+    cwd = staticmethod(Path.cwd)
+
+
+@pytest.mark.usefixtures("clean_dunder_file")
+class TestWindowsEditorPath:
+    """Tests for converting Windows editor URIs to paths, on any platform."""
+
+    @pytest.fixture(autouse=True)
+    def _windows_url2pathname(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # On Windows, test the real url2pathname. From Python 3.14 it no longer
+        # calls nturl2path. Elsewhere, use nturl2path, the Windows version.
+        if os.name == "nt":
+            return
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            nturl2path = pytest.importorskip("nturl2path")
+
+        monkeypatch.setattr("positron.positron_ipkernel.url2pathname", nturl2path.url2pathname)
+
+    @pytest.mark.parametrize(("uri", "expected"), WINDOWS_EDITOR_URIS)
+    def test_sets_dunder_file(self, shell: PositronShell, uri: str, expected: str) -> None:
+        with patch_positron_execute_request({"code_location": {"uri": uri}}):
+            shell._set_editor_file()  # noqa: SLF001
+
+        assert ntpath.normcase(shell.user_ns["__file__"]) == ntpath.normcase(expected)
+
+    @pytest.mark.parametrize(("uri", "expected"), WINDOWS_EDITOR_URIS)
+    def test_adds_editor_dir_to_sys_path(
+        self, shell: PositronShell, uri: str, expected: str
+    ) -> None:
+        sys_path_before = sys.path.copy()
+        # On POSIX, Path treats a Windows path as one name. Parse it as a
+        # Windows path so that the parent directory is correct.
+        try:
+            with (
+                patch_positron_execute_request({"code_location": {"uri": uri}}),
+                patch("positron.positron_ipkernel.Path", _WindowsPath),
+            ):
+                added_path = shell._add_editor_dir_to_sys_path()  # noqa: SLF001
+        finally:
+            sys.path[:] = sys_path_before
+
+        assert added_path is not None
+        assert ntpath.normcase(added_path) == ntpath.normcase(ntpath.dirname(expected))
+
+    @pytest.mark.parametrize("working_dir", [r"c:\Users\x", r"C:\USERS\X"])
+    def test_does_not_add_working_dir_in_other_case(
+        self, shell: PositronShell, monkeypatch: pytest.MonkeyPatch, working_dir: str
+    ) -> None:
+        """The drive letter's case depends on the Python version, so compare paths ignoring case."""
+        monkeypatch.setattr(shell.kernel.ui_service, "working_directory", _WindowsPath(working_dir))
+        sys_path_before = sys.path.copy()
+        try:
+            with (
+                patch_positron_execute_request(
+                    {"code_location": {"uri": "file:///C%3A/Users/x/a.py"}}
+                ),
+                patch("positron.positron_ipkernel.Path", _WindowsPath),
+            ):
+                added_path = shell._add_editor_dir_to_sys_path()  # noqa: SLF001
+        finally:
+            sys.path[:] = sys_path_before
+
+        assert added_path is None
 
 
 @pytest.mark.parametrize(
