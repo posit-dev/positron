@@ -82,6 +82,21 @@ export function workspaceKey(): string | undefined {
 	return vscode.workspace.workspaceFolders?.[0]?.uri.toString();
 }
 
+/**
+ * The Posit Workbench session this window runs in. The supervisor records it
+ * with the sessions it suspends.
+ */
+export const instanceId = process.env.POSITRON_SUSPEND_INSTANCE_ID || undefined;
+
+/**
+ * Whether a suspended session belongs to this window: it has this window's
+ * workspace and Posit Workbench session.
+ */
+export function isSuspendedHere(session: ActiveSession): boolean {
+	return (session.workspace_key ?? undefined) === workspaceKey() &&
+		(session.instance_id ?? undefined) === instanceId;
+}
+
 /** What to do with objects that can't be saved, from the settings. */
 function unserializableAction(): UnserializableAction {
 	const setting = vscode.workspace.getConfiguration('kernelSupervisor').get('suspend.unserializableObjects');

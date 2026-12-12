@@ -3,20 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { test as base, expect, tags } from '../_test.setup';
+import { Locator } from '@playwright/test';
+import { test, expect, tags } from '../_test.setup';
 import { Application } from '../../infra';
-
-const test = base.extend<{}, {}>({
-	beforeApp: [
-		async ({ settingsFile }, use) => {
-			// Read when the supervisor server starts. Exiting on close keeps the
-			// Save Sessions prompt from blocking teardown.
-			await settingsFile.append({ 'kernelSupervisor.suspend.enabled': true, 'kernelSupervisor.shutdownAction': 'exit' });
-			await use();
-		},
-		{ scope: 'worker' }
-	],
-});
 
 test.use({
 	suiteId: __filename
@@ -28,6 +17,12 @@ async function openManager(app: Application) {
 	const dialog = app.code.driver.currentPage.getByRole('dialog', { name: 'Manage Sessions' });
 	await expect(dialog).toBeVisible();
 	return dialog;
+}
+
+/** A row's action button, which shows while the pointer is over the row. */
+async function rowAction(dialog: Locator, name: RegExp) {
+	await dialog.locator('.session-row').filter({ has: dialog.page().getByRole('button', { name, includeHidden: true }) }).hover();
+	return dialog.getByRole('button', { name });
 }
 
 /** Closes the Manage Sessions dialog. */
@@ -49,16 +44,16 @@ test.describe('Sessions: Manage Suspended Sessions', {
 		await variables.expectVariableToBe('x', '42');
 
 		const dialog = await openManager(app);
-		const button = (name: RegExp) => dialog.getByRole('button', { name });
+		const button = (name: RegExp) => dialog.getByRole('button', { name, includeHidden: true });
 
 		await test.step('Suspend', async () => {
-			await button(/^Suspend /).click();
+			await (await rowAction(dialog, /^Suspend /)).click();
 			await expect(button(/^Resume /)).toHaveCount(1, { timeout: 60000 });
 			await expect(dialog.getByRole('heading', { name: 'Active in This Workspace' })).toHaveCount(0);
 		});
 
 		await test.step('Resume', async () => {
-			await button(/^Resume /).click();
+			await (await rowAction(dialog, /^Resume /)).click();
 			await expect(button(/^Suspend /)).toHaveCount(1, { timeout: 60000 });
 			await closeManager(app);
 			await variables.expectVariableToBe('x', '42');
@@ -66,8 +61,9 @@ test.describe('Sessions: Manage Suspended Sessions', {
 
 		await test.step('Suspend, then delete', async () => {
 			await openManager(app);
-			await button(/^Suspend /).click();
-			await button(/^Delete /).click({ timeout: 60000 });
+			await (await rowAction(dialog, /^Suspend /)).click();
+			await expect(button(/^Delete /)).toHaveCount(1, { timeout: 60000 });
+			await (await rowAction(dialog, /^Delete /)).click();
 			await page.getByRole('dialog').filter({ hasText: "You can't undo this action." }).getByRole('button', { name: 'Delete' }).click();
 			await expect(dialog.getByText('There are no sessions.')).toBeVisible({ timeout: 30000 });
 			await closeManager(app);
@@ -82,8 +78,8 @@ test.describe('Sessions: Manage Suspended Sessions', {
 
 		await test.step('Suspend and switch workspaces', async () => {
 			const dialog = await openManager(app);
-			await dialog.getByRole('button', { name: /^Suspend / }).click();
-			await expect(dialog.getByRole('button', { name: /^Resume / })).toHaveCount(1, { timeout: 60000 });
+			await (await rowAction(dialog, /^Suspend /)).click();
+			await expect(dialog.getByRole('button', { name: /^Resume /, includeHidden: true })).toHaveCount(1, { timeout: 60000 });
 			await closeManager(app);
 			await openFolder('test-files/workspaces/long-running-loop');
 		});
@@ -91,7 +87,7 @@ test.describe('Sessions: Manage Suspended Sessions', {
 		await test.step('Open the session here', async () => {
 			const dialog = await openManager(app);
 			await dialog.getByRole('button', { name: /^Suspended in Other Workspaces / }).click();
-			await dialog.getByRole('button', { name: /^Open Here / }).click();
+			await (await rowAction(dialog, /^Open Here /)).click();
 			await expect(dialog.getByRole('heading', { name: /^test-files / })).toHaveCount(0, { timeout: 60000 });
 			await expect(dialog.getByText('Idle')).not.toHaveCount(0);
 			await closeManager(app);

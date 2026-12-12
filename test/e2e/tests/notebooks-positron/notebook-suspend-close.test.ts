@@ -13,8 +13,6 @@ import { test, expect, tags } from '../_test.setup';
 
 test.use({
 	suiteId: __filename,
-	// Read when the supervisor server starts.
-	extraSettings: { 'kernelSupervisor.suspend.enabled': true },
 });
 
 test.describe('Positron Notebooks: Suspend on close', {

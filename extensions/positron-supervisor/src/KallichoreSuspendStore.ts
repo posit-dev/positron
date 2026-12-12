@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import * as positron from 'positron';
 import { ActiveSession, DefaultApi, Status } from './kcclient/api';
-import { workspaceKey } from './KallichoreSession';
+import { instanceId, isSuspendedHere, workspaceKey } from './KallichoreSession';
 
 /** What `KallichoreSession.create()` stores in a session's `client_metadata`. */
 interface ClientMetadata {
@@ -73,7 +73,6 @@ export class KallichoreSuspendStore implements positron.SuspendStoreProvider {
 function toSuspendedSessionInfo(session: ActiveSession): positron.SuspendedSessionInfo {
 	const metadata = (session.client_metadata ?? {}) as ClientMetadata;
 	const suspend = session.suspend!;
-	const key = workspaceKey();
 	return {
 		sessionId: session.session_id,
 		sessionName: metadata.sessionName ?? session.display_name,
@@ -82,7 +81,8 @@ function toSuspendedSessionInfo(session: ActiveSession): positron.SuspendedSessi
 		reason: suspend.reason,
 		workspaceUri: session.workspace_key,
 		workspaceLabel: metadata.workspaceLabel,
-		inCurrentWorkspace: key !== undefined && session.workspace_key === key,
+		// Without a Posit Workbench session, no window owns an empty window's sessions.
+		inCurrentWorkspace: (workspaceKey() !== undefined || instanceId !== undefined) && isSuspendedHere(session),
 		suspendedAt: suspend.suspended_at,
 		lastUsed: suspend.last_used,
 		diskBytes: suspend.disk_bytes,

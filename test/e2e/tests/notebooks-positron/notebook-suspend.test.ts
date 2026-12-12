@@ -11,8 +11,6 @@ import { Application } from '../../infra';
 
 test.use({
 	suiteId: __filename,
-	// Read when the supervisor server starts.
-	extraSettings: { 'kernelSupervisor.suspend.enabled': true },
 });
 
 /**

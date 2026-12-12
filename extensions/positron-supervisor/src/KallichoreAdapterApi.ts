@@ -10,7 +10,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { ClientHeartbeat, DefaultApi, ServerStatus, Status } from './kcclient/api';
 import { PositronSupervisorApi, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession } from './positron-supervisor';
-import { DisconnectedEvent, DisconnectReason, KallichoreSession, workspaceKey } from './KallichoreSession';
+import { DisconnectedEvent, DisconnectReason, isSuspendedHere, KallichoreSession } from './KallichoreSession';
 import { KallichoreSuspendStore } from './KallichoreSuspendStore';
 import { Barrier, PromiseHandles, withTimeout } from './async';
 import { LogStreamer } from './LogStreamer';
@@ -1866,9 +1866,9 @@ export class KCApi implements PositronSupervisorApi {
 			// Get the session status from the server
 			const session = await this._api.api.getSession(sessionId);
 
-			// A suspended session is valid only in the workspace it belongs to.
+			// A suspended session is valid only in the window it belongs to.
 			if (session.data.status === Status.Suspended || session.data.status === Status.Suspending) {
-				return (session.data.workspace_key ?? undefined) === workspaceKey();
+				return isSuspendedHere(session.data);
 			}
 
 			// The session is valid if it's in one of the running states (i.e.

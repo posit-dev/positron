@@ -500,7 +500,10 @@ declare module 'positron' {
 		/** The name of the session's workspace, for display */
 		workspaceLabel?: string;
 
-		/** Whether the session belongs to this window's workspace */
+		/**
+		 * Whether the session belongs to this window: its workspace and, on
+		 * Posit Workbench, its Workbench session
+		 */
 		inCurrentWorkspace: boolean;
 
 		/** When the session was suspended (ISO 8601) */

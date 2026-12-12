@@ -353,6 +353,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	private _restoredSessions: SerializedSessionMetadata[] = [];
 	private _foundRestoredSessions: Barrier = new Barrier();
 
+	/// The restored sessions that Posit Workbench suspended, which resume.
+	private readonly _hostSuspendedSessionIds = new Set<string>();
+
 	/// Tracks whether the first runtime has reached ready state
 	private _firstRuntimeReady = false;
 
@@ -3145,6 +3148,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		this._logService.debug(`[Runtime startup] Session restore; workspace: ${this._workspaceContextService.getWorkspace().id}, workbench state: ${this._workspaceContextService.getWorkbenchState()}, startupKind: ${this._lifecycleService.startupKind}`);
 
 		// Wait until we've discovered all the sessions that might need to be restored
+		await this.findHostSuspendedSessions();
 		const sessions = await this.getRestoredSessions();
 
 		// No sessions to restore?
@@ -3320,18 +3324,65 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * Resumes the restored consoles that were suspended without the user
-	 * asking: by the supervisor after the window closed, when it was idle, or
-	 * by the host. A console that was already suspended when it was saved was
-	 * suspended by the user, and stays suspended, unless all the restored
-	 * consoles are and nothing else is running: then the one suspended last
-	 * resumes in place of starting a new session. Empty windows never resume
-	 * sessions.
+	 * Adds the sessions Posit Workbench suspended in this window to the
+	 * restored sessions. The window's saved list can't name them: in a browser
+	 * it is kept by the browser, and a window that saw the suspend saved them
+	 * as suspended. The supervisor's store records them with the Workbench
+	 * session; desktop never asks it.
 	 */
-	private async resumeSuspendedSessions() {
-		if (this._workspaceContextService.getWorkbenchState() === WorkbenchState.EMPTY) {
+	private async findHostSuspendedSessions() {
+		if (!isWeb) {
 			return;
 		}
+
+		let records: IRuntimeSuspendedSessionInfo[];
+		try {
+			// The store's provider is the supervisor.
+			const supervisor = new ExtensionIdentifier('positron.positron-supervisor');
+			await this._extensionService.activateById(supervisor,
+				{ extensionId: supervisor, activationEvent: 'onStartupFinished', startup: false });
+			records = await this._suspendStoreService.listSuspendedSessions();
+		} catch (err) {
+			this._logService.warn(`[Runtime startup] Could not list suspended sessions: ${err}`);
+			return;
+		}
+
+		// A record another supervisor is working on is not `suspended`.
+		await this._foundRestoredSessions.wait();
+		const restoredIds = new Set(this._restoredSessions.map(session => session.metadata.sessionId));
+		for (const record of records) {
+			if (!record.inCurrentWorkspace || record.reason === 'user' || record.state !== 'suspended' ||
+				!record.runtimeMetadata || !record.sessionMetadata) {
+				continue;
+			}
+			this._hostSuspendedSessionIds.add(record.sessionId);
+			if (!restoredIds.has(record.sessionId)) {
+				this._restoredSessions.push({
+					sessionName: record.sessionName,
+					metadata: record.sessionMetadata,
+					sessionState: RuntimeState.Suspended,
+					runtimeMetadata: record.runtimeMetadata,
+					workingDirectory: '',
+					hasConsole: record.sessionMetadata.sessionMode === LanguageRuntimeSessionMode.Console,
+					lastUsed: Date.parse(record.lastUsed ?? record.suspendedAt ?? '') || 0,
+					localWindowId: this._localWindowId,
+				});
+			}
+		}
+		this._restoredSessions.sort(compareRestoredSessions);
+	}
+
+	/**
+	 * Resumes the restored consoles that were suspended without the user
+	 * asking: by the supervisor after the window closed, when it was idle, or
+	 * by Posit Workbench. A console that was already suspended when it was
+	 * saved was suspended by the user, and stays suspended, unless all the
+	 * restored consoles are and nothing else is running: then the one
+	 * suspended last resumes in place of starting a new session. Empty windows
+	 * resume only the sessions Workbench suspended.
+	 */
+	private async resumeSuspendedSessions() {
+		const emptyWindow = this._workspaceContextService.getWorkbenchState() === WorkbenchState.EMPTY;
 
 		// The restored sessions are sorted with the console in front first, so
 		// it starts resuming first.
@@ -3339,10 +3390,11 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 			.filter(restored => restored.metadata.sessionMode === LanguageRuntimeSessionMode.Console &&
 				this._runtimeSessionService.getSession(restored.metadata.sessionId)?.getRuntimeState() === RuntimeState.Suspended);
 		let sessionIds = suspended
-			.filter(restored => !isSuspendedState(restored.sessionState))
+			.filter(restored => this._hostSuspendedSessionIds.has(restored.metadata.sessionId) ||
+				(!emptyWindow && !isSuspendedState(restored.sessionState)))
 			.map(restored => restored.metadata.sessionId);
 		if (sessionIds.length === 0) {
-			if (this._runtimeSessionService.hasStartingOrRunningConsole()) {
+			if (emptyWindow || this._runtimeSessionService.hasStartingOrRunningConsole()) {
 				return;
 			}
 			const sessionId = await this.lastSuspendedSessionId(suspended.filter(restored => {

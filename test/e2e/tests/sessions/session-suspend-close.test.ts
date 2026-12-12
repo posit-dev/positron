@@ -5,20 +5,9 @@
 
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { test as base, expect, tags } from '../_test.setup';
+import { test, expect, tags } from '../_test.setup';
 import { Application } from '../../infra';
 import { ACTIVE_CONSOLE_INSTANCE } from '../../pages/console';
-
-const test = base.extend<{}, {}>({
-	beforeApp: [
-		async ({ settingsFile }, use) => {
-			// Read when the supervisor server starts.
-			await settingsFile.append({ 'kernelSupervisor.suspend.enabled': true });
-			await use();
-		},
-		{ scope: 'worker' }
-	],
-});
 
 test.use({
 	suiteId: __filename

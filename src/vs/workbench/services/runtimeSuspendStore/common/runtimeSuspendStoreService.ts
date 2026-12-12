@@ -35,6 +35,7 @@ export interface IRuntimeSuspendedSessionInfo {
 	/** The folder or workspace file URI; undefined for an empty window. */
 	readonly workspaceUri?: string;
 	readonly workspaceLabel?: string;
+	/** Whether it belongs to this window: its workspace and, on Posit Workbench, its Workbench session. */
 	readonly inCurrentWorkspace: boolean;
 
 	readonly suspendedAt?: string;

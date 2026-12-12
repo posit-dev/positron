@@ -22,6 +22,7 @@ import { IProgressService } from '../../../../../platform/progress/common/progre
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IWorkbenchEnvironmentService } from '../../../environment/common/environmentService.js';
+import { IExtensionService } from '../../../extensions/common/extensions.js';
 import { ExtensionMessageCollector, ExtensionsRegistry } from '../../../extensions/common/extensionsRegistry.js';
 import {
 	IHostedLanguageContribution,
@@ -62,6 +63,13 @@ import {
 	IRuntimeDiscoveryCache,
 	IRuntimeFingerprint,
 } from '../../common/runtimeDiscoveryCacheService.js';
+
+/** Set `web` to run as a browser build would. */
+const platform = vi.hoisted(() => ({ web: undefined as boolean | undefined }));
+vi.mock(import('../../../../../base/common/platform.js'), async importOriginal => {
+	const actual = await importOriginal();
+	return { ...actual, get isWeb() { return platform.web ?? actual.isWeb; } };
+});
 
 /**
  * Test-only extension to `IRuntimeDiscoveryCache` so test code can populate
@@ -1908,6 +1916,114 @@ describe('RuntimeStartupService - suspended sessions', () => {
 
 			expect(ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState()).toBe(RuntimeState.Suspended);
 			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
+		});
+
+		describe('on Posit Workbench', () => {
+			beforeEach(() => {
+				platform.web = true;
+			});
+			afterEach(() => {
+				platform.web = undefined;
+			});
+
+			/** Lists a store record of this window that the host suspended, and restores it suspended. */
+			function storeRecords(...records: Partial<IRuntimeSuspendedSessionInfo>[]) {
+				const runtimeMetadata = createTestLanguageRuntimeMetadata(
+					ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+				const listSuspendedSessions = vi.fn(async () => records.map(record => ({
+					sessionName: 'console',
+					state: 'suspended',
+					reason: 'host',
+					inCurrentWorkspace: true,
+					runtimeMetadata,
+					...record,
+					sessionMetadata: {
+						sessionId: record.sessionId,
+						sessionMode: LanguageRuntimeSessionMode.Console,
+						createdTimestamp: 0,
+						startReason: 'test',
+						owner: 'user',
+						...record.sessionMetadata,
+					},
+				}) as IRuntimeSuspendedSessionInfo));
+				ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
+				vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
+					ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
+				return listSuspendedSessions;
+			}
+
+			/** Whether the session is suspended, or undefined if there is none. */
+			function isSuspended(sessionId: string) {
+				const state = ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState();
+				return state && state === RuntimeState.Suspended;
+			}
+
+			it('resumes the consoles it suspended before starting other runtimes, once each, and leaves notebooks suspended', async () => {
+				const saved = saveConsole(RuntimeState.Suspended, undefined, 'saved');
+				storeRecords(
+					{ sessionId: saved },
+					{ sessionId: 'unsaved' },
+					{ sessionId: 'notebook', sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') } as IRuntimeSessionMetadata },
+				);
+				const resumeSession = vi.spyOn(ctx.get(IRuntimeSessionService), 'resumeSession');
+
+				const { phases, startRecommended, discovered } = openFolder();
+				await discovered;
+
+				expect([saved, 'unsaved', 'notebook'].map(isSuspended)).toEqual([false, false, true]);
+				expect(resumeSession.mock.calls.map(([id]) => id).sort()).toEqual(['saved', 'unsaved']);
+				expect(phases.lastIndexOf(RuntimeStartupPhase.Starting)).toBeGreaterThan(phases.indexOf(RuntimeStartupPhase.Resuming));
+				expect(startRecommended).not.toHaveBeenCalled();
+			});
+
+			it('leaves the records of the user, another window, and another supervisor alone', async () => {
+				storeRecords(
+					{ sessionId: 'user', reason: 'user' },
+					{ sessionId: 'elsewhere', inCurrentWorkspace: false },
+					{ sessionId: 'in-use', state: 'resuming' },
+				);
+
+				const { phases, startRecommended, discovered } = openFolder();
+				await discovered;
+
+				expect(['user', 'elsewhere', 'in-use'].map(isSuspended)).toEqual([undefined, undefined, undefined]);
+				expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
+				expect(startRecommended).toHaveBeenCalled();
+			});
+
+			it('resumes the consoles it suspended in an empty window', async () => {
+				vi.spyOn(ctx.get(IWorkspaceContextService), 'getWorkbenchState').mockReturnValue(WorkbenchState.EMPTY);
+				storeRecords({ sessionId: 'unsaved' });
+
+				const { discovered } = openFolder();
+				await discovered;
+
+				expect(isSuspended('unsaved')).toBe(false);
+			});
+
+			it('activates only the supervisor to list the store', async () => {
+				const activateById = vi.spyOn(ctx.get(IExtensionService), 'activateById');
+				let activated: string[] = [];
+				storeRecords().mockImplementation(async () => {
+					activated = activateById.mock.calls.map(([id]) => ExtensionIdentifier.toKey(id));
+					return [];
+				});
+
+				const { discovered } = openFolder();
+				await discovered;
+
+				expect(activated).toEqual(['positron.positron-supervisor']);
+			});
+		});
+
+		it('does not ask the suspend store for sessions on desktop', async () => {
+			const listSuspendedSessions = vi.fn(async () => []);
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
+
+			const { discovered } = openFolder();
+			await discovered;
+
+			expect(listSuspendedSessions).not.toHaveBeenCalled();
 		});
 
 		it('never resumes sessions in an empty window', async () => {
