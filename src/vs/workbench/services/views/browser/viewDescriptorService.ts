@@ -33,6 +33,7 @@ import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { CustomPositronLayoutDescription } from '../../positronLayout/common/positronCustomViews.js';
 import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
 import { newUIStorageKey } from '../../positronNewUI/common/newUIStorageKeys.js';
+import { newUIViewContainerLocation } from '../../positronNewUI/common/newUIViewGroups.js';
 
 // A list of views we don't want shown in the UI. This will be for situations where we reimplement
 // the logic that the view would show in our own custom views or other parts of the UI. The matching
@@ -156,7 +157,7 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 			// The New UI shows a bottom panel view group in the right column,
 			// so report that area, or the right column keeps a dead tab.
 			// this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: viewContainerLocation }], added: [] });
-			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: this.positronNewUILocation(viewContainerLocation) }], added: [] });
+			this._onDidChangeViewContainers.fire({ removed: [{ container: viewContainer, location: this.positronNewUILocation(viewContainer, viewContainerLocation) }], added: [] });
 			// --- End Positron ---
 		}));
 
@@ -347,17 +348,18 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 	getDefaultViewContainerLocation(viewContainer: ViewContainer): ViewContainerLocation {
 		// --- Start Positron ---
 		// return this.viewContainersRegistry.getViewContainerLocation(viewContainer);
-		return this.positronNewUILocation(this.viewContainersRegistry.getViewContainerLocation(viewContainer));
+		return this.positronNewUILocation(viewContainer, this.viewContainersRegistry.getViewContainerLocation(viewContainer));
 		// --- End Positron ---
 	}
 
 	// --- Start Positron ---
 	/**
-	 * The New UI has no bottom panel. A view group that registers into it
-	 * shows in the right column instead.
+	 * The area a view group shows in. The New UI has no bottom panel, so a
+	 * view group that registers into it shows in the right column. So do a
+	 * few side bar view groups.
 	 */
-	private positronNewUILocation(location: ViewContainerLocation): ViewContainerLocation {
-		return this.positronNewUI && location === ViewContainerLocation.Panel ? ViewContainerLocation.AuxiliaryBar : location;
+	private positronNewUILocation(viewContainer: ViewContainer, location: ViewContainerLocation): ViewContainerLocation {
+		return newUIViewContainerLocation(this.positronNewUI, viewContainer.id, location);
 	}
 	// --- End Positron ---
 

@@ -78,9 +78,16 @@ function openContextMenuFromKeyboard(container: HTMLElement): DisposableStore {
 }
 
 /**
- * The row at the bottom of the left column: the app menu (only with the
- * `compact` menu bar), Manage with the profile name, and Accounts. The
- * activity bar draws these on main. The New UI hides the activity bar.
+ * Opens the Setup menu above the Setup button.
+ * @param anchor The Setup button.
+ * @param onClose To call when the menu closes, with or without a pick.
+ */
+export type OpenSetupMenu = (anchor: HTMLElement, onClose: () => void) => void;
+
+/**
+ * The row at the bottom of the left column: Setup, the app menu (only with
+ * the `compact` menu bar), Manage, and Accounts. The activity bar draws the
+ * last three on main. The New UI hides the activity bar.
  */
 export class NewUIFooterRow extends Disposable {
 
@@ -91,7 +98,11 @@ export class NewUIFooterRow extends Disposable {
 	private readonly _actionBar: ActionBar;
 	private readonly _manageDecorations = this._register(new MutableDisposable<DisposableStore>());
 
+	/**
+	 * @param openSetupMenu Opens the Setup menu.
+	 */
 	constructor(
+		openSetupMenu: OpenSetupMenu,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IStorageService private readonly _storageService: IStorageService,
@@ -99,7 +110,20 @@ export class NewUIFooterRow extends Disposable {
 	) {
 		super();
 
-		this._menubarContainer = append(this.element, $('.positron-new-ui-menubar'));
+		// Setup opens a menu, so it says so and whether the menu is open.
+		const setupButton = append(this.element, $('button.positron-new-ui-setup-button'));
+		setupButton.setAttribute('aria-haspopup', 'menu');
+		setupButton.setAttribute('aria-expanded', 'false');
+		append(setupButton, $('span.codicon.codicon-wrench')).setAttribute('aria-hidden', 'true');
+		append(setupButton, $('span')).textContent = localize('positron.newUI.setup', "Setup");
+		this._register(addDisposableListener(setupButton, EventType.CLICK, () => {
+			setupButton.setAttribute('aria-expanded', 'true');
+			openSetupMenu(setupButton, () => setupButton.setAttribute('aria-expanded', 'false'));
+		}));
+
+		// menubar.css positions the open menu with `.menubar` rules. Without
+		// the class, the menu is laid out inside this row instead of over the window.
+		this._menubarContainer = append(this.element, $('.positron-new-ui-menubar.menubar'));
 		this.updateMenubar();
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration(MenuSettings.MenuBarVisibility)) {
@@ -146,10 +170,7 @@ export class NewUIFooterRow extends Disposable {
 		}
 	}
 
-	/**
-	 * Adds the current profile's name after the Manage gear, and opens each
-	 * button's right-click menu from the keyboard on macOS.
-	 */
+	/** Opens each button's right-click menu from the keyboard on macOS. */
 	private decorateButtons(): void {
 		const store = new DisposableStore();
 		this._manageDecorations.value = store;
@@ -161,12 +182,6 @@ export class NewUIFooterRow extends Disposable {
 			store.add(openContextMenuFromKeyboard(container));
 			if (item.action?.id === GLOBAL_ACTIVITY_ID) {
 				container.classList.add('positron-new-ui-manage');
-				// The title already says the profile's name to a screen reader.
-				const name = append(container, $('span.positron-new-ui-profile-name'));
-				name.setAttribute('aria-hidden', 'true');
-				const update = () => name.textContent = this._userDataProfileService.currentProfile.name;
-				update();
-				store.add(this._userDataProfileService.onDidChangeCurrentProfile(update));
 			}
 		}
 	}

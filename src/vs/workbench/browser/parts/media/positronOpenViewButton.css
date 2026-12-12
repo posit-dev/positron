@@ -1,0 +1,35 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The tab row takes only the room its tabs need, so the button sits right after the last tab. */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container.positron-has-open-view-button > .composite-bar {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+/* The width and margins add up to POSITRON_OPEN_VIEW_BUTTON_WIDTH in positronOpenViewButton.ts. */
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .positron-open-view-button {
+	flex-shrink: 0;
+	align-self: center;
+	box-sizing: border-box;
+	width: 22px;
+	height: 22px;
+	margin: 0 4px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .positron-open-view-button:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.monaco-workbench .pane-composite-part > .title > .composite-bar-container > .positron-open-view-button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}

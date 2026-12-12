@@ -55,6 +55,8 @@
 }
 
 .positron-new-ui-view-list .positron-new-ui-row-label {
+	flex: 1;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -63,6 +65,20 @@
 .positron-new-ui-view-list .positron-new-ui-view-tabs {
 	display: flex;
 	flex-direction: column;
+}
+
+/* The line above the rows the user added. Its height with margins is DIVIDER_HEIGHT in newUIViewList.tsx. */
+.positron-new-ui-view-list .positron-new-ui-row-divider {
+	flex-shrink: 0;
+	height: 1px;
+	margin: 4px 0;
+	background-color: var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
+}
+
+/* The arrow at the end of More says it opens a menu. */
+.positron-new-ui-view-list .positron-new-ui-more .codicon-chevron-right {
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
 }
 
 /* An extension's icon is an image, drawn as a mask so it takes the text color. */
@@ -76,4 +92,16 @@
 	-webkit-mask-size: 16px;
 	-webkit-mask-position: center;
 	-webkit-mask-repeat: no-repeat;
+}
+
+.positron-new-ui-view-list .positron-new-ui-row-shortcut {
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	font-weight: normal;
+}
+
+/* The selected row sets its own text color. The shortcut follows it, to keep its contrast. */
+.positron-new-ui-view-list .positron-new-ui-row.selected .positron-new-ui-row-shortcut {
+	color: inherit;
 }

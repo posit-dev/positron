@@ -45,6 +45,17 @@ describe('New UI view list', () => {
 		]);
 	});
 
+	it('shows a row\'s shortcut next to its name, and keeps it out of the accessible name', () => {
+		renderList([{ ...TOP_ROWS[0], shortcut: 'Shift+Cmd+E' }, TOP_ROWS[1]], 'files');
+
+		const files = screen.getByRole('tab', { name: 'Files' });
+		expect({
+			title: files.title,
+			shortcutHidden: screen.getByText('Shift+Cmd+E').getAttribute('aria-hidden'),
+			searchTitle: screen.getByRole('tab', { name: 'Search' }).title,
+		}).toEqual({ title: 'Files (Shift+Cmd+E)', shortcutHidden: 'true', searchTitle: 'Search' });
+	});
+
 	it('keeps one tab stop on the first row when no group is active', () => {
 		renderList(TOP_ROWS, undefined);
 
@@ -123,7 +134,46 @@ describe('New UI view list', () => {
 		});
 	});
 
-	it('grows by one row height for the temporary row', () => {
-		expect(viewListHeight(4) - viewListHeight(3)).toBe(VIEW_ROW_HEIGHT);
+	it('grows by one row height for each row, and by the divider for the rows the user added', () => {
+		expect({
+			oneMoreRow: viewListHeight(4, false) - viewListHeight(3, false),
+			divider: viewListHeight(4, true) - viewListHeight(4, false),
+		}).toEqual({ oneMoreRow: VIEW_ROW_HEIGHT, divider: 9 });
+	});
+
+	it('with no rows, draws only More, with no empty tab list, and More is the Tab stop', () => {
+		let tabStop: HTMLButtonElement | null = null;
+		rtl.render(<NewUIViewList activeContainerId={undefined} rows={[]} onOpenMore={() => { }} onOpenRow={() => { }} onTabStopRow={element => tabStop = element} />);
+
+		expect({
+			tabLists: screen.queryAllByRole('tablist').length,
+			moreIsTabStop: tabStop === screen.getByRole('button', { name: 'More' }),
+		}).toEqual({ tabLists: 0, moreIsTabStop: true });
+	});
+
+	it('draws a line above the first row the user added, and none without such a row', () => {
+		const pinned: NewUIViewRow = { containerId: 'publisher', title: 'Posit Publisher', icon: undefined, temporary: false, pinned: true };
+		const { rerender } = renderList(TOP_ROWS, 'files');
+		// eslint-disable-next-line no-restricted-syntax
+		const dividers = () => document.querySelectorAll('.positron-new-ui-row-divider');
+		const without = dividers().length;
+
+		rerender([...TOP_ROWS, pinned], 'files');
+
+		expect({
+			without,
+			withPinned: dividers().length,
+			rowAfterDivider: dividers()[0]?.nextElementSibling?.textContent,
+		}).toEqual({ without: 0, withPinned: 1, rowAfterDivider: 'Posit Publisher' });
+	});
+
+	it('moves focus to More when a row the user added goes away while it has focus', () => {
+		const pinned: NewUIViewRow = { containerId: 'publisher', title: 'Posit Publisher', icon: undefined, temporary: false, pinned: true };
+		const { rerender } = renderList([...TOP_ROWS, pinned], 'files');
+		screen.getByRole('tab', { name: 'Posit Publisher' }).focus();
+
+		rerender(TOP_ROWS, 'files');
+
+		expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
 	});
 });

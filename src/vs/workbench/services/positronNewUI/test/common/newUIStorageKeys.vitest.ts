@@ -71,7 +71,9 @@ describe('New UI storage keys', () => {
 			{ id: 'console', fromPanel: true, order: 1 },
 			{ id: 'session', fromPanel: false, order: 1 },
 			{ id: 'extensionRight', fromPanel: false, order: 101 },
-		])).toEqual(['session', 'help', 'extensionRight', 'console', 'terminal', 'extensionPanel']);
+			{ id: 'testing', fromPanel: false, fromSideBar: true, order: 6 },
+			{ id: 'debug', fromPanel: false, fromSideBar: true, order: 3 },
+		])).toEqual(['session', 'help', 'extensionRight', 'console', 'terminal', 'extensionPanel', 'debug', 'testing']);
 	});
 
 	it('starts the right column 460px wide, or at 45% of a narrow window', () => {

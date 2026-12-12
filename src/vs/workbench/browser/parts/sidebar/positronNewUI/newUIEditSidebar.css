@@ -1,0 +1,82 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.positron-new-ui-edit-sidebar {
+	display: flex;
+	flex-direction: column;
+	padding: 4px;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-title {
+	padding: 4px 8px;
+	font-weight: 600;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-group {
+	display: flex;
+	flex-direction: column;
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)));
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-heading {
+	padding: 2px 8px;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	height: 26px;
+	min-width: 0;
+	padding: 0 8px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-row:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-row:focus-within {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-row input {
+	flex-shrink: 0;
+	margin: 0;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-row-icon {
+	flex-shrink: 0;
+	min-width: 16px;
+}
+
+/* An extension's icon is an image, drawn as a mask so it takes the text color. */
+.positron-new-ui-edit-sidebar .positron-new-ui-row-icon.uri-icon {
+	width: 16px;
+	height: 16px;
+	background-color: currentColor;
+	mask-size: 16px;
+	mask-position: center;
+	mask-repeat: no-repeat;
+	-webkit-mask-size: 16px;
+	-webkit-mask-position: center;
+	-webkit-mask-repeat: no-repeat;
+}
+
+.positron-new-ui-edit-sidebar .positron-new-ui-edit-sidebar-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

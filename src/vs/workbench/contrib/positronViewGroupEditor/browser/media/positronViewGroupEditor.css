@@ -1,0 +1,58 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* A view group keeps the right column's colors in an editor tab. Its lists use them already. */
+.positron-view-group-editor {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	background-color: var(--vscode-sideBar-background);
+	color: var(--vscode-sideBar-foreground);
+}
+
+/* Hiding the right column hides everything with the right column's classes. A view group in an editor tab stays. */
+.monaco-workbench.noauxiliarybar .part.auxiliarybar.positron-view-group-editor {
+	display: flex !important;
+	visibility: inherit !important;
+}
+
+.positron-view-group-editor > .composite {
+	flex: 1;
+	min-height: 0;
+}
+
+/* The row of a view group's own actions. In the right column they are in the part title. The height matches the pane's code. */
+.positron-view-group-editor > .positron-view-group-actions {
+	display: none;
+	box-sizing: border-box;
+	flex: none;
+	height: 30px;
+	padding: 0 8px;
+	align-items: center;
+	border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, transparent);
+}
+
+.positron-view-group-editor > .positron-view-group-actions.shown {
+	display: flex;
+}
+
+/* A view's toolbar stays in view. In the right column a single view's toolbar is in the part title, which is always in view. */
+.positron-view-group-editor .monaco-pane-view .pane > .pane-header.expanded > .actions {
+	display: initial;
+}
+
+/* The right column shows the editor drop color while a view group's editor tab is dragged over it. */
+.monaco-workbench .part.auxiliarybar.positron-view-group-drop-target {
+	position: relative;
+}
+
+.monaco-workbench .part.auxiliarybar.positron-view-group-drop-target::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	pointer-events: none;
+	background-color: var(--vscode-editorGroup-dropBackground);
+}

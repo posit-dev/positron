@@ -6,6 +6,7 @@
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions as ViewContainerExtensions, IViewContainersRegistry, ViewContainerLocation } from '../../../common/views.js';
 import { isNewUIEnabled } from './newUIStartup.js';
+import { newUIViewContainerLocation } from './newUIViewGroups.js';
 
 /**
  * While the New UI is on, the window keeps its own copy of the layout state
@@ -81,35 +82,40 @@ export interface StartingOrderEntry {
 	readonly id: string;
 	/** Whether the view group registered into the bottom panel. */
 	readonly fromPanel: boolean;
+	/** Whether the view group registered into the side bar. */
+	readonly fromSideBar?: boolean;
 	readonly order?: number;
 }
 
 /**
  * The right column's tab order the first time the New UI is on: its own
  * view groups by `order`, then the ones that registered into the bottom panel
- * by `order`. Panel and right column `order` numbers overlap, so sorting all
- * of them together would mix the two.
+ * by `order`, then the ones that registered into the side bar by `order`. The
+ * `order` numbers of the three areas overlap, so sorting all of them together
+ * would mix them.
  */
 export function buildRightColumnStartingOrder(entries: readonly StartingOrderEntry[]): string[] {
 	const byOrder = (a: StartingOrderEntry, b: StartingOrderEntry) => (a.order ?? Number.MAX_VALUE) - (b.order ?? Number.MAX_VALUE);
 	return [
-		...entries.filter(entry => !entry.fromPanel).sort(byOrder),
+		...entries.filter(entry => !entry.fromPanel && !entry.fromSideBar).sort(byOrder),
 		...entries.filter(entry => entry.fromPanel).sort(byOrder),
+		...entries.filter(entry => entry.fromSideBar).sort(byOrder),
 	].map(entry => entry.id);
 }
 
 /**
  * The right column's starting tab order, built from the view groups
  * registered now. With the New UI on, every view group that registers into
- * the bottom panel shows in the right column.
+ * the bottom panel shows in the right column, and so do a few side bar view
+ * groups.
  */
 export function getRightColumnStartingOrder(): string[] {
 	const registry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
 	const entries: StartingOrderEntry[] = [];
 	for (const container of registry.all) {
 		const location = registry.getViewContainerLocation(container);
-		if (location === ViewContainerLocation.AuxiliaryBar || location === ViewContainerLocation.Panel) {
-			entries.push({ id: container.id, fromPanel: location === ViewContainerLocation.Panel, order: container.order });
+		if (location !== undefined && newUIViewContainerLocation(true, container.id, location) === ViewContainerLocation.AuxiliaryBar) {
+			entries.push({ id: container.id, fromPanel: location === ViewContainerLocation.Panel, fromSideBar: location === ViewContainerLocation.Sidebar, order: container.order });
 		}
 	}
 	return buildRightColumnStartingOrder(entries);

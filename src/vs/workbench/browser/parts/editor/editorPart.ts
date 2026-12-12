@@ -27,6 +27,9 @@ import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Parts, IWorkbenchLayoutService, Position, getFloatingEditorVerticalMargins, getFloatingEditorVerticalOuterEdges, getFloatingOuterEdgeOwners, getFloatingPaneCompositeHorizontalMargins } from '../../../services/layout/browser/layoutService.js';
 import { DeepPartial, assertType } from '../../../../base/common/types.js';
 import { CompositeDragAndDropObserver } from '../../dnd.js';
+// --- Start Positron ---
+import { positronCanDropOnEditorArea } from './positronViewGroupDrop.js';
+// --- End Positron ---
 import { DeferredPromise, Promises } from '../../../../base/common/async.js';
 import { findGroup } from '../../../services/editor/common/editorGroupFinder.js';
 import { SIDE_GROUP } from '../../../services/editor/common/editorService.js';
@@ -1186,7 +1189,16 @@ export class EditorPart extends Part<IEditorPartMemento> implements IEditorPart,
 		this._register(addDisposableGenericMouseDownListener(overlay, () => overlay.classList.remove('visible')));
 
 		this._register(CompositeDragAndDropObserver.INSTANCE.registerTarget(this.element, {
-			onDragStart: e => overlay.classList.add('visible'),
+			// --- Start Positron ---
+			// With the New UI on, a right column tab whose view group can show in an
+			// editor tab is dropped on the editor area like an editor.
+			// onDragStart: e => overlay.classList.add('visible'),
+			onDragStart: e => {
+				if (!positronCanDropOnEditorArea(e.dragAndDropData.getData())) {
+					overlay.classList.add('visible');
+				}
+			},
+			// --- End Positron ---
 			onDragEnd: e => overlay.classList.remove('visible')
 		}));
 

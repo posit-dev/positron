@@ -1,0 +1,61 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The sizes here add up to SIDEBAR_TOP_HEIGHT in newUISidebarTop.tsx. */
+.positron-new-ui-sidebar-top {
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	height: 40px;
+	padding: 10px 8px 4px 8px;
+}
+
+/* A plain row, like the view rows under it. */
+.positron-new-ui-sidebar-top .positron-new-ui-command-palette {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	box-sizing: border-box;
+	height: 26px;
+	min-width: 0;
+	margin: 0;
+	padding: 0 8px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.positron-new-ui-sidebar-top .positron-new-ui-command-palette:hover {
+	background-color: var(--vscode-list-hoverBackground);
+}
+
+.positron-new-ui-sidebar-top .positron-new-ui-command-palette:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.positron-new-ui-sidebar-top .positron-new-ui-command-palette-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.positron-new-ui-sidebar-top .positron-new-ui-command-palette-shortcut {
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+}
+
+/* The row sits close above the view rows. viewListHeight counts 8px here. */
+.positron-new-ui-header .positron-new-ui-view-list {
+	margin-top: 4px;
+}
