@@ -739,10 +739,13 @@ class TestWindowsEditorPath:
 
     @pytest.fixture(autouse=True)
     def _windows_url2pathname(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # Use the Windows implementation of url2pathname on every platform.
+        # On Windows, test the real url2pathname. From Python 3.14 it no longer
+        # calls nturl2path. Elsewhere, use nturl2path, the Windows version.
+        if os.name == "nt":
+            return
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            import nturl2path
+            nturl2path = pytest.importorskip("nturl2path")
 
         monkeypatch.setattr("positron.positron_ipkernel.url2pathname", nturl2path.url2pathname)
 
