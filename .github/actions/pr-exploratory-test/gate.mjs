@@ -9,7 +9,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWindows, renderGateSummary, renderPrBody, WINDOWS_HELPERS_FILE, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
+import { addedLinesByPath, cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWeb, parseWindows, renderGateSummary, renderPrBody, renderWebRecord, WINDOWS_HELPERS_FILE, webHints, webQuestion, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -31,6 +31,8 @@ const NO_WINDOWS = { windows: false, note: '' };
 let verdictWritten = false;
 // The Ark rule's Windows answer, set before the model is asked so the catch keeps it.
 let windowsFromRule = NO_WINDOWS;
+// The summary lines that record the web answer; recorded only, never used to pick the run.
+let webRecord = '';
 
 // The `reason` output is only a decline's: report shows it as why the run did
 // not happen. The summary says why either way.
@@ -43,7 +45,7 @@ function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOW
 	// The verdict is written; a summary that cannot be written must not fail the gate.
 	if (GITHUB_STEP_SUMMARY) {
 		try {
-			appendFileSync(GITHUB_STEP_SUMMARY, renderGateSummary(testable === 'true', reason, note, cost));
+			appendFileSync(GITHUB_STEP_SUMMARY, renderGateSummary(testable === 'true', reason, note, cost) + (webRecord ? `\n${webRecord}` : ''));
 		} catch (err) {
 			console.error(`[gate] could not write the step summary: ${err}`);
 		}
@@ -78,6 +80,10 @@ const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
  * a Windows answer declines a PR into main (the reason says to merge main) and
  * sends a PR into any other branch to Linux.
  *
+ * Also asks whether Positron Web would find more, and writes the answer and
+ * the web hints to the summary. That answer picks nothing yet: it is recorded
+ * until web runs show what the gate should look for.
+ *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
  * explore anyway, keeping the rule's Windows answer and its helpers check: a
  * gate whose own bugs skip runs is worse than no gate.
@@ -105,6 +111,16 @@ async function main() {
 		windowsFromRule = { windows: true, note: byRule };
 	}
 
+	// Hints for the web question. A diff that cannot be read gives path hints only.
+	let added = new Map();
+	try {
+		added = addedLinesByPath(git(['diff', '-U0', '--no-renames', `${BASE_SHA}...${HEAD_SHA}`]));
+	} catch (err) {
+		console.log(`[gate] no added lines for web hints: ${err}`);
+	}
+	const hints = webHints(entries, added);
+	webRecord = renderWebRecord(null, hints);
+
 	// No PR, or a fetch that failed, gets the prompt it always had.
 	let prBody = '';
 	try {
@@ -122,7 +138,7 @@ async function main() {
 	}
 
 	const prompt = [
-		'Decide whether a change is worth exploratory testing in this environment, and answer in two lines.',
+		'Decide whether a change is worth exploratory testing in this environment, and answer in three lines.',
 		'',
 		'These are the files the change touches:',
 		'',
@@ -147,7 +163,9 @@ async function main() {
 		'',
 		windowsQuestion(signals),
 		'',
-		'Reply with exactly two lines and nothing else. The first is one of the two GATE lines below, and the second is the WINDOWS line described above:',
+		webQuestion(hints),
+		'',
+		'Reply with exactly three lines and nothing else. The first is one of the two GATE lines below, the second is the WINDOWS line and the third the WEB line described above:',
 		'',
 		'GATE: TESTABLE - <what a user could see change>',
 		'',
@@ -167,6 +185,9 @@ async function main() {
 		appendFileSync(GITHUB_OUTPUT, `cost=${usd}\nturns=${cost.num_turns}\n`);
 	}
 	const gate = parseGate(texts.join('\n'));
+	const web = parseWeb(texts.join('\n'));
+	console.log(`[gate] web (recorded only)=${web === null ? 'unclear' : web.web}${hints.length ? ` hints=${hints.length}` : ''}`);
+	webRecord = renderWebRecord(web, hints);
 	// Fails open: an unparseable answer, a missing line or a refusal to commit
 	// all mean explore anyway. A gate whose own bugs skip runs is worse than none.
 	if (gate && !gate.testable) {
