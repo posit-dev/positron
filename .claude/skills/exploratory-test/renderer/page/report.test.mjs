@@ -1431,6 +1431,11 @@ const badgeTip = (html, n) => /<span class="f-b[^"]*">\d+<span class="og-tip"[^>
 const tabs = html => [...between(html, 'id="findings"', 'ff-card').matchAll(/<span class="cf-l">([^<]*) <span class="cf-cnt">(\d+)<\/span>/g)].map(m => `${m[1]} ${m[2]}`);
 const cardGroup = (html, n) => /<span class="og og-meta" tabindex="0">([^<]*)<span class="og-tip"/.exec(card(html, n))?.[1];
 
+test('an Only in PR finding whose other main tries failed differently says so', () => {
+	const raced = { ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === 1 ? { ...f, main: { steps: [{ step: 2, n: 1, m: 3, saw: 'the old list', same: false }] } } : f) };
+	assert.deepEqual(badgeTip(grouped(raced), 1), ['Only in branch', 'Didn&rsquo;t reproduce in the latest build in 2 of 3 tries; the other try failed differently (the old list).']);
+});
+
 test('findings are grouped by the replay on main, and a finding not confirmed has no group', () => {
 	const html = grouped();
 	assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => groupOfRow(html, n)), ['pr', 'ex', 'pr', 'un', 'un', 'ex', 'un', 'none', 'un', 'un', 'un']);

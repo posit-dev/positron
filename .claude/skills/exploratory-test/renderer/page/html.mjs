@@ -377,6 +377,15 @@ function groupOf(report, f, base, ki) {
 const changeWord = report => (report.pr ? 'PR' : 'branch');
 const groupLabel = (report, group) => ({ pr: `Only in ${changeWord(report)}`, ex: 'Also in latest build', un: 'Unknown' })[group];
 const fewestTries = main => Math.min(...(main?.steps ?? []).map(s => s.m));
+
+/** An Introduced finding's main evidence, naming any tries that failed some other way. */
+function notSeenOnMain(main) {
+	const other = (main?.steps ?? []).find(s => s.n > 0);
+	if (!other) {
+		return `Didn&rsquo;t reproduce in the latest build (0 of ${fewestTries(main)} tries).`;
+	}
+	return `Didn&rsquo;t reproduce in the latest build in ${other.m - other.n} of ${other.m} tries; ${other.n === 1 ? 'the other try' : `the other ${other.n} tries`} failed differently (${escapeHtml(other.saw ?? '')}).`;
+}
 /** A finding's rate on the change, `{ n, m }`, from its "N/M". */
 const rateOf = f => {
 	const [n, m] = String(f.reproduced ?? '').split('/').map(Number);
@@ -409,7 +418,7 @@ function groupEvidence(report, f, group, ki) {
 		}
 		return f.main?.missing?.length
 			? `Main doesn&rsquo;t have ${f.main.missing.map(escapeHtml).join(', ')} yet.`
-			: `Didn&rsquo;t reproduce in the latest build (0 of ${fewestTries(f.main)} tries).`;
+			: notSeenOnMain(f.main);
 	}
 	if (group === 'ex') {
 		const failed = countsAsBug(f) ? ki?.fixFailed.get(f.n) : null;

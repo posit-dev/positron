@@ -49,15 +49,20 @@ export function originFromMain({ main, reproduced, drift, hasMainBuild, newCode 
 		// Main cannot run what the change added: the code the fix is in is new.
 		return newCode ? label('introduced') : none('could not run', main.couldNotRun ?? '');
 	}
+	// Failing on main counts only when it fails the same way; a different failure may be a different bug.
+	// Main showing the bug settles it whatever changed since the base, so this comes before drift.
+	const failed = main.steps.filter(s => s.n > 0);
+	if (failed.some(s => s.same !== false)) {
+		return label('inherited');
+	}
 	if (drift === true || drift === 'drift') {
 		return none('drift');
 	}
-	// Failing on main counts only when it fails the same way; a different failure may be a different bug.
-	const failed = main.steps.filter(s => s.n > 0);
-	if (failed.length) {
-		return failed.some(s => s.same !== false) ? label('inherited') : none('fails differently');
+	// The tries with no failure: a different failure on some tries (a race at startup) leaves the rest as clean passes.
+	const tries = Math.min(...main.steps.map(s => s.m - s.n));
+	if (failed.length && !enoughTries(reproduced, tries)) {
+		return none('fails differently');
 	}
-	const tries = Math.min(...main.steps.map(s => s.m));
 	if (!enoughTries(reproduced, tries)) {
 		return none('too few tries', `not seen in ${tries} tries on main`);
 	}
