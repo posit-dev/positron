@@ -109,8 +109,8 @@ const SEVERITIES = ['major', 'moderate', 'minor'];
  * after the block. Anything before the block is its notes to itself, and is
  * dropped. `findings` maps a finding number to `{ verified, known, intended,
  * byDesign, intent, feature, title, fix }`, where `byDesign` is the source that settles the
- * behavior is intended, `intent` overturns the explorer's Intended or Possibly by design
- * (`{ to: 'design' | 'bug', reason }`, or null), `linked` an issue number to its severity, `unmet`
+ * behavior is intended, `intent` overturns the explorer's Intended
+ * (`{ to: 'bug', reason }`, or null), `linked` an issue number to its severity, `unmet`
  * one the run did not meet to why, and
  * `problem` says why the block could not be read, or is ''. An entry it
  * cannot read is skipped, so one bad entry costs only that finding.
@@ -172,11 +172,12 @@ export function parseVerifyReply(text) {
 	return out;
 }
 
-const INTENT_TO = { 'possibly by design': 'design', 'bug': 'bug' };
+// `possibly by design` is from the verifier prompt before that tier was removed: a hint no longer keeps a finding off the count.
+const INTENT_TO = { 'possibly by design': 'bug', 'bug': 'bug' };
 
 /**
- * A reply's `intent`, which overturns the explorer's Intended or Possibly by
- * design: `{ to, reason }`, `to` being 'design' (a hint remains) or 'bug'. Null without a known `to` and a reason.
+ * A reply's `intent`, which overturns the explorer's Intended: `{ to: 'bug', reason }`.
+ * Null without a known `to` and a reason.
  */
 function intentOverturn(value) {
 	const to = INTENT_TO[String(value?.to ?? '').trim().toLowerCase()];
@@ -323,8 +324,8 @@ export function checkGaps(report, reply, { ledger, actionsLog, opened = null }) 
 				gaps.push({ n, kind: 'setup', why: `is confirmed with a setup that alone would show it, ${unsettled.join('; ')}, and does not say what settles it` });
 			}
 		}
-		// The page counts a design finding only once `intent` overturns it; a note alone leaves it hidden.
-		if ((f.design || f.byDesign) && got && got.intent?.to !== 'bug' && CONTRADICTS.test(sections.get(n) ?? '')) {
+		// The page counts an Intended finding only once `intent` overturns it; a note alone leaves it hidden.
+		if (f.byDesign && got && got.intent?.to !== 'bug' && CONTRADICTS.test(sections.get(n) ?? '')) {
 			gaps.push({ n, kind: 'intent', why: 'says the finding contradicts the PR, a test or the docs, but keeps its by-design label with no `intent`' });
 		}
 		return gaps;
@@ -392,7 +393,8 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		const originReason = Object.fromEntries((json.findings ?? []).map(f => [f.n, { reason: 'not verified', detail: '' }]));
 		return { ...json, verification: { failed, text, ...(Object.keys(originReason).length ? { originReason } : {}) } };
 	}
-	const findings = (json.findings ?? []).map(f => {
+	// The Possibly by design tier is gone: an explorer's `design` hint, from an older prompt, settles nothing.
+	const findings = (json.findings ?? []).map(({ design: _hint, ...f }) => {
 		const v = reply.findings.get(f.n);
 		if (!v) {
 			return f;
@@ -414,16 +416,10 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 			...corrections,
 			...(corrected.length ? { corrected, explorer: Object.fromEntries(corrected.map(key => [key, f[key] ?? null])) } : {}),
 		};
-		// The verifier overturns the explorer's Intended when its source does not settle it:
-		// the source stays as a hint (Possibly by design), or the finding is a bug again.
-		// The explorer's Possibly by design can only go back to a bug.
-		if (!settles && v.intent && (f.byDesign || (f.design && v.intent.to === 'bug'))) {
+		// The verifier overturns the explorer's Intended when its source does not settle it: the finding is a bug again.
+		if (!settles && v.intent && f.byDesign) {
 			delete out.byDesign;
-			delete out.design;
-			if (v.intent.to === 'design') {
-				out.design = f.design || f.byDesign;
-			}
-			out.overturned = { ...(f.byDesign ? { byDesign: f.byDesign } : { design: f.design }), to: v.intent.to, reason: v.intent.reason };
+			out.overturned = { byDesign: f.byDesign, to: 'bug', reason: v.intent.reason };
 		}
 		return out;
 	});
