@@ -883,6 +883,14 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
 });
 
+test('a web run is told Positron Web is what it has, not what it lacks', () => {
+	const [has, lacks] = environment('linux', { web: true }).split('Not available');
+	assert.match(has, /- Positron Web on Linux/);
+	assert.doesNotMatch(has, /Positron desktop/);
+	assert.match(lacks, /- Positron desktop \(Electron\)/);
+	assert.doesNotMatch(lacks, /Positron Web/);
+});
+
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
 	const osLine = text => text.split('Not available')[1].split('\n').filter(l => /macOS/.test(l));
 	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(environment('linux', { fillEnv: false })), osLine(GATE_ENVIRONMENT)], [

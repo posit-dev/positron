@@ -118,7 +118,7 @@ ${CI_OVERRIDES_LIST}
 
 ## What this run has
 
-${environment(process.platform, { fillEnv: FILL_ENV, missing: missingVariables(process.platform, process.env) })}
+${environment(process.platform, { fillEnv: FILL_ENV, missing: missingVariables(process.platform, process.env), web: WEB })}
 
 A path that needs something on the not-available list is the environment, not a finding. Test what you can reach without it -- the UI up to that point, the error a user gets when it is unreachable -- and list the rest as dropped with the missing piece named.
 

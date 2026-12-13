@@ -119,7 +119,9 @@ stop_web_server() {
 	[[ "$IS_WINDOWS" != "1" && -n "$WEB_RUN_DIR" && -f "$WEB_RUN_DIR/web-server" ]] || return 0
 	local SERVER_PID SERVER_PORT SERVER_PIDS alive pid
 	read -r SERVER_PID SERVER_PORT <"$WEB_RUN_DIR/web-server" || true
-	if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+	# The PID may be reused if the server died on its own: signal it only while it is still started with this port.
+	if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && kill -0 "$SERVER_PID" 2>/dev/null \
+		&& [[ " $(ps -o args= -p "$SERVER_PID" 2>/dev/null) " == *" --port $SERVER_PORT "* ]]; then
 		SERVER_PIDS="$SERVER_PID $(tree "$SERVER_PID" | tr '\n' ' ')"
 		echo "[stop.sh] stopping the web server (port $SERVER_PORT): $SERVER_PIDS" >&2
 		# shellcheck disable=SC2086 # deliberate word splitting: one PID per word

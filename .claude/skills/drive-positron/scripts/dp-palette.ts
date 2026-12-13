@@ -87,13 +87,13 @@ function openFile(session: string, file: string): Json {
 		// tabs can share a name), else by its title: a custom editor (a .parquet
 		// or .csv viewer) may title its tab differently.
 		// Quick Open's folder is relative to the workspace on the desktop app, and the
-		// full path on Positron Web; a full path must be the file's whole path.
-		const desc = (p.row.description ?? '').replace(/\\/g, '/');
+		// full path on Positron Web (~/... under home); a full path must be the file's whole path.
+		const cfg = await lib.windowConfig();
+		const desc = lib.untildify((p.row.description ?? '').replace(/\\/g, '/'), cfg?.folder?.path ?? '');
 		const full = /^(\/|[A-Za-z]:)/.test(desc);
 		// As read() puts the tab's path: c:/x for C:\x.
 		const want = full ? `${desc.replace(/\/$/, '')}/${a.name}`.replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`)
 			: ((desc ? desc.replace(/^.* /, '') + '/' : '') + a.name);
-		const cfg = await lib.windowConfig();
 		const read = () => page.evaluate(({ n, group, label, rootPath }) => {
 			const t = document.querySelector(`${group.active} ${group.activeTab}`);
 			const shown = t?.querySelector(label.name)?.textContent ?? '';
