@@ -9,7 +9,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -44,7 +44,8 @@ function stub(path: string, name: string, portFlag: string, body: string): void 
 		`printf '%s\\0' "$@" > "$STUB_DIR/${name}"`,
 		`env > "$STUB_DIR/${name}.env"`,
 		`port=; prev=; for a in "$@"; do case $a in ${portFlag}=*) port=\${a#*=};; esac; [[ $prev == ${portFlag} ]] && port=$a; prev=$a; done`,
-		`exec node -e 'require("http").createServer((q, r) => r.end(process.argv[2])).listen(+process.argv[1], "127.0.0.1")' "$port" '${body}'`,
+		// "$@" stays on the command line, as a real server's does: stop.sh checks the port there.
+		`exec node -e 'require("http").createServer((q, r) => r.end(process.argv[2])).listen(+process.argv[1], "127.0.0.1")' "$port" '${body}' "$@"`,
 		'',
 	].join('\n'));
 	chmodSync(path, 0o755);
@@ -122,6 +123,21 @@ test('stop.sh stops the browser and the server, and removes the run directory', 
 	assert.match(s.stderr, /web server stopped/);
 	assert.ok(!alive(json.serverPid), 'server still running');
 	assert.ok(!existsSync(json.runDir));
+});
+
+test('stop.sh leaves alone a process that took the dead server\'s PID', { skip }, async () => {
+	const other = spawn('sleep', ['30'], { stdio: 'ignore' });
+	try {
+		const dir = join(tmp, 'stale');
+		mkdirSync(dir);
+		writeFileSync(join(dir, 'web-server'), `${other.pid} 1\n`);
+		spawnSync('bash', [join(scripts, 'stop.sh'), '--cdp-port', '1', '--run-dir', dir, '--timeout', '1'], { encoding: 'utf8' });
+		// A signaled child is a zombie until the event loop reaps it, so ask how it ended, not whether its PID answers.
+		await new Promise(r => setTimeout(r, 300));
+		assert.equal(other.signalCode, null, 'stop.sh signaled a process that is not the web server');
+	} finally {
+		other.kill('SIGKILL');
+	}
 });
 
 test('--web refuses --app and --file-uri, and --browser needs --web', { skip }, () => {

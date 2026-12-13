@@ -919,10 +919,11 @@ node -e '
 		repo: process.argv[6],
 		agents: '"$AGENTS"' === 1,
 		app: process.argv[7] || null,
-		// --web: the debug ports above belong to the desktop app, and are unused.
+		// --web: the debug ports above belong to the desktop app, and are unused. The URL is passed
+		// only on --web, so a URL the caller exported does not make a desktop launch look like one.
 		...(process.argv[8] ? { extHostPort: null, mainPort: null, agentHostPort: null, web: true, url: process.argv[8], serverPid: +process.argv[9], serverPort: +process.argv[10], serverLog: process.argv[11], server: process.argv[12] || null } : {}),
 	}));
-' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP" "${URL:-}" "${SERVER_PID:-}" "${SERVER_PORT:-}" "${SERVER_LOG:-}" "${SERVER_BIN:-}"
+' "$DEST_UDD" "$EXT_DIR" "$SHARED_DATA_DIR" "$RUN_DIR" "$LOG_FILE" "$REPO" "$APP" "$( ((WEB)) && echo "$URL")" "${SERVER_PID:-}" "${SERVER_PORT:-}" "${SERVER_LOG:-}" "${SERVER_BIN:-}"
 trap - EXIT
 
 # One line per start and stop, beside every run directory, so how many
