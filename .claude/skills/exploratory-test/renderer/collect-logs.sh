@@ -50,10 +50,10 @@ fi
 # in every form the server writes them (a flag, a URL, a JS object, JSON).
 # Every process the server starts inherits the key, so a console can print it too.
 scrub() {
-	# The whole key, then each of its lines (a multi-line key can print line by
-	# line), longest first. The token is inside the key, so it goes after.
-	LICENSE="${POSITRON_LICENSE_KEY:-}" perl -pe '
-		BEGIN { @parts = sort { length($b) <=> length($a) } grep { length($_) >= 8 } ($ENV{LICENSE}, split(/\r?\n/, $ENV{LICENSE})) }
+	# The whole key, each of its lines (a multi-line key can print line by line)
+	# and the token, longest first: the token is inside the key, so it goes after.
+	LICENSE="${POSITRON_LICENSE_KEY:-}" TOKEN="${DRIVE_POSITRON_WEB_TOKEN:-}" perl -pe '
+		BEGIN { @parts = sort { length($b) <=> length($a) } grep { length($_) >= 8 } ($ENV{LICENSE}, split(/\r?\n/, $ENV{LICENSE}), $ENV{TOKEN}) }
 		for my $p (@parts) { s/\Q$p\E/[REDACTED]/g }
 		s/(POSITRON_LICENSE_KEY"?\s*[:=]\s*)(\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|[^\s,}]+)/$1"[REDACTED]"/g;
 		s/(\\?"signature\\?"\s*:\s*\\?")[^"\\]+/$1\[REDACTED\]/g;
@@ -66,11 +66,11 @@ cp -R "$T" "$L/all/$PORT"
 scrub_file() {
 	scrub < "$1" > "$1.tmp" && mv "$1.tmp" "$1"
 }
-# Every text file, not only those naming the token or key: a file can hold
-# the key's value or signature alone.
-while IFS= read -r f; do
+# Every file, not only those naming the token or key: a file can hold the
+# key's value or signature alone, and a terminal log with a NUL byte reads as binary.
+while IFS= read -r -d '' f; do
 	scrub_file "$f"
-done < <(grep -rlI '' "$L/all/$PORT" 2>/dev/null || true)
+done < <(find "$L/all/$PORT" -type f -print0)
 copied=()
 copy() {
 	if [[ -f "$1" ]]; then
