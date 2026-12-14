@@ -150,6 +150,7 @@ test.describe('Pane Focus Ring', {
 	});
 
 	test('Right column pane shows a full focus ring after the theme adds a side bar border', async function ({ app, page, settings }) {
+		test.skip(app.web, 'Positron Web applies a theme setting only after a reload, which lays out the whole window again');
 		const { layouts } = app.workbench;
 		const workbench = page.locator('.monaco-workbench');
 
