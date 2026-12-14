@@ -20,6 +20,9 @@ import { IThemeService, Themable } from '../../../../platform/theme/common/theme
 import { isTemporaryWorkspace, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { CodeDataTransfers, containsDragType, Extensions as DragAndDropExtensions, IDragAndDropContributionRegistry, LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import { DraggedEditorGroupIdentifier, DraggedEditorIdentifier, extractTreeDropData, InputDropTargetHints, isContentDropTarget, isInputDropTarget, isPassThroughModifierHeld, PASS_THROUGH_MODIFIER_LABEL, registerPassThroughDropTarget, ResourcesDropHandler } from '../../dnd.js';
+// --- Start Positron ---
+import { positronDraggedViewGroupId, positronDropViewGroup, positronOnDidEndViewGroupDrag } from './positronViewGroupDrop.js';
+// --- End Positron ---
 import { DEFAULT_EDITOR_MIN_DIMENSIONS, GroupTransferKind, IEditorGroupsView, IEditorGroupView, prepareMoveCopyEditors } from './editor.js';
 import { EditorInputCapabilities, IEditorIdentifier, IUntypedEditorInput } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
@@ -350,7 +353,11 @@ class DropOverlay extends Themable {
 
 		// Update the dropEffect to "copy" if there is no local data to be dragged because
 		// in that case we can only copy the data into and not move it from its source
-		if (!isDraggingEditor && !isDraggingGroup && e.dataTransfer) {
+		// --- Start Positron ---
+		// A dragged view group tab moves. It is not copied.
+		// if (!isDraggingEditor && !isDraggingGroup && e.dataTransfer) {
+		if (!isDraggingEditor && !isDraggingGroup && e.dataTransfer && positronDraggedViewGroupId() === undefined) {
+			// --- End Positron ---
 			e.dataTransfer.dropEffect = 'copy';
 		}
 
@@ -494,6 +501,15 @@ class DropOverlay extends Themable {
 
 			return targetGroup;
 		};
+
+		// --- Start Positron ---
+		// A right column tab was dropped: its view group moves to an editor tab.
+		const viewGroupId = positronDraggedViewGroupId();
+		if (viewGroupId !== undefined) {
+			positronDropViewGroup(viewGroupId, ensureTargetGroup(), event);
+			return;
+		}
+		// --- End Positron ---
 
 		// Check for group transfer
 		if (this.groupTransfer.hasData(DraggedEditorGroupIdentifier.prototype)) {
@@ -829,6 +845,11 @@ export class EditorDropTarget extends Themable {
 		for (const target of [this.container, getWindow(this.container)]) {
 			this._register(addDisposableListener(target, EventType.DRAG_END, () => this.onDragEnd()));
 		}
+		// --- Start Positron ---
+		// A right column tab dropped on the editor area is removed by the drop, so no
+		// drag end event arrives. Without this the drop highlight would stay.
+		this._register(positronOnDidEndViewGroupDrag(() => this.onDragEnd()));
+		// --- End Positron ---
 	}
 
 	/** Whether the drag goes to the editors, without an overlay: as one dropped into an editor while the key is held. */
@@ -859,11 +880,20 @@ export class EditorDropTarget extends Themable {
 		}
 
 		// Validate transfer
+		// --- Start Positron ---
+		// A dragged view group tab carries none of the data types checked below.
+		// if (
+		// 	!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype) &&
+		// 	!this.groupTransfer.hasData(DraggedEditorGroupIdentifier.prototype) &&
+		// 	event.dataTransfer
+		// ) {
 		if (
 			!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype) &&
 			!this.groupTransfer.hasData(DraggedEditorGroupIdentifier.prototype) &&
+			positronDraggedViewGroupId() === undefined &&
 			event.dataTransfer
 		) {
+			// --- End Positron ---
 			const dndContributions = Registry.as<IDragAndDropContributionRegistry>(DragAndDropExtensions.DragAndDropContribution).getAll();
 			const dndContributionKeys = Array.from(dndContributions).map(e => e.dataFormatKey);
 			if (!containsDragType(event, DataTransfers.FILES, CodeDataTransfers.FILES, DataTransfers.RESOURCES, CodeDataTransfers.EDITORS, ...dndContributionKeys)) { // see https://github.com/microsoft/vscode/issues/25789

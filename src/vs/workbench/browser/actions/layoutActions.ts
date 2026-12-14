@@ -1612,9 +1612,10 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 		}
 
 		// --- Start Positron ---
-		// The New UI has no bottom panel and no layout presets. The picker runs
-		// its items through executeCommand, which skips preconditions, so leave
-		// out the presets heading, the Panel toggle, and the Panel Alignment items.
+		// The New UI has no bottom panel, no top bar, and no layout presets. The
+		// picker runs its items through executeCommand, which skips
+		// preconditions, so leave out the presets heading, the Panel and Top Bar
+		// toggles, and the Panel Alignment items.
 		const newUI = isNewUIEnabled();
 		const layoutPresetItems: QuickPickItem[] = newUI ? [] : [
 			{
@@ -1625,7 +1626,7 @@ registerAction2(class CustomizeLayoutAction extends Action2 {
 				layout.precondition.evaluate(contextKeyService.getContext(null))
 			),
 		];
-		const toggleVisibilityActions = newUI ? ToggleVisibilityActions.filter(item => item.id !== TogglePanelAction.ID) : ToggleVisibilityActions;
+		const toggleVisibilityActions = newUI ? ToggleVisibilityActions.filter(item => item.id !== TogglePanelAction.ID && item.id !== PositronToggleTopActionBarVisibilityAction.ID) : ToggleVisibilityActions;
 		const panelAlignmentItems: QuickPickItem[] = newUI ? [] : [
 			{
 				type: 'separator',

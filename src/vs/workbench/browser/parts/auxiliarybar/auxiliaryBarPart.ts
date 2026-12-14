@@ -47,6 +47,7 @@ interface IActionViewItemWithMinimumWidth extends IActionViewItem {
 }
 // --- Start Positron ---
 import { windowStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
@@ -317,6 +318,10 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			viewContainersWorkspaceStateKey: windowStorageKey(AuxiliaryBarPart.viewContainersWorkspaceStateKey),
 			// The right column starts with no saved tabs while the New UI is on.
 			positronDefaultOrder: isNewUIEnabled() ? getRightColumnStartingOrder : undefined,
+			// Right column tabs can be closed while the New UI is on.
+			positronClosableTabs: isNewUIEnabled(),
+			// A view group that can show in an editor tab gets a tab menu item for it.
+			transformContextMenuActionsForComposite: isNewUIEnabled() ? (actions, compositeId) => this.positronTabMenuActions(actions, compositeId) : undefined,
 			// --- End Positron ---
 			icon: !this.configuration.showLabels,
 			orientation: ActionsOrientation.HORIZONTAL,
@@ -342,6 +347,19 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			compact: true
 		};
 	}
+
+	// --- Start Positron ---
+	private positronTabMenuActions(actions: IAction[], compositeId: string): IAction[] {
+		if (!isNewUIEnabled()) {
+			return actions;
+		}
+		return [...actions, toAction({
+			id: MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID,
+			label: localize('positron.newUI.moveToEditorArea', "Move to Editor Area"),
+			run: () => this.commandService.executeCommand(MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID, compositeId),
+		})];
+	}
+	// --- End Positron ---
 
 	private fillExtraContextMenuActions(actions: IAction[]): void {
 		const currentPositionRight = this.layoutService.getSideBarPosition() === Position.LEFT;

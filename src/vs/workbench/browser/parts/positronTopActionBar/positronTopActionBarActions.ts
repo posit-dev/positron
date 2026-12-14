@@ -10,7 +10,10 @@ import { IsSessionsWindowContext, PositronTopActionBarVisibleContext } from '../
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IWorkbenchLayoutService, LayoutSettings, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { mainWindow } from '../../../../base/browser/window.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 
 /**
  * The PositronToggleTopActionBarVisibilityAction.
@@ -34,13 +37,15 @@ export class PositronToggleTopActionBarVisibilityAction extends Action2 {
 			},
 			category: Categories.View,
 			f1: true,
+			// The New UI has no top bar.
+			precondition: PositronNewUIDisabledContext,
 			toggled: PositronTopActionBarVisibleContext,
 			menu: [{
 				id: MenuId.MenubarAppearanceMenu,
 				group: '1_workbench_layout',
 				order: 0,
-				// The Agents window has no Positron top action bar.
-				when: IsSessionsWindowContext.negate()
+				// The New UI and the Agents window have no Positron top action bar.
+				when: ContextKeyExpr.and(PositronNewUIDisabledContext, IsSessionsWindowContext.negate())
 			}]
 		});
 	}
@@ -49,7 +54,13 @@ export class PositronToggleTopActionBarVisibilityAction extends Action2 {
 	 * Runs the action.
 	 * @param accessor The ServicesAccessor.
 	 */
-	run(accessor: ServicesAccessor): Promise<void> {
+	async run(accessor: ServicesAccessor): Promise<void> {
+		// A keybinding or another command can run this past the precondition.
+		// The New UI keeps the bar hidden, so leave the user's setting alone.
+		if (isNewUIEnabled()) {
+			return;
+		}
+
 		const layoutService = accessor.get(IWorkbenchLayoutService);
 		const configurationService = accessor.get(IConfigurationService);
 
@@ -82,7 +93,9 @@ export class PositronFocusTopActionBarAction extends Action2 {
 			id: PositronFocusTopActionBarAction.ID,
 			title: { value: localize('positron.focusTopActionBar', "Focus Top Bar"), original: 'Focus Top Bar' },
 			category: Categories.View,
-			f1: true
+			f1: true,
+			// The New UI has no top bar.
+			precondition: PositronNewUIDisabledContext
 		});
 	}
 

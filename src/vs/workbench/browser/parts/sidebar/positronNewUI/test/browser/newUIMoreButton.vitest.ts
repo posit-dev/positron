@@ -3,38 +3,57 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { IMoreMenuViewSource, moreMenuActions } from '../../newUIMoreButton.js';
+import { Codicon } from '../../../../../../../base/common/codicons.js';
+import { CustomContextMenuItem } from '../../../../../positronComponents/customContextMenu/customContextMenuItem.js';
+import { CustomContextMenuSeparator } from '../../../../../positronComponents/customContextMenu/customContextMenuSeparator.js';
+import { moreMenuEntries, ViewGroupLabel } from '../../newUIMoreButton.js';
 
-/** View groups in the side bar, by id, with their title and view count. */
-function viewSource(groups: Record<string, { title: string; views: number }>): IMoreMenuViewSource {
-	return {
-		getViewContainersByLocation: () => Object.keys(groups).map(id => ({ id })),
-		getViewContainerById: id => groups[id] ? { id } : null,
-		getViewContainerModel: container => ({
-			title: groups[container.id].title,
-			activeViewDescriptors: Array.from({ length: groups[container.id].views }),
-		}),
-	};
-}
+const LABELS: Record<string, ViewGroupLabel> = {
+	files: { title: 'Files', icon: Codicon.files, openCommandId: 'workbench.view.explorer' },
+	publisher: { title: 'Posit Publisher', icon: undefined },
+	github: { title: 'GitHub', icon: Codicon.github },
+};
+
+const NO_KEYS = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
 
 describe('New UI More menu', () => {
-	it('lists the groups with views and no row of their own, and opens the one picked', () => {
+	/** Builds the menu and says what each entry is. */
+	function menu(core: string[], others: string[]) {
 		const opened: string[] = [];
-		const actions = moreMenuActions(viewSource({
-			'workbench.view.explorer': { title: 'Files', views: 3 },
-			'workbench.view.debug': { title: 'Run and Debug', views: 2 },
-			'workbench.view.testing': { title: 'Testing', views: 0 },
-			'workbench.view.extensions': { title: 'Extensions', views: 4 },
-		}), id => opened.push(id));
+		let editSidebarOpened = 0;
+		const entries = moreMenuEntries({ core, others }, id => LABELS[id], id => opened.push(id), () => editSidebarOpened++);
+		const shape = entries.map(entry => {
+			if (entry instanceof CustomContextMenuSeparator) {
+				return entry.title ? `-- ${entry.title}` : '--';
+			}
+			return entry instanceof CustomContextMenuItem ? entry.options.label : 'submenu';
+		});
+		const items = entries.filter(entry => entry instanceof CustomContextMenuItem);
+		return { shape, items, opened, editSidebar: () => editSidebarOpened };
+	}
 
-		actions[0].run();
-
-		expect({ labels: actions.map(action => action.label), opened }).toEqual({ labels: ['Run and Debug'], opened: ['workbench.view.debug'] });
+	it('lists the hidden top row views, then the other views under Extensions, then Edit Sidebar', () => {
+		expect(menu(['files'], ['publisher', 'github']).shape).toEqual(['Files', '-- Extensions', 'Posit Publisher', 'GitHub', '--', 'Edit Sidebar...']);
 	});
 
-	it('shows a disabled item when there is nothing to list', () => {
-		const actions = moreMenuActions(viewSource({ 'workbench.view.explorer': { title: 'Files', views: 3 } }), () => { });
+	it('holds only Edit Sidebar when no view is hidden and there are no other views', () => {
+		expect(menu([], []).shape).toEqual(['Edit Sidebar...']);
+	});
 
-		expect(actions.map(action => ({ label: action.label, enabled: action.enabled }))).toEqual([{ label: 'No Other Views', enabled: false }]);
+	it('a top row view runs its own command, so the menu shows its shortcut and opens it once', () => {
+		const { items, opened } = menu(['files'], []);
+
+		items[0].options.onSelected(NO_KEYS);
+
+		expect({ commandId: items[0].options.commandId, icon: items[0].options.icon, opened }).toEqual({ commandId: 'workbench.view.explorer', icon: 'files', opened: [] });
+	});
+
+	it('another view opens through the side bar, and Edit Sidebar opens the list', () => {
+		const { items, opened, editSidebar } = menu([], ['github']);
+
+		items[0].options.onSelected(NO_KEYS);
+		items[1].options.onSelected(NO_KEYS);
+
+		expect({ commandId: items[0].options.commandId, opened, editSidebar: editSidebar() }).toEqual({ commandId: undefined, opened: ['github'], editSidebar: 1 });
 	});
 });

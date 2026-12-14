@@ -16,6 +16,7 @@ import { FocusedViewContext } from '../../../../common/contextkeys.js';
 import { IWebview, IWebviewService } from '../../../webview/browser/webview.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { POSITRON_CONSOLE_VIEW_ID } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPositronViewGroupHost, positronHostedViewGroups } from '../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { okToTakeFocus } from '../../browser/components/consoleInputFocus.js';
 
 interface Scenario {
@@ -117,5 +118,22 @@ describe('okToTakeFocus', () => {
 	// between console session tabs.
 	it('takes focus when focus is already in the console view', () => {
 		expect(check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID } })).toBe(true);
+	});
+
+	// With the New UI off nothing hosts the Console, so the editor part always wins.
+	it('setting off: does not take focus when the editor part has focus, whatever the focused view', () => {
+		expect(check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID }, editorPartHasFocus: true })).toBe(false);
+	});
+
+	it('takes focus inside the Console when the Console is in an editor tab', () => {
+		positronHostedViewGroups.host = stubInterface<IPositronViewGroupHost>({ isHosted: groupId => groupId === POSITRON_CONSOLE_VIEW_ID });
+		try {
+			expect({
+				inTheConsole: check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID }, editorPartHasFocus: true }),
+				inAnotherEditor: check({ editorPartHasFocus: true }),
+			}).toEqual({ inTheConsole: true, inAnotherEditor: false });
+		} finally {
+			positronHostedViewGroups.host = undefined;
+		}
 	});
 });

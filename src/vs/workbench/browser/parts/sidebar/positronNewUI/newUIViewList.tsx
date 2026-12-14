@@ -6,7 +6,7 @@
 import './newUIViewList.css';
 
 // React.
-import { CSSProperties, useLayoutEffect, useRef } from 'react';
+import { CSSProperties, Fragment, useLayoutEffect, useRef } from 'react';
 
 // Other dependencies.
 import { asCSSUrl } from '../../../../../base/browser/cssValue.js';
@@ -27,9 +27,15 @@ const LIST_BORDER = 1;
 /** The space around the list box, in pixels. Keep in sync with newUIViewList.css. */
 const LIST_MARGIN = 8;
 
-/** The height the list needs for a number of view rows, with the More button under them. */
-export function viewListHeight(rowCount: number): number {
-	return LIST_MARGIN * 2 + LIST_BORDER * 2 + LIST_PADDING * 2 + (rowCount + 1) * VIEW_ROW_HEIGHT;
+/** The height of the line above the rows the user added, with the space around it. Keep in sync with newUIViewList.css. */
+const DIVIDER_HEIGHT = 9;
+
+/**
+ * The height the list needs for a number of view rows, with the More button under them.
+ * @param hasDivider Whether the rows include one the user added in Edit Sidebar.
+ */
+export function viewListHeight(rowCount: number, hasDivider: boolean): number {
+	return LIST_MARGIN * 2 + LIST_BORDER * 2 + LIST_PADDING * 2 + (rowCount + 1) * VIEW_ROW_HEIGHT + (hasDivider ? DIVIDER_HEIGHT : 0);
 }
 
 /** The id of the side bar content, which each row controls. */
@@ -50,6 +56,10 @@ export interface NewUIViewRow {
 	readonly icon: ThemeIcon | URI | undefined;
 	/** Whether this is the temporary row, for a view group without a row of its own. */
 	readonly temporary: boolean;
+	/** Whether the user added this row in Edit Sidebar. A line sits above the first such row. */
+	readonly pinned?: boolean;
+	/** The keyboard shortcut that opens the view group, as the user reads it. Undefined when it has none. */
+	readonly shortcut?: string;
 }
 
 interface NewUIViewListProps {
@@ -60,12 +70,12 @@ interface NewUIViewListProps {
 	readonly onOpenRow: (containerId: string, selected: boolean) => void;
 	/** Opens the More menu under the button. */
 	readonly onOpenMore: (anchor: HTMLElement) => void;
-	/** Receives the row that is the Tab stop, so Focus Activity Bar can focus it. */
+	/** Receives the row that is the Tab stop, or More when there are no rows, so Focus Activity Bar can focus it. */
 	readonly onTabStopRow?: (element: HTMLButtonElement | null) => void;
 }
 
 /** Draws a view group's icon. Extensions give a URI, drawn as a mask in the text color. */
-const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
+export const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
 	if (ThemeIcon.isThemeIcon(icon)) {
 		return <span aria-hidden='true' className={`positron-new-ui-row-icon ${ThemeIcon.asClassName(icon)}`} />;
 	}
@@ -79,36 +89,46 @@ const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
 
 /**
  * The view rows at the top of the left column: Files, Search, Source Control,
- * and the temporary row, then the More button. The rows follow the tabs
+ * the rows the user added, and the temporary row, then the More button. The
+ * user can hide any row in Edit Sidebar. The rows follow the tabs
  * pattern with manual activation: Up and Down move focus without opening, and
  * Enter, Space, or a click opens.
  */
 export const NewUIViewList = ({ rows, activeContainerId, onOpenRow, onOpenMore, onTabStopRow }: NewUIViewListProps) => {
 	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(rows.length);
 	const moreRef = useRef<HTMLButtonElement>(null);
-	const temporaryRowRef = useRef<HTMLButtonElement | null>(null);
-	const hasTemporaryRow = rows.some(row => row.temporary);
+	const rowElements = useRef(new Map<string, HTMLButtonElement>());
+	const rowKey = (row: NewUIViewRow) => row.temporary ? TEMPORARY_ROW_ID : row.containerId;
 
-	// Whether the temporary row has focus, read before this render removes it.
-	// A removed element does not reliably fire blur.
-	const temporaryRow = temporaryRowRef.current;
-	const temporaryRowHadFocus = !!temporaryRow && temporaryRow.ownerDocument.activeElement === temporaryRow;
+	// Which row has focus, read before this render can remove it. A removed
+	// element does not reliably fire blur.
+	let focusedKey: string | undefined;
+	for (const [key, element] of rowElements.current) {
+		if (element.ownerDocument.activeElement === element) {
+			focusedKey = key;
+		}
+	}
+	const focusedRowIsGone = focusedKey !== undefined && !rows.some(row => rowKey(row) === focusedKey);
 
-	// When the temporary row goes away while it has focus, focus would fall to
+	// A row can go away while it has focus: the temporary row when another
+	// view opens, or a row whose extension is turned off. Focus would fall to
 	// the page body. Move it to More, the next control.
 	useLayoutEffect(() => {
-		if (!hasTemporaryRow && temporaryRowHadFocus) {
+		if (focusedRowIsGone) {
 			moreRef.current?.focus();
 		}
-	}, [hasTemporaryRow, temporaryRowHadFocus]);
+	}, [focusedRowIsGone]);
 
 	// Tab enters the list on the selected row, or on the first row when no
 	// row is selected.
 	const tabStopId = rows.some(row => row.containerId === activeContainerId) ? activeContainerId : rows[0]?.containerId;
 
+	const firstPinnedIndex = rows.findIndex(row => row.pinned);
+
 	return (
 		<div className='positron-new-ui-view-list'>
-			<div
+			{/* A tab list with no tabs would be announced as an empty list, so it is left out. */}
+			{rows.length > 0 && <div
 				aria-label={localize('positron.newUI.viewList', "Views")}
 				aria-orientation='vertical'
 				className='positron-new-ui-view-tabs'
@@ -118,13 +138,16 @@ export const NewUIViewList = ({ rows, activeContainerId, onOpenRow, onOpenMore, 
 				{rows.map((row, index) => {
 					const selected = row.containerId === activeContainerId;
 					const setRef = rowRef(index);
-					return (
+					const key = rowKey(row);
+					return (<Fragment key={key}>
+						{index === firstPinnedIndex && <div className='positron-new-ui-row-divider' role='presentation' />}
 						<button
-							key={row.temporary ? TEMPORARY_ROW_ID : row.containerId}
 							ref={element => {
 								setRef(element);
-								if (row.temporary) {
-									temporaryRowRef.current = element;
+								if (element) {
+									rowElements.current.set(key, element);
+								} else {
+									rowElements.current.delete(key);
 								}
 								if (row.containerId === tabStopId) {
 									onTabStopRow?.(element);
@@ -136,17 +159,23 @@ export const NewUIViewList = ({ rows, activeContainerId, onOpenRow, onOpenMore, 
 							id={viewRowElementId(row.containerId, row.temporary)}
 							role='tab'
 							tabIndex={row.containerId === tabStopId ? 0 : -1}
-							title={row.title}
+							title={row.shortcut ? localize('positron.newUI.rowTitle', "{0} ({1})", row.title, row.shortcut) : row.title}
 							onClick={() => onOpenRow(row.containerId, selected)}
 						>
 							<RowIcon icon={row.icon} />
 							<span className='positron-new-ui-row-label'>{row.title}</span>
+							{row.shortcut && <span aria-hidden='true' className='positron-new-ui-row-shortcut'>{row.shortcut}</span>}
 						</button>
-					);
+					</Fragment>);
 				})}
-			</div>
+			</div>}
 			<button
-				ref={moreRef}
+				ref={element => {
+					moreRef.current = element;
+					if (rows.length === 0) {
+						onTabStopRow?.(element);
+					}
+				}}
 				aria-haspopup='menu'
 				className='positron-new-ui-row positron-new-ui-more'
 				title={localize('positron.newUI.moreTitle', "More Views")}
@@ -154,6 +183,7 @@ export const NewUIViewList = ({ rows, activeContainerId, onOpenRow, onOpenMore, 
 			>
 				<span aria-hidden='true' className='positron-new-ui-row-icon codicon codicon-ellipsis' />
 				<span className='positron-new-ui-row-label'>{localize('positron.newUI.more', "More")}</span>
+				<span aria-hidden='true' className='codicon codicon-chevron-right' />
 			</button>
 		</div>
 	);
