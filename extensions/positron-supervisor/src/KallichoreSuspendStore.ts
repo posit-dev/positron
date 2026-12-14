@@ -71,6 +71,11 @@ export class KallichoreSuspendStore implements positron.SuspendStoreProvider {
 		return toSuspendedSessionInfo(session);
 	}
 
+	/** Tells listeners that the store changed outside the server. */
+	notifyChanged() {
+		this._onDidChangeStore.fire();
+	}
+
 	dispose() {
 		this._onDidChangeStore.dispose();
 	}

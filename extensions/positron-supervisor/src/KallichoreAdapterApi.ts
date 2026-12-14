@@ -12,6 +12,7 @@ import { ClientHeartbeat, DefaultApi, ServerStatus, Status } from './kcclient/ap
 import { PositronSupervisorApi, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession } from './positron-supervisor';
 import { DisconnectedEvent, DisconnectReason, isSuspendedHere, KallichoreSession } from './KallichoreSession';
 import { KallichoreSuspendStore } from './KallichoreSuspendStore';
+import { deleteSuspendedSessions, expandPath, listSuspendedSessions, moveSuspendedSessions } from './suspendLocation';
 import { Barrier, PromiseHandles, withTimeout } from './async';
 import { LogStreamer } from './LogStreamer';
 import { createUniqueId, summarizeError, summarizeAxiosError } from './util';
@@ -417,6 +418,43 @@ export class KCApi implements PositronSupervisorApi {
 		const suspendStore = new KallichoreSuspendStore(() => this._api.api, () => this.ensureStarted());
 		this._context.subscriptions.push(suspendStore, positron.runtime.registerSuspendStoreProvider(suspendStore));
 
+		let suspendDir = this.suspendDir();
+		this._context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(async event => {
+			if (event.affectsConfiguration('kernelSupervisor.suspend.maxSizeMB') && this._started.isOpen()) {
+				try {
+					await this._api.api.setServerConfiguration({ suspend_max_bytes: this.suspendMaxBytes() });
+				} catch (err) {
+					this.log(`Failed to update the suspend store size limit: ${summarizeError(err)}`);
+				}
+				suspendStore.notifyChanged();
+			}
+			if (!event.affectsConfiguration('kernelSupervisor.suspend.location')) {
+				return;
+			}
+			const previousDir = suspendDir;
+			suspendDir = this.suspendDir();
+			if (path.resolve(previousDir) === path.resolve(suspendDir)) {
+				return;
+			}
+			// Every window sees the change; only the one it was made in asks
+			if (vscode.window.state.focused) {
+				await this.promptToRelocateSessions(previousDir, suspendDir);
+			}
+			if (this._started.isOpen()) {
+				try {
+					await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
+					await this._api.api.setServerConfiguration({ suspend_dir: suspendDir });
+				} catch (err) {
+					const message = isAxiosError(err) && err.response?.data?.message || summarizeError(err);
+					this.log(`Failed to change the suspend location to ${suspendDir}: ${message}`);
+					vscode.window.showWarningMessage(vscode.l10n.t(
+						'The kernel supervisor could not switch to the new suspend location now: {1}. It will use {0} the next time Positron starts.',
+						suspendDir, message));
+				}
+			}
+			suspendStore.notifyChanged();
+		}));
+
 		this._context.subscriptions.push(vscode.commands.registerCommand(COPY_MCP_DETAILS_COMMAND, () => {
 			return this._mcp.copyConnectionDetails();
 		}));
@@ -704,13 +742,11 @@ export class KCApi implements PositronSupervisorApi {
 
 		// Let sessions be suspended to a store on disk
 		if (config.get<boolean>('suspend.enabled', true)) {
-			const suspendDir = config.get<string>('suspend.location') ||
-				path.join(this._context.globalStorageUri.fsPath, 'suspended-sessions');
+			const suspendDir = this.suspendDir();
 			// Kallichore refuses a store that others can read, and creates it
 			// with mode 0700 when it is missing, so only the parent is made here.
 			await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
-			const maxBytes = config.get<number>('suspend.maxSizeMB', 5120) * 1024 * 1024;
-			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', maxBytes.toString(),
+			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', this.suspendMaxBytes().toString(),
 				'--shutdown-action', this.serverShutdownAction());
 		}
 
@@ -1211,6 +1247,59 @@ export class KCApi implements PositronSupervisorApi {
 	 *      grace period.
 	 * -1 Let the server run indefinitely.
 	 */
+	/** The folder that holds suspended sessions, from the settings. */
+	private suspendDir(): string {
+		const location = vscode.workspace.getConfiguration('kernelSupervisor').get<string>('suspend.location', '').trim();
+		return location ? expandPath(location) :
+			path.join(this._context.globalStorageUri.fsPath, 'suspended-sessions');
+	}
+
+	/** The most bytes suspended sessions may use, from the settings; 0 means no limit. */
+	private suspendMaxBytes(): number {
+		return vscode.workspace.getConfiguration('kernelSupervisor').get<number>('suspend.maxSizeMB', 5120) * 1024 * 1024;
+	}
+
+	/**
+	 * Asks what to do with the sessions suspended in a folder that is no
+	 * longer the suspend location: move them to the new one, delete them, or
+	 * leave them.
+	 */
+	private async promptToRelocateSessions(from: string, to: string): Promise<void> {
+		const ids = await listSuspendedSessions(from);
+		if (ids.length === 0) {
+			return;
+		}
+		const move: vscode.MessageItem = { title: vscode.l10n.t('Move') };
+		const remove: vscode.MessageItem = { title: vscode.l10n.t('Delete') };
+		const nothing: vscode.MessageItem = { title: vscode.l10n.t('Do Nothing'), isCloseAffordance: true };
+		const choice = await vscode.window.showWarningMessage(
+			ids.length === 1 ?
+				vscode.l10n.t('There is 1 suspended session in the previous location. What do you want to do with it?') :
+				vscode.l10n.t('There are {0} suspended sessions in the previous location. What do you want to do with them?', ids.length),
+			{
+				modal: true,
+				detail: vscode.l10n.t('Previous location: {0}\nNew location: {1}\n\nSessions left in the previous location can\'t be resumed until it is the suspend location again.', from, to),
+			},
+			move, remove, nothing);
+
+		let failed: string[];
+		if (choice === move) {
+			failed = await moveSuspendedSessions(ids, from, to);
+		} else if (choice === remove) {
+			failed = await deleteSuspendedSessions(ids, from);
+		} else {
+			return;
+		}
+		this.log(choice === move ?
+			`Moved ${ids.length - failed.length} of ${ids.length} suspended sessions from ${from} to ${to}` :
+			`Deleted ${ids.length - failed.length} of ${ids.length} suspended sessions from ${from}`);
+		if (failed.length > 0) {
+			vscode.window.showErrorMessage(choice === move ?
+				vscode.l10n.t('{0} of {1} suspended sessions could not be moved to {2}.', failed.length, ids.length, to) :
+				vscode.l10n.t('{0} of {1} suspended sessions could not be deleted from {2}.', failed.length, ids.length, from));
+		}
+	}
+
 	getShutdownHours(): number {
 		// In web mode, never set an idle timeout since the server is expected to
 		// be running for long periods of time.

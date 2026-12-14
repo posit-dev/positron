@@ -163,7 +163,7 @@
           "scope": "machine",
           "type": "string",
           "default": "",
-          "description": "%configuration.suspend.location.description%"
+          "markdownDescription": "%configuration.suspend.location.description%"
         },
         "kernelSupervisor.suspend.maxSizeMB": {
           "scope": "machine",

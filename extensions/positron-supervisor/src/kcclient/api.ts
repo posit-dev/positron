@@ -692,6 +692,10 @@ export interface ServerConfiguration {
      */
     'suspend_max_bytes'?: number;
     /**
+     * The directory that holds suspended sessions. Changing it is refused while a session is being suspended or resumed
+     */
+    'suspend_dir'?: string;
+    /**
      * Days after which suspended sessions are deleted; 0 means never
      */
     'suspend_expire_days'?: number;
