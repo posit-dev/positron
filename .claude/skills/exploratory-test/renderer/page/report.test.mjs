@@ -1430,6 +1430,15 @@ test('an Only in PR finding whose other main tries failed differently says so', 
 	assert.deepEqual(badgeTip(grouped(raced), 1), ['Only in branch', 'Didn&rsquo;t reproduce in the latest build in 2 of 3 tries; the other try failed differently (the old list).']);
 });
 
+test('a main failure the verifier overruled shows its reason, not the explorer\'s same-sounding description', () => {
+	const overruled = { step: 2, saw: 'the same empty list', same: false };
+	const at = (n, main) => ({ ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === n ? { ...f, main: { steps: [{ ...overruled, ...main }] }, mainDiffers: [{ step: 2, reason: 'main shows a load error, not an empty list.' }] } : f) });
+	const why = '(in review: main shows a load error, not an empty list)';
+	assert.deepEqual(badgeTip(grouped(at(1, { n: 1, m: 3 })), 1), ['Only in branch', `Didn&rsquo;t reproduce in the latest build in 2 of 3 tries; the other try failed differently ${why}.`]);
+	const unknown = { ...at(6, { n: 1, m: 1 }), verification: { ...REPLAYED.verification, origin: { 1: 'introduced', 2: 'inherited', 3: 'introduced' }, originReason: { ...REPLAYED.verification.originReason, 6: { reason: 'fails differently', detail: '' } } } };
+	assert.equal(badgeTip(grouped(unknown), 6)[1], `It also failed on the latest build, but differently ${why}, so this run can&rsquo;t say whether it&rsquo;s the same issue.`);
+});
+
 test('an Also in latest build finding that rests on main changed since the base shows what main did', () => {
 	const drifted = { ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === 2 ? { ...f, main: { steps: [{ step: 2, n: 2, m: 2, saw: 'the same empty list.', same: true }] } } : f), verification: { ...REPLAYED.verification, originRule: { 2: 'same failure despite drift' } } };
 	assert.deepEqual(badgeTip(grouped(drifted), 2), ['Also in latest build', 'Also reproduced in the latest build (2 of 2 tries): the same empty list. Main has changed in this area since this branch&rsquo;s base, so compare that with what happened here.']);

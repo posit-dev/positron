@@ -115,6 +115,8 @@ function findingFromJson(f, ownPr) {
 		dupes: (f.dupes ?? []).filter(d => Number(d?.issue) !== ownPr),
 		// The finding replayed on a build of main, which decides its Origin.
 		main: f.main ?? null,
+		// Main failures the verifier read as different from the finding, though the explorer called them the same.
+		mainDiffers: f.mainDiffers ?? null,
 		// The source that suggests the behavior is intended, when one does.
 		design: f.design ?? '',
 		designHtml: f.design ? inline(f.design) : '',

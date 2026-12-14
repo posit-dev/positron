@@ -378,13 +378,22 @@ const changeWord = report => (report.pr ? 'PR' : 'branch');
 const groupLabel = (report, group) => ({ pr: `Only in ${changeWord(report)}`, ex: 'Also in latest build', un: 'Unknown' })[group];
 const fewestTries = main => Math.min(...(main?.steps ?? []).map(s => s.m));
 
+/**
+ * How a main failure differed from the finding: the verifier's reason when it
+ * overruled the explorer's "same", since the explorer's `saw` then describes it as the same.
+ */
+const howDifferent = (f, s) => {
+	const reason = f.mainDiffers?.find(d => d.step === s.step)?.reason;
+	return escapeHtml((reason ? `in review: ${reason}` : s.saw ?? '').replace(/\.$/, ''));
+};
+
 /** An Introduced finding's main evidence, naming any tries that failed some other way. */
-function notSeenOnMain(main) {
-	const other = (main?.steps ?? []).find(s => s.n > 0);
+function notSeenOnMain(f) {
+	const other = (f.main?.steps ?? []).find(s => s.n > 0);
 	if (!other) {
-		return `Didn&rsquo;t reproduce in the latest build (0 of ${fewestTries(main)} tries).`;
+		return `Didn&rsquo;t reproduce in the latest build (0 of ${fewestTries(f.main)} tries).`;
 	}
-	return `Didn&rsquo;t reproduce in the latest build in ${other.m - other.n} of ${other.m} tries; ${other.n === 1 ? 'the other try' : `the other ${other.n} tries`} failed differently (${escapeHtml(other.saw ?? '')}).`;
+	return `Didn&rsquo;t reproduce in the latest build in ${other.m - other.n} of ${other.m} tries; ${other.n === 1 ? 'the other try' : `the other ${other.n} tries`} failed differently (${howDifferent(f, other)}).`;
 }
 /** A finding's rate on the change, `{ n, m }`, from its "N/M". */
 const rateOf = f => {
@@ -418,7 +427,7 @@ function groupEvidence(report, f, group, ki) {
 		}
 		return f.main?.missing?.length
 			? `Main doesn&rsquo;t have ${f.main.missing.map(escapeHtml).join(', ')} yet.`
-			: notSeenOnMain(f.main);
+			: notSeenOnMain(f);
 	}
 	if (group === 'ex') {
 		const failed = countsAsBug(f) ? ki?.fixFailed.get(f.n) : null;
@@ -451,7 +460,7 @@ function groupEvidence(report, f, group, ki) {
 	return {
 		'no main build': 'No build of main was available for this run.',
 		'not verified': 'Verification didn&rsquo;t finish, so this finding&rsquo;s comparison with main wasn&rsquo;t checked.',
-		'fails differently': `It also failed on the latest build, but differently (${escapeHtml(f.main?.steps?.find(s => s.n > 0)?.saw ?? '')}), so this run can&rsquo;t say whether it&rsquo;s the same issue.`,
+		'fails differently': `It also failed on the latest build, but differently (${howDifferent(f, f.main?.steps?.find(s => s.n > 0) ?? {})}), so this run can&rsquo;t say whether it&rsquo;s the same issue.`,
 		'could not run': detail ? `It couldn&rsquo;t run on the latest build: ${escapeHtml(detail.replace(/\.$/, ''))}.` : 'It couldn&rsquo;t run on the latest build.',
 		'drift': `Main has changed the code where the fix likely goes, so the latest build can&rsquo;t show how this behaved before this ${change}.`,
 		'drift unchecked': `It didn&rsquo;t reproduce on the latest build, but its cause wasn&rsquo;t traced, so main may have changed in this area since this ${change} started.`,
