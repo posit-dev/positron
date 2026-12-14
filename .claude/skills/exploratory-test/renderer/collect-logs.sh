@@ -50,9 +50,8 @@ fi
 # in every form the server writes them (a flag, a URL, a JS object, JSON).
 # Every process the server starts inherits the key, so a console can print it too.
 scrub() {
-	# The exact key first, then each of its lines, longest first, since a
-	# multi-line key prints line by line: the token is part of it, so blanking
-	# that first would hide it.
+	# The whole key, then each of its lines (a multi-line key can print line by
+	# line), longest first. The token is inside the key, so it goes after.
 	LICENSE="${POSITRON_LICENSE_KEY:-}" perl -pe '
 		BEGIN { @parts = sort { length($b) <=> length($a) } grep { length($_) >= 8 } ($ENV{LICENSE}, split(/\r?\n/, $ENV{LICENSE})) }
 		for my $p (@parts) { s/\Q$p\E/[REDACTED]/g }
