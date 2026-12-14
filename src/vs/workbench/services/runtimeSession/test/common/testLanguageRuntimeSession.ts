@@ -51,6 +51,7 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 
 	onDidChangeRuntimeState = this._onDidChangeRuntimeState.event;
 	onDidChangeRestoreProgress = this._onDidChangeRestoreProgress.event;
+	restoreProgress: IRuntimeRestoreProgress | undefined;
 	onDidCompleteStartup = this._onDidCompleteStartup.event;
 	onDidEncounterStartupFailure = this._onDidEncounterStartupFailure.event;
 	onDidReceiveRuntimeMessage = this._onDidReceiveRuntimeMessage.event;
@@ -405,6 +406,7 @@ export class TestLanguageRuntimeSession extends Disposable implements ILanguageR
 	}
 
 	setRestoreProgress(progress: IRuntimeRestoreProgress) {
+		this.restoreProgress = progress;
 		this._onDidChangeRestoreProgress.fire(progress);
 	}
 

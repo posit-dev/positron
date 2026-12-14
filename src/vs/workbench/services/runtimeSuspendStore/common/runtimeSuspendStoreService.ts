@@ -42,6 +42,7 @@ export interface IRuntimeSuspendedSessionInfo {
 	readonly lastUsed?: string;
 	readonly diskBytes?: number;
 	readonly memoryBytes?: number;
+	readonly objectCount?: number;
 	readonly skipped: readonly { name: string; type: string; reason: string }[];
 	readonly lastError?: string;
 	readonly runtimeMetadata?: ILanguageRuntimeMetadata;

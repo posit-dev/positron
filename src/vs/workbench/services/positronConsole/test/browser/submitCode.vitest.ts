@@ -23,6 +23,8 @@ import { ILanguageRuntimeMetadata, LanguageRuntimeSessionLocation, LanguageRunti
 import { IRuntimeSessionMetadata } from '../../../runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { mock } from '../../../../../base/test/common/mock.js';
 
 /** A no-op find widget so the instance's constructor can create one. */
 class TestConsoleFindWidgetFactory implements IConsoleFindWidgetFactory {
@@ -77,6 +79,7 @@ function createInstance(disposables: DisposableStore): {
 	const instantiationService = createModelServices(disposables, [
 		[IConsoleFindWidgetFactory, TestConsoleFindWidgetFactory],
 		[IConsoleErrorFollowupService, ConsoleErrorFollowupService],
+		[IRuntimeSuspendStoreService, new (mock<IRuntimeSuspendStoreService>())()],
 	]);
 	const languageService = instantiationService.get(ILanguageService);
 	const languageFeaturesService = instantiationService.get(ILanguageFeaturesService);

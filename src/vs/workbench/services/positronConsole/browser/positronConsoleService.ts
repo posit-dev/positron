@@ -42,6 +42,7 @@ import { RuntimeItemPendingInput } from './classes/runtimeItemPendingInput.js';
 import { RuntimeItemRestartButton } from './classes/runtimeItemRestartButton.js';
 import { RuntimeItemSuspend } from './classes/runtimeItemSuspend.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
+import { IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { ActivityItemErrorMessage } from './classes/activityItemErrorMessage.js';
 import { ActivityItemErrorSuggestion } from './classes/activityItemErrorSuggestion.js';
 import { IConsoleError, IConsoleErrorFollowupService } from '../common/consoleErrorFollowup.js';
@@ -51,7 +52,7 @@ import { ActivityItem, ActivityItemOutput, RuntimeItemActivity } from './classes
 import { ActivityItemInput, ActivityItemInputState } from './classes/activityItemInput.js';
 import { ActivityItemStream, ActivityItemStreamType } from './classes/activityItemStream.js';
 import { CONSOLE_TABS_ENABLED_SETTING_ID, CodeSubmissionResult, DidNavigateInputHistoryUpEventArgs, FocusInputOptions, IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID, PositronConsoleState, SessionAttachMode } from './interfaces/positronConsoleService.js';
-import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageError, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageOutputData, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, IRuntimeSuspendProgress, RuntimeOutputKind, RuntimeState, RUNTIME_CODE_INCOMPLETE_ERROR, RUNTIME_EXECUTION_CANCELLED_ERROR, formatLanguageRuntimeMetadata, formatLanguageRuntimeSession } from '../../languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageError, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageOutputData, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeOutputKind, RuntimeState, RUNTIME_CODE_INCOMPLETE_ERROR, RUNTIME_EXECUTION_CANCELLED_ERROR, formatLanguageRuntimeMetadata, formatLanguageRuntimeSession } from '../../languageRuntime/common/languageRuntimeService.js';
 import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionStartReason, RESUME_SESSION_COMMAND_ID, RuntimeStartMode, SessionStartReasonId } from '../../runtimeSession/common/runtimeSessionService.js';
 import { UiFrontendEvent } from '../../languageRuntime/common/positronUiComm.js';
 import { IRuntimeStartupService, ISessionRestoreFailedEvent, SerializedSessionMetadata } from '../../runtimeStartup/common/runtimeStartupService.js';
@@ -101,6 +102,28 @@ const formatTimestamp = (timestamp: Date) => {
 	const toFourDigits = (v: number) => v < 10 ? `000${v}` : v < 1000 ? `0${v}` : v;
 	return `${toTwoDigits(timestamp.getHours())}:${toTwoDigits(timestamp.getMinutes())}:${toTwoDigits(timestamp.getSeconds())}.${toFourDigits(timestamp.getMilliseconds())}`;
 };
+
+/**
+ * Formats a size, or a loaded size and a total in the total's unit, e.g.
+ * "409MB" or "200/409MB".
+ */
+function formatBytes(total: number, loaded?: number): string {
+	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+	const exponent = Math.min(Math.floor(Math.log(Math.max(total, 1)) / Math.log(ByteSize.KB)), units.length - 1);
+	const format = (bytes: number) => {
+		const value = bytes / ByteSize.KB ** exponent;
+		return String(Number(value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)));
+	};
+	const amount = loaded === undefined ? format(total) : `${format(loaded)}/${format(total)}`;
+	return `${amount}${units[exponent]}`;
+}
+
+/**
+ * Whether a resumed session's saved state is still loading.
+ */
+function isRestoring(progress: IRuntimeRestoreProgress | undefined): progress is IRuntimeRestoreProgress {
+	return progress?.state === 'preparing' || progress?.state === 'loading';
+}
 
 /**
  * Gets why a console is being started to run code when no console for the
@@ -1837,6 +1860,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		@IModelService private readonly _modelService: IModelService,
 		@ILanguageService private readonly _languageService: ILanguageService,
 		@ILogService private readonly _logService: ILogService,
+		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService,
 	) {
 		// Call the base class's constructor.
 		super();
@@ -3427,14 +3451,51 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	/**
 	 * Shows that the session is suspended, with Resume and Delete actions.
 	 */
-	private showSuspended(session: ILanguageRuntimeSession) {
+	private async showSuspended(session: ILanguageRuntimeSession) {
 		this.clearStartingItem();
-		this.setSuspendItem(new RuntimeItemSuspend(generateUuid(),
-			localize('positronConsole.suspended', "{0} is suspended. Its data is saved on disk.", session.dynState.sessionName),
-			session.sessionId, [
-			{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
-			{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID }
-		]));
+		const name = session.dynState.sessionName;
+		const show = (message: string) => {
+			const item = new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [
+				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
+				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID }
+			]);
+			this.setSuspendItem(item);
+			return item;
+		};
+		const item = show(localize('positronConsole.suspended', "{0} is suspended. Its data is saved on disk.", name));
+
+		// Add the size of the saved state once the store reports it.
+		const records = await this._suspendStoreService.listSuspendedSessions().catch(() => []);
+		const record = records.find(r => r.sessionId === session.sessionId);
+		if (record?.objectCount === undefined || record.diskBytes === undefined ||
+			!this._runtimeItems.includes(item)) {
+			return;
+		}
+		const size = formatBytes(record.diskBytes);
+		show(record.objectCount === 1 ?
+			localize('positronConsole.suspendedSizeOne', "{0} is suspended. Its data is saved on disk (1 object, {1}).", name, size) :
+			localize('positronConsole.suspendedSize', "{0} is suspended. Its data is saved on disk ({1} objects, {2}).", name, record.objectCount, size));
+	}
+
+	/**
+	 * Shows how much of a resumed session's saved state has loaded on the
+	 * resuming item, and marks the session resumed once loading ends.
+	 */
+	private showRestoreProgress(progress: IRuntimeRestoreProgress | undefined) {
+		const index = this._runtimeItems.findIndex(i =>
+			i instanceof RuntimeItemStarting && i.attachMode === SessionAttachMode.Resuming);
+		if (index < 0) {
+			return;
+		}
+		if (isRestoring(progress)) {
+			this._runtimeItems[index] = new RuntimeItemStarting(this._runtimeItems[index].id,
+				localize('positronConsole.resumingProgress', "{0} resuming ({1})",
+					this.sessionName, formatBytes(progress.total_bytes, progress.loaded_bytes)),
+				SessionAttachMode.Resuming);
+			this._onDidChangeRuntimeItemsEmitter.fire();
+		} else if (this._state !== PositronConsoleState.Starting) {
+			this.replaceStartingItem();
+		}
 	}
 
 	private setRestoringObject(object: { name: string; bytes: number } | undefined) {
@@ -3460,6 +3521,43 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			return;
 		}
 		this._onDidChangeRuntimeItemsEmitter.fire();
+	}
+
+	/**
+	 * Replaces the starting item with one in the past tense of its attach mode.
+	 */
+	private replaceStartingItem() {
+		for (let i = this._runtimeItems.length - 1; i >= 0; i--) {
+			if (this._runtimeItems[i] instanceof RuntimeItemStarting) {
+				const runtimeItem = this._runtimeItems[i] as RuntimeItemStarting;
+				let msg = '';
+				// Create a localized message from the past
+				// tense of the attach mode.
+				switch (runtimeItem.attachMode) {
+					case SessionAttachMode.Starting:
+					case SessionAttachMode.Switching:
+						msg = localize('positronConsole.started', "{0} started.", this.sessionName);
+						break;
+					case SessionAttachMode.Restarting:
+						msg = localize('positronConsole.restarted', "{0} restarted.", this.sessionName);
+						break;
+					case SessionAttachMode.Resuming:
+						msg = localize('positronConsole.resumed', "{0} resumed.", this.sessionName);
+						break;
+					case SessionAttachMode.Connected:
+						msg = localize('positronConsole.connected', "{0} connected.", this.sessionName);
+						break;
+				}
+				if (msg) {
+					this._runtimeItems[i] = new RuntimeItemStarted(
+						generateUuid(), msg);
+					this._onDidChangeRuntimeItemsEmitter.fire();
+				} else {
+					this._runtimeItems.splice(i, 1);
+					this._onDidChangeRuntimeItemsEmitter.fire();
+				}
+			}
+		}
 	}
 
 	/**
@@ -3521,36 +3619,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 					// Remove the starting runtime item when we transition from starting to running.
 					case PositronConsoleState.Starting:
 					case PositronConsoleState.Busy:
-						for (let i = this._runtimeItems.length - 1; i >= 0; i--) {
-							if (this._runtimeItems[i] instanceof RuntimeItemStarting) {
-								const runtimeItem = this._runtimeItems[i] as RuntimeItemStarting;
-								let msg = '';
-								// Create a localized message from the past
-								// tense of the attach mode.
-								switch (runtimeItem.attachMode) {
-									case SessionAttachMode.Starting:
-									case SessionAttachMode.Switching:
-										msg = localize('positronConsole.started', "{0} started.", this.sessionName);
-										break;
-									case SessionAttachMode.Restarting:
-										msg = localize('positronConsole.restarted', "{0} restarted.", this.sessionName);
-										break;
-									case SessionAttachMode.Resuming:
-										msg = localize('positronConsole.resumed', "{0} resumed.", this.sessionName);
-										break;
-									case SessionAttachMode.Connected:
-										msg = localize('positronConsole.connected', "{0} connected.", this.sessionName);
-										break;
-								}
-								if (msg) {
-									this._runtimeItems[i] = new RuntimeItemStarted(
-										generateUuid(), msg);
-									this._onDidChangeRuntimeItemsEmitter.fire();
-								} else {
-									this._runtimeItems.splice(i, 1);
-									this._onDidChangeRuntimeItemsEmitter.fire();
-								}
-							}
+						// A resumed session is still resuming while its saved state loads.
+						if (!isRestoring(this._session?.restoreProgress)) {
+							this.replaceStartingItem();
 						}
 						break;
 
@@ -3752,6 +3823,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			const restoringTimer = this._runtimeDisposableStore.add(new MutableDisposable());
 			let current: string | undefined;
 			this._runtimeDisposableStore.add(this._session.onDidChangeRestoreProgress(progress => {
+				this.showRestoreProgress(progress);
 				if (progress?.current?.name === current) {
 					return;
 				}

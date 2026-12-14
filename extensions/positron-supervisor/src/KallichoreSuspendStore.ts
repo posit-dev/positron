@@ -87,6 +87,7 @@ function toSuspendedSessionInfo(session: ActiveSession): positron.SuspendedSessi
 		lastUsed: suspend.last_used,
 		diskBytes: suspend.disk_bytes,
 		memoryBytes: suspend.memory_bytes_at_suspend,
+		objectCount: suspend.object_count,
 		skipped: (suspend.skipped ?? []).map(o => ({ name: o.name, type: o.type ?? '', reason: o.reason ?? '' })),
 		lastError: suspend.last_error,
 		runtimeMetadata: metadata.runtimeMetadata,

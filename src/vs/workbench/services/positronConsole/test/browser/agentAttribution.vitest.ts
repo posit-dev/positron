@@ -18,6 +18,8 @@ import { ConsoleErrorFollowupService, IConsoleErrorFollowupService } from '../..
 import { ILanguageRuntimeCodeExecutedEvent } from '../../common/positronConsoleCodeExecution.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeOnlineState, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeSessionMetadata } from '../../../runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { mock } from '../../../../../base/test/common/mock.js';
 
 /** A no-op find widget so the instance's constructor can create one. */
 class TestConsoleFindWidgetFactory implements IConsoleFindWidgetFactory {
@@ -75,6 +77,7 @@ function createInstance(disposables: DisposableStore): {
 	const instantiationService = createModelServices(disposables, [
 		[IConsoleFindWidgetFactory, TestConsoleFindWidgetFactory],
 		[IConsoleErrorFollowupService, ConsoleErrorFollowupService],
+		[IRuntimeSuspendStoreService, new (mock<IRuntimeSuspendStoreService>())()],
 	]);
 	disposables.add(instantiationService.get(ILanguageService).registerLanguage({ id: 'r' }));
 	// The model service is created lazily; force it so the instance can use it.

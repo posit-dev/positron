@@ -518,6 +518,9 @@ declare module 'positron' {
 		/** Bytes of memory the session used when it was suspended */
 		memoryBytes?: number;
 
+		/** The number of objects saved */
+		objectCount?: number;
+
 		/** Objects that were not saved */
 		skipped: { name: string; type: string; reason: string }[];
 

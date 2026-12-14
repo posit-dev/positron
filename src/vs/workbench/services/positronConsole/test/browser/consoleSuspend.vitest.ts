@@ -16,23 +16,29 @@ import { IRuntimeSessionService } from '../../../runtimeSession/common/runtimeSe
 import { IRuntimeStartupService } from '../../../runtimeStartup/common/runtimeStartupService.js';
 import { createTestLanguageRuntimeMetadata, startTestLanguageRuntimeSession } from '../../../runtimeSession/test/common/testRuntimeSessionService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { RuntimeItemStandard } from '../../browser/classes/runtimeItemStandard.js';
 import { RuntimeItemSuspend } from '../../browser/classes/runtimeItemSuspend.js';
 import { PositronConsoleService, scrollbackSizeSettingId } from '../../browser/positronConsoleService.js';
 import { IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, PositronConsoleState } from '../../browser/interfaces/positronConsoleService.js';
 
 describe('Positron - console suspend and resume', () => {
+	let suspendRecords: Partial<IRuntimeSuspendedSessionInfo>[] = [];
 	const ctx = createLightTestContainer()
 		.withRuntimeServices()
 		.stub(IRuntimeStartupService, {
 			getRestoredSessions: () => Promise.resolve([]),
 			onSessionRestoreFailure: Event.None,
 		})
+		.stub(IRuntimeSuspendStoreService, {
+			listSuspendedSessions: async () => suspendRecords as IRuntimeSuspendedSessionInfo[],
+		})
 		// The console service tracks the console view's visibility.
 		.stub(IViewsService, new TestViewsService())
 		.stub(IConsoleFindWidgetFactory, {
 			createFindWidget: () => stubInterface<IConsoleFindWidget>({
 				onDidHide: Event.None,
+				refreshSearch: () => { },
 				dispose: () => { },
 			}),
 		})
@@ -42,6 +48,7 @@ describe('Positron - console suspend and resume', () => {
 	let runtime: ILanguageRuntimeMetadata;
 
 	beforeEach(() => {
+		suspendRecords = [];
 		const configService = ctx.instantiationService.get(IConfigurationService) as TestConfigurationService;
 		configService.setUserConfiguration('interpreters.startupBehavior', LanguageStartupBehavior.Auto);
 		// Without a scrollback budget the console trims every item but the newest.
@@ -107,6 +114,16 @@ describe('Positron - console suspend and resume', () => {
 			.toEqual({ whileSuspending: [['Cancel']], suspended: [['Resume', 'Delete']], state: PositronConsoleState.Suspended });
 	});
 
+	it('shows the number and size of the saved objects once suspended', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		suspendRecords = [{ sessionId: session.sessionId, objectCount: 5, diskBytes: 409 * 1024 * 1024 }];
+
+		await ctx.instantiationService.get(IRuntimeSessionService).suspendSession(session.sessionId, false);
+
+		await vi.waitFor(() => expect(consoleText(consoleInstance))
+			.toContain(`${runtime.runtimeName} is suspended. Its data is saved on disk (5 objects, 409MB).`));
+	});
+
 	it('removes the suspend item when a suspend is cancelled', async () => {
 		const { session, consoleInstance } = await startConsoleSession();
 
@@ -152,5 +169,24 @@ describe('Positron - console suspend and resume', () => {
 
 		expect({ suspend: suspendItems(consoleInstance), resumed: consoleText(consoleInstance).includes(`${runtime.runtimeName} resumed.`) })
 			.toEqual({ suspend: [], resumed: true });
+	});
+
+	it('shows the bytes loaded while resuming, and resumed once loading ends', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		const sessionService = ctx.instantiationService.get(IRuntimeSessionService);
+		await sessionService.suspendSession(session.sessionId, false);
+		const progress = { state: 'loading', total_bytes: 409 * 1024 * 1024, loaded_bytes: 0, total_objects: 5, loaded_objects: 0, failed_objects: 0 } as const;
+		session.setRestoreProgress(progress);
+
+		await sessionService.resumeSession(session.sessionId);
+		await vi.waitFor(() => expect(consoleInstance.state).toBe(PositronConsoleState.Ready));
+		session.setRestoreProgress({ ...progress, loaded_bytes: 200 * 1024 * 1024, loaded_objects: 2 });
+		const whileLoading = consoleText(consoleInstance);
+		session.setRestoreProgress({ ...progress, state: 'complete', loaded_bytes: progress.total_bytes, loaded_objects: 5 });
+
+		expect({
+			whileLoading: whileLoading.includes(`${runtime.runtimeName} resuming (200/409MB)`),
+			resumed: consoleText(consoleInstance).includes(`${runtime.runtimeName} resumed.`),
+		}).toEqual({ whileLoading: true, resumed: true });
 	});
 });
