@@ -385,7 +385,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 					localize('positron.console.suspendInstance', "Suspend"),
 				tooltip: '',
 				class: undefined,
-				enabled: suspended || consoleState === PositronConsoleState.Ready || consoleState === PositronConsoleState.Busy,
+				enabled: suspended || consoleState === PositronConsoleState.Ready,
 				run: () => services.commandService.executeCommand(
 					suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID, positronConsoleInstance.sessionId)
 			});

@@ -23,27 +23,28 @@ export interface ViewEmptyStateProps {
 	readonly icon: string;
 	/** One sentence that says what appears in the view. */
 	readonly message: string;
-	/** The docs page for the view, as a path under the docs site. */
-	readonly docsPath: string;
+	/** The docs page for the view, as a path under the docs site. Without one, there is no docs button. */
+	readonly docsPath?: string;
 	/**
 	 * The accessible name of the docs button. Several views can show this
 	 * component at once, and each button has the same visible label, so this
 	 * name has to say which view it is for.
 	 */
-	readonly docsAriaLabel: string;
+	readonly docsAriaLabel?: string;
 }
 
 /**
  * ViewEmptyState component. What a view shows when it has nothing to show yet:
- * an icon, a sentence, and a button that opens the view's documentation.
+ * an icon, a sentence, and optionally a button that opens the view's documentation.
  * @param props A ViewEmptyStateProps that contains the component properties.
  * @returns The rendered component.
  */
 export const ViewEmptyState = (props: ViewEmptyStateProps) => {
 	const services = usePositronReactServicesContext();
+	const { docsPath } = props;
 
-	const openDocs = async () => {
-		const url = services.get(IPositronDocsService).getUrl(props.docsPath);
+	const openDocs = async (docsPath: string) => {
+		const url = services.get(IPositronDocsService).getUrl(docsPath);
 		await services.openerService.open(URI.parse(url));
 	};
 
@@ -52,10 +53,12 @@ export const ViewEmptyState = (props: ViewEmptyStateProps) => {
 		<div className='view-empty-state'>
 			<span aria-hidden='true' className={`view-empty-state-icon codicon codicon-${props.icon}`} />
 			<div className='view-empty-state-message'>{props.message}</div>
-			<Button ariaLabel={props.docsAriaLabel} className='view-empty-state-action border' onPressed={openDocs}>
-				<span aria-hidden='true' className='view-empty-state-action-icon codicon codicon-link-external' />
-				{viewDocumentation}
-			</Button>
+			{docsPath !== undefined &&
+				<Button ariaLabel={props.docsAriaLabel} className='view-empty-state-action border' onPressed={() => openDocs(docsPath)}>
+					<span aria-hidden='true' className='view-empty-state-action-icon codicon codicon-link-external' />
+					{viewDocumentation}
+				</Button>
+			}
 		</div>
 	);
 };

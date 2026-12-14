@@ -3461,7 +3461,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		const show = (message: string) => {
 			const item = new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [
 				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
-				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID }
+				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID, destructive: true }
 			]);
 			this.setSuspendItem(item);
 			return item;

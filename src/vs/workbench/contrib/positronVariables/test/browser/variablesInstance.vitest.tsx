@@ -18,6 +18,7 @@ import { IPositronVariablesService } from '../../../../services/positronVariable
 import { TestPositronVariablesInstance } from '../../../../services/positronVariables/test/common/testPositronVariablesInstance.js';
 import { PositronVariablesContextProvider } from '../../browser/positronVariablesContext.js';
 import { VariablesInstance } from '../../browser/components/variablesInstance.js';
+import { IRuntimeSuspendStoreService, IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 
 describe('VariablesInstance', () => {
 	const ctx = createTestContainer()
@@ -28,6 +29,12 @@ describe('VariablesInstance', () => {
 			onDidStartPositronVariablesInstance: Event.None,
 			onDidStopPositronVariablesInstance: Event.None,
 			onDidChangeActivePositronVariablesInstance: Event.None,
+		})
+		.stub(IRuntimeSuspendStoreService, {
+			onDidChangeStore: Event.None,
+			listSuspendedSessions: async () => [
+				stubInterface<IRuntimeSuspendedSessionInfo>({ sessionId: 'r', objectCount: 5, diskBytes: 409 * 1024 * 1024 }),
+			],
 		})
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
@@ -98,11 +105,12 @@ describe('VariablesInstance', () => {
 		expect(executeCommand).toHaveBeenCalledWith(RESUME_SESSION_COMMAND_ID, 'r');
 	});
 
-	it('says variables are unavailable instead of loading while suspended', () => {
+	it('describes the saved objects instead of loading while suspended', async () => {
 		renderInstances(['r'], 'r', RuntimeState.Suspended);
 
-		expect(screen.getByText('Variables are not available while this session is suspended.')).toBeInTheDocument();
+		expect(await screen.findByText('5 suspended objects (409MB)')).toBeInTheDocument();
 		expect(screen.queryByText('...')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'View documentation for the Variables pane' })).not.toBeInTheDocument();
 	});
 
 	it('offers to discard objects that failed to restore', async () => {

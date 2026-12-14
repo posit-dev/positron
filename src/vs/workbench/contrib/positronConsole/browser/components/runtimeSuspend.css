@@ -20,3 +20,13 @@
 .monaco-workbench button.runtime-suspend-action:hover {
 	background-color: var(--vscode-button-hoverBackground);
 }
+
+.monaco-workbench button.runtime-suspend-action.destructive {
+	color: var(--vscode-statusBarItem-errorForeground);
+	background-color: var(--vscode-statusBarItem-errorBackground);
+}
+
+.monaco-workbench button.runtime-suspend-action.destructive:hover {
+	background-color: var(--vscode-statusBarItem-errorBackground);
+	opacity: 0.9;
+}

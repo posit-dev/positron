@@ -597,7 +597,9 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 			onWheel={keepWheelFromWorkbench}
 		>
 			{!variableEntries.length ?
-				<VariablesEmpty initializing={initializing} suspended={suspended} /> :
+				<VariablesEmpty
+					initializing={initializing}
+					suspendedSessionId={suspended ? props.positronVariablesInstance.session.sessionId : undefined} /> :
 				<List
 					ref={listRef}
 					className='list positron-scrollbar'

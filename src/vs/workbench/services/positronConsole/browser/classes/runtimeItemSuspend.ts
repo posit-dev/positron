@@ -11,6 +11,7 @@ import { RuntimeItemStandard } from './runtimeItemStandard.js';
 export interface RuntimeItemSuspendAction {
 	readonly label: string;
 	readonly commandId: string;
+	readonly destructive?: boolean;
 }
 
 /**

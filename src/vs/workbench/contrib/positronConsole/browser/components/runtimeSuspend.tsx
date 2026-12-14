@@ -30,7 +30,7 @@ export const RuntimeSuspend = memo((props: RuntimeSuspendProps) => {
 				{props.runtimeItemSuspend.actions.map(action =>
 					<button
 						key={action.label}
-						className='monaco-text-button runtime-suspend-action'
+						className={`monaco-text-button runtime-suspend-action${action.destructive ? ' destructive' : ''}`}
 						onClick={e => {
 							e.currentTarget.disabled = true;
 							services.commandService.executeCommand(action.commandId, props.runtimeItemSuspend.sessionId);
