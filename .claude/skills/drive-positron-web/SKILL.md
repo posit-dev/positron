@@ -162,7 +162,7 @@ Stop the server using the PID reported by `start-web.sh`:
 kill "$PID"
 ```
 
-On Windows the reported PID is the server's Windows PID, which `kill` cannot use. Stop the server and its child processes with:
+On Windows the reported PID is the Windows PID of the launcher, which `kill` cannot use. The server is in its process tree, so stop all of it with:
 
 ```bash
 taskkill //PID "$PID" //T //F

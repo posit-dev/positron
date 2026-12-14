@@ -84,15 +84,20 @@ case "$(uname -s)" in
 	*) IS_WINDOWS=0 ;;
 esac
 
-# Prints the Windows PID of the process listening on the port, if any. Git Bash
-# has no lsof, and the PID of a background job there is an MSYS one that neither
-# `kill` in a later shell nor taskkill can use.
-windows_listener_pid() {
-	netstat -ano -p TCP | tr -d '\r' | awk -v port=":$PORT" '$4 == "LISTENING" && $2 ~ port"$" { print $5; exit }'
-}
+if [[ ! "$PORT" =~ ^[0-9]+$ ]]; then
+	echo "[start-web] --port must be a number, got: $PORT" >&2
+	exit 2
+fi
 
+# Git Bash has no lsof. Ask Windows for listeners on the port instead of parsing
+# netstat: its state column is translated on a localized Windows, and an IPv6
+# listener (Docker Desktop publishes ports that way) needs a second query there.
+# The server binds 127.0.0.1, so it would start beside an IPv6 listener, and
+# `localhost` in the browser could then reach the other one.
 if [[ "$IS_WINDOWS" == "1" ]]; then
-	PORT_OWNER="$(windows_listener_pid)"
+	PORT_OWNER="$(powershell -NoProfile -NonInteractive -Command \
+		"@(Get-NetTCPConnection -LocalPort $PORT -State Listen -ErrorAction SilentlyContinue).OwningProcess -join ' '" \
+		2>/dev/null | tr -d '\r' || true)"
 else
 	PORT_OWNER="$(lsof -ti ":$PORT" 2>/dev/null || true)"
 fi
@@ -159,13 +164,25 @@ if [[ "$READY" != "1" ]]; then
 	exit 1
 fi
 
-# On Windows, report the server's own Windows PID so the caller can stop it
-# with taskkill. $PID there is the MSYS PID of the launcher shell.
+# On Windows, $PID is an MSYS PID, which `kill` in a later shell and taskkill
+# cannot use. Report the launcher's Windows PID instead: the server is in its
+# process tree, so `taskkill //PID <pid> //T //F` stops all of it.
 REPORT_PID="$PID"
 if [[ "$IS_WINDOWS" == "1" ]]; then
-	REPORT_PID="$(windows_listener_pid)"
-	if [[ -z "$REPORT_PID" ]]; then
-		echo "[start-web] serving, but no process is listening on port $PORT." >&2
+	REPORT_PID="$(cat "/proc/$PID/winpid" 2>/dev/null || true)"
+	if [[ ! "$REPORT_PID" =~ ^[0-9]+$ ]]; then
+		# Without it the caller cannot stop the server, so stop it here. The
+		# server outlives `kill "$PID"`, so find it by the address it binds.
+		echo "[start-web] could not read the launcher's Windows PID; stopping the server." >&2
+		SERVER_PID="$(powershell -NoProfile -NonInteractive -Command \
+			"@(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $PORT -State Listen -ErrorAction SilentlyContinue).OwningProcess -join ' '" \
+			2>/dev/null | tr -d '\r' || true)"
+		if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && taskkill //PID "$SERVER_PID" //T //F >/dev/null 2>&1; then
+			echo "[start-web] stopped. Log: $LOG_FILE" >&2
+		else
+			echo "[start-web] could not stop it. It is still serving $URL; log: $LOG_FILE" >&2
+		fi
+		kill "$PID" 2>/dev/null || true
 		exit 1
 	fi
 fi
