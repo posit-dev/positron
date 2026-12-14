@@ -83,7 +83,7 @@ npm run test-extension -- -l positron-duckdb --grep "filter"
 
 ### 3. Development Cycle
 1. Edit code in `extensions/positron-duckdb/src/`
-2. Watch for compilation completion in daemon output
+2. Run `npm run build-check` and fix any compile errors
 3. Run tests to verify changes
 4. Debug using test data in `extensions/positron-duckdb/src/test/data/`
 
