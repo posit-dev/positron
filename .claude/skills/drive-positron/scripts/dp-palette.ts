@@ -7,6 +7,7 @@
 // and open-file, a workspace file through Quick Open. Their .sh files are
 // wrappers.
 
+import { homedir } from 'os';
 import { basename, dirname } from 'path';
 import { Exit, inPage, log, mod, parse, pause, usage, type Json, type PageFn } from './dp-lib.ts';
 
@@ -84,14 +85,14 @@ function openFile(session: string, file: string): Json {
 	const name = basename(file);
 	const folder = dirname(file) === '.' ? '' : dirname(file);
 	// runs in run-code
-	const fn: PageFn<{ file: string; name: string; folder: string; mod: string }> = async (page, a, lib) => {
+	const fn: PageFn<{ file: string; name: string; folder: string; mod: string; home: string }> = async (page, a, lib) => {
 		await lib.closeQuickInput();
 		await lib.blur();
 		const o = await lib.openQuickInput(a.mod + '+p', a.file, 'Quick Open');
 		if (!o.ok) { return o; }
 		// The folder narrows the rows: with b/report.qmd and report.qmd both open,
 		// the name alone matches several.
-		const p = await lib.pick({ exact: a.name, ...(a.folder ? { folder: a.folder } : { settle: ['root'] }) });
+		const p = await lib.pick({ exact: a.name, home: a.home, ...(a.folder ? { folder: a.folder } : { settle: ['root'] }) });
 		if (!p.ok) { await lib.closeQuickInput(); return { ...p, hint: 'pass the file with its folder, such as rapp/app.R, when several share the name' }; }
 		await lib.clickRow(p.row);
 		// The active tab must be this file, by its path when the tab has one (two
@@ -100,20 +101,24 @@ function openFile(session: string, file: string): Json {
 		// Quick Open's folder is relative to the workspace on the desktop app, and the
 		// full path on Positron Web (~/... under home); a full path must be the file's whole path.
 		const cfg = await lib.windowConfig();
-		const desc = lib.untildify((p.row.description ?? '').replace(/\\/g, '/'), cfg?.folder?.path ?? '');
+		const desc = lib.untildify((p.row.description ?? '').replace(/\\/g, '/'), a.home);
 		const full = /^(\/|[A-Za-z]:)/.test(desc);
 		// As read() puts the tab's path: c:/x for C:\x.
 		const want = full ? `${desc.replace(/\/$/, '')}/${a.name}`.replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`)
 			: ((desc ? desc.replace(/^.* /, '') + '/' : '') + a.name);
-		const read = () => page.evaluate(({ n, group, label, rootPath }) => {
-			const t = document.querySelector(`${group.active} ${group.activeTab}`);
-			const shown = t?.querySelector(label.name)?.textContent ?? '';
-			const path = (t?.querySelector(label.icon)?.getAttribute('aria-label') ?? '').split(' \u2022 ')[0];
-			const named = [shown, t?.getAttribute('title') ?? '', t?.getAttribute('aria-label') ?? ''].some(x => x === n || x.includes(n));
+		const read = async () => {
+			const r = await page.evaluate(({ n, group, label }) => {
+				const t = document.querySelector(`${group.active} ${group.activeTab}`);
+				const shown = t?.querySelector(label.name)?.textContent ?? '';
+				const named = [shown, t?.getAttribute('title') ?? '', t?.getAttribute('aria-label') ?? ''].some(x => x === n || x.includes(n));
+				return { tab: named ? n : shown, path: (t?.querySelector(label.icon)?.getAttribute('aria-label') ?? '').split(' \u2022 ')[0] };
+			}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label });
 			// One form for both: on Windows the tab says C:\Users\..., the workspace URI /c:/Users/...
 			const norm = (s: string) => s.replace(/\\/g, '/').replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`);
-			return { tab: named ? n : shown, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(rootPath) };
-		}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label, rootPath: cfg?.folder?.path ?? '' });
+			// The tab names a file under home as ~/..., as Quick Open does.
+			const path = lib.untildify(r.path, a.home);
+			return { tab: r.tab, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(cfg?.folder?.path ?? '') };
+		};
 		const right = (x: Awaited<ReturnType<typeof read>>) => x.tab === a.name && (!x.path || (full ? x.path === want
 			: x.root && !desc ? x.path === x.root + '/' + a.name : x.path.endsWith('/' + want)));
 		let now = await read();
@@ -123,12 +128,12 @@ function openFile(session: string, file: string): Json {
 			...(right(now) ? {} : { error: now.tab === a.name ? `the active ${a.name} is ${now.path}, not the one asked for` : `the active tab is ${now.tab || 'none'}, not ${a.name}` }),
 		};
 	};
-	let r = inPage(session, fn, { file, name, folder, mod });
+	let r = inPage(session, fn, { file, name, folder, mod, home: homedir() });
 	// A file made since the app started can be missing from Quick Open until it
 	// indexes it, a second or two later; try once more before saying so.
 	if (!r.ok && /^no row matches/.test(String(r.error))) {
 		pause(2);
-		r = inPage(session, fn, { file, name, folder, mod });
+		r = inPage(session, fn, { file, name, folder, mod, home: homedir() });
 	}
 	if (r.opened) { log('open-file.sh', session, file); }
 	return r;

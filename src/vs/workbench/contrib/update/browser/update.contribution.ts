@@ -92,7 +92,9 @@ export class ShowReleaseNotesAction extends Action2 {
 			return;
 		}
 
-		const targetVersion = version ?? productService.positronVersion;
+		// The native menu bar appends `{ from: 'menu' }` to the command's
+		// arguments, so `version` is not always a string.
+		const targetVersion = typeof version === 'string' ? version : productService.positronVersion;
 
 		try {
 			await showReleaseNotesInEditor(instantiationService, targetVersion, false);

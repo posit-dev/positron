@@ -415,6 +415,7 @@ function unknownShort(report, f) {
 		'drift unchecked': countsAsBug(f) ? 'cause not traced' : 'main may have changed here',
 		'not verified': 'not verified',
 		'fails differently': 'fails differently on the latest build',
+		'test tools': 'bug in the test tools',
 	}[reason] ?? 'not replayed on the latest build';
 }
 
@@ -464,6 +465,7 @@ function groupEvidence(report, f, group, ki) {
 		'could not run': detail ? `It couldn&rsquo;t run on the latest build: ${escapeHtml(detail.replace(/\.$/, ''))}.` : 'It couldn&rsquo;t run on the latest build.',
 		'drift': `Main has changed the code where the fix likely goes, so the latest build can&rsquo;t show how this behaved before this ${change}.`,
 		'drift unchecked': `It didn&rsquo;t reproduce on the latest build, but its cause wasn&rsquo;t traced, so main may have changed in this area since this ${change} started.`,
+		'test tools': `The fix goes in the test tools, and the latest build was driven with this ${change}&rsquo;s copy of them, so it can&rsquo;t show whether the bug is new.`,
 	}[reason] ?? 'This finding wasn&rsquo;t replayed on the latest build.';
 }
 
@@ -1046,6 +1048,8 @@ const PROCESSES = [
 	[/^renderer( process)?$/i, 'Renderer process', 'Logged by Positron’s renderer process (the UI), not the extension host or a language runtime'],
 	[/^extension host$/i, 'Extension host', 'Logged by the extension host, the process extensions run in'],
 	[/^main( process)?$/i, 'Main process', 'Logged by Positron’s main process, which runs the app and its windows'],
+	[/^browser$/i, 'Browser', 'Logged by the browser that shows Positron Web, outside the workbench'],
+	[/^web server$/i, 'Web server', 'Logged by Positron Web’s server, which runs the extension host and the language runtimes'],
 	[/^kernel supervisor$/i, 'Kernel supervisor', 'Logged by the kernel supervisor (Kallichore), which starts and watches the language runtimes'],
 	[/^(python|r) (kernel|console)$/i, null, 'Logged by the language runtime'],
 ];

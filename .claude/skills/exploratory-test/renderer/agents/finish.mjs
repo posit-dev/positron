@@ -457,7 +457,9 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		}
 		const drift = mainBuild ? fixDrift(repoRoot, mainBuild.commit, baseSha, v.fix, headSha) : 'none';
 		const newCode = Boolean(mainBuild) && newInChange(repoRoot, mainBuild.commit, baseSha, headSha, v.fix);
-		const o = originFromMain({ main: f.main, reproduced: f.reproduced, drift, hasMainBuild: Boolean(mainBuild), newCode });
+		// The replay swaps in main's build but runs this change's .claude/ helpers.
+		const testTools = v.fix.length > 0 && v.fix.every(file => file.startsWith('.claude/'));
+		const o = originFromMain({ main: f.main, reproduced: f.reproduced, drift, hasMainBuild: Boolean(mainBuild), newCode, testTools });
 		if (o.origin) {
 			origin[f.n] = o.origin;
 			if (o.rule) {

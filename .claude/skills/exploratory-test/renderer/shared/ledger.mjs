@@ -151,6 +151,9 @@ const LOG_PROCESS = [
 	[/^\d+-console\.log$|-renderer\.log$/i, () => 'Renderer process'],
 	[/-exthost\.log$/i, () => 'Extension host'],
 	[/-code\.log$/i, () => 'Main process'],
+	// Positron Web: the browser's output, and the server's own log and output.
+	[/-browser\.log$/i, () => 'Browser'],
+	[/-server(?:-output)?\.log$/i, () => 'Web server'],
 	[/-supervisor\.log$/i, () => 'Kernel supervisor'],
 ];
 
