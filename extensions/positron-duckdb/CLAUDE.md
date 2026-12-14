@@ -2,11 +2,6 @@
 
 This prompt provides context for working with the `positron-duckdb` extension, which provides native DuckDB support for headless data exploration in Positron.
 
-**Related documentation:**
-- **Build system**: `.claude/build-system.md` - For daemon management and compilation
-- **Data Explorer UI**: `.claude/data-explorer.md` - For frontend components that use this extension
-- **Testing**: `.claude/e2e-testing.md` - For E2E tests involving data exploration
-
 ## Extension Overview
 
 **Purpose**: Provides DuckDB support for headless data explorers for previewing data files  
@@ -73,15 +68,7 @@ extensions/positron-duckdb/
 ## Quick Development Workflow
 
 ### 1. Prerequisites
-Ensure build daemons are running (see `.claude/build-system.md`):
-```bash
-# Check daemon status first
-ps aux | grep -E "npm.*watch-extensionsd" | grep -v grep
-
-# Start if not running
-npm run watch-extensionsd &
-sleep 30  # Wait for compilation
-```
+Ensure build daemons are running. See Build System in the root `CLAUDE.md`.
 
 ### 2. Testing
 ```bash
