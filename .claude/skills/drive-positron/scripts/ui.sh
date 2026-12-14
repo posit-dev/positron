@@ -14,7 +14,8 @@
 # "menu" is whatever menu is open: a menu of menu items, Positron's context
 # menu (its items are buttons) or a drop-down list's popup (Save Plot's Format:
 # a dialog of buttons). read menu shows it, and click menuitem NAME --in menu
-# clicks any item in it, hovering first as choose does.
+# clicks any item in it, hovering first as choose does. With no menu open,
+# both fail with a "hint" naming the call that opens one (click ... --right).
 #
 # Usage:
 #   scripts/ui.sh --session NAME read Plots                       # a view by its heading

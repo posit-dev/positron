@@ -39,7 +39,12 @@ says how a helper is built and checked.
    there is flagged at the top of the report. If you change one, `checks` says which check, what it
    asserted before, and why the old assertion was wrong, in one or two sentences.
 7. **Check your fix:** run the helper again on the kept instance; helper edits apply without a
-   relaunch. Then stop the instance (smoke prints the `stop.sh` line) and run
+   relaunch. If you added or changed a hint or error text that names helper calls, run each call
+   you can there too: steps that follow one another in order, alternatives each on its own. Fill
+   a placeholder (`ROLE`, `NAME`, a file) with the value from the failing step and run the call
+   like any other. Only a call for another platform or another app state you check against the
+   helper's code instead. Put about one line per call in `reason` (its `ok` or `error` field),
+   not the output. Then stop the instance (smoke prints the `stop.sh` line) and run
    `node .claude/skills/drive-positron/test/check.ts`, which must pass (apart from checks the brief
    says already fail without your fix). You may run `smoke.ts --until "<your new case>"` once to
    see the case pass; otherwise do not replay smoke, and do not commit: the workflow commits and
@@ -88,6 +93,10 @@ says how a helper is built and checked.
 13. **A review may send your change back once.** The brief then ends with the reviewer's notes and
     your change is still in the tree. Act on the notes that are right, keep the rest of the rules,
     and write the outcome file again; your `reason` names any note you did not act on and why.
+    When a note says the code contradicts a call a hint names, correct the hint from the
+    helper's code, then check it as rule 7 says: launch an instance (see "Driving the app") and
+    run the calls if that fits in the ten minutes a revision gets; if it does not, say so in
+    `reason`.
 
 ## Driving the app
 

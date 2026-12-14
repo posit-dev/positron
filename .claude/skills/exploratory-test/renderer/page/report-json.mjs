@@ -115,6 +115,8 @@ function findingFromJson(f, ownPr) {
 		dupes: (f.dupes ?? []).filter(d => Number(d?.issue) !== ownPr),
 		// The finding replayed on a build of main, which decides its Origin.
 		main: f.main ?? null,
+		// Main failures the verifier read as different from the finding, though the explorer called them the same.
+		mainDiffers: f.mainDiffers ?? null,
 		// The source that suggests the behavior is intended, when one does.
 		design: f.design ?? '',
 		designHtml: f.design ? inline(f.design) : '',
@@ -242,6 +244,8 @@ function verificationFromJson(json) {
 		origin: new Map(Object.entries(v.origin ?? {}).map(([n, o]) => [Number(n), o])),
 		// Why a confirmed finding has no Origin, when it came from a replay on main.
 		originReason: new Map(Object.entries(v.originReason ?? {}).map(([n, r]) => [Number(n), r])),
+		// The Origin labels a newer rule decided, which the card says can be judged by hand.
+		originRule: new Map(Object.entries(v.originRule ?? {}).map(([n, r]) => [Number(n), r])),
 		bodyHtml: block(lines.slice(at + 1).join('\n')),
 	};
 }

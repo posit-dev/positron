@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 /**
- * Helpers for applying the `positron.r.packageManagerRepository` setting to
+ * Helpers for applying the `r.packageManagerRepository` setting to
  * running R sessions. This module must not import `vscode` so that it can be
  * unit tested with Vitest.
  */
@@ -14,10 +14,10 @@
  * applies to a session. These mirror the precedence in `getArkKernelSpec`.
  */
 export interface PpmRepoInputs {
-	/** The value of the `positron.r.packageManagerRepository` setting. */
+	/** The value of the `r.packageManagerRepository` setting. */
 	packageManagerRepository: string | undefined;
 
-	/** The value of the `positron.r.defaultRepositories` setting. */
+	/** The value of the `r.defaultRepositories` setting. */
 	defaultRepositories: string | undefined;
 
 	/** Whether an r-versions `Repo:` field applies to the session. */

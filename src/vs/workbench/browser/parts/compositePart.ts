@@ -214,6 +214,31 @@ export abstract class CompositePart<T extends Composite, MementoType extends obj
 		throw new Error(`Unable to find composite with id ${id}`);
 	}
 
+	// --- Start Positron ---
+	/**
+	 * Builds a composite and its element if they are not built yet, without
+	 * making it the active composite. The element is not attached to this
+	 * part. Undefined if the part is not created or has no such composite.
+	 */
+	protected positronBuildComposite(id: string): { composite: Composite; element: HTMLElement } | undefined {
+		if (!this.element || !this.registry.getComposite(id)) {
+			return undefined;
+		}
+		const composite = this.createComposite(id);
+		let compositeContainer = this.mapCompositeToCompositeContainer.get(id);
+		if (!compositeContainer) {
+			// The same steps showComposite takes for a composite it sees for the first time.
+			compositeContainer = $('.composite');
+			compositeContainer.classList.add(...this.compositeCSSClass.split(' '));
+			compositeContainer.id = id;
+			composite.create(compositeContainer);
+			composite.updateStyles();
+			this.mapCompositeToCompositeContainer.set(id, compositeContainer);
+		}
+		return { composite, element: compositeContainer };
+	}
+	// --- End Positron ---
+
 	protected showComposite(composite: Composite): void {
 
 		// Remember Composite

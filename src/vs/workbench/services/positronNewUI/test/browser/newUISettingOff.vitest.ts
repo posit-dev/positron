@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
-import { OS } from '../../../../../base/common/platform.js';
+import { isMacintosh, OS } from '../../../../../base/common/platform.js';
 import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpression, ContextKeyExprType, IContext } from '../../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingResolver, ResultKind } from '../../../../../platform/keybinding/common/keybindingResolver.js';
@@ -52,6 +52,26 @@ describe('with the New UI off', () => {
 			off: resolveKey(cmdJ, {}),
 			on: resolveKey(cmdJ, { [NEW_UI_KEY]: true }),
 		}).toEqual({ off: 'workbench.action.togglePanel', on: 'positron.newUI.toggleRightColumn' });
+	});
+
+	it('leaves Delete and Cmd+Backspace alone, and closes the focused right column tab only with the New UI on', () => {
+		const TAB_FOCUSED = 'positronNewUI.rightColumnTabFocused';
+		const closeKey = isMacintosh ? KeyMod.CtrlCmd | KeyCode.Backspace : KeyCode.Delete;
+		expect({
+			off: resolveKey(closeKey, {}),
+			// The tab row sets this key only with the New UI on. The binding also names the New UI
+			// key, so it stays off even if the tab key were set.
+			offWithTabFocused: resolveKey(closeKey, { [TAB_FOCUSED]: true }),
+			onElsewhere: resolveKey(closeKey, { [NEW_UI_KEY]: true }),
+			onWithTabFocused: resolveKey(closeKey, { [NEW_UI_KEY]: true, [TAB_FOCUSED]: true }),
+			onWithTabFocusedDelete: resolveKey(KeyCode.Delete, { [NEW_UI_KEY]: true, [TAB_FOCUSED]: true }),
+		}).toEqual({
+			off: null,
+			offWithTabFocused: null,
+			onElsewhere: null,
+			onWithTabFocused: 'positron.newUI.closeRightColumnTab',
+			onWithTabFocusedDelete: 'positron.newUI.closeRightColumnTab',
+		});
 	});
 
 	it('reads the New UI term as true when the key is unset, as in a window with the New UI off', () => {

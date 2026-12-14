@@ -21,8 +21,18 @@ export function paletteRun(session: string, title: string, opts: { dry?: boolean
 	const fn: PageFn<{ title: string; dry: boolean; mod: string; watch: boolean }> = async (page, a, lib) => {
 		await lib.closeQuickInput();
 		await lib.blur();
-		if (!await lib.openQuickInput(a.mod + '+Shift+p', '>' + a.title)) { return { ok: false, error: 'the Command Palette did not open' }; }
-		const p = await lib.pick({ exact: a.title, settle: ['copies'] });
+		const what = 'the Command Palette';
+		let o = await lib.openQuickInput(a.mod + '+Shift+p', '>' + a.title, what);
+		if (!o.ok) { return o; }
+		let p = await lib.pick({ exact: a.title, settle: ['copies'] });
+		// Closed while its rows were read, which would read as "not listed": once more, as openQuickInput does.
+		if (!p.ok && !await lib.quickOpen()) {
+			await lib.blur();
+			o = await lib.openQuickInput(a.mod + '+Shift+p', '>' + a.title, what);
+			if (!o.ok) { return o; }
+			p = await lib.pick({ exact: a.title, settle: ['copies'] });
+			if (!p.ok && !await lib.quickOpen()) { return lib.quickClosed(what); }
+		}
 		if (!p.ok) {
 			// With no exact match the palette highlights its best guess, under a
 			// "similar commands" heading when the command is hidden: Enter there
@@ -77,7 +87,8 @@ function openFile(session: string, file: string): Json {
 	const fn: PageFn<{ file: string; name: string; folder: string; mod: string }> = async (page, a, lib) => {
 		await lib.closeQuickInput();
 		await lib.blur();
-		if (!await lib.openQuickInput(a.mod + '+p', a.file)) { return { ok: false, error: 'Quick Open did not open' }; }
+		const o = await lib.openQuickInput(a.mod + '+p', a.file, 'Quick Open');
+		if (!o.ok) { return o; }
 		// The folder narrows the rows: with b/report.qmd and report.qmd both open,
 		// the name alone matches several.
 		const p = await lib.pick({ exact: a.name, ...(a.folder ? { folder: a.folder } : { settle: ['root'] }) });

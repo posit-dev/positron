@@ -13,7 +13,8 @@ import { PackagerMetadata, RInstallation, RMetadataExtra, ReasonDiscovered, frie
 import { RSession, createJupyterKernelExtra } from './session';
 import { createJupyterKernelSpec } from './kernel-spec';
 import { LOGGER, supervisorApi } from './extension';
-import { POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY } from './constants';
+import { R_INTERPRETERS_DEFAULT_SETTING_KEY } from './constants';
+import { getRConfig, inspectRConfig, updateRConfig } from './r-config';
 import { DefaultInterpreter, getDefaultInterpreter, interpreterDefinitionPathFor, isDefinitionsOnlyDiscovery } from './interpreter-settings.js';
 import { getEnvironmentModulesApi, resolveModuleBinary } from './provider-module.js';
 import { packagerMetadataForPath } from './packager-detection.js';
@@ -61,20 +62,20 @@ function getModulesFromMetadata(packagerMetadata: PackagerMetadata | undefined):
 }
 
 /**
- * Whether `positron.r.interpreters.default` names an environment module.
+ * Whether `r.interpreters.default` names an environment module.
  */
 async function isModulePinned(): Promise<boolean> {
 	return (await getDefaultInterpreter())?.kind === 'module';
 }
 
 /**
- * Where `positron.r.interpreters.default` is set, for the log: undefined if
+ * Where `r.interpreters.default` is set, for the log: undefined if
  * it isn't set. The extension API has no `policyValue`: a value a policy or
  * `POSITRON_ENFORCED_SETTINGS` on Posit Workbench enforces arrives as
  * `defaultValue`, since the setting's own default is null.
  */
 function defaultRSource(): string | undefined {
-	const inspected = vscode.workspace.getConfiguration().inspect<string>(POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY);
+	const inspected = inspectRConfig<string>('interpreters.default');
 	const isSet = (value: string | undefined) => typeof value === 'string' && value !== '';
 	if (isSet(inspected?.defaultValue)) {
 		return `enforced by an administrator as '${inspected?.defaultValue}'`;
@@ -353,7 +354,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 	/**
 	 * The R the workspace's rig project needs, or else the R that
-	 * `positron.r.interpreters.default` names, with `implicit` startup
+	 * `r.interpreters.default` names, with `implicit` startup
 	 * behavior. Positron writes it over the workspace's affiliated R. The rig
 	 * project's R comes first: with another minor version of R, rig keeps the
 	 * project library off. Its picker info carries a recommendation reason,
@@ -369,7 +370,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		if (!inst) {
 			return undefined;
 		}
-		LOGGER.info(`[pinnedWorkspaceRuntime] R ${inst.version} at ${inst.binpath} is pinned by '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}'`);
+		LOGGER.info(`[pinnedWorkspaceRuntime] R ${inst.version} at ${inst.binpath} is pinned by '${R_INTERPRETERS_DEFAULT_SETTING_KEY}'`);
 		return makeMetadata(inst, positron.LanguageRuntimeStartupBehavior.Implicit);
 	}
 
@@ -417,7 +418,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 	/**
 	 * The R the workspace's rig project needs, for choosing which R starts.
-	 * It takes precedence over `positron.r.interpreters.default`, even an
+	 * It takes precedence over `r.interpreters.default`, even an
 	 * enforced one: the project's config is more specific. The log says so,
 	 * to make clear why this R started.
 	 */
@@ -429,11 +430,11 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		}
 		// Startup asks for this R several times, so log each precedence once,
 		// and not when the setting names the same R.
-		const pinnedPath = vscode.workspace.getConfiguration().get<string>(POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY)?.trim();
+		const pinnedPath = getRConfig<string>('interpreters.default')?.trim();
 		const key = `${inst.binpath}\0${source}`;
 		if (key !== this._loggedRigPrecedence && !(pinnedPath && arePathsSameFile(pinnedPath, inst.binpath))) {
 			this._loggedRigPrecedence = key;
-			LOGGER.info(`[rigProject] R ${inst.version} at ${inst.binpath}, which the rig project's .rvenv/rvenv.cfg names, takes precedence over '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}', which is ${source}`);
+			LOGGER.info(`[rigProject] R ${inst.version} at ${inst.binpath}, which the rig project's .rvenv/rvenv.cfg names, takes precedence over '${R_INTERPRETERS_DEFAULT_SETTING_KEY}', which is ${source}`);
 		}
 		return inst;
 	}
@@ -457,7 +458,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	}
 
 	/**
-	 * The R installation that `positron.r.interpreters.default` names, if that
+	 * The R installation that `r.interpreters.default` names, if that
 	 * R can start here. See `choosePinnedR()`.
 	 */
 	private async pinnedRInstallation(): Promise<RInstallation | undefined> {
@@ -470,18 +471,18 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * Looks up the pinned R installation. Use `pinnedRInstallation()`, which
 	 * shares a lookup that is running.
 	 *
-	 * @param pin The resolved value of `positron.r.interpreters.default`.
+	 * @param pin The resolved value of `r.interpreters.default`.
 	 */
 	private async lookUpPinnedR(pin: DefaultInterpreter | undefined): Promise<RInstallation | undefined> {
 		const definitionsOnly = isDefinitionsOnlyDiscovery();
 		if (pin?.kind === 'module') {
 			if (definitionsOnly) {
-				LOGGER.info(`[pinnedRInstallation] Ignoring module '${pin.module}' from '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}' because discovery is limited to interpreters.definitions`);
+				LOGGER.info(`[pinnedRInstallation] Ignoring module '${pin.module}' from '${R_INTERPRETERS_DEFAULT_SETTING_KEY}' because discovery is limited to interpreters.definitions`);
 				return undefined;
 			}
 			return this.lookUpModulePinnedR(pin.module);
 		}
-		return this.lookUpRByPath(pin?.path, ReasonDiscovered.userSetting, `'${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}'`);
+		return this.lookUpRByPath(pin?.path, ReasonDiscovered.userSetting, `'${R_INTERPRETERS_DEFAULT_SETTING_KEY}'`);
 	}
 
 	/**
@@ -530,7 +531,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	/**
 	 * Looks up the R that a pinned environment module provides.
 	 *
-	 * @param name The module environment or module from `positron.r.interpreters.default`.
+	 * @param name The module environment or module from `r.interpreters.default`.
 	 */
 	private async lookUpModulePinnedR(name: string): Promise<RInstallation | undefined> {
 		let lookup = this._moduleRBinaries.get(name);
@@ -543,7 +544,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 			rbin = await lookup;
 		} catch (err) {
 			this._moduleRBinaries.delete(name);
-			LOGGER.error(`[pinnedRInstallation] No R starts, since the module '${name}' from '${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}' could not be loaded: ${err}`);
+			LOGGER.error(`[pinnedRInstallation] No R starts, since the module '${name}' from '${R_INTERPRETERS_DEFAULT_SETTING_KEY}' could not be loaded: ${err}`);
 			this.reportModuleFailure(name);
 			return undefined;
 		}
@@ -561,7 +562,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * Tells the user, once per module, that the pinned module's R didn't start
 	 * because the module could not be loaded.
 	 *
-	 * @param name The module environment or module from `positron.r.interpreters.default`.
+	 * @param name The module environment or module from `r.interpreters.default`.
 	 */
 	private async reportModuleFailure(name: string): Promise<void> {
 		if (this._reportedModuleFailures.has(name)) {
@@ -577,7 +578,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		if (choice === showLog) {
 			LOGGER.show();
 		} else if (choice === openSetting) {
-			await vscode.commands.executeCommand('workbench.action.openSettings', `@id:${POSITRON_R_INTERPRETERS_DEFAULT_SETTING_KEY}`);
+			await vscode.commands.executeCommand('workbench.action.openSettings', `@id:${R_INTERPRETERS_DEFAULT_SETTING_KEY}`);
 		}
 	}
 
@@ -851,7 +852,7 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 
 	/**
 	 * Registers the R installation at a path and adds it to
-	 * `positron.r.customBinaries` so future discovery finds it.
+	 * `r.customBinaries` so future discovery finds it.
 	 *
 	 * @param binpath The path to the R binary.
 	 * @returns The runtime metadata for the installation.
@@ -874,10 +875,9 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 		// the `bin\x64\R.exe` that is registered, since discovery of saved
 		// paths doesn't make that change.
 		const savedPath = listedRBinary(path.normalize(binpath));
-		const config = vscode.workspace.getConfiguration('positron.r');
-		const binaries = config.inspect<string[]>('customBinaries')?.globalValue ?? [];
+		const binaries = inspectRConfig<string[]>('customBinaries').globalValue ?? [];
 		if (!binaries.includes(savedPath)) {
-			await config.update('customBinaries', [...binaries, savedPath], vscode.ConfigurationTarget.Global);
+			await updateRConfig('customBinaries', [...binaries, savedPath], vscode.ConfigurationTarget.Global);
 		}
 		// Discovery finds this R from now on; give it the same behavior.
 		return makeMetadata(inst, discoveredStartupBehavior(inst));

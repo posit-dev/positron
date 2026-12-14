@@ -18,7 +18,7 @@ test.describe('Interpreter: Includes', {
 	test.beforeAll(async function ({ settings }) {
 		await settings.set({
 			'python.interpreters.include': [buildPythonPath('include')],
-			'positron.r.customRootFolders': [buildRPath('customRoot')]
+			'r.customRootFolders': [buildRPath('customRoot')]
 		}, { reload: true, waitForReady: true });
 	});
 
@@ -51,7 +51,7 @@ test.describe('Interpreter: Excludes', {
 
 		await settings.set({
 			'python.interpreters.exclude': [excludedPythonPath],
-			'positron.r.interpreters.exclude': [excludedRPath]
+			'r.interpreters.exclude': [excludedRPath]
 		}, { reload: true, waitForReady: true });
 	});
 

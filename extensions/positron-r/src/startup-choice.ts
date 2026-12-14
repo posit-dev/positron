@@ -50,7 +50,7 @@ export interface RStartupChoice<T> {
  * the current R. When any is set, the quick path can't be used.
  */
 export interface RFullSearchTriggers {
-	/** `positron.r.interpreters.override` lists paths, so the search ignores the current R. */
+	/** `r.interpreters.override` lists paths, so the search ignores the current R. */
 	readonly overrideListSet: boolean;
 	/** An r-versions entry may describe the current R. It can add a label, env vars, or a module to it. */
 	readonly rVersionsListsCurrentR: boolean;
@@ -66,7 +66,7 @@ export interface RFullSearchTriggers {
 export interface RStartupInputs<T extends RStartupCandidate> {
 	/** Looks up the R the workspace's rig project names, if that R can start here. */
 	projectR(): Promise<T | undefined>;
-	/** Looks up the R from `positron.r.interpreters.default`, if that R can start here. */
+	/** Looks up the R from `r.interpreters.default`, if that R can start here. */
 	pinnedR(): Promise<T | undefined>;
 	/** Whether R's `interpreters.startupBehavior` is `manual`. */
 	readonly manualStartup: boolean;
@@ -87,7 +87,7 @@ export interface RStartupInputs<T extends RStartupCandidate> {
 }
 
 /**
- * Whether a `positron.r.interpreters.default` value names an environment
+ * Whether a `r.interpreters.default` value names an environment
  * module rather than a path: it isn't absolute, and doesn't start with `~`,
  * `.`, a variable such as `${workspaceFolder}`, or a Windows drive letter.
  */
@@ -96,7 +96,7 @@ export function isModuleName(value: string): boolean {
 }
 
 /**
- * How to build the R installation that `positron.r.interpreters.default`
+ * How to build the R installation that `r.interpreters.default`
  * names.
  */
 export interface PinnedRBuild<P> {
@@ -168,7 +168,7 @@ export function listedRPath<P>(userPath: string, currentPath: string | undefined
 }
 
 /**
- * What turning `positron.r.interpreters.default` into an R installation needs
+ * What turning `r.interpreters.default` into an R installation needs
  * to know. Each lookup runs only when the decision needs it.
  */
 export interface PinnedRInputs<T extends { readonly usable: boolean }, P> extends ListedRPathInputs<P> {
@@ -187,7 +187,7 @@ export interface PinnedRInputs<T extends { readonly usable: boolean }, P> extend
 }
 
 /**
- * Picks the R that `positron.r.interpreters.default` names, or undefined if
+ * Picks the R that `r.interpreters.default` names, or undefined if
  * no pin is set, the path doesn't exist, the R there isn't usable (too old,
  * not a real install, or blocked by `exclude` or `override`), or discovery is
  * limited to `interpreters.definitions` and the path isn't one of them.

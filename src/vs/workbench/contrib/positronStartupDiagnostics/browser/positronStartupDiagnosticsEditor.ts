@@ -36,6 +36,7 @@ import {
 } from '../../../services/runtimeStartup/common/runtimeDiscoveryCacheService.js';
 import { getRuntimeDisplayPath, ILanguageRuntimeService } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IConfigurationService, isConfigured } from '../../../../platform/configuration/common/configuration.js';
+import { deprecatedRSettingWins } from '../common/deprecatedRSettings.js';
 import { IOutputService } from '../../../services/output/common/output.js';
 import { IAdminPolicyService } from '../../../../platform/policy/common/adminPolicyService.js';
 import * as perf from '../../../../base/common/performance.js';
@@ -361,17 +362,30 @@ class PositronStartupDiagnosticsContentProvider implements ITextModelContentProv
 		md.blank();
 		md.heading(3, 'R');
 		const rSettings: Array<[string, string]> = [
-			['positron.r.interpreters.default', 'Default R binary'],
-			['positron.r.customBinaries', 'Additional R binaries'],
-			['positron.r.customRootFolders', 'Additional root folders'],
-			['positron.r.interpreters.exclude', 'Excluded paths'],
-			['positron.r.interpreters.override', 'Override list'],
-			['positron.r.interpreters.condaDiscovery', 'Conda discovery (experimental)'],
-			['positron.r.interpreters.pixiDiscovery', 'Pixi discovery (experimental)'],
+			['r.interpreters.default', 'Default R binary'],
+			['r.customBinaries', 'Additional R binaries'],
+			['r.customRootFolders', 'Additional root folders'],
+			['r.interpreters.exclude', 'Excluded paths'],
+			['r.interpreters.override', 'Override list'],
+			['r.interpreters.condaDiscovery', 'Conda discovery (experimental)'],
+			['r.interpreters.pixiDiscovery', 'Pixi discovery (experimental)'],
 		];
 		for (const [key, _label] of rSettings) {
 			const value = this._configurationService.getValue(key);
-			md.li(`\`${key}\`: ${fmt(value)}`);
+			const deprecatedKey = `positron.${key}`;
+			const deprecated = this._configurationService.inspect(deprecatedKey);
+			if (!isConfigured(deprecated) && deprecated.policyValue === undefined) {
+				md.li(`\`${key}\`: ${fmt(value)}`);
+				continue;
+			}
+			const deprecatedValue = fmt(this._configurationService.getValue(deprecatedKey));
+			if (deprecatedRSettingWins(this._configurationService.inspect(key), deprecated)) {
+				md.li(`\`${key}\`: ${fmt(value)} (not in effect)`);
+				md.li(`\`${deprecatedKey}\` (deprecated): ${deprecatedValue} (in effect)`);
+			} else {
+				md.li(`\`${key}\`: ${fmt(value)} (in effect)`);
+				md.li(`\`${deprecatedKey}\` (deprecated): ${deprecatedValue} (not in effect)`);
+			}
 		}
 	}
 

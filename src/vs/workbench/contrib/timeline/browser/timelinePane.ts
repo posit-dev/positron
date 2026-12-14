@@ -33,6 +33,9 @@ import { IInstantiationService, ServicesAccessor } from '../../../../platform/in
 import { ITimelineService, TimelineChangeEvent, TimelineItem, TimelineItemIdentifier, TimelineOptions, TimelineProvidersChangeEvent, TimelineRequest, Timeline, TimelineTriggerKind } from '../common/timeline.js';
 import { TimelineHasWorkspaceProviderContext } from '../common/timelineService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+// --- Start Positron ---
+import { editorBesideViewGroupTabs, isViewGroupEditor } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
+// --- End Positron ---
 import { SideBySideEditor, EditorResourceAccessor } from '../../../common/editor.js';
 import { MultiDiffEditorInput } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -425,11 +428,23 @@ export class TimelinePane extends ViewPane {
 		}
 
 		// An editor of multiple resources, such as a commit opened from the timeline, keeps the current timeline
-		if (this.editorService.activeEditor instanceof MultiDiffEditorInput) {
+		// --- Start Positron ---
+		// With the New UI on, a view group can be the active editor tab, and Timeline itself can
+		// be one. Such a tab has no file, so the timeline follows a visible editor that is not
+		// one, or keeps what it shows. With the New UI off there are no such tabs, and
+		// `activeEditor` is the active editor.
+		// if (this.editorService.activeEditor instanceof MultiDiffEditorInput) {
+		// 	return;
+		// }
+		//
+		// let uri = EditorResourceAccessor.getOriginalUri(this.editorService.activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY });
+		const activeEditor = editorBesideViewGroupTabs(this.editorService.activeEditor, this.editorService.visibleEditors, editor => editor);
+		if (activeEditor instanceof MultiDiffEditorInput || (!activeEditor && isViewGroupEditor(this.editorService.activeEditor))) {
 			return;
 		}
 
-		let uri = EditorResourceAccessor.getOriginalUri(this.editorService.activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY });
+		let uri = EditorResourceAccessor.getOriginalUri(activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY });
+		// --- End Positron ---
 
 		// TODO@eamodio: Are these the right the list of schemes to exclude? Is there a better way?
 		if (uri?.scheme === Schemas.vscodeSettings || uri?.scheme === Schemas.webviewPanel || uri?.scheme === Schemas.walkThrough) {

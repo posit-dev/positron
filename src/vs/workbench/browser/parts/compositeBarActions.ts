@@ -30,6 +30,9 @@ import { ViewContainerLocation } from '../../common/views.js';
 import { IPaneCompositePartService } from '../../services/panecomposite/browser/panecomposite.js';
 import { createConfigureKeybindingAction } from '../../../platform/actions/common/menuService.js';
 import { HoverStyle } from '../../../base/browser/ui/hover/hover.js';
+// --- Start Positron ---
+import { addPositronTabCloseButton, setPositronTabIcon } from './positronTabClose.js';
+// --- End Positron ---
 
 export interface ICompositeBar {
 
@@ -37,6 +40,17 @@ export interface ICompositeBar {
 	 * Unpins a composite from the composite bar.
 	 */
 	unpin(compositeId: string): void;
+
+	// --- Start Positron ---
+	/**
+	 * Closes a tab in a tab row whose tabs can be closed. Only such a tab row has this method.
+	 * @param compositeId The id of the tab's view group.
+	 * @param focus Where keyboard focus goes afterward: into the view group that takes over, to
+	 * the tab that takes over, or nowhere.
+	 * @returns Whether the tab closed.
+	 */
+	positronCloseTab?(compositeId: string, focus: 'content' | 'tabRow' | 'keep'): boolean;
+	// --- End Positron ---
 
 	/**
 	 * Pin a composite inside the composite bar.
@@ -77,6 +91,10 @@ export interface ICompositeBarActionItem {
 	keybindingId?: string;
 	classNames?: string[];
 	iconUrl?: URI;
+	// --- Start Positron ---
+	/** The view group's icon, for a tab that shows its name and has a close button. */
+	positronTabIcon?: URI | ThemeIcon;
+	// --- End Positron ---
 }
 
 export class CompositeBarAction extends Action {
@@ -150,6 +168,10 @@ export interface ICompositeBarActionViewItemOptions extends IActionViewItemOptio
 	readonly hoverOptions: IActivityHoverOptions;
 	readonly hasPopup?: boolean;
 	readonly compact?: boolean;
+	// --- Start Positron ---
+	/** Whether the tab has a close button, and its menu says Close where upstream says Hide. */
+	readonly positronClosable?: boolean;
+	// --- End Positron ---
 }
 
 export class CompositeBarActionViewItem extends BaseActionViewItem {
@@ -540,7 +562,15 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 			configurationService,
 			keybindingService
 		);
+		// --- Start Positron ---
+		this.positronHoverService = hoverService;
+		// --- End Positron ---
 	}
+
+	// --- Start Positron ---
+	/** The hover service, for the close button's tooltip. The base class keeps its own copy private. */
+	private readonly positronHoverService: IHoverService;
+	// --- End Positron ---
 
 	override render(container: HTMLElement): void {
 		super.render(container);
@@ -592,6 +622,21 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 				this.action.run();
 			}
 		})));
+
+		// --- Start Positron ---
+		if (this.options.positronClosable) {
+			setPositronTabIcon(this.container, this.compositeBarActionItem.positronTabIcon);
+			if (this._action instanceof CompositeBarAction) {
+				this._register(this._action.onDidChangeCompositeBarActionItem(() => setPositronTabIcon(this.container, this.compositeBarActionItem.positronTabIcon)));
+			}
+			this._register(addPositronTabCloseButton(
+				this.container,
+				() => this.compositeBarActionItem.name,
+				fromKeyboard => this.compositeBar.positronCloseTab?.(this.compositeBarActionItem.id, fromKeyboard ? 'tabRow' : 'content'),
+				this.positronHoverService,
+			));
+		}
+		// --- End Positron ---
 
 		this.updateStyles();
 	}
@@ -650,9 +695,19 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 
 		const isPinned = this.compositeBar.isPinned(this.compositeBarActionItem.id);
 		if (isPinned) {
-			this.toggleCompositePinnedAction.label = localize('hide', "Hide '{0}'", this.compositeBarActionItem.name);
+			// --- Start Positron ---
+			// A tab with a close button says Close, since the tab does not come back on its own.
+			// this.toggleCompositePinnedAction.label = localize('hide', "Hide '{0}'", this.compositeBarActionItem.name);
+			this.toggleCompositePinnedAction.label = this.options.positronClosable
+				? localize('positron.newUI.closeTabMenuItem', "Close '{0}'", this.compositeBarActionItem.name)
+				: localize('hide', "Hide '{0}'", this.compositeBarActionItem.name);
+			// --- End Positron ---
 			this.toggleCompositePinnedAction.checked = false;
-			this.toggleCompositePinnedAction.enabled = this.compositeBar.getPinnedCompositeIds().length > 1;
+			// --- Start Positron ---
+			// The last closable tab can close, because the views list then shows.
+			// this.toggleCompositePinnedAction.enabled = this.compositeBar.getPinnedCompositeIds().length > 1;
+			this.toggleCompositePinnedAction.enabled = !!this.options.positronClosable || this.compositeBar.getPinnedCompositeIds().length > 1;
+			// --- End Positron ---
 		} else {
 			this.toggleCompositePinnedAction.label = localize('keep', "Keep '{0}'", this.compositeBarActionItem.name);
 			this.toggleCompositePinnedAction.enabled = true;
@@ -696,6 +751,14 @@ export class CompositeActionViewItem extends CompositeBarActionViewItem {
 			this.container.setAttribute('aria-expanded', 'false');
 			this.container.setAttribute('aria-selected', 'false');
 		}
+
+		// --- Start Positron ---
+		// A tab with a close button needs a name of its own. With an empty one, a screen reader
+		// builds the name from the tab's content, which includes the button: "Plots Close Plots".
+		if (this.options.positronClosable && !this.container.getAttribute('aria-label')) {
+			this.container.setAttribute('aria-label', this.compositeBarActionItem.name);
+		}
+		// --- End Positron ---
 
 		this.updateStyles();
 	}

@@ -31,6 +31,11 @@ import { Categories } from '../../../../platform/action/common/actionCommonCateg
 import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
 import { FilterViewPaneContainer } from '../../../browser/parts/views/viewsViewlet.js';
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
+// --- Start Positron ---
+import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
+import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
+import { positronHostedViewGroups } from '../../positronNewUI/browser/newUIHostedViewGroups.js';
+// --- End Positron ---
 import { ICommandActionTitle, ILocalizedString } from '../../../../platform/action/common/action.js';
 import { IEditorService } from '../../editor/common/editorService.js';
 import { IViewsService } from '../common/viewsService.js';
@@ -82,6 +87,11 @@ export class ViewsService extends Disposable implements IViewsService {
 		// View Container Visibility
 		this._register(this.paneCompositeService.onDidPaneCompositeOpen(e => this._onDidChangeViewContainerVisibility.fire({ id: e.composite.getId(), visible: true, location: e.viewContainerLocation })));
 		this._register(this.paneCompositeService.onDidPaneCompositeClose(e => this._onDidChangeViewContainerVisibility.fire({ id: e.composite.getId(), visible: false, location: e.viewContainerLocation })));
+
+		// --- Start Positron ---
+		// A view group in an editor tab shows and hides with that tab, not with a part.
+		this._register(positronHostedViewGroups.onDidChangeVisibility(e => this._onDidChangeViewContainerVisibility.fire({ id: e.groupId, visible: e.visible, location: ViewContainerLocation.AuxiliaryBar })));
+		// --- End Positron ---
 
 		this.focusedViewContextKey = FocusedViewContext.bindTo(contextKeyService);
 	}
@@ -206,6 +216,13 @@ export class ViewsService extends Disposable implements IViewsService {
 			return false;
 		}
 
+		// --- Start Positron ---
+		// A view group in an editor tab is visible when that tab is.
+		if (positronHostedViewGroups.isHosted(id)) {
+			return positronHostedViewGroups.isVisible(id);
+		}
+		// --- End Positron ---
+
 		const viewContainerLocation = this.viewDescriptorService.getViewContainerLocation(viewContainer);
 		if (viewContainerLocation === null) {
 			return false;
@@ -312,7 +329,15 @@ export class ViewsService extends Disposable implements IViewsService {
 		const location = this.viewDescriptorService.getViewContainerLocation(viewContainer);
 		const compositeDescriptor = this.getComposite(viewContainer.id, location!);
 		if (compositeDescriptor) {
-			const paneComposite = await this.openComposite(compositeDescriptor.id, location!) as IPaneComposite | undefined;
+			// --- Start Positron ---
+			// A view group in an editor tab can be behind a file. An open that asks for focus
+			// brings its tab to the front first, so that the view is on screen when it gets
+			// focus. The Terminal view, focused while not on screen, opens itself again
+			// without end.
+			// const paneComposite = await this.openComposite(compositeDescriptor.id, location!) as IPaneComposite | undefined;
+			const positronFocusTab = positronHostedViewGroups.isHosted(viewContainer.id) ? focus : undefined;
+			const paneComposite = await this.openComposite(compositeDescriptor.id, location!, positronFocusTab) as IPaneComposite | undefined;
+			// --- End Positron ---
 			if (paneComposite?.openView) {
 				return paneComposite.openView<T>(id, focus) || null;
 			} else if (focus) {
@@ -332,10 +357,26 @@ export class ViewsService extends Disposable implements IViewsService {
 				if (view) {
 					if (activeViewPaneContainer.views.length === 1) {
 						const location = this.viewDescriptorService.getViewContainerLocation(viewContainer);
-						if (location === ViewContainerLocation.Sidebar) {
+						// --- Start Positron ---
+						// For a view group in an editor tab, closing its only view closes that tab.
+						// if (location === ViewContainerLocation.Sidebar) {
+						if (positronHostedViewGroups.isHosted(viewContainer.id)) {
+							positronHostedViewGroups.host?.close(viewContainer.id);
+						} else if (location === ViewContainerLocation.Sidebar) {
+							// --- End Positron ---
 							this.layoutService.setPartHidden(true, Parts.SIDEBAR_PART);
 						} else if (location === ViewContainerLocation.Panel || location === ViewContainerLocation.AuxiliaryBar) {
-							this.paneCompositeService.hideActivePaneComposite(location);
+							// --- Start Positron ---
+							// In the right column with the New UI on, closing a view group's only view
+							// closes the group's tab and leaves the column open. The last tab does not
+							// close, so the column is hidden for it, as upstream does.
+							// this.paneCompositeService.hideActivePaneComposite(location);
+							const closedTab = isNewUIEnabled() && location === ViewContainerLocation.AuxiliaryBar
+								&& PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)?.positronCloseTab(viewContainer.id, this.layoutService.hasFocus(Parts.AUXILIARYBAR_PART) ? 'content' : 'keep');
+							if (!closedTab) {
+								this.paneCompositeService.hideActivePaneComposite(location);
+							}
+							// --- End Positron ---
 						}
 
 						// The blur event doesn't fire on WebKit when the focused element is hidden,
@@ -357,6 +398,14 @@ export class ViewsService extends Disposable implements IViewsService {
 		if (location === null) {
 			return null;
 		}
+
+		// --- Start Positron ---
+		// A view group in an editor tab is never a part's active view group. It is active
+		// while its tab is visible.
+		if (positronHostedViewGroups.isHosted(viewContainer.id)) {
+			return positronHostedViewGroups.isVisible(viewContainer.id) ? this.viewPaneContainers.get(viewContainer.id) ?? null : null;
+		}
+		// --- End Positron ---
 
 		const activePaneComposite = this.paneCompositeService.getActivePaneComposite(location);
 		if (activePaneComposite?.getId() === viewContainer.id) {
@@ -532,6 +581,14 @@ export class ViewsService extends Disposable implements IViewsService {
 				if (focusedViewId === viewDescriptor.id && !options?.preserveFocus) {
 
 					const viewLocation = viewDescriptorService.getViewLocationById(viewDescriptor.id);
+					// --- Start Positron ---
+					// A focused view in an editor tab stays as it is. Hiding the right column
+					// would not hide it.
+					const positronViewContainer = viewDescriptorService.getViewContainerByViewId(viewDescriptor.id);
+					if (positronViewContainer && positronHostedViewGroups.isHosted(positronViewContainer.id)) {
+						return;
+					}
+					// --- End Positron ---
 					// --- Start Positron ---
 					// This deals with an edge case. If we're opening a view
 					// in the panel, and it is minimized, and it is focused
