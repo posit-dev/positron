@@ -14,6 +14,7 @@ import pydoc
 import re
 import sys
 import types
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import (
     Callable,
@@ -121,8 +122,21 @@ def _remap_ibis_classnames(value):
     return get_qualname(value)
 
 
+def _remap_sklearn_classnames(value):
+    # Route all scikit-learn estimators, including those from other packages
+    # that subclass BaseEstimator, to the estimator inspector
+    if safe_isinstance(value, "sklearn.base", "BaseEstimator"):
+        return "sklearn.BaseEstimator"
+
+    return get_qualname(value)
+
+
 PACKAGE_REMAPPERS = {
     "ibis": _remap_ibis_classnames,
+    "imblearn": _remap_sklearn_classnames,
+    "lightgbm": _remap_sklearn_classnames,
+    "sklearn": _remap_sklearn_classnames,
+    "xgboost": _remap_sklearn_classnames,
 }
 
 
@@ -1259,6 +1273,35 @@ class IbisDataFrameInspector(BaseTableInspector["ibis.Table", "ibis.Column"]):
         return False
 
 
+class SklearnEstimatorInspector(ObjectInspector):
+    """
+    Inspector for scikit-learn estimators.
+
+    BaseEstimator.__dir__ calls hasattr() on every attribute to hide methods that
+    are unavailable for the estimator's configuration. That evaluates properties
+    like RandomForestClassifier.estimators_samples_, which regenerates the
+    bootstrap sample of every tree and can take minutes on large models. We
+    apply the same filter but skip the hasattr() check for properties.
+    """
+
+    def get_length(self) -> int:
+        return len(list(self.get_children()))
+
+    def get_children(self):
+        cls = type(self.value)
+        for name in sorted(object.__dir__(self.value)):
+            if name.startswith("_"):
+                continue
+            if isinstance(getattr_static(cls, name, None), property):
+                yield name
+                continue
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=FutureWarning)
+                is_available = hasattr(self.value, name)
+            if is_available:
+                yield name
+
+
 class BaseConnectionInspector(ObjectInspector):
     def has_viewer(self) -> bool:
         return self._is_active(self.value)
@@ -1434,6 +1477,7 @@ INSPECTOR_CLASSES: dict[str, type[PositronInspector]] = {
     **dict.fromkeys(RedshiftConnectionInspector.CLASS_QNAME, RedshiftConnectionInspector),
     **dict.fromkeys(SQLServerConnectionInspector.CLASS_QNAME, SQLServerConnectionInspector),
     "ibis.Expr": IbisExprInspector,
+    "sklearn.BaseEstimator": SklearnEstimatorInspector,
     "boolean": BooleanInspector,
     "bytes": BytesInspector,
     "class": ClassInspector,
