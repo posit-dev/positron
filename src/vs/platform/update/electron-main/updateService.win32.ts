@@ -377,7 +377,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 					// Say why: the overwrite round ends by re-staging the same pending update it
 					// started with, which is indistinguishable in the logs from a successful
 					// overwrite unless the reason is written down.
-					const restore = this.restoreAfterFailedOverwrite(`the overwrite check got no usable update from the feed (${JSON.stringify(update)})`);
+					const restore = this.handleFailedOverwrite(`the overwrite check got no usable update from the feed (${JSON.stringify(update)})`);
 					if (restore) {
 						return restore.then(() => null);
 					} else {
@@ -394,7 +394,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 				// `isLatestVersion` pre-check in `checkForOverwriteUpdates`), restore Ready
 				// instead of downloading the same installer again.
 				if (this.state.type === StateType.Overwriting && pendingCommit && !hasUpdate(update, pendingCommit)) {
-					const restore = this.restoreAfterFailedOverwrite(`the overwrite check found ${update.version}, which is not newer than the pending ${pendingCommit}`);
+					const restore = this.handleFailedOverwrite(`the overwrite check found ${update.version}, which is not newer than the pending ${pendingCommit}`);
 					if (restore) {
 						return restore.then(() => null);
 					}
@@ -434,7 +434,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 
 				// --- Start Positron ---
 				// During an overwrite, keep the pending update's installer as well: if this download
-				// fails, `restoreAfterFailedOverwrite` re-stages it, and it cannot if it was deleted.
+				// fails, `handleFailedOverwrite` re-stages it, and it cannot if it was deleted.
 				// return this.cleanup(update.version).then(() => {
 				return this.cleanup(update.version, this.overwrittenUpdate?.version).then(() => {
 					// --- End Positron ---
@@ -520,7 +520,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 				// 	this._overwrite = false;
 				// 	this.setState(State.Ready(this.state.update, this.state.explicit, false));
 				const newVersion = this.state.type === StateType.Downloading || this.state.type === StateType.Downloaded ? this.state.update?.version : undefined;
-				const restore = this.restoreAfterFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err?.message ?? err})`);
+				const restore = this.handleFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err?.message ?? err})`);
 				if (restore) {
 					return restore;
 					// --- End Positron ---

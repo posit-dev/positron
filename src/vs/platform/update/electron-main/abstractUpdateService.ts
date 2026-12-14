@@ -141,10 +141,11 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	/**
 	 * The update that was pending when the current overwrite round started, so a failure at any
 	 * point of that round (the feed check, the download, or staging) can put it back rather than
-	 * dropping to Idle. Neither state carries it the whole way: win32's `Downloading` holds the
+	 * dropping to Idle, where the platform still has it (see `handleFailedOverwrite`). Neither
+	 * state carries it the whole way: win32's `Downloading` holds the
 	 * *new* update. Cleared by `setState` as soon as the round is over.
 	 */
-	private _overwrittenUpdate: { update: IUpdate; explicit: boolean } | undefined;
+	private _overwrittenUpdate: { update: IUpdate; explicit: boolean; discarded?: boolean } | undefined;
 	// --- End Positron ---
 	private _internalOrg: string | undefined = undefined;
 
@@ -1108,17 +1109,34 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	}
 
 	/**
+	 * Record that the platform has discarded the pending update during the current overwrite
+	 * round, so a failure from here on cannot go back to it. macOS calls this when it hands the
+	 * round to Squirrel, which deletes its staged update before it requests the feed. win32 never
+	 * does: Positron keeps the pending installer itself. A no-op outside an overwrite round.
+	 */
+	protected markOverwrittenUpdateDiscarded(): void {
+		if (this._overwrittenUpdate) {
+			this._overwrittenUpdate.discarded = true;
+		}
+	}
+
+	/**
 	 * A check, download or staging step failed, or found nothing newer. If that happened during an
 	 * overwrite round, go back to the update that was already pending instead of dropping to Idle:
-	 * it is still on disk and installable, and Idle would also stop the overwrite re-check, leaving
-	 * "Check for Updates" in the menu until the next scheduled check hours later.
+	 * it is still installable, and Idle would also stop the overwrite re-check, leaving "Check for
+	 * Updates" in the menu until the next scheduled check hours later.
+	 *
+	 * When the platform has already discarded the pending update (see
+	 * `markOverwrittenUpdateDiscarded`), offering it again would put "Restart to Update" in the
+	 * menu for an update that cannot install. Then go to Idle, and check again after the overwrite
+	 * interval rather than waiting for the next scheduled check.
 	 *
 	 * @param reason Why the round is being abandoned, for the log.
-	 * @returns The restore, which the caller should chain so a cancellation waits for it, or
-	 * `undefined` when this is not an overwrite round and the caller should handle the failure
-	 * as it normally would.
+	 * @returns A promise the caller should chain so a cancellation waits for it, or `undefined`
+	 * when this is not an overwrite round and the caller should handle the failure as it normally
+	 * would.
 	 */
-	protected restoreAfterFailedOverwrite(reason: string): Promise<void> | undefined {
+	protected handleFailedOverwrite(reason: string): Promise<void> | undefined {
 		const overwritten = this._overwrittenUpdate;
 		if (!overwritten) {
 			return undefined;
@@ -1130,8 +1148,22 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		}
 
 		const pendingVersion = overwritten.update.version || overwritten.update.productVersion;
-		this.logService.info(`update#restoreAfterFailedOverwrite - ${reason}, keeping the pending ${pendingVersion}`);
 		this._overwrittenUpdate = undefined;
+
+		if (overwritten.discarded) {
+			const retryMs = this.overwriteCheckIntervalMs;
+			this.logService.info(`update#handleFailedOverwrite - ${reason}; the pending ${pendingVersion} was already discarded, checking again in ${Math.round(retryMs / 1000)}s`);
+			this._overwrite = false;
+			this.setState(State.Idle(this.getUpdateType()));
+			// Replacing the scheduler cancels the recurring check, so carry its cadence over when
+			// there is one. In the other modes the retry is a one-off: it continues the overwrite
+			// re-check, which runs whatever the mode, rather than turning on automatic checks.
+			const updateMode = this.configurationService.getValue<string>('update.mode');
+			this.scheduleCheckForUpdates(retryMs, updateMode === 'default');
+			return Promise.resolve();
+		}
+
+		this.logService.info(`update#handleFailedOverwrite - ${reason}, keeping the pending ${pendingVersion}`);
 		return this.restorePendingUpdate(overwritten.update, overwritten.explicit);
 	}
 

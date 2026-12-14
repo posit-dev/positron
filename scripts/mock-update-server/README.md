@@ -130,6 +130,34 @@ npm run mock-update-server -- --port 9000 --version 2026.09.0-1   # the "older" 
 then enter `http://localhost:9000/positron/releases/mac/arm64/releases.json`, or
 on Windows `http://localhost:9000/positron/releases/win/x86_64/releases.json`.
 
+## Testing a failed overwrite download on a hosted build
+
+Two scripts run the flow above end to end on a signed build, then cut the overwrite download partway through and check what the update service does next. Both stage the current release as the pending update, use **Restart to Update** to start downloading the current daily over it, and cut `cdn.posit.co` once a couple of megabytes have arrived. They drive the app through the `drive-positron` helpers in a throwaway profile, with `update.mode` set to `manual`, and print a PASS/FAIL table at the end; the logs, screenshots and the proxy's log stay in the results folder.
+
+The two platforms are expected to behave differently, because Squirrel (macOS) deletes its staged update when its check starts, while on Windows Positron keeps the pending installer itself:
+
+| | macOS | Windows |
+| --- | --- | --- |
+| Script | `test-overwrite-failure-macos.sh [--no-install] <.app, .dmg or .zip>` | `test-overwrite-failure-windows.sh <Positron.exe or install folder>`, in Git Bash |
+| After the cut | Idle; **Restart to Update** is no longer offered | the pending update is restored and re-staged; its installer is still in the update cache |
+| Then | a retry about 5 minutes later downloads and stages the daily | the 5-minute overwrite re-check runs again |
+| Install check | **Restart to Update** installs the daily | **Restart to Update** installs the restored release |
+| Build under test | copied to a temp folder; the original is untouched | **replaced**: the background installer applies the staged update however Positron exits; reinstall to run again |
+| Needs | `sudo` (see below), a build older than the daily | a per-user installer build (not a zip or a system install) |
+
+Both need jq, node and `node_modules` in the checkout, and refuse to start while another Positron is running. They take 10-15 minutes.
+
+The cut comes from `cut-proxy.ts`, a local proxy that tunnels everything and, on `GET /cut`, closes every open tunnel to `cdn.posit.co` and refuses new ones, so the download fails at once instead of stalling. On Windows the app reaches it through `--proxy-server`. Squirrel ignores that switch and follows only the macOS system proxy, so the macOS script points the system proxy at it (hence `sudo`) for the minute or two around the cut, and refuses to run if a proxy is already configured. If that script is killed before it cleans up, turn the proxy off in System Settings > Network > Details > Proxies.
+
+The proxy also works by hand:
+
+```bash
+node --experimental-strip-types scripts/mock-update-server/cut-proxy.ts --port 8903
+curl localhost:8903/status    # open tunnels and bytes received
+curl localhost:8903/cut       # close tunnels to cdn.posit.co and refuse new ones
+curl localhost:8903/restore
+```
+
 ## Limits
 
 A source build cannot install what a feed advertises: on macOS it is unsigned, so

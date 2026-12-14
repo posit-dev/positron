@@ -238,9 +238,14 @@ describe('AbstractUpdateService overwrite updates', () => {
 			this.setState(State.Downloaded({ version }, false, true));
 		}
 
+		/** What macOS does when it hands the round to Squirrel, which deletes the staged update. */
+		discardPending(): void {
+			this.markOverwrittenUpdateDiscarded();
+		}
+
 		/** The platform pipeline failed. Mirrors how both platforms handle a failed check or download. */
 		failDownload(): void {
-			if (!this.restoreAfterFailedOverwrite('the test download failed')) {
+			if (!this.handleFailedOverwrite('the test download failed')) {
 				this.setState(State.Idle(UpdateType.Archive, 'the test download failed'));
 			}
 		}
@@ -290,7 +295,8 @@ describe('AbstractUpdateService overwrite updates', () => {
 				positronBuildNumber: options?.positronBuildNumber ?? 1
 			}),
 			stubInterface<INativeHostMainService>({}),
-			stubInterface<IStateService>({}),
+			// The retry after a failed overwrite runs a real check, which reads the stored languages.
+			stubInterface<IStateService>({ getItem: () => undefined }),
 			true /* supportsUpdateOverwrite */
 		);
 	}
@@ -502,8 +508,9 @@ describe('AbstractUpdateService overwrite updates', () => {
 		});
 
 		// A newer build ships while an update is pending, the re-check starts downloading it, and
-		// the download fails partway, e.g. because the Mac went back to sleep two seconds into a
-		// dark wake. The staged update is still installable, so the menu must keep offering it.
+		// the download fails partway, e.g. because the machine went back to sleep two seconds into
+		// a dark wake. Where the platform keeps the staged update (win32), the menu must keep
+		// offering it.
 
 		it('keeps the pending update when the overwrite download fails after it starts', async () => {
 			const NEWER_VERSION = '2026.09.0-2';
@@ -541,6 +548,30 @@ describe('AbstractUpdateService overwrite updates', () => {
 			service.failDownload();
 
 			expect(stateSummary(service)).toEqual({ type: StateType.Ready, version: PENDING_VERSION });
+			service.dispose();
+		});
+
+		// On macOS the staged update is gone once the round reaches Squirrel, which prunes it before
+		// requesting the feed. Offering it again would put "Restart to Update" in the menu for an
+		// update that cannot install, so the round ends in Idle and checks again soon instead.
+
+		it('goes to Idle and checks again when the platform already discarded the pending update', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			const service = createService();
+			service.becomeReady();
+			await service.checkForUpdates(true);
+			expect(service.state.type).toBe(StateType.Overwriting);
+
+			service.discardPending();
+			service.startDownload(NEWER_VERSION);
+			overwriteCheckIntervalMs = 5;
+			service.failDownload();
+
+			expect(stateSummary(service)).toEqual({ type: StateType.Idle, version: undefined });
+
+			// The retry finds the newer build after the overwrite interval, not hours later.
+			await vi.waitFor(() => expect(stateSummary(service)).toEqual({ type: StateType.AvailableForDownload, version: NEWER_VERSION }));
 			service.dispose();
 		});
 

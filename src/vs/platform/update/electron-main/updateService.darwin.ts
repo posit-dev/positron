@@ -113,11 +113,13 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 		}
 
 		// --- Start Positron ---
-		// A failed overwrite must not cost the user the update that is already staged. This covers
-		// the download as well as the check: by the time Electron reports an error mid-download,
-		// `onUpdateAvailable` has already moved `Overwriting` on to `Downloading`.
+		// An error here during an overwrite round comes from Squirrel, which has already deleted the
+		// staged update (see `checkForOverwriteDownload`), so this ends in Idle with a retry rather
+		// than a restore. Routed through the base class either way so the round ends the same way
+		// on every platform; by the time Electron reports an error mid-download, `onUpdateAvailable`
+		// has already moved `Overwriting` on to `Downloading`.
 		const newVersion = this.downloadingFeedUpdate?.version;
-		if (this.restoreAfterFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err})`)) {
+		if (this.handleFailedOverwrite(`the overwrite ${newVersion ? `download of ${newVersion}` : 'check'} failed (${err})`)) {
 			this.downloadingFeedUpdate = undefined;
 			return;
 		}
@@ -186,7 +188,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 
 		if (!url) {
 			// --- Start Positron ---
-			if (this.restoreAfterFailedOverwrite('the overwrite check has no feed URL')) {
+			if (this.handleFailedOverwrite('the overwrite check has no feed URL')) {
 				return;
 			}
 			// --- End Positron ---
@@ -270,20 +272,26 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 					return;
 				}
 				this.downloadingFeedUpdate = update;
+				// Squirrel's check starts by pruning every `update.*` directory, the staged update
+				// included (`pruneUpdateDirectories` in SQRLUpdater.m keeps nothing unless it is
+				// awaiting relaunch, and `setFeedURL` gives it a fresh updater). From here on the
+				// pending update is gone whether or not the new download succeeds.
+				this.markOverwrittenUpdateDiscarded();
 				electron.autoUpdater.checkForUpdates();
 				return;
 			}
 
-			this.restoreAfterFailedOverwrite('the feed no longer advertises a newer update');
+			this.handleFailedOverwrite('the feed no longer advertises a newer update');
 		} catch (err) {
 			this.logService.error('update#checkForOverwriteDownload - failed to check for update', err);
-			this.restoreAfterFailedOverwrite(`the overwrite check failed (${err})`);
+			this.handleFailedOverwrite(`the overwrite check failed (${err})`);
 		}
 	}
 
-	// The base class's `restorePendingUpdate` is all macOS needs: unlike win32 there is nothing to
-	// re-stage, because Squirrel only swaps its staged update once a new download succeeds and
-	// `cancelPendingUpdate()` is a no-op here, so the pending update is still installable.
+	// The base class's `restorePendingUpdate` is all macOS needs, and only before the round reaches
+	// Squirrel: `cancelPendingUpdate()` is a no-op here, so until then the staged update is still
+	// installable. Once Squirrel's check starts it has deleted the staged update, and
+	// `handleFailedOverwrite` drops to Idle and retries instead (see `checkForOverwriteDownload`).
 	// --- End Positron ---
 
 	/**
@@ -372,7 +380,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 		this.logService.trace('update#onUpdateNotAvailable - Electron autoUpdater reported no update available');
 
 		// --- Start Positron ---
-		if (this.restoreAfterFailedOverwrite('the overwrite check found no update')) {
+		if (this.handleFailedOverwrite('the overwrite check found no update')) {
 			return;
 		}
 		// --- End Positron ---
