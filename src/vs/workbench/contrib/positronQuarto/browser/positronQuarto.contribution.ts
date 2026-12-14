@@ -38,6 +38,7 @@ import {
 	QUARTO_INLINE_OUTPUT_ENABLED_KEY,
 	QUARTO_KERNEL_BUSY,
 	QUARTO_KERNEL_RUNNING,
+	QUARTO_KERNEL_SUSPENDED,
 	QUARTO_LANGUAGE_IDS,
 	affectsQuartoConfig,
 	isQuartoDocument,
@@ -105,6 +106,7 @@ class QuartoInlineOutputContribution extends Disposable implements IWorkbenchCon
 	private readonly _inlineOutputEnabledKey = QUARTO_INLINE_OUTPUT_ENABLED.bindTo(this._contextKeyService);
 	private readonly _kernelRunningKey = QUARTO_KERNEL_RUNNING.bindTo(this._contextKeyService);
 	private readonly _kernelBusyKey = QUARTO_KERNEL_BUSY.bindTo(this._contextKeyService);
+	private readonly _kernelSuspendedKey = QUARTO_KERNEL_SUSPENDED.bindTo(this._contextKeyService);
 
 	/** Tracks documents that have already had auto-start attempted, so we only auto-start on first focus. */
 	private readonly _autoStartedDocuments = new Set<string>();
@@ -243,9 +245,11 @@ class QuartoInlineOutputContribution extends Disposable implements IWorkbenchCon
 				state === QuartoKernelState.Starting;
 			this._kernelRunningKey.set(isRunning);
 			this._kernelBusyKey.set(state === QuartoKernelState.Busy);
+			this._kernelSuspendedKey.set(state === QuartoKernelState.Suspended);
 		} else {
 			this._kernelRunningKey.set(false);
 			this._kernelBusyKey.set(false);
+			this._kernelSuspendedKey.set(false);
 		}
 	}
 

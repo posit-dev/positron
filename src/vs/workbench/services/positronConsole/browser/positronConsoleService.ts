@@ -43,6 +43,7 @@ import { RuntimeItemRestartButton } from './classes/runtimeItemRestartButton.js'
 import { RuntimeItemSuspend } from './classes/runtimeItemSuspend.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
 import { IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { formatBytes, isRestoring } from '../../runtimeSession/common/runtimeSuspendProgress.js';
 import { ActivityItemErrorMessage } from './classes/activityItemErrorMessage.js';
 import { ActivityItemErrorSuggestion } from './classes/activityItemErrorSuggestion.js';
 import { IConsoleError, IConsoleErrorFollowupService } from '../common/consoleErrorFollowup.js';
@@ -102,28 +103,6 @@ const formatTimestamp = (timestamp: Date) => {
 	const toFourDigits = (v: number) => v < 10 ? `000${v}` : v < 1000 ? `0${v}` : v;
 	return `${toTwoDigits(timestamp.getHours())}:${toTwoDigits(timestamp.getMinutes())}:${toTwoDigits(timestamp.getSeconds())}.${toFourDigits(timestamp.getMilliseconds())}`;
 };
-
-/**
- * Formats a size, or a loaded size and a total in the total's unit, e.g.
- * "409MB" or "200/409MB".
- */
-function formatBytes(total: number, loaded?: number): string {
-	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-	const exponent = Math.min(Math.floor(Math.log(Math.max(total, 1)) / Math.log(ByteSize.KB)), units.length - 1);
-	const format = (bytes: number) => {
-		const value = bytes / ByteSize.KB ** exponent;
-		return String(Number(value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)));
-	};
-	const amount = loaded === undefined ? format(total) : `${format(loaded)}/${format(total)}`;
-	return `${amount}${units[exponent]}`;
-}
-
-/**
- * Whether a resumed session's saved state is still loading.
- */
-function isRestoring(progress: IRuntimeRestoreProgress | undefined): progress is IRuntimeRestoreProgress {
-	return progress?.state === 'preparing' || progress?.state === 'loading';
-}
 
 /**
  * Gets why a console is being started to run code when no console for the

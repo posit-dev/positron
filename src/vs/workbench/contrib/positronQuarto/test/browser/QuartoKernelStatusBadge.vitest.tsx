@@ -72,6 +72,10 @@ describe('QuartoKernelStatusBadge', () => {
 			sessionId,
 			getRuntimeState: () => initial,
 			onDidChangeRuntimeState: emitter.event,
+			onDidChangeSuspendProgress: undefined,
+			onDidChangeRestoreProgress: undefined,
+			suspendProgress: undefined,
+			restoreProgress: undefined,
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeName: 'Python 3.12' }),
 		});
 		return { session, emitter };

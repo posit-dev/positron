@@ -1,0 +1,41 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.runtime-suspend-progress {
+	position: fixed;
+	transform: translateX(-50%);
+	z-index: 40;
+	width: 200px;
+	padding: 6px 8px;
+	box-sizing: border-box;
+	border-radius: 4px;
+	font-size: 12px;
+	pointer-events: none;
+	color: var(--vscode-editorWidget-foreground);
+	background-color: var(--vscode-editorWidget-background);
+	border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, transparent));
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+}
+
+.runtime-suspend-progress .label {
+	margin-bottom: 4px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.runtime-suspend-progress .bar {
+	height: 4px;
+	border-radius: 2px;
+	overflow: hidden;
+	background-color: var(--vscode-input-background);
+	outline: 1px solid var(--vscode-contrastBorder, transparent);
+}
+
+.runtime-suspend-progress .fill {
+	height: 100%;
+	background-color: var(--vscode-progressBar-background);
+	transition: width 0.2s ease-out;
+}

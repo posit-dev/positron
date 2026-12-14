@@ -15,6 +15,7 @@ import { useObservedValue } from '../../../../base/browser/useObservedValue.js';
 import { NotebookKernelStatus } from './IPositronNotebookInstance.js';
 import { useSessionRuntimeState } from '../../positronConsole/browser/components/useSessionRuntimeState.js';
 import { RuntimeStatusIcon } from '../../positronConsole/browser/components/runtimeStatus.js';
+import { RuntimeSuspendProgress } from '../../positronConsole/browser/components/runtimeSuspendProgress.js';
 import { runtimeStateToRuntimeStatus, RuntimeStatus } from '../../positronConsole/common/sessionDisplayUtils.js';
 import { localize } from '../../../../nls.js';
 import { MenuId, MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
@@ -113,17 +114,20 @@ export function KernelStatusBadge() {
 		return actions;
 	}, [menu, notebookInstance]);
 
-	return (
+	const badgeRef = React.useRef<HTMLDivElement>(null);
+
+	return (<>
 		<ActionBarMenuButton
 			actions={getActions}
 			align='left'
 			ariaLabel={tooltip}
 			tooltip={tooltip}
 		>
-			<div className='positron-notebook-kernel-status-badge' data-testid='notebook-kernel-status'>
+			<div ref={badgeRef} className='positron-notebook-kernel-status-badge' data-testid='notebook-kernel-status'>
 				<RuntimeStatusIcon status={runtimeStatus} />
 				<p className='kernel-label'>{label}</p>
 			</div>
 		</ActionBarMenuButton>
-	);
+		<RuntimeSuspendProgress anchor={badgeRef} session={session} />
+	</>);
 }

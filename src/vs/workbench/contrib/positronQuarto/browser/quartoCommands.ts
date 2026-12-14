@@ -5,7 +5,7 @@
 
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
@@ -16,7 +16,7 @@ import { IQuartoExecutionManager, IQuartoOutputCacheService } from '../common/qu
 import { hostedCellLanguages } from '../common/quartoLanguages.js';
 import { IQuartoKernelManager } from './quartoKernelManager.js';
 import { IQuartoOutputManager, QuartoOutputContribution } from './quartoOutputManager.js';
-import { IS_QUARTO_DOCUMENT, QUARTO_INLINE_OUTPUT_ENABLED, QUARTO_KERNEL_BUSY, QUARTO_KERNEL_RUNNING, isQuartoDocument } from '../common/positronQuartoConfig.js';
+import { IS_QUARTO_DOCUMENT, QUARTO_INLINE_OUTPUT_ENABLED, QUARTO_KERNEL_BUSY, QUARTO_KERNEL_RUNNING, QUARTO_KERNEL_SUSPENDED, isQuartoDocument } from '../common/positronQuartoConfig.js';
 import { ICodeEditor, isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { IPositronModalDialogsService } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
@@ -24,6 +24,7 @@ import { ByteSize, IFileService } from '../../../../platform/files/common/files.
 import { selectNewLanguageRuntime } from '../../languageRuntime/browser/languageRuntimeActions.js';
 import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
+import { RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 
 /**
  * Command IDs for Quarto execution commands.
@@ -37,6 +38,8 @@ export const enum QuartoCommandId {
 	RestartKernel = 'positronQuarto.restartKernel',
 	InterruptKernel = 'positronQuarto.interruptKernel',
 	ShutdownKernel = 'positronQuarto.shutdownKernel',
+	SuspendKernel = 'positronQuarto.suspendKernel',
+	ResumeKernel = 'positronQuarto.resumeKernel',
 	ChangeKernel = 'positronQuarto.changeKernel',
 	CopyOutput = 'positronQuarto.copyOutput',
 	SaveCellPlot = 'positronQuarto.saveCellPlot',
@@ -245,7 +248,8 @@ registerAction2(class StartKernelAction extends Action2 {
 			menu: {
 				id: MenuId.PositronQuartoKernelSubmenu,
 				order: -10,
-				when: QUARTO_KERNEL_RUNNING.negate(),
+				// A suspended kernel offers "Resume Kernel" instead.
+				when: ContextKeyExpr.and(QUARTO_KERNEL_RUNNING.negate(), QUARTO_KERNEL_SUSPENDED.negate()),
 			},
 		});
 	}
@@ -378,6 +382,70 @@ registerAction2(class ShutdownKernelAction extends Action2 {
 		const { documentUri } = context;
 
 		await kernelManager.shutdownKernelForDocument(documentUri);
+	}
+});
+
+const SUSPEND_ENABLED = ContextKeyExpr.equals(`config.${SUSPEND_ENABLED_SETTING}`, true);
+
+/**
+ * Runs a session command with the ID of the current document's session.
+ */
+async function runSessionCommand(accessor: ServicesAccessor, commandId: string): Promise<void> {
+	const commandService = accessor.get(ICommandService);
+	const context = getQuartoContext(accessor.get(IEditorService));
+	const session = context && accessor.get(IQuartoKernelManager).getSessionForDocument(context.documentUri);
+	if (session) {
+		await commandService.executeCommand(commandId, session.sessionId);
+	}
+}
+
+/**
+ * Suspend the kernel for the current document.
+ */
+registerAction2(class SuspendKernelAction extends Action2 {
+	constructor() {
+		const when = ContextKeyExpr.and(SUSPEND_ENABLED, QUARTO_KERNEL_RUNNING);
+		super({
+			id: QuartoCommandId.SuspendKernel,
+			title: localize2('quarto.suspendKernel', "Suspend Kernel"),
+			category: QUARTO_CATEGORY,
+			f1: true,
+			precondition: ContextKeyExpr.and(QUARTO_PRECONDITION, when),
+			menu: {
+				id: MenuId.PositronQuartoKernelSubmenu,
+				order: 25,
+				when,
+			},
+		});
+	}
+
+	run(accessor: ServicesAccessor): Promise<void> {
+		return runSessionCommand(accessor, SUSPEND_SESSION_COMMAND_ID);
+	}
+});
+
+/**
+ * Resume the suspended kernel for the current document.
+ */
+registerAction2(class ResumeKernelAction extends Action2 {
+	constructor() {
+		const when = ContextKeyExpr.and(SUSPEND_ENABLED, QUARTO_KERNEL_SUSPENDED);
+		super({
+			id: QuartoCommandId.ResumeKernel,
+			title: localize2('quarto.resumeKernel', "Resume Kernel"),
+			category: QUARTO_CATEGORY,
+			f1: true,
+			precondition: ContextKeyExpr.and(QUARTO_PRECONDITION, when),
+			menu: {
+				id: MenuId.PositronQuartoKernelSubmenu,
+				order: -10,
+				when,
+			},
+		});
+	}
+
+	run(accessor: ServicesAccessor): Promise<void> {
+		return runSessionCommand(accessor, RESUME_SESSION_COMMAND_ID);
 	}
 });
 

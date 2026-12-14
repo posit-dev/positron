@@ -50,6 +50,10 @@ export enum QuartoKernelState {
 	Error = 'error',
 	/** Kernel is shutting down */
 	ShuttingDown = 'shuttingDown',
+	/** Kernel is saving its state so that it can be suspended */
+	Suspending = 'suspending',
+	/** Kernel's state is saved and its process has exited; it can be resumed */
+	Suspended = 'suspended',
 }
 
 /**
@@ -411,6 +415,10 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 				return QuartoKernelState.ShuttingDown;
 			case RuntimeState.Exited:
 				return QuartoKernelState.None;
+			case RuntimeState.Suspending:
+				return QuartoKernelState.Suspending;
+			case RuntimeState.Suspended:
+				return QuartoKernelState.Suspended;
 			default:
 				return QuartoKernelState.None;
 		}
@@ -1146,6 +1154,12 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 				break;
 			case RuntimeState.Exited:
 				kernelState = QuartoKernelState.None;
+				break;
+			case RuntimeState.Suspending:
+				kernelState = QuartoKernelState.Suspending;
+				break;
+			case RuntimeState.Suspended:
+				kernelState = QuartoKernelState.Suspended;
 				break;
 			default:
 				kernelState = info.state;

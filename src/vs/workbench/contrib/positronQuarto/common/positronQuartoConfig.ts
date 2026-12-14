@@ -117,6 +117,15 @@ export const QUARTO_KERNEL_RUNNING = new RawContextKey<boolean>(
 );
 
 /**
+ * Context key for whether the active Quarto document's kernel is suspended.
+ */
+export const QUARTO_KERNEL_SUSPENDED = new RawContextKey<boolean>(
+	'positron.quartoKernelSuspended',
+	false,
+	localize('quartoKernelSuspended', 'Whether the active Quarto document kernel is suspended')
+);
+
+/**
  * Context key for whether the active Quarto document's kernel is busy executing code.
  * Used to disable actions like Change Kernel while code is running.
  */

@@ -19,6 +19,7 @@ import { IQuartoKernelManager, QuartoKernelState } from './quartoKernelManager.j
 import { isQuartoDocument } from '../common/positronQuartoConfig.js';
 import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { RuntimeStatusIcon } from '../../positronConsole/browser/components/runtimeStatus.js';
+import { RuntimeSuspendProgress } from '../../positronConsole/browser/components/runtimeSuspendProgress.js';
 import { runtimeStateToRuntimeStatus, RuntimeStatus } from '../../positronConsole/common/sessionDisplayUtils.js';
 import { useSessionRuntimeState } from '../../positronConsole/browser/components/useSessionRuntimeState.js';
 import { type ILanguageRuntimeSession } from '../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -208,17 +209,20 @@ export function QuartoKernelStatusBadge({ accessor }: QuartoKernelStatusBadgePro
 		return actions;
 	}, [menu]);
 
-	return (
+	const badgeRef = React.useRef<HTMLDivElement>(null);
+
+	return (<>
 		<ActionBarMenuButton
 			actions={getActions}
 			align='left'
 			ariaLabel={tooltip}
 			tooltip={tooltip}
 		>
-			<div className='quarto-kernel-status-badge' data-testid='quarto-kernel-status'>
+			<div ref={badgeRef} className='quarto-kernel-status-badge' data-testid='quarto-kernel-status'>
 				<RuntimeStatusIcon status={runtimeStatus} />
 				<p className='kernel-label'>{label}</p>
 			</div>
 		</ActionBarMenuButton>
-	);
+		<RuntimeSuspendProgress anchor={badgeRef} session={session} />
+	</>);
 }
