@@ -39,6 +39,7 @@ import { storeLastUpdateVersion } from './update.js';
 // eslint-disable-next-line no-duplicate-imports
 import { isWeb } from '../../../../base/common/platform.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPositronDocsService } from '../../../services/positronDocs/browser/positronDocsService.js';
 // --- End Positron ---
 
@@ -79,25 +80,32 @@ export class ShowReleaseNotesAction extends Action2 {
 	async run(accessor: ServicesAccessor, version?: string): Promise<void> {
 		const instantiationService = accessor.get(IInstantiationService);
 		const productService = accessor.get(IProductService);
+		const openerService = accessor.get(IOpenerService);
 		// --- Start Positron ---
-		// const openerService = accessor.get(IOpenerService);
+		const logService = accessor.get(ILogService);
 		// In a web context (e.g. Posit Workbench), the local update service
 		// cannot serve release notes, so open the docs URL externally instead.
 		// IPositronDocsService honors POSITRON_DOCS_URL and otherwise falls
 		// back to the public Positron docs site.
 		if (isWeb) {
-			const openerService = accessor.get(IOpenerService);
 			const docsService = accessor.get(IPositronDocsService);
 			await openerService.open(URI.parse(docsService.getUrl('release-notes.html')));
 			return;
 		}
 
 		const targetVersion = version ?? productService.positronVersion;
-
 		try {
 			await showReleaseNotesInEditor(instantiationService, targetVersion, false);
 		} catch (err) {
-			throw new Error(localize('update.noReleaseNotesOnline', "This version of {0} does not have release notes available", productService.nameLong));
+			// Log the failure so it can be diagnosed, since the user only sees the fallback page.
+			logService.warn(`Could not show release notes for ${targetVersion} in the editor; opening the hosted release notes instead.`, err);
+			// --- End Positron ---
+			if (productService.releaseNotesUrl) {
+				await openerService.open(URI.parse(productService.releaseNotesUrl));
+			} else {
+				throw new Error(localize('update.noReleaseNotesOnline', "This version of {0} does not have release notes online", productService.nameLong));
+			}
+			// --- Start Positron ---
 		}
 		// --- End Positron ---
 	}
