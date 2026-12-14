@@ -365,7 +365,7 @@ test('renderPrComment running state names the head and links the run', () => {
 
 test('renderPrComment names the OS after the commit', () => {
 	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
-	assert.deepStrictEqual([title('windows'), title('linux'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe', '9d5a9fe']);
+	assert.deepStrictEqual([title('windows'), title('linux'), title('web'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe \u00b7 Web', '9d5a9fe', '9d5a9fe']);
 	assert.ok(!renderPrComment({ state: 'declined', headSha: '9d5a9fe0000', os: 'windows', reason: 'docs only' }).includes('Windows'));
 });
 
@@ -881,6 +881,14 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(windows.split('Not available')[0], /on Windows x64/);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
+});
+
+test('a web run is told Positron Web is what it has, not what it lacks', () => {
+	const [has, lacks] = environment('linux', { web: true }).split('Not available');
+	assert.match(has, /- Positron Web on Linux/);
+	assert.doesNotMatch(has, /Positron desktop/);
+	assert.match(lacks, /- Positron desktop \(Electron\)/);
+	assert.doesNotMatch(lacks, /Positron Web/);
 });
 
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {

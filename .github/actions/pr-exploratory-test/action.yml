@@ -64,7 +64,7 @@ inputs:
     required: false
     default: ""
   os:
-    description: "Comment mode: the OS of the run (windows or linux), named in the comment title. Empty names none."
+    description: "Comment mode: the OS of the run (windows, linux or web), named in the comment title. Empty names none. Explore mode: web explores Positron Web."
     required: false
     default: ""
   os-note:

@@ -37,9 +37,11 @@ const label = (origin, rule = '') => ({ origin, reason: '', detail: '', ...(rule
  * unchecked drift leaves Inherited standing, since main showed the bug, but
  * not Introduced, since main may have fixed it after the base. `newCode` says
  * every file of the fix is new in the change, so a replay that could not run
- * on main could not have: the finding is Introduced.
+ * on main could not have: the finding is Introduced. `testTools` says every
+ * file of the fix is in the test tools, which the replay runs from the change
+ * on main's build too, so a replay cannot tell whether the bug is new.
  */
-export function originFromMain({ main, reproduced, drift, hasMainBuild, newCode = false }) {
+export function originFromMain({ main, reproduced, drift, hasMainBuild, newCode = false, testTools = false }) {
 	if (!hasMainBuild) {
 		return none('no main build');
 	}
@@ -53,6 +55,9 @@ export function originFromMain({ main, reproduced, drift, hasMainBuild, newCode 
 	if (main.couldNotRun || !main.steps?.length) {
 		// Main cannot run what the change added: the code the fix is in is new.
 		return newCode ? label('introduced') : none('could not run', main.couldNotRun ?? '');
+	}
+	if (testTools) {
+		return newCode ? label('introduced') : none('test tools');
 	}
 	// Failing on main counts only when it fails the same way; a different failure may be a different bug.
 	// Main showing the bug settles it whatever changed since the base, so this comes before drift.

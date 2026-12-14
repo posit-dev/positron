@@ -436,6 +436,8 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		'ledger, renderer log as the renderer': ledgerOnly('   Log: none found in logs/r.log', '   Log: logs/1-renderer.log:5 | Renderer | 1x\n     Error: x'),
 		'report, exthost log as the main process': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-exthost.log:5', process: 'Main process', quote: 'x' }); }),
 		'report, a log whose name says nothing': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/python-kernel.log:5', process: 'Extension host', quote: 'x' }); }),
+		'report, a web run\'s browser log as the browser': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-browser.log:5', process: 'Browser', quote: 'x' }); }),
+		'report, a web run\'s browser log as the main process': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-browser.log:5', process: 'Main process', quote: 'x' }); }),
 	}),
 	'Evidence holds Positron log lines only: no notes, no agent files': () => [
 		...edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-exthost.log:5', process: 'Extension host', when: '00:18:39', quote: 'env change ==/x== remove' }, { kind: 'missing', path: 'logs/1-exthost.log', window: '00:18:39-00:19:24', quote: 'env change /x add' }); }),

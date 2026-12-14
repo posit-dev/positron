@@ -116,3 +116,10 @@ test('a different failure on some tries leaves the clean tries to decide', () =>
 	assert.equal(origin({ steps: [{ ...raced, n: 2 }] }).reason, 'fails differently', 'one clean try is too few');
 	assert.equal(origin({ steps: [raced] }, { drift: true }).reason, 'drift');
 });
+
+test('a bug in the test tools gets no label from the replay, which runs the same tools on main', () => {
+	const seenOnMain = { steps: [{ step: 2, n: 2, m: 2, saw: 'x', same: true }] };
+	const cleanOnMain = { steps: [{ step: 2, n: 0, m: 4 }] };
+	assert.deepEqual([origin(seenOnMain, { testTools: true }), origin(cleanOnMain, { testTools: true })].map(o => o.reason), ['test tools', 'test tools']);
+	assert.equal(origin(seenOnMain, { testTools: true, newCode: true }).origin, 'introduced');
+});

@@ -412,8 +412,9 @@ export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
  * Keep it in step with positron-builds' explore-pr.yml (explore and explore-windows jobs).
  * `eitherOs` is the gate's: it rules before the OS is chosen, so it reads the
  * Linux text with Windows offered as the other machine (GATE_ENVIRONMENT).
+ * `web` is a Linux run on Positron Web, in a Chromium window, in place of the desktop app.
  */
-export function environment(platform, { fillEnv = true, missing = [], eitherOs = false } = {}) {
+export function environment(platform, { fillEnv = true, missing = [], eitherOs = false, web = false } = {}) {
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
@@ -423,7 +424,9 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
 			'- R: the current release, which is the default, and the previous minor release, which has no packages installed.',
 		] : [
-			'- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
+			web
+				? '- Positron Web on Linux, compiled from the branch: its server and a Chromium window on it, in a disposable container you run as root.'
+				: '- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
@@ -446,7 +449,9 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		...(missing.length ? [`- Not set in this run: ${missing.map(n => `\`$${n}\``).join(', ')}. Treat anything that needs one as not available.`] : []),
 		'',
 		'Not available, and not installable in this run:',
-		'- Positron Web or server mode (no license), and any browser other than the Electron app.',
+		web
+			? '- Positron desktop (Electron), and any browser other than the Chromium window.'
+			: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
 		windows
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
 			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
@@ -742,7 +747,7 @@ export function turnCapWarning({ numTurns, maxTurns }) {
 }
 
 /** The OS names the PR comment title shows, by the `os` input. */
-const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
+const OS_LABELS = { windows: 'Windows', linux: 'Linux', web: 'Web' };
 
 /** The explore and explore-windows jobs' timeout-minutes in positron-builds' explore-pr.yml, by OS. */
 const JOB_LIMIT_MINUTES = { windows: 120, linux: 90 };

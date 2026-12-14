@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cachedDaily, commitsBehind, ensureCommit, fetchDaily, localMainBuild, mainBuildBrief, platformFor, readMainBuild } from './main-build.mjs';
+import { cachedDaily, commitsBehind, ensureCommit, fetchDaily, isServerBuild, localMainBuild, mainBuildBrief, platformFor, readMainBuild, serverPlatformFor } from './main-build.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
 const BODY = Buffer.from('zip');
@@ -46,6 +46,30 @@ test('platformFor maps the three supported platforms', () => {
 	assert.equal(platformFor('win32', 'x64'), 'win/x86_64');
 	assert.equal(platformFor('win32', 'arm64'), null);
 });
+
+test('serverPlatformFor maps Linux to the server dailies, and nothing else', () => {
+	assert.deepEqual(
+		[serverPlatformFor('linux', 'x64'), serverPlatformFor('linux', 'arm64'), serverPlatformFor('darwin', 'arm64'), serverPlatformFor('win32', 'x64')],
+		['server/x86_64', 'server/arm64', null, null]);
+	assert.deepEqual([isServerBuild({ platform: 'server/arm64' }), isServerBuild({ platform: 'deb/x86_64' }), isServerBuild(null)], [true, false, false]);
+});
+
+test('fetchDaily unpacks the server daily\'s .tar.gz and finds bin/positron-server', () => withTmpDir('main-build-', async dir => {
+	const src = join(dir, 'src', 'vscode-reh-web-linux-x64', 'bin');
+	mkdirSync(src, { recursive: true });
+	writeFileSync(join(src, 'positron-server'), '#!/bin/sh\n');
+	chmodSync(join(src, 'positron-server'), 0o755);
+	const tarball = join(dir, 'server.tar.gz');
+	execFileSync('tar', ['-czf', tarball, '-C', join(dir, 'src'), 'vscode-reh-web-linux-x64']);
+	const body = readFileSync(tarball);
+	const fetchImpl = async url => url.endsWith('/releases.json')
+		? new Response(JSON.stringify({ version: '2027.01.0-19', url: 'https://cdn.posit.co/positron/dailies/server/x86_64/positron-server-linux-x64-2027.01.0-19.tar.gz', commit: 'c'.repeat(40), sha256hash: sha(body) }))
+		: new Response(body);
+	const out = join(dir, 'out');
+	const build = await fetchDaily({ platform: 'server/x86_64', outDir: out, fetchImpl });
+	assert.equal(build.binary, join(out, 'vscode-reh-web-linux-x64', 'bin', 'positron-server'));
+	assert.ok(!existsSync(join(out, 'positron-server-linux-x64-2027.01.0-19.tar.gz')), 'the download is removed once extracted');
+}));
 
 test('fetchDaily rejects a hash mismatch', () => withTmpDir('main-build-', async dir => {
 	await assert.rejects(
@@ -92,6 +116,14 @@ test('mainBuildBrief names the binary, commit and launch command', () => {
 	assert.ok(brief.includes('57b03d33f537a868e49c48c7acd0c59d84f9b453'));
 	assert.ok(brief.includes('2026.11.0-236'));
 	assert.ok(brief.includes('git -C /repo grep -q <id> 57b03d33f537a868e49c48c7acd0c59d84f9b453 -- src extensions'));
+});
+
+test('mainBuildBrief launches a server build as Positron Web, with a launcher that has --server', () => {
+	const brief = mainBuildBrief({ version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'server/x86_64', binary: '/m/vscode-reh-web-linux-x64/bin/positron-server' }, { repo: '/repo', base: 'abc', appArgs: '--folder-uri file:///tmp/w --no-sandbox' });
+	assert.match(brief, /- Positron Web server: `\/m\/vscode-reh-web-linux-x64\/bin\/positron-server`/);
+	const launcher = /`(\S+launch\.sh) --web --server \/m\/vscode-reh-web-linux-x64\/bin\/positron-server --pass-env ANTHROPIC_API_KEY -- --folder-uri file:\/\/\/tmp\/w --no-sandbox`/.exec(brief)?.[1];
+	assert.ok(launcher && existsSync(launcher), brief);
+	assert.ok(readFileSync(launcher, 'utf8').includes('--server)'));
 });
 
 test('mainBuildBrief says a failed lookup is not a missing ID', () => {
