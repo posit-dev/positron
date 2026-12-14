@@ -242,6 +242,8 @@ function verificationFromJson(json) {
 		origin: new Map(Object.entries(v.origin ?? {}).map(([n, o]) => [Number(n), o])),
 		// Why a confirmed finding has no Origin, when it came from a replay on main.
 		originReason: new Map(Object.entries(v.originReason ?? {}).map(([n, r]) => [Number(n), r])),
+		// The Origin labels a newer rule decided, which the card says can be judged by hand.
+		originRule: new Map(Object.entries(v.originRule ?? {}).map(([n, r]) => [Number(n), r])),
 		bodyHtml: block(lines.slice(at + 1).join('\n')),
 	};
 }

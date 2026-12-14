@@ -48,13 +48,13 @@ test('parseVerifyReply skips each entry it cannot read, and keeps the rest', () 
 			{ n: 1, verdict: 'confirmed', known: [15102, 15102, 'x'], feature: 'new folder flow', title: 'a | b', origin: 'exposed', fix: ['src/a.ts', 3, ' '], log: [12, 30], shots: ['shots/S01-02.png', 3] },
 			{ n: '2', verdict: 'confirmed' },
 			{ n: 3, verdict: 'maybe' },
-			{ n: 4, verdict: 'unresolved', intended: [14210], origin: 'unclear', log: [30, 12] },
+			{ n: 4, verdict: 'unresolved', intended: [14210], origin: 'unclear', log: [30, 12], mainDiffers: [{ step: '2', reason: 'x' }, { step: 3, reason: ' another error ' }, { step: 5 }] },
 		],
 		linked: [{ issue: 5678, severity: 'Moderate' }, { issue: 5301, severity: 'awful' }, { issue: '9', severity: 'minor' }],
 	}));
 	assert.deepEqual(Object.fromEntries(r.findings), {
-		1: { verified: 'confirmed', known: [15102], intended: [], byDesign: null, intent: null, feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
-		4: { verified: 'unresolved', known: [], intended: [14210], byDesign: null, intent: null, feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
+		1: { verified: 'confirmed', known: [15102], intended: [], byDesign: null, intent: null, mainDiffers: [], feature: 'new folder flow', title: null, cause: null, observed: null, tests: null, fix: ['src/a.ts'], log: [12, 30], shots: [{ file: 'S01-02.png', shows: '' }], setup: null, dupes: [] },
+		4: { verified: 'unresolved', known: [], intended: [14210], byDesign: null, intent: null, mainDiffers: [{ step: 3, reason: 'another error' }], feature: null, title: null, cause: null, observed: null, tests: null, fix: [], log: null, shots: null, setup: null, dupes: [] },
 	});
 	assert.deepEqual([...r.linked], [[5678, 'moderate']]);
 	assert.deepEqual([...issueMatches(r, 'known')], [[1, [15102]]]);
@@ -551,6 +551,18 @@ test('drift leaves no label when main does not fail, and Inherited stands when i
 	const fails = { steps: [{ step: 2, n: 3, m: 3, saw: 'x', shots: ['shots/M.png'], same: true }] };
 	const same = applyVerification(withMain(fails, fails), parsed, { mainBuild: { ...MAIN, commit: before }, repoRoot: repo, baseSha: after });
 	assert.deepEqual(same.verification.origin, { 1: 'inherited', 2: 'inherited' });
+	assert.deepEqual(same.verification.originRule, { 1: 'same failure despite drift' });
+}));
+
+test('a main failure the verifier reads as different is not the same, and its label follows', () => withTmpDir('drift-', dir => {
+	const { repo, before, after } = driftRepo(dir);
+	const fails = { steps: [{ step: 2, n: 3, m: 3, saw: 'a different error', shots: ['shots/M.png'], same: true }] };
+	// Finding 2 names a step that did not fail on main, which is ignored.
+	const parsed = parseVerifyReply(reply(verdicts([1, 'confirmed', { fix: ['a.ts'], mainDiffers: [{ step: 2, reason: 'main shows another error' }] }], [2, 'confirmed', { fix: ['b.ts'], mainDiffers: [{ step: 9, reason: 'x' }] }])));
+	const out = applyVerification(withMain(fails, fails), parsed, { mainBuild: { ...MAIN, commit: before }, repoRoot: repo, baseSha: after });
+	assert.deepEqual(out.findings.map(f => [f.main.steps[0].same, f.mainDiffers]), [[false, [{ step: 2, reason: 'main shows another error' }]], [true, undefined]]);
+	assert.deepEqual(out.verification.origin, { 2: 'inherited' });
+	assert.equal(out.verification.originReason[1].reason, 'drift');
 }));
 
 test('fixDrift: drift when a commit is unknown or the files differ, unchecked with no usable files', () => withTmpDir('drift-', dir => {

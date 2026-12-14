@@ -520,6 +520,19 @@
 							"reason": { "$ref": "#/$defs/md", "description": "Why the source does not settle it, in one line." }
 						}
 					},
+					"mainDiffers": {
+						"type": "array",
+						"description": "Set by the pipeline when the verifier read a main failure the explorer called the same as a different one: that check's same is false in main, and this says why.",
+						"items": {
+							"type": "object",
+							"required": ["step", "reason"],
+							"additionalProperties": false,
+							"properties": {
+								"step": { "type": "integer" },
+								"reason": { "type": "string" }
+							}
+						}
+					},
 					"where": {
 						"$ref": "#/$defs/md",
 						"description": "Where the finding happens, beside summary. Written by the editor pass in reports before version 1.64; the explorer leaves it out."
@@ -595,6 +608,16 @@
 						}
 					},
 					"description": "Linked issues the ledger marks as observed that the verifier says the run did not meet, with what the run did not do or see. The report lists them as not observed."
+				},
+				"originRule": {
+					"type": "object",
+					"propertyNames": {
+						"pattern": "^[0-9]+$"
+					},
+					"additionalProperties": {
+						"enum": ["same failure despite drift", "clean tries"]
+					},
+					"description": "The Origin labels that rest on one of the newer rules, by finding number, so they can be checked by hand: same failure despite drift (main failed the same way, though the fix's files differ between main and the base), or clean tries (main failed differently on some tries and passed on enough others). Both rest on the explorer's same on a main failure."
 				},
 				"originReason": {
 					"type": "object",

@@ -429,6 +429,11 @@ function groupEvidence(report, f, group, ki) {
 				: `Still happens. #${Number(failed[0].number)} is open for it.`;
 		}
 		const steps = [...(f.main?.steps ?? [])].sort((a, b) => a.step - b.step);
+		// The label rests on the explorer reading main's failure as this one, with main changed here since the base: show it.
+		if (report.verification?.originRule?.get(f.n) === 'same failure despite drift') {
+			const s = steps.find(x => x.n > 0 && x.same !== false);
+			return `Also reproduced in the latest build (${s.n} of ${s.m} tries): ${escapeHtml((s.saw ?? '').replace(/\.$/, ''))}. Main has changed in this area since this ${change}&rsquo;s base, so compare that with what happened here.`;
+		}
 		if (steps.length === 1) {
 			return `Also reproduced in the latest build (${steps[0].n} of ${steps[0].m} tries).`;
 		}
@@ -1599,7 +1604,7 @@ function knownDuplicates(report, options) {
 			findings,
 			...bugCounts(findings),
 			coverage: { ...report.coverage, exercised },
-			verification: v && { ...v, verdicts: v.verdicts.filter(x => kept(x.n)), origin: byNumber(v.origin), originReason: byNumber(v.originReason) },
+			verification: v && { ...v, verdicts: v.verdicts.filter(x => kept(x.n)), origin: byNumber(v.origin), originReason: byNumber(v.originReason), originRule: v.originRule && byNumber(v.originRule) },
 		},
 		demoted,
 	};

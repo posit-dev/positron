@@ -153,6 +153,14 @@ to mark each finding, so nothing else goes in it:
   the editor, not the viewer"). A note that says so without `intent` leaves
   the finding off the bug count. Leave it out when you agree. An open linked
   issue, or "Addresses" instead of "Fixes", is never evidence.
+- `mainDiffers`: the finding's `main` says what its replay on a build of main
+  showed. For each check there that failed on main and is not marked
+  `"same": false`, compare its `saw` and its screenshots with the finding's
+  Observed. When main showed a different failure (another error, another
+  element, or a step that stopped short of the check), send one entry: `step`
+  is the check's step number, and `reason` says in one line what differs.
+  Leave it out when they match. A main failure read as the same puts the
+  finding on main, so judge it as closely as the finding itself.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its

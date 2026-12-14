@@ -31,7 +31,7 @@ test('4: could not run never becomes introduced', () => {
 
 test('5: drift leaves no label, unless main fails the same way', () => {
 	assert.deepEqual(origin({ steps: [step(0, 2)] }, { drift: true }), { origin: '', reason: 'drift', detail: '' });
-	assert.equal(origin({ steps: [step(2, 2)] }, { drift: true }).origin, 'inherited');
+	assert.deepEqual(origin({ steps: [step(2, 2)] }, { drift: true }), { origin: 'inherited', reason: '', detail: '', rule: 'same failure despite drift' });
 	assert.equal(origin({ steps: [{ ...step(2, 2), same: false }] }, { drift: true }).reason, 'drift');
 });
 
@@ -112,7 +112,7 @@ test('a replay that could not run is Only in PR when the code involved is new in
 
 test('a different failure on some tries leaves the clean tries to decide', () => {
 	const raced = { step: 4, n: 1, m: 3, saw: 'the old list, before discovery ran', same: false };
-	assert.equal(origin({ steps: [raced] }).origin, 'introduced', 'two clean tries are enough for a 2 of 2 finding');
+	assert.deepEqual(origin({ steps: [raced] }), { origin: 'introduced', reason: '', detail: '', rule: 'clean tries' }, 'two clean tries are enough for a 2 of 2 finding');
 	assert.equal(origin({ steps: [{ ...raced, n: 2 }] }).reason, 'fails differently', 'one clean try is too few');
 	assert.equal(origin({ steps: [raced] }, { drift: true }).reason, 'drift');
 });
