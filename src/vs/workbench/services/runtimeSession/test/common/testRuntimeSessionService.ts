@@ -39,6 +39,8 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IPathService } from '../../../path/common/pathService.js';
 import { IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
+import { IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { RuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStore.js';
 
 export function createRuntimeServices(
 	instantiationService: TestInstantiationService,
@@ -63,6 +65,7 @@ export function createRuntimeServices(
 	instantiationService.stub(INotificationService, new TestNotificationService());
 	instantiationService.stub(IUpdateService, { updateActiveLanguages: () => { } });
 	instantiationService.stub(ILifecycleService, disposables.add(new TestLifecycleService()));
+	instantiationService.stub(IRuntimeSuspendStoreService, disposables.add(new RuntimeSuspendStoreService()));
 	instantiationService.stub(IRuntimeSessionService, disposables.add(instantiationService.createInstance(RuntimeSessionService)));
 	instantiationService.stub(IExecutionHistoryService, { getExecutionEntries: () => [], pruneStorage: () => { }, deleteSessionHistory: () => { } });
 	return instantiationService;

@@ -208,6 +208,7 @@ export interface ExtHostLanguageRuntimeShape {
 	$listSuspendedSessions(handle: number): Promise<Dto<IRuntimeSuspendedSessionInfo>[]>;
 	$deleteSuspendedSession(handle: number, sessionId: string): Promise<void>;
 	$adoptSuspendedSession(handle: number, sessionId: string): Promise<Dto<IRuntimeSuspendedSessionInfo>>;
+	$updateSessionMetadata(handle: number, sessionId: string, sessionMetadata: RuntimeSessionMetadata): Promise<void>;
 }
 
 // This is the interface that the main process exposes to the extension host

@@ -31,11 +31,16 @@ import { UiClientInstance } from '../../languageRuntime/common/languageRuntimeUi
 import { IInterpreterDefinition, INTERPRETER_DEFINITIONS_KEY, INTERPRETER_DISCOVERY_KEY, recreateInterpreterVariant } from '../../languageRuntime/common/interpreterDefinitions.js';
 import { IConfigurationResolverService } from '../../configurationResolver/common/configurationResolver.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
+import { FileOperation, FileOperationResult, IFileService, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IPathService } from '../../path/common/pathService.js';
 import { resolveNotebookWorkingDirectory } from '../../../contrib/notebook/common/notebookWorkingDirectoryUtils.js';
-import { isEqual } from '../../../../base/common/resources.js';
+import { isEqual, isEqualOrParent, joinPath, relativePath } from '../../../../base/common/resources.js';
+import { Schemas } from '../../../../base/common/network.js';
+import { IRestorableSuspendedSessionInfo, IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+
+/** A notebook's suspended session in the suspend store. */
+type IStoredNotebookSession = IRestorableSuspendedSessionInfo & { readonly sessionMetadata: INotebookRuntimeSessionMetadata };
 
 /**
  * Give runtimes time for cleanup such as R's `.Last` and Python's `atexit`
@@ -321,6 +326,12 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 	// The last known display state per session ID.
 	private readonly _lastDisplayRuntimeStateBySessionId = new Map<string, RuntimeState>();
 
+	// Resumes in flight, keyed by session ID.
+	private readonly _resumingSessionsBySessionId = new Map<string, Promise<void>>();
+
+	// Resumes of notebooks' suspended sessions in flight, keyed by notebook URI.
+	private readonly _resumingNotebooksByNotebookUri = new ResourceMap<Promise<string | undefined>>();
+
 	// The current foreground session display info.
 	private _foregroundSessionDisplayInfo: IRuntimeSessionDisplayInfo | undefined;
 
@@ -359,13 +370,21 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		@IFileService private readonly _fileService: IFileService,
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IPathService private readonly _pathService: IPathService,
-		@ILifecycleService private readonly _lifecycleService: ILifecycleService
+		@ILifecycleService private readonly _lifecycleService: ILifecycleService,
+		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService,
 	) {
 
 		super();
 
 		// Register as an opener in the opener service.
 		this._openerService.registerOpener(this);
+
+		// Notebooks keep their sessions when they move.
+		this._register(this._fileService.onDidRunOperation(e => {
+			if (e.isOperation(FileOperation.MOVE)) {
+				this.moveNotebookSessions(e.resource, e.target.resource);
+			}
+		}));
 
 		// Add the onDidEncounterLanguage event handler.
 		this._register(this._languageService.onDidRequestRichLanguageFeatures(languageId => {
@@ -925,6 +944,10 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		const source = describeSessionStartReasonForLog(startReason, languageRuntime, notebookUri);
 		const runningSessionId = this.validateRuntimeSessionStart(sessionMode, languageRuntime, notebookUri, source);
 		if (runningSessionId) {
+			// A notebook's suspended session resumes.
+			if (this.getSession(runningSessionId)?.getRuntimeState() === RuntimeState.Suspended) {
+				await this.resumeSession(runningSessionId);
+			}
 			return runningSessionId;
 		}
 
@@ -1477,6 +1500,11 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 	}
 
 	async resumeSession(sessionId: string): Promise<void> {
+		// Join a resume in progress.
+		const pending = this._resumingSessionsBySessionId.get(sessionId);
+		if (pending) {
+			return pending;
+		}
 		const session = this.getSession(sessionId);
 		if (!session?.resume) {
 			throw new Error(`No session with ID '${sessionId}' that can be resumed was found.`);
@@ -1485,7 +1513,207 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 			throw new Error(`Session ${formatLanguageRuntimeSession(session)} is not suspended.`);
 		}
 		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)}`);
-		await session.resume();
+		const resume = session.resume().then(() => { })
+			.finally(() => this._resumingSessionsBySessionId.delete(sessionId));
+		this._resumingSessionsBySessionId.set(sessionId, resume);
+		await resume;
+	}
+
+	resumeNotebookSession(notebookUri: URI, runtimeId?: string): Promise<string | undefined> {
+		let pending = this._resumingNotebooksByNotebookUri.get(notebookUri);
+		if (!pending) {
+			pending = this.doResumeNotebookSession(notebookUri, runtimeId)
+				.finally(() => this._resumingNotebooksByNotebookUri.delete(notebookUri));
+			this._resumingNotebooksByNotebookUri.set(notebookUri, pending);
+		}
+		return pending;
+	}
+
+	private async doResumeNotebookSession(notebookUri: URI, runtimeId: string | undefined): Promise<string | undefined> {
+		if (!this._notebookSessionsByNotebookUri.has(notebookUri)) {
+			const record = await this.takeStoredNotebookSession(notebookUri, runtimeId);
+			if (!record) {
+				return undefined;
+			}
+			await this.restoreRuntimeSession(record.runtimeMetadata, record.sessionMetadata, record.sessionName,
+				!!this._configurationService.getValue<boolean>('console.showNotebookConsoles'), false, false);
+		}
+		const session = this._notebookSessionsByNotebookUri.get(notebookUri);
+		if (!session || (runtimeId && session.runtimeMetadata.runtimeId !== runtimeId)) {
+			return undefined;
+		}
+		// The session may already be resuming, or have resumed, for a start
+		// that the restore joined.
+		if (session.getRuntimeState() === RuntimeState.Suspended || this._resumingSessionsBySessionId.has(session.sessionId)) {
+			await this.resumeSession(session.sessionId);
+		}
+		return session.sessionId;
+	}
+
+	/**
+	 * Restores, without resuming, a notebook's suspended session from the
+	 * store, for a start of the notebook.
+	 *
+	 * @param startingSession The start, whose entries the restored session takes.
+	 * @returns The session's ID, or undefined if the store has none to restore.
+	 */
+	private async restoreStoredNotebookSession(notebookUri: URI, runtimeId: string, createConsole: boolean,
+		startingSession: StartingSession): Promise<string | undefined> {
+		const record = await this.takeStoredNotebookSession(notebookUri, runtimeId);
+		if (!record) {
+			return undefined;
+		}
+		this._logService.info(`Restoring suspended session ${record.sessionId} for notebook ${notebookUri.toString()}`);
+		try {
+			return await this.doRestoreRuntimeSession(record.sessionMetadata, record.runtimeMetadata, record.sessionName,
+				createConsole, false, false, startingSession);
+		} catch (err) {
+			// Leave the session for the user to delete; a new one starts instead.
+			this._logService.warn(`Could not restore suspended session ${record.sessionId}: ${err}`);
+			return undefined;
+		}
+	}
+
+	/**
+	 * Finds the newest suspended session the store holds for a notebook in
+	 * this workspace, and deletes the others, so the notebook keeps one.
+	 *
+	 * @param runtimeId The runtime the session must use; any when undefined.
+	 */
+	private async takeStoredNotebookSession(notebookUri: URI, runtimeId: string | undefined): Promise<IStoredNotebookSession | undefined> {
+		const records = (await this.listStoredNotebookSessions())
+			.filter(record => record.inCurrentWorkspace && isEqual(record.sessionMetadata.notebookUri, notebookUri))
+			.sort((a, b) => (Date.parse(b.suspendedAt ?? '') || 0) - (Date.parse(a.suspendedAt ?? '') || 0));
+		const record = records.find(record => !runtimeId || record.runtimeMetadata.runtimeId === runtimeId);
+		await Promise.all(records.filter(other => other !== record)
+			.map(other => this.deleteSuspendedSession(other.sessionId)));
+		return record;
+	}
+
+	async pruneSuspendedSessions(): Promise<void> {
+		const records = await this.listStoredNotebookSessions();
+		await Promise.all(records.map(async record => {
+			const notebookUri = record.sessionMetadata.notebookUri;
+			if (await this.notebookIsGone(notebookUri, record.sessionId)) {
+				this._logService.info(`Deleting suspended session ${record.sessionId}: ` +
+					`its notebook ${notebookUri.toString()} no longer exists`);
+				await this.deleteSuspendedSession(record.sessionId);
+			}
+		}));
+	}
+
+	/**
+	 * Whether a suspended session's notebook is gone, so it can't resume. An
+	 * untitled notebook is gone once its session isn't in this window. A file
+	 * counts only when its file system says it doesn't exist; one that can't
+	 * be reached now may come back.
+	 */
+	private async notebookIsGone(notebookUri: URI, sessionId: string): Promise<boolean> {
+		if (notebookUri.scheme === Schemas.untitled) {
+			return !this.getSession(sessionId);
+		}
+		if (!this._fileService.hasProvider(notebookUri)) {
+			return false;
+		}
+		try {
+			await this._fileService.stat(notebookUri);
+			return false;
+		} catch (err) {
+			return toFileOperationResult(err) === FileOperationResult.FILE_NOT_FOUND;
+		}
+	}
+
+	/**
+	 * The notebook sessions in the suspend store, of every workspace, that no
+	 * other window is working on.
+	 */
+	private async listStoredNotebookSessions(): Promise<IStoredNotebookSession[]> {
+		let records: IRuntimeSuspendedSessionInfo[];
+		try {
+			records = await this._suspendStoreService.listSuspendedSessions();
+		} catch (err) {
+			this._logService.warn(`Could not list suspended sessions: ${err}`);
+			return [];
+		}
+		return records.filter((record): record is IStoredNotebookSession =>
+			record.state === 'suspended' && !!record.runtimeMetadata && !!record.sessionMetadata?.notebookUri);
+	}
+
+	/**
+	 * Deletes the store's other suspended sessions of a notebook that just
+	 * suspended, so that it keeps one.
+	 */
+	private async deleteOtherSuspendedSessions(session: INotebookLanguageRuntimeSession) {
+		const others = (await this.listStoredNotebookSessions()).filter(record =>
+			record.sessionId !== session.sessionId && record.inCurrentWorkspace &&
+			isEqual(record.sessionMetadata.notebookUri, session.metadata.notebookUri));
+		await Promise.all(others.map(record => this.deleteSuspendedSession(record.sessionId)));
+	}
+
+	/**
+	 * Moves the sessions of the notebooks at or under a moved resource: those
+	 * in this window, and those only in the suspend store. An open notebook's
+	 * editor may have moved its session already.
+	 */
+	private async moveNotebookSessions(source: URI, target: URI) {
+		const moved = (uri: URI) => isEqual(uri, source) ? target :
+			isEqualOrParent(uri, source) ? joinPath(target, relativePath(source, uri)!) : undefined;
+		// A Quarto session's hidden notebook URI extends its document's path.
+		const movedQuartoUri = (quartoUri: URI | undefined, oldUri: URI, newUri: URI) =>
+			quartoUri?.with({ path: newUri.path + quartoUri.path.slice(oldUri.path.length) });
+
+		for (const [uri, session] of [...this._notebookSessionsByNotebookUri]) {
+			const newUri = moved(uri);
+			if (newUri) {
+				await this.updateNotebookSessionUri(uri, newUri,
+					{ quartoNotebookUri: movedQuartoUri(session.metadata.quartoNotebookUri, uri, newUri) });
+			}
+		}
+
+		if (!this._suspendStoreService.hasProvider) {
+			return;
+		}
+		for (const record of await this.listStoredNotebookSessions()) {
+			const oldUri = record.sessionMetadata.notebookUri;
+			const newUri = moved(oldUri);
+			if (newUri && !this.getSession(record.sessionId)) {
+				await this.saveSessionMetadata(record.sessionId, {
+					...record.sessionMetadata,
+					notebookUri: newUri,
+					quartoNotebookUri: movedQuartoUri(record.sessionMetadata.quartoNotebookUri, oldUri, newUri),
+				});
+			}
+		}
+	}
+
+	/**
+	 * Replaces the metadata the supervisor keeps for a session. Errors are logged.
+	 */
+	private async saveSessionMetadata(sessionId: string, sessionMetadata: IRuntimeSessionMetadata) {
+		if (!this._suspendStoreService.hasProvider) {
+			return;
+		}
+		try {
+			await this._suspendStoreService.updateSessionMetadata(sessionId, sessionMetadata);
+		} catch (err) {
+			this._logService.warn(`Could not update the metadata of session ${sessionId}: ${err}`);
+		}
+	}
+
+	/**
+	 * Deletes a suspended session and its saved state, through its session
+	 * object if it has one in this window. Errors are logged.
+	 */
+	private async deleteSuspendedSession(sessionId: string) {
+		try {
+			if (this.getSession(sessionId)) {
+				await this.deleteSession(sessionId);
+			} else {
+				await this._suspendStoreService.deleteSuspendedSession(sessionId);
+			}
+		} catch (err) {
+			this._logService.warn(`Could not delete suspended session ${sessionId}: ${err}`);
+		}
 	}
 
 	/**
@@ -2341,6 +2569,19 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		const startPromise = starting.promise;
 
 		try {
+			// A notebook resumes its suspended session in place of a new one.
+			if (notebookUri && !options?.requireNewSession && this._suspendStoreService.hasProvider) {
+				const resumedSessionId = await this.restoreStoredNotebookSession(
+					notebookUri, runtimeMetadata.runtimeId, createConsole, starting);
+				if (resumedSessionId) {
+					if (this.getSession(resumedSessionId)?.getRuntimeState() === RuntimeState.Suspended) {
+						await this.resumeSession(resumedSessionId);
+					}
+					startPromise.complete(resumedSessionId);
+					return startPromise.p;
+				}
+			}
+
 			// Get the runtime's manager.
 			const sessionManager = await this.getManagerForRuntime(runtimeMetadata);
 
@@ -2600,6 +2841,12 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 
 				case RuntimeState.Exited:
 					this.updateSessionMapsAfterExit(session);
+					break;
+
+				case RuntimeState.Suspended:
+					if (isNotebookLanguageRuntimeSession(session)) {
+						this.deleteOtherSuspendedSessions(session);
+					}
 					break;
 
 				case RuntimeState.Busy:
@@ -3120,6 +3367,9 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 
 			// Log success for debugging
 			this._logService.debug(`Successfully updated notebook session URI: ${oldUri.toString()} → ${newUri.toString()}`);
+
+			// Tell the supervisor, so a suspended session is found by its new URI.
+			this.saveSessionMetadata(sessionId, session.metadata);
 
 			// Notify listeners that the URI has been updated
 			// Why: Components like the variables view need to update their UI

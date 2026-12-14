@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../../nls.js';
+import { Schemas } from '../../../../../base/common/network.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
@@ -30,6 +31,9 @@ export interface ISessionRow {
 	readonly workspaceUri?: string;
 	/** Set for a live session: the session object. */
 	readonly session?: ILanguageRuntimeSession;
+	/** Set for a notebook's session: the notebook, which resuming opens. */
+	readonly notebookUri?: URI;
+	readonly runtimeId?: string;
 }
 
 /** A labeled group of rows. */
@@ -86,6 +90,8 @@ function recordRow(record: IRuntimeSuspendedSessionInfo, actions: SessionRowActi
 		lastUsed: toTime(record.lastUsed ?? record.suspendedAt),
 		actions: available ? actions : [],
 		workspaceUri: record.workspaceUri,
+		notebookUri: record.sessionMetadata?.notebookUri,
+		runtimeId: record.runtimeMetadata?.runtimeId,
 	};
 }
 
@@ -140,14 +146,20 @@ export function buildSessionGroups(
 				lastUsed: toTime(record?.lastUsed ?? record?.suspendedAt),
 				actions: ['resume', 'delete'],
 				session,
+				notebookUri: session.metadata.notebookUri,
+				runtimeId: session.runtimeMetadata.runtimeId,
 			};
 		});
 	const unlisted = records.filter(record => !sessionIds.has(record.sessionId));
 	const isConsole = (record: IRuntimeSuspendedSessionInfo) =>
 		record.sessionMetadata?.sessionMode === LanguageRuntimeSessionMode.Console;
+	// A notebook's session resumes in its notebook, which an untitled one no longer has.
+	const canResumeHere = (record: IRuntimeSuspendedSessionInfo) => isConsole(record) ||
+		(!!record.runtimeMetadata && record.sessionMetadata?.notebookUri?.scheme !== undefined &&
+			record.sessionMetadata.notebookUri.scheme !== Schemas.untitled);
 	suspendedHere.push(...unlisted
 		.filter(record => record.inCurrentWorkspace)
-		.map(record => recordRow(record, isConsole(record) ? ['resume', 'delete'] : ['delete'])));
+		.map(record => recordRow(record, canResumeHere(record) ? ['resume', 'delete'] : ['delete'])));
 	addGroup(localize('positron.suspendedSessions.suspendedHere', "Suspended in This Workspace"), suspendedHere);
 
 	const others = new Map<string, ISessionRow[]>();

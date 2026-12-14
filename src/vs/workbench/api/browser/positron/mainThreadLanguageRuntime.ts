@@ -2881,6 +2881,7 @@ export class MainThreadLanguageRuntime
 			listSuspendedSessions: async () => (await this._proxy.$listSuspendedSessions(handle)).map(reviveSuspendedSession),
 			deleteSuspendedSession: sessionId => this._proxy.$deleteSuspendedSession(handle, sessionId),
 			adoptSuspendedSession: async sessionId => reviveSuspendedSession(await this._proxy.$adoptSuspendedSession(handle, sessionId)),
+			updateSessionMetadata: (sessionId, sessionMetadata) => this._proxy.$updateSessionMetadata(handle, sessionId, sessionMetadata),
 			onDidChangeStore: onDidChangeStore.event,
 		});
 		this._suspendStoreChanges.set(handle, onDidChangeStore);

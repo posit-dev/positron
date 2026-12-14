@@ -6,6 +6,7 @@
 import * as nls from '../../../../nls.js';
 import * as perf from '../../../../base/common/performance.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -902,6 +903,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// Resume the sessions that were suspended without the user asking.
 		await this.resumeSuspendedSessions();
+
+		// Delete the suspended sessions whose notebooks are gone.
+		this._runtimeSessionService.pruneSuspendedSessions();
 
 		// If this is a new folder, wait for it to initialize the folder
 		// before proceeding, and then store the new folder runtime metadata.
@@ -3446,62 +3450,70 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * @returns True to veto the shutdown, if the user cancelled it.
 	 */
 	private async closeWorkspaceSessions(reason: ShutdownReason): Promise<boolean> {
-		if ((reason === ShutdownReason.CLOSE || reason === ShutdownReason.QUIT) &&
-			!await this.askShutdownAction()) {
-			this._shuttingDown = false;
-			return true;
+		let action: string | undefined = this._configurationService.getValue<string>('kernelSupervisor.shutdownAction');
+		if (reason === ShutdownReason.CLOSE || reason === ShutdownReason.QUIT) {
+			action = await this.askShutdownAction();
+			if (!action) {
+				this._shuttingDown = false;
+				return true;
+			}
 		}
 
-		if (this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) &&
-			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') === 'suspend') {
+		if (this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) && action === 'suspend') {
 			await this.saveWorkspaceSessions(undefined, true);
 		}
 		return this.clearWorkspaceSessions();
 	}
 
 	/**
-	 * The first time Positron closes with session data in memory, asks whether
-	 * to save the sessions for next time, and records the answer in the
-	 * `kernelSupervisor.shutdownAction` setting. When the sessions don't fit
-	 * in the space left for suspended sessions, asks only whether to exit
-	 * anyway, and records nothing: the supervisor then stops the sessions.
+	 * When Positron closes with session data in memory and the
+	 * `kernelSupervisor.shutdownAction` setting is `ask`, asks whether to save
+	 * the sessions for next time. If the user asks not to be asked again, the
+	 * answer is recorded in the setting. When the sessions don't fit in the
+	 * space left for suspended sessions, asks only whether to exit anyway:
+	 * the supervisor then stops the sessions.
 	 *
-	 * @returns False if the user cancelled the close.
+	 * @returns The shutdown action for this close, or undefined if the user
+	 *   cancelled the close.
 	 */
-	private async askShutdownAction(): Promise<boolean> {
-		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) ||
-			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') !== 'ask') {
-			return true;
+	private async askShutdownAction(): Promise<string | undefined> {
+		const setting = this._configurationService.getValue<string>('kernelSupervisor.shutdownAction');
+		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) || setting !== 'ask') {
+			return setting;
 		}
 		const sessions = this.sessionsWithDataInMemory();
 		if (!sessions.length) {
-			return true;
+			return setting;
 		}
 
 		const shortfall = await this.describeSuspendShortfall(sessions);
 		if (shortfall) {
-			return this._positronModalDialogsService.showSimpleModalDialogPrompt(
+			const exit = await this._positronModalDialogsService.showSimpleModalDialogPrompt(
 				nls.localize('positron.saveSessions.noSpaceTitle', "Your sessions can't be saved"),
 				nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", shortfall),
 				nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
 				nls.localize('positron.saveSessions.cancel', "Cancel"),
 			);
+			return exit ? 'exit' : undefined;
 		}
 
 		const save = nls.localize('positron.saveSessions.save', "Save Sessions");
 		const dontSave = nls.localize('positron.saveSessions.dontSave', "Don't Save");
-		const answer = await this._positronModalDialogsService.showThreeButtonModalDialogPrompt({
+		const answer = await this._positronModalDialogsService.showThreeButtonModalDialogPromptWithCheckbox({
 			title: nls.localize('positron.saveSessions.title', "Save your sessions for next time?"),
 			message: nls.localize('positron.saveSessions.message', "Positron can save the data in your sessions when you close, and bring it back when you reopen this workspace. You can change this later in Settings."),
 			primaryButtonTitle: save,
 			secondaryButtonTitle: dontSave,
 			tertiaryButtonTitle: nls.localize('positron.saveSessions.cancel', "Cancel"),
+			checkboxLabel: nls.localize('positron.saveSessions.dontShowAgain', "Don't show this again"),
 		});
-		if (answer !== save && answer !== dontSave) {
-			return false;
+		if (answer?.choice !== save && answer?.choice !== dontSave) {
+			return undefined;
 		}
-		const action = answer === save ? 'suspend' : 'exit';
-		await this._configurationService.updateValue('kernelSupervisor.shutdownAction', action, ConfigurationTarget.USER);
+		const action = answer.choice === save ? 'suspend' : 'exit';
+		if (answer.checked) {
+			await this._configurationService.updateValue('kernelSupervisor.shutdownAction', action, ConfigurationTarget.USER);
+		}
 
 		// The supervisor acts on the action after the window closes, so it
 		// must have it before the close goes on.
@@ -3510,7 +3522,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		} catch (err) {
 			this._logService.error(`[Runtime startup] Could not set the supervisor's shutdown action: ${err}`);
 		}
-		return true;
+		return action;
 	}
 
 	/**
@@ -3626,8 +3638,12 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		const suspendedSessionIds = new Set<string>();
 		if (this._workspaceContextService.getWorkbenchState() !== WorkbenchState.EMPTY) {
 			for (const session of this._runtimeSessionService.activeSessions) {
-				if (isSuspendedState(session.getRuntimeState()) || (suspendOnClose && !!session.checkSuspend &&
-					session.metadata.quartoNotebookUri === undefined)) {
+				// An untitled notebook's session can't resume once the window
+				// closes, so it isn't kept.
+				if (session.metadata.notebookUri?.scheme === Schemas.untitled) {
+					continue;
+				}
+				if (isSuspendedState(session.getRuntimeState()) || (suspendOnClose && !!session.checkSuspend)) {
 					suspendedSessionIds.add(session.sessionId);
 				}
 			}

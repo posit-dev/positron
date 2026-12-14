@@ -86,4 +86,34 @@ describe('showThreeButtonModalDialogPrompt', () => {
 
 		expect(await choice).toBeUndefined();
 	});
+
+	describe('with a checkbox', () => {
+		const checkboxLabel = 'Do not show this again';
+		const showWithCheckbox = () => new PositronModalDialogs().showThreeButtonModalDialogPromptWithCheckbox({
+			...options,
+			checkboxLabel,
+		});
+
+		it.each([false, true])('resolves with the button clicked and whether the checkbox was checked (%s)', async checked => {
+			const answer = showWithCheckbox();
+			const checkbox = await screen.findByRole('checkbox', { name: checkboxLabel });
+			expect(checkbox).not.toBeChecked();
+
+			if (checked) {
+				await userEvent.click(checkbox);
+			}
+			await userEvent.click(screen.getByRole('button', { name: options.secondaryButtonTitle }));
+
+			expect(await answer).toEqual({ choice: options.secondaryButtonTitle, checked });
+		});
+
+		it('resolves with undefined when Escape dismisses the dialog', async () => {
+			const answer = showWithCheckbox();
+			await userEvent.click(await screen.findByRole('checkbox', { name: checkboxLabel }));
+
+			await userEvent.keyboard('{Escape}');
+
+			expect(await answer).toBeUndefined();
+		});
+	});
 });

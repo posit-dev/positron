@@ -25,6 +25,7 @@ import { PositronDynamicModalDialog } from '../../../../browser/positronComponen
 import { FooterButton } from '../../../../browser/positronComponents/positronDynamicModalDialog/components/footerButton.js';
 import { PositronList } from '../../../../browser/positronList/positronList.js';
 import { ListEntry, PositronListInstance, PositronListItemContext } from '../../../../browser/positronList/classes/positronListInstance.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -37,6 +38,7 @@ import { buildSessionGroups, ISessionGroup, ISessionRow, SessionRowAction } from
 /** The services the dialog uses. */
 export interface IManageSuspendedSessionsServices extends IResumeMemoryServices {
 	readonly commandService: ICommandService;
+	readonly editorService: IEditorService;
 	readonly modalDialogsService: IPositronModalDialogsService;
 	readonly notificationService: INotificationService;
 	readonly runtimeSessionService: IRuntimeSessionService;
@@ -213,6 +215,8 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		}));
 		disposables.add(list);
 		refresh();
+		// Deleting a session fires a store change, which refreshes the list.
+		services.runtimeSessionService.pruneSuspendedSessions();
 		return () => disposables.dispose();
 	}, [services, list]);
 
@@ -296,10 +300,19 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 					break;
 				case 'resume':
 				case 'adopt':
-					if (row.session) {
+					if (row.notebookUri) {
+						// A notebook's session resumes in its notebook.
+						if (await confirmResumeMemory(services, row.sessionId, row.name)) {
+							await services.editorService.openEditor({ resource: row.notebookUri, options: { pinned: true } });
+							await services.runtimeSessionService.resumeNotebookSession(row.notebookUri, row.runtimeId);
+						}
+					} else if (row.session) {
 						await services.commandService.executeCommand(RESUME_SESSION_COMMAND_ID, row.sessionId);
 					} else if (await confirmResumeMemory(services, row.sessionId, row.name)) {
-						await services.suspendStoreService.adoptSuspendedSession(row.sessionId);
+						const record = await services.suspendStoreService.adoptSuspendedSession(row.sessionId);
+						await services.runtimeSessionService.restoreRuntimeSession(
+							record.runtimeMetadata, record.sessionMetadata, record.sessionName, true, true);
+						await services.runtimeSessionService.resumeSession(record.sessionId);
 					}
 					break;
 				case 'open':

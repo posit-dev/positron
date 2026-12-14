@@ -8,8 +8,8 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { LanguageRuntimeSessionMode } from '../../languageRuntime/common/languageRuntimeService.js';
-import { IRuntimeSessionService } from '../../runtimeSession/common/runtimeSessionService.js';
-import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreProvider, IRuntimeSuspendStoreService } from './runtimeSuspendStoreService.js';
+import { IRuntimeSessionMetadata } from '../../runtimeSession/common/runtimeSessionService.js';
+import { IRestorableSuspendedSessionInfo, IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreProvider, IRuntimeSuspendStoreService } from './runtimeSuspendStoreService.js';
 
 export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSuspendStoreService {
 	declare readonly _serviceBrand: undefined;
@@ -19,12 +19,6 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 
 	private readonly _onDidChangeStore = this._register(new Emitter<void>());
 	readonly onDidChangeStore = this._onDidChangeStore.event;
-
-	constructor(
-		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
-	) {
-		super();
-	}
 
 	get hasProvider(): boolean {
 		return !!this._provider;
@@ -55,7 +49,7 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 		await this.provider().deleteSuspendedSession(sessionId);
 	}
 
-	async adoptSuspendedSession(sessionId: string): Promise<void> {
+	async adoptSuspendedSession(sessionId: string): Promise<IRestorableSuspendedSessionInfo> {
 		const provider = this.provider();
 		const record = (await provider.listSuspendedSessions()).find(s => s.sessionId === sessionId);
 		if (!record?.runtimeMetadata || !record.sessionMetadata ||
@@ -64,9 +58,11 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 				"{0} can't be opened in this window.", record?.sessionName ?? sessionId));
 		}
 		await provider.adoptSuspendedSession(sessionId);
-		await this._runtimeSessionService.restoreRuntimeSession(
-			record.runtimeMetadata, record.sessionMetadata, record.sessionName, true, true);
-		await this._runtimeSessionService.resumeSession(sessionId);
+		return { ...record, runtimeMetadata: record.runtimeMetadata, sessionMetadata: record.sessionMetadata };
+	}
+
+	async updateSessionMetadata(sessionId: string, sessionMetadata: IRuntimeSessionMetadata): Promise<void> {
+		await this.provider().updateSessionMetadata(sessionId, sessionMetadata);
 	}
 
 	private provider(): IRuntimeSuspendStoreProvider {

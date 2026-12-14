@@ -12,20 +12,23 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IOpener } from '../../../../../platform/opener/common/opener.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
-import { formatLanguageRuntimeMetadata, formatLanguageRuntimeSession, ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageStartupBehavior, RuntimeExitReason, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
+import { formatLanguageRuntimeMetadata, formatLanguageRuntimeSession, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageStartupBehavior, RuntimeExitReason, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionWillStartEvent, reviveRuntimeSessionMetadata, RuntimeClientType, RuntimeStartMode, IRuntimeSessionStartReason, SessionStartReasonId, IStartNewRuntimeSessionOptions } from '../../common/runtimeSessionService.js';
 import { FORCE_QUIT_GRACE_MS, RuntimeSessionService, SHUTDOWN_GRACE_MS } from '../../common/runtimeSession.js';
 import { RuntimeSessionDisplayInfo } from '../../common/runtimeSessionDisplayInfo.js';
 import { TestLanguageRuntimeSession, waitForRuntimeState } from './testLanguageRuntimeSession.js';
 import { createTestLanguageRuntimeMetadata, startTestLanguageRuntimeSession } from './testRuntimeSessionService.js';
 import { createInterpreterVariant, INTERPRETER_DEFINITIONS_KEY, INTERPRETER_DISCOVERY_KEY } from '../../../languageRuntime/common/interpreterDefinitions.js';
-import { TestRuntimeSessionManager } from '../../../../test/common/positronWorkbenchTestServices.js';
+import { TestDirectoryFileService, TestRuntimeSessionManager } from '../../../../test/common/positronWorkbenchTestServices.js';
 import { TestExtensionService, TestLifecycleService, TestWorkspaceTrustManagementService } from '../../../../test/common/workbenchTestServices.js';
 import { IExtensionService } from '../../../extensions/common/extensions.js';
 import { ILifecycleService } from '../../../lifecycle/common/lifecycle.js';
 import { IConfigurationResolverService } from '../../../configurationResolver/common/configurationResolver.js';
 import { NotebookSetting } from '../../../../contrib/notebook/common/notebookCommon.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { FileOperationError, FileOperationResult, IFileService } from '../../../../../platform/files/common/files.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreProvider, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { AI_ENABLED_KEY, AGENT_SESSIONS_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 
 type IStartSessionTask = (runtime: ILanguageRuntimeMetadata) => Promise<TestLanguageRuntimeSession>;
@@ -2776,6 +2779,181 @@ describe('Positron - RuntimeSessionService', () => {
 
 			expect(session.getRuntimeState()).toBe(RuntimeState.Exited);
 			assertActiveSessions([]);
+		});
+	});
+
+	describe('suspended notebook sessions in the suspend store', () => {
+		/** A session restored from the store, which stays suspended until it resumes. */
+		class RestoredSuspendedSession extends TestLanguageRuntimeSession {
+			private _restored = false;
+			override async start(): Promise<ILanguageRuntimeInfo> {
+				if (this._restored) {
+					return super.start();
+				}
+				this._restored = true;
+				this.setRuntimeState(RuntimeState.Suspended);
+				return { banner: '', implementation_version: '', language_version: '' };
+			}
+		}
+
+		let records: IRuntimeSuspendedSessionInfo[];
+		let deleted: string[];
+		let updated: [string, IRuntimeSessionMetadata][];
+
+		function stored(sessionId: string, runtime_: ILanguageRuntimeMetadata, suspendedAt: string,
+			overrides: Partial<IRuntimeSuspendedSessionInfo> = {}, notebookUri_ = notebookUri): IRuntimeSuspendedSessionInfo {
+			return {
+				sessionId, sessionName: sessionId, languageId: 'test', state: 'suspended', reason: 'user',
+				inCurrentWorkspace: true, skipped: [], suspendedAt, runtimeMetadata: runtime_,
+				sessionMetadata: {
+					sessionId, sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: notebookUri_,
+					createdTimestamp: 0, startReason: '', owner: 'user',
+				},
+				...overrides,
+			};
+		}
+
+		beforeEach(() => {
+			deleted = [];
+			updated = [];
+			records = [];
+			ctx.disposables.add(ctx.instantiationService.get(IRuntimeSuspendStoreService).registerProvider(
+				stubInterface<IRuntimeSuspendStoreProvider>({
+					onDidChangeStore: Event.None,
+					listSuspendedSessions: async () => records,
+					deleteSuspendedSession: async sessionId => {
+						deleted.push(sessionId);
+						records = records.filter(record => record.sessionId !== sessionId);
+					},
+					updateSessionMetadata: async (sessionId, metadata) => {
+						updated.push([sessionId, metadata]);
+					},
+				})));
+			vi.spyOn(manager, 'restoreSession').mockImplementation(async (runtime_, metadata) =>
+				new RestoredSuspendedSession(metadata, runtime_));
+		});
+
+		it('resumes the newest stored session of the runtime in place of a new one, deleting the others', async () => {
+			const otherNotebook = URI.file('/path/to/other');
+			records = [
+				stored('older', runtime, '2026-12-01T00:00:00Z'),
+				stored('newer', runtime, '2026-12-02T00:00:00Z'),
+				stored('other-runtime', anotherRuntime, '2026-12-03T00:00:00Z'),
+				stored('other-notebook', runtime, '2026-12-01T00:00:00Z', {}, otherNotebook),
+				stored('other-workspace', runtime, '2026-12-01T00:00:00Z', { inCurrentWorkspace: false }),
+				stored('in-use', runtime, '2026-12-04T00:00:00Z', { state: 'resuming' }),
+			];
+			const createSession = vi.spyOn(manager, 'createSession');
+
+			const session = await startNotebook(runtime);
+
+			expect({
+				sessionId: session.sessionId,
+				resumed: session.getRuntimeState() !== RuntimeState.Suspended,
+				notebookSession: runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri)?.sessionId,
+				deleted: deleted.sort(),
+				created: createSession.mock.calls.length,
+			}).toEqual({
+				sessionId: 'newer',
+				resumed: true,
+				notebookSession: 'newer',
+				deleted: ['older', 'other-runtime'],
+				created: 0,
+			});
+		});
+
+		it('starts a new session when the store has none of the runtime, deleting those of other runtimes', async () => {
+			records = [stored('other-runtime', anotherRuntime, '2026-12-03T00:00:00Z')];
+
+			const session = await startNotebook(runtime);
+
+			expect({ newSession: session.sessionId !== 'other-runtime', deleted }).toEqual({ newSession: true, deleted: ['other-runtime'] });
+		});
+
+		it('resumes a notebook session of any runtime from the store when asked to', async () => {
+			records = [stored('stored', anotherRuntime, '2026-12-03T00:00:00Z')];
+
+			const sessionId = await runtimeSessionService.resumeNotebookSession(notebookUri);
+
+			const session = runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri);
+			expect({ sessionId, notebookSession: session?.sessionId, resumed: session?.getRuntimeState() !== RuntimeState.Suspended })
+				.toEqual({ sessionId: 'stored', notebookSession: 'stored', resumed: true });
+		});
+
+		it('resumes the suspended session of a notebook it starts', async () => {
+			const session = await startNotebook(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+
+			const sessionId = await runtimeSessionService.startNewRuntimeSession(runtime.runtimeId, sessionName,
+				LanguageRuntimeSessionMode.Notebook, notebookUri, startSource, RuntimeStartMode.Starting, false);
+
+			expect({ sessionId, resumed: session.getRuntimeState() !== RuntimeState.Suspended })
+				.toEqual({ sessionId: session.sessionId, resumed: true });
+		});
+
+		it('deletes the other stored sessions of a notebook when its session suspends', async () => {
+			const session = await startNotebook(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			records = [
+				stored(session.sessionId, runtime, '2026-12-03T00:00:00Z'),
+				stored('older', runtime, '2026-12-01T00:00:00Z'),
+				stored('other-workspace', runtime, '2026-12-01T00:00:00Z', { inCurrentWorkspace: false }),
+			];
+
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+
+			await vi.waitFor(() => expect(deleted).toEqual(['older']));
+		});
+
+		it('moves the sessions of notebooks under a moved folder, in this window and in the store', async () => {
+			const folder = URI.file('/path/to');
+			const movedFolder = URI.file('/moved');
+			const quartoDoc = URI.file('/path/to/report.qmd');
+			const session = await startNotebook(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			const closed = stored('closed', runtime, '', {}, quartoDoc);
+			records = [
+				{ ...closed, sessionMetadata: { ...closed.sessionMetadata!, quartoNotebookUri: URI.from({ scheme: 'quarto-cells', path: '/path/to/report.qmd.ipynb' }) } },
+				stored('elsewhere', runtime, '', {}, URI.file('/other/notebook')),
+			];
+
+			(ctx.instantiationService.get(IFileService) as TestDirectoryFileService).fireMove(folder, movedFolder);
+
+			await vi.waitFor(() => expect(updated.length).toBe(2));
+			expect({
+				inWindow: runtimeSessionService.getNotebookSessionForNotebookUri(URI.file('/moved/notebook'))?.sessionId,
+				updated: updated.map(([id, metadata]) => [id, metadata.notebookUri?.path, metadata.quartoNotebookUri?.path]).sort(),
+			}).toEqual({
+				inWindow: session.sessionId,
+				updated: [
+					['closed', '/moved/report.qmd', '/moved/report.qmd.ipynb'],
+					[session.sessionId, '/moved/notebook', undefined],
+				].sort(),
+			});
+		});
+
+		it('prunes the stored sessions whose notebooks are gone', async () => {
+			const fileService = ctx.instantiationService.get(IFileService);
+			const missing = URI.file('/path/to/missing');
+			const unreachable = URI.from({ scheme: 'vscode-remote', path: '/path/to/remote' });
+			vi.spyOn(fileService, 'hasProvider').mockImplementation(uri => uri.scheme !== 'vscode-remote');
+			vi.spyOn(fileService, 'stat').mockImplementation(async uri => {
+				if (uri.path === missing.path) {
+					throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+				}
+				return stubInterface({});
+			});
+			records = [
+				stored('present', runtime, '', {}, notebookUri),
+				stored('missing', runtime, '', { inCurrentWorkspace: false }, missing),
+				stored('untitled', runtime, '', {}, URI.from({ scheme: 'untitled', path: 'Untitled-1' })),
+				stored('unreachable', runtime, '', {}, unreachable),
+			];
+
+			await runtimeSessionService.pruneSuspendedSessions();
+
+			expect(deleted.sort()).toEqual(['missing', 'untitled']);
 		});
 	});
 

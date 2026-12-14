@@ -231,6 +231,14 @@ class TestRuntimeSessionService implements IRuntimeSessionService {
 		throw new Error('Method not implemented.');
 	}
 
+	resumeNotebookSession(_notebookUri: URI, _runtimeId?: string): Promise<string | undefined> {
+		throw new Error('Method not implemented.');
+	}
+
+	pruneSuspendedSessions(): Promise<void> {
+		throw new Error('Method not implemented.');
+	}
+
 	interruptSession(_sessionId: string): Promise<void> {
 		throw new Error('Method not implemented.');
 	}

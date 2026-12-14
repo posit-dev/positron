@@ -71,6 +71,15 @@ export class KallichoreSuspendStore implements positron.SuspendStoreProvider {
 		return toSuspendedSessionInfo(session);
 	}
 
+	async updateSessionMetadata(sessionId: string, sessionMetadata: positron.RuntimeSessionMetadata): Promise<void> {
+		await this.ensureStarted();
+		const current = (await this.api().getSession(sessionId)).data;
+		await this.api().updateClientMetadata(sessionId, {
+			client_metadata: { ...current.client_metadata, sessionMetadata },
+		});
+		this._onDidChangeStore.fire();
+	}
+
 	/** Tells listeners that the store changed outside the server. */
 	notifyChanged() {
 		this._onDidChangeStore.fire();

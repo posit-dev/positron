@@ -41,7 +41,7 @@ import {
 } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { BeforeShutdownEvent, ILifecycleService, ShutdownReason } from '../../../lifecycle/common/lifecycle.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
-import { IPositronModalDialogsService } from '../../../positronModalDialogs/common/positronModalDialogs.js';
+import { IPositronModalDialogsService, IThreeButtonModalDialogPromptWithCheckboxOptions, IThreeButtonModalDialogPromptWithCheckboxResult } from '../../../positronModalDialogs/common/positronModalDialogs.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { ExecutionEntryType, IExecutionHistoryEntry, IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
 import { IPathService } from '../../../path/common/pathService.js';
@@ -1564,7 +1564,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	const beforeShutdown = new Emitter<BeforeShutdownEvent>();
 	/** The execution history of each session, by session ID. */
 	const histories = new Map<string, unknown[]>();
-	const showPrompt = vi.fn<(options: { primaryButtonTitle: string; secondaryButtonTitle: string; tertiaryButtonTitle: string }) => Promise<string | undefined>>();
+	const showPrompt = vi.fn<(options: IThreeButtonModalDialogPromptWithCheckboxOptions) => Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined>>();
 	const showSimplePrompt = vi.fn<(title: string, message: string) => Promise<boolean>>();
 	const executeCommand = vi.fn<(id: string, ...args: unknown[]) => Promise<unknown>>();
 	const pruneStorage = vi.fn<(sessions: SerializedSessionMetadata[]) => void>();
@@ -1585,7 +1585,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			initTasksComplete: stubInterface<Barrier>({ isOpen: () => true }),
 		})
 		.stub(IRuntimeDiscoveryCache, createTestCache())
-		.stub(IPositronModalDialogsService, { showThreeButtonModalDialogPrompt: showPrompt, showSimpleModalDialogPrompt: showSimplePrompt })
+		.stub(IPositronModalDialogsService, { showThreeButtonModalDialogPromptWithCheckbox: showPrompt, showSimpleModalDialogPrompt: showSimplePrompt })
 		.stub(IExecutionHistoryService, {
 			getExecutionEntries: (sessionId: string) => (histories.get(sessionId) ?? []) as IExecutionHistoryEntry<unknown>[],
 			pruneStorage,
@@ -1767,8 +1767,8 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(showPrompt).not.toHaveBeenCalled();
 		});
 
-		it('saves the sessions for next time when the user picks Save Sessions', async () => {
-			showPrompt.mockImplementation(async options => options.primaryButtonTitle);
+		it('saves the sessions and remembers the answer when the user picks Save Sessions and checks Don\'t Show Again', async () => {
+			showPrompt.mockImplementation(async options => ({ choice: options.primaryButtonTitle, checked: true }));
 			const pushed = new DeferredPromise<void>();
 			executeCommand.mockReturnValue(pushed.p);
 			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
@@ -1787,20 +1787,35 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(persistedSessionIds()).toEqual([session.sessionId]);
 		});
 
-		it('ends the sessions when the user picks Don\'t Save', async () => {
-			showPrompt.mockImplementation(async options => options.secondaryButtonTitle);
+		it('saves the sessions without remembering the answer when the user picks Save Sessions', async () => {
+			showPrompt.mockImplementation(async options => ({ choice: options.primaryButtonTitle, checked: false }));
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startUsedConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(config.updateValue).not.toHaveBeenCalled();
+			expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'suspend');
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
+		});
+
+		it.each([
+			{ checked: true, updates: [['kernelSupervisor.shutdownAction', 'exit', ConfigurationTarget.USER]] },
+			{ checked: false, updates: [] },
+		])('ends the sessions when the user picks Don\'t Save, remembering it only when checked is $checked', async ({ checked, updates }) => {
+			showPrompt.mockImplementation(async options => ({ choice: options.secondaryButtonTitle, checked }));
 			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
 			await startUsedConsole();
 
 			expect(await close()).toBe(false);
 
-			expect(config.updateValue).toHaveBeenCalledWith('kernelSupervisor.shutdownAction', 'exit', ConfigurationTarget.USER);
+			expect(vi.mocked(config.updateValue).mock.calls).toEqual(updates);
 			expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'exit');
 			expect(persistedSessionIds()).toEqual([]);
 		});
 
 		it.each([
-			{ answer: 'Cancel', pick: (options: { tertiaryButtonTitle: string }) => options.tertiaryButtonTitle },
+			{ answer: 'Cancel', pick: (options: IThreeButtonModalDialogPromptWithCheckboxOptions) => ({ choice: options.tertiaryButtonTitle, checked: true }) },
 			{ answer: 'dismissed', pick: () => undefined },
 		])('keeps the window open and asks again next time when the prompt is $answer', async ({ pick }) => {
 			showPrompt.mockImplementation(async options => pick(options));

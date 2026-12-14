@@ -55,6 +55,24 @@ export interface IThreeButtonModalDialogPromptOptions {
 }
 
 /**
+ * Options for a three-button modal dialog prompt with a checkbox below its message.
+ */
+export interface IThreeButtonModalDialogPromptWithCheckboxOptions extends IThreeButtonModalDialogPromptOptions {
+	/** The checkbox's label. The checkbox starts unchecked. */
+	checkboxLabel: string;
+}
+
+/**
+ * The answer to a three-button modal dialog prompt with a checkbox.
+ */
+export interface IThreeButtonModalDialogPromptWithCheckboxResult {
+	/** The title of the button the user clicked. */
+	choice: string;
+	/** Whether the checkbox was checked. */
+	checked: boolean;
+}
+
+/**
  * A service that displays modal dialogs.
  */
 export interface IPositronModalDialogsService {
@@ -124,6 +142,18 @@ export interface IPositronModalDialogsService {
 	showThreeButtonModalDialogPrompt(
 		options: IThreeButtonModalDialogPromptOptions
 	): Promise<string | undefined>;
+
+	/**
+	 * Shows a modal dialog prompt with three buttons and a checkbox below its message.
+	 *
+	 * @param options The dialog's title, message, button titles, and checkbox label.
+	 *
+	 * @returns A promise that resolves to the button the user clicked and whether the
+	 *   checkbox was checked, or to undefined if the user dismissed the dialog.
+	 */
+	showThreeButtonModalDialogPromptWithCheckbox(
+		options: IThreeButtonModalDialogPromptWithCheckboxOptions
+	): Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined>;
 
 	/**
 	 * Shows a different simple modal dialog prompt.

@@ -6,6 +6,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent, UserEvent } from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { PositronReactServices } from '../../../../../base/browser/positronReactServices.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -17,6 +18,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { stubGridLayoutWithSize } from '../../../../../test/vitest/stubGridLayout.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -59,7 +61,17 @@ describe('Manage Suspended Sessions dialog', () => {
 		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 	};
 
-	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot; storeInfo?: IRuntimeSuspendStoreInfo } = {}) {
+	const notebookRecord: IRuntimeSuspendedSessionInfo = {
+		...record,
+		sessionId: 'notebook',
+		sessionName: 'analysis.qmd',
+		inCurrentWorkspace: true,
+		workspaceUri: undefined,
+		runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
+		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/projects/here/analysis.qmd') } as IRuntimeSessionMetadata,
+	};
+
+	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot; storeInfo?: IRuntimeSuspendStoreInfo; records?: IRuntimeSuspendedSessionInfo[] } = {}) {
 		const live = stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'live',
 			getRuntimeState: () => RuntimeState.Idle,
@@ -72,6 +84,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		const services = {
 			commandService: stubInterface<ICommandService>({ executeCommand: vi.fn(async () => undefined) }),
 			dialogService: stubInterface<IDialogService>({}),
+			editorService: stubInterface<IEditorService>({ openEditor: vi.fn(async () => undefined) }),
 			memoryUsageService: stubInterface<IPositronMemoryUsageService>({ currentSnapshot: options.snapshot, onDidUpdateMemoryUsage: Event.None }),
 			modalDialogsService: stubInterface<IPositronModalDialogsService>({ showSimpleModalDialogPrompt: vi.fn(async () => options.confirmed ?? true) }),
 			notificationService: stubInterface<INotificationService>({ error: vi.fn() }),
@@ -81,16 +94,21 @@ describe('Manage Suspended Sessions dialog', () => {
 				onWillStartSession: Event.None,
 				onDidChangeRuntimeState: Event.None,
 				onDidDeleteRuntimeSession: Event.None,
+				pruneSuspendedSessions: vi.fn(async () => { }),
+				resumeNotebookSession: vi.fn(async () => 'notebook'),
+				restoreRuntimeSession: vi.fn(async () => { }),
+				resumeSession: vi.fn(async () => { }),
 			}),
 			suspendStoreService: stubInterface<IRuntimeSuspendStoreService>({
 				onDidChangeStore: Event.None,
-				listSuspendedSessions: async () => [record],
+				listSuspendedSessions: async () => options.records ?? [record],
 				getStoreInfo: async () => options.storeInfo ?? { usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1 << 30 },
 				deleteSuspendedSession: vi.fn(async () => { }),
 				adoptSuspendedSession: vi.fn(async () => {
 					if (options.adoptError) {
 						throw options.adoptError;
 					}
+					return { ...record, runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata, sessionMetadata: record.sessionMetadata! };
 				}),
 			}),
 		};
@@ -250,5 +268,37 @@ describe('Manage Suspended Sessions dialog', () => {
 
 		await waitFor(() => expect(services.notificationService.error).toHaveBeenCalledWith('Held by another window'));
 		expect(services.suspendStoreService.adoptSuspendedSession).toHaveBeenCalledWith('other');
+		expect(services.runtimeSessionService.restoreRuntimeSession).not.toHaveBeenCalled();
+	});
+
+	it('restores and resumes a session it adopts', async () => {
+		const services = show();
+
+		await expandOthers();
+		await userEvent.click(screen.getByRole('button', { name: 'Open Here Python 3.12' }));
+
+		await waitFor(() => expect(services.runtimeSessionService.resumeSession).toHaveBeenCalledWith('other'));
+		expect(services.runtimeSessionService.restoreRuntimeSession).toHaveBeenCalledWith(
+			expect.objectContaining({ runtimeId: 'py-1' }), record.sessionMetadata, 'Python 3.12', true, true);
+	});
+
+	it('prunes the store when it opens', async () => {
+		const services = show();
+
+		expect(await screen.findByRole('button', { name: 'Suspend R 4.5' })).toBeInTheDocument();
+
+		expect(services.runtimeSessionService.pruneSuspendedSessions).toHaveBeenCalledOnce();
+	});
+
+	it('resumes a notebook session in its notebook', async () => {
+		const services = show({ records: [notebookRecord] });
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Resume analysis.qmd' }));
+
+		await waitFor(() => expect(services.runtimeSessionService.resumeNotebookSession).toHaveBeenCalledWith(
+			notebookRecord.sessionMetadata!.notebookUri, 'py-1'));
+		expect(services.editorService.openEditor).toHaveBeenCalledWith(
+			{ resource: notebookRecord.sessionMetadata!.notebookUri, options: { pinned: true } });
+		expect(services.suspendStoreService.adoptSuspendedSession).not.toHaveBeenCalled();
 	});
 });

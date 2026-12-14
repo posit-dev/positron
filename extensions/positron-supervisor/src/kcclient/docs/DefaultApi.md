@@ -33,6 +33,7 @@ All URIs are relative to *http://localhost*
 |[**startSession**](#startsession) | **POST** /sessions/{session_id}/start | Start a session|
 |[**suspendAll**](#suspendall) | **POST** /suspend | Suspend several sessions|
 |[**suspendSession**](#suspendsession) | **POST** /sessions/{session_id}/suspend | Suspend a session|
+|[**updateClientMetadata**](#updateclientmetadata) | **PUT** /sessions/{session_id}/client_metadata | Replace a session\&#39;s client metadata|
 
 # **adoptSession**
 > any adoptSession(connectionInfo)
@@ -1563,6 +1564,64 @@ No authorization required
 |**202** | Suspend started |  -  |
 |**409** | The session cannot be suspended |  -  |
 |**400** | Invalid request |  -  |
+|**404** | Session not found |  -  |
+|**401** | Unauthorized |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **updateClientMetadata**
+> ActiveSession updateClientMetadata(updateClientMetadata)
+
+Replaces the client metadata of a running session and of its stored suspend record, if it has one. Clients use it to keep the metadata current, as when a notebook is renamed.
+
+### Example
+
+```typescript
+import {
+    DefaultApi,
+    Configuration,
+    UpdateClientMetadata
+} from './api';
+
+const configuration = new Configuration();
+const apiInstance = new DefaultApi(configuration);
+
+let sessionId: string; // (default to undefined)
+let updateClientMetadata: UpdateClientMetadata; //
+
+const { status, data } = await apiInstance.updateClientMetadata(
+    sessionId,
+    updateClientMetadata
+);
+```
+
+### Parameters
+
+|Name | Type | Description  | Notes|
+|------------- | ------------- | ------------- | -------------|
+| **updateClientMetadata** | **UpdateClientMetadata**|  | |
+| **sessionId** | [**string**] |  | defaults to undefined|
+
+
+### Return type
+
+**ActiveSession**
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+|**200** | Updated |  -  |
+|**400** | Invalid request (invalid_state: another server is using the stored record) |  -  |
 |**404** | Session not found |  -  |
 |**401** | Unauthorized |  -  |
 

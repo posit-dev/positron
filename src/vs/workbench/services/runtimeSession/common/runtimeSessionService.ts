@@ -1309,6 +1309,26 @@ export interface IRuntimeSessionService {
 	resumeSession(sessionId: string): Promise<void>;
 
 	/**
+	 * Resume the suspended session of a notebook: its session in this window,
+	 * or else the newest one the suspend store holds for it in this
+	 * workspace. A notebook keeps one suspended session; the store's others
+	 * for it, and those of other runtimes when `runtimeId` is given, are
+	 * deleted.
+	 *
+	 * @param notebookUri The URI of the notebook.
+	 * @param runtimeId The runtime the session must use; any when undefined.
+	 * @returns The ID of the resumed session, or undefined if there was none
+	 * to resume.
+	 */
+	resumeNotebookSession(notebookUri: URI, runtimeId?: string): Promise<string | undefined>;
+
+	/**
+	 * Delete the suspended notebook sessions that can't be resumed because
+	 * their notebook no longer exists.
+	 */
+	pruneSuspendedSessions(): Promise<void>;
+
+	/**
 	 * Update the name of an active runtime session.
 	 *
 	 * @param sessionId The identifier of the session to update.

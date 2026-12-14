@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { URI } from '../../../../../base/common/uri.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -15,7 +16,8 @@ function session(sessionId: string, state: RuntimeState, canSuspend = true): ILa
 		sessionId,
 		getRuntimeState: () => state,
 		dynState: { sessionName: sessionId } as ILanguageRuntimeSession['dynState'],
-		runtimeMetadata: { languageId: 'r' } as ILanguageRuntimeMetadata,
+		runtimeMetadata: { languageId: 'r', runtimeId: 'r-1' } as ILanguageRuntimeMetadata,
+		metadata: { sessionId, sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 		checkSuspend: canSuspend ? vi.fn() : undefined,
 		lastUsed: 0,
 		restoreProgress: undefined,
@@ -60,7 +62,19 @@ describe('buildSessionGroups', () => {
 				record('here', { inCurrentWorkspace: true }),
 				record('here-notebook', {
 					inCurrentWorkspace: true,
-					sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook } as IRuntimeSessionMetadata,
+					runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
+					sessionMetadata: {
+						sessionMode: LanguageRuntimeSessionMode.Notebook,
+						notebookUri: URI.file('/projects/here/analysis.qmd'),
+					} as IRuntimeSessionMetadata,
+				}),
+				record('untitled-notebook', {
+					inCurrentWorkspace: true,
+					runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
+					sessionMetadata: {
+						sessionMode: LanguageRuntimeSessionMode.Notebook,
+						notebookUri: URI.from({ scheme: 'untitled', path: 'Untitled-1' }),
+					} as IRuntimeSessionMetadata,
 				}),
 				record('empty-window'),
 				record('churn', { workspaceUri: 'file:///projects/churn' }),
@@ -82,7 +96,8 @@ describe('buildSessionGroups', () => {
 				label: 'Suspended in This Workspace', rows: [
 					'sleeping: Suspended [resume delete]',
 					'here: Suspended [resume delete]',
-					'here-notebook: Suspended [delete]',
+					'here-notebook: Suspended [resume delete]',
+					'untitled-notebook: Suspended [delete]',
 				]
 			},
 			{
@@ -97,6 +112,13 @@ describe('buildSessionGroups', () => {
 		expect([groups[0].rows[0].size, groups[1].rows[0].size]).toEqual([
 			{ memoryBytes: 100 },
 			{ diskBytes: 10, memoryBytes: undefined },
+		]);
+		// A notebook's row names the notebook that resuming opens.
+		expect(groups[1].rows.map(row => [row.notebookUri?.path, row.runtimeId])).toEqual([
+			[undefined, 'r-1'],
+			[undefined, undefined],
+			['/projects/here/analysis.qmd', 'py-1'],
+			['Untitled-1', 'py-1'],
 		]);
 	});
 

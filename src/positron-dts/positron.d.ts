@@ -561,6 +561,12 @@ declare module 'positron' {
 		 */
 		adoptSuspendedSession(sessionId: string): Thenable<SuspendedSessionInfo>;
 
+		/**
+		 * Replaces the metadata the supervisor keeps for a session, running
+		 * or suspended, as when its notebook moves
+		 */
+		updateSessionMetadata(sessionId: string, sessionMetadata: RuntimeSessionMetadata): Thenable<void>;
+
 		/** Fires when the store changes */
 		onDidChangeStore: vscode.Event<void>;
 	}

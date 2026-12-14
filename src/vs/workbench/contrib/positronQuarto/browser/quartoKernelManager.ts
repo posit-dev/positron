@@ -651,7 +651,7 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			const state = existing.session.getRuntimeState();
 			// Return existing session if it's usable
 			if (state !== RuntimeState.Exited && state !== RuntimeState.Uninitialized) {
-				return existing.session;
+				return this._resumeIfSuspended(existing.session);
 			}
 		}
 
@@ -668,12 +668,22 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		if (adoptedSession) {
 			const state = adoptedSession.getRuntimeState();
 			if (state !== RuntimeState.Exited && state !== RuntimeState.Uninitialized) {
-				return adoptedSession;
+				return this._resumeIfSuspended(adoptedSession);
 			}
 		}
 
 		// Start a new session with retry logic
 		return this._startKernelWithRetry(documentUri, token, undefined, options);
+	}
+
+	/**
+	 * Resumes a suspended session; other sessions are returned as they are.
+	 */
+	private async _resumeIfSuspended(session: ILanguageRuntimeSession): Promise<ILanguageRuntimeSession> {
+		if (session.getRuntimeState() === RuntimeState.Suspended) {
+			await this._runtimeSessionService.resumeSession(session.sessionId);
+		}
+		return session;
 	}
 
 	getSessionForDocument(documentUri: URI): ILanguageRuntimeSession | undefined {

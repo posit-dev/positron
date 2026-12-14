@@ -2324,6 +2324,11 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 		return this.suspendStoreProvider(handle).deleteSuspendedSession(sessionId);
 	}
 
+	async $updateSessionMetadata(handle: number, sessionId: string, sessionMetadata: IRuntimeSessionMetadata): Promise<void> {
+		// URIs arrive as plain objects after crossing the RPC boundary.
+		return this.suspendStoreProvider(handle).updateSessionMetadata(sessionId, reviveRuntimeSessionMetadata(sessionMetadata));
+	}
+
 	async $adoptSuspendedSession(handle: number, sessionId: string): Promise<Dto<IRuntimeSuspendedSessionInfo>> {
 		return await this.suspendStoreProvider(handle).adoptSuspendedSession(sessionId) as Dto<IRuntimeSuspendedSessionInfo>;
 	}

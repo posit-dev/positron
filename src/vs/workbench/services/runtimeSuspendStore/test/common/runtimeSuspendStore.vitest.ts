@@ -7,7 +7,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../languageRuntime/common/languageRuntimeService.js';
-import { IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSessionMetadata } from '../../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeSuspendStoreService } from '../../common/runtimeSuspendStore.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreProvider } from '../../common/runtimeSuspendStoreService.js';
 
@@ -30,15 +30,7 @@ describe('RuntimeSuspendStoreService', () => {
 
 	function setup() {
 		const calls: string[] = [];
-		const runtimeSessionService = stubInterface<IRuntimeSessionService>({
-			restoreRuntimeSession: async (_runtime, metadata, name, createConsole, activate) => {
-				calls.push(`restore ${metadata.sessionId} ${name} ${createConsole} ${activate}`);
-			},
-			resumeSession: async id => {
-				calls.push(`resume ${id}`);
-			},
-		});
-		const service = disposables.add(new RuntimeSuspendStoreService(runtimeSessionService));
+		const service = disposables.add(new RuntimeSuspendStoreService());
 		const onDidChangeStore = disposables.add(new Emitter<void>());
 		const provider = stubInterface<IRuntimeSuspendStoreProvider>({
 			onDidChangeStore: onDidChangeStore.event,
@@ -87,13 +79,14 @@ describe('RuntimeSuspendStoreService', () => {
 		expect(service.hasProvider).toBe(true);
 	});
 
-	it('adopts a console session, restores it in this window and resumes it', async () => {
+	it('adopts a console session and returns what restores it', async () => {
 		const { service, provider, calls } = setup();
 		disposables.add(service.registerProvider(provider));
 
-		await service.adoptSuspendedSession('s1');
+		const adopted = await service.adoptSuspendedSession('s1');
 
-		expect(calls).toEqual(['adopt', 'restore s1 R 4.5 true true', 'resume s1']);
+		expect({ calls, sessionId: adopted.sessionMetadata.sessionId, runtimeId: adopted.runtimeMetadata.runtimeId })
+			.toEqual({ calls: ['adopt'], sessionId: 's1', runtimeId: 'r-1' });
 	});
 
 	it('refuses a notebook session without reassigning it', async () => {

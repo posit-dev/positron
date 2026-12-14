@@ -59,6 +59,12 @@ export interface IRuntimeSuspendedSessionInfo {
 }
 
 /**
+ * A suspended session with the metadata needed to restore it.
+ */
+export type IRestorableSuspendedSessionInfo = IRuntimeSuspendedSessionInfo &
+	Required<Pick<IRuntimeSuspendedSessionInfo, 'runtimeMetadata' | 'sessionMetadata'>>;
+
+/**
  * Gives access to the store; implemented by the supervisor extension.
  */
 export interface IRuntimeSuspendStoreProvider {
@@ -66,6 +72,7 @@ export interface IRuntimeSuspendStoreProvider {
 	listSuspendedSessions(): Promise<IRuntimeSuspendedSessionInfo[]>;
 	deleteSuspendedSession(sessionId: string): Promise<void>;
 	adoptSuspendedSession(sessionId: string): Promise<IRuntimeSuspendedSessionInfo>;
+	updateSessionMetadata(sessionId: string, sessionMetadata: IRuntimeSessionMetadata): Promise<void>;
 	readonly onDidChangeStore: Event<void>;
 }
 
@@ -94,8 +101,14 @@ export interface IRuntimeSuspendStoreService {
 	deleteSuspendedSession(sessionId: string): Promise<void>;
 
 	/**
-	 * Moves a suspended console session to this window's workspace, restores
-	 * it, and resumes it. Resolves when its kernel is ready.
+	 * Moves a suspended console session to this window's workspace, so it
+	 * can be restored and resumed here.
 	 */
-	adoptSuspendedSession(sessionId: string): Promise<void>;
+	adoptSuspendedSession(sessionId: string): Promise<IRestorableSuspendedSessionInfo>;
+
+	/**
+	 * Replaces the metadata the supervisor keeps for a session, running or
+	 * suspended, as when its notebook moves.
+	 */
+	updateSessionMetadata(sessionId: string, sessionMetadata: IRuntimeSessionMetadata): Promise<void>;
 }

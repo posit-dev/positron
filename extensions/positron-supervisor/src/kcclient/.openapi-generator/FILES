@@ -50,6 +50,7 @@ docs/SuspendReason.md
 docs/SuspendSession.md
 docs/SuspendStore.md
 docs/UnserializableAction.md
+docs/UpdateClientMetadata.md
 docs/VarAction.md
 docs/VarActionType.md
 git_push.sh

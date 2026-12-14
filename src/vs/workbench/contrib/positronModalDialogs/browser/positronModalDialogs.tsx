@@ -19,7 +19,8 @@ import { PositronModalDialog } from '../../../browser/positronComponents/positro
 import { OKCancelActionBar } from '../../../browser/positronComponents/positronModalDialog/components/okCancelActionBar.js';
 import { OKCancelModalDialog } from '../../../browser/positronComponents/positronModalDialog/positronOKCancelModalDialog.js';
 import { LabeledTextInput } from '../../../browser/positronComponents/positronModalDialog/components/labeledTextInput.js';
-import { IModalDialogPromptInstance, IPositronModalDialogsService, IThreeButtonModalDialogPromptOptions, ShowConfirmationModalDialogOptions } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { IModalDialogPromptInstance, IPositronModalDialogsService, IThreeButtonModalDialogPromptOptions, IThreeButtonModalDialogPromptWithCheckboxOptions, IThreeButtonModalDialogPromptWithCheckboxResult, ShowConfirmationModalDialogOptions } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { Checkbox } from '../../../browser/positronComponents/positronModalDialog/components/checkbox.js';
 import { ExternalLink } from '../../../../base/browser/ui/ExternalLink/ExternalLink.js';
 import { PositronModalReactRenderer } from '../../../../base/browser/positronModalReactRenderer.js';
 import { PositronDynamicModalDialog } from '../../../browser/positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
@@ -244,10 +245,37 @@ export class PositronModalDialogs implements IPositronModalDialogsService {
 	 * @returns A promise that resolves to the title of the button the user clicked, or to
 	 *   undefined if the user dismissed the dialog.
 	 */
-	showThreeButtonModalDialogPrompt(
+	async showThreeButtonModalDialogPrompt(
 		options: IThreeButtonModalDialogPromptOptions
 	): Promise<string | undefined> {
-		return new Promise<string | undefined>(resolve => {
+		return (await this.showThreeButtonDialog(options))?.choice;
+	}
+
+	/**
+	 * Shows a modal dialog prompt with three buttons and a checkbox below its message.
+	 *
+	 * @param options The dialog's title, message, button titles, and checkbox label.
+	 *
+	 * @returns A promise that resolves to the button the user clicked and whether the
+	 *   checkbox was checked, or to undefined if the user dismissed the dialog.
+	 */
+	showThreeButtonModalDialogPromptWithCheckbox(
+		options: IThreeButtonModalDialogPromptWithCheckboxOptions
+	): Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined> {
+		return this.showThreeButtonDialog(options, options.checkboxLabel);
+	}
+
+	/**
+	 * Shows a three-button modal dialog prompt, with a checkbox below its message when given
+	 * a checkbox label.
+	 */
+	private showThreeButtonDialog(
+		options: IThreeButtonModalDialogPromptOptions,
+		checkboxLabel?: string
+	): Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined> {
+		return new Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined>(resolve => {
+			let checked = false;
+
 			// Settle once. Every exit runs through here: the three buttons, Enter, the title bar
 			// close button, and Escape. Each of them calls settle, which disposes the renderer, and
 			// disposal calls onDisposed, which calls settle again. The guard is what stops that
@@ -259,7 +287,7 @@ export class PositronModalDialogs implements IPositronModalDialogsService {
 				}
 				settled = true;
 				renderer.dispose();
-				resolve(choice);
+				resolve(choice === undefined ? undefined : { choice, checked });
 			};
 
 			const renderer = new PositronModalReactRenderer({
@@ -278,6 +306,11 @@ export class PositronModalDialogs implements IPositronModalDialogsService {
 									}
 								}
 							)}
+							{checkboxLabel !== undefined &&
+								<div className='three-button-modal-dialog-checkbox'>
+									<Checkbox label={checkboxLabel} onChanged={value => checked = value} />
+								</div>
+							}
 						</div>
 					}
 					footer={

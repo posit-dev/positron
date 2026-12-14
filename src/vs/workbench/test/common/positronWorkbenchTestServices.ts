@@ -9,7 +9,7 @@ import { posix } from '../../../base/common/path.js';
 import { IProcessEnvironment, OperatingSystem } from '../../../base/common/platform.js';
 import { URI } from '../../../base/common/uri.js';
 import { ICommandService, ICommandEvent, CommandsRegistry } from '../../../platform/commands/common/commands.js';
-import { IFileService, IFileStatWithMetadata } from '../../../platform/files/common/files.js';
+import { FileOperation, FileOperationEvent, IFileService, IFileStatWithMetadata } from '../../../platform/files/common/files.js';
 import { createFileStat } from './workbenchTestServices.js';
 import { IContextKeyService } from '../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
@@ -20,7 +20,7 @@ import { INotebookTextModel } from '../../contrib/notebook/common/notebookCommon
 import { ICellExecutionParticipant, IDidEndNotebookCellsExecutionEvent, IDidStartNotebookCellsExecutionEvent, INotebookExecutionService } from '../../contrib/notebook/common/notebookExecutionService.js';
 import { IConfigurationResolverService } from '../../services/configurationResolver/common/configurationResolver.js';
 import { ILanguageRuntimeMetadata } from '../../services/languageRuntime/common/languageRuntimeService.js';
-import { IPositronModalDialogsService, ShowConfirmationModalDialogOptions, IModalDialogPromptInstance, IThreeButtonModalDialogPromptOptions } from '../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { IPositronModalDialogsService, ShowConfirmationModalDialogOptions, IModalDialogPromptInstance, IThreeButtonModalDialogPromptOptions, IThreeButtonModalDialogPromptWithCheckboxOptions, IThreeButtonModalDialogPromptWithCheckboxResult } from '../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { ILanguageRuntimeSessionManager, IRuntimeSessionMetadata, ILanguageRuntimeSession } from '../../services/runtimeSession/common/runtimeSessionService.js';
 import { TestLanguageRuntimeSession } from '../../services/runtimeSession/test/common/testLanguageRuntimeSession.js';
 import { IPathService } from '../../services/path/common/pathService.js';
@@ -123,6 +123,9 @@ export class TestPositronModalDialogService implements IPositronModalDialogsServ
 	showThreeButtonModalDialogPrompt(options: IThreeButtonModalDialogPromptOptions): Promise<string | undefined> {
 		throw new Error('Method not implemented.');
 	}
+	showThreeButtonModalDialogPromptWithCheckbox(options: IThreeButtonModalDialogPromptWithCheckboxOptions): Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined> {
+		throw new Error('Method not implemented.');
+	}
 	showSimpleModalDialogMessage(title: string, message: string, okButtonTitle?: string): Promise<null> {
 		throw new Error('Method not implemented.');
 	}
@@ -203,8 +206,14 @@ export class TestDirectoryFileService implements IFileService {
 	readonly onDidChangeFileSystemProviderCapabilities = Event.None;
 	readonly onWillActivateFileSystemProvider = Event.None;
 	readonly onDidFilesChange = Event.None;
-	readonly onDidRunOperation = Event.None;
+	private readonly _onDidRunOperation = new Emitter<FileOperationEvent>();
+	readonly onDidRunOperation = this._onDidRunOperation.event;
 	readonly onError = Event.None;
+
+	/** Reports that a resource moved, as `move()` would. */
+	fireMove(source: URI, target: URI): void {
+		this._onDidRunOperation.fire(new FileOperationEvent(source, FileOperation.MOVE, createFileStat(target, false, true, false, false)));
+	}
 
 	async stat(resource: URI): Promise<IFileStatWithMetadata> {
 		// Compare the URI path, not fsPath, so the rule holds on Windows too.
@@ -246,7 +255,7 @@ export class TestDirectoryFileService implements IFileService {
 	createWatcher(): any { return { onDidChange: Event.None, dispose: () => { } }; }
 	watch(): IDisposable { return { dispose: () => { } }; }
 	getWriteEncoding(): any { throw new Error('Not implemented'); }
-	dispose(): void { }
+	dispose(): void { this._onDidRunOperation.dispose(); }
 }
 
 export class TestPathService implements IPathService {
