@@ -111,9 +111,11 @@
 #                       cdn.posit.co/positron/dailies/server, in place of the
 #                       checkout's scripts/code-server.sh. A packaged server
 #                       runs no issuer, so with only the issuer at hand
-#                       launch.sh issues the key itself. A license.lic beside
-#                       the build's license-manager also serves, for any
-#                       token. Linux only, as the builds are.
+#                       launch.sh issues the key itself, signed with the dev
+#                       key, which only a dev build trusts. A release build,
+#                       such as main's daily, needs a license.lic beside its
+#                       license-manager, which serves any token. Linux only,
+#                       as the builds are.
 #   --browser <path>    The Chromium --web starts. Default:
 #                       $DRIVE_POSITRON_BROWSER, else Playwright's Chromium,
 #                       else an installed Google Chrome or Chromium.
@@ -591,7 +593,11 @@ echo "[launch.sh] ensured files.simpleDialog.enable=true and window.dialogStyle=
 # PATH run code in the window's sessions. There is no setting that only hides it:
 # it records that it asked in its global state, so mark it asked here. The key
 # is positron-supervisor's ENABLE_PROMPT_SHOWN_KEY (McpAgentConfig.ts).
-if [[ "$FIRST_RUN_PROMPTS" == "0" ]]; then
+# A web window keeps extension state in the browser, not in this profile, so
+# there is nothing here to mark on --web.
+if [[ "$FIRST_RUN_PROMPTS" == "0" && "$WEB" == "1" ]]; then
+	echo "[launch.sh] --web: the coding-agent prompt may appear once, when a coding agent is on PATH: a web window keeps the mark that it asked in the browser, which launch.sh cannot set" >&2
+elif [[ "$FIRST_RUN_PROMPTS" == "0" ]]; then
 	STATE_DB="$DEST_UDD/User/globalStorage/state.vscdb"
 	if command -v sqlite3 >/dev/null 2>&1; then
 		mkdir -p "$(dirname "$STATE_DB")"
@@ -720,6 +726,10 @@ if [[ "$WEB" == "1" ]]; then
 	if [[ -n "$SERVER_BIN" && -x "$ISSUER" && -z "${POSITRON_LICENSE_KEY:-}" && -z "${POSITRON_LICENSE_KEY_FILE:-}" ]]; then
 		POSITRON_LICENSE_KEY=$("$ISSUER" --connection-token "$TOKEN") || { echo "[launch.sh] --web: the license issuer at $ISSUER failed." >&2; exit 1; }
 		export POSITRON_LICENSE_KEY
+		# The issuer signs with the dev key; a release build trusts only the product key.
+		if [[ -z "$SERVER_LIC" ]]; then
+			echo "[launch.sh] --web: issued a dev-signed key for $SERVER_BIN. A release build, such as main's daily, rejects it: if the server does not start, put a license.lic beside its license-manager (resources/activation/linux/<arch>/)." >&2
+		fi
 	fi
 	SERVER_ARGS=(--host 127.0.0.1 --port "$SERVER_PORT" --connection-token "$TOKEN"
 		--user-data-dir "$DEST_UDD" --extensions-dir "$EXT_DIR" --logsPath "$RUN_DIR/logs"

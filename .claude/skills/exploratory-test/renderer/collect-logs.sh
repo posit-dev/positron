@@ -48,10 +48,13 @@ fi
 # The logs are published, and a web server's hold its connection token and,
 # at --log debug, the license key in each terminal's environment: blank both,
 # in every form the server writes them (a flag, a URL, a JS object, JSON).
+# Every process the server starts inherits the key, so a console can print it too.
 scrub() {
-	# The exact key first: the token is part of it, so blanking that first would hide it.
-	LICENSE="${POSITRON_LICENSE_KEY:-}" perl -pe '
-		if (length($ENV{LICENSE}) >= 8) { s/\Q$ENV{LICENSE}\E/[REDACTED]/g }
+	# The whole key, each of its lines (a multi-line key can print line by line)
+	# and the token, longest first: the token is inside the key, so it goes after.
+	LICENSE="${POSITRON_LICENSE_KEY:-}" TOKEN="${DRIVE_POSITRON_WEB_TOKEN:-}" perl -pe '
+		BEGIN { @parts = sort { length($b) <=> length($a) } grep { length($_) >= 8 } ($ENV{LICENSE}, split(/\r?\n/, $ENV{LICENSE}), $ENV{TOKEN}) }
+		for my $p (@parts) { s/\Q$p\E/[REDACTED]/g }
 		s/(POSITRON_LICENSE_KEY"?\s*[:=]\s*)(\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|[^\s,}]+)/$1"[REDACTED]"/g;
 		s/(\\?"signature\\?"\s*:\s*\\?")[^"\\]+/$1\[REDACTED\]/g;
 		s/(--connection-token[= ]|connection-token=|tkn=)[^ &"\x27\\]+/$1\[REDACTED\]/g;
@@ -60,9 +63,14 @@ scrub() {
 mkdir -p "$L/all"
 rm -rf "$L/all/$PORT"
 cp -R "$T" "$L/all/$PORT"
-while IFS= read -r f; do
-	scrub < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-done < <(grep -rlIE 'connection-token|tkn=|POSITRON_LICENSE_KEY' "$L/all/$PORT" 2>/dev/null || true)
+scrub_file() {
+	scrub < "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+# Every file, not only those naming the token or key: a file can hold the
+# key's value or signature alone, and a terminal log with a NUL byte reads as binary.
+while IFS= read -r -d '' f; do
+	scrub_file "$f"
+done < <(find "$L/all/$PORT" -type f -print0)
 copied=()
 copy() {
 	if [[ -f "$1" ]]; then
@@ -92,6 +100,7 @@ else
 	copy "$LOG_FILE" "$PORT-code.log"
 fi
 if "$CLI" -s="$SESSION" console > "$L/$PORT-console.log" 2> "$L/.console.err"; then
+	scrub_file "$L/$PORT-console.log"
 	copied+=("$PORT-console.log")
 else
 	rm -f "$L/$PORT-console.log"
@@ -119,6 +128,7 @@ elif SESSIONS=$(DRIVE_POSITRON_QUIET_READS=1 bash "$DP/panel.sh" --session "$SES
 		name="$PORT-$lang-console.log"
 		[[ "$n" -gt 1 ]] && name="$PORT-$lang-${id#*-}-console.log"
 		if DRIVE_POSITRON_QUIET_READS=1 bash "$DP/console-read.sh" --session "$SESSION" --name "$id" --expand --tail 0 > "$L/$name" 2>/dev/null; then
+			scrub_file "$L/$name"
 			copied+=("$name")
 		else
 			rm -f "$L/$name"

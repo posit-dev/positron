@@ -80,6 +80,30 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	assert.match(r.stdout, /^logs\/9222-exthost\.log \| 1 \[error\] lines$/m);
 });
 
+test('a Positron Web run blanks the license key, each of its lines and the token in every file, binary ones too, and in the browser console', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'collect-logs-'));
+	const logs = join(dir, 'logs');
+	mkdirSync(join(logs, 'exthost1'), { recursive: true });
+	writeFileSync(join(logs, 'remoteagent.log'), 'started\n');
+	writeFileSync(join(logs, 'exthost1/remoteexthost.log'), 'ok\n');
+	// No token or key name in it: only a line of the key's value.
+	writeFileSync(join(logs, 'exthost1/license-check.log'), 'checked SECONDLINE-abcdefgh\n');
+	// A NUL byte makes grep read a file as binary; the token as a bare value.
+	writeFileSync(join(logs, 'exthost1/pty.log'), 'raw\0out FIRSTLINE-12345678 {"connectionToken":"tok-0123456789"}\n');
+	const logFile = join(dir, 'code.log');
+	writeFileSync(logFile, 'chromium\n');
+	const cli = join(dir, 'cli');
+	// The browser console: a terminal or kernel that printed its environment.
+	writeFileSync(cli, '#!/usr/bin/env bash\necho "env FIRSTLINE-12345678"\n');
+	chmodSync(cli, 0o755);
+	const run = join(dir, 'run');
+	const key = 'FIRSTLINE-12345678\nSECONDLINE-abcdefgh';
+	const r = spawnSync('bash', [script, logFile, '9222', 's1', run], { env: { ...process.env, PLAYWRIGHT_CLI: cli, POSITRON_LICENSE_KEY: key, DRIVE_POSITRON_WEB_TOKEN: 'tok-0123456789' }, encoding: 'utf8' });
+	assert.equal(r.status, 0, r.stderr);
+	const out = join(run, 'logs');
+	assert.deepEqual(['all/9222/exthost1/license-check.log', 'all/9222/exthost1/pty.log', '9222-console.log'].map(f => readFileSync(join(out, f), 'utf8')), ['checked [REDACTED]\n', 'raw\0out [REDACTED] {"connectionToken":"[REDACTED]"}\n', 'env [REDACTED]\n']);
+});
+
 test('fails loudly without a logsPath: line', () => {
 	const { r } = fixture({ logsPath: false });
 	assert.equal(r.status, 1);

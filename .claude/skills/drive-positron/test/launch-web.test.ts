@@ -199,6 +199,8 @@ test('--web --server starts a packaged server, issues its key when only the issu
 		const args = argsOf('pkgserver');
 		assert.equal(args[args.indexOf('--connection-token') + 1], 'replay-token-0123');
 		assert.match(readFileSync(join(tmp, 'pkgserver.env'), 'utf8'), /^POSITRON_LICENSE_KEY=issued-for-replay-token-0123$/m);
+		// No license.lic beside the build, so a release build would reject the dev key: say so.
+		assert.match(String(r.stderr), /issued a dev-signed key/);
 	} finally {
 		for (const pid of [out?.pid, out?.serverPid]) {
 			if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
