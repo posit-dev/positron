@@ -149,6 +149,27 @@ test.describe('Pane Focus Ring', {
 		await layouts.expectFullFocusRing(list);
 	});
 
+	test('Right column pane shows a full focus ring after the theme adds a side bar border', async function ({ app, page, settings }) {
+		const { layouts } = app.workbench;
+		const workbench = page.locator('.monaco-workbench');
+
+		try {
+			// Lay the right column out under Dark+, which draws no side bar border, then switch
+			// to Dark Modern, which does. The column must make room for the new border, or its
+			// content runs 1px past the column's right edge.
+			await settings.set({ 'workbench.colorTheme': 'Dark+' });
+			await expect(workbench).toHaveClass(/(^|\s)vscode-theme-defaults-themes-dark_plus-json(\s|$)/);
+			await layouts.resizeAuxiliaryBar({ x: 20 });
+			await settings.set({ 'workbench.colorTheme': 'Dark Modern' });
+			await expect(workbench).toHaveClass(/(^|\s)vscode-theme-defaults-themes-dark_modern-json(\s|$)/);
+
+			await layouts.focusView('workbench.panel.positronHelp.focus');
+			await layouts.expectFullFocusRing(layouts.viewPane('Help'));
+		} finally {
+			await settings.remove(['workbench.colorTheme']);
+		}
+	});
+
 	test('Console tab list shows a full focus ring', { tag: [tags.ARK] }, async function ({ app, sessions }) {
 		const { layouts } = app.workbench;
 
