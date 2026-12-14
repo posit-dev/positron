@@ -45,14 +45,28 @@ if [[ -z "$T" || ! -d "$T" ]]; then
 	exit 1
 fi
 
+# The logs are published, and a web server's hold its connection token and,
+# at --log debug, the license key in each terminal's environment: blank both,
+# in every form the server writes them (a flag, a URL, a JS object, JSON).
+scrub() {
+	# The exact key first: the token is part of it, so blanking that first would hide it.
+	LICENSE="${POSITRON_LICENSE_KEY:-}" perl -pe '
+		if (length($ENV{LICENSE}) >= 8) { s/\Q$ENV{LICENSE}\E/[REDACTED]/g }
+		s/(POSITRON_LICENSE_KEY"?\s*[:=]\s*)(\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|[^\s,}]+)/$1"[REDACTED]"/g;
+		s/(\\?"signature\\?"\s*:\s*\\?")[^"\\]+/$1\[REDACTED\]/g;
+		s/(--connection-token[= ]|connection-token=|tkn=)[^ &"\x27\\]+/$1\[REDACTED\]/g;
+	'
+}
 mkdir -p "$L/all"
 rm -rf "$L/all/$PORT"
 cp -R "$T" "$L/all/$PORT"
+while IFS= read -r f; do
+	scrub < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+done < <(grep -rlIE 'connection-token|tkn=|POSITRON_LICENSE_KEY' "$L/all/$PORT" 2>/dev/null || true)
 copied=()
-# Copies are published, so the web server's connection token is blanked.
 copy() {
 	if [[ -f "$1" ]]; then
-		sed -E 's/(--connection-token[= ]|connection-token=|tkn=)[^ &"'"'"']+/\1[REDACTED]/g' "$1" > "$L/$2"
+		scrub < "$1" > "$L/$2"
 		copied+=("$2")
 	fi
 }

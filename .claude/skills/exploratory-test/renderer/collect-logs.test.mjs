@@ -57,12 +57,13 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	// One extension host per connection: exthost10, not exthost1, is the newest, which sorting by name would miss.
 	mkdirSync(join(logs, 'exthost1'), { recursive: true });
 	mkdirSync(join(logs, 'exthost10/positron.positron-supervisor'), { recursive: true });
-	writeFileSync(join(logs, 'remoteagent.log'), '[error] a\n');
+	// At --log debug the server logs each terminal's environment, license key included.
+	writeFileSync(join(logs, 'remoteagent.log'), '[error] a\n{"env":{"POSITRON_LICENSE_KEY":"{\\"connection_token\\":\\"abc123\\",\\"signature\\":\\"SIG\\"}","X":"1"}}\n');
 	writeFileSync(join(logs, 'exthost1/remoteexthost.log'), 'old\n');
 	writeFileSync(join(logs, 'exthost10/remoteexthost.log'), 'new\n[error] b\n');
 	writeFileSync(join(logs, 'exthost10/positron.positron-supervisor/R 4.5.0 Kernel.log'), 'r\n');
 	// The server prints its connection token, and the copies are published.
-	writeFileSync(join(dir, 'server.log'), 'Starting server: --port 1 --connection-token abc123 --x\nWeb UI available at http://localhost:1/?tkn=abc123&folder=/w\n');
+	writeFileSync(join(dir, 'server.log'), 'Starting server: --port 1 --connection-token abc123 --x\nWeb UI available at http://localhost:1/?tkn=abc123&folder=/w\n    POSITRON_LICENSE_KEY: \'{"connection_token":"abc123","signature":"SIG"}\',\n');
 	// On the web, code.log is the browser's output, with no logsPath: line.
 	const logFile = join(dir, 'code.log');
 	writeFileSync(logFile, 'chromium\n');
@@ -73,7 +74,8 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	const r = spawnSync('bash', [script, logFile, '9222', 's1', run], { env: { ...process.env, PLAYWRIGHT_CLI: cli }, encoding: 'utf8' });
 	assert.equal(r.status, 0, r.stderr);
 	const out = join(run, 'logs');
-	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log', '9222-browser.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n', 'Starting server: --port 1 --connection-token [REDACTED] --x\nWeb UI available at http://localhost:1/?tkn=[REDACTED]&folder=/w\n', 'r\n', 'chromium\n']);
+	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log', '9222-browser.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n{"env":{"POSITRON_LICENSE_KEY":"[REDACTED]","X":"1"}}\n', 'Starting server: --port 1 --connection-token [REDACTED] --x\nWeb UI available at http://localhost:1/?tkn=[REDACTED]&folder=/w\n    POSITRON_LICENSE_KEY: "[REDACTED]",\n', 'r\n', 'chromium\n']);
+	assert.equal(readFileSync(join(out, 'all/9222/remoteagent.log'), 'utf8'), readFileSync(join(out, '9222-server.log'), 'utf8'), 'the full tree is blanked too');
 	assert.ok(!existsSync(join(out, '9222-code.log')), 'the browser output is not named as the main process log');
 	assert.match(r.stdout, /^logs\/9222-exthost\.log \| 1 \[error\] lines$/m);
 });
@@ -82,4 +84,14 @@ test('fails loudly without a logsPath: line', () => {
 	const { r } = fixture({ logsPath: false });
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /relaunch with --log debug/);
+});
+
+test('redact.sh blanks a secret that holds another is blanked whole, whichever comes first by name', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'redact-'));
+	const key = '{"connection_token":"tok12345","signature":"SIGsig12345"}';
+	writeFileSync(join(dir, 'server.log'), `env ${key}\n`);
+	// A_TOKEN sorts before Z_LICENSE_KEY, so by name the token would go first and break the key.
+	const r = spawnSync('bash', [join(import.meta.dirname, 'redact.sh'), dir], { env: { PATH: process.env.PATH, A_TOKEN: 'tok12345', Z_LICENSE_KEY: key }, encoding: 'utf8' });
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(readFileSync(join(dir, 'server.log'), 'utf8'), 'env [REDACTED]\n');
 });
