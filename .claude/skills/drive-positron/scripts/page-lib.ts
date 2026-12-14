@@ -319,18 +319,10 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			return false;
 		},
 		/**
-		 * A path Positron Web shows as ~/... (a folder under the home folder), written out in full.
-		 * The page cannot read the home folder, so it comes from the workspace root: the part
-		 * of root before the folders the shown path repeats.
+		 * A path the workbench shows as ~/... (a folder under the home folder), written out in full.
+		 * The page cannot read the home folder: the helper passes it in. Without one, it is left as is.
 		 */
-		untildify: (path: string, root: string) => {
-			if (!path.startsWith('~/')) { return path; }
-			for (let i = root.indexOf('/'); i >= 0; i = root.indexOf('/', i + 1)) {
-				const rest = root.slice(i);
-				if (path === '~' + rest || path.startsWith('~' + rest + '/')) { return root.slice(0, i) + path.slice(1); }
-			}
-			return path;
-		},
+		untildify: (path: string, home = '') => (home && path.startsWith('~/') ? home.replace(/\/$/, '') + path.slice(1) : path),
 		/** A row as errors show it ("shown"): its label, then its description in parentheses. */
 		shownAs: (r: { label: string; description: string }) => r.label + (r.description ? ' (' + r.description + ')' : ''),
 		/**
@@ -359,7 +351,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		 * settle names the tie-breakers to try, in order, when several rows match and
 		 * no nth is given; the one that settled it is reported in settled.
 		 */
-		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[] }) => {
+		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[]; home?: string }) => {
 			const shownAs = lib.shownAs;
 			// Positron Web shows a file's folder as its full path (~/... under home), so the root's is the workspace's own.
 			const rootPath = m.settle?.includes('root') ? ((await lib.windowConfig())?.folder?.path ?? '').replace(/\/$/, '') : '';
@@ -368,7 +360,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			const tieBreakers: Record<'root' | 'copies', <R extends { label: string; description: string }>(rs: R[]) => R[]> = {
 				// A bare file name means the one at the workspace root, which has no folder beside it
 				// (on the web, its folder is the workspace's path).
-				root: rs => rs.filter(r => !r.description || (!!rootPath && lib.untildify(r.description.replace(/\\/g, '/').replace(/\/$/, ''), rootPath) === rootPath)),
+				root: rs => rs.filter(r => !r.description || (!!rootPath && lib.untildify(r.description.replace(/\\/g, '/').replace(/\/$/, ''), m.home) === rootPath)),
 				// Rows that read the same are one command registered twice, its id beside each: either runs it.
 				copies: rs => rs.every(r => shownAs(r) === shownAs(rs[0])) ? rs.slice(0, 1) : rs,
 			};
