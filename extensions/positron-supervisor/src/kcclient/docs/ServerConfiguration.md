@@ -10,7 +10,7 @@ Name | Type | Description | Notes
 **resource_include_children** | **boolean** | Whether the resource usage reported for a session includes the usage of its child processes. When false, only the session\&#39;s own process is measured. | [optional] [default to undefined]
 **log_level** | **string** | The current log level | [optional] [default to undefined]
 **shutdown_action** | [**ShutdownAction**](ShutdownAction.md) |  | [optional] [default to undefined]
-**suspend_max_bytes** | **number** | The most bytes the suspend store may hold | [optional] [default to undefined]
+**suspend_max_bytes** | **number** | The most bytes the suspend store may hold; 0 means no limit | [optional] [default to undefined]
 **suspend_expire_days** | **number** | Days after which suspended sessions are deleted; 0 means never | [optional] [default to undefined]
 **suspend_unserializable** | [**UnserializableAction**](UnserializableAction.md) |  | [optional] [default to undefined]
 **no_client_grace_seconds** | **number** | With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action) | [optional] [default to undefined]

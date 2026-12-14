@@ -276,7 +276,7 @@ function startupTestContainer() {
 		.stub(IWorkbenchEnvironmentService, { remoteAuthority: undefined })
 		.stub(INotificationService, new TestNotificationService())
 		.stub(IRuntimeDiscoveryCache, {})
-		.stub(IRuntimeSuspendStoreService, { listSuspendedSessions: async () => [] });
+		.stub(IRuntimeSuspendStoreService, { listSuspendedSessions: async () => [], getStoreInfo: async () => undefined });
 }
 
 /** Replaces one of the session service's events. The container is rebuilt for each test, so this doesn't leak. */
@@ -1565,6 +1565,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	/** The execution history of each session, by session ID. */
 	const histories = new Map<string, unknown[]>();
 	const showPrompt = vi.fn<(options: { primaryButtonTitle: string; secondaryButtonTitle: string; tertiaryButtonTitle: string }) => Promise<string | undefined>>();
+	const showSimplePrompt = vi.fn<(title: string, message: string) => Promise<boolean>>();
 	const executeCommand = vi.fn<(id: string, ...args: unknown[]) => Promise<unknown>>();
 	const pruneStorage = vi.fn<(sessions: SerializedSessionMetadata[]) => void>();
 
@@ -1584,7 +1585,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			initTasksComplete: stubInterface<Barrier>({ isOpen: () => true }),
 		})
 		.stub(IRuntimeDiscoveryCache, createTestCache())
-		.stub(IPositronModalDialogsService, { showThreeButtonModalDialogPrompt: showPrompt })
+		.stub(IPositronModalDialogsService, { showThreeButtonModalDialogPrompt: showPrompt, showSimpleModalDialogPrompt: showSimplePrompt })
 		.stub(IExecutionHistoryService, {
 			getExecutionEntries: (sessionId: string) => (histories.get(sessionId) ?? []) as IExecutionHistoryEntry<unknown>[],
 			pruneStorage,
@@ -1599,6 +1600,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		ephemeralState.clear();
 		histories.clear();
 		showPrompt.mockReset();
+		showSimplePrompt.mockReset();
 		executeCommand.mockReset().mockResolvedValue(undefined);
 		pruneStorage.mockReset();
 		config = new TestConfigurationService({
@@ -1614,8 +1616,11 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			super(metadata, runtimeMetadata);
 		}
 
+		/** The size of its data, as the suspend check estimates it. */
+		estimateBytes = 0;
+
 		async checkSuspend() {
-			return { blockers: [] };
+			return { blockers: [], estimate_bytes: this.estimateBytes };
 		}
 
 		override async start() {
@@ -1806,6 +1811,51 @@ describe('RuntimeStartupService - suspended sessions', () => {
 
 			expect(config.updateValue).not.toHaveBeenCalled();
 			expect(ephemeralSessionIds()).toEqual([session.sessionId]);
+		});
+
+		describe('when the sessions don\'t fit in the space left', () => {
+			beforeEach(() => {
+				ctx.instantiationService.stub(IRuntimeSuspendStoreService, {
+					listSuspendedSessions: async () => [],
+					getStoreInfo: async () => ({ usedBytes: 0, maxBytes: 0, freeDiskBytes: 1000, diskSource: '/dev/sda1' }),
+				});
+			});
+
+			async function startLargeConsole(estimateBytes: number) {
+				ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+				const session = await startUsedConsole();
+				session.estimateBytes = estimateBytes;
+				return session;
+			}
+
+			it('asks only whether to exit anyway, naming the space needed and left', async () => {
+				showSimplePrompt.mockResolvedValue(true);
+				await startLargeConsole(2000);
+
+				expect(await close()).toBe(false);
+
+				expect(showSimplePrompt.mock.calls[0][1]).toBe('Saving your sessions needs about 2KB, but there is only 1000B free on /dev/sda1. If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?');
+				expect(showPrompt).not.toHaveBeenCalled();
+				expect(config.updateValue).not.toHaveBeenCalled();
+				expect(persistedSessionIds()).toEqual([]);
+			});
+
+			it('keeps the window open when the user cancels', async () => {
+				showSimplePrompt.mockResolvedValue(false);
+				await startLargeConsole(2000);
+
+				expect(await close()).toBe(true);
+			});
+
+			it('asks whether to save when the sessions fit, with the margin the supervisor keeps', async () => {
+				showPrompt.mockResolvedValue(undefined);
+				await startLargeConsole(950);
+
+				await close();
+
+				expect(showSimplePrompt).not.toHaveBeenCalled();
+				expect(showPrompt).toHaveBeenCalled();
+			});
 		});
 	});
 

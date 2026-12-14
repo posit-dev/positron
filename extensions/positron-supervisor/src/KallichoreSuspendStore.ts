@@ -36,7 +36,13 @@ export class KallichoreSuspendStore implements positron.SuspendStoreProvider {
 	async getStoreInfo(): Promise<positron.SuspendStoreInfo> {
 		await this.ensureStarted();
 		const store = (await this.api().getSuspendStore()).data;
-		return { usedBytes: store.used_bytes, maxBytes: store.max_bytes, freeDiskBytes: store.free_disk_bytes };
+		return {
+			usedBytes: store.used_bytes,
+			maxBytes: store.max_bytes,
+			freeDiskBytes: store.free_disk_bytes,
+			diskSource: store.free_disk_source,
+			diskQuota: store.free_disk_quota,
+		};
 	}
 
 	async listSuspendedSessions(): Promise<positron.SuspendedSessionInfo[]> {

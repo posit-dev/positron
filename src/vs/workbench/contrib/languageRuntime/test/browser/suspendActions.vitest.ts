@@ -9,6 +9,7 @@ import { createLightTestContainer } from '../../../../../test/vitest/lightTestCo
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import '../../browser/suspendActions.js';
 
 describe('Suspend actions', () => {
@@ -35,5 +36,34 @@ describe('Suspend actions', () => {
 		expect(notification.message).toBe(error.message);
 		await notification.actions!.primary![0].run();
 		expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.restartSupervisor');
+	});
+});
+
+describe('Suspend actions, without space for the session', () => {
+	const notify = vi.fn();
+	const ctx = createLightTestContainer()
+		.stub(IRuntimeSessionService, {
+			foregroundSession: stubInterface<ILanguageRuntimeSession>({
+				getRuntimeState: () => RuntimeState.Idle,
+				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
+				checkSuspend: vi.fn(async () => ({
+					blockers: [{ kind: 'disk_full', message: 'The session needs about 2000 bytes' }],
+					estimate_bytes: 2048,
+					object_count: 3,
+				})),
+			}),
+		})
+		.stub(IRuntimeSuspendStoreService, {
+			getStoreInfo: async () => ({ usedBytes: 0, maxBytes: 0, freeDiskBytes: 1000, diskSource: '/dev/sda1', diskQuota: true }),
+		})
+		.stub(INotificationService, { notify })
+		.build();
+
+	it('names the size of its data, the space needed, and the space left', async () => {
+		await ctx.instantiationService.invokeFunction(accessor =>
+			CommandsRegistry.getCommand('workbench.action.language.runtime.suspendActiveSession')!.handler(accessor));
+
+		expect(notify.mock.calls[0][0].message).toBe(
+			'R 4.5 can\'t be suspended:\nIts data is estimated at 2KB, from the size of its 3 objects. Saving it needs about 2.1KB, but there is only 1000B left in your disk quota on /dev/sda1.');
 	});
 });

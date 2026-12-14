@@ -8,7 +8,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { computeLowMemoryStatus, IPositronMemoryUsageService, LOW_MEMORY_MB_SETTING, LOW_MEMORY_PERCENT_SETTING, LowMemoryUnit } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
-import { formatSize } from './suspendedSessionsModel.js';
+import { formatSize } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 
 /** The services the resume memory check uses. */
 export interface IResumeMemoryServices {

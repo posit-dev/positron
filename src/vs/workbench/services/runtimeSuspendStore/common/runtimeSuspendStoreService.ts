@@ -16,8 +16,17 @@ export const IRuntimeSuspendStoreService = createDecorator<IRuntimeSuspendStoreS
  */
 export interface IRuntimeSuspendStoreInfo {
 	readonly usedBytes: number;
+	/** The most bytes the store may use; 0 means no limit. */
 	readonly maxBytes: number;
-	readonly freeDiskBytes: number;
+	/**
+	 * The bytes the store can still write: the lesser of the free space on its
+	 * disk and what is left of the user's disk quota. Undefined when unknown.
+	 */
+	readonly freeDiskBytes?: number;
+	/** The device or file system that holds the store. */
+	readonly diskSource?: string;
+	/** Whether `freeDiskBytes` is what is left of the user's disk quota. */
+	readonly diskQuota?: boolean;
 }
 
 /**

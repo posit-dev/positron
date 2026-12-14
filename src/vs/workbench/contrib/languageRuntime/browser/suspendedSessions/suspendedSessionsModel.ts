@@ -5,7 +5,6 @@
 
 import { localize } from '../../../../../nls.js';
 import { basename } from '../../../../../base/common/resources.js';
-import { ByteSize } from '../../../../../platform/files/common/files.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -39,14 +38,6 @@ export interface ISessionGroup {
 	/** Set for another workspace's group, whose label is the workspace's folder name or "No Folder". */
 	readonly otherWorkspace?: { readonly hasFolder: boolean };
 	readonly rows: readonly ISessionRow[];
-}
-
-/** Formats a size with at most one decimal place, and none from 10 up. */
-export function formatSize(bytes: number): string {
-	return ByteSize.formatSize(bytes).replace(/\d+(\.\d+)?/, n => {
-		const value = Number(n);
-		return String(Number(value.toFixed(value >= 10 ? 0 : 1)));
-	});
 }
 
 function isLive(state: RuntimeState) {

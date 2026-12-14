@@ -31,6 +31,7 @@ import { IWorkbenchEnvironmentService } from '../../environment/common/environme
 import { IPositronModalDialogsService } from '../../positronModalDialogs/common/positronModalDialogs.js';
 import { ExecutionEntryType, IExecutionHistoryService } from '../../positronHistory/common/executionHistoryService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { describeSuspendStoreSpace, formatSize, suspendBytesNeeded, suspendStoreSpace } from '../../runtimeSuspendStore/common/suspendStoreSpace.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Barrier, Limiter, raceTimeout, RunOnceScheduler } from '../../../../base/common/async.js';
@@ -3461,15 +3462,30 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	/**
 	 * The first time Positron closes with session data in memory, asks whether
 	 * to save the sessions for next time, and records the answer in the
-	 * `kernelSupervisor.shutdownAction` setting.
+	 * `kernelSupervisor.shutdownAction` setting. When the sessions don't fit
+	 * in the space left for suspended sessions, asks only whether to exit
+	 * anyway, and records nothing: the supervisor then stops the sessions.
 	 *
 	 * @returns False if the user cancelled the close.
 	 */
 	private async askShutdownAction(): Promise<boolean> {
 		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) ||
-			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') !== 'ask' ||
-			!this.hasSessionDataInMemory()) {
+			this._configurationService.getValue<string>('kernelSupervisor.shutdownAction') !== 'ask') {
 			return true;
+		}
+		const sessions = this.sessionsWithDataInMemory();
+		if (!sessions.length) {
+			return true;
+		}
+
+		const shortfall = await this.describeSuspendShortfall(sessions);
+		if (shortfall) {
+			return this._positronModalDialogsService.showSimpleModalDialogPrompt(
+				nls.localize('positron.saveSessions.noSpaceTitle', "Your sessions can't be saved"),
+				nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", shortfall),
+				nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
+				nls.localize('positron.saveSessions.cancel', "Cancel"),
+			);
 		}
 
 		const save = nls.localize('positron.saveSessions.save', "Save Sessions");
@@ -3498,10 +3514,40 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * Whether a running session that can be suspended has run code.
+	 * When the sessions won't fit in the space left for suspended sessions,
+	 * describes the space they need and the space left. Undefined if they fit,
+	 * or the space or their size can't be found out in time.
 	 */
-	private hasSessionDataInMemory(): boolean {
-		return this._runtimeSessionService.activeSessions.some(session => {
+	private async describeSuspendShortfall(sessions: ILanguageRuntimeSession[]): Promise<string | undefined> {
+		try {
+			const result = await raceTimeout(Promise.all([
+				this._suspendStoreService.getStoreInfo(),
+				Promise.all(sessions.map(session => session.checkSuspend!())),
+			]), 5000);
+			if (!result) {
+				return undefined;
+			}
+			const [info, checks] = result;
+			const space = info && suspendStoreSpace(info);
+			if (!info || !space) {
+				return undefined;
+			}
+			const needed = suspendBytesNeeded(checks.reduce((sum, check) => sum + (check.estimate_bytes ?? 0), 0), space);
+			return needed > space.bytes ?
+				nls.localize('positron.saveSessions.noSpace', "Saving your sessions needs about {0}, but there is only {1}.",
+					formatSize(needed), describeSuspendStoreSpace(info, space)) :
+				undefined;
+		} catch (err) {
+			this._logService.warn(`[Runtime startup] Could not check the space to save sessions: ${err}`);
+			return undefined;
+		}
+	}
+
+	/**
+	 * The running sessions that can be suspended and have run code.
+	 */
+	private sessionsWithDataInMemory(): ILanguageRuntimeSession[] {
+		return this._runtimeSessionService.activeSessions.filter(session => {
 			const state = session.getRuntimeState();
 			return !!session.checkSuspend &&
 				state !== RuntimeState.Uninitialized &&

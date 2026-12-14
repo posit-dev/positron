@@ -29,9 +29,10 @@ import { RuntimeState } from '../../../../services/languageRuntime/common/langua
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { describeSuspendStoreSpace, formatSize, suspendStoreSpace } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 import { MemoryUsageDropdown } from '../../../positronVariables/browser/components/memoryUsageDropdown.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './resumeMemoryCheck.js';
-import { buildSessionGroups, formatSize, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
+import { buildSessionGroups, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
 
 /** The setting that limits the disk space suspended sessions use. */
 const MAX_SIZE_SETTING = 'kernelSupervisor.suspend.maxSizeMB';
@@ -95,8 +96,8 @@ function sectionText(label: string, rows: readonly ISessionRow[]) {
 }
 
 
-/** A usage card: a label with links, the amount used, a bar, and what uses it. */
-const UsageCard = (props: { label: string; used: number; max: number; value: string; limit?: string; caption: string; links: ReactNode }) => (
+/** A usage card: a label with links, the amount used, a bar, what uses it, and a note, which can be a warning. */
+const UsageCard = (props: { label: string; used: number; max?: number; value: string; limit?: string; caption: string; links: ReactNode; note?: string; warning?: boolean }) => (
 	<div className='usage-card'>
 		<div className='usage-header'>
 			<span className='usage-label'>{props.label}</span>
@@ -106,10 +107,38 @@ const UsageCard = (props: { label: string; used: number; max: number; value: str
 			<span className='usage-value'>{props.value}</span>
 			{props.limit && <span className='usage-limit'>{props.limit}</span>}
 		</div>
-		<ProgressBar max={props.max} value={props.used} />
+		{props.max !== undefined && <ProgressBar max={props.max} value={props.used} />}
 		<div className='usage-caption'>{props.caption}</div>
+		{props.note && <div className={positronClassNames('usage-note', { warning: props.warning })}>
+			{props.warning && <span aria-hidden='true' className='codicon codicon-warning' />}
+			{props.note}
+		</div>}
 	</div>
 );
+
+/**
+ * The disk card's limit, bar size, and note. The bar measures what the store
+ * can hold: its limit, or less when the disk or quota has less room; the note
+ * says how much room that is and where.
+ */
+function diskUsage(info: IRuntimeSuspendStoreInfo) {
+	const space = suspendStoreSpace(info);
+	if (!space) {
+		return { limit: localize('positron.suspendedSessions.noLimit', "no limit") };
+	}
+	const capacity = info.usedBytes + space.bytes;
+	const limit = localize('positron.suspendedSessions.diskLimit', "of {0}", formatSize(capacity));
+	if (space.limit === 'cache') {
+		return { limit, capacity };
+	}
+	const room = describeSuspendStoreSpace(info, space);
+	return info.maxBytes > 0 ?
+		{
+			limit, capacity, warning: true,
+			note: localize('positron.suspendedSessions.lessThanLimit', "Only {0}, less than the {1} limit", room, formatSize(info.maxBytes)),
+		} :
+		{ limit, capacity, note: room };
+}
 
 /** The actions the footer can run on the selected rows, in the order it shows them. */
 const batchActions: readonly SessionRowAction[] = ['resume', 'suspend', 'quit', 'delete'];
@@ -400,6 +429,7 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		);
 	};
 
+	const disk = storeInfo && diskUsage(storeInfo);
 	const selectedMemory = selectedRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
 	const activeRows = allRows.filter(row => !row.suspended);
 	const activeMemory = activeRows.reduce((sum, row) => sum + (row.size?.memoryBytes ?? 0), 0);
@@ -422,12 +452,12 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 							used={activeMemory}
 							value={formatSize(activeMemory)}
 						/>}
-						{storeInfo && <UsageCard
+						{storeInfo && disk && <UsageCard
 							caption={records.length === 1 ?
 								localize('positron.suspendedSessions.diskUsageOne', "used by 1 suspended session") :
 								localize('positron.suspendedSessions.diskUsage', "used by {0} suspended sessions", records.length)}
 							label={localize('positron.suspendedSessions.diskLabel', "Disk")}
-							limit={localize('positron.suspendedSessions.diskLimit', "of {0}", formatSize(storeInfo.maxBytes))}
+							limit={disk.limit}
 							links={<button
 								aria-label={localize('positron.suspendedSessions.configureSize', "Configure Disk Space")}
 								className='usage-link'
@@ -436,9 +466,11 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 							>
 								{localize('positron.suspendedSessions.configure', "Configure...")}
 							</button>}
-							max={storeInfo.maxBytes}
+							max={disk.capacity}
+							note={disk.note}
 							used={storeInfo.usedBytes}
 							value={formatSize(storeInfo.usedBytes)}
+							warning={disk.warning}
 						/>}
 					</div>
 					{error && <div className='store-error' role='alert'>{error}</div>}

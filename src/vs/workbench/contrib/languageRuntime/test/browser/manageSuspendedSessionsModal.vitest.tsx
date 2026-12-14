@@ -20,7 +20,7 @@ import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } fr
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { showManageSuspendedSessionsModal } from '../../browser/suspendedSessions/manageSuspendedSessionsModal.js';
 
 describe('Manage Suspended Sessions dialog', () => {
@@ -59,7 +59,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 	};
 
-	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot } = {}) {
+	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot; storeInfo?: IRuntimeSuspendStoreInfo } = {}) {
 		const live = stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'live',
 			getRuntimeState: () => RuntimeState.Idle,
@@ -85,7 +85,7 @@ describe('Manage Suspended Sessions dialog', () => {
 			suspendStoreService: stubInterface<IRuntimeSuspendStoreService>({
 				onDidChangeStore: Event.None,
 				listSuspendedSessions: async () => [record],
-				getStoreInfo: async () => ({ usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1 << 30 }),
+				getStoreInfo: async () => options.storeInfo ?? { usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1 << 30 },
 				deleteSuspendedSession: vi.fn(async () => { }),
 				adoptSuspendedSession: vi.fn(async () => {
 					if (options.adoptError) {
@@ -110,6 +110,35 @@ describe('Manage Suspended Sessions dialog', () => {
 			rows: screen.getAllByRole('button').filter(b => b.tabIndex === -1).map(b => b.getAttribute('aria-label')),
 		};
 	}
+
+	it.each([
+		{
+			when: 'the disk has less room than the limit',
+			storeInfo: { usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1024, diskSource: '/dev/sda1' },
+			limit: 'of 3KB', note: 'Only 1KB free on /dev/sda1, less than the 4KB limit',
+		},
+		{
+			when: 'the quota has less room than the limit',
+			storeInfo: { usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1024, diskSource: '/dev/sda1', diskQuota: true },
+			limit: 'of 3KB', note: 'Only 1KB left in your disk quota on /dev/sda1, less than the 4KB limit',
+		},
+		{
+			when: 'the cache has no limit',
+			storeInfo: { usedBytes: 2048, maxBytes: 0, freeDiskBytes: 2048, diskSource: '/dev/sda1' },
+			limit: 'of 4KB', note: '2KB free on /dev/sda1',
+		},
+	])('measures disk use against the space left when $when', async ({ storeInfo, limit, note }) => {
+		show({ storeInfo });
+
+		expect(await screen.findByText(limit)).toBeInTheDocument();
+		expect(screen.getByText(note)).toBeInTheDocument();
+	});
+
+	it('shows no limit when the cache has none and the disk space is unknown', async () => {
+		show({ storeInfo: { usedBytes: 2048, maxBytes: 0 } });
+
+		expect(await screen.findByText('no limit')).toBeInTheDocument();
+	});
 
 	it('lists sessions in foldable sections, with other workspaces folded', async () => {
 		show();

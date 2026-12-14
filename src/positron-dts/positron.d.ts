@@ -462,11 +462,21 @@ declare module 'positron' {
 		/** Bytes used by all suspended sessions */
 		usedBytes: number;
 
-		/** The most bytes the store may use */
+		/** The most bytes the store may use; 0 means no limit */
 		maxBytes: number;
 
-		/** Free bytes on the disk that holds the store */
-		freeDiskBytes: number;
+		/**
+		 * The bytes the store can still write: the lesser of the free space on
+		 * its disk and what is left of the user's disk quota. Undefined when
+		 * it can't be determined.
+		 */
+		freeDiskBytes?: number;
+
+		/** The device or file system that holds the store */
+		diskSource?: string;
+
+		/** Whether `freeDiskBytes` is what is left of the user's disk quota */
+		diskQuota?: boolean;
 	}
 
 	/**

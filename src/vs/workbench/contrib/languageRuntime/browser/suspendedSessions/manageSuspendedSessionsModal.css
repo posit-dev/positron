@@ -53,8 +53,20 @@
 }
 
 .manage-suspended-sessions .usage-limit,
-.manage-suspended-sessions .usage-caption {
+.manage-suspended-sessions .usage-caption,
+.manage-suspended-sessions .usage-note {
 	font-size: var(--vscode-fontSize-label1);
+}
+
+.manage-suspended-sessions .usage-note {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--vscode-spacing-size60);
+	overflow-wrap: anywhere;
+}
+
+.manage-suspended-sessions .usage-note .codicon-warning {
+	color: var(--vscode-problemsWarningIcon-foreground);
 }
 
 /* Secondary text is a step quieter than names and amounts; descriptionForeground alone matches the foreground in some themes. */

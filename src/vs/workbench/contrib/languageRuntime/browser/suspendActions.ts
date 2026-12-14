@@ -13,9 +13,10 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { toAction } from '../../../../base/common/actions.js';
-import { IRuntimeSuspendBlocker, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IRuntimeSuspendBlocker, IRuntimeSuspendCheck, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { describeSuspendStoreSpace, formatSize, suspendBytesNeeded, suspendStoreSpace } from '../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './suspendedSessions/resumeMemoryCheck.js';
@@ -40,8 +41,30 @@ const canSuspend = (session: ILanguageRuntimeSession) => {
 const isSuspended = (session: ILanguageRuntimeSession) =>
 	session.getRuntimeState() === RuntimeState.Suspended;
 
+/** Blocker kinds that mean the session's data doesn't fit in the space left. */
+const SPACE_BLOCKERS = new Set(['cache_full', 'disk_full']);
+
 const describeBlockers = (blockers: IRuntimeSuspendBlocker[]) =>
 	blockers.map(b => b.objects?.length ? `${b.message} (${b.objects.join(', ')})` : b.message).join('\n');
+
+/**
+ * Explains that a session doesn't fit: the size of its data, the space that
+ * takes, and the space left and what limits it. Undefined if the store
+ * doesn't say.
+ */
+async function describeNoSpace({ suspendStoreService }: ISuspendServices, check: IRuntimeSuspendCheck): Promise<string | undefined> {
+	const info = await suspendStoreService.getStoreInfo();
+	const space = info && suspendStoreSpace(info);
+	if (!info || !space || check.estimate_bytes === undefined) {
+		return undefined;
+	}
+	const estimate = check.estimate_bytes;
+	const size = check.object_count !== undefined ?
+		localize('positron.suspend.sizeOfObjects', "Its data is estimated at {0}, from the size of its {1} objects.", formatSize(estimate), check.object_count) :
+		localize('positron.suspend.size', "Its data is estimated at {0}.", formatSize(estimate));
+	return localize('positron.suspend.noSpace', "{0} Saving it needs about {1}, but there is only {2}.",
+		size, formatSize(suspendBytesNeeded(estimate, space)), describeSuspendStoreSpace(info, space));
+}
 
 /** The services the suspend actions use, taken before any await. */
 interface ISuspendServices extends IResumeMemoryServices {
@@ -129,7 +152,10 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 		const check = await session.checkSuspend!();
 		const hard = check.blockers.filter(b => !SOFT_BLOCKERS.has(b.kind));
 		if (hard.length) {
-			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, describeBlockers(hard)));
+			const noSpace = hard.some(b => SPACE_BLOCKERS.has(b.kind)) ? await describeNoSpace(services, check) : undefined;
+			const others = hard.filter(b => !noSpace || !SPACE_BLOCKERS.has(b.kind));
+			const detail = [noSpace, others.length ? describeBlockers(others) : undefined].filter(d => !!d).join('\n');
+			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, detail));
 			return;
 		}
 		let force = false;

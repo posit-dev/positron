@@ -7,7 +7,8 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
-import { buildSessionGroups, formatSize, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
+import { buildSessionGroups, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
+import { formatSize } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 
 function session(sessionId: string, state: RuntimeState, canSuspend = true): ILanguageRuntimeSession {
 	return stubInterface<ILanguageRuntimeSession>({

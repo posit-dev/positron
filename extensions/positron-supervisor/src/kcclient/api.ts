@@ -688,7 +688,7 @@ export interface ServerConfiguration {
     'log_level'?: ServerConfigurationLogLevelEnum;
     'shutdown_action'?: ShutdownAction;
     /**
-     * The most bytes the suspend store may hold
+     * The most bytes the suspend store may hold; 0 means no limit
      */
     'suspend_max_bytes'?: number;
     /**
@@ -963,8 +963,22 @@ export interface SuspendSession {
 export interface SuspendStore {
     'path': string;
     'used_bytes': number;
+    /**
+     * The most bytes the store may hold; 0 means no limit
+     */
     'max_bytes': number;
-    'free_disk_bytes': number;
+    /**
+     * The bytes the store can still write: the lesser of the free space on its disk and what is left of the user\'s disk quota. Absent when it cannot be determined
+     */
+    'free_disk_bytes'?: number;
+    /**
+     * The device or file system that holds the store
+     */
+    'free_disk_source'?: string;
+    /**
+     * Whether free_disk_bytes is what is left of the user\'s disk quota, rather than the free space on the disk
+     */
+    'free_disk_quota'?: boolean;
     'session_count': number;
 }
 /**
