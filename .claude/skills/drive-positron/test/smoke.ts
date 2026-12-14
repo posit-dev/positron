@@ -533,6 +533,7 @@ const cases: Case[] = [
 	// No earlier case opens the notification center, so the error names how to open it.
 	{ name: 'notifications click missing points to the closed center', run: ['notifications.sh', '--click', 'No Such Button'], fail: true, check: o => includes(o.json!.error, 'no notification on screen has a "No Such Button" button') || includes(o.json!.error, "open it with palette-run.sh 'Notifications: Show Notifications'") },
 	{ name: 'notifications clear', run: ['notifications.sh', '--clear'], check: o => keys(o.json, 'remaining') },
+	{ name: 'notifications list as a command word says it takes none', run: ['notifications.sh', 'list'], fail: true, check: o => includes(o.json!.error, 'takes no command') || includes(o.json!.error, '"notifications.sh --session NAME"') },
 	{ name: 'shot window', quick: true, run: ['shot.sh', 'smoke-window.png'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot one element', run: ['shot.sh', 'smoke-statusbar.png', '.part.statusbar'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot missing element', run: ['shot.sh', 'smoke-none.png', '.no-such-element'], fail: true },
