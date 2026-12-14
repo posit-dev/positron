@@ -87,6 +87,10 @@ sysproxy_check_clean() {
 sysproxy_on() {
 	local svc server port kind
 	SYSPROXY_SAVED=()
+	# Set before the first change, not after the loop: if a `networksetup` call fails partway,
+	# `set -e` exits, and cleanup must still undo the services already switched. Each entry is
+	# saved before its own change, so cleanup restores exactly what may have been touched.
+	SYSPROXY_ON=1
 	while IFS= read -r svc; do
 		[[ -n "$svc" ]] || continue
 		for kind in webproxy securewebproxy; do
@@ -97,7 +101,6 @@ sysproxy_on() {
 			sudo -n networksetup -set$kind "$svc" 127.0.0.1 "$PROXY_PORT"
 		done
 	done < <(network_services)
-	SYSPROXY_ON=1
 	log "system proxy: HTTP and HTTPS through $(proxy_url)"
 	sleep 3 # let CFNetwork and Chromium pick up the change
 }

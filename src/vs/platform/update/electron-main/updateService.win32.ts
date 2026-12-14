@@ -465,9 +465,21 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 										{
 											data: data => {
 												downloadedBytes += data.byteLength;
+												// --- Start Positron ---
+												// Disposing the Delayer when the download ends (or fails) rejects a trigger
+												// still waiting with a CancellationError; nothing awaits it, so catch it here
+												// rather than leave an unhandled rejection on every download.
+												// progressDelayer.trigger(() => {
+												// 	this.setState(State.Downloading(update, explicit, this._overwrite, downloadedBytes, totalBytes, startTime));
+												// });
 												progressDelayer.trigger(() => {
 													this.setState(State.Downloading(update, explicit, this._overwrite, downloadedBytes, totalBytes, startTime));
+												}).catch(err => {
+													if (!isCancellationError(err)) {
+														this.logService.error('update#doCheckForUpdates - failed to report download progress', err);
+													}
 												});
+												// --- End Positron ---
 												return data;
 											}
 										},
@@ -714,6 +726,30 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	}
 	// --- End Positron ---
 
+	// --- Start Positron ---
+	/**
+	 * The installer that `doApplyUpdate()` waits on exited without signalling `-ready`: it failed or
+	 * was cancelled. During an overwrite round that was the newer update's installer, and the pending
+	 * one is still in the cache (see `cleanup`), so re-stage it rather than drop to Idle.
+	 */
+	private onInstallerExitedBeforeReady(): void {
+		this.availableUpdate = undefined;
+		const poll = this.updateCancellationTokenSource;
+
+		if (!this.handleFailedOverwrite('the installer for the overwriting update exited before it was ready')) {
+			this.setState(State.Idle(this.getUpdateType()));
+			return;
+		}
+
+		// The state stays `Updating` until the restore re-stages the pending installer, so stop this
+		// installer's poll; it would otherwise see no installer running and drop to Idle meanwhile.
+		poll?.dispose(true);
+		if (this.updateCancellationTokenSource === poll) {
+			this.updateCancellationTokenSource = undefined;
+		}
+	}
+	// --- End Positron ---
+
 	protected override resumeDeferredDownload(): void {
 		this.setState(State.Idle(this.getUpdateType()));
 		void this.checkForUpdates(false);
@@ -824,8 +860,11 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 			this.availableUpdate.updateProcess = child;
 
 			child.once('exit', () => {
-				this.availableUpdate = undefined;
-				this.setState(State.Idle(this.getUpdateType()));
+				// --- Start Positron ---
+				// this.availableUpdate = undefined;
+				// this.setState(State.Idle(this.getUpdateType()));
+				this.onInstallerExitedBeforeReady();
+				// --- End Positron ---
 			});
 		}
 
@@ -848,8 +887,11 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 					seenRunning = true;
 				} else if (seenRunning) {
 					if (!this.availableUpdate?.updateProcess) {
-						this.availableUpdate = undefined;
-						this.setState(State.Idle(this.getUpdateType()));
+						// --- Start Positron ---
+						// this.availableUpdate = undefined;
+						// this.setState(State.Idle(this.getUpdateType()));
+						this.onInstallerExitedBeforeReady();
+						// --- End Positron ---
 					}
 					return;
 				}

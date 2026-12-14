@@ -3,9 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
-import { join } from '../../../../base/common/path.js';
+import { basename, join } from '../../../../base/common/path.js';
 import { streamToBuffer, VSBuffer, VSBufferReadableStream } from '../../../../base/common/buffer.js';
 import { Event } from '../../../../base/common/event.js';
 import { newWriteableStream } from '../../../../base/common/stream.js';
@@ -54,6 +55,30 @@ vi.mock('electron', () => {
 		systemPreferences: {},
 	};
 });
+
+// With background updates on, the service stages an installer by spawning Inno Setup and watching
+// its named mutexes. Both are faked so a test can decide when the installer exits or reports ready.
+const installer = vi.hoisted(() => ({
+	/** Called for each installer the service spawns, with the fake child it gets back. */
+	onSpawn: (_child: EventEmitter, _packagePath: string) => { },
+	/** The named mutexes currently held, e.g. `positron-ready` once an installer is staged. */
+	activeMutexes: new Set<string>(),
+}));
+
+vi.mock('child_process', async importOriginal => {
+	const original = await importOriginal<typeof import('child_process')>();
+	const spawn = (packagePath: string) => {
+		const child = Object.assign(new EventEmitter(), { pid: 1, exitCode: null });
+		installer.onSpawn(child, packagePath);
+		return child;
+	};
+	// Under happy-dom the source's named import of a Node built-in resolves through `default`.
+	return { ...original, spawn, default: { ...original, spawn } };
+});
+
+vi.mock('@vscode/windows-mutex', () => ({
+	isActive: (name: string) => installer.activeMutexes.has(name),
+}));
 
 /**
  * A zip install of Positron for Windows (the portable build, issue #3932) has no `target` in
@@ -171,9 +196,7 @@ describe('Win32UpdateService overwrite round', () => {
 
 	/**
 	 * A download whose connection drops after the response started, like one cut off when the
-	 * machine goes back to sleep. It drops before the first chunk: a chunk arms the download's
-	 * progress `Delayer`, and upstream's chain disposes it without handling the rejected trigger,
-	 * which would surface here as an unhandled rejection unrelated to what this test pins.
+	 * machine goes back to sleep.
 	 */
 	function failingDownload(): VSBufferReadableStream {
 		const stream = newWriteableStream<VSBuffer>(chunks => VSBuffer.concat(chunks));
@@ -182,7 +205,13 @@ describe('Win32UpdateService overwrite round', () => {
 		return stream;
 	}
 
-	function createService(): TestWin32UpdateService {
+	/** A download that completes, so the round goes on to stage the new installer. */
+	function successfulDownload(): VSBufferReadableStream {
+		return newWriteableStreamFrom('newer installer');
+	}
+
+	function createService(options?: { backgroundUpdates?: boolean; download?: () => VSBufferReadableStream }): TestWin32UpdateService {
+		const download = options?.download ?? failingDownload;
 		return new TestWin32UpdateService(
 			stubInterface<ILifecycleMainService>({
 				// Never resolves, so `initialize()` stays out of these tests.
@@ -192,14 +221,14 @@ describe('Win32UpdateService overwrite round', () => {
 			new TestConfigurationService({
 				'update.mode': 'default',
 				'update.positron.channel': 'dailies',
-				'update.enableWindowsBackgroundUpdates': false,
+				'update.enableWindowsBackgroundUpdates': options?.backgroundUpdates ?? false,
 			}),
 			stubInterface<ITelemetryService>({ publicLog2: () => { } }),
 			stubInterface<IEnvironmentMainService>({ isBuilt: true }),
 			stubInterface<IRequestService>({
 				request: async options => {
 					if (options.url === DOWNLOAD_URL) {
-						return { res: { headers: { 'content-length': '1000' } }, stream: failingDownload() };
+						return { res: { headers: { 'content-length': '1000' } }, stream: download() };
 					}
 					return {
 						res: { statusCode: 200, headers: {} },
@@ -209,10 +238,11 @@ describe('Win32UpdateService overwrite round', () => {
 			}),
 			new NullLogService(),
 			stubInterface<IFileService>({
-				// Drains the download the way the real service does, so the stream's error surfaces.
-				writeFile: async (_resource, content) => {
-					await streamToBuffer(content as VSBufferReadableStream);
-					throw new Error('unreachable: the download stream always fails');
+				// Drains the download the way the real service does, so a stream's error surfaces.
+				writeFile: async (resource, content) => {
+					const buffer = await streamToBuffer(content as VSBufferReadableStream);
+					fs.writeFileSync(resource.fsPath, buffer.buffer);
+					return stubInterface({});
 				}
 			}),
 			stubInterface<INativeHostMainService>({}),
@@ -234,6 +264,8 @@ describe('Win32UpdateService overwrite round', () => {
 
 	beforeEach(() => {
 		cacheDir = fs.mkdtempSync(join(os.tmpdir(), 'positron-win32-overwrite-'));
+		installer.onSpawn = () => { };
+		installer.activeMutexes.clear();
 	});
 
 	afterEach(() => {
@@ -264,6 +296,49 @@ describe('Win32UpdateService overwrite round', () => {
 			cache: [`CodeSetup-dailies-${PENDING_VERSION}.exe`],
 		});
 
+		listener.dispose();
+		service.dispose();
+	});
+	it('re-stages the pending installer when the newer installer exits before it is ready', async () => {
+		// Background updates (the default) stage the download by running Inno Setup, which can
+		// fail or be cancelled after the download itself succeeded.
+		fs.writeFileSync(join(cacheDir, `CodeSetup-dailies-${PENDING_VERSION}.exe`), 'pending installer');
+
+		const spawned: string[] = [];
+		installer.onSpawn = (child, packagePath) => {
+			const version = basename(packagePath).replace(/^CodeSetup-dailies-|\.exe$/g, '');
+			spawned.push(version);
+			if (version === NEWER_VERSION) {
+				setTimeout(() => child.emit('exit', 1), 0);
+			} else {
+				installer.activeMutexes.add('positron-ready');
+			}
+		};
+
+		const service = createService({ backgroundUpdates: true, download: successfulDownload });
+		service.becomeReady({ version: PENDING_VERSION, productVersion: PENDING_VERSION });
+
+		const states: { type: StateType; version?: string }[] = [];
+		const listener = service.onStateChange(state => states.push({ type: state.type, version: hasKey(state, { update: true }) ? state.update?.version : undefined }));
+
+		await service.checkForUpdates(true);
+		await vi.waitFor(() => expect(states.at(-1)?.type).toBe(StateType.Ready));
+
+		expect({ states, spawned }).toEqual({
+			states: [
+				{ type: StateType.Overwriting, version: PENDING_VERSION },
+				{ type: StateType.Downloading, version: NEWER_VERSION },
+				{ type: StateType.Downloaded, version: NEWER_VERSION },
+				{ type: StateType.Updating, version: NEWER_VERSION },
+				{ type: StateType.Downloaded, version: PENDING_VERSION },
+				{ type: StateType.Updating, version: PENDING_VERSION },
+				{ type: StateType.Ready, version: PENDING_VERSION },
+			],
+			spawned: [NEWER_VERSION, PENDING_VERSION],
+		});
+
+		// The failed installer's poll was cancelled mid-sleep; let it wake and dispose its timers.
+		await new Promise<void>(resolve => setTimeout(resolve, 600));
 		listener.dispose();
 		service.dispose();
 	});

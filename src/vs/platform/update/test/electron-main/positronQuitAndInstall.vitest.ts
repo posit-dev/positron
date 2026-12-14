@@ -186,6 +186,10 @@ describe('AbstractUpdateService overwrite updates', () => {
 	let installed: (string | undefined)[];
 	/** Whether the fake lifecycle service reports the quit as vetoed. */
 	let vetoQuit: boolean;
+	/** How many more feed requests fail, as they do while the network is still down after a wake. */
+	let feedFailures: number;
+	/** How many feed requests were made. */
+	let feedRequests: number;
 
 	class TestUpdateService extends AbstractUpdateService {
 		protected override doCheckForUpdates(_explicit: boolean, pendingCommit?: string): void {
@@ -268,13 +272,20 @@ describe('AbstractUpdateService overwrite updates', () => {
 		});
 
 		const requestService = stubInterface<IRequestService>({
-			request: async () => ({
-				res: { statusCode: 200, headers: {} },
-				stream: bufferToStream(VSBuffer.fromString(JSON.stringify({
-					version: feedVersion,
-					url: 'https://positron.example.com/download'
-				})))
-			})
+			request: async () => {
+				feedRequests++;
+				if (feedFailures > 0) {
+					feedFailures--;
+					throw new Error('ENETDOWN');
+				}
+				return {
+					res: { statusCode: 200, headers: {} },
+					stream: bufferToStream(VSBuffer.fromString(JSON.stringify({
+						version: feedVersion,
+						url: 'https://positron.example.com/download'
+					})))
+				};
+			}
 		});
 
 		return new TestUpdateService(
@@ -312,6 +323,8 @@ describe('AbstractUpdateService overwrite updates', () => {
 		overwriteCheckIntervalMs = 60 * 60 * 1000;
 		installed = [];
 		vetoQuit = false;
+		feedFailures = 0;
+		feedRequests = 0;
 	});
 
 	describe('quitAndInstall', () => {
@@ -572,6 +585,46 @@ describe('AbstractUpdateService overwrite updates', () => {
 
 			// The retry finds the newer build after the overwrite interval, not hours later.
 			await vi.waitFor(() => expect(stateSummary(service)).toEqual({ type: StateType.AvailableForDownload, version: NEWER_VERSION }));
+			service.dispose();
+		});
+
+		it('keeps checking again while the retries also fail, until one finds the update', async () => {
+			// The network is still down when the first retries run, e.g. right after the next wake.
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			const service = createService({ updateMode: 'manual' });
+			service.becomeReady();
+			await service.checkForUpdates(true);
+
+			service.discardPending();
+			service.startDownload(NEWER_VERSION);
+			overwriteCheckIntervalMs = 5;
+			feedFailures = 3;
+			service.failDownload();
+
+			await vi.waitFor(() => expect(stateSummary(service)).toEqual({ type: StateType.AvailableForDownload, version: NEWER_VERSION }));
+			// The overwrite round's own feed check, three failed retries, and the one that worked.
+			expect(feedRequests).toBe(5);
+			service.dispose();
+		});
+
+		it('stops checking again after the retry limit', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			const service = createService({ updateMode: 'manual' });
+			service.becomeReady();
+			await service.checkForUpdates(true);
+
+			service.discardPending();
+			service.startDownload(NEWER_VERSION);
+			overwriteCheckIntervalMs = 1;
+			feedFailures = Number.MAX_SAFE_INTEGER;
+			service.failDownload();
+
+			// The overwrite round's own feed check plus twelve retries, and then no more.
+			await vi.waitFor(() => expect(feedRequests).toBe(13));
+			await new Promise<void>(resolve => setTimeout(resolve, 50));
+			expect({ feedRequests, state: stateSummary(service) }).toEqual({ feedRequests: 13, state: { type: StateType.Idle, version: undefined } });
 			service.dispose();
 		});
 

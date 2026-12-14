@@ -34,6 +34,8 @@ export interface IUpdateURLOptions {
 import * as crypto from 'crypto';
 // eslint-disable-next-line no-duplicate-imports
 import { asJson, asText } from '../../request/common/request.js';
+// eslint-disable-next-line no-duplicate-imports
+import { disposableTimeout } from '../../../base/common/async.js';
 import { hasUpdate } from '../common/positronVersion.js';
 import { INativeHostMainService } from '../../native/electron-main/nativeHostMainService.js';
 import { IStateService } from '../../state/node/state.js';
@@ -52,6 +54,14 @@ const DEV_STAGING_STATE_DURATION = 3000;
  * because the check also runs on the way into a restart the user has already accepted.
  */
 const OVERWRITE_CHECK_TIMEOUT = 2000;
+
+/**
+ * How many times to check again, one overwrite interval apart, after an overwrite round failed
+ * once the platform had discarded the pending update (see `handleFailedOverwrite`). An hour at the
+ * usual interval: long enough to outlast a network that is slow to come back after a wake, short
+ * enough that a feed that no longer offers anything does not get polled indefinitely.
+ */
+const DISCARDED_UPDATE_RETRY_LIMIT = 12;
 //--- End Positron ---
 
 /**
@@ -108,6 +118,40 @@ function isCancellableState(type: StateType): boolean {
 	}
 }
 
+// --- Start Positron ---
+/**
+ * The states an overwrite round moves through between leaving `Ready` and reaching it again:
+ * the feed check, the download, and staging, which is `Updating` on win32 with background updates.
+ */
+function isOverwriteRoundState(type: StateType): boolean {
+	switch (type) {
+		case StateType.Overwriting:
+		case StateType.Downloading:
+		case StateType.Downloaded:
+		case StateType.Updating:
+			return true;
+		default:
+			return false;
+	}
+}
+
+/**
+ * The states a check after a discarded pending update moves through before it gets an update
+ * back. Falling from one of these to Idle means the check or download failed, or found nothing.
+ */
+function isDiscardedUpdateRetryState(type: StateType): boolean {
+	switch (type) {
+		case StateType.CheckingForUpdates:
+		case StateType.Downloading:
+		case StateType.Downloaded:
+		case StateType.Updating:
+			return true;
+		default:
+			return false;
+	}
+}
+// --- End Positron ---
+
 interface IInternalUpdateState {
 	readonly state: State;
 	readonly deferred: boolean;
@@ -146,6 +190,14 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	 * *new* update. Cleared by `setState` as soon as the round is over.
 	 */
 	private _overwrittenUpdate: { update: IUpdate; explicit: boolean; discarded?: boolean } | undefined;
+	/**
+	 * Checks left to recover from an overwrite round that failed after the platform discarded the
+	 * pending update, or `undefined` when no such recovery is under way. While it is set, every
+	 * check or download that falls back to Idle schedules another one (see `setState`).
+	 */
+	private _discardedUpdateRetriesLeft: number | undefined;
+	/** The next of those checks, if one is scheduled. */
+	private readonly discardedUpdateRetry = this._register(new MutableDisposable<IDisposable>());
 	// --- End Positron ---
 	private _internalOrg: string | undefined = undefined;
 
@@ -171,13 +223,18 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		} else {
 			this.logService.info('update#setState', state.type);
 		}
+		// --- Start Positron ---
+		const previousType = this._state.state.type;
+		// --- End Positron ---
 		this._state = { state, deferred: options?.deferred ?? false };
 		// --- Start Positron ---
 		// The overwrite round is over once it leaves the states it moves through, whether it
-		// reached Ready (with either update), fell to Idle, or was cancelled.
-		if (state.type !== StateType.Overwriting && state.type !== StateType.Downloading && state.type !== StateType.Downloaded) {
+		// reached Ready (with either update), fell to Idle, or was cancelled. win32 with background
+		// updates stages the new installer in `Updating`, so the round is still on there.
+		if (!isOverwriteRoundState(state.type)) {
 			this._overwrittenUpdate = undefined;
 		}
+		this.continueDiscardedUpdateRetries(previousType, state.type);
 		// --- End Positron ---
 		this._onStateChange.fire(state);
 
@@ -1142,8 +1199,7 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return undefined;
 		}
 
-		const type = this.state.type;
-		if (type !== StateType.Overwriting && type !== StateType.Downloading && type !== StateType.Downloaded) {
+		if (!isOverwriteRoundState(this.state.type)) {
 			return undefined;
 		}
 
@@ -1151,20 +1207,58 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		this._overwrittenUpdate = undefined;
 
 		if (overwritten.discarded) {
-			const retryMs = this.overwriteCheckIntervalMs;
-			this.logService.info(`update#handleFailedOverwrite - ${reason}; the pending ${pendingVersion} was already discarded, checking again in ${Math.round(retryMs / 1000)}s`);
+			this.logService.info(`update#handleFailedOverwrite - ${reason}; the pending ${pendingVersion} was already discarded, checking again in ${Math.round(this.overwriteCheckIntervalMs / 1000)}s`);
 			this._overwrite = false;
 			this.setState(State.Idle(this.getUpdateType()));
-			// Replacing the scheduler cancels the recurring check, so carry its cadence over when
-			// there is one. In the other modes the retry is a one-off: it continues the overwrite
-			// re-check, which runs whatever the mode, rather than turning on automatic checks.
-			const updateMode = this.configurationService.getValue<string>('update.mode');
-			this.scheduleCheckForUpdates(retryMs, updateMode === 'default');
+			// Not a single retry: the failure that ended this round (a machine going back to sleep,
+			// say) can easily still be there when it runs. These checks use their own timer, so the
+			// recurring check in 'default' mode keeps its cadence, and in the other modes they
+			// continue the overwrite re-check, which runs whatever the mode, rather than turning on
+			// automatic checks.
+			this._discardedUpdateRetriesLeft = DISCARDED_UPDATE_RETRY_LIMIT;
+			this.scheduleDiscardedUpdateRetry();
 			return Promise.resolve();
 		}
 
 		this.logService.info(`update#handleFailedOverwrite - ${reason}, keeping the pending ${pendingVersion}`);
 		return this.restorePendingUpdate(overwritten.update, overwritten.explicit);
+	}
+
+	/**
+	 * Keep the checks after a discarded pending update going until one gets an update back. A
+	 * check or download that falls back to Idle schedules the next, until the limit runs out;
+	 * reaching an update (or being disabled or cancelled) ends the recovery.
+	 */
+	private continueDiscardedUpdateRetries(previousType: StateType, type: StateType): void {
+		if (this._discardedUpdateRetriesLeft === undefined) {
+			return;
+		}
+
+		if (type === StateType.Idle) {
+			if (!isDiscardedUpdateRetryState(previousType)) {
+				return;
+			}
+			if (this._discardedUpdateRetriesLeft > 0) {
+				this.logService.info(`update#continueDiscardedUpdateRetries - the check found no update, checking again in ${Math.round(this.overwriteCheckIntervalMs / 1000)}s (${this._discardedUpdateRetriesLeft} left)`);
+				this.scheduleDiscardedUpdateRetry();
+			} else {
+				this.logService.info('update#continueDiscardedUpdateRetries - no update after the last retry, leaving it to the next scheduled or manual check');
+				this._discardedUpdateRetriesLeft = undefined;
+			}
+			return;
+		}
+
+		if (!isDiscardedUpdateRetryState(type)) {
+			this._discardedUpdateRetriesLeft = undefined;
+			this.discardedUpdateRetry.clear();
+		}
+	}
+
+	private scheduleDiscardedUpdateRetry(): void {
+		this._discardedUpdateRetriesLeft = (this._discardedUpdateRetriesLeft ?? 1) - 1;
+		// A check started some other way in the meantime is already doing this one's job:
+		// `checkForUpdates` only starts one from Idle.
+		this.discardedUpdateRetry.value = disposableTimeout(() => void this.checkForUpdates(false), this.overwriteCheckIntervalMs);
 	}
 
 	/**
