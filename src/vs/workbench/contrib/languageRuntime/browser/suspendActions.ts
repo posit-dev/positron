@@ -13,6 +13,8 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { IAction, toAction } from '../../../../base/common/actions.js';
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IRuntimeSuspendBlocker, IRuntimeSuspendCheck, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
@@ -74,6 +76,7 @@ interface ISuspendServices extends IResumeMemoryServices {
 	readonly quickInputService: IQuickInputService;
 	readonly consoleService: IPositronConsoleService;
 	readonly commandService: ICommandService;
+	readonly progressService: IProgressService;
 }
 
 function getServices(accessor: ServicesAccessor): ISuspendServices {
@@ -84,6 +87,7 @@ function getServices(accessor: ServicesAccessor): ISuspendServices {
 		quickInputService: accessor.get(IQuickInputService),
 		consoleService: accessor.get(IPositronConsoleService),
 		commandService: accessor.get(ICommandService),
+		progressService: accessor.get(IProgressService),
 		memoryUsageService: accessor.get(IPositronMemoryUsageService),
 		preferencesService: accessor.get(IPreferencesService),
 		suspendStoreService: accessor.get(IRuntimeSuspendStoreService),
@@ -207,6 +211,98 @@ async function restoreSession(services: ISuspendServices, sessionId: unknown, ac
 	}
 }
 
+/**
+ * Suspends the running sessions so that they survive a supervisor restart,
+ * with progress counted in objects saved. Asks before letting sessions exit
+ * when they can't be suspended or there isn't space for them. Resolves to
+ * the IDs of the sessions it suspended, or undefined to cancel the restart.
+ */
+async function suspendForSupervisorRestart(services: ISuspendServices): Promise<string[] | undefined> {
+	const { sessionService, dialogService, progressService, suspendStoreService } = services;
+	const sessions = sessionService.activeSessions.filter(canSuspend);
+	if (!sessions.length) {
+		return [];
+	}
+	const confirmExit = async (message: string, detail: string) => (await dialogService.confirm({
+		type: Severity.Warning,
+		message,
+		detail: localize('positron.suspend.restartLost', "{0}\n\nIf you proceed, they will exit and their data will be lost.", detail),
+		primaryButton: localize('positron.suspend.proceed', "Proceed"),
+	})).confirmed;
+
+	// Check each session, then whether those that can be suspended fit together
+	const checked = await Promise.all(sessions.map(async session => {
+		try {
+			const check = await session.checkSuspend!();
+			const hard = check.blockers.filter(b => !SOFT_BLOCKERS.has(b.kind));
+			return { session, check, problem: hard.length ? describeBlockers(hard) : undefined };
+		} catch (err) {
+			return { session, check: undefined, problem: getErrorMessage(err) };
+		}
+	}));
+	const blocked = checked.filter(c => c.problem);
+	if (blocked.length && !await confirmExit(
+		localize('positron.suspend.restartBlocked', "Some interpreter sessions can't be suspended before the kernel supervisor restarts."),
+		blocked.map(c => `${c.session.dynState.sessionName}: ${c.problem}`).join('\n'))) {
+		return undefined;
+	}
+	const toSuspend = checked.filter(c => !c.problem);
+	if (!toSuspend.length) {
+		return [];
+	}
+	const estimate = toSuspend.reduce((sum, c) => sum + (c.check?.estimate_bytes ?? 0), 0);
+	const info = await suspendStoreService.getStoreInfo();
+	const space = info && suspendStoreSpace(info);
+	if (info && space && suspendBytesNeeded(estimate, space) > space.bytes) {
+		return await confirmExit(
+			localize('positron.suspend.restartNoSpace', "There isn't enough space to suspend the interpreter sessions before the kernel supervisor restarts."),
+			localize('positron.suspend.restartNoSpaceDetail', "Their data is estimated at {0}. Saving it needs about {1}, but there is only {2}.",
+				formatSize(estimate), formatSize(suspendBytesNeeded(estimate, space)), describeSuspendStoreSpace(info, space))) ? [] : undefined;
+	}
+
+	const total = toSuspend.reduce((sum, c) => sum + (c.check?.object_count ?? 0), 0);
+	const results = await progressService.withProgress({
+		location: ProgressLocation.Notification,
+		title: localize('positron.suspend.restartProgress', "Suspending interpreter sessions to restart the kernel supervisor"),
+		total: total || undefined,
+	}, async progress => {
+		const done = new Map<string, number>();
+		let reported = 0;
+		const disposables = new DisposableStore();
+		for (const { session } of toSuspend) {
+			const listener = session.onDidChangeSuspendProgress?.(p => {
+				done.set(session.sessionId, p.objects_done ?? 0);
+				const saved = Math.min(total, [...done.values()].reduce((sum, n) => sum + n, 0));
+				if (total) {
+					progress.report({
+						increment: saved - reported,
+						message: localize('positron.suspend.restartSaved', "{0} of {1} objects saved", saved, total),
+					});
+				}
+				reported = saved;
+			});
+			if (listener) {
+				disposables.add(listener);
+			}
+		}
+		try {
+			return await Promise.allSettled(toSuspend.map(c => sessionService.suspendSession(c.session.sessionId, true)));
+		} finally {
+			disposables.dispose();
+		}
+	});
+
+	const suspended = toSuspend.filter((_, i) => results[i].status === 'fulfilled').map(c => c.session.sessionId);
+	const failed = results.flatMap(r => r.status === 'rejected' ? [getErrorMessage(r.reason)] : []);
+	if (failed.length && !await confirmExit(
+		localize('positron.suspend.restartFailed', "Some interpreter sessions could not be suspended before the kernel supervisor restarts."),
+		failed.join('\n'))) {
+		await Promise.allSettled(suspended.map(id => sessionService.resumeSession(id)));
+		return undefined;
+	}
+	return suspended;
+}
+
 const sessionIdArg: Pick<ICommandMetadata, 'args'> = {
 	args: [{
 		name: 'sessionId',
@@ -321,6 +417,20 @@ registerAction2(class extends Action2 {
 		if (typeof sessionId === 'string') {
 			await accessor.get(IPositronConsoleService).deleteConsole(sessionId);
 		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.language.runtime.suspendForSupervisorRestart',
+			title: localize2('positron.suspend.suspendForSupervisorRestart', "Suspend Interpreter Sessions for Supervisor Restart"),
+			category,
+			metadata: { description: 'Suspend the running sessions before the supervisor restarts; returns the IDs of those suspended, or undefined to cancel the restart' },
+		});
+	}
+	run(accessor: ServicesAccessor) {
+		return suspendForSupervisorRestart(getServices(accessor));
 	}
 });
 

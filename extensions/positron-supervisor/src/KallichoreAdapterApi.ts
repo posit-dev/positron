@@ -2239,7 +2239,9 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
-	 * Restarts the supervisor, ending all sessions.
+	 * Restarts the supervisor. With suspend enabled, running sessions are
+	 * suspended first and resumed afterwards, and suspended sessions are kept;
+	 * otherwise all sessions end.
 	 */
 	private async restartSupervisor(): Promise<void> {
 
@@ -2248,15 +2250,34 @@ export class KCApi implements PositronSupervisorApi {
 			return this.ensureStarted();
 		}
 
+		// Suspend the running sessions; the workbench asks the user what to do
+		// with those that can't be, and gives the sessions to resume, or
+		// nothing if the user cancelled.
+		const keepSuspended = vscode.workspace.getConfiguration('kernelSupervisor').get<boolean>('suspend.enabled', true);
+		let resume: string[] = [];
+		if (keepSuspended) {
+			const suspended = await vscode.commands.executeCommand<string[] | undefined>(
+				'workbench.action.language.runtime.suspendForSupervisorRestart');
+			if (!suspended) {
+				return;
+			}
+			resume = suspended;
+		}
+
 		this.log('Restarting Kallichore server');
 		const existingState = this._api.state;
 
-		// Clean up all the sessions and mark them as exited
+		// End the sessions that are not suspended. Suspended sessions are in
+		// the suspend store, where the new server finds them.
+		const kept = this._sessions.filter(session =>
+			keepSuspended && session.runtimeState === positron.RuntimeState.Suspended);
 		this._sessions.forEach(session => {
-			session.markExited(0, positron.RuntimeExitReason.Shutdown);
-			session.dispose();
+			if (!kept.includes(session)) {
+				session.markExited(0, positron.RuntimeExitReason.Shutdown);
+				session.dispose();
+			}
 		});
-		this._sessions.length = 0;
+		this._sessions.splice(0, this._sessions.length, ...kept);
 		this._definitionEnvBySessionId.clear();
 
 		// Clear the saved state so we don't try to reconnect to the old server
@@ -2289,6 +2310,11 @@ export class KCApi implements PositronSupervisorApi {
 		// Start the new server
 		try {
 			await this.ensureStarted();
+			for (const session of kept) {
+				session.mcpWorkspaceId = this._mcp.connection?.workspaceId;
+			}
+			await Promise.all(resume.map(sessionId => vscode.commands.executeCommand(
+				'workbench.action.language.runtime.resumeSession', sessionId)));
 			vscode.window.showInformationMessage(vscode.l10n.t('Kernel supervisor successfully restarted'));
 		} catch (err) {
 			const message = isAxiosError(err) ? summarizeAxiosError(err) : err;

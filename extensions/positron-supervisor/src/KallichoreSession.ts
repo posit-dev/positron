@@ -2154,8 +2154,11 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				// Only fire the disconnected event if we are eligible to
 				// reconnect
 				if (this._canConnect) {
+					// A suspended session has no kernel to lose, as when the
+					// supervisor restarts while it is suspended.
 					const disconnectEvent: DisconnectedEvent = {
-						reason: this._runtimeState === positron.RuntimeState.Exited ?
+						reason: this._runtimeState === positron.RuntimeState.Exited ||
+							this._runtimeState === positron.RuntimeState.Suspended ?
 							DisconnectReason.Exit : DisconnectReason.Unknown,
 						state: this._runtimeState,
 					};

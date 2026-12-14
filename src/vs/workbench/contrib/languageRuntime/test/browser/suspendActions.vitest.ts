@@ -7,7 +7,10 @@ import { CommandsRegistry, ICommandService } from '../../../../../platform/comma
 import { INotification, INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
-import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { Emitter } from '../../../../../base/common/event.js';
+import { IConfirmation, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IProgress, IProgressOptions, IProgressService, IProgressStep } from '../../../../../platform/progress/common/progress.js';
+import { IRuntimeSuspendProgress, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { IRuntimeSuspendStoreService } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
@@ -99,5 +102,58 @@ describe('Suspend actions, without space in the suspend cache', () => {
 			'R 4.5 can\'t be suspended:\nIts data is estimated at 7.8KB. Saving it needs about 7.8KB, but there is only 4.9KB left in the suspend cache (4.9KB limit).');
 		await notification.actions!.primary![0].run();
 		expect(openSettings).toHaveBeenCalledWith({ query: '@id:kernelSupervisor.suspend.maxSizeMB' });
+	});
+});
+
+describe('Suspending sessions for a supervisor restart', () => {
+	const progress = new Map<string, Emitter<IRuntimeSuspendProgress>>();
+	const session = (sessionId: string, estimate: number, objects: number) => {
+		progress.set(sessionId, new Emitter<IRuntimeSuspendProgress>());
+		return stubInterface<ILanguageRuntimeSession>({
+			sessionId,
+			getRuntimeState: () => RuntimeState.Idle,
+			dynState: { sessionName: sessionId } as ILanguageRuntimeSession['dynState'],
+			checkSuspend: async () => ({ blockers: [], estimate_bytes: estimate, object_count: objects }),
+			onDidChangeSuspendProgress: progress.get(sessionId)!.event,
+		});
+	};
+	const sessions = [session('R', 1000, 3), session('Python', 2000, 5)];
+	const suspendSession = vi.fn(async (sessionId: string) => progress.get(sessionId)!.fire({ objects_done: 4 }));
+	const confirm = vi.fn(async (_confirmation: IConfirmation) => ({ confirmed: false }));
+	const report = vi.fn();
+	const withProgress = vi.fn((_options: IProgressOptions, task: (p: IProgress<IProgressStep>) => Promise<unknown>) => task({ report }));
+	const freeDiskBytes = { value: 100000 };
+	const ctx = createLightTestContainer()
+		.stub(IRuntimeSessionService, { activeSessions: sessions, suspendSession })
+		.stub(IRuntimeSuspendStoreService, {
+			getStoreInfo: async () => ({ usedBytes: 0, maxBytes: 0, freeDiskBytes: freeDiskBytes.value, diskSource: '/dev/sda1', diskQuota: false }),
+		})
+		.stub(IDialogService, { confirm })
+		.stub(IProgressService, { withProgress } as Partial<IProgressService>)
+		.build();
+	const run = () => ctx.instantiationService.invokeFunction(accessor =>
+		CommandsRegistry.getCommand('workbench.action.language.runtime.suspendForSupervisorRestart')!.handler(accessor));
+
+	it('suspends every session, with progress over all their objects', async () => {
+		freeDiskBytes.value = 100000;
+
+		expect(await run()).toEqual(['R', 'Python']);
+		expect(suspendSession.mock.calls).toEqual([['R', true], ['Python', true]]);
+		expect(withProgress.mock.calls[0][0].total).toBe(8);
+		expect(report.mock.calls.map(([step]) => step)).toEqual([
+			{ increment: 4, message: '4 of 8 objects saved' },
+			{ increment: 4, message: '8 of 8 objects saved' },
+		]);
+	});
+
+	it('asks before letting the sessions exit when they do not fit', async () => {
+		freeDiskBytes.value = 2000;
+
+		expect(await run()).toBeUndefined();
+		expect(confirm.mock.calls[0][0].detail).toBe(
+			'Their data is estimated at 2.9KB. Saving it needs about 3.1KB, but there is only 1.9KB free on /dev/sda1.\n\nIf you proceed, they will exit and their data will be lost.');
+		confirm.mockResolvedValueOnce({ confirmed: true });
+		expect(await run()).toEqual([]);
+		expect(suspendSession).not.toHaveBeenCalled();
 	});
 });
