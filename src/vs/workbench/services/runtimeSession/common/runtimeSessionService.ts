@@ -38,6 +38,9 @@ export const MANAGE_SUSPENDED_SESSIONS_COMMAND_ID = 'workbench.action.language.r
 /** The setting that turns session suspend on. */
 export const SUSPEND_ENABLED_SETTING = 'kernelSupervisor.suspend.enabled';
 
+/** The setting that limits the size of the suspend cache. */
+export const SUSPEND_MAX_SIZE_SETTING = 'kernelSupervisor.suspend.maxSizeMB';
+
 /**
  * The mode in which a runtime session is starting.
  */

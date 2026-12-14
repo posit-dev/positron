@@ -12,11 +12,11 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { toAction } from '../../../../base/common/actions.js';
+import { IAction, toAction } from '../../../../base/common/actions.js';
 import { IRuntimeSuspendBlocker, IRuntimeSuspendCheck, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
-import { describeSuspendStoreSpace, formatSize, suspendBytesNeeded, suspendStoreSpace } from '../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
+import { describeSuspendStoreSpace, formatSize, ISuspendStoreSpace, suspendBytesNeeded, suspendStoreSpace } from '../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './suspendedSessions/resumeMemoryCheck.js';
@@ -52,7 +52,7 @@ const describeBlockers = (blockers: IRuntimeSuspendBlocker[]) =>
  * takes, and the space left and what limits it. Undefined if the store
  * doesn't say.
  */
-async function describeNoSpace({ suspendStoreService }: ISuspendServices, check: IRuntimeSuspendCheck): Promise<string | undefined> {
+async function describeNoSpace({ suspendStoreService }: ISuspendServices, check: IRuntimeSuspendCheck): Promise<{ text: string; limit: ISuspendStoreSpace['limit'] } | undefined> {
 	const info = await suspendStoreService.getStoreInfo();
 	const space = info && suspendStoreSpace(info);
 	if (!info || !space || check.estimate_bytes === undefined) {
@@ -62,8 +62,9 @@ async function describeNoSpace({ suspendStoreService }: ISuspendServices, check:
 	const size = check.object_count !== undefined ?
 		localize('positron.suspend.sizeOfObjects', "Its data is estimated at {0}, from the size of its {1} objects.", formatSize(estimate), check.object_count) :
 		localize('positron.suspend.size', "Its data is estimated at {0}.", formatSize(estimate));
-	return localize('positron.suspend.noSpace', "{0} Saving it needs about {1}, but there is only {2}.",
+	const text = localize('positron.suspend.noSpace', "{0} Saving it needs about {1}, but there is only {2}.",
 		size, formatSize(suspendBytesNeeded(estimate, space)), describeSuspendStoreSpace(info, space));
+	return { text, limit: space.limit };
 }
 
 /** The services the suspend actions use, taken before any await. */
@@ -90,11 +91,12 @@ function getServices(accessor: ServicesAccessor): ISuspendServices {
 }
 
 /**
- * Shows a suspend or resume error with a link to the supervisor log, or, when
- * the supervisor was started without suspend, a way to restart it.
+ * Shows a suspend or resume error with the given action, or else a link to the
+ * supervisor log, or, when the supervisor was started without suspend, a way
+ * to restart it.
  */
-function showError({ notificationService, commandService }: ISuspendServices, message: string, err?: unknown) {
-	const action = err instanceof Error && err.name === 'SuspendDisabled' ?
+function showError({ notificationService, commandService }: ISuspendServices, message: string, err?: unknown, primary?: IAction) {
+	const action = primary ?? (err instanceof Error && err.name === 'SuspendDisabled' ?
 		toAction({
 			id: 'positron.suspend.restartSupervisor',
 			label: localize('positron.suspend.restartSupervisor', "Restart Supervisor"),
@@ -104,7 +106,7 @@ function showError({ notificationService, commandService }: ISuspendServices, me
 			id: 'positron.suspend.showSupervisorLog',
 			label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
 			run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
-		});
+		}));
 	notificationService.notify({ severity: Severity.Error, message, actions: { primary: [action] } });
 }
 
@@ -154,8 +156,13 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 		if (hard.length) {
 			const noSpace = hard.some(b => SPACE_BLOCKERS.has(b.kind)) ? await describeNoSpace(services, check) : undefined;
 			const others = hard.filter(b => !noSpace || !SPACE_BLOCKERS.has(b.kind));
-			const detail = [noSpace, others.length ? describeBlockers(others) : undefined].filter(d => !!d).join('\n');
-			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, detail));
+			const detail = [noSpace?.text, others.length ? describeBlockers(others) : undefined].filter(d => !!d).join('\n');
+			const configure = noSpace?.limit === 'cache' ? toAction({
+				id: 'positron.suspend.configureCacheSize',
+				label: localize('positron.suspend.configureCacheSize', "Configure Cache Size"),
+				run: () => services.preferencesService.openSettings({ query: `@id:${SUSPEND_MAX_SIZE_SETTING}` })
+			}) : undefined;
+			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, detail), undefined, configure);
 			return;
 		}
 		let force = false;

@@ -27,15 +27,12 @@ import { PositronList } from '../../../../browser/positronList/positronList.js';
 import { ListEntry, PositronListInstance, PositronListItemContext } from '../../../../browser/positronList/classes/positronListInstance.js';
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
-import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { describeSuspendStoreSpace, formatSize, suspendStoreSpace } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 import { MemoryUsageDropdown } from '../../../positronVariables/browser/components/memoryUsageDropdown.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './resumeMemoryCheck.js';
 import { buildSessionGroups, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
-
-/** The setting that limits the disk space suspended sessions use. */
-const MAX_SIZE_SETTING = 'kernelSupervisor.suspend.maxSizeMB';
 
 /** The services the dialog uses. */
 export interface IManageSuspendedSessionsServices extends IResumeMemoryServices {
@@ -462,7 +459,7 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 								aria-label={localize('positron.suspendedSessions.configureSize', "Configure Disk Space")}
 								className='usage-link'
 								type='button'
-								onClick={() => services.commandService.executeCommand('workbench.action.openSettings', `@id:${MAX_SIZE_SETTING}`)}
+								onClick={() => services.commandService.executeCommand('workbench.action.openSettings', `@id:${SUSPEND_MAX_SIZE_SETTING}`)}
 							>
 								{localize('positron.suspendedSessions.configure', "Configure...")}
 							</button>}
