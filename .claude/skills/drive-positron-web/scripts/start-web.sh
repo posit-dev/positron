@@ -61,6 +61,9 @@ mkdir -p "$USER_DATA_DIR"
 # For a nested worktree, symlink positron-license beside the worktrees directory.
 #   ln -s ~/posit/positron-license <worktrees-parent>/positron-license
 ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
+if [[ -x "$ISSUER.exe" ]]; then
+	ISSUER="$ISSUER.exe"
+fi
 if [[ ! -x "$ISSUER" && -z "$LICENSE_KEY" && -z "$LICENSE_KEY_FILE" ]]; then
 	echo "[start-web] No license key and no license issuer at:" >&2
 	echo "              $ISSUER" >&2
@@ -76,7 +79,24 @@ fi
 LOG_FILE="$USER_DATA_DIR/server.log"
 URL="http://localhost:$PORT/?tkn=$TOKEN"
 
-if lsof -ti ":$PORT" >/dev/null 2>&1; then
+case "$(uname -s)" in
+	MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;;
+	*) IS_WINDOWS=0 ;;
+esac
+
+# Prints the Windows PID of the process listening on the port, if any. Git Bash
+# has no lsof, and the PID of a background job there is an MSYS one that neither
+# `kill` in a later shell nor taskkill can use.
+windows_listener_pid() {
+	netstat -ano -p TCP | tr -d '\r' | awk -v port=":$PORT" '$4 == "LISTENING" && $2 ~ port"$" { print $5; exit }'
+}
+
+if [[ "$IS_WINDOWS" == "1" ]]; then
+	PORT_OWNER="$(windows_listener_pid)"
+else
+	PORT_OWNER="$(lsof -ti ":$PORT" 2>/dev/null || true)"
+fi
+if [[ -n "$PORT_OWNER" ]]; then
 	echo "[start-web] port $PORT is already in use. Pass --port or stop the other server." >&2
 	exit 2
 fi
@@ -139,9 +159,20 @@ if [[ "$READY" != "1" ]]; then
 	exit 1
 fi
 
+# On Windows, report the server's own Windows PID so the caller can stop it
+# with taskkill. $PID there is the MSYS PID of the launcher shell.
+REPORT_PID="$PID"
+if [[ "$IS_WINDOWS" == "1" ]]; then
+	REPORT_PID="$(windows_listener_pid)"
+	if [[ -z "$REPORT_PID" ]]; then
+		echo "[start-web] serving, but no process is listening on port $PORT." >&2
+		exit 1
+	fi
+fi
+
 node -e '
 	console.log(JSON.stringify({
-		pid: '"$PID"',
+		pid: '"$REPORT_PID"',
 		port: '"$PORT"',
 		url: process.argv[1],
 		token: process.argv[2],

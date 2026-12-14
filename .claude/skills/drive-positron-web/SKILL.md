@@ -15,6 +15,10 @@ Positron Web cannot validate:
 
 The web file-dialog service falls back to quick input, which can expose a suggested filename but cannot exercise the native dialog.
 
+## Platforms
+
+macOS, Linux, and Windows from Git Bash (not PowerShell or `cmd`). On Windows the issuer is `pdol.exe`, the server runs as a Windows process, and cleanup uses `taskkill`; see [Clean up](#clean-up).
+
 ## Satisfy the license requirement
 
 Positron Web requires a signed license token. There is no development bypass.
@@ -158,11 +162,17 @@ Stop the server using the PID reported by `start-web.sh`:
 kill "$PID"
 ```
 
-Before removing the user-data directory, verify that it is the exact generated path reported as `userDataDir`:
+On Windows the reported PID is the server's Windows PID, which `kill` cannot use. Stop the server and its child processes with:
+
+```bash
+taskkill //PID "$PID" //T //F
+```
+
+Before removing the user-data directory, verify that it is the exact generated path reported as `userDataDir`. On Windows that path is reported in Windows form, under the user's temporary folder:
 
 ```bash
 case "${USER_DATA_DIR:-}" in
-	/tmp/positron-web/*|/private/tmp/positron-web/*)
+	/tmp/positron-web/*|/private/tmp/positron-web/*|[A-Za-z]:/*/Temp/positron-web/*)
 		rm -rf -- "${USER_DATA_DIR:?}"
 		;;
 	*)
