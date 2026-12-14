@@ -799,6 +799,10 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 					positronConsoleInstance.setState(PositronConsoleState.Exited);
 					break;
 
+				case RuntimeState.Suspending:
+					positronConsoleInstance.setState(PositronConsoleState.Suspending);
+					break;
+
 				case RuntimeState.Suspended:
 					positronConsoleInstance.setState(PositronConsoleState.Suspended);
 					break;
@@ -3746,6 +3750,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 				this._runtimeState === RuntimeState.Suspended) {
 				// The suspend was cancelled or failed, or the session is resuming or restarting.
 				this.setSuspendItem(undefined);
+				if (this._state === PositronConsoleState.Suspending) {
+					this.setState(PositronConsoleState.Ready);
+				}
 			}
 
 			// When the runtime is ready, clear out any old restart buttons that

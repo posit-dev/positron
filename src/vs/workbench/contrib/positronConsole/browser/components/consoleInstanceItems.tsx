@@ -53,6 +53,7 @@ interface ConsoleInstanceItemsProps {
 	readonly exiting: boolean;
 	readonly showExitingBanner: boolean;
 	readonly suspended: boolean;
+	readonly suspending: boolean;
 	readonly restoringObject: { name: string; bytes: number } | undefined;
 	readonly onSelectAll: () => void;
 }
@@ -210,6 +211,7 @@ export class ConsoleInstanceItems extends Component<ConsoleInstanceItemsProps> {
 						// Hide the prompt while the runtime shuts down. It remains attached until
 						// shutdown completes, including a `.Last`-style hook that can hang.
 						this.props.exiting ||
+						this.props.suspending ||
 						this.props.suspended}
 					positronConsoleInstance={this.props.positronConsoleInstance}
 					width={this.props.consoleInputWidth}

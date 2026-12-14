@@ -107,11 +107,14 @@ describe('Positron - console suspend and resume', () => {
 		const { session, consoleInstance } = await startConsoleSession();
 
 		session.setRuntimeState(RuntimeState.Suspending);
-		const whileSuspending = suspendItems(consoleInstance);
+		const whileSuspending = { items: suspendItems(consoleInstance), state: consoleInstance.state };
 		session.setRuntimeState(RuntimeState.Suspended);
 
-		expect({ whileSuspending, suspended: suspendItems(consoleInstance), state: consoleInstance.state })
-			.toEqual({ whileSuspending: [['Cancel']], suspended: [['Resume', 'Delete']], state: PositronConsoleState.Suspended });
+		expect({ whileSuspending, suspended: suspendItems(consoleInstance), state: consoleInstance.state }).toEqual({
+			whileSuspending: { items: [['Cancel']], state: PositronConsoleState.Suspending },
+			suspended: [['Resume', 'Delete']],
+			state: PositronConsoleState.Suspended,
+		});
 	});
 
 	it('shows the number and size of the saved objects once suspended', async () => {
@@ -130,7 +133,8 @@ describe('Positron - console suspend and resume', () => {
 		session.setRuntimeState(RuntimeState.Suspending);
 		session.setRuntimeState(RuntimeState.Idle);
 
-		expect(suspendItems(consoleInstance)).toEqual([]);
+		expect({ items: suspendItems(consoleInstance), state: consoleInstance.state })
+			.toEqual({ items: [], state: PositronConsoleState.Ready });
 	});
 
 	it('replaces the suspend item with the restart items when a suspended session restarts', async () => {

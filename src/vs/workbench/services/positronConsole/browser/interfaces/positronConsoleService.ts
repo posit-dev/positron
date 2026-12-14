@@ -39,6 +39,7 @@ export const enum PositronConsoleState {
 	Offline = 'Offline',
 	Exiting = 'Exiting',
 	Exited = 'Exited',
+	Suspending = 'Suspending',
 	Suspended = 'Suspended',
 	Disconnected = 'Disconnected'
 }

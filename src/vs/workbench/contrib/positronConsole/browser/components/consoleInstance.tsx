@@ -82,6 +82,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 	const [disconnected, setDisconnected] = useState(false);
 	const [exiting, setExiting] = useState(props.positronConsoleInstance.state === PositronConsoleState.Exiting);
 	const [suspended, setSuspended] = useState(props.positronConsoleInstance.state === PositronConsoleState.Suspended);
+	const [suspending, setSuspending] = useState(props.positronConsoleInstance.state === PositronConsoleState.Suspending);
 	const [restoringObject, setRestoringObject] = useState(props.positronConsoleInstance.restoringObject);
 	const [showExitingBanner, setShowExitingBanner] = useState(false);
 
@@ -349,6 +350,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		setDisconnected(props.positronConsoleInstance.state === PositronConsoleState.Disconnected);
 		setExiting(props.positronConsoleInstance.state === PositronConsoleState.Exiting);
 		setSuspended(props.positronConsoleInstance.state === PositronConsoleState.Suspended);
+		setSuspending(props.positronConsoleInstance.state === PositronConsoleState.Suspending);
 		disposableStore.add(props.positronConsoleInstance.onDidChangeState(state => {
 			if (state === PositronConsoleState.Starting) {
 				// Scroll to bottom when restarting
@@ -359,6 +361,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			setDisconnected(state === PositronConsoleState.Disconnected);
 			setExiting(state === PositronConsoleState.Exiting);
 			setSuspended(state === PositronConsoleState.Suspended);
+			setSuspending(state === PositronConsoleState.Suspending);
 		}));
 
 		setRestoringObject(props.positronConsoleInstance.restoringObject);
@@ -825,6 +828,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 					runtimeAttached={runtimeAttached}
 					showExitingBanner={exiting && showExitingBanner}
 					suspended={suspended}
+					suspending={suspending}
 					trace={trace}
 					onSelectAll={() => selectAllRuntimeItems()}
 				/>

@@ -61,7 +61,7 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 		sessionName: 'Test R',
 	});
 
-	function renderAndGetHidden(props: { exiting: boolean; runtimeAttached: boolean; showExitingBanner?: boolean; suspended?: boolean; restoringObject?: { name: string; bytes: number } }): boolean {
+	function renderAndGetHidden(props: { exiting: boolean; runtimeAttached: boolean; showExitingBanner?: boolean; suspended?: boolean; suspending?: boolean; restoringObject?: { name: string; bytes: number } }): boolean {
 		rtl.render(
 			<ConsoleInstanceItems
 				consoleInputWidth={400}
@@ -73,6 +73,7 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 				runtimeAttached={props.runtimeAttached}
 				showExitingBanner={props.showExitingBanner ?? false}
 				suspended={props.suspended ?? false}
+				suspending={props.suspending ?? false}
 				trace={false}
 				onSelectAll={() => { }}
 			/>
@@ -87,6 +88,10 @@ describe('ConsoleInstanceItems - live input during exit', () => {
 
 	it('shows the live input once the runtime is attached and not exiting', () => {
 		expect(renderAndGetHidden({ exiting: false, runtimeAttached: true })).toBe(false);
+	});
+
+	it('hides the live input while the session is suspending', () => {
+		expect(renderAndGetHidden({ exiting: false, runtimeAttached: true, suspending: true })).toBe(true);
 	});
 
 	it('hides the live input while the session is suspended', () => {
