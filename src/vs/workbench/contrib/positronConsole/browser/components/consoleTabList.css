@@ -9,3 +9,8 @@
 	flex-grow: 1;
 	overflow-y: auto;
 }
+
+/* The height set inline is the pane's height, so the border must fit inside it. */
+.console-core > .tabs-container {
+	box-sizing: border-box;
+}
