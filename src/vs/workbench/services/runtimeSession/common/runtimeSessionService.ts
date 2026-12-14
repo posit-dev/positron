@@ -41,6 +41,10 @@ export const SUSPEND_ENABLED_SETTING = 'kernelSupervisor.suspend.enabled';
 /** The setting that limits the size of the suspend cache. */
 export const SUSPEND_MAX_SIZE_SETTING = 'kernelSupervisor.suspend.maxSizeMB';
 
+/** The settings that give the seconds an inactive, idle session waits before it is suspended; 0 never suspends it. */
+export const AUTO_SUSPEND_CONSOLE_SETTING = 'kernelSupervisor.suspend.inactiveConsoleSeconds';
+export const AUTO_SUSPEND_NOTEBOOK_SETTING = 'kernelSupervisor.suspend.inactiveNotebookSeconds';
+
 /**
  * The mode in which a runtime session is starting.
  */

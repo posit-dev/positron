@@ -7,6 +7,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerLanguageRuntimeActions } from './languageRuntimeActions.js';
 import { registerLanguageRuntimeActionsForSmokeTests } from './languageRuntimeActionsForSmokeTests.js';
 import { LanguageOrderContribution } from './languageOrderContribution.js';
+import { AutoSuspendContribution } from './autoSuspend.js';
 import { PositronRuntimeLanguagesContextKeyContribution } from './languageRuntimeContextKeys.js';
 import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions } from '../../../common/contributions.js';
 import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
@@ -35,5 +36,12 @@ Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)
 Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)
 	.registerWorkbenchContribution(
 		LanguageOrderContribution,
+		LifecyclePhase.Restored,
+	);
+
+// Suspend sessions that have been idle and out of sight for a while.
+Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)
+	.registerWorkbenchContribution(
+		AutoSuspendContribution,
 		LifecyclePhase.Restored,
 	);

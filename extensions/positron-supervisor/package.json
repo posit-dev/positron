@@ -172,6 +172,22 @@
           "minimum": 0,
           "description": "%configuration.suspend.maxSizeMB.description%"
         },
+        "kernelSupervisor.suspend.inactiveConsoleSeconds": {
+          "scope": "window",
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 604800,
+          "description": "%configuration.suspend.inactiveConsoleSeconds.description%"
+        },
+        "kernelSupervisor.suspend.inactiveNotebookSeconds": {
+          "scope": "window",
+          "type": "number",
+          "default": 3600,
+          "minimum": 0,
+          "maximum": 604800,
+          "description": "%configuration.suspend.inactiveNotebookSeconds.description%"
+        },
         "kernelSupervisor.suspend.unserializableObjects": {
           "scope": "window",
           "type": "string",
