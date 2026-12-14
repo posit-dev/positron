@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -388,6 +388,11 @@ test('renderPrComment says why a run is on Windows, collapsed after the result, 
 		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n${AUTO_RUN_MARKER}\n`,
 		`${head}The run failed before the agent produced a report.\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
 	]);
+});
+
+test('renderPrComment says why Positron Web for a web run the gate picked', () => {
+	const got = renderPrComment({ runUrl: RUN_URL, headSha: SHA, state: 'complete', report: SUMMARY, os: 'web', osNote: 'The `isWeb` branch in a.ts' });
+	assert.ok(got.includes('<details><summary>Why Positron Web?</summary>\n\nThe `isWeb` branch in a.ts\n\n</details>'));
 });
 
 test('renderPrComment says why Windows only for a Windows run that went ahead with a note', () => {
@@ -1005,8 +1010,28 @@ test('parseWeb reads the last WEB line: yes with its note, no, and null for a ba
 	], [{ web: true, note: '`auth.ts` signs in with a browser redirect' }, { web: false, note: '' }, null, null, null]);
 });
 
-test('renderWebRecord says the web answer is recorded only, with its hints', () => {
+test('renderWebRecord shows the web answer with its hints', () => {
 	assert.equal(renderWebRecord({ web: true, note: 'a.ts' }, ['`a.ts`: uses the clipboard']),
-		'**Positron Web (recorded only, not used to pick the run):** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
-	assert.equal(renderWebRecord(null, []), '**Positron Web (recorded only, not used to pick the run):** no clear answer\n');
+		'**Positron Web:** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
+	assert.equal(renderWebRecord(null, []), '**Positron Web:** no clear answer\n');
+});
+
+test('settleWeb runs on web only with helpers that can launch it, and otherwise on Linux with a note', () => {
+	const yes = { web: true, note: 'the `isWeb` branch in a.ts' };
+	const fresh = () => `export ${WEB_HELPERS_MARKER}=x\n`;
+	const logged = [];
+	const got = [
+		settleWeb(yes, fresh),
+		settleWeb(yes, () => '#!/bin/bash\n'),
+		settleWeb(yes, () => null),
+		settleWeb(yes, () => { throw new Error('EACCES'); }, line => logged.push(line)),
+		settleWeb({ web: false, note: '' }, fresh),
+		settleWeb(null, fresh),
+	].map(s => [s.web, /older than web support/.test(s.note)]);
+	assert.deepStrictEqual([got, logged.length], [[[true, false], [false, true], [false, true], [false, true], [false, false], [false, false]], 1]);
+});
+
+test('the web helpers this branch ships are new enough for settleWeb', () => {
+	const text = readFileSync(new URL(`../../../${WEB_HELPERS_FILE}`, import.meta.url), 'utf8');
+	assert.ok(text.includes(WEB_HELPERS_MARKER));
 });

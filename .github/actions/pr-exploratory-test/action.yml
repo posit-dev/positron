@@ -68,7 +68,7 @@ inputs:
     required: false
     default: ""
   os-note:
-    description: "Comment mode: the gate's reason for picking Windows, shown collapsed in the comment on a Windows run. Empty shows none."
+    description: "Comment mode: the gate's reason for picking Windows or Positron Web, shown collapsed in the comment on that run. Empty shows none."
     required: false
     default: ""
   effort:
@@ -165,6 +165,12 @@ outputs:
   windows_note:
     description: "Gate mode: the code that behaves differently on Windows, on one line"
     value: ${{ steps.agent.outputs.windows_note }}
+  web:
+    description: "Gate mode: true when the run should be on Positron Web. Never true when windows is."
+    value: ${{ steps.agent.outputs.web }}
+  web_note:
+    description: "Gate mode: the code that behaves differently on Positron Web, on one line"
+    value: ${{ steps.agent.outputs.web_note }}
 runs:
   using: composite
   steps:

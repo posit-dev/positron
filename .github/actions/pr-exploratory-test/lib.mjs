@@ -296,8 +296,8 @@ export function addedLinesByPath(diff) {
 
 /**
  * The gate's third question: would Positron Web find a bug this change could
- * cause that the desktop app would not. The answer is recorded in the summary
- * only; the run's target does not change.
+ * cause that the desktop app would not. A YES runs explore on Positron Web,
+ * unless the Windows answer is also YES.
  */
 export function webQuestion(hints) {
 	return [
@@ -337,14 +337,11 @@ export function parseWeb(text) {
 	return note ? { web: true, note } : null;
 }
 
-/**
- * The summary lines that record the gate's web answer and hints. Recorded
- * only: the run's target does not change.
- */
+/** The summary lines that show the gate's web answer and hints. */
 export function renderWebRecord(web, hints) {
 	const answer = web === null ? 'no clear answer' : web.web ? `YES - ${cleanNote(web.note)}` : 'NO';
 	return [
-		`**Positron Web (recorded only, not used to pick the run):** ${answer}`,
+		`**Positron Web:** ${answer}`,
 		...(hints.length ? ['', `Web hints: ${hints.join('; ')}`] : []),
 		'',
 	].join('\n');
@@ -394,6 +391,35 @@ export function settleWindows(windows, readHelpers, baseRef = '', log = console.
 		return { decline: reason, windows, note: '' };
 	}
 	return { decline: '', windows: { windows: false, note: '' }, note: `The change behaves differently on Windows, but this branch's test helpers are older than the Windows fixes and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
+}
+
+/** The branch's helper script that shows whether it can launch Positron Web, relative to the repo root. */
+export const WEB_HELPERS_FILE = '.claude/skills/drive-positron/scripts/launch.sh';
+
+/** Text in that file that shows it takes the web run's connection token (#17822). */
+export const WEB_HELPERS_MARKER = 'DRIVE_POSITRON_WEB_TOKEN';
+
+/**
+ * What the gate does with its web answer once the branch's helpers are
+ * checked. Helpers older than web support run on Linux instead, with a `note`
+ * for the summary: a Linux run still tests the change, so this never declines.
+ * `readHelpers` returns the text of `WEB_HELPERS_FILE`, or null when it cannot
+ * be read. An error in the check means Linux too, since old helpers cannot launch web.
+ */
+export function settleWeb(web, readHelpers, log = console.error) {
+	if (!web?.web) {
+		return { web: false, note: '' };
+	}
+	let text = null;
+	try {
+		text = readHelpers();
+	} catch (err) {
+		log(`[gate] could not check the branch's helpers for web, so the run is on Linux: ${err}`);
+	}
+	if (typeof text === 'string' && text.includes(WEB_HELPERS_MARKER)) {
+		return { web: true, note: '' };
+	}
+	return { web: false, note: 'The change behaves differently on Positron Web, but this branch\'s test helpers are older than web support, so the run is on Linux. Merge main into the branch and comment /explore web to run there.' };
 }
 
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
@@ -879,13 +905,18 @@ function autoRunNote(verb) {
 	return `\n> ${verb} automatically when this PR became ready for review.`;
 }
 
+/** The OSes the gate picks, as its "Why ...?" block names them. */
+const OS_NAMES = { windows: 'Windows', web: 'Positron Web' };
+
 /**
- * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
- * is not on Windows or there is no note. The note is model text from the PR's
- * own words, so it is cleaned as a decline reason is and held to one line.
+ * The collapsed "Why Windows?" or "Why Positron Web?" block for the gate's
+ * `note`, or '' when the gate did not pick the run's OS or there is no note.
+ * The note is model text from the PR's own words, so it is cleaned as a
+ * decline reason is and held to one line.
  */
-function whyWindows(os, note) {
-	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
+function whyOs(os, note) {
+	const name = OS_NAMES[os];
+	const text = name ? cleanNote(cleanReason(note)) : '';
 	if (!text) {
 		return '';
 	}
@@ -895,7 +926,7 @@ function whyWindows(os, note) {
 		.replace(/^\d+(?=[.)](?:\s|$))/, '$&\\')
 		// test-exploratory.yml's busy_run reads a newline then `Focus: ` as a focused run.
 		.replace(/^(?=Focus: )/, '\u200b');
-	return `\n<details><summary>Why Windows?</summary>\n\n${safe}\n\n</details>`;
+	return `\n<details><summary>Why ${name}?</summary>\n\n${safe}\n\n</details>`;
 }
 
 /**
@@ -921,9 +952,9 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
+	const osBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyOs(os, osNote);
 	// An auto-run's comment says it was automatic, except its report, which carries a hidden marker instead.
-	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
+	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(osBlock ? [osBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
 		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
 	}

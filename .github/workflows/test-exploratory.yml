@@ -589,12 +589,14 @@ jobs:
       # true when the PR author should see the refusal even on an auto-run.
       notify: ${{ steps.verdict.outputs.notify }}
       reason: ${{ steps.verdict.outputs.reason }}
-      # true when the gate picked Windows; empty means Linux.
+      # true when the gate picked Windows, or Positron Web; empty for both means Linux.
       windows: ${{ steps.verdict.outputs.windows }}
       windows_note: ${{ steps.verdict.outputs.windows_note }}
-      # The note only when the gate, not the person, picked Windows, as dispatch's
+      web: ${{ steps.verdict.outputs.web }}
+      web_note: ${{ steps.verdict.outputs.web_note }}
+      # The note only when the gate, not the person, picked the OS, as dispatch's
       # os step decides; ack and report show it in the comment.
-      os_note: ${{ needs.resolve.outputs.os == 'auto' && steps.verdict.outputs.windows_note || '' }}
+      os_note: ${{ needs.resolve.outputs.os == 'auto' && (steps.verdict.outputs.windows_note || steps.verdict.outputs.web_note) || '' }}
     env:
       POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       LANE: explore-gate/${{ github.run_id }}-${{ github.run_attempt }}
@@ -643,7 +645,7 @@ jobs:
       # report shows the reason on the PR, so it is held to one line. A
       # refusal (the PR moved on, a fork, a bad request) stops the run like a
       # decline; only a check that wrote nothing fails open, on Linux.
-      # The Windows note is model text, held to one line and passed only via env.
+      # The Windows and web notes are model text, held to one line and passed only via env.
       - name: Read the verdict
         id: verdict
         env:
@@ -660,6 +662,11 @@ jobs:
           windows=$(jq -r '.windows // ""' "$FILE" 2>/dev/null) || windows=""
           windows_note=$(jq -r '.windows_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || windows_note=""
           windows_note=${windows_note:0:500}
+          web=$(jq -r '.web // ""' "$FILE" 2>/dev/null) || web=""
+          web_note=$(jq -r '.web_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || web_note=""
+          web_note=${web_note:0:500}
+          # Windows wins when both are set; the gate never sets both.
+          if [ "$windows" = "true" ]; then web=""; fi
           notify=$(jq -r '.notify // ""' "$FILE" 2>/dev/null) || notify=""
           if [ "$status" = "refused" ]; then
             { echo "testable=false"; echo "refused=true"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
@@ -673,10 +680,14 @@ jobs:
             echo "testable=true" >> "$GITHUB_OUTPUT"
             if [ "$windows" = "true" ]; then
               { echo "windows=true"; echo "windows_note=$windows_note"; } >> "$GITHUB_OUTPUT"
+            elif [ "$web" = "true" ]; then
+              { echo "web=true"; echo "web_note=$web_note"; } >> "$GITHUB_OUTPUT"
             fi
             printf '**Worthiness check passed**, explore will run. [Details](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
             if [ "$windows" = "true" ]; then
               printf 'Explore runs on Windows: %s\n' "$windows_note" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$web" = "true" ]; then
+              printf 'Explore runs on Positron Web: %s\n' "$web_note" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
             echo "testable=true" >> "$GITHUB_OUTPUT"
@@ -762,7 +773,7 @@ jobs:
           pr-number: ${{ needs.resolve.outputs.pr_number }}
           github-token: ${{ github.token }}
           head-sha: ${{ needs.resolve.outputs.sha }}
-          os: ${{ needs.resolve.outputs.os != 'auto' && needs.resolve.outputs.os || (needs.worthiness.outputs.windows == 'true' && 'windows' || 'linux') }}
+          os: ${{ needs.resolve.outputs.os != 'auto' && needs.resolve.outputs.os || (needs.worthiness.outputs.windows == 'true' && 'windows' || (needs.worthiness.outputs.web == 'true' && 'web' || 'linux')) }}
           os-note: ${{ needs.worthiness.outputs.os_note }}
 
   # Runs the exploration in posit-dev/positron-builds (explore-pr.yml), which
@@ -796,18 +807,18 @@ jobs:
       # on or off: whether findings are replayed on main's latest daily build.
       MAIN_REPLAY: ${{ ((github.event_name == 'workflow_dispatch' && !inputs.main_replay) || vars.EXPLORE_MAIN_REPLAY == 'off') && 'off' || 'on' }}
     steps:
-      # The OS a person named, else the gate's pick. A gate that was skipped,
-      # failed or gave no Windows answer means Linux. The gate never picks web:
-      # only a person does, until web runs show what the gate should look for.
-      # ack repeats this.
+      # The OS a person named, else the gate's pick: Windows, else Positron Web.
+      # A gate that was skipped, failed or picked neither means Linux. ack repeats this.
       - name: Choose the OS
         id: os
         env:
           ASKED: ${{ needs.resolve.outputs.os }}
           GATE_WINDOWS: ${{ needs.worthiness.outputs.windows }}
+          GATE_WEB: ${{ needs.worthiness.outputs.web }}
         run: |
           if [ "$ASKED" = linux ] || [ "$ASKED" = windows ] || [ "$ASKED" = web ]; then os=$ASKED
           elif [ "$GATE_WINDOWS" = true ]; then os=windows
+          elif [ "$GATE_WEB" = true ]; then os=web
           else os=linux
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
@@ -859,8 +870,8 @@ jobs:
           HARNESS_SHA: ${{ github.sha }}
           AUTHOR: ${{ needs.resolve.outputs.author }}
           OS: ${{ steps.os.outputs.os }}
-          # The gate's note on the Windows code to test first: model text, so env only.
-          PRIORITY: ${{ steps.os.outputs.os == 'windows' && needs.worthiness.outputs.windows_note || '' }}
+          # The gate's note on the Windows or web code to test first: model text, so env only.
+          PRIORITY: ${{ (steps.os.outputs.os == 'windows' && needs.worthiness.outputs.windows_note) || (steps.os.outputs.os == 'web' && needs.worthiness.outputs.web_note) || '' }}
         run: |
           set -euo pipefail
           # Author first, as in the test runs. The run is found later by its

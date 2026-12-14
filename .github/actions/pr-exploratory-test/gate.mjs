@@ -9,7 +9,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addedLinesByPath, cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWeb, parseWindows, renderGateSummary, renderPrBody, renderWebRecord, WINDOWS_HELPERS_FILE, webHints, webQuestion, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
+import { addedLinesByPath, cleanNote, describeChange, GATE_ENVIRONMENT, gitIn, isProductPath, mustEnv, parsePosIntEnv, parseGate, parseWeb, parseWindows, renderGateSummary, renderPrBody, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WINDOWS_HELPERS_FILE, webHints, webQuestion, windowsByRule, settleWindows, windowsQuestion } from './lib.mjs';
 import { runSession } from './session.mjs';
 
 const REPO_ROOT = mustEnv('REPO_ROOT');
@@ -26,20 +26,21 @@ const BASE_REF = process.env.BASE_REF || '';
 mustEnv('ANTHROPIC_API_KEY');
 
 const NO_WINDOWS = { windows: false, note: '' };
+const NO_WEB = { web: false, note: '' };
 
 // Set once a verdict is in $GITHUB_OUTPUT, so main's catch never writes a second one.
 let verdictWritten = false;
 // The Ark rule's Windows answer, set before the model is asked so the catch keeps it.
 let windowsFromRule = NO_WINDOWS;
-// The summary lines that record the web answer; recorded only, never used to pick the run.
+// The summary lines that show the web answer and its hints.
 let webRecord = '';
 
 // The `reason` output is only a decline's: report shows it as why the run did
 // not happen. The summary says why either way.
-function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOWS) {
-	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''} windows=${windows.windows}`);
+function emit(testable, reason, note = '', cost = undefined, windows = NO_WINDOWS, web = NO_WEB) {
+	console.log(`[gate] testable=${testable}${reason ? ` reason=${reason}` : ''} windows=${windows.windows} web=${web.web}`);
 	if (GITHUB_OUTPUT) {
-		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\n`);
+		appendFileSync(GITHUB_OUTPUT, `testable=${testable}\nreason=${testable === 'false' ? reason : ''}\nwindows=${windows.windows}\nwindows_note=${cleanNote(windows.note)}\nweb=${web.web}\nweb_note=${cleanNote(web.note)}\n`);
 	}
 	verdictWritten = true;
 	// The verdict is written; a summary that cannot be written must not fail the gate.
@@ -66,6 +67,8 @@ function readOrNull(path) {
 
 /** The branch's helper script that shows whether it has the Windows fixes, or null. */
 const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
+/** The branch's launch script, which shows whether it can start Positron Web, or null. */
+const readWebHelpers = () => readOrNull(join(REPO_ROOT, WEB_HELPERS_FILE));
 
 /**
  * Decides, before the expensive run, whether this change can be exercised here.
@@ -80,9 +83,9 @@ const readHelpers = () => readOrNull(join(REPO_ROOT, WINDOWS_HELPERS_FILE));
  * a Windows answer declines a PR into main (the reason says to merge main) and
  * sends a PR into any other branch to Linux.
  *
- * Also asks whether Positron Web would find more, and writes the answer and
- * the web hints to the summary. That answer picks nothing yet: it is recorded
- * until web runs show what the gate should look for.
+ * Also asks whether Positron Web would find more. A YES runs on Positron Web
+ * when the run is not on Windows and the branch's helpers can launch web;
+ * with older helpers the run is on Linux. A missing or unclear answer means Linux.
  *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
  * explore anyway, keeping the rule's Windows answer and its helpers check: a
@@ -186,7 +189,7 @@ async function main() {
 	}
 	const gate = parseGate(texts.join('\n'));
 	const web = parseWeb(texts.join('\n'));
-	console.log(`[gate] web (recorded only)=${web === null ? 'unclear' : web.web}${hints.length ? ` hints=${hints.length}` : ''}`);
+	console.log(`[gate] web answer=${web === null ? 'unclear' : web.web}${hints.length ? ` hints=${hints.length}` : ''}`);
 	webRecord = renderWebRecord(web, hints);
 	// Fails open: an unparseable answer, a missing line or a refusal to commit
 	// all mean explore anyway. A gate whose own bugs skip runs is worse than none.
@@ -202,7 +205,10 @@ async function main() {
 		emit('false', settled.decline, '', usd);
 		return;
 	}
-	emit('true', gate?.reason ?? '', settled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows);
+	// Windows wins when both answers are YES.
+	const webSettled = settled.windows.windows ? NO_WEB : settleWeb(web, readWebHelpers);
+	const webPick = webSettled.web ? { web: true, note: web.note } : NO_WEB;
+	emit('true', gate?.reason ?? '', settled.note || webSettled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows, webPick);
 }
 
 main().catch(err => {
