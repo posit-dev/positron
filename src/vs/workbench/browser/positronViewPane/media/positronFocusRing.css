@@ -36,3 +36,17 @@
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
+
+/*
+ * A slot for content drawn above the page, such as a webview or a native browser
+ * view. No CSS in the pane can draw over that content, so the slot stays 1px in
+ * from the left, right, and bottom edges, where the pane's focus ring is drawn.
+ * The parent must be positioned.
+ */
+.monaco-workbench .positron-focus-ring-inset {
+	position: absolute;
+	top: 0;
+	left: 1px;
+	right: 1px;
+	bottom: 1px;
+}

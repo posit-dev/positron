@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { test, tags } from '../_test.setup';
+import { test, expect, tags } from '../_test.setup';
 
 test.use({
 	suiteId: __filename
@@ -44,6 +44,40 @@ test.describe('Pane Focus Ring', {
 		});
 	}
 
+	test.describe('With a page in the Viewer', { tag: [tags.ARK] }, () => {
+
+		const pageScript = 'htmltools::html_print(htmltools::p("Focus ring check"))';
+
+		test.afterEach(async function ({ app, settings }) {
+			await app.workbench.viewer.clearViewer();
+			await settings.remove(['viewer.useIntegratedBrowser']);
+		});
+
+		test('Viewer pane shows a full focus ring around a page in a webview', async function ({ app, r, executeCode, settings }) {
+			const { layouts, viewer } = app.workbench;
+
+			await settings.set({ 'viewer.useIntegratedBrowser': false });
+			await executeCode('R', pageScript);
+			await viewer.expectOutputTextVisible('Focus ring check');
+
+			await layouts.focusView('workbench.panel.positronPreview.focus');
+			await layouts.expectFullFocusRing(layouts.viewPane('Viewer'));
+		});
+
+		test('Viewer pane leaves room for the focus ring around the integrated browser', async function ({ app, r, executeCode, settings }) {
+			test.skip(app.web, 'The integrated browser is only on Desktop');
+			const { layouts, viewer } = app.workbench;
+
+			await settings.set({ 'viewer.useIntegratedBrowser': true });
+			await executeCode('R', pageScript);
+			await viewer.expectContentVisible(content => content.getByText('Focus ring check'));
+
+			await layouts.focusView('workbench.panel.positronPreview.focus');
+			await layouts.expectFullFocusRing(layouts.viewPane('Viewer'));
+			await layouts.expectClearOfFocusRing(layouts.viewPane('Viewer'), viewer.integratedBrowserArea);
+		});
+	});
+
 	test.describe('With an R session', { tag: [tags.ARK] }, () => {
 
 		test.afterEach(async function ({ app }) {
@@ -68,6 +102,27 @@ test.describe('Pane Focus Ring', {
 
 			await plots.currentPlot.click();
 			await layouts.expectFullFocusRing(layouts.viewPane('Plots').locator('.plots-container'));
+		});
+
+		test('Plots pane shows a full focus ring around an HTML plot', async function ({ app, r, executeCode }) {
+			const { layouts, plots } = app.workbench;
+
+			await executeCode('R', 'plotly::plot_ly(x = 1:10, y = 1:10, type = "scatter", mode = "markers")');
+			await plots.waitForWebviewPlot('.plot-container', 'visible', app.web);
+
+			await layouts.focusView('workbench.panel.positronPlots.focus');
+			await layouts.expectFullFocusRing(layouts.viewPane('Plots'));
+		});
+
+		test('Help pane shows a full focus ring around a help page', async function ({ app, r, executeCode }) {
+			const { layouts, help } = app.workbench;
+
+			await executeCode('R', '?plot');
+			const helpFrame = await help.getHelpFrame();
+			await expect(helpFrame.locator('body')).toContainText('Generic X-Y Plotting', { timeout: 30000 });
+
+			await layouts.focusView('workbench.panel.positronHelp.focus');
+			await layouts.expectFullFocusRing(layouts.viewPane('Help'));
 		});
 
 		test('Variables shows a focus ring when no variable is selected', async function ({ app, r, executeCode }) {
