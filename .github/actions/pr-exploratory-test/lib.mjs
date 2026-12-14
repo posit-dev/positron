@@ -563,7 +563,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
-		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows. The Windows machine has the same languages and services.'] : []),
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
@@ -594,9 +594,11 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		...(missing.length ? [`- Not set in this run: ${missing.map(n => `\`$${n}\``).join(', ')}. Treat anything that needs one as not available.`] : []),
 		'',
 		'Not available, and not installable in this run:',
-		web
-			? '- Positron desktop (Electron), and any browser other than the Chromium window.'
-			: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
+		eitherOs
+			? '- Any browser other than the Electron app or the web run\'s Chromium window.'
+			: web
+				? '- Positron desktop (Electron), and any browser other than the Chromium window.'
+				: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
 		windows
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
 			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',

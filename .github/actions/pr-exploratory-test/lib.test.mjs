@@ -903,6 +903,10 @@ test('the gate can choose Windows, and each explore run still names the OSes it 
 	]);
 	assert.doesNotMatch(GATE_ENVIRONMENT, /Windows and macOS/);
 	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /on Windows x64 when the change behaves differently on Windows/);
+	// The gate picks web too, so it must not read web as out of reach and decline a web-only change.
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /or on Positron Web .* when the change behaves differently there/);
+	assert.doesNotMatch(GATE_ENVIRONMENT.split('Not available')[1], /Positron Web/);
+	assert.match(environment('linux').split('Not available')[1], /Positron Web or server mode/);
 	assert.doesNotMatch(environment('linux') + environment('win32'), /when the change behaves differently on Windows/);
 });
 
