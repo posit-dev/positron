@@ -66,7 +66,8 @@ export class Sessions {
 	get sessions() { return this.page.getByTestId(/console-(?!tab-)[a-zA-Z0-9-]+/); }
 	get sessionTabs() { return this.page.getByTestId(/console-tab/); }
 	get currentSessionTab() { return this.page.locator('.tab-button--active'); }
-	get sessionPicker() { return this.page.locator('[id="workbench.parts.positron-top-action-bar"]').locator('.action-bar-region-right').getByRole('button').first(); }
+	// The New UI has no top action bar and shows the picker in the title bar. Only one of the two is on screen.
+	get sessionPicker() { return this.page.locator('[id="workbench.parts.positron-top-action-bar"] .action-bar-region-right, .positron-title-bar-session-picker').locator('visible=true').getByRole('button').first(); }
 	private get renameMenuItem() { return this.page.getByRole('menuitem', { name: 'Rename...' }); }
 	get deleteMenuItem() { return this.page.getByRole('menuitem', { name: 'Delete' }); }
 	get switchConsoleDropdown() { return this.page.getByRole('combobox', { name: 'Open Consoles.' }); }
@@ -622,7 +623,7 @@ export class Sessions {
 					// on remote hosts registration can lag the discovery-complete signal, and
 					// after a reload the startup service may serve the cached runtime list when
 					// the extension misses its 500ms discovery-root signature budget, skipping
-					// roots added via settings such as positron.r.customRootFolders (#16455).
+					// roots added via settings such as r.customRootFolders (#16455).
 					// Force a full rescan so the next retry of this `toPass` iteration sees it.
 					await this.quickinput.closeQuickInput().catch(() => { });
 					await this.quickaccess.runCommand('workbench.action.language.runtime.discoverAllRuntimes').catch(() => { });

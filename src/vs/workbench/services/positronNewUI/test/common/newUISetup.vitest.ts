@@ -6,7 +6,7 @@
 import { AI_ENABLED_KEY as REAL_AI_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 import { CONFIGURE_PROVIDERS_ACTION_ID } from '../../../../contrib/positronAssistant/common/positronAssistantCommands.js';
 import { POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID, POSITRON_EXTENSIONS_PAGE_TYPE_ID } from '../../../../contrib/positronExtensionsPage/common/extensionsPageIds.js';
-import { AI_ENABLED_KEY, SETUP_COLLAPSED_STORAGE_KEY, SETUP_ROWS, visibleSetupRows } from '../../common/newUISetup.js';
+import { AI_ENABLED_KEY, SETUP_ROWS, visibleSetupRows } from '../../common/newUISetup.js';
 
 describe('New UI Setup rows', () => {
 	it('uses the real setting key and command ids', () => {
@@ -45,9 +45,5 @@ describe('New UI Setup rows', () => {
 			allOn: ['dataConnections', 'aiProviders', 'remoteExplorer', 'extensions'],
 			allOff: ['extensions'],
 		});
-	});
-
-	it('keeps the fold state under a New UI key', () => {
-		expect(SETUP_COLLAPSED_STORAGE_KEY).toBe('workbench.positronNewUI.sidebar.setupCollapsed');
 	});
 });

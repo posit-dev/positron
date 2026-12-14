@@ -21,12 +21,17 @@ export function enoughTries(pr, mainTries) {
 	return mainTries >= needed;
 }
 
+/** The rules a label can name in `rule`: each one is only as good as the explorer's `same` on a main failure. */
+export const ORIGIN_RULES = ['same failure despite drift', 'clean tries'];
+
 const none = (reason, detail = '') => ({ origin: '', reason, detail });
-const label = origin => ({ origin, reason: '', detail: '' });
+const label = (origin, rule = '') => ({ origin, reason: '', detail: '', ...(rule ? { rule } : {}) });
 
 /**
- * A finding's Origin from its `main` field: `{ origin, reason, detail }`, with
- * `origin` '' and a `reason` when the replay does not settle it. `drift` says
+ * A finding's Origin from its `main` field: `{ origin, reason, detail, rule }`, with
+ * `origin` '' and a `reason` when the replay does not settle it. `rule` names
+ * the rule a label rests on, only when it is one of ORIGIN_RULES, so the
+ * labels those newer rules give can be checked by hand. `drift` says
  * whether the files of the fix differ between the main build and the base:
  * 'none', 'drift', or 'unchecked' when there were no files to compare. An
  * unchecked drift leaves Inherited standing, since main showed the bug, but
@@ -49,19 +54,24 @@ export function originFromMain({ main, reproduced, drift, hasMainBuild, newCode 
 		// Main cannot run what the change added: the code the fix is in is new.
 		return newCode ? label('introduced') : none('could not run', main.couldNotRun ?? '');
 	}
+	// Failing on main counts only when it fails the same way; a different failure may be a different bug.
+	// Main showing the bug settles it whatever changed since the base, so this comes before drift.
+	const failed = main.steps.filter(s => s.n > 0);
+	if (failed.some(s => s.same !== false)) {
+		return label('inherited', drift === true || drift === 'drift' ? 'same failure despite drift' : '');
+	}
 	if (drift === true || drift === 'drift') {
 		return none('drift');
 	}
-	// Failing on main counts only when it fails the same way; a different failure may be a different bug.
-	const failed = main.steps.filter(s => s.n > 0);
-	if (failed.length) {
-		return failed.some(s => s.same !== false) ? label('inherited') : none('fails differently');
+	// The tries with no failure: a different failure on some tries (a race at startup) leaves the rest as clean passes.
+	const tries = Math.min(...main.steps.map(s => s.m - s.n));
+	if (failed.length && !enoughTries(reproduced, tries)) {
+		return none('fails differently');
 	}
-	const tries = Math.min(...main.steps.map(s => s.m));
 	if (!enoughTries(reproduced, tries)) {
 		return none('too few tries', `not seen in ${tries} tries on main`);
 	}
-	return drift === 'unchecked' ? none('drift unchecked') : label('introduced');
+	return drift === 'unchecked' ? none('drift unchecked') : label('introduced', failed.length ? 'clean tries' : '');
 }
 
 /** The main counts as the page shows them: `step 5 0/2, step 9 2/2`. */

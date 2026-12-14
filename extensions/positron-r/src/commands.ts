@@ -26,6 +26,7 @@ import { UnsavedScriptFiles } from './unsavedScripts';
 import { readRigProject, rigProjectState } from './rig-project.js';
 import { findRig, RigProjectSync } from './rig-sync.js';
 import { rigWorkspaceRoot } from './workspace-root.js';
+import { getRConfig } from './r-config';
 
 /** Backs the "run file" gesture for unsaved (untitled) R scripts. */
 let unsavedScripts: UnsavedScriptFiles;
@@ -45,8 +46,7 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		}),
 
 		vscode.commands.registerCommand('r.insertPipe', () => {
-			const extConfig = vscode.workspace.getConfiguration('positron.r');
-			const pipeString = extConfig.get<string>('pipe') || '|>';
+			const pipeString = getRConfig<string>('pipe') || '|>';
 			insertOperatorWithSpace(pipeString);
 		}),
 
@@ -59,8 +59,7 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		// This works around the fact that the vim plugin overrides the 'type' command.
 		// https://github.com/posit-dev/positron/issues/3279
 		vscode.commands.registerCommand('r.insertPipeConsole', () => {
-			const extConfig = vscode.workspace.getConfiguration('positron.r');
-			const pipeString = extConfig.get<string>('pipe') || '|>';
+			const pipeString = getRConfig<string>('pipe') || '|>';
 			vscode.commands.executeCommand('default:type', { text: ` ${pipeString} ` });
 		}),
 

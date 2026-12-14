@@ -26,6 +26,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 // --- Start Positron ---
 // Editor actions are disabled in Positron. They have been moved to the Editor Action Bar.
 import { Parts, IWorkbenchLayoutService, ActivityBarPosition, LayoutSettings, /*EditorActionsLocation, EditorTabsMode*/ } from '../../../services/layout/browser/layoutService.js';
+import { positronCreateTitleBarControls } from './positronNewUITitleBar.js';
 // --- End Positron ---
 import { createActionViewItem, fillInActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { Action2, IMenu, IMenuService, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -533,6 +534,12 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 
 			this.updateToolBarDisposable.add(updateToolBar.onDidChangeMenuItems(() => this.titleBarToolBarOverflowScheduler.schedule()));
 		}
+
+		// --- Start Positron ---
+		// The New UI has no top action bar. Back, Forward, and the interpreter
+		// picker show in the title bar. The picker goes before the layout buttons.
+		this._register(positronCreateTitleBarControls(this.leftContent, this.rightContent, this.isAuxiliary));
+		// --- End Positron ---
 
 		// Create Toolbar Actions
 		if (hasCustomTitlebar(this.configurationService, this.titleBarStyle)) {

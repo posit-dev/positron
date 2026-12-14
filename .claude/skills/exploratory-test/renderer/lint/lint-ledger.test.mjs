@@ -238,9 +238,8 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		...edited(f => { f.impact = `${words(51)}.`; }),
 		...edited(f => { f.impact = 'Few hit it. It needs a renamed file. Reopening fixes it.'; }),
 	],
-	'a Cause that calls the code deliberate, unless the finding is marked possibly by design or intended': () => [
+	'a Cause that calls the code deliberate, unless the finding is marked intended': () => [
 		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; }),
-		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; f.design = 'The PR description says a new figure starts when code comes from another file.'; }),
 		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; f.byDesign = 'The e2e test plots.test.ts asserts a new figure per file.'; }),
 	],
 	'a Cause that says the code is not deliberate is clean': () => ['is not intentional', 'isn\'t deliberate', 'isn\u2019t deliberate', 'was not done on purpose', 'was not really done on purpose', 'is not done that way on purpose', 'never ran by design']

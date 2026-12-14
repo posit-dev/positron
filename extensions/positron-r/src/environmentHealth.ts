@@ -598,7 +598,7 @@ export async function getEnvironmentHealth(
 				rejectedReason: target.reasonRejected,
 				versionSupported: target.supported,
 				version: target.version,
-				// getArkKernelPath returns the positron.r.kernel.path setting
+				// getArkKernelPath returns the r.kernel.path setting
 				// verbatim, so a stale override must be checked on disk.
 				arkFound: arkPath !== undefined && fs.existsSync(arkPath),
 				libRPath,

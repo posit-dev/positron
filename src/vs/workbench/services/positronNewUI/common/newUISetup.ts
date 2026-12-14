@@ -10,7 +10,6 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from '../../positronDataConnections/common/positronDataConnectionsConfiguration.js';
 import { REMOTE_CONTAINER_ID } from './newUIViewRows.js';
-import { newUIStorageKey } from './newUIStorageKeys.js';
 
 // The keys and ids below are exported from contrib files, which this layer
 // cannot import. The tests check them against the real constants.
@@ -27,7 +26,7 @@ const POSITRON_EXTENSIONS_OPEN_PAGE_COMMAND_ID = 'positron.extensions.openPage';
 /** The editor type id of the Extensions setup page. */
 const POSITRON_EXTENSIONS_PAGE_TYPE_ID = 'workbench.input.positronExtensionsPage';
 
-/** The rows of the Setup list at the bottom of the left column. */
+/** The rows of the Setup menu at the bottom of the left column. */
 export type SetupRowId = 'dataConnections' | 'aiProviders' | 'remoteExplorer' | 'extensions';
 
 /**
@@ -39,19 +38,16 @@ export type SetupRowTarget =
 	| { readonly commandId: string; readonly containerId?: undefined }
 	| { readonly containerId: string; readonly commandId?: undefined };
 
-/** One row of the Setup list. */
+/** One row of the Setup menu. */
 export type SetupRowDefinition = SetupRowTarget & {
 	readonly id: SetupRowId;
 	readonly label: ILocalizedString;
 	readonly icon: ThemeIcon;
-	/**
-	 * The type id of the editor that holds this item's setup page. The row
-	 * shows as selected while that editor is active.
-	 */
+	/** The type id of the editor that holds this item's setup page. */
 	readonly pageTypeId?: string;
 };
 
-/** The Setup rows, in the order the list shows them. */
+/** The Setup rows, in the order the menu shows them. */
 export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 	{
 		id: 'dataConnections',
@@ -80,9 +76,6 @@ export const SETUP_ROWS: readonly SetupRowDefinition[] = [
 		pageTypeId: POSITRON_EXTENSIONS_PAGE_TYPE_ID,
 	},
 ];
-
-/** Whether the Setup list is folded down to its heading. A New UI key, in the profile. */
-export const SETUP_COLLAPSED_STORAGE_KEY = newUIStorageKey('sidebar.setupCollapsed');
 
 /**
  * Whether the Data Connections feature is on. Read once at startup, like the

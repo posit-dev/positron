@@ -24,6 +24,7 @@ import { warnOnArkVersionMismatch } from './arkVersionCheck';
 import { QuartoParamsBinder } from './quarto-params-binder';
 import { findReposConf, getRVersionsRepoArgs } from './kernel-spec';
 import { launchPpmRepo, resolvePpmRepo, setPpmRepoCode } from './ppm-repo';
+import { affectsRConfig, getRConfig } from './r-config';
 
 /**
  * Longer than the 2 seconds `ArkLsp.deactivate()` waits for the client to
@@ -205,7 +206,7 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 		// Apply changes to the Package Manager Repository setting to the
 		// running session
 		this._disposables.push(vscode.workspace.onDidChangeConfiguration(async event => {
-			if (event.affectsConfiguration('positron.r.packageManagerRepository')) {
+			if (affectsRConfig(event, 'packageManagerRepository')) {
 				await this.syncPpmRepo();
 			}
 		}));
@@ -524,12 +525,12 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 	}
 
 	/**
-	 * Applies the `positron.r.packageManagerRepository` setting to the
+	 * Applies the `r.packageManagerRepository` setting to the
 	 * running session, if the setting applies and R does not use it yet.
 	 *
 	 * The setting applies with the same precedence as at launch (see
 	 * `getArkKernelSpec`): it is ignored when an r-versions `Repo:` field or
-	 * a `repos.conf` file applies, or when `positron.r.defaultRepositories`
+	 * a `repos.conf` file applies, or when `r.defaultRepositories`
 	 * is not `auto`. If the setting is cleared, the running session keeps
 	 * its current repository.
 	 */
@@ -540,11 +541,10 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 			return;
 		}
 
-		const config = vscode.workspace.getConfiguration('positron.r');
 		const metadataExtra = this.runtimeMetadata.extraRuntimeData as RMetadataExtra | undefined;
 		const url = resolvePpmRepo({
-			packageManagerRepository: config.get<string>('packageManagerRepository'),
-			defaultRepositories: config.get<string>('defaultRepositories'),
+			packageManagerRepository: getRConfig<string>('packageManagerRepository'),
+			defaultRepositories: getRConfig<string>('defaultRepositories'),
 			hasRVersionsRepo: getRVersionsRepoArgs(metadataExtra?.packagerMetadata) !== undefined,
 			hasReposConf: findReposConf() !== undefined,
 		});

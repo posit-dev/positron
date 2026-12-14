@@ -20,13 +20,13 @@ const rVersions = (repo?: string): RVersionsMetadata => ({ type: 'rversions', re
 suite('resolveRRepositoryUrl', () => {
 
 	teardown(async () => {
-		const config = vscode.workspace.getConfiguration('positron.r');
+		const config = vscode.workspace.getConfiguration('r');
 		await config.update('defaultRepositories', undefined, vscode.ConfigurationTarget.Global);
 		await config.update('packageManagerRepository', undefined, vscode.ConfigurationTarget.Global);
 	});
 
 	async function setRSetting(key: string, value: string): Promise<void> {
-		await vscode.workspace.getConfiguration('positron.r').update(key, value, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('r').update(key, value, vscode.ConfigurationTarget.Global);
 	}
 
 	suite('r-versions Repo field', () => {
