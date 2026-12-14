@@ -81,7 +81,7 @@ wait_log() {
 	return 1
 }
 
-log_since() { tail -n +"$1" "$MAINLOG" | grep -E 'update#|Update downloaded' || true; }
+log_since() { tail -n +"$1" "$MAINLOG" | grep -E 'update#|Update downloaded|\[(error|warning)\]' || true; }
 
 # --- Feeds and versions ----------------------------------------------------------------------
 

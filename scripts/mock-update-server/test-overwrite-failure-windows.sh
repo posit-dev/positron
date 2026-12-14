@@ -44,11 +44,25 @@ PROXY_PORT=${PROXY_PORT:-8903}
 # shellcheck source=overwrite-test-lib.sh
 source "$REPO/scripts/mock-update-server/overwrite-test-lib.sh"
 
+# Copies the Inno Setup logs written during this run (the update service passes /log, which
+# writes "Setup Log <date> #NNN.txt" to the TEMP of the app that spawned it). They are the only
+# record of why a background install exited without reaching Ready.
+collect_setup_logs() {
+	[[ -n "${CACHE_DIR:-}" ]] || return 0
+	local log
+	while IFS= read -r -d '' log; do
+		mkdir -p "$RESULTS/setup-logs"
+		cp "$log" "$RESULTS/setup-logs/"
+	done < <(find "$(dirname "$CACHE_DIR")" -maxdepth 1 -name 'Setup Log *.txt' -newer "$WORK" -print0 2>/dev/null)
+	ls -l "$CACHE_DIR" >"$RESULTS/update-cache-at-exit.txt" 2>&1
+}
+
 cleanup() {
 	local status=$?
 	set +e
 	drive_stop
 	proxy_stop
+	collect_setup_logs
 	print_results
 	echo "Results folder (Windows path): $(cygpath -w "$RESULTS" 2>/dev/null)" >&2
 	return $status
@@ -88,19 +102,34 @@ QUALITY=$(jq -r '.quality // empty' "$PRODUCT")
 UNDER_TEST=$(jq -r '"\(.positronVersion)-\(.positronBuildNumber)"' "$PRODUCT")
 log "Build under test: $UNDER_TEST ($(jq -r '.commit[0:10]' "$PRODUCT")), $TARGET install at $(cygpath -w "$(dirname "$APP_EXE")")"
 
-NODE_ARCH=$(node -p process.arch)
-FEED_ARCH=$([[ $NODE_ARCH == x64 ]] && echo x86_64 || echo arm64)
+# The app's architecture, from the machine type in Positron.exe's PE header. Not node's: on an
+# arm64 machine node is often the x64 build under emulation, and staging the x64 installer over
+# an arm64 install fails ("This program does not support the version of Windows...").
+APP_ARCH=$(node -e '
+	const fs = require("fs");
+	const fd = fs.openSync(process.argv[1], "r");
+	const header = Buffer.alloc(4096);
+	fs.readSync(fd, header, 0, header.length, 0);
+	const machine = header.readUInt16LE(header.readUInt32LE(0x3c) + 4);
+	console.log({ 0x8664: "x64", 0xaa64: "arm64" }[machine] ?? "");
+' "$(cygpath -w "$APP_EXE")")
+[[ -n "$APP_ARCH" ]] || die "could not tell whether $APP_EXE is x64 or arm64"
+FEED_ARCH=$([[ $APP_ARCH == x64 ]] && echo x86_64 || echo arm64)
 STAGE_FEED="https://$CDN_HOST/positron/releases/win/$FEED_ARCH/$TARGET-releases.json"
 CHANNEL_FEED="https://$CDN_HOST/positron/$CHANNEL/win/$FEED_ARCH/$TARGET-releases.json"
 # The update cache: path.join(os.tmpdir(), `positron-${target}-${process.arch}`) in updateService.win32.ts.
-CACHE_DIR="$(cygpath -u "$(node -p "require('os').tmpdir()")")/positron-$TARGET-$NODE_ARCH"
+CACHE_DIR="$(cygpath -u "$(node -p "require('os').tmpdir()")")/positron-$TARGET-$APP_ARCH"
 
 PENDING_VERSION=$(feed_version "$STAGE_FEED")
 NEWER_VERSION=$(feed_version "$CHANNEL_FEED")
 [[ -n "$PENDING_VERSION" && -n "$NEWER_VERSION" ]] || die "could not read the feeds"
 version_newer "$NEWER_VERSION" "$PENDING_VERSION" || die "the $CHANNEL feed ($NEWER_VERSION) is not newer than the release ($PENDING_VERSION)"
 PENDING_INSTALLER="$CACHE_DIR/CodeSetup-$QUALITY-$PENDING_VERSION.exe"
-log "Pending update to stage: $PENDING_VERSION; overwrite target ($CHANNEL): $NEWER_VERSION"
+# Staging reuses an installer already in the cache under this name, without checking it, and the
+# name carries no architecture: a leftover from an earlier run (possibly the wrong arch) would be
+# staged instead of a fresh download.
+rm -f "$PENDING_INSTALLER" || die "could not remove the cached $PENDING_INSTALLER; is an installer still running?"
+log "Pending update to stage: $PENDING_VERSION ($APP_ARCH); overwrite target ($CHANNEL): $NEWER_VERSION"
 log "This run ends with $PENDING_VERSION installed in place of $UNDER_TEST"
 
 # --- Launch and stage ------------------------------------------------------------------------
