@@ -1016,8 +1016,8 @@ test('parseWeb reads the last WEB line: yes with its note, no, and null for a ba
 
 test('renderWebRecord shows the web answer with its hints', () => {
 	assert.equal(renderWebRecord({ web: true, note: 'a.ts' }, ['`a.ts`: uses the clipboard']),
-		'**Positron Web:** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
-	assert.equal(renderWebRecord(null, []), '**Positron Web:** no clear answer\n');
+		'**Positron Web answer:** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
+	assert.equal(renderWebRecord(null, []), '**Positron Web answer:** no clear answer\n');
 });
 
 test('settleWeb runs on web only with helpers that can launch it, and otherwise on Linux with a note', () => {

@@ -341,7 +341,7 @@ export function parseWeb(text) {
 export function renderWebRecord(web, hints) {
 	const answer = web === null ? 'no clear answer' : web.web ? `YES - ${cleanNote(web.note)}` : 'NO';
 	return [
-		`**Positron Web:** ${answer}`,
+		`**Positron Web answer:** ${answer}`,
 		...(hints.length ? ['', `Web hints: ${hints.join('; ')}`] : []),
 		'',
 	].join('\n');

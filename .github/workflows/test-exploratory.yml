@@ -665,8 +665,6 @@ jobs:
           web=$(jq -r '.web // ""' "$FILE" 2>/dev/null) || web=""
           web_note=$(jq -r '.web_note // ""' "$FILE" 2>/dev/null | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//') || web_note=""
           web_note=${web_note:0:500}
-          # Windows wins when both are set; the gate never sets both.
-          if [ "$windows" = "true" ]; then web=""; fi
           notify=$(jq -r '.notify // ""' "$FILE" 2>/dev/null) || notify=""
           if [ "$status" = "refused" ]; then
             { echo "testable=false"; echo "refused=true"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
