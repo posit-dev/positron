@@ -106,15 +106,19 @@ function openFile(session: string, file: string): Json {
 		// As read() puts the tab's path: c:/x for C:\x.
 		const want = full ? `${desc.replace(/\/$/, '')}/${a.name}`.replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`)
 			: ((desc ? desc.replace(/^.* /, '') + '/' : '') + a.name);
-		const read = () => page.evaluate(({ n, group, label, rootPath }) => {
-			const t = document.querySelector(`${group.active} ${group.activeTab}`);
-			const shown = t?.querySelector(label.name)?.textContent ?? '';
-			const path = (t?.querySelector(label.icon)?.getAttribute('aria-label') ?? '').split(' \u2022 ')[0];
-			const named = [shown, t?.getAttribute('title') ?? '', t?.getAttribute('aria-label') ?? ''].some(x => x === n || x.includes(n));
+		const read = async () => {
+			const r = await page.evaluate(({ n, group, label }) => {
+				const t = document.querySelector(`${group.active} ${group.activeTab}`);
+				const shown = t?.querySelector(label.name)?.textContent ?? '';
+				const named = [shown, t?.getAttribute('title') ?? '', t?.getAttribute('aria-label') ?? ''].some(x => x === n || x.includes(n));
+				return { tab: named ? n : shown, path: (t?.querySelector(label.icon)?.getAttribute('aria-label') ?? '').split(' \u2022 ')[0] };
+			}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label });
 			// One form for both: on Windows the tab says C:\Users\..., the workspace URI /c:/Users/...
 			const norm = (s: string) => s.replace(/\\/g, '/').replace(/^\/?([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}:`);
-			return { tab: named ? n : shown, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(rootPath) };
-		}, { n: a.name, group: lib.css.editorGroup, label: lib.css.label, rootPath: cfg?.folder?.path ?? '' });
+			// The tab names a file under home as ~/..., as Quick Open does.
+			const path = lib.untildify(r.path, a.home);
+			return { tab: r.tab, path: /^(\/|[A-Za-z]:)/.test(path) ? norm(path) : '', root: norm(cfg?.folder?.path ?? '') };
+		};
 		const right = (x: Awaited<ReturnType<typeof read>>) => x.tab === a.name && (!x.path || (full ? x.path === want
 			: x.root && !desc ? x.path === x.root + '/' + a.name : x.path.endsWith('/' + want)));
 		let now = await read();
