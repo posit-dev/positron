@@ -265,6 +265,7 @@ const cases: Case[] = [
 	{ name: 'ui read Plots', quick: true, run: ['ui.sh', 'read', 'Plots'], check: o => includes(o.json!.tree, 'img "plot') },
 	{ name: 'ui read missing view', run: ['ui.sh', 'read', 'No Such View'], fail: true },
 	{ name: 'ui read of several views, none on screen, says why', run: ['ui.sh', 'read', 'menu', 'dialog'], fail: true, check: o => includes(o.json!.error, 'none of these views is on screen: no menu is open | no dialog is open') },
+	{ name: 'ui click in a menu, none open, names the call that opens one', run: ['ui.sh', 'click', 'menuitem', 'Move To', '--in', 'menu'], fail: true, check: o => includes(o.json!.hint, 'ui.sh click ROLE NAME --right') },
 	{ name: 'plots zoom 50%', run: ['plots.sh', 'zoom', '50%'], check: o => (o.json!.zoom !== '50%' && `zoom ${o.json!.zoom}`) || logged('plots.sh -s=net1: zoom 50% -> Plots: "plot') },
 	// A toast comes a moment after the click and closes within seconds: the click reports it.
 	{ name: 'ui click Copy Plot (toast)', quick: true, run: ['ui.sh', 'click', 'button', 'Copy Plot to Clipboard', '--in', 'Plots'], check: o => (!o.json!.notification && `no notification: ${JSON.stringify(o.json)}`) || logged('-> toast Info: Plot copied') },
@@ -532,6 +533,7 @@ const cases: Case[] = [
 	// No earlier case opens the notification center, so the error names how to open it.
 	{ name: 'notifications click missing points to the closed center', run: ['notifications.sh', '--click', 'No Such Button'], fail: true, check: o => includes(o.json!.error, 'no notification on screen has a "No Such Button" button') || includes(o.json!.error, "open it with palette-run.sh 'Notifications: Show Notifications'") },
 	{ name: 'notifications clear', run: ['notifications.sh', '--clear'], check: o => keys(o.json, 'remaining') },
+	{ name: 'notifications list as a command word says it takes none', run: ['notifications.sh', 'list'], fail: true, check: o => includes(o.json!.error, 'takes no command') || includes(o.json!.error, '"notifications.sh --session NAME"') },
 	{ name: 'shot window', quick: true, run: ['shot.sh', 'smoke-window.png'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot one element', run: ['shot.sh', 'smoke-statusbar.png', '.part.statusbar'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot missing element', run: ['shot.sh', 'smoke-none.png', '.no-such-element'], fail: true },
