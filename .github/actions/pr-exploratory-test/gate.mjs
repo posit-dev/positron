@@ -84,8 +84,8 @@ const readWebHelpers = () => readOrNull(join(REPO_ROOT, WEB_HELPERS_FILE));
  * sends a PR into any other branch to Linux.
  *
  * Also asks whether Positron Web would find more. A YES runs on Positron Web
- * when the run is not on Windows and the branch's helpers can launch web;
- * with older helpers the run is on Linux. A missing or unclear answer means Linux.
+ * when the run is not on Windows; older helpers are handled as for Windows.
+ * A missing or unclear answer means Linux.
  *
  * Fails open. An unparseable answer, a missing line, or a thrown error all mean
  * explore anyway, keeping the rule's Windows answer and its helpers check: a
@@ -206,7 +206,11 @@ async function main() {
 		return;
 	}
 	// Windows wins when both answers are YES.
-	const webSettled = settled.windows.windows ? NO_WEB : settleWeb(web, readWebHelpers);
+	const webSettled = settled.windows.windows ? NO_WEB : settleWeb(web, readWebHelpers, BASE_REF);
+	if (webSettled.decline) {
+		emit('false', webSettled.decline, '', usd);
+		return;
+	}
 	const webPick = webSettled.web ? { web: true, note: web.note } : NO_WEB;
 	emit('true', gate?.reason ?? '', settled.note || webSettled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows, webPick);
 }

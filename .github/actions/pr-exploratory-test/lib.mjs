@@ -399,28 +399,37 @@ export const WEB_HELPERS_FILE = '.claude/skills/drive-positron/scripts/launch.sh
 /** Text in that file that shows it takes the web run's connection token (#17822). */
 export const WEB_HELPERS_MARKER = 'DRIVE_POSITRON_WEB_TOKEN';
 
+/** The decline when the gate's answer is Positron Web but the branch's helpers are too old for a web run. */
+const OLD_HELPERS_WEB_REASON = 'This change behaves differently on Positron Web, but this branch\'s test helpers are older than web support. Merge main into the branch and comment /explore again.';
+
 /**
  * What the gate does with its web answer once the branch's helpers are
- * checked. Helpers older than web support run on Linux instead, with a `note`
- * for the summary: a Linux run still tests the change, so this never declines.
- * `readHelpers` returns the text of `WEB_HELPERS_FILE`, or null when it cannot
- * be read. An error in the check means Linux too, since old helpers cannot launch web.
+ * checked, as settleWindows does with Windows: helpers older than web support
+ * decline a PR into main, whose author can merge main, and send a PR into any
+ * other branch to Linux, with a `note` for the summary. `readHelpers` returns
+ * the text of `WEB_HELPERS_FILE`, or null when it cannot be read. An error in
+ * the check means Linux, never a decline: a gate bug must not skip a run.
  */
-export function settleWeb(web, readHelpers, log = console.error) {
+export function settleWeb(web, readHelpers, baseRef = '', log = console.error) {
 	if (!web?.web) {
-		return { web: false, note: '' };
+		return { decline: '', web: false, note: '' };
 	}
-	let text = null;
+	let text;
 	try {
 		text = readHelpers();
 	} catch (err) {
 		log(`[gate] could not check the branch's helpers for web, so the run is on Linux: ${err}`);
+		return { decline: '', web: false, note: '' };
 	}
 	if (typeof text === 'string' && text.includes(WEB_HELPERS_MARKER)) {
-		return { web: true, note: '' };
+		return { decline: '', web: true, note: '' };
 	}
-	return { web: false, note: 'The change behaves differently on Positron Web, but this branch\'s test helpers are older than web support, so the run is on Linux. Merge main into the branch and comment /explore web to run there.' };
+	if ((baseRef || 'main') === 'main') {
+		return { decline: OLD_HELPERS_WEB_REASON, web: false, note: '' };
+	}
+	return { decline: '', web: false, note: `The change behaves differently on Positron Web, but this branch's test helpers are older than web support and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
 }
+
 
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
 export function cleanNote(note) {

@@ -1020,19 +1020,28 @@ test('renderWebRecord shows the web answer with its hints', () => {
 	assert.equal(renderWebRecord(null, []), '**Positron Web answer:** no clear answer\n');
 });
 
-test('settleWeb runs on web only with helpers that can launch it, and otherwise on Linux with a note', () => {
+test('settleWeb declines old helpers only for a PR into main, sends any other base to Linux, and never declines on a failed check', () => {
 	const yes = { web: true, note: 'the `isWeb` branch in a.ts' };
 	const fresh = () => `export ${WEB_HELPERS_MARKER}=x\n`;
 	const logged = [];
 	const got = [
-		settleWeb(yes, fresh),
-		settleWeb(yes, () => '#!/bin/bash\n'),
-		settleWeb(yes, () => null),
-		settleWeb(yes, () => { throw new Error('EACCES'); }, line => logged.push(line)),
-		settleWeb({ web: false, note: '' }, fresh),
-		settleWeb(null, fresh),
-	].map(s => [s.web, /older than web support/.test(s.note)]);
-	assert.deepStrictEqual([got, logged.length], [[[true, false], [false, true], [false, true], [false, true], [false, false], [false, false]], 1]);
+		settleWeb(yes, fresh, 'main'),
+		settleWeb(yes, () => '#!/bin/bash\n', 'main'),
+		settleWeb(yes, () => null, ''),
+		settleWeb(yes, () => '#!/bin/bash\n', 'release/2026.11'),
+		settleWeb(yes, () => { throw new Error('EACCES'); }, 'main', line => logged.push(line)),
+		settleWeb({ web: false, note: '' }, fresh, 'main'),
+		settleWeb(null, fresh, 'main'),
+	].map(s => [/Merge main into the branch/.test(s.decline), s.web, /targets release\/2026\.11, not main/.test(s.note)]);
+	assert.deepStrictEqual([got, logged.length], [[
+		[false, true, false],
+		[true, false, false],
+		[true, false, false],
+		[false, false, true],
+		[false, false, false],
+		[false, false, false],
+		[false, false, false],
+	], 1]);
 });
 
 test('the web helpers this branch ships are new enough for settleWeb', () => {
