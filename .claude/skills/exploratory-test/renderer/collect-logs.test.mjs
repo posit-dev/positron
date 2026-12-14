@@ -61,7 +61,8 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	writeFileSync(join(logs, 'exthost1/remoteexthost.log'), 'old\n');
 	writeFileSync(join(logs, 'exthost10/remoteexthost.log'), 'new\n[error] b\n');
 	writeFileSync(join(logs, 'exthost10/positron.positron-supervisor/R 4.5.0 Kernel.log'), 'r\n');
-	writeFileSync(join(dir, 'server.log'), 'server out\n');
+	// The server prints its connection token, and the copies are published.
+	writeFileSync(join(dir, 'server.log'), 'Starting server: --port 1 --connection-token abc123 --x\nWeb UI available at http://localhost:1/?tkn=abc123&folder=/w\n');
 	// On the web, code.log is the browser's output, with no logsPath: line.
 	const logFile = join(dir, 'code.log');
 	writeFileSync(logFile, 'chromium\n');
@@ -72,7 +73,7 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	const r = spawnSync('bash', [script, logFile, '9222', 's1', run], { env: { ...process.env, PLAYWRIGHT_CLI: cli }, encoding: 'utf8' });
 	assert.equal(r.status, 0, r.stderr);
 	const out = join(run, 'logs');
-	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log', '9222-browser.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n', 'server out\n', 'r\n', 'chromium\n']);
+	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log', '9222-browser.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n', 'Starting server: --port 1 --connection-token [REDACTED] --x\nWeb UI available at http://localhost:1/?tkn=[REDACTED]&folder=/w\n', 'r\n', 'chromium\n']);
 	assert.ok(!existsSync(join(out, '9222-code.log')), 'the browser output is not named as the main process log');
 	assert.match(r.stdout, /^logs\/9222-exthost\.log \| 1 \[error\] lines$/m);
 });

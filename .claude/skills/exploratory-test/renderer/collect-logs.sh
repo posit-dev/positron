@@ -49,9 +49,10 @@ mkdir -p "$L/all"
 rm -rf "$L/all/$PORT"
 cp -R "$T" "$L/all/$PORT"
 copied=()
+# Copies are published, so the web server's connection token is blanked.
 copy() {
 	if [[ -f "$1" ]]; then
-		cp "$1" "$L/$2"
+		sed -E 's/(--connection-token[= ]|connection-token=|tkn=)[^ &"'"'"']+/\1[REDACTED]/g' "$1" > "$L/$2"
 		copied+=("$2")
 	fi
 }
