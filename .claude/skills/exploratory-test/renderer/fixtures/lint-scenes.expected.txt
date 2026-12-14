@@ -540,6 +540,10 @@ report, exthost log as the main process
   -> report: Finding 1 evidence credits logs/1-exthost.log:5 to Main process, but that file is the extension host's log; name the process that wrote it
 report, a log whose name says nothing
   -> (none)
+report, a web run's browser log as the browser
+  -> (none)
+report, a web run's browser log as the main process
+  -> report: Finding 1 evidence credits logs/1-browser.log:5 to Main process, but that file is the browser's log; name the process that wrote it
 
 ==== Evidence holds Positron log lines only: no notes, no agent files
 report: Finding 1 evidence has a note ("so nothing resolved the new path"); evidence is log lines only, so state it in observed or cause

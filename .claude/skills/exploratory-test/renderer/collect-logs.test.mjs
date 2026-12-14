@@ -72,7 +72,8 @@ test('a Positron Web run copies the server\'s logs, from its newest extension ho
 	const r = spawnSync('bash', [script, logFile, '9222', 's1', run], { env: { ...process.env, PLAYWRIGHT_CLI: cli }, encoding: 'utf8' });
 	assert.equal(r.status, 0, r.stderr);
 	const out = join(run, 'logs');
-	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n', 'server out\n', 'r\n']);
+	assert.deepEqual(['9222-exthost.log', '9222-server.log', '9222-server-output.log', '9222-r-kernel.log', '9222-browser.log'].map(f => readFileSync(join(out, f), 'utf8')), ['new\n[error] b\n', '[error] a\n', 'server out\n', 'r\n', 'chromium\n']);
+	assert.ok(!existsSync(join(out, '9222-code.log')), 'the browser output is not named as the main process log');
 	assert.match(r.stdout, /^logs\/9222-exthost\.log \| 1 \[error\] lines$/m);
 });
 

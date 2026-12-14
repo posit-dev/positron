@@ -1046,6 +1046,8 @@ const PROCESSES = [
 	[/^renderer( process)?$/i, 'Renderer process', 'Logged by Positron’s renderer process (the UI), not the extension host or a language runtime'],
 	[/^extension host$/i, 'Extension host', 'Logged by the extension host, the process extensions run in'],
 	[/^main( process)?$/i, 'Main process', 'Logged by Positron’s main process, which runs the app and its windows'],
+	[/^browser$/i, 'Browser', 'Logged by the browser that shows Positron Web, outside the workbench'],
+	[/^web server$/i, 'Web server', 'Logged by Positron Web’s server, which runs the extension host and the language runtimes'],
 	[/^kernel supervisor$/i, 'Kernel supervisor', 'Logged by the kernel supervisor (Kallichore), which starts and watches the language runtimes'],
 	[/^(python|r) (kernel|console)$/i, null, 'Logged by the language runtime'],
 ];

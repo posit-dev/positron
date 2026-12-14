@@ -70,7 +70,12 @@ copy "$EH/exthost.log" "$PORT-exthost.log"
 copy "$EH/remoteexthost.log" "$PORT-exthost.log"
 copy "$T/remoteagent.log" "$PORT-server.log"
 copy "$(dirname "$LOG_FILE")/server.log" "$PORT-server-output.log"
-copy "$LOG_FILE" "$PORT-code.log"
+# On the web, code.log is the browser's output, not the main process's.
+if [[ -f "$T/remoteagent.log" && ! -d "$T/window1" ]]; then
+	copy "$LOG_FILE" "$PORT-browser.log"
+else
+	copy "$LOG_FILE" "$PORT-code.log"
+fi
 if "$CLI" -s="$SESSION" console > "$L/$PORT-console.log" 2> "$L/.console.err"; then
 	copied+=("$PORT-console.log")
 else

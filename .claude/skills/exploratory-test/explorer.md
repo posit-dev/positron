@@ -467,7 +467,8 @@ line per file with its error count to start `## Logs` from. Cite these names:
 browser console), `-<language>-console.log` (what each interpreter's console
 printed) and `-<language>-kernel.log` (the kernel's own log). On Positron
 Web there is no `-renderer.log`, since the window's log stays in the browser:
-read `-console.log` for its errors, and `-server.log` for the server's. Search both
+read `-console.log` for its errors, and `-server.log` for the server's. Its
+`-code.log` is `-browser.log`, the browser's own output. Search both
 renderer copies for an error: `renderer.log` has the errors the workbench
 caught, with stacks, but an uncaught `throw` reaches only `-console.log`. A
 kernel log can show 0 errors while the user saw a traceback, which is in the
