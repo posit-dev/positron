@@ -38,6 +38,7 @@ import { isQuartoDocument } from '../../../positronQuarto/common/positronQuartoC
 import { buildQuartoCellInsertion } from '../quartoInsertion.js';
 import { keepWheelFromWorkbench } from '../../../../browser/positronWorkbenchWheel.js';
 import './positronHistoryPanel.css';
+import '../../../../browser/positronViewPane/media/positronFocusRing.css';
 import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // Localized strings
@@ -1492,7 +1493,9 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 
 				<div
 					ref={containerRef}
-					className='history-list-container'
+					// Focus shows on the entries, which take focus themselves, so the list
+					// shows it when the list itself has focus.
+					className='history-list-container positron-focus-ring-no-item'
 					data-testid='history-list-container'
 					tabIndex={0}
 					onWheel={keepWheelFromWorkbench}

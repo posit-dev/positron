@@ -24,10 +24,21 @@
 }
 
 /*
+ * The same ring for a list that shows focus on its rows. The list adds this class
+ * while no row shows focus, so focus still shows. It does not set a position, because
+ * lists position themselves: the element must already be positioned.
+ */
+.monaco-workbench .positron-focus-ring-no-item:focus {
+	outline: none !important;
+	isolation: isolate;
+}
+
+/*
  * Hidden while the mouse button is down, like the default outline. The z-index sits
  * just below the drop overlay that shows while a view is dragged onto a pane.
  */
-.monaco-workbench .positron-focus-ring:focus:not(:active)::after {
+.monaco-workbench .positron-focus-ring:focus:not(:active)::after,
+.monaco-workbench .positron-focus-ring-no-item:focus:not(:active)::after {
 	content: '';
 	position: absolute;
 	inset: 0;

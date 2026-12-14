@@ -136,6 +136,19 @@ test.describe('Pane Focus Ring', {
 		});
 	});
 
+	test('History list shows a full focus ring when the list itself has focus', { tag: [tags.ARK] }, async function ({ app, page, r, executeCode }) {
+		const { layouts } = app.workbench;
+		const list = layouts.viewPane('History').getByTestId('history-list-container');
+
+		await executeCode('R', 'y <- 2');
+		await layouts.focusView('workbench.panel.positronHistory.focus');
+
+		// Clicking an entry focuses it. The list itself is the Tab stop before the entries.
+		await list.locator('.history-entry').first().click();
+		await page.keyboard.press('Shift+Tab');
+		await layouts.expectFullFocusRing(list);
+	});
+
 	test('Console tab list shows a full focus ring', { tag: [tags.ARK] }, async function ({ app, sessions }) {
 		const { layouts } = app.workbench;
 
