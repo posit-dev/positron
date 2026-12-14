@@ -27,8 +27,7 @@ import { SummaryRowActionBar } from './summaryRowActionBar/summaryRowActionBar.j
 import { SummaryProfilesNotice } from './summaryProfilesNotice/summaryProfilesNotice.js';
 import { NoSearchResults } from './noSearchResults.js';
 import { createBareFontInfoFromRawSettings } from '../../../../../../editor/common/config/fontInfoFromSettings.js';
-import { usePositronConfiguration } from '../../../../../../base/browser/positronReactHooks.js';
-import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY } from '../../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
+import { isNewUIEnabled } from '../../../../../services/positronNewUI/common/newUIStartup.js';
 import { DataExplorerWidthClass, getWidthClass } from '../../../../../services/positronDataExplorer/common/dataExplorerWidthClass.js';
 import { observeElementSize } from '../../../../positronDataGrid/utilities/observeElementSize.js';
 import { NarrowLayoutBar } from './narrowLayoutBar.js';
@@ -87,10 +86,13 @@ export const DataExplorer = () => {
 	// The grid to focus after Show Data or Show Summary, and the column to put its cursor on.
 	const pendingNarrowFocusRef = useRef<{ grid: DataExplorerPart; columnIndex: number } | undefined>(undefined);
 
+	// The Data Explorer picks its layout from its width only in the New UI. That setting is read
+	// when the window starts, so this does not change while the Data Explorer is open.
+	const adaptiveLayout = isNewUIEnabled();
+
 	// The width class the Data Explorer shows. With the adaptive layout off it is always wide.
 	// With it on, it is undefined until the first width is measured, so that no grid mounts at a
 	// layout it is about to leave.
-	const adaptiveLayout = usePositronConfiguration<boolean>(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY) === true;
 	const widthClass: DataExplorerWidthClass | undefined = adaptiveLayout ? measuredWidthClass : 'wide';
 	const showsSummaryOnly = widthClass === 'narrow' && !narrowShowsData;
 
@@ -326,9 +328,7 @@ export const DataExplorer = () => {
 		// of the width and isn't already collapsed. In the adaptive layout, the width class takes
 		// the place of this: a narrow Data Explorer shows the narrow layout instead, so the
 		// collapsed state means only the user's own choice.
-		const adaptiveLayoutAtMount =
-			services.configurationService.getValue<boolean>(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY) === true;
-		if (!adaptiveLayoutAtMount && columnsWidth > (initialWidth * 0.5) && !context.instance.isSummaryCollapsed) {
+		if (!isNewUIEnabled() && columnsWidth > (initialWidth * 0.5) && !context.instance.isSummaryCollapsed) {
 			context.instance.collapseSummary();
 			// Set the summary panel collapsed state manually here in case the
 			// onDidCollapseSummary event is not registered by the time this
@@ -336,19 +336,11 @@ export const DataExplorer = () => {
 			setColumnsCollapsed(true);
 		}
 
-	}, [services.configurationService, context.instance]);
+	}, [context.instance]);
 
 	// Observe the width of the data explorer. With the adaptive layout on, this also works in a
 	// floating window. With it off, this uses the main window's ResizeObserver, as before.
 	useLayoutEffect(() => {
-		// The observer is replaced when the setting changes. Measure now, in case the width changed
-		// while the old observer could not see it.
-		if (adaptiveLayout) {
-			const currentWidth = dataExplorerRef.current.offsetWidth;
-			setWidth(currentWidth);
-			setMeasuredWidthClass(previous => getWidthClass(currentWidth, previous));
-		}
-
 		const widthObserver = observeElementSize(dataExplorerRef.current, newWidth => {
 			setWidth(newWidth);
 			setMeasuredWidthClass(previous => getWidthClass(newWidth, previous));
@@ -357,23 +349,6 @@ export const DataExplorer = () => {
 		// Return the cleanup function that will stop observing the width.
 		return () => widthObserver.dispose();
 	}, [adaptiveLayout]);
-
-	// When the adaptive layout turns off, the summary comes back beside the data grid at the Data
-	// Explorer's current width. Collapse it if it would take up more than half, as on mount.
-	const adaptiveLayoutRef = useRef(adaptiveLayout);
-	useLayoutEffect(() => {
-		const wasAdaptiveLayout = adaptiveLayoutRef.current;
-		adaptiveLayoutRef.current = adaptiveLayout;
-		if (!wasAdaptiveLayout || adaptiveLayout) {
-			return;
-		}
-
-		const currentWidth = dataExplorerRef.current.offsetWidth;
-		if (currentWidth > 0 && columnsWidth > (currentWidth * 0.5) && !context.instance.isSummaryCollapsed) {
-			context.instance.collapseSummary();
-			setColumnsCollapsed(true);
-		}
-	}, [adaptiveLayout, columnsWidth, context.instance]);
 
 	// Tell the instance which width class shows, so the editor can set its context key.
 	useEffect(() => {

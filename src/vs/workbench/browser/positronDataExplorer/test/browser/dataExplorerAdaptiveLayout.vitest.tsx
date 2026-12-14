@@ -12,11 +12,12 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { DataExplorer } from '../../components/dataExplorerPanel/components/dataExplorer.js';
 import { PositronDataExplorerContextProvider } from '../../positronDataExplorerContext.js';
-import { DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, USE_DATA_EXPLORER_SUMMARY_COLLAPSED_KEY } from '../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
+import { USE_DATA_EXPLORER_SUMMARY_COLLAPSED_KEY } from '../../../../services/positronDataExplorer/browser/positronDataExplorerSummary.js';
 import { createFakeDataExplorerBackend, createTestDataExplorerInstance, FakeLayout, stubLayout } from '../../../../services/positronDataExplorer/test/vitest/dataExplorerTestHelpers.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { observeElementSize } from '../../../positronDataGrid/utilities/observeElementSize.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 // The real PositronDynamicActionBar lays its actions out by measuring text in a canvas, which
 // happy-dom does not have, so it renders nothing. Render the action components directly instead.
@@ -53,13 +54,14 @@ describe('DataExplorer adaptive layout', () => {
 		// The Data Explorer instance and its grids read the PositronReactServices singleton in
 		// their constructors.
 		PositronReactServices.services = ctx.reactServices;
-		await configurationService.setUserConfiguration(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, true);
+		setNewUIEnabled(true);
 		await configurationService.setUserConfiguration(USE_DATA_EXPLORER_SUMMARY_COLLAPSED_KEY, false);
 		// The data grid measures column values in the editor font.
 		await configurationService.setUserConfiguration('editor', {});
 	});
 
 	afterEach(() => {
+		setNewUIEnabled(false);
 		layout?.restore();
 		layout = undefined;
 		vi.unstubAllGlobals();
@@ -101,21 +103,6 @@ describe('DataExplorer adaptive layout', () => {
 	}
 
 	/**
-	 * Changes a setting, the way the Settings editor does.
-	 */
-	async function setSetting(key: string, value: unknown) {
-		await act(async () => {
-			await configurationService.setUserConfiguration(key, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				affectsConfiguration: (k: string) => k === key,
-				affectedKeys: new Set([key]),
-				source: 2,
-				change: { keys: [key], overrides: [] },
-			});
-		});
-	}
-
-	/**
 	 * Gets which grids show.
 	 */
 	function shownGrids() {
@@ -125,8 +112,8 @@ describe('DataExplorer adaptive layout', () => {
 		};
 	}
 
-	it('shows the summary beside the data grid when the setting is off, at any width', async () => {
-		await configurationService.setUserConfiguration(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
+	it('shows the summary beside the data grid with the New UI off, at any width', async () => {
+		setNewUIEnabled(false);
 		const { instance } = await renderAt(300);
 		expect(shownGrids()).toEqual({ data: true, summary: true });
 		expect(instance.widthClass).toBe('wide');
@@ -226,17 +213,6 @@ describe('DataExplorer adaptive layout', () => {
 		expect(instance.widthClass).toBe('narrow');
 	});
 
-	it('changes the layout when the setting turns on or off while open', async () => {
-		const { instance } = await renderAt(300);
-		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
-		expect(shownGrids()).toEqual({ data: true, summary: true });
-		expect(instance.widthClass).toBe('wide');
-
-		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, true);
-		expect(shownGrids()).toEqual({ data: false, summary: true });
-		expect(instance.widthClass).toBe('narrow');
-	});
-
 	it('does not collapse the summary at mount in the adaptive layout', async () => {
 		// Without the adaptive layout, a summary wider than half the editor collapses at mount.
 		// Here it opens at 500px, and the summary is still expanded once the editor is wide.
@@ -245,8 +221,8 @@ describe('DataExplorer adaptive layout', () => {
 		expect(instance.isSummaryCollapsed).toBe(false);
 	});
 
-	it('still collapses a wide summary at mount with the setting off', async () => {
-		await configurationService.setUserConfiguration(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
+	it('still collapses a wide summary at mount with the New UI off', async () => {
+		setNewUIEnabled(false);
 		const { instance } = await renderAt(500);
 		expect(instance.isSummaryCollapsed).toBe(true);
 	});
@@ -403,13 +379,15 @@ describe('DataExplorer adaptive layout', () => {
 			.map(call => call[2]);
 	}
 
-	it('observes the width the way main does when the setting is off, and polls in floating windows once it is on', async () => {
-		await configurationService.setUserConfiguration(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
+	it('observes the width the way main does with the New UI off', async () => {
+		setNewUIEnabled(false);
 		await renderAt(1200);
 		expect(pollRequests()).toEqual([false]);
+	});
 
-		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, true);
-		expect(pollRequests()).toEqual([false, true]);
+	it('polls the width in floating windows with the New UI on', async () => {
+		await renderAt(1200);
+		expect(pollRequests()).toEqual([true]);
 	});
 
 	it('does not pull focus back from a webview when a resize changes the layout', async () => {
@@ -437,20 +415,6 @@ describe('DataExplorer adaptive layout', () => {
 		await resizeTo(700);
 		expect(iframe).toHaveFocus();
 		iframe.remove();
-	});
-
-	it('collapses the summary when the setting turns off at a width where the summary would take up more than half', async () => {
-		const { instance } = await renderAt(500);
-		expect(instance.isSummaryCollapsed).toBe(false);
-
-		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
-		expect(instance.isSummaryCollapsed).toBe(true);
-	});
-
-	it('keeps the summary open when the setting turns off at a wide width', async () => {
-		const { instance } = await renderAt(1200);
-		await setSetting(DATA_EXPLORER_ADAPTIVE_LAYOUT_KEY, false);
-		expect(instance.isSummaryCollapsed).toBe(false);
 	});
 
 	it('names a card whose column has not loaded yet', async () => {
