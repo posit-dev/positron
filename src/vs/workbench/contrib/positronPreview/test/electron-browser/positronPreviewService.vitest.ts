@@ -21,6 +21,12 @@ import { IMainProcessService } from '../../../../../platform/ipc/common/mainProc
 import { IChannel } from '../../../../../base/parts/ipc/common/ipc.js';
 import { PreviewHtml } from '../../browser/previewHtml.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
+import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
+import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { ILanguageRuntimeGlobalEvent, ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { UiFrontendEvent } from '../../../../services/languageRuntime/common/positronUiComm.js';
 
 describe('Positron - Preview Service', () => {
 
@@ -39,6 +45,56 @@ describe('Positron - Preview Service', () => {
 	it('getDefaultOpenTarget validates stored values and falls back when unrecognized', () => {
 		storageService.store(STORAGE_KEY, 'someUnknownValue', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		expect(previewService.getDefaultOpenTarget()).toBe(PreviewOpenTarget.Browser);
+	});
+});
+
+describe('Positron - Preview Service on a server', () => {
+
+	const onDidReceiveRuntimeEvent = new Emitter<ILanguageRuntimeGlobalEvent>();
+	const open = vi.fn(async (_resource: URI | string) => true);
+	const ctx = createTestContainer()
+		.withWorkbenchServices()
+		.stub(IRuntimeSessionService, {
+			activeSessions: [],
+			onWillStartSession: Event.None,
+			onDidDeleteRuntimeSession: Event.None,
+			onDidReceiveRuntimeEvent: onDidReceiveRuntimeEvent.event,
+			getSession: () => stubInterface<ILanguageRuntimeSession>({ sessionId: 'r-1', runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ extensionId: new ExtensionIdentifier('positron.positron-r') }) }),
+		})
+		.stub(IOpenerService, {
+			open,
+			resolveExternalUri: async (uri: URI) => ({
+				resolved: URI.parse(`https://server.example.com/proxy/${uri.authority.split(':')[1]}${uri.path}`),
+				dispose: () => { },
+			}),
+		})
+		.build();
+	let previewService: IPositronPreviewService;
+
+	async function showUrl(url: string) {
+		onDidReceiveRuntimeEvent.fire({ session_id: 'r-1', event: { name: UiFrontendEvent.ShowUrl, data: { url } } });
+		await new Promise(resolve => setTimeout(resolve, 0));
+	}
+
+	beforeEach(async () => {
+		open.mockClear();
+		const configurationService = ctx.instantiationService.invokeFunction(accessor => accessor.get(IConfigurationService)) as TestConfigurationService;
+		await configurationService.setUserConfiguration('positron.viewer.openLocalhostUrls', true);
+		previewService = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPreviewService));
+	});
+
+	it('shows a localhost URL from a runtime in the Viewer, at its server address', async () => {
+		await showUrl('http://127.0.0.1:5306/gadget');
+
+		expect({ address: previewService.activePreviewWebview?.address?.toString(), opened: open.mock.calls.length })
+			.toEqual({ address: 'https://server.example.com/proxy/5306/gadget', opened: 0 });
+	});
+
+	it('opens a URL from a runtime that is not on localhost in the browser', async () => {
+		await showUrl('https://posit.co/');
+
+		expect({ active: previewService.activePreviewWebview, opened: open.mock.calls.map(([uri]) => String(uri)) })
+			.toEqual({ active: undefined, opened: ['https://posit.co/'] });
 	});
 });
 

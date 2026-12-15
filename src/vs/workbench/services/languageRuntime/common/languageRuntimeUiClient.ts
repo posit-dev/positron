@@ -130,11 +130,10 @@ export class UiClientInstance extends Disposable {
 		this.onDidOpenWithSystem = this._comm.onDidOpenWithSystem;
 		this.onDidClearWebviewPreloads = this._comm.onDidClearWebviewPreloads;
 
-		// Wrap the ShowUrl event to resolve incoming external URIs from the
-		// backend before broadcasting them to the frontend.
-		this._register(this._comm.onDidShowUrl(async e => {
+		// Wrap the ShowUrl event to open HTML files; other URLs pass through.
+		this._register(this._comm.onDidShowUrl(e => {
 			try {
-				let uri = URI.parse(e.url);
+				const uri = URI.parse(e.url);
 
 				// If this is an HTML file URI, then treat it as a local file to
 				// be opened in a browser
@@ -150,25 +149,10 @@ export class UiClientInstance extends Disposable {
 					}
 					return;
 				}
-
-				// Resolve the URI if it is an external URI
-				try {
-					const allowTunneling = !!this._environmentService.remoteAuthority;
-					const resolvedUri = await this._openerService.resolveExternalUri(uri, {
-						allowTunneling,
-					});
-					uri = resolvedUri.resolved;
-				} catch {
-					// Noop; use the original URI
-				}
-				const resolvedEvent: ShowUrlEvent = {
-					url: uri.toString(),
-					source: e.source,
-				};
-				this._onDidShowUrlEmitter.fire(resolvedEvent);
 			} catch {
-				this._onDidShowUrlEmitter.fire(e);
+				// Noop; let the listeners report the invalid URL
 			}
+			this._onDidShowUrlEmitter.fire(e);
 		}));
 
 		// Wrap the ShowHtmlFile event to start a proxy server for the HTML file.
