@@ -898,6 +898,13 @@ test('every run is told it can start a HiDPI window and a Restricted Mode window
 	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
 });
 
+test('every run is told it can start an instance with enforced settings, and the variable is not read as a missing secret', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /POSITRON_ENFORCED_SETTINGS=.*Managed by organization/);
+	}
+	assert.doesNotMatch(missingEnvWarning('linux', {}), /POSITRON_ENFORCED_SETTINGS/);
+});
+
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
 	const [has, lacks] = environment('linux', { web: true }).split('Not available');
 	assert.match(has, /- Positron Web on Linux/);

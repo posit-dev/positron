@@ -590,6 +590,8 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		`- A second ${web ? 'Positron Web' : 'Positron'} instance that you start with \`launch.sh${web ? ' --web' : ''}\`, for two things the pre-launched one cannot show. Start it with the Cold start command and add to it; that command runs the harness copy of \`launch.sh\`, which has both options. A HiDPI display: \`--force-device-scale-factor=2\` after the \`--\` gives a window at device pixel ratio 2; read \`window.devicePixelRatio\` to confirm it, and expect a smaller window in CSS pixels, where the panel's tabs can fold into Additional Views. Restricted Mode: \`--workspace-trust\` before the \`--\` opens the folder untrusted, and the Trust button in Manage Workspace Trust trusts it.`,
+		// Earlier runs dropped these checks as needing Posit Workbench; the variable alone is enough.
+		'- Settings an administrator enforces, as Posit Workbench does: put `POSITRON_ENFORCED_SETTINGS=\'{"<setting key>": <value>}\'` in the `env` of the Cold start command, and the new instance gets those values. The Settings editor shows each one as "Managed by organization", and the user cannot change it. Posit Workbench itself is not needed.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
 		...(windows ? [
 			'- A Postgres server at host `localhost`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
