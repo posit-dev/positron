@@ -18,7 +18,8 @@
 #             [--app <packaged Positron binary>] [--web [--browser <chromium>] [--server <positron-server>]]
 #             [--reuse-profile <run dir>]
 #             [--clone-extensions] [--full] [--no-default-app-args]
-#             [--keep-first-run-prompts] [--no-pyrefly] [--pass-env <NAME>]...
+#             [--keep-first-run-prompts] [--keep-dev-reload-key] [--no-pyrefly]
+#             [--pass-env <NAME>]...
 #             [-- <extra code.sh args>]
 #   launch.sh -- --folder-uri file:///private/tmp/ws --log debug
 #
@@ -64,8 +65,9 @@
 # copy. In the copy, it also sets files.simpleDialog.enable and
 # window.dialogStyle "custom" (in-app dialogs CDP can see and click, in place of
 # native ones), and, unless --keep-first-run-prompts, turns off the two
-# first-run prompts. It excludes locks, caches, logs and workspace storage, so
-# it can run beside a normal development instance.
+# first-run prompts, and, unless --keep-dev-reload-key, removes the source
+# build's Reload Window key in keybindings.json. It excludes locks, caches, logs
+# and workspace storage, so it can run beside a normal development instance.
 #
 # Stdout: one JSON line: pid, cdpPort, runDir, logFile, userDataDir and the
 # other ports. Diagnostics go to stderr. Each start adds a line to
@@ -133,6 +135,14 @@
 #                       settings from VS Code; let a coding agent on PATH run code).
 #                       Default: suppress them in the disposable profile, since
 #                       every run would otherwise dismiss them by hand.
+#   --keep-dev-reload-key
+#                       Keep the key only a source build binds to Reload Window:
+#                       Ctrl+R (Cmd+R on macOS). On Linux and Windows it takes
+#                       Ctrl+R from the console's Reverse History Search, which
+#                       a release build opens. Default: remove the binding in
+#                       the disposable profile, so the key does what it does for
+#                       users. The palette's Reload Window and window.sh reload
+#                       work either way.
 #   --no-pyrefly        Disable the Pyrefly extension (meta.pyrefly), which gives
 #                       Python files hover, completions, outline and diagnostics,
 #                       through the same `extensions.allowed` entry the e2e tests
@@ -280,6 +290,45 @@ copy_tree() {
 	( cd "$src" && tar -cf - ${excl[@]+"${excl[@]}"} . ) | ( cd "$dst" && tar -xf - )
 }
 
+# A source build binds Ctrl+R (Cmd+R on macOS) to Reload Window, at a weight
+# above the console's Reverse History Search, so on Linux and Windows the key
+# reloads the window where a release build opens the search. This adds a rule
+# to the keybindings file $1 that removes that binding. The rule names no key
+# and the binding's own `when`, so it is the same on every platform and removes
+# nothing a release build has. test/launch-keybindings.test.ts runs this
+# function alone.
+remove_dev_reload_key() {
+	node - "$1" <<'NODE'
+	const fs = require('fs');
+	const f = process.argv[2];
+	const RULE = '{ "command": "-workbench.action.reloadWindow", "when": "isDevelopment" }';
+	let text = '';
+	try { text = fs.readFileSync(f, 'utf8'); }
+	catch (e) {
+		if (e.code !== 'ENOENT') { console.error('[launch.sh] cannot read ' + f + ': ' + e.message); process.exit(1); }
+	}
+	// A profile that was launched before (--reuse-profile) already has the rule.
+	if (text.includes(RULE)) { process.exit(0); }
+	if (text.trim() === '') {
+		fs.writeFileSync(f, '[\n\t' + RULE + '\n]\n');
+		process.exit(0);
+	}
+	// Insert before the final bracket, without parsing: the file is JSONC.
+	const open = text.indexOf('[');
+	const close = text.lastIndexOf(']');
+	if (open === -1 || close < open) {
+		console.error('[launch.sh] keybindings.json is not an array - refusing to clobber it: ' + f);
+		process.exit(1);
+	}
+	const head = text.slice(0, close).replace(/\s+$/, '');
+	const body = text.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').trim();
+	// No comma after an empty array or a trailing comma. A rule that ends in a
+	// line comment is not handled: the comma would land in the comment.
+	const comma = body === '' || body.endsWith(',') ? '' : ',';
+	fs.writeFileSync(f, head + comma + '\n\t' + RULE + '\n' + text.slice(close));
+NODE
+}
+
 AGENTS=0
 SOURCE_UDD="${POSITRON_DEV_USER_DATA_DIR:-$HOME/.positron-dev}"
 REPO=""
@@ -290,6 +339,7 @@ CLONE_EXTENSIONS=0
 FULL=0
 DEFAULT_APP_ARGS=1
 FIRST_RUN_PROMPTS=0
+DEV_RELOAD_KEY=0
 NO_PYREFLY=0
 REUSE=""
 WEB=0
@@ -322,6 +372,7 @@ while [[ $# -gt 0 ]]; do
 		--full) FULL=1; shift ;;
 		--no-default-app-args) DEFAULT_APP_ARGS=0; shift ;;
 		--keep-first-run-prompts) FIRST_RUN_PROMPTS=1; shift ;;
+		--keep-dev-reload-key) DEV_RELOAD_KEY=1; shift ;;
 		--no-pyrefly) NO_PYREFLY=1; shift ;;
 		--pass-env) [[ -n "${2-}" ]] || usage_error "$1 needs a value"; PASS_ENV+=(--keep "$2"); shift 2 ;;
 		--reuse-profile) REUSE="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
@@ -588,6 +639,14 @@ then
 fi
 echo "[launch.sh] ensured files.simpleDialog.enable=true and window.dialogStyle=custom in $SETTINGS_FILE" >&2
 [[ "$NO_PYREFLY" == "1" ]] && echo "[launch.sh] disabled Pyrefly (meta.pyrefly) through extensions.allowed" >&2
+
+if [[ "$DEV_RELOAD_KEY" == "0" ]]; then
+	if ! remove_dev_reload_key "$DEST_UDD/User/keybindings.json"; then
+		echo "[launch.sh] failed to remove the source build's Reload Window key in $DEST_UDD/User/keybindings.json" >&2
+		exit 1
+	fi
+	echo "[launch.sh] removed the source build's Reload Window key (pass --keep-dev-reload-key to keep it)" >&2
+fi
 
 # positron-supervisor offers, once per profile, to let a coding agent it finds on
 # PATH run code in the window's sessions. There is no setting that only hides it:
