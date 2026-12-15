@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Installs Environment Modules on this machine and writes a modulefile for each
-# interpreter named, so a run can test module-managed interpreters. Linux only,
-# as the product's module support is, and only as root with apt-get: a CI
-# container or a VM the run owns. It changes the machine, so never run it on
-# someone's own.
+# interpreter named, so a run can test module-managed interpreters. CI only: it
+# changes the machine, so it refuses unless CI=true, which a CI job has and a
+# developer's shell does not. Never set CI to get past that on someone's own
+# machine. Linux only, as the product's module support is, and only as root with
+# apt-get.
 #
 # Usage:
 #   scripts/env-modules.sh [NAME/VERSION=BINDIR ...]
@@ -26,7 +27,7 @@
 # Stdout: one JSON line, e.g. {"ok":true,"installed":true,"version":"5.3.1","init":"/etc/profile.d/modules.sh","modulefiles":"/opt/modules/modulefiles","modules":["python/3.13.0"]}
 #   installed   true when this call installed the package, false when it was there
 #   modules     every module `module avail` lists under "modulefiles"
-# Exit code: 0 when the module system is ready, 1 when it is not, 2 on a usage error.
+# Exit code: 0 when the module system is ready, 1 when it is not or this is not CI, 2 on a usage error.
 #
 # Required tools on PATH: jq, and apt-get when the package is not installed.
 
@@ -58,6 +59,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+[[ "${CI:-}" == true ]] || fail "CI only: this installs a system package and writes under /etc and /opt, so it does not run on a developer's machine"
 [[ "$(uname -s)" == Linux ]] || fail "Linux only: Positron supports module systems only there"
 for spec in ${SPECS[@]+"${SPECS[@]}"}; do
 	[[ -d "${spec#*=}" ]] || fail "no directory ${spec#*=} for ${spec%%=*}"
@@ -65,7 +67,7 @@ done
 
 INSTALLED=false
 if [[ ! -f "$INIT" ]]; then
-	[[ "$(id -u)" == 0 ]] || fail "Environment Modules is not installed and installing it needs root: run this in a CI container or a VM the run owns"
+	[[ "$(id -u)" == 0 ]] || fail "Environment Modules is not installed and installing it needs root"
 	command -v apt-get >/dev/null || fail "Environment Modules is not installed and this machine has no apt-get to install it with"
 	LOG=$(mktemp)
 	trap 'rm -f "$LOG"' EXIT

@@ -18,29 +18,38 @@ import { fileURLToPath } from 'url';
 const script = join(dirname(fileURLToPath(import.meta.url)), '../scripts/env-modules.sh');
 const fn = readFileSync(script, 'utf8').replace(/\r\n/g, '\n').match(/^write_modulefile\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
 
-function run(...args: string[]) {
+// As a CI job runs it, unless `ci` says otherwise.
+function run(args: string[], ci = 'true') {
 	// No action log: a usage error would write to the developer's own.
-	const r = spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, DRIVE_POSITRON_LOG: '' } });
+	const r = spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, DRIVE_POSITRON_LOG: '', CI: ci } });
 	return { status: r.status, json: JSON.parse(r.stdout.trim().split('\n').pop()!) };
 }
 
 test('a module that is not NAME/VERSION=BINDIR is a usage error', () => {
 	for (const bad of ['python', 'python/3.13', 'python/3.13=bin', 'a b/1=/usr/bin', 'python/3.13=/opt/{x}']) {
-		const r = run(bad);
+		const r = run([bad]);
 		assert.equal(r.status, 2, bad);
 		assert.match(r.json.error, /NAME\/VERSION=BINDIR/, bad);
 	}
-	assert.equal(run('--purge').status, 2);
+	assert.equal(run(['--purge']).status, 2);
+});
+
+test('it refuses outside CI, whatever the machine', () => {
+	for (const ci of ['', 'false', '1']) {
+		const r = run(['python/3.13=/usr/bin'], ci);
+		assert.equal(r.status, 1, ci);
+		assert.match(r.json.error, /^CI only/, ci);
+	}
 });
 
 test('it refuses before it changes the machine', { skip: existsSync('/etc/profile.d/modules.sh') && 'Environment Modules is installed here' }, () => {
-	const r = run();
+	const r = run([]);
 	assert.equal(r.status, 1);
 	assert.match(r.json.error, process.platform === 'linux' ? /needs root|no apt-get/ : /Linux only/);
 });
 
 test('a BINDIR that is not a directory fails by name', { skip: process.platform !== 'linux' && 'the Linux check comes first' }, () => {
-	const r = run('r/9.9=/no/such/dir');
+	const r = run(['r/9.9=/no/such/dir']);
 	assert.equal(r.status, 1);
 	assert.equal(r.json.error, 'no directory /no/such/dir for r/9.9');
 });
