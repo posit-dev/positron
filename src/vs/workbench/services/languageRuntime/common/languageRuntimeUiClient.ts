@@ -130,7 +130,7 @@ export class UiClientInstance extends Disposable {
 		this.onDidOpenWithSystem = this._comm.onDidOpenWithSystem;
 		this.onDidClearWebviewPreloads = this._comm.onDidClearWebviewPreloads;
 
-		// Wrap the ShowUrl event to open HTML files; other URLs pass through.
+		// Wrap the ShowUrl event to open HTML files. Other file URLs are dropped; other URLs pass through.
 		this._register(this._comm.onDidShowUrl(e => {
 			try {
 				const uri = URI.parse(e.url);

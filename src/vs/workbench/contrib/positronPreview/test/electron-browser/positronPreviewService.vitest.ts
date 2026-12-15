@@ -23,10 +23,11 @@ import { PreviewHtml } from '../../browser/previewHtml.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { IOpenerService, OpenOptions } from '../../../../../platform/opener/common/opener.js';
 import { ILanguageRuntimeGlobalEvent, ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { UiFrontendEvent } from '../../../../services/languageRuntime/common/positronUiComm.js';
+import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 
 describe('Positron - Preview Service', () => {
 
@@ -51,7 +52,7 @@ describe('Positron - Preview Service', () => {
 describe('Positron - Preview Service on a server', () => {
 
 	const onDidReceiveRuntimeEvent = new Emitter<ILanguageRuntimeGlobalEvent>();
-	const open = vi.fn(async (_resource: URI | string) => true);
+	const open = vi.fn(async (_resource: URI | string, _options?: OpenOptions) => true);
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
 		.stub(IRuntimeSessionService, {
@@ -61,6 +62,7 @@ describe('Positron - Preview Service on a server', () => {
 			onDidReceiveRuntimeEvent: onDidReceiveRuntimeEvent.event,
 			getSession: () => stubInterface<ILanguageRuntimeSession>({ sessionId: 'r-1', runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ extensionId: new ExtensionIdentifier('positron.positron-r') }) }),
 		})
+		.stub(IWorkbenchEnvironmentService, stubInterface<IWorkbenchEnvironmentService>({ remoteAuthority: 'server.example.com' }))
 		.stub(IOpenerService, {
 			open,
 			resolveExternalUri: async (uri: URI) => ({
@@ -70,6 +72,7 @@ describe('Positron - Preview Service on a server', () => {
 		})
 		.build();
 	let previewService: IPositronPreviewService;
+	let configurationService: TestConfigurationService;
 
 	async function showUrl(url: string) {
 		onDidReceiveRuntimeEvent.fire({ session_id: 'r-1', event: { name: UiFrontendEvent.ShowUrl, data: { url } } });
@@ -78,16 +81,25 @@ describe('Positron - Preview Service on a server', () => {
 
 	beforeEach(async () => {
 		open.mockClear();
-		const configurationService = ctx.instantiationService.invokeFunction(accessor => accessor.get(IConfigurationService)) as TestConfigurationService;
+		configurationService = ctx.instantiationService.invokeFunction(accessor => accessor.get(IConfigurationService)) as TestConfigurationService;
 		await configurationService.setUserConfiguration('positron.viewer.openLocalhostUrls', true);
 		previewService = ctx.disposables.add(ctx.instantiationService.createInstance(PositronPreviewService));
 	});
 
-	it('shows a localhost URL from a runtime in the Viewer, at its server address', async () => {
-		await showUrl('http://127.0.0.1:5306/gadget');
+	it.each(['127.0.0.1', '0.0.0.0'])('shows a %s URL from a runtime in the Viewer, at its server address', async host => {
+		await showUrl(`http://${host}:5306/gadget`);
 
 		expect({ address: previewService.activePreviewWebview?.address?.toString(), opened: open.mock.calls.length })
 			.toEqual({ address: 'https://server.example.com/proxy/5306/gadget', opened: 0 });
+	});
+
+	it('gives the browser the unresolved localhost URL when the user turns off localhost URLs in the Viewer', async () => {
+		await configurationService.setUserConfiguration('positron.viewer.openLocalhostUrls', false);
+
+		await showUrl('http://127.0.0.1:5306/gadget');
+
+		expect({ active: previewService.activePreviewWebview, opened: open.mock.calls })
+			.toEqual({ active: undefined, opened: [[URI.parse('http://127.0.0.1:5306/gadget'), { openExternal: true, allowTunneling: true }]] });
 	});
 
 	it('opens a URL from a runtime that is not on localhost in the browser', async () => {

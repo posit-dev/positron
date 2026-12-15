@@ -25,6 +25,7 @@ import { ShowHtmlFileDestination, ShowHtmlFileEvent, ShowUrlEvent, UiFrontendEve
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { isLocalhost } from '../../positronHelp/browser/utils.js';
+import { isAllInterfaces } from '../../../../platform/tunnel/common/tunnel.js';
 import { IShowHtmlUriEvent } from '../../../services/languageRuntime/common/languageRuntimeUiClient.js';
 import { PreviewOverlayWebview } from './previewOverlayWebview.js';
 import { PreviewHtml } from './previewHtml.js';
@@ -723,7 +724,8 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 		// Extract the hostname; if it's not localhost, we can't handle it in
 		// the viewer.
 		const hostname = new URL(uri.toString(true)).hostname;
-		if (!isLocalhost(hostname)) {
+		// On a remote, the resolver also forwards an all-interfaces address.
+		if (!isLocalhost(hostname) && !(this._environmentService.remoteAuthority && isAllInterfaces(hostname))) {
 			return false;
 		}
 
