@@ -1,7 +1,7 @@
 # Positron session commands
 
-Listing the interpreter sessions that are running, switching between them, and
-starting a new one. See [SKILL.md]({{skill_dir}}/SKILL.md) for how to call these
+Listing the interpreter sessions that are running, switching between them,
+starting a new one, and suspending and resuming them to free memory. See [SKILL.md]({{skill_dir}}/SKILL.md) for how to call these
 commands and how to handle failures. To interrupt or restart a stuck session,
 see [troubleshooting.md]({{skill_dir}}/references/troubleshooting.md).
 
@@ -89,3 +89,39 @@ without an id -- that opens a picker and waits on the user. A `started: false`
 result means the picker was dismissed; report that rather than retrying.
 
 {{command:positron.languageRuntime.startNewAgentConsoleSession}}
+
+## Suspending and resuming sessions
+
+A suspended session has saved its variables to disk and stopped its process, so
+it uses no memory. It stays in `getActiveSessions` with `state` set to
+`suspended`, and keeps its name, console, and history. Resuming it starts a new
+process and loads the saved variables back. Use these to free memory when the
+user asks, or when the machine is low on memory and a session is not in use.
+Both work on console and notebook sessions, and both are off unless the user has
+turned on session suspend; a `disabled` failure means it is off.
+
+Suspending is not free: the user waits while large variables are saved and
+loaded, and objects that can't be saved (open connections, external pointers)
+are lost. Prefer suspending sessions the user is not working in, and say which
+session you suspended, by name.
+
+### `workbench.action.language.runtime.suspendSession`
+
+Suspends a session that is idle or busy. Call `getActiveSessions` first and
+pass the `sessionId`; don't call this without one -- that opens a picker and
+waits on the user. It resolves once the session has saved its state and its
+process has exited, so the memory is free when it returns. When some objects
+can't be saved or child processes would be stopped, the user is asked to
+confirm; a `suspended: false` result with a message means it did not happen.
+Report the message rather than retrying.
+
+{{command:workbench.action.language.runtime.suspendSession}}
+
+### `workbench.action.language.runtime.resumeSession`
+
+Resumes a session whose `state` is `suspended`. Pass its `sessionId`. It
+resolves once the session can run code; large variables may still be loading.
+When the session may not fit in the memory available, the user is asked to
+confirm. A `resumed: false` result with a message means it did not happen.
+
+{{command:workbench.action.language.runtime.resumeSession}}

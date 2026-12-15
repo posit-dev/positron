@@ -86,7 +86,8 @@ base interpreter before creating an environment.
 
 **Sessions** -- [references/sessions.md]({{skill_dir}}/references/sessions.md)
 Read when the user asks about: which sessions are running, switching to a
-different session, or starting a new one. Also explains the difference between
+different session, starting a new one, or suspending and resuming sessions to
+free memory. Also explains the difference between
 console sessions and notebook sessions, which decides whether a session can be
 selected.
 

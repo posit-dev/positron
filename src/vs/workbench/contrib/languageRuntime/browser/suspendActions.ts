@@ -144,16 +144,32 @@ async function resolveSession(
 	return pick && sessionService.getSession(pick.id);
 }
 
+/** The result of the suspend command, for programmatic callers. */
+interface ISuspendResult {
+	readonly suspended: boolean;
+	readonly sessionId?: string;
+	readonly message?: string;
+}
+
+/** The result of the resume command, for programmatic callers. */
+interface IResumeResult {
+	readonly resumed: boolean;
+	readonly sessionId?: string;
+	readonly message?: string;
+}
+
 /**
  * Suspends a session: a dry run first, then a confirmation when something
  * would be lost.
  */
-async function suspendSession(services: ISuspendServices, session: ILanguageRuntimeSession) {
+async function suspendSession(services: ISuspendServices, session: ILanguageRuntimeSession): Promise<ISuspendResult> {
 	const { notificationService, dialogService, sessionService } = services;
 	const name = session.dynState.sessionName;
+	const sessionId = session.sessionId;
 	if (!canSuspend(session)) {
-		notificationService.info(localize('positron.suspend.cannot', "{0} can't be suspended now.", name));
-		return;
+		const message = localize('positron.suspend.cannot', "{0} can't be suspended now.", name);
+		notificationService.info(message);
+		return { suspended: false, sessionId, message };
 	}
 	try {
 		const check = await session.checkSuspend!();
@@ -167,8 +183,9 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 				label: localize('positron.suspend.configureCacheSize', "Configure Cache Size"),
 				run: () => services.preferencesService.openSettings({ query: `@id:${SUSPEND_MAX_SIZE_SETTING}` })
 			}) : undefined;
-			showError(services, localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, detail), undefined, configure);
-			return;
+			const message = localize('positron.suspend.blocked', "{0} can't be suspended:\n{1}", name, detail);
+			showError(services, message, undefined, configure);
+			return { suspended: false, sessionId, message };
 		}
 		let force = false;
 		if (check.blockers.length) {
@@ -178,25 +195,32 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 				primaryButton: localize('positron.suspend.anyway', "Suspend Anyway"),
 			});
 			if (!confirmed) {
-				return;
+				return { suspended: false, sessionId, message: localize('positron.suspend.declined', "The user chose not to suspend {0}.", name) };
 			}
 			force = true;
 		}
-		await sessionService.suspendSession(session.sessionId, force);
+		await sessionService.suspendSession(sessionId, force);
+		return { suspended: true, sessionId };
 	} catch (err) {
-		showError(services, getErrorMessage(err), err);
+		const message = getErrorMessage(err);
+		showError(services, message, err);
+		return { suspended: false, sessionId, message };
 	}
 }
 
-async function resumeSession(services: ISuspendServices, session: ILanguageRuntimeSession) {
+async function resumeSession(services: ISuspendServices, session: ILanguageRuntimeSession): Promise<IResumeResult> {
+	const name = session.dynState.sessionName;
+	const sessionId = session.sessionId;
 	try {
-		if (!await confirmResumeMemory(services, session.sessionId, session.dynState.sessionName)) {
-			return;
+		if (!await confirmResumeMemory(services, sessionId, name)) {
+			return { resumed: false, sessionId, message: localize('positron.suspend.resumeDeclined', "The user chose not to resume {0}.", name) };
 		}
-		await services.sessionService.resumeSession(session.sessionId);
+		await services.sessionService.resumeSession(sessionId);
+		return { resumed: true, sessionId };
 	} catch (err) {
-		showError(services, localize('positron.suspend.resumeFailed',
-			"Could not resume {0}: {1}", session.dynState.sessionName, getErrorMessage(err)));
+		const message = localize('positron.suspend.resumeFailed', "Could not resume {0}: {1}", name, getErrorMessage(err));
+		showError(services, message);
+		return { resumed: false, sessionId, message };
 	}
 }
 
@@ -313,22 +337,39 @@ const sessionIdArg: Pick<ICommandMetadata, 'args'> = {
 	}]
 };
 
+/** The session argument of the commands agents call; omitting it waits on the user. */
+const agentSessionIdArg = (verb: string): Pick<ICommandMetadata, 'args'> => ({
+	args: [{
+		name: 'sessionId',
+		description: `The ID of the session to ${verb}. Always supply this when running the command programmatically: with no ID the command opens a session picker and waits for the user to choose one.`,
+		isOptional: true,
+		schema: { type: 'string' },
+	}]
+});
+
+const noSessionMessage = (sessionId: unknown) => typeof sessionId === 'string' ?
+	localize('positron.suspend.noSuchSession', "No session has the ID {0}.", sessionId) :
+	localize('positron.suspend.noSessionPicked', "No session was chosen.");
+
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: SUSPEND_SESSION_COMMAND_ID,
 			title: localize2('positron.suspend.suspendSession', "Suspend Interpreter Session..."),
 			category, f1: true, precondition: SUSPEND_ENABLED,
-			metadata: { description: 'Suspend a session', ...sessionIdArg },
+			metadata: {
+				description: localize('positron.suspend.suspendSession.description', "Suspend an interpreter session to free its memory: its variables are saved to disk and its process exits. The session stays listed with state 'suspended' and can be resumed later with its variables restored. Asks the user to confirm when some objects can't be saved or child processes would be stopped."),
+				agentCompatible: true,
+				...agentSessionIdArg('suspend'),
+				returns: 'An object with suspended, sessionId, and message. suspended is true once the session has saved its state and its process has exited. When suspended is false, message explains why: the session is not idle or busy, it does not support suspend, there is no space to save it, the user declined, or the suspend failed.',
+			},
 		});
 	}
-	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+	async run(accessor: ServicesAccessor, sessionId?: unknown): Promise<ISuspendResult> {
 		const services = getServices(accessor);
 		const session = await resolveSession(services, sessionId, 'pick', canSuspend,
 			localize('positron.suspend.pickSuspend', "Select Session To Suspend"));
-		if (session) {
-			await suspendSession(services, session);
-		}
+		return session ? suspendSession(services, session) : { suspended: false, message: noSessionMessage(sessionId) };
 	}
 });
 
@@ -355,16 +396,19 @@ registerAction2(class extends Action2 {
 			id: RESUME_SESSION_COMMAND_ID,
 			title: localize2('positron.suspend.resumeSession', "Resume Interpreter Session..."),
 			category, f1: true, precondition: SUSPEND_ENABLED,
-			metadata: { description: 'Resume a suspended session', ...sessionIdArg },
+			metadata: {
+				description: localize('positron.suspend.resumeSession.description', "Resume a suspended interpreter session: start a new process for it and restore its saved variables. Asks the user to confirm when resuming may not fit in the memory available."),
+				agentCompatible: true,
+				...agentSessionIdArg('resume'),
+				returns: 'An object with resumed, sessionId, and message. resumed is true once the session is ready to run code; its saved variables may still be loading. When resumed is false, message explains why: the session is not suspended, the user declined, or the resume failed.',
+			},
 		});
 	}
-	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+	async run(accessor: ServicesAccessor, sessionId?: unknown): Promise<IResumeResult> {
 		const services = getServices(accessor);
 		const session = await resolveSession(services, sessionId, 'pick', isSuspended,
 			localize('positron.suspend.pickResume', "Select Session To Resume"));
-		if (session) {
-			await resumeSession(services, session);
-		}
+		return session ? resumeSession(services, session) : { resumed: false, message: noSessionMessage(sessionId) };
 	}
 });
 
