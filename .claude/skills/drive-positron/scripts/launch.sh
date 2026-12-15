@@ -46,8 +46,10 @@
 #   --force-device-scale-factor=2
 #                       A HiDPI window: devicePixelRatio 2 on any display, such
 #                       as CI's, which is at 1. Read window.devicePixelRatio to
-#                       confirm it. Where the display is at 1 the window may
-#                       be half as wide and tall in CSS pixels. Screenshots
+#                       confirm it. The window opens maximized, since at a
+#                       forced scale its default size can shrink to the
+#                       app's minimum; where the display is at 1 it is still
+#                       half as wide and tall in CSS pixels. Screenshots
 #                       stay in CSS pixels.
 #
 # App arguments the launcher supplies (repeat one after `--` to override it):
@@ -640,7 +642,12 @@ mkdir -p "$(dirname "$SETTINGS_FILE")"
 own_copy "$SETTINGS_FILE"
 # Update the keys without parsing and rewriting the entire JSONC document,
 # preserving comments and strings that contain `//`.
-if ! node - "$SETTINGS_FILE" "$FIRST_RUN_PROMPTS" "$NO_PYREFLY" "$WORKSPACE_TRUST" <<'NODE'
+# A forced scale factor opens the window maximized.
+SCALED=0
+for arg in ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}; do
+	[[ "$arg" == --force-device-scale-factor* ]] && SCALED=1
+done
+if ! node - "$SETTINGS_FILE" "$FIRST_RUN_PROMPTS" "$NO_PYREFLY" "$WORKSPACE_TRUST" "$SCALED" <<'NODE'
 const fs = require('fs');
 const f = process.argv[2];
 // Keys forced into the disposable profile, with the JSON text of each value.
@@ -653,6 +660,9 @@ const FORCED = [
 	...(process.argv[4] === '1' ? [['extensions.allowed', '{ "meta.pyrefly": false, "*": true }']] : []),
 	// --workspace-trust: the source profile may have turned trust off.
 	...(process.argv[5] === '1' ? [['security.workspace.trust.enabled', 'true']] : []),
+	// A forced scale factor: Windows then reports a smaller display, and the
+	// default first-window size falls to the app's minimum.
+	...(process.argv[6] === '1' ? [['window.newWindowDimensions', '"maximized"']] : []),
 ];
 
 let text;
@@ -727,6 +737,7 @@ then
 	exit 1
 fi
 echo "[launch.sh] ensured files.simpleDialog.enable=true and window.dialogStyle=custom in $SETTINGS_FILE" >&2
+[[ "$SCALED" == "1" ]] && echo "[launch.sh] set window.newWindowDimensions=maximized, for the forced scale factor" >&2
 [[ "$NO_PYREFLY" == "1" ]] && echo "[launch.sh] disabled Pyrefly (meta.pyrefly) through extensions.allowed" >&2
 
 # A packaged build (--app) has no such key, so it gets no rule.

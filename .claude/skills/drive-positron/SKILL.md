@@ -321,7 +321,8 @@ A finding that depends on one of these is about the harness, not the product:
   first-run prompts are suppressed (see the `launch.sh` header). For Restricted
   Mode, launch with `--workspace-trust`.
 - The window has the display's device pixel ratio: 1 in CI, 2 on a Retina
-  Mac. For another, pass `--force-device-scale-factor=2` after the `--`.
+  Mac. For another, pass `--force-device-scale-factor=2` after the `--`; the
+  window then opens maximized.
 - The key only a source build binds to Reload Window (Ctrl+R, Cmd+R on macOS)
   is removed, so Ctrl+R does what it does in a release build: on Linux and
   Windows it opens the console's Reverse History Search. Reload with

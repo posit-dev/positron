@@ -23,8 +23,8 @@ let argsFile = '';
 let json: { pid: number; cdpPort: number; runDir: string; userDataDir: string; app: string | null } | undefined;
 let run: ReturnType<typeof spawnSync> | undefined;
 
-function launchApp(app: string, launcherArgs: string[] = [], seed = join(tmp, 'seed')) {
-	return spawnSync('bash', [launch, '--app', app, '--source-user-data-dir', seed, ...launcherArgs, '--', '--log', 'debug'], {
+function launchApp(app: string, launcherArgs: string[] = [], seed = join(tmp, 'seed'), appArgs: string[] = []) {
+	return spawnSync('bash', [launch, '--app', app, '--source-user-data-dir', seed, ...launcherArgs, '--', '--log', 'debug', ...appArgs], {
 		cwd: join(tmp, 'not-a-checkout'),
 		encoding: 'utf8',
 		env: { ...process.env, STUB_ARGS: argsFile, POSITRON_LAUNCH_TMP: join(tmp, 'runs') },
@@ -101,6 +101,20 @@ test('--workspace-trust leaves trust on, in the arguments and in the settings; -
 		assert.match(readFileSync(join(out.userDataDir, 'User', 'settings.json'), 'utf8'), /"security\.workspace\.trust\.enabled": true/);
 		assert.doesNotMatch(readFileSync(join(out.userDataDir, 'User', 'keybindings.json'), 'utf8'), /reloadWindow/);
 		assert.match(String(r.stderr), /restored the source build's Reload Window key/);
+	} finally {
+		if (out?.pid) { try { process.kill(out.pid); } catch { /* already gone */ } }
+	}
+});
+
+test('a forced scale factor opens the window maximized; without it the window size is left alone', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	assert.doesNotMatch(readFileSync(join(json.userDataDir, 'User', 'settings.json'), 'utf8'), /newWindowDimensions/);
+	const r = launchApp(stub, [], join(tmp, 'seed'), ['--force-device-scale-factor=2']);
+	const out = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		assert.ok(readFileSync(argsFile, 'utf8').split('\0').includes('--force-device-scale-factor=2'));
+		assert.match(readFileSync(join(out.userDataDir, 'User', 'settings.json'), 'utf8'), /"window\.newWindowDimensions": "maximized"/);
 	} finally {
 		if (out?.pid) { try { process.kill(out.pid); } catch { /* already gone */ } }
 	}
