@@ -206,11 +206,7 @@ async function main() {
 		return;
 	}
 	// Windows wins when both answers are YES.
-	const webSettled = settled.windows.windows ? NO_WEB : settleWeb(web, readWebHelpers, BASE_REF);
-	if (webSettled.decline) {
-		emit('false', webSettled.decline, '', usd);
-		return;
-	}
+	const webSettled = settled.windows.windows ? NO_WEB : settleWeb(web, readWebHelpers);
 	const webPick = webSettled.web ? { web: true, note: web.note } : NO_WEB;
 	emit('true', gate?.reason ?? '', settled.note || webSettled.note || (gate ? '' : 'The check gave no clear verdict, so the run goes ahead.'), usd, settled.windows, webPick);
 }

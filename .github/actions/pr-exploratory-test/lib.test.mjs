@@ -994,7 +994,7 @@ test('webHints names web-sensitive paths and added calls, and skips tests, CI an
 	].join('\n'));
 	assert.deepStrictEqual(webHints(entries, added), [
 		'`src/vs/server/node/serverServices.ts`: the server that Positron Web runs on',
-		'`src/vs/workbench/foo/electron-main/bar.ts`: desktop-only code, which web replaces with a browser fallback',
+		'`src/vs/workbench/foo/electron-main/bar.ts`: desktop-only code, which web never runs; web runs its browser fallback instead',
 		'`extensions/pins/src/auth.ts`: opens or maps an external URI, signs in through an authentication provider',
 	]);
 });
@@ -1021,10 +1021,10 @@ test('webQuestion lists the hints only when there are some', () => {
 	assert.doesNotMatch(webQuestion([]), /decide nothing/);
 });
 
-test('parseWeb reads the last WEB line: yes with its note, no, and null for a bare yes or none', () => {
+test('parseWeb reads the first WEB line, as parseGate and parseWindows do: yes with its note, no, and null for a bare yes or none', () => {
 	assert.deepStrictEqual([
 		parseWeb('GATE: TESTABLE - x\nWINDOWS: NO\nWEB: YES - `auth.ts` signs in with a browser redirect'),
-		parseWeb('WEB: YES - first\nWEB: no'),
+		parseWeb('WEB: no\nWEB: YES - a later draft'),
 		parseWeb('WEB: YES'),
 		parseWeb('GATE: TESTABLE - x'),
 		parseWeb(undefined),
@@ -1037,27 +1037,25 @@ test('renderWebRecord shows the web answer with its hints', () => {
 	assert.equal(renderWebRecord(null, []), '**Positron Web answer:** no clear answer\n');
 });
 
-test('settleWeb declines old helpers only for a PR into main, sends any other base to Linux, and never declines on a failed check', () => {
+test('settleWeb never declines: old helpers or a failed check run on Linux, and only old helpers leave a note', () => {
 	const yes = { web: true, note: 'the `isWeb` branch in a.ts' };
 	const fresh = () => `export ${WEB_HELPERS_MARKER}=x\n`;
 	const logged = [];
 	const got = [
-		settleWeb(yes, fresh, 'main'),
-		settleWeb(yes, () => '#!/bin/bash\n', 'main'),
-		settleWeb(yes, () => null, ''),
-		settleWeb(yes, () => '#!/bin/bash\n', 'release/2026.11'),
-		settleWeb(yes, () => { throw new Error('EACCES'); }, 'main', line => logged.push(line)),
-		settleWeb({ web: false, note: '' }, fresh, 'main'),
-		settleWeb(null, fresh, 'main'),
-	].map(s => [/Merge main into the branch/.test(s.decline), s.web, /targets release\/2026\.11, not main/.test(s.note)]);
+		settleWeb(yes, fresh),
+		settleWeb(yes, () => '#!/bin/bash\n'),
+		settleWeb(yes, () => null),
+		settleWeb(yes, () => { throw new Error('EACCES'); }, line => logged.push(line)),
+		settleWeb({ web: false, note: '' }, fresh),
+		settleWeb(null, fresh),
+	].map(s => [Object.keys(s).sort().join(), s.web, /older than web support, so the run is on Linux/.test(s.note)]);
 	assert.deepStrictEqual([got, logged.length], [[
-		[false, true, false],
-		[true, false, false],
-		[true, false, false],
-		[false, false, true],
-		[false, false, false],
-		[false, false, false],
-		[false, false, false],
+		['note,web', true, false],
+		['note,web', false, true],
+		['note,web', false, true],
+		['note,web', false, false],
+		['note,web', false, false],
+		['note,web', false, false],
 	], 1]);
 });
 

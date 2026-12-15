@@ -60,7 +60,7 @@ inputs:
     required: false
     default: ""
   priority:
-    description: "Explore mode: a note on what behaves differently on this OS, to test first. Ignored when focus is set."
+    description: "Explore mode: a note on what behaves differently on this platform, to test first. Ignored when focus is set."
     required: false
     default: ""
   os:

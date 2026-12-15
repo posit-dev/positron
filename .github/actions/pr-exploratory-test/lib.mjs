@@ -200,21 +200,30 @@ export function parseGate(text) {
  * is absent, unclear, or a YES with no note; callers then keep the default OS.
  */
 export function parseWindows(text) {
+	const answer = parseYesLine(text, 'WINDOWS');
+	return answer && { windows: answer.yes, note: answer.note };
+}
+
+/**
+ * The first `<label>: YES - <note>` or `<label>: NO` line of the gate's reply,
+ * as `{ yes, note }`. Null when the line is absent, unclear, or a YES with no note.
+ */
+function parseYesLine(text, label) {
 	if (typeof text !== 'string') {
 		return null;
 	}
-	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith('WINDOWS:'));
+	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith(`${label}:`));
 	if (!line) {
 		return null;
 	}
 	const rest = line.slice(line.indexOf(':') + 1).trim();
 	if (/^NO\b/i.test(rest)) {
-		return { windows: false, note: '' };
+		return { yes: false, note: '' };
 	}
 	if (/^YES\b/i.test(rest)) {
 		const note = rest.replace(/^YES\s*[-:]?\s*/i, '').trim();
 		// A YES with no stated reason is an excuse, not a decision.
-		return note ? { windows: true, note } : null;
+		return note ? { yes: true, note } : null;
 	}
 	return null;
 }
@@ -239,7 +248,7 @@ const WEB_PATH_HINTS = [
 	[/^src\/vs\/server\//, 'the server that Positron Web runs on'],
 	[/^src\/vs\/code\/browser\//, 'the web entry point'],
 	[/(\.web(\.[\w-]+)*\.tsx?$|\/browser\/web\.)/, 'web-only workbench code'],
-	[/\/electron-(main|browser|sandbox|utility)\//, 'desktop-only code, which web replaces with a browser fallback'],
+	[/\/electron-(main|browser|sandbox|utility)\//, 'desktop-only code, which web never runs; web runs its browser fallback instead'],
 	[/licen[cs]e[^/]*\.tsx?$/i, 'license code, which Positron Web checks and the desktop app does not'],
 ];
 
@@ -325,22 +334,10 @@ export function webQuestion(hints) {
 	].join('\n');
 }
 
-/** The WEB line of the gate's reply, as parseWindows reads the WINDOWS line. */
+/** The WEB line of the gate's reply, read as parseWindows reads the WINDOWS line. */
 export function parseWeb(text) {
-	if (typeof text !== 'string') {
-		return null;
-	}
-	const line = text.split('\n').reverse().find(l => l.trim().toUpperCase().startsWith('WEB:'));
-	if (!line) {
-		return null;
-	}
-	const rest = line.slice(line.indexOf(':') + 1).trim();
-	if (/^NO\b/i.test(rest)) {
-		return { web: false, note: '' };
-	}
-	const note = /^YES\b/i.test(rest) ? rest.replace(/^YES\s*[-:]?\s*/i, '').trim() : '';
-	// A YES with no stated reason is an excuse, not a decision.
-	return note ? { web: true, note } : null;
+	const answer = parseYesLine(text, 'WEB');
+	return answer && { web: answer.yes, note: answer.note };
 }
 
 /** The summary lines that show the gate's web answer and hints. */
@@ -405,35 +402,28 @@ export const WEB_HELPERS_FILE = '.claude/skills/drive-positron/scripts/launch.sh
 /** Text in that file that shows it takes the web run's connection token (#17822). */
 export const WEB_HELPERS_MARKER = 'DRIVE_POSITRON_WEB_TOKEN';
 
-/** The decline when the gate's answer is Positron Web but the branch's helpers are too old for a web run. */
-const OLD_HELPERS_WEB_REASON = 'This change behaves differently on Positron Web, but this branch\'s test helpers are older than web support. Merge main into the branch and comment /explore again.';
-
 /**
  * What the gate does with its web answer once the branch's helpers are
- * checked, as settleWindows does with Windows: helpers older than web support
- * decline a PR into main, whose author can merge main, and send a PR into any
- * other branch to Linux, with a `note` for the summary. `readHelpers` returns
- * the text of `WEB_HELPERS_FILE`, or null when it cannot be read. An error in
- * the check means Linux, never a decline: a gate bug must not skip a run.
+ * checked: `{ web, note }`. Unlike Windows, web never declines. Linux runs the
+ * same code a web run would, so helpers too old for web, or a failed check,
+ * mean a Linux run, with a `note` for the summary when the helpers are old.
+ * `readHelpers` returns the text of `WEB_HELPERS_FILE`, or null when it cannot be read.
  */
-export function settleWeb(web, readHelpers, baseRef = '', log = console.error) {
+export function settleWeb(web, readHelpers, log = console.error) {
 	if (!web?.web) {
-		return { decline: '', web: false, note: '' };
+		return { web: false, note: '' };
 	}
 	let text;
 	try {
 		text = readHelpers();
 	} catch (err) {
 		log(`[gate] could not check the branch's helpers for web, so the run is on Linux: ${err}`);
-		return { decline: '', web: false, note: '' };
+		return { web: false, note: '' };
 	}
 	if (typeof text === 'string' && text.includes(WEB_HELPERS_MARKER)) {
-		return { decline: '', web: true, note: '' };
+		return { web: true, note: '' };
 	}
-	if ((baseRef || 'main') === 'main') {
-		return { decline: OLD_HELPERS_WEB_REASON, web: false, note: '' };
-	}
-	return { decline: '', web: false, note: `The change behaves differently on Positron Web, but this branch's test helpers are older than web support and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
+	return { web: false, note: 'The change behaves differently on Positron Web, but this branch\'s test helpers are older than web support, so the run is on Linux. Merge main into the branch to run it on web.' };
 }
 
 
@@ -1030,7 +1020,7 @@ export function failedStep(jobs) {
  * The brief's opening instruction. With no focus the target is the diff; a
  * focus is what the person asked to test, so it replaces the diff as the
  * target and the diff stays in the brief as context. A `priority` (the gate's
- * note on what behaves differently on this OS) with no focus keeps the diff as
+ * note on what behaves differently on this platform) with no focus keeps the diff as
  * the target and asks for that to be tested first; a focus wins over it.
  */
 export function buildTaskLine(focus, upstream = null, priority = '') {
@@ -1043,7 +1033,7 @@ export function buildTaskLine(focus, upstream = null, priority = '') {
 		return [
 			'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.',
 			'',
-			'Test this first, because it behaves differently on this OS, then test the other changes:',
+			'Test this first, because it behaves differently on this platform, then test the other changes:',
 			'',
 			`> ${first}`,
 		].join('\n');
