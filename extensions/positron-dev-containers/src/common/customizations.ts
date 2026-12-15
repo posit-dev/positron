@@ -207,7 +207,10 @@ export function hasCustomizations(customizations: EditorCustomizations): boolean
 function applyEdits(text: string, edits: [jsonc.JSONPath, unknown][]): string {
 	const errors: jsonc.ParseError[] = [];
 	const parsed = jsonc.parse(text, errors, { allowTrailingComma: true });
-	let result = (errors.length === 0 && isPlainObject(parsed)) ? text : '{}';
+	if (text.trim() !== '' && (errors.length > 0 || !isPlainObject(parsed))) {
+		throw new Error('The existing file is not valid JSON, so it was left as is');
+	}
+	let result = text.trim() === '' ? '{}' : text;
 	for (const [path, value] of edits) {
 		result = jsonc.applyEdits(result, jsonc.modify(result, path, value, { formattingOptions: FORMATTING }));
 	}
