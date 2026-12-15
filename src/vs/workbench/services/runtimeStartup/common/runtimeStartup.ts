@@ -3450,13 +3450,10 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * @returns True to veto the shutdown, if the user cancelled it.
 	 */
 	private async closeWorkspaceSessions(reason: ShutdownReason): Promise<boolean> {
-		let action: string | undefined = this._configurationService.getValue<string>('kernelSupervisor.shutdownAction');
-		if (reason === ShutdownReason.CLOSE || reason === ShutdownReason.QUIT) {
-			action = await this.askShutdownAction();
-			if (!action) {
-				this._shuttingDown = false;
-				return true;
-			}
+		const action = await this.askShutdownAction(reason);
+		if (!action) {
+			this._shuttingDown = false;
+			return true;
 		}
 
 		if (this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) && action === 'suspend') {
@@ -3466,17 +3463,17 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * When Positron closes with session data in memory and the
-	 * `kernelSupervisor.shutdownAction` setting is `ask`, asks whether to save
-	 * the sessions for next time. If the user asks not to be asked again, the
+	 * When the window closes or loads another workspace with session data in
+	 * memory and the `kernelSupervisor.shutdownAction` setting is `ask`, asks
+	 * whether to save the sessions for next time. If the user asks not to be asked again, the
 	 * answer is recorded in the setting. When the sessions don't fit in the
-	 * space left for suspended sessions, asks only whether to exit anyway:
+	 * space left for suspended sessions, asks only whether to go on anyway:
 	 * the supervisor then stops the sessions.
 	 *
 	 * @returns The shutdown action for this close, or undefined if the user
 	 *   cancelled the close.
 	 */
-	private async askShutdownAction(): Promise<string | undefined> {
+	private async askShutdownAction(reason: ShutdownReason): Promise<string | undefined> {
 		const setting = this._configurationService.getValue<string>('kernelSupervisor.shutdownAction');
 		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) || setting !== 'ask') {
 			return setting;
@@ -3488,10 +3485,15 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		const shortfall = await this.describeSuspendShortfall(sessions);
 		if (shortfall) {
+			const switching = reason === ShutdownReason.LOAD;
 			const exit = await this._positronModalDialogsService.showSimpleModalDialogPrompt(
 				nls.localize('positron.saveSessions.noSpaceTitle', "Your sessions can't be saved"),
-				nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", shortfall),
-				nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
+				switching ?
+					nls.localize('positron.saveSessions.noSpaceSwitchMessage', "{0} If you continue, the data in your sessions will be lost, and they will start fresh next time. Continue anyway?", shortfall) :
+					nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", shortfall),
+				switching ?
+					nls.localize('positron.saveSessions.continueAnyway', "Continue Anyway") :
+					nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
 				nls.localize('positron.saveSessions.cancel', "Cancel"),
 			);
 			return exit ? 'exit' : undefined;

@@ -1757,6 +1757,17 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(showPrompt).not.toHaveBeenCalled();
 		});
 
+		it('asks when the window loads another workspace', async () => {
+			showPrompt.mockImplementation(async options => ({ choice: options.primaryButtonTitle, checked: false }));
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startUsedConsole();
+
+			expect(await close(ShutdownReason.LOAD)).toBe(false);
+
+			expect(showPrompt).toHaveBeenCalledOnce();
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
+		});
+
 		it('does not ask when sessions can\'t be suspended', async () => {
 			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: false }, shutdownAction: 'ask' });
 			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
@@ -1853,6 +1864,18 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				expect(showPrompt).not.toHaveBeenCalled();
 				expect(config.updateValue).not.toHaveBeenCalled();
 				expect(persistedSessionIds()).toEqual([]);
+			});
+
+			it('asks whether to continue anyway when the window loads another workspace', async () => {
+				showSimplePrompt.mockResolvedValue(true);
+				await startLargeConsole(2000);
+
+				expect(await close(ShutdownReason.LOAD)).toBe(false);
+
+				expect(showSimplePrompt.mock.calls[0].slice(1, 3)).toEqual([
+					'Saving your sessions needs about 2KB, but there is only 1000B free on /dev/sda1. If you continue, the data in your sessions will be lost, and they will start fresh next time. Continue anyway?',
+					'Continue Anyway',
+				]);
 			});
 
 			it('keeps the window open when the user cancels', async () => {
