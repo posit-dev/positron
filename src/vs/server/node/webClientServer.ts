@@ -237,7 +237,7 @@ export class WebClientServer {
 		// --- Start PWB: Server proxy support ---
 		this._proxyServer = httpProxy.createProxyServer({});
 		this._proxyServer.on('proxyRes', (res: http.IncomingMessage, req: http.IncomingMessage) => {
-			const base = req.url?.split('/').slice(0, 3).join('/');
+			const base = req.url?.match(/^.*?\/proxy\/[0-9]+/)?.[0];
 			if (res.headers.location && res.headers.location.startsWith('/') && base) {
 				res.headers.location = base + res.headers.location;
 			}
@@ -325,7 +325,7 @@ export class WebClientServer {
 					return serveError(req, res, 403, 'Access to the requested port is forbidden.');
 				}
 
-				let path: string = pathname.replace('/proxy/', 'http://0.0.0.0:');
+				let path: string = this._proxyTarget(pathname);
 
 				// Append query string if it exists
 				if (parsedUrl.search) {
@@ -371,7 +371,7 @@ export class WebClientServer {
 				return;
 			}
 
-			let path: string = parsedUrl.replace('/proxy/', 'http://0.0.0.0:');
+			let path: string = this._proxyTarget(parsedUrl);
 
 			// Append query string if it exists. The caller passes only the pathname, so the query
 			// string must be recovered from req.url; websocket apps like marimo require it
@@ -391,6 +391,20 @@ export class WebClientServer {
 			clientSocket.destroy();
 		}
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Map a `/proxy/<port>/...` path to its localhost target. Upgrades and non-GET requests arrive
+	 * with the server base path still on the path, so drop everything before `/proxy/`.
+	 */
+	private _proxyTarget(pathname: string): string {
+		const basePath = this._basePath.replace(/\/$/, '');
+		if (basePath && pathname.startsWith(`${basePath}/proxy/`)) {
+			pathname = pathname.substring(basePath.length);
+		}
+		return pathname.replace('/proxy/', 'http://0.0.0.0:');
+	}
+	// --- End Positron ---
 
 	/**
 	 * Extract the localhost port number from a `/proxy/<port>/...` path, or undefined if it can't be
