@@ -200,21 +200,30 @@ export function parseGate(text) {
  * is absent, unclear, or a YES with no note; callers then keep the default OS.
  */
 export function parseWindows(text) {
+	const answer = parseYesLine(text, 'WINDOWS');
+	return answer && { windows: answer.yes, note: answer.note };
+}
+
+/**
+ * The first `<label>: YES - <note>` or `<label>: NO` line of the gate's reply,
+ * as `{ yes, note }`. Null when the line is absent, unclear, or a YES with no note.
+ */
+function parseYesLine(text, label) {
 	if (typeof text !== 'string') {
 		return null;
 	}
-	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith('WINDOWS:'));
+	const line = text.split('\n').find(l => l.trim().toUpperCase().startsWith(`${label}:`));
 	if (!line) {
 		return null;
 	}
 	const rest = line.slice(line.indexOf(':') + 1).trim();
 	if (/^NO\b/i.test(rest)) {
-		return { windows: false, note: '' };
+		return { yes: false, note: '' };
 	}
 	if (/^YES\b/i.test(rest)) {
 		const note = rest.replace(/^YES\s*[-:]?\s*/i, '').trim();
 		// A YES with no stated reason is an excuse, not a decision.
-		return note ? { windows: true, note } : null;
+		return note ? { yes: true, note } : null;
 	}
 	return null;
 }
@@ -229,6 +238,116 @@ const ARK_SUBMODULES = ['extensions/positron-r/ark'];
 export function windowsByRule(entries) {
 	const hit = entries.find(e => ARK_SUBMODULES.includes(e.path));
 	return hit ? `\`${hit.path}\` moved: a new Ark binary, built separately for Windows.` : '';
+}
+
+/**
+ * Changed paths that often behave differently on Positron Web than in the
+ * desktop app. A hint for the gate's web question, not a decision.
+ */
+const WEB_PATH_HINTS = [
+	[/^src\/vs\/server\//, 'the server that Positron Web runs on'],
+	[/^src\/vs\/code\/browser\//, 'the web entry point'],
+	[/(\.web(\.[\w-]+)*\.tsx?$|\/browser\/web\.)/, 'web-only workbench code'],
+	[/\/electron-(main|browser|sandbox|utility)\//, 'desktop-only code, which web never runs; web runs its browser fallback instead'],
+	[/licen[cs]e[^/]*\.tsx?$/i, 'license code, which Positron Web checks and the desktop app does not'],
+];
+
+/** Calls in added lines that often behave differently on Positron Web. */
+const WEB_CODE_HINTS = [
+	[/\basExternalUri\b|\bopenExternal\b/, 'opens or maps an external URI'],
+	[/\bauthentication\.getSession\b|\bregisterAuthenticationProvider\b/, 'signs in through an authentication provider'],
+	[/\benv\.clipboard\b|\bIClipboardService\b/, 'uses the clipboard'],
+	[/\bcreateWebviewPanel\b|\bregisterWebviewViewProvider\b|\bwebview\.html\b/, 'renders a webview'],
+	[/\bextensionKind\b/, 'sets where an extension runs'],
+	[/\b(localhost|127\.0\.0\.1)\b|['"`]file:\/\//, 'assumes localhost or a file: URI'],
+];
+
+/**
+ * Where the change touches code that often behaves differently on Positron
+ * Web: one line per changed path or added-line pattern that matches, for the
+ * gate's web question and its summary. `added` maps each changed path to its
+ * added lines. Tests, docs and CI files are never the change under test.
+ */
+export function webHints(entries, added = new Map()) {
+	const hints = [];
+	for (const { path } of entries) {
+		if (!isProductPath(path)) {
+			continue;
+		}
+		const byPath = WEB_PATH_HINTS.find(([re]) => re.test(path));
+		if (byPath) {
+			hints.push(`\`${path}\`: ${byPath[1]}`);
+			continue;
+		}
+		const text = added.get(path) ?? '';
+		const byCode = WEB_CODE_HINTS.filter(([re]) => re.test(text)).map(([, why]) => why);
+		if (byCode.length) {
+			hints.push(`\`${path}\`: ${byCode.join(', ')}`);
+		}
+	}
+	return hints;
+}
+
+/** Each changed path's added lines, from `git diff -U0` output. */
+export function addedLinesByPath(diff) {
+	const added = new Map();
+	let path = null;
+	// Inside a hunk, an added line whose text starts with `++ ` also reads `+++ `.
+	let inHunk = false;
+	for (const line of String(diff ?? '').split('\n')) {
+		if (line.startsWith('diff --git ')) {
+			inHunk = false;
+		} else if (line.startsWith('@@')) {
+			inHunk = true;
+		} else if (!inHunk && line.startsWith('+++ ')) {
+			path = line.startsWith('+++ b/') ? line.slice(6) : null;
+		} else if (path && line.startsWith('+')) {
+			added.set(path, `${added.get(path) ?? ''}${line.slice(1)}\n`);
+		}
+	}
+	return added;
+}
+
+/**
+ * The gate's third question: would Positron Web find a bug this change could
+ * cause that the desktop app would not. A YES runs explore on Positron Web,
+ * unless the Windows answer is also YES.
+ */
+export function webQuestion(hints) {
+	return [
+		'Then answer a third question: would a run on Positron Web (the server and a browser window, as Posit Workbench users get it) find a bug this change could cause that a run of the desktop app on Linux would not?',
+		'',
+		'- Answer YES only when you can name the changed code that a web user would see behave differently, and the risk there is larger than what the desktop app would show.',
+		'- A shared code path that the desktop app also runs is NO, even if it is UI.',
+		'- "This may matter on web" is not evidence. Name the code, or answer NO.',
+		'- Code that runs only on Positron Web is YES, and never a reason to answer NOT TESTABLE.',
+		'- Use the rows of the platform table above that name web.',
+		...(hints.length ? ['', 'These changed files touch code that often behaves differently on web. Read them before you answer, but they decide nothing on their own:', '', ...hints.map(h => `- ${h}`)] : []),
+		'',
+		'Write it on the third line of your reply:',
+		'',
+		'WEB: YES - <the code that behaves differently on web>',
+		'',
+		'or',
+		'',
+		'WEB: NO',
+	].join('\n');
+}
+
+/** The WEB line of the gate's reply, read as parseWindows reads the WINDOWS line. */
+export function parseWeb(text) {
+	const answer = parseYesLine(text, 'WEB');
+	return answer && { web: answer.yes, note: answer.note };
+}
+
+/** The summary lines that show the gate's web answer and hints. */
+export function renderWebRecord(web, hints) {
+	const answer = web === null ? 'no clear answer' : web.web ? `YES - ${cleanNote(web.note)}` : 'NO';
+	return [
+		`**Positron Web answer:** ${answer}`,
+		...(hints.length ? ['', `Web hints: ${hints.join('; ')}`] : []),
+		'',
+	].join('\n');
 }
 
 /** The branch's helper script that shows whether it has the Windows fixes, relative to the repo root. */
@@ -276,6 +395,37 @@ export function settleWindows(windows, readHelpers, baseRef = '', log = console.
 	}
 	return { decline: '', windows: { windows: false, note: '' }, note: `The change behaves differently on Windows, but this branch's test helpers are older than the Windows fixes and it targets ${cleanNote(baseRef)}, not main, so the run is on Linux.` };
 }
+
+/** The branch's helper script that shows whether it can launch Positron Web, relative to the repo root. */
+export const WEB_HELPERS_FILE = '.claude/skills/drive-positron/scripts/launch.sh';
+
+/** Text in that file that shows it takes the web run's connection token (#17822). */
+export const WEB_HELPERS_MARKER = 'DRIVE_POSITRON_WEB_TOKEN';
+
+/**
+ * What the gate does with its web answer once the branch's helpers are
+ * checked: `{ web, note }`. Unlike Windows, web never declines. Linux runs the
+ * same code a web run would, so helpers too old for web, or a failed check,
+ * mean a Linux run, with a `note` for the summary when the helpers are old.
+ * `readHelpers` returns the text of `WEB_HELPERS_FILE`, or null when it cannot be read.
+ */
+export function settleWeb(web, readHelpers, log = console.error) {
+	if (!web?.web) {
+		return { web: false, note: '' };
+	}
+	let text;
+	try {
+		text = readHelpers();
+	} catch (err) {
+		log(`[gate] could not check the branch's helpers for web, so the run is on Linux: ${err}`);
+		return { web: false, note: '' };
+	}
+	if (typeof text === 'string' && text.includes(WEB_HELPERS_MARKER)) {
+		return { web: true, note: '' };
+	}
+	return { web: false, note: 'The change behaves differently on Positron Web, but this branch\'s test helpers are older than web support, so the run is on Linux. Merge main into the branch to run it on web.' };
+}
+
 
 /** A model-written note as one line of at most 500 characters, safe to write as one `$GITHUB_OUTPUT` value. */
 export function cleanNote(note) {
@@ -418,7 +568,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
-		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows. The Windows machine has the same languages and services.'] : []),
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
@@ -449,9 +599,11 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		...(missing.length ? [`- Not set in this run: ${missing.map(n => `\`$${n}\``).join(', ')}. Treat anything that needs one as not available.`] : []),
 		'',
 		'Not available, and not installable in this run:',
-		web
-			? '- Positron desktop (Electron), and any browser other than the Chromium window.'
-			: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
+		eitherOs
+			? '- Any browser other than the Electron app or the web run\'s Chromium window.'
+			: web
+				? '- Positron desktop (Electron), and any browser other than the Chromium window.'
+				: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
 		windows
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
 			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
@@ -760,13 +912,18 @@ function autoRunNote(verb) {
 	return `\n> ${verb} automatically when this PR became ready for review.`;
 }
 
+/** The OSes the gate picks, as its "Why ...?" block names them. */
+const OS_NAMES = { windows: 'Windows', web: 'Positron Web' };
+
 /**
- * The collapsed "Why Windows?" block for the gate's `note`, or '' when the run
- * is not on Windows or there is no note. The note is model text from the PR's
- * own words, so it is cleaned as a decline reason is and held to one line.
+ * The collapsed "Why Windows?" or "Why Positron Web?" block for the gate's
+ * `note`, or '' when the gate did not pick the run's OS or there is no note.
+ * The note is model text from the PR's own words, so it is cleaned as a
+ * decline reason is and held to one line.
  */
-function whyWindows(os, note) {
-	const text = os === 'windows' ? cleanNote(cleanReason(note)) : '';
+function whyOs(os, note) {
+	const name = OS_NAMES[os];
+	const text = name ? cleanNote(cleanReason(note)) : '';
 	if (!text) {
 		return '';
 	}
@@ -776,7 +933,7 @@ function whyWindows(os, note) {
 		.replace(/^\d+(?=[.)](?:\s|$))/, '$&\\')
 		// test-exploratory.yml's busy_run reads a newline then `Focus: ` as a focused run.
 		.replace(/^(?=Focus: )/, '\u200b');
-	return `\n<details><summary>Why Windows?</summary>\n\n${safe}\n\n</details>`;
+	return `\n<details><summary>Why ${name}?</summary>\n\n${safe}\n\n</details>`;
 }
 
 /**
@@ -802,9 +959,9 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
 	const focusLine = focus ? `Focus: ${focus}\n\n` : '';
-	const windowsBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyWindows(os, osNote);
+	const osBlock = ['declined', 'refused', 'outdated'].includes(state) ? '' : whyOs(os, osNote);
 	// An auto-run's comment says it was automatic, except its report, which carries a hidden marker instead.
-	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(windowsBlock ? [windowsBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
+	const comment = (lines, tail = '') => `${COMMENT_MARKER}\n${title}\n\n${focusLine}${[...lines, ...(osBlock ? [osBlock] : []), ...(autoRun && tail ? [tail] : [])].join('\n')}\n`;
 	if (state === 'running') {
 		return comment(['Off exploring, back soon\u2026', run], autoRunNote('Started'));
 	}
@@ -863,7 +1020,7 @@ export function failedStep(jobs) {
  * The brief's opening instruction. With no focus the target is the diff; a
  * focus is what the person asked to test, so it replaces the diff as the
  * target and the diff stays in the brief as context. A `priority` (the gate's
- * note on what behaves differently on this OS) with no focus keeps the diff as
+ * note on what behaves differently on this platform) with no focus keeps the diff as
  * the target and asks for that to be tested first; a focus wins over it.
  */
 export function buildTaskLine(focus, upstream = null, priority = '') {
@@ -876,7 +1033,7 @@ export function buildTaskLine(focus, upstream = null, priority = '') {
 		return [
 			'Read the diff to work out what the change is meant to do as a user would describe it, and what its blast radius is. Then explore that, as a user, and report genuine problems.',
 			'',
-			'Test this first, because it behaves differently on this OS, then test the other changes:',
+			'Test this first, because it behaves differently on this platform, then test the other changes:',
 			'',
 			`> ${first}`,
 		].join('\n');
