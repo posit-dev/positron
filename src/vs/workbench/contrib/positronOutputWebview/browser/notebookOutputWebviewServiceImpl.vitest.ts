@@ -19,7 +19,7 @@ import { INotebookRendererInfo, RendererMessagingSpec } from '../../notebook/com
 import { ILanguageRuntimeMessageWebOutput } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { PositronNotebookOutputWebviewService } from './notebookOutputWebviewServiceImpl.js';
-import { FILL_VIEWPORT_CSS } from './fillViewport.js';
+import { FILL_VIEWPORT_HEAD } from './fillViewport.js';
 
 describe('PositronNotebookOutputWebviewService', () => {
 	ensureNoLeakedDisposables();
@@ -125,7 +125,7 @@ describe('PositronNotebookOutputWebviewService', () => {
 			await create[entry](service, fillViewport);
 
 			expect(htmls).toHaveLength(1);
-			expect(htmls[0].includes(FILL_VIEWPORT_CSS)).toBe(expected);
+			expect(htmls[0].includes(FILL_VIEWPORT_HEAD)).toBe(expected);
 		});
 	});
 });
