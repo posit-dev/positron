@@ -18,6 +18,7 @@ import { ExtensionIdentifier } from '../../../../platform/extensions/common/exte
 import { INotebookRendererInfo, RendererMessagingSpec } from '../../notebook/common/notebookCommon.js';
 import { ILanguageRuntimeMessageWebOutput } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IPositronRenderMessage } from '../../notebook/browser/view/renderers/webviewMessages.js';
 import { PositronNotebookOutputWebviewService } from './notebookOutputWebviewServiceImpl.js';
 import { FILL_VIEWPORT_CSS } from './fillViewport.js';
 
@@ -94,13 +95,13 @@ describe('PositronNotebookOutputWebviewService', () => {
 				stubInterface<INotebookRendererMessagingService>({ getScoped: () => stubInterface({}) }),
 				stubInterface<ILogService>({}),
 				stubInterface<IInstantiationService>({
-					createInstance: (() => ({ onDidInitialize: Event.None, dispose() { } })) as IInstantiationService['createInstance'],
+					createInstance: (() => ({ dispose() { } })) as IInstantiationService['createInstance'],
 				}),
 			);
 			return { service, htmls };
 		};
 
-		const output = stubInterface<ILanguageRuntimeMessageWebOutput>({ id: 'output-1', data: { 'text/html': '' }, resource_roots: [] });
+		const output = stubInterface<ILanguageRuntimeMessageWebOutput>({ id: 'output-1', data: { 'text/html': '' }, metadata: {}, resource_roots: [] });
 		const create = {
 			single: (service: PositronNotebookOutputWebviewService, fillViewport?: boolean) => service.createNotebookOutputWebview({
 				id: 'output-1',
@@ -126,6 +127,75 @@ describe('PositronNotebookOutputWebviewService', () => {
 
 			expect(htmls).toHaveLength(1);
 			expect(htmls[0].includes(FILL_VIEWPORT_CSS)).toBe(expected);
+		});
+	});
+
+	describe('render messages', () => {
+		it('draws prerequisite outputs before the display output, each with its own renderer', async () => {
+			const rendererFor = (mimeType: string) => mimeType === 'application/javascript' ? 'js-renderer' : 'vega-renderer';
+			const renderer = (id: string) => stubInterface<INotebookRendererInfo>({
+				id,
+				extensionId: new ExtensionIdentifier(`${id}.ext`),
+				entrypoint: { path: URI.file(`/${id}/index.js`), extends: undefined },
+				messaging: RendererMessagingSpec.Never,
+			});
+			let getRenderMessages: (() => readonly IPositronRenderMessage[]) | undefined;
+			const service = new PositronNotebookOutputWebviewService(
+				stubInterface<IWebviewService>({
+					createWebviewOverlay: () => stubInterface<IOverlayWebview>({ setHtml() { } }),
+				}),
+				stubInterface<INotebookService>({
+					getMimeTypeInfo: (_viewType, _kernel, mimeTypes) =>
+						mimeTypes.map(mimeType => ({ mimeType, rendererId: rendererFor(mimeType), isTrusted: true })),
+					getRendererInfo: renderer,
+					getRenderers: () => [],
+				}),
+				stubInterface<IWorkspaceTrustManagementService>({ isWorkspaceTrusted: () => true }),
+				stubInterface<INotebookRendererMessagingService>({ getScoped: () => stubInterface({}) }),
+				stubInterface<ILogService>({}),
+				stubInterface<IInstantiationService>({
+					createInstance: ((_ctor: unknown, options: { getRenderMessages?: () => readonly IPositronRenderMessage[] }) => {
+						getRenderMessages = options.getRenderMessages;
+						return { dispose() { } };
+					}) as IInstantiationService['createInstance'],
+				}),
+			);
+
+			await service.createMultiMessageWebview({
+				runtimeId: 'session-1',
+				preReqMessages: [stubInterface<ILanguageRuntimeMessageWebOutput>({
+					id: 'library', data: { 'application/javascript': 'loadLibrary()' }, metadata: {}, resource_roots: [],
+				})],
+				displayMessage: stubInterface<ILanguageRuntimeMessageWebOutput>({
+					id: 'chart', data: { 'application/vnd.vegalite.v5+json': { mark: 'bar' } }, metadata: {}, resource_roots: [],
+				}),
+			});
+
+			const decoder = new TextDecoder();
+			expect(getRenderMessages?.().map(m => ({
+				outputId: m.outputId,
+				elementId: m.elementId,
+				rendererId: m.rendererId,
+				mimeType: m.mimeType,
+				value: decoder.decode(m.valueBytes),
+			}))).toMatchInlineSnapshot(`
+				[
+				  {
+				    "elementId": "positron-container-0",
+				    "mimeType": "application/javascript",
+				    "outputId": "library",
+				    "rendererId": "js-renderer",
+				    "value": "loadLibrary()",
+				  },
+				  {
+				    "elementId": "positron-container-1",
+				    "mimeType": "application/vnd.vegalite.v5+json",
+				    "outputId": "chart",
+				    "rendererId": "vega-renderer",
+				    "value": "{"mark":"bar"}",
+				  },
+				]
+			`);
 		});
 	});
 });
