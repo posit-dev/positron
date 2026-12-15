@@ -2558,12 +2558,13 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							return false;
 						}
 
-						// Invalid, or all whitespace: execute the whole text so
-						// the interpreter surfaces any error / echoes a prompt.
-						// A caller with an execution ID tracks that one execution
-						// to its end, so its code can't become several executions.
+						// Execute the whole text when it's invalid or all
+						// whitespace, so the interpreter surfaces any error or
+						// echoes a prompt, and when the caller has an execution
+						// ID, because the caller tracks that one execution to
+						// its end.
 						if (fragments.invalid || fragments.fragments.length === 0 ||
-							(pendingExecutionId !== undefined && fragments.fragments.length > 1)) {
+							pendingExecutionId !== undefined) {
 							executeWhole();
 							return true;
 						}

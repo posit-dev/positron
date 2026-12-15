@@ -424,15 +424,18 @@ describe('PositronConsoleInstance.enqueueCode (execution ID)', () => {
 		return executed;
 	}
 
-	it('runs multi-statement code as one execution when the caller gives an execution ID', async () => {
+	it.each([
+		['one statement', 'shiny::runApp("app")', threeStatements.slice(0, 1)],
+		['multi-statement code', 'setwd("app")\nshiny::devmode()\nshiny::runApp("app")', threeStatements],
+	])('runs %s as one execution with the execution ID that the caller gives', async (_name, code, boundaries) => {
 		const { instance, languageFeaturesService } = createInstance(disposables);
-		registerBoundaryProvider(disposables, languageFeaturesService, threeStatements);
+		registerBoundaryProvider(disposables, languageFeaturesService, boundaries);
 		const executed = executions(instance);
 
-		await instance.enqueueCode('setwd("app")\nshiny::devmode()\nshiny::runApp("app")', { source: CodeAttributionSource.Extension },
+		await instance.enqueueCode(code, { source: CodeAttributionSource.Extension },
 			false, RuntimeCodeExecutionMode.Interactive, undefined, 'exec-1');
 
-		expect(executed).toEqual([{ id: 'exec-1', code: 'setwd("app")\nshiny::devmode()\nshiny::runApp("app")' }]);
+		expect(executed).toEqual([{ id: 'exec-1', code }]);
 	});
 
 	it('runs multi-statement code statement by statement when the caller gives no execution ID', async () => {
