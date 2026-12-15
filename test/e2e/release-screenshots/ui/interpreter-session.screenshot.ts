@@ -9,7 +9,7 @@ import { join } from 'path';
 import { Application } from '../../infra';
 import { test } from '../../tests/_test.setup';
 import { captureFullWindow } from '../_helpers/screenshot-utils';
-import { overrideRuntimeLabel, overrideWorkspaceName, prepareForScreenshot, setScreenshotWindowSize, unhoverAll, waitForStableUI } from '../_helpers/layout-utils';
+import { overrideRuntimeLabel, overrideWorkspaceName, prepareForScreenshot, setScreenshotWindowSize, stopRuntimeLabelOverride, unhoverAll, waitForStableUI } from '../_helpers/layout-utils';
 import { annotate, clearAnnotations } from '../_helpers/annotate-utils';
 
 const ANNOTATION_COLOR = '#dc2626';
@@ -70,6 +70,7 @@ test.use({
 
 test.afterEach(async ({ page, hotKeys, cleanup }) => {
 	await page.keyboard.press('Escape');
+	await stopRuntimeLabelOverride(page);
 	await clearAnnotations(page);
 	await hotKeys.closeAllEditors();
 	await cleanup.removeTestFiles(['data_types.R', 'scatter.py']);
@@ -186,9 +187,12 @@ test.describe('Release Screenshots - Interpreter Session', () => {
 	test('Release Screenshot - active-interpreter-session.png', async ({ app, page, openFile }) => {
 		await setUpStartSessionLayout(app, page, openFile);
 
-		// capture screenshot
+		// capture screenshot. Keep rewriting the labels: the picker button and
+		// the console session list re-render on their own, which undoes a
+		// one-time rewrite and leaves the outline sized for the wrong label.
 		await prepareForScreenshot(app, page);
-		await overrideRuntimeLabel(page);
+		await waitForStableUI(page);
+		await overrideRuntimeLabel(page, undefined, { persist: true });
 		await overridePythonPaths(page);
 		await overrideWorkspaceName(page, 'test-files', 'my-project');
 		await annotate(page, [
@@ -222,7 +226,7 @@ test.describe('Release Screenshots - Interpreter Session', () => {
 		// re-renders the picker button, which undoes an earlier rewrite.
 		await unhoverAll(page);
 		await waitForStableUI(page);
-		await overrideRuntimeLabel(page, undefined, { extraSelectors: ['.quick-input-widget'] });
+		await overrideRuntimeLabel(page, undefined, { extraSelectors: ['.quick-input-widget'], persist: true });
 		await overridePythonPaths(page);
 		await overrideWorkspaceName(page, 'test-files', 'my-project');
 		// annotate() takes CSS selectors, which cannot match on text, so tag the
@@ -288,7 +292,7 @@ test.describe('Release Screenshots - Interpreter Session', () => {
 		// The picker button can re-render after prepareForScreenshot rewrites its
 		// label, so rewrite it again right before the capture.
 		await waitForStableUI(page);
-		await overrideRuntimeLabel(page);
+		await overrideRuntimeLabel(page, undefined, { persist: true });
 		await overridePythonPaths(page);
 		await annotate(page, [
 			{ selector: 'button:has(.top-action-bar-session-picker-face)', label: '', color: ANNOTATION_COLOR, padding: 2 },

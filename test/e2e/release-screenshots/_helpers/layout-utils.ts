@@ -219,14 +219,17 @@ export async function waitForStableUI(page: Page, ms = 250): Promise<void> {
  * an open session picker menu.
  *
  * Call this AFTER `waitForStableUI` so any in-flight re-renders don't undo
- * the rewrite before the screenshot fires.
+ * the rewrite before the screenshot fires. Some surfaces re-render on their
+ * own (the console session list updates its CPU and memory numbers every
+ * second), so pass `persist: true` to keep rewriting the labels until
+ * `stopRuntimeLabelOverride` is called.
  */
 export async function overrideRuntimeLabel(
 	page: Page,
 	displayVersion: string = '3.13.5',
-	opts?: { extraSelectors?: string[] },
+	opts?: { extraSelectors?: string[]; persist?: boolean },
 ): Promise<void> {
-	await page.evaluate(({ displayVersion, extraSelectors }) => {
+	await page.evaluate(({ displayVersion, extraSelectors, persist }) => {
 		const SELECTORS = [
 			'.top-action-bar-session-picker-face',
 			'.plot-session-name',
@@ -238,19 +241,44 @@ export async function overrideRuntimeLabel(
 		];
 		const PATTERN = /Python\s+[\d.]+\s+\([^)]+\)/g;
 		const REPLACEMENT = `Python ${displayVersion} (Venv: .venv)`;
-		for (const sel of SELECTORS) {
-			for (const root of document.querySelectorAll(sel)) {
-				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-				let node: Node | null;
-				while ((node = walker.nextNode())) {
-					const t = node as Text;
-					if (t.nodeValue && t.nodeValue.includes('Python ')) {
-						t.nodeValue = t.nodeValue.replace(PATTERN, REPLACEMENT);
+		const rewrite = () => {
+			for (const sel of SELECTORS) {
+				for (const root of document.querySelectorAll(sel)) {
+					const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+					let node: Node | null;
+					while ((node = walker.nextNode())) {
+						const t = node as Text;
+						if (t.nodeValue && t.nodeValue.includes('Python ')) {
+							const next = t.nodeValue.replace(PATTERN, REPLACEMENT);
+							// Only write on a change, so the observer below settles.
+							if (next !== t.nodeValue) {
+								t.nodeValue = next;
+							}
+						}
 					}
 				}
 			}
+		};
+		rewrite();
+		if (persist) {
+			const w = window as Window & { __screenshotLabelObserver?: MutationObserver };
+			w.__screenshotLabelObserver?.disconnect();
+			w.__screenshotLabelObserver = new MutationObserver(rewrite);
+			w.__screenshotLabelObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
 		}
-	}, { displayVersion, extraSelectors: opts?.extraSelectors ?? [] });
+	}, { displayVersion, extraSelectors: opts?.extraSelectors ?? [], persist: opts?.persist ?? false });
+}
+
+/**
+ * Stop the label rewrite that `overrideRuntimeLabel(..., { persist: true })`
+ * started. Safe to call when no rewrite is running.
+ */
+export async function stopRuntimeLabelOverride(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const w = window as Window & { __screenshotLabelObserver?: MutationObserver };
+		w.__screenshotLabelObserver?.disconnect();
+		w.__screenshotLabelObserver = undefined;
+	});
 }
 
 /**
