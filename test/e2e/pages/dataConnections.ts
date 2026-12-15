@@ -235,7 +235,7 @@ export class DataConnections {
 			const field = this.dialog.locator(PARAMETER_FIELD).filter({
 				has: this.code.driver.currentPage.getByText(label, { exact: true })
 			});
-			await expect(field.getByRole('alert')).toContainText(message);
+			await expect(field.getByRole('alert')).toContainText(message, { timeout: this.actionTimeout });
 		});
 	}
 
@@ -244,7 +244,7 @@ export class DataConnections {
 	 */
 	async cancel(): Promise<void> {
 		await this.dialog.getByRole('button', { name: 'Cancel' }).click();
-		await expect(this.dialog).toBeHidden();
+		await expect(this.dialog).toBeHidden({ timeout: this.actionTimeout });
 	}
 
 	/**
@@ -347,7 +347,7 @@ export class DataConnections {
 	 */
 	async copyConnectionCode(): Promise<void> {
 		await this.connectWithDialog.getByRole('button', { name: 'Copy' }).click();
-		await expect(this.connectWithDialog).toBeHidden();
+		await expect(this.connectWithDialog).toBeHidden({ timeout: this.actionTimeout });
 	}
 
 	/**

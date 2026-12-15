@@ -94,11 +94,11 @@ test.describe('Managed Credentials - Azure PostgreSQL', {
 
 			// The editor in the dialog wraps and virtualizes long lines, so read the code from Copy.
 			const variants = [
-				{ language: 'Python', variant: 'psycopg2', tokenCall: `get_delegated_azure_token("${tokenResource}")` },
-				{ language: 'Python', variant: 'SQLAlchemy', tokenCall: `get_delegated_azure_token("${tokenResource}")` },
-				{ language: 'R', variant: undefined, tokenCall: `getDelegatedAzureToken("${tokenResource}")` },
+				{ language: 'Python', variant: 'psycopg2', connectCall: 'psycopg2.connect(', tokenCall: `get_delegated_azure_token("${tokenResource}")` },
+				{ language: 'Python', variant: 'SQLAlchemy', connectCall: 'sa.create_engine(', tokenCall: `get_delegated_azure_token("${tokenResource}")` },
+				{ language: 'R', variant: undefined, connectCall: 'dbConnect(', tokenCall: `getDelegatedAzureToken("${tokenResource}")` },
 			];
-			for (const { language, variant, tokenCall } of variants) {
+			for (const { language, variant, connectCall, tokenCall } of variants) {
 				await test.step(`${language}: ${variant ?? 'DBI'}`, async () => {
 					await dataConnections.openConnectWith(connectionName, language);
 					if (variant) {
@@ -109,7 +109,8 @@ test.describe('Managed Credentials - Azure PostgreSQL', {
 
 					await expect.poll(() => clipboard.getClipboardText()).toContain(tokenCall);
 					const code = await clipboard.getClipboardText() ?? '';
-					expect(code).toContain(entraUser);
+					expect(code).toContain(connectCall);
+					expect(code, 'The user name comes from the delegated token, so a failed token fetch leaves it out').toContain(entraUser);
 					expect(code).toContain('verify-full');
 					expect(code).not.toMatch(jwt);
 				});
