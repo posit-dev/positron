@@ -40,8 +40,9 @@
 	outline-offset: -1px;
 }
 
+/* Outline the focused row in every theme, as upstream lists do. */
 .variable-group.focused.selected {
-	outline-style: solid;
+	outline: 1px solid var(--vscode-list-focusOutline, transparent);
 }
 
 .variable-group .expand-collapse-area {

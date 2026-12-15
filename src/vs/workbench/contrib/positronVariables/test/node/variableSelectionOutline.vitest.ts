@@ -35,19 +35,20 @@ function outlineFor(cssFile: string, className: string): Record<string, string> 
 }
 
 describe('Variables selection outline', () => {
-	// High contrast themes leave the selection backgrounds undefined, so the outline is the
-	// only thing that shows which row is selected.
+	// The selected row in a focused list gets the list focus outline in every theme. High
+	// contrast themes leave the selection backgrounds undefined, so they also outline the
+	// selected row while the list does not have focus.
 	test.each([
 		['variableItem.css', 'variable-item'],
 		['variableGroup.css', 'variable-group'],
-	])('%s outlines selected rows with the high contrast border', (cssFile, rowClass) => {
+	])('%s outlines the focused row and, in high contrast, the selected row', (cssFile, rowClass) => {
 		expect({
 			selected: outlineFor(cssFile, `${rowClass} selected`),
 			focusedSelected: outlineFor(cssFile, `${rowClass} focused selected`),
 			unselected: outlineFor(cssFile, rowClass),
 		}).toEqual({
 			selected: { 'outline': '1px dotted var(--vscode-contrastActiveBorder, transparent)', 'outline-offset': '-1px' },
-			focusedSelected: { 'outline': '1px dotted var(--vscode-contrastActiveBorder, transparent)', 'outline-offset': '-1px', 'outline-style': 'solid' },
+			focusedSelected: { 'outline': '1px solid var(--vscode-list-focusOutline, transparent)', 'outline-offset': '-1px' },
 			unselected: {},
 		});
 	});
