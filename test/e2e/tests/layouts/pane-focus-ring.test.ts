@@ -165,6 +165,8 @@ test.describe('Pane Focus Ring', {
 			await settings.set({ 'workbench.colorTheme': 'Dark+' });
 			await expect(workbench).toHaveClass(/(^|\s)vscode-theme-defaults-themes-dark_plus-json(\s|$)/);
 			await layouts.resizeAuxiliaryBar({ x: 20 });
+			// The drag leaves the mouse on the sash, which draws a blue line along the pane's left edge.
+			await page.mouse.move(0, 0);
 			await settings.set({ 'workbench.colorTheme': 'Dark Modern' });
 			await expect(workbench).toHaveClass(/(^|\s)vscode-theme-defaults-themes-dark_modern-json(\s|$)/);
 
