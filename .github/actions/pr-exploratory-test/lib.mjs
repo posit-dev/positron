@@ -578,7 +578,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 				? '- Positron Web on Linux, compiled from the branch: its server and a Chromium window on it, in a disposable container you run as root.'
 				: '- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
-			'- Environment Modules, once you install it: `.harness/.claude/skills/drive-positron/scripts/env-modules.sh` (the harness copy; the branch may not have it) installs it and writes a modulefile for each interpreter you name. Lmod is not available.',
+			'- Environment Modules, on Linux only and once you install it: `.harness/.claude/skills/drive-positron/scripts/env-modules.sh` (the harness copy; the branch may not have it) installs it and writes a modulefile for each interpreter you name. Lmod is not available.',
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',

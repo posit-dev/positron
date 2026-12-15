@@ -54,7 +54,7 @@ while [[ $# -gt 0 ]]; do
 		-h|--help) exec node "$DIR/dp.ts" help "$0" ;;
 		-*) usage_error "unknown flag $1" ;;
 		*)
-			[[ "$1" =~ ^[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+=/[^{}]*$ ]] || usage_error "give a module as NAME/VERSION=BINDIR with an absolute BINDIR, not $1"
+			[[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._+-]*=/[^{}\\]*$ ]] || usage_error "give a module as NAME/VERSION=BINDIR with an absolute BINDIR, not $1"
 			SPECS+=("$1"); shift ;;
 	esac
 done
@@ -86,8 +86,10 @@ for spec in ${SPECS[@]+"${SPECS[@]}"}; do
 done
 
 # A login shell, as Positron uses: what it finds here is what the product finds.
-VERSION=$(bash -lc 'module --version' 2>&1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1)
-[[ -n "$VERSION" ]] || fail "a login shell has no module command after sourcing $INIT"
+bash -lc 'type module' >/dev/null 2>&1 || fail "a login shell has no module command after sourcing $INIT"
+# An inherited MODULEPATH wins over the modulespath file, so the file alone proves nothing.
+bash -lc 'printf "%s\n" ":$MODULEPATH:"' 2>/dev/null | grep -qF ":$MODULEFILES:" || fail "$MODULEFILES is not on a login shell's MODULEPATH"
+VERSION=$(bash -lc 'module --version' 2>&1 | sed -n 's/.*Modules Release \([0-9][0-9.]*\).*/\1/p' | head -n 1)
 # The names under our directory in `module avail -t`: its "DIR:" line to the next blank one.
 MODULES=$(bash -lc 'module avail -t' 2>&1 | awk -v d="$MODULEFILES:" '$0 == d { on = 1; next } on && /^$/ { exit } on' | jq -Rcn '[inputs]')
 for spec in ${SPECS[@]+"${SPECS[@]}"}; do

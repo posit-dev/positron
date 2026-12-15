@@ -26,7 +26,7 @@ function run(args: string[], ci = 'true') {
 }
 
 test('a module that is not NAME/VERSION=BINDIR is a usage error', () => {
-	for (const bad of ['python', 'python/3.13', 'python/3.13=bin', 'a b/1=/usr/bin', 'python/3.13=/opt/{x}']) {
+	for (const bad of ['python', 'python/3.13', 'python/3.13=bin', 'a b/1=/usr/bin', 'python/3.13=/opt/{x}', '../x=/usr/bin', 'python/.3=/usr/bin', 'x/1=/opt/odd\\']) {
 		const r = run([bad]);
 		assert.equal(r.status, 2, bad);
 		assert.match(r.json.error, /NAME\/VERSION=BINDIR/, bad);
@@ -42,7 +42,9 @@ test('it refuses outside CI, whatever the machine', () => {
 	}
 });
 
-test('it refuses before it changes the machine', { skip: existsSync('/etc/profile.d/modules.sh') && 'Environment Modules is installed here' }, () => {
+// Never as root on Linux: with CI set, nothing else stops the install.
+const wouldInstall = process.platform === 'linux' && process.getuid?.() === 0;
+test('it refuses before it changes the machine', { skip: (wouldInstall && 'root on Linux: it would install') || (existsSync('/etc/profile.d/modules.sh') && 'Environment Modules is installed here') }, () => {
 	const r = run([]);
 	assert.equal(r.status, 1);
 	assert.match(r.json.error, process.platform === 'linux' ? /needs root|no apt-get/ : /Linux only/);
