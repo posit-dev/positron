@@ -19,6 +19,7 @@
 #             [--reuse-profile <run dir>]
 #             [--clone-extensions] [--full] [--no-default-app-args]
 #             [--keep-first-run-prompts] [--keep-dev-reload-key] [--no-pyrefly]
+#             [--workspace-trust]
 #             [--pass-env <NAME>]...
 #             [-- <extra code.sh args>]
 #   launch.sh -- --folder-uri file:///private/tmp/ws --log debug
@@ -42,11 +43,18 @@
 #                       argument follows a separate URL-like one.
 #   --log debug         Without it the "[Runtime startup] Phase changed" lines
 #                       are missing, and code.log has no logsPath: line.
+#   --force-device-scale-factor=2
+#                       A HiDPI window: devicePixelRatio 2 on any display, such
+#                       as CI's, which is at 1. The window keeps its size in
+#                       device pixels, so where the display is at 1 it is half
+#                       as wide and tall in CSS pixels. Screenshots stay in CSS
+#                       pixels.
 #
 # App arguments the launcher supplies (repeat one after `--` to override it):
 #   --disable-workspace-trust  without it a fresh profile starts in restricted
 #                       mode with extensions off, and an empty interpreter
-#                       picker looks like a product bug
+#                       picker looks like a product bug; --workspace-trust
+#                       leaves out this one alone
 #   --use-mock-keychain keeps the OS keychain out (a GitHubLoginFailed log line
 #                       is expected)
 #   --password-store=basic  (Linux) keeps the "An OS keyring couldn't be
@@ -143,6 +151,12 @@
 #                       the disposable profile, so the key does what it does for
 #                       users. The palette's Reload Window and window.sh reload
 #                       work either way.
+#   --workspace-trust   Leave workspace trust on, to test Restricted Mode: the
+#                       folder opens untrusted, with no session and most
+#                       extensions off. To trust it, run palette-run.sh
+#                       'Workspaces: Manage Workspace Trust', then ui.sh click
+#                       button Trust --in dialog. Default: trust is off, so
+#                       every folder is trusted.
 #   --no-pyrefly        Disable the Pyrefly extension (meta.pyrefly), which gives
 #                       Python files hover, completions, outline and diagnostics,
 #                       through the same `extensions.allowed` entry the e2e tests
@@ -357,6 +371,16 @@ AUTOMATION_ARGS=(--use-mock-keychain --disable-workspace-trust --skip-welcome
 if [[ "$(uname -s)" == Linux ]]; then
 	AUTOMATION_ARGS+=(--password-store=basic)
 fi
+WORKSPACE_TRUST=0
+
+# Takes --disable-workspace-trust out of AUTOMATION_ARGS, for --workspace-trust.
+keep_workspace_trust() {
+	local kept=() arg
+	for arg in "${AUTOMATION_ARGS[@]}"; do
+		[[ "$arg" == --disable-workspace-trust ]] || kept+=("$arg")
+	done
+	AUTOMATION_ARGS=("${kept[@]}")
+}
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -373,6 +397,7 @@ while [[ $# -gt 0 ]]; do
 		--no-default-app-args) DEFAULT_APP_ARGS=0; shift ;;
 		--keep-first-run-prompts) FIRST_RUN_PROMPTS=1; shift ;;
 		--keep-dev-reload-key) DEV_RELOAD_KEY=1; shift ;;
+		--workspace-trust) WORKSPACE_TRUST=1; shift ;;
 		--no-pyrefly) NO_PYREFLY=1; shift ;;
 		--pass-env) [[ -n "${2-}" ]] || usage_error "$1 needs a value"; PASS_ENV+=(--keep "$2"); shift 2 ;;
 		--reuse-profile) REUSE="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
@@ -382,6 +407,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 join_uri_args ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+[[ "$WORKSPACE_TRUST" == "1" ]] && keep_workspace_trust
 
 if [[ "$WEB" == "1" ]]; then
 	[[ "$IS_WINDOWS" == "1" ]] && usage_error "--web runs on macOS and Linux only"
@@ -793,7 +819,7 @@ if [[ "$WEB" == "1" ]]; then
 	SERVER_ARGS=(--host 127.0.0.1 --port "$SERVER_PORT" --connection-token "$TOKEN"
 		--user-data-dir "$DEST_UDD" --extensions-dir "$EXT_DIR" --logsPath "$RUN_DIR/logs"
 		--disable-telemetry --disable-experiments --accept-server-license-terms)
-	[[ "$DEFAULT_APP_ARGS" == "1" ]] && SERVER_ARGS+=(--disable-workspace-trust)
+	[[ "$DEFAULT_APP_ARGS" == "1" && "$WORKSPACE_TRUST" == "0" ]] && SERVER_ARGS+=(--disable-workspace-trust)
 	[[ -n "${POSITRON_LICENSE_KEY_FILE:-}" && -z "${POSITRON_LICENSE_KEY:-}" ]] && SERVER_ARGS+=(--license-key-file "$POSITRON_LICENSE_KEY_FILE")
 	SERVER_ARGS+=(${SERVER_APP_ARGS[@]+"${SERVER_APP_ARGS[@]}"})
 	SERVER_LOG="$RUN_DIR/server.log"

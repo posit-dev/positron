@@ -888,6 +888,14 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
 });
 
+test('every run is told it can start a HiDPI window and a Restricted Mode window', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		const has = text.split('Not available')[0];
+		assert.match(has, /--force-device-scale-factor=2/);
+		assert.match(has, /`--workspace-trust` before the `--`/);
+	}
+});
+
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
 	const [has, lacks] = environment('linux', { web: true }).split('Not available');
 	assert.match(has, /- Positron Web on Linux/);

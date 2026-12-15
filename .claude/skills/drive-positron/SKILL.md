@@ -318,7 +318,10 @@ A finding that depends on one of these is about the harness, not the product:
   its look.
 - The app runs with umask 077, so files it saves are mode 600.
 - Workspace trust is off, the keychain is mocked, Welcome is skipped, and the
-  first-run prompts are suppressed (see the `launch.sh` header).
+  first-run prompts are suppressed (see the `launch.sh` header). For Restricted
+  Mode, launch with `--workspace-trust`.
+- The window has the display's device pixel ratio: 1 in CI, 2 on a Retina
+  Mac. For another, pass `--force-device-scale-factor=2` after the `--`.
 - The key only a source build binds to Reload Window (Ctrl+R, Cmd+R on macOS)
   is removed, so Ctrl+R does what it does in a release build: on Linux and
   Windows it opens the console's Reverse History Search. Reload with
