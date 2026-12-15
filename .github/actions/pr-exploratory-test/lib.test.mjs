@@ -999,6 +999,22 @@ test('webHints names web-sensitive paths and added calls, and skips tests, CI an
 	]);
 });
 
+test('webHints matches web entry points with more than one dot in the name', () => {
+	const entries = ['src/vs/workbench/workbench.web.main.ts', 'src/vs/workbench/workbench.web.main.internal.ts', 'src/vs/workbench/webview.ts'].map(path => ({ path }));
+	assert.deepStrictEqual(webHints(entries), [
+		'`src/vs/workbench/workbench.web.main.ts`: web-only workbench code',
+		'`src/vs/workbench/workbench.web.main.internal.ts`: web-only workbench code',
+	]);
+});
+
+test('addedLinesByPath keeps an added line that starts with ++ inside a hunk', () => {
+	const added = addedLinesByPath([
+		'diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,0 +1,2 @@', '+++ counter;', '+openExternal(uri);',
+		'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -1,0 +1 @@', '+const b = 1;',
+	].join('\n'));
+	assert.deepStrictEqual([...added], [['a.ts', '++ counter;\nopenExternal(uri);\n'], ['b.ts', 'const b = 1;\n']]);
+});
+
 test('webQuestion lists the hints only when there are some', () => {
 	assert.match(webQuestion([]), /only on Positron Web is YES, and never a reason to answer NOT TESTABLE/);
 	assert.match(webQuestion(['`a.ts`: uses the clipboard']), /decide nothing on their own:\n\n- `a\.ts`: uses the clipboard\n/);

@@ -238,7 +238,7 @@ export function windowsByRule(entries) {
 const WEB_PATH_HINTS = [
 	[/^src\/vs\/server\//, 'the server that Positron Web runs on'],
 	[/^src\/vs\/code\/browser\//, 'the web entry point'],
-	[/(\.web\.tsx?$|\/browser\/web\.)/, 'web-only workbench code'],
+	[/(\.web(\.[\w-]+)*\.tsx?$|\/browser\/web\.)/, 'web-only workbench code'],
 	[/\/electron-(main|browser|sandbox|utility)\//, 'desktop-only code, which web replaces with a browser fallback'],
 	[/licen[cs]e[^/]*\.tsx?$/i, 'license code, which Positron Web checks and the desktop app does not'],
 ];
@@ -283,8 +283,14 @@ export function webHints(entries, added = new Map()) {
 export function addedLinesByPath(diff) {
 	const added = new Map();
 	let path = null;
+	// Inside a hunk, an added line whose text starts with `++ ` also reads `+++ `.
+	let inHunk = false;
 	for (const line of String(diff ?? '').split('\n')) {
-		if (line.startsWith('+++ ')) {
+		if (line.startsWith('diff --git ')) {
+			inHunk = false;
+		} else if (line.startsWith('@@')) {
+			inHunk = true;
+		} else if (!inHunk && line.startsWith('+++ ')) {
 			path = line.startsWith('+++ b/') ? line.slice(6) : null;
 		} else if (path && line.startsWith('+')) {
 			added.set(path, `${added.get(path) ?? ''}${line.slice(1)}\n`);
