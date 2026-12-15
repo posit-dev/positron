@@ -201,16 +201,20 @@ export function hasCustomizations(customizations: EditorCustomizations): boolean
 
 /**
  * Applies a set of property edits to the text of a JSON (or JSONC) file,
- * preserving its comments and formatting. An empty or unparseable file is
- * replaced with a new object.
+ * preserving its comments and formatting. An empty file is replaced with a
+ * new object. Throws if the file can't be parsed, so a user's file with a
+ * syntax error is left alone rather than overwritten.
  */
 function applyEdits(text: string, edits: [jsonc.JSONPath, unknown][]): string {
+	if (text.trim() === '') {
+		text = '{}';
+	}
 	const errors: jsonc.ParseError[] = [];
 	const parsed = jsonc.parse(text, errors, { allowTrailingComma: true });
-	if (text.trim() !== '' && (errors.length > 0 || !isPlainObject(parsed))) {
+	if (errors.length > 0 || !isPlainObject(parsed)) {
 		throw new Error('The existing file is not valid JSON, so it was left as is');
 	}
-	let result = text.trim() === '' ? '{}' : text;
+	let result = text;
 	for (const [path, value] of edits) {
 		result = jsonc.applyEdits(result, jsonc.modify(result, path, value, { formattingOptions: FORMATTING }));
 	}

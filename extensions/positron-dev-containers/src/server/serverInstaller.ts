@@ -192,13 +192,14 @@ export class ServerInstaller {
 			const customizationsHash = createHash('sha256').update(JSON.stringify(applied)).digest('hex');
 			let extensions: string[] = [];
 			let applyCustomizations = false;
+			let configApplied = true;
 			if (hasCustomizations(customizations)) {
 				const appliedHash = (await this.readContainerFile(containerId, CUSTOMIZATION_FILES.marker)).trim();
 				applyCustomizations = appliedHash !== customizationsHash;
 			}
 			if (applyCustomizations) {
 				progress?.report({ message: vscode.l10n.t('Applying dev container customizations...') });
-				await this.applyConfigCustomizations(containerId, customizations);
+				configApplied = await this.applyConfigCustomizations(containerId, customizations);
 				extensions = customizations.extensions;
 			} else {
 				this.logger.debug('Dev container customizations already applied');
@@ -254,7 +255,11 @@ export class ServerInstaller {
 
 			this.logger.info(`Server installed successfully in container ${containerId}, listening on ${result.listeningOn}`);
 
-			if (applyCustomizations) {
+			// Record the customizations as applied only if every part of them
+			// succeeded, so a failure is retried on the next connect.
+			if (applyCustomizations && (!configApplied || parsedOutput.extensionFailures > 0)) {
+				this.logger.warn('Some dev container customizations could not be applied; they will be retried on the next connection');
+			} else if (applyCustomizations) {
 				try {
 					await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.marker, customizationsHash + '\n');
 				} catch (error) {
@@ -281,7 +286,8 @@ export class ServerInstaller {
 	 * server's data directory in the container, merging them with what is
 	 * already there.
 	 */
-	private async applyConfigCustomizations(containerId: string, customizations: EditorCustomizations): Promise<void> {
+	private async applyConfigCustomizations(containerId: string, customizations: EditorCustomizations): Promise<boolean> {
+		let succeeded = true;
 		const settingKeys = Object.keys(customizations.settings);
 		if (settingKeys.length > 0) {
 			this.logger.info(`Applying dev container settings: ${settingKeys.join(', ')}`);
@@ -290,6 +296,7 @@ export class ServerInstaller {
 				await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.settings, mergeSettingsFile(text, customizations.settings));
 			} catch (error) {
 				this.logger.warn(`Failed to apply dev container settings: ${error}`);
+				succeeded = false;
 			}
 		}
 
@@ -301,20 +308,23 @@ export class ServerInstaller {
 				await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.mcp, mergeMcpFile(text, customizations.mcpServers, customizations.mcpInputs));
 			} catch (error) {
 				this.logger.warn(`Failed to apply dev container MCP servers: ${error}`);
+				succeeded = false;
 			}
 		}
 
 		if (customizations.extensions.length > 0) {
 			this.logger.info(`Installing dev container extensions: ${customizations.extensions.join(', ')}`);
 		}
+		return succeeded;
 	}
 
 	/**
 	 * Reads a file in the container, given relative to $HOME. Returns an
-	 * empty string if the file does not exist.
+	 * empty string if the file does not exist. The contents are not logged,
+	 * since files such as mcp.json can hold secrets.
 	 */
 	private async readContainerFile(containerId: string, relativePath: string): Promise<string> {
-		return this.executeCommandInContainer(containerId, `cat "$HOME/${relativePath}" 2>/dev/null || true`);
+		return this.executeCommandInContainer(containerId, `cat "$HOME/${relativePath}" 2>/dev/null || true`, undefined, { logOutput: false });
 	}
 
 	/**
@@ -437,7 +447,8 @@ export class ServerInstaller {
 	 * @param input Text to write to the command's standard input
 	 * @returns Command output
 	 */
-	private async executeCommandInContainer(containerId: string, command: string, input?: string): Promise<string> {
+	private async executeCommandInContainer(containerId: string, command: string, input?: string, options?: { logOutput?: boolean }): Promise<string> {
+		const logOutput = options?.logOutput ?? true;
 		const config = getConfiguration();
 		const dockerPath = config.getDockerPath();
 
@@ -462,6 +473,9 @@ export class ServerInstaller {
 			proc.stdout.on('data', (data: Buffer) => {
 				const text = data.toString();
 				stdout += text;
+				if (!logOutput) {
+					return;
+				}
 				// Stream to output channel - split by lines for cleaner output
 				text.split('\n').filter(line => line.trim()).forEach(line => {
 					// Filter out download progress lines that contain percentage or are very repetitive
@@ -513,7 +527,7 @@ export class ServerInstaller {
 					}
 
 					// Also log stdout if it has content
-					if (stdout && stdout.trim()) {
+					if (logOutput && stdout && stdout.trim()) {
 						this.logger.error('--- Installation Script Output (stdout) ---');
 						this.logger.error(stdout);
 						this.logger.error('--- End Installation Script Output ---');

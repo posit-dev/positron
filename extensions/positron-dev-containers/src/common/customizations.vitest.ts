@@ -92,6 +92,11 @@ describe('mergeSettingsFile', () => {
 		const existing = '{\n\t// mine\n\t"files.eol": "\\n",\n\t"editor.tabSize": 8\n}\n';
 		expect(mergeSettingsFile(existing, { 'editor.tabSize': 2 })).toBe('{\n\t// mine\n\t"files.eol": "\\n",\n\t"editor.tabSize": 2\n}\n');
 	});
+
+	it('refuses to overwrite a file it cannot parse', () => {
+		expect(() => mergeSettingsFile('{ "editor.tabSize": 8, oops }', { 'editor.tabSize': 2 })).toThrow(/not valid JSON/);
+		expect(() => mergeSettingsFile('[]', { 'editor.tabSize': 2 })).toThrow(/not valid JSON/);
+	});
 });
 
 describe('mergeMcpFile', () => {

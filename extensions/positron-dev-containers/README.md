@@ -69,7 +69,7 @@ The supported properties are:
 - `settings`: machine settings written into the container.
 - `mcp`: MCP servers (`servers` and `inputs`) added to the container's MCP configuration.
 
-Customizations in the base image's `devcontainer.metadata` label (as set by images and Features built with the dev containers CLI) apply too, before those in `devcontainer.json`. Customizations are applied when Positron first connects to a container, and again whenever they change; settings, MCP servers, and extensions you add or change in the container are kept until then.
+Customizations in the base image's `devcontainer.metadata` label (as set by images and Features built with the dev containers CLI) apply too, before those in `devcontainer.json`. Customizations are applied when Positron first connects to a container, and again whenever they change; settings, MCP servers, and extensions you add or change in the container are kept until then. If any part fails, such as an extension that cannot be installed or a settings file with a syntax error (which is left as is), they are applied again on the next connection.
 
 ### Key Components
 
