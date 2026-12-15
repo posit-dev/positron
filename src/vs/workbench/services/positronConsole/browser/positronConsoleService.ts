@@ -2379,8 +2379,8 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param executionId An optional ID that can be used to identify the execution
 	 *   (e.g. for tracking execution history). If not provided, one will be assigned.
 	 * @param executionMetadata Optional metadata to pass to the language runtime.
-	 * @param preserveActiveTab Whether plots from this execution, including from each
-	 *   statement it's split into, should avoid switching the active tab. Requires `executionId`.
+	 * @param preserveActiveTab Whether plots from this execution should avoid switching
+	 *   the active tab. Requires `executionId`.
 	 */
 	async enqueueCode(code: string,
 		attribution: IConsoleCodeAttribution,
@@ -2560,7 +2560,10 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 
 						// Invalid, or all whitespace: execute the whole text so
 						// the interpreter surfaces any error / echoes a prompt.
-						if (fragments.invalid || fragments.fragments.length === 0) {
+						// A caller with an execution ID tracks that one execution
+						// to its end, so its code can't become several executions.
+						if (fragments.invalid || fragments.fragments.length === 0 ||
+							(pendingExecutionId !== undefined && fragments.fragments.length > 1)) {
 							executeWhole();
 							return true;
 						}
@@ -2575,9 +2578,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							attribution,
 							effectiveMode,
 							errorBehavior ?? RuntimeErrorBehavior.Continue,
-							pendingExecutionId,
-							executionMetadata,
-							preserveActiveTab
+							executionMetadata
 						);
 						return true;
 					}
@@ -3071,7 +3072,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			attribution,
 			RuntimeCodeExecutionMode.Interactive,
 			RuntimeErrorBehavior.Continue,
-			undefined,
 			undefined
 		);
 		return CodeSubmissionResult.Executed;
@@ -3088,18 +3088,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param attribution The attribution describing the source of the code.
 	 * @param mode The execution mode.
 	 * @param errorBehavior The error behavior.
-	 * @param executionId The execution ID for the first fragment, if any.
 	 * @param executionMetadata Metadata to associate with the executions.
-	 * @param preserveActiveTab Whether the fragments' executions preserve the active tab.
 	 */
 	private executeVerifiedFragments(
 		fragments: IInputBoundaryFragment[],
 		attribution: IConsoleCodeAttribution,
 		mode: RuntimeCodeExecutionMode,
 		errorBehavior: RuntimeErrorBehavior,
-		executionId: string | undefined,
-		executionMetadata: Record<string, unknown> | undefined,
-		preserveActiveTab?: boolean
+		executionMetadata: Record<string, unknown> | undefined
 	): void {
 		const [first, ...rest] = fragments;
 		void this.doExecuteCode(
@@ -3107,19 +3103,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			this.attributeFragment(attribution, first),
 			mode,
 			errorBehavior,
-			executionId,
+			undefined,
 			executionMetadata
 		);
 		for (const fragment of rest) {
-			let fragmentExecutionId: string | undefined;
-			if (preserveActiveTab) {
-				fragmentExecutionId = `${POSITRON_CONSOLE_EXEC_PREFIX}-${generateUuid()}`;
-				this.rememberPreserveActiveTabExecution(fragmentExecutionId);
-			}
 			this.addPendingInput(
 				fragment.code,
 				this.attributeFragment(attribution, fragment),
-				fragmentExecutionId,
+				undefined,
 				mode,
 				errorBehavior,
 				executionMetadata,
