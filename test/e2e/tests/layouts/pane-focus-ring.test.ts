@@ -144,7 +144,11 @@ test.describe('Pane Focus Ring', {
 		await layouts.focusView('workbench.panel.positronHistory.focus');
 
 		// Clicking an entry focuses it. The list itself is the Tab stop before the entries.
-		await list.locator('.history-entry').first().click();
+		// The panel focuses the selected entry again a frame after the click, so wait for that
+		// before tabbing away, or it pulls focus back from the list.
+		const entry = list.locator('.history-entry').first();
+		await entry.click();
+		await expect(entry).toBeFocused();
 		await page.keyboard.press('Shift+Tab');
 		await layouts.expectFullFocusRing(list);
 	});
