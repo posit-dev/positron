@@ -65,6 +65,11 @@ test.describe('Remote SSH', {
 			await sshWorkbench.plots.waitForCurrentPlot();
 		});
 
+		await test.step(`Check that a URL on all interfaces opens in the Viewer`, async () => {
+			await sshWorkbench.console.pasteCodeToConsole(pythonShowAllInterfacesUrl, true);
+			await sshWorkbench.viewer.expectContentVisible(content => content.getByText('Directory listing for /'));
+		});
+
 		await test.step(`Check that apps work`, async () => {
 			const viewer = sshWorkbench.viewer;
 			const fileName = 'Untitled-1';
@@ -111,6 +116,14 @@ test.describe('Remote SSH', {
 
 	});
 });
+
+// Port 0 lets the remote host choose a free port.
+const pythonShowAllInterfacesUrl = [
+	'import http.server, threading, webbrowser',
+	'server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), http.server.SimpleHTTPRequestHandler)',
+	'threading.Thread(target=server.serve_forever, daemon=True).start()',
+	'webbrowser.open(f"http://0.0.0.0:{server.server_port}/")',
+].join('\n');
 
 // Built as an array of lines so the embedded Python keeps its 4-space indentation
 // (it is typed into Monaco, which auto-indents new lines with spaces; a literal tab
