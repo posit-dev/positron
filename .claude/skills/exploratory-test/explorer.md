@@ -82,7 +82,8 @@ once, then write it out in full in every later command, or put it in
 
 For a PR, start with its own code paths: the lines the diff changes and the
 manual checks its description lists, then the wider blast radius. A fix whose
-trigger you cannot produce goes under Not run, saying why.
+trigger you cannot produce goes under Not run, saying why. A package the run
+lacks is a trigger you can produce: install it into the run's own venv.
 
 Take the way in a person takes. `palette-run.sh` is the safest way to run a
 command and the least common way a person does: they click the toolbar button
@@ -149,8 +150,8 @@ yet a finding about the other.
 
 Abandon dead ends and say you did, but tell a dead end from a door: a reload,
 a moved binary, or a blocked host is often the only way into the state under
-test. A mechanism reachable only in a dev build or an admin deployment is the
-test environment showing; note it as dropped and move on.
+test. A mechanism reachable only in a dev build is the test environment
+showing; note it as dropped and move on.
 
 ### When the environment gets in the way
 

@@ -593,6 +593,8 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		// Earlier runs dropped these checks as needing Posit Workbench; the variable alone is enough.
 		'- Settings an administrator enforces, as Posit Workbench does: put `POSITRON_ENFORCED_SETTINGS=\'{"<setting key>": <value>}\'` in the `env` of the Cold start command, and the new instance gets those values. The Settings editor shows each one as "Managed by organization", and the user cannot change it. Posit Workbench itself is not needed.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
+		// Runs listed HoloViews and Bokeh checks as not run because the venv lacked them.
+		'- A Python package a check needs and the venvs lack is not a reason to skip the check: install it into the run\'s own venv and run the check.',
 		...(windows ? [
 			'- A Postgres server at host `localhost`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT` with the SQL warehouse at HTTP path `$DATABRICKS_HTTP_PATH`.',

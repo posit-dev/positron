@@ -905,6 +905,12 @@ test('every run is told it can start an instance with enforced settings, and the
 	assert.doesNotMatch(missingEnvWarning('linux', {}), /POSITRON_ENFORCED_SETTINGS/);
 });
 
+test('every run is told to install a package a check needs, not skip the check', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /package a check needs .* install it into the run's own venv/);
+	}
+});
+
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
 	const [has, lacks] = environment('linux', { web: true }).split('Not available');
 	assert.match(has, /- Positron Web on Linux/);
