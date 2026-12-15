@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from positron.patch.altair import RENDERER_NAME, patch_altair_renderer
+from positron.patch.altair import FILL_PANE_HEAD, RENDERER_NAME, patch_altair_renderer
 from positron.session_mode import SessionMode
 
 if sys.version_info < (3, 11):
@@ -50,7 +50,8 @@ def test_chart_is_written_to_html_file(opened_urls):
         "bundle": bundle,
         "name": path.name.startswith("positron_altair_") and path.suffix == ".html",
         "embeds": "vegaEmbed(" in html and f"vega-lite@{alt.VEGALITE_VERSION}" in html,
-    } == {"renderer": RENDERER_NAME, "bundle": {}, "name": True, "embeds": True}
+        "fills": html.count(FILL_PANE_HEAD) == 1 and f"{FILL_PANE_HEAD}</head>" in html,
+    } == {"renderer": RENDERER_NAME, "bundle": {}, "name": True, "embeds": True, "fills": True}
 
 
 def test_user_renderer_is_kept():
