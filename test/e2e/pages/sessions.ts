@@ -1338,6 +1338,15 @@ export class Sessions {
 	}
 
 	/**
+	 * Action: Open the session picker menu from the top action bar, which
+	 * lists the running sessions and the "New Console Session..." item.
+	 * Leaves the menu open so the caller can interact with or capture it.
+	 */
+	async openSessionPickerMenu(): Promise<void> {
+		await this.quickPick.openSessionQuickPickMenu(false);
+	}
+
+	/**
 	 * Action: Hide the console tab list with the Console: Hide Tabs command
 	 */
 	async hideConsoleTabs(): Promise<void> {

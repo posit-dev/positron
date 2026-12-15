@@ -215,11 +215,18 @@ export async function waitForStableUI(page: Page, ms = 250): Promise<void> {
  *   - `a.kernel-label`                           (VS Code Jupyter notebook kernel chip)
  *   - `[data-testid="quarto-kernel-status"]`     (Quarto inline output kernel chip)
  *
+ * Pass `extraSelectors` to rewrite other surfaces too, such as the rows of
+ * an open session picker menu.
+ *
  * Call this AFTER `waitForStableUI` so any in-flight re-renders don't undo
  * the rewrite before the screenshot fires.
  */
-export async function overrideRuntimeLabel(page: Page, displayVersion: string = '3.13.5'): Promise<void> {
-	await page.evaluate(({ displayVersion }) => {
+export async function overrideRuntimeLabel(
+	page: Page,
+	displayVersion: string = '3.13.5',
+	opts?: { extraSelectors?: string[] },
+): Promise<void> {
+	await page.evaluate(({ displayVersion, extraSelectors }) => {
 		const SELECTORS = [
 			'.top-action-bar-session-picker-face',
 			'.plot-session-name',
@@ -227,6 +234,7 @@ export async function overrideRuntimeLabel(page: Page, displayVersion: string = 
 			'.positron-notebook-kernel-status-badge',
 			'a.kernel-label',
 			'[data-testid="quarto-kernel-status"]',
+			...extraSelectors,
 		];
 		const PATTERN = /Python\s+[\d.]+\s+\([^)]+\)/g;
 		const REPLACEMENT = `Python ${displayVersion} (Venv: .venv)`;
@@ -242,7 +250,7 @@ export async function overrideRuntimeLabel(page: Page, displayVersion: string = 
 				}
 			}
 		}
-	}, { displayVersion });
+	}, { displayVersion, extraSelectors: opts?.extraSelectors ?? [] });
 }
 
 /**
