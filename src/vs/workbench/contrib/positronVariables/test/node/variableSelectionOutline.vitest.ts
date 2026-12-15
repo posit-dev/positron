@@ -41,6 +41,7 @@ describe('Variables selection outline', () => {
 	test.each([
 		['variableItem.css', 'variable-item'],
 		['variableGroup.css', 'variable-group'],
+		['variableOverflow.css', 'variable-overflow'],
 	])('%s outlines the focused row and, in high contrast, the selected row', (cssFile, rowClass) => {
 		expect({
 			selected: outlineFor(cssFile, `${rowClass} selected`),
