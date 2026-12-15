@@ -239,7 +239,10 @@ export async function overrideRuntimeLabel(
 			'[data-testid="quarto-kernel-status"]',
 			...extraSelectors,
 		];
-		const PATTERN = /Python\s+[\d.]+\s+\([^)]+\)/g;
+		// The console session tab cuts a long name short and ends it with an
+		// ellipsis (for example "Python 3.10.22 (uv: positro\u2026"), so the
+		// suffix can end at the ellipsis instead of a closing parenthesis.
+		const PATTERN = /Python\s+[\d.]+\s+\([^)\u2026]*(?:\)|\u2026)/g;
 		const REPLACEMENT = `Python ${displayVersion} (Venv: .venv)`;
 		const rewrite = () => {
 			for (const sel of SELECTORS) {
