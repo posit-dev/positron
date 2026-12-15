@@ -31,6 +31,7 @@ import { IPositronNewFolderService } from '../../positronNewFolder/common/positr
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
 import { IPositronModalDialogsService } from '../../positronModalDialogs/common/positronModalDialogs.js';
 import { ExecutionEntryType, IExecutionHistoryService } from '../../positronHistory/common/executionHistoryService.js';
+import { IPositronVariablesService } from '../../positronVariables/common/interfaces/positronVariablesService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { describeSuspendStoreSpace, formatSize, suspendBytesNeeded, suspendStoreSpace } from '../../runtimeSuspendStore/common/suspendStoreSpace.js';
 import { isWeb } from '../../../../base/common/platform.js';
@@ -386,6 +387,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
 		@ICommandService private readonly _commandService: ICommandService,
 		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService,
+		@IPositronVariablesService private readonly _positronVariablesService: IPositronVariablesService,
 	) {
 
 		super();
@@ -3558,17 +3560,21 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * The running sessions that can be suspended and have run code.
+	 * The running sessions that can be suspended, have run code, and aren't
+	 * known to have no variables. Only a connected variables instance knows.
 	 */
 	private sessionsWithDataInMemory(): ILanguageRuntimeSession[] {
 		return this._runtimeSessionService.activeSessions.filter(session => {
 			const state = session.getRuntimeState();
+			const variables = this._positronVariablesService.positronVariablesInstances
+				.find(instance => instance.session.sessionId === session.sessionId);
 			return !!session.checkSuspend &&
 				state !== RuntimeState.Uninitialized &&
 				state !== RuntimeState.Exited &&
 				!isSuspendedState(state) &&
 				this._executionHistoryService.getExecutionEntries(session.sessionId)
-					.some(entry => entry.outputType === ExecutionEntryType.Execution);
+					.some(entry => entry.outputType === ExecutionEntryType.Execution) &&
+				!(variables?.getClientInstance() && variables.variableItems.length === 0);
 		});
 	}
 

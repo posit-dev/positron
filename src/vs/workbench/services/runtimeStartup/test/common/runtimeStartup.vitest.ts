@@ -44,6 +44,10 @@ import { IWorkspaceContextService, WorkbenchState } from '../../../../../platfor
 import { IPositronModalDialogsService, IThreeButtonModalDialogPromptWithCheckboxOptions, IThreeButtonModalDialogPromptWithCheckboxResult } from '../../../positronModalDialogs/common/positronModalDialogs.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { ExecutionEntryType, IExecutionHistoryEntry, IExecutionHistoryService } from '../../../positronHistory/common/executionHistoryService.js';
+import { IPositronVariablesService } from '../../../positronVariables/common/interfaces/positronVariablesService.js';
+import { IPositronVariablesInstance } from '../../../positronVariables/common/interfaces/positronVariablesInstance.js';
+import { IVariableItem } from '../../../positronVariables/common/interfaces/variableItem.js';
+import { VariablesClientInstance } from '../../../languageRuntime/common/languageRuntimeVariablesClient.js';
 import { IPathService } from '../../../path/common/pathService.js';
 import { IPositronNewFolderService, NewFolderStartupPhase } from '../../../positronNewFolder/common/positronNewFolder.js';
 import { ILanguageRuntimeSession, ILanguageRuntimeSessionStateEvent, INotebookLanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, SessionStartReasonId } from '../../../runtimeSession/common/runtimeSessionService.js';
@@ -1564,6 +1568,8 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	const beforeShutdown = new Emitter<BeforeShutdownEvent>();
 	/** The execution history of each session, by session ID. */
 	const histories = new Map<string, unknown[]>();
+	/** The variables instances of the sessions. */
+	const variablesInstances: IPositronVariablesInstance[] = [];
 	const showPrompt = vi.fn<(options: IThreeButtonModalDialogPromptWithCheckboxOptions) => Promise<IThreeButtonModalDialogPromptWithCheckboxResult | undefined>>();
 	const showSimplePrompt = vi.fn<(title: string, message: string) => Promise<boolean>>();
 	const executeCommand = vi.fn<(id: string, ...args: unknown[]) => Promise<unknown>>();
@@ -1592,6 +1598,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			deleteSessionHistory: () => { },
 		})
 		.stub(ICommandService, { executeCommand })
+		.stub(IPositronVariablesService, { positronVariablesInstances: variablesInstances })
 		.build();
 
 	let config: TestConfigurationService;
@@ -1599,6 +1606,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	beforeEach(() => {
 		ephemeralState.clear();
 		histories.clear();
+		variablesInstances.length = 0;
 		showPrompt.mockReset();
 		showSimplePrompt.mockReset();
 		executeCommand.mockReset().mockResolvedValue(undefined);
@@ -1727,13 +1735,18 @@ describe('RuntimeStartupService - suspended sessions', () => {
 	});
 
 	(isWeb ? describe.skip : describe)('first close', () => {
-		/** Starts a console that has run code. */
-		async function startUsedConsole() {
+		/** Starts a console that has run code and has the given number of variables. */
+		async function startUsedConsole(variableCount = 1) {
 			const session = await startConsole();
 			histories.set(session.sessionId, [
 				{ outputType: ExecutionEntryType.Startup },
 				{ outputType: ExecutionEntryType.Execution },
 			]);
+			variablesInstances.push(stubInterface<IPositronVariablesInstance>({
+				session,
+				getClientInstance: () => stubInterface<VariablesClientInstance>({}),
+				variableItems: Array.from({ length: variableCount }, () => stubInterface<IVariableItem>({})),
+			}));
 			return session;
 		}
 
@@ -1746,6 +1759,27 @@ describe('RuntimeStartupService - suspended sessions', () => {
 
 			expect(showPrompt).not.toHaveBeenCalled();
 			expect(config.updateValue).not.toHaveBeenCalled();
+		});
+
+		it('does not ask when the sessions that have run code have no variables', async () => {
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole(0);
+
+			expect(await close()).toBe(false);
+
+			expect(showPrompt).not.toHaveBeenCalled();
+			expect(persistedSessionIds()).toEqual([]);
+		});
+
+		it('asks when the variables of a session aren\'t known', async () => {
+			showPrompt.mockImplementation(async options => ({ choice: options.secondaryButtonTitle, checked: false }));
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole(0);
+			variablesInstances.length = 0;
+
+			expect(await close()).toBe(false);
+
+			expect(showPrompt).toHaveBeenCalledOnce();
 		});
 
 		it('does not ask when the window reloads', async () => {
