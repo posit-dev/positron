@@ -69,38 +69,43 @@ describe('PositronNotebookOutputWebviewService', () => {
 		expect(capturedHtml).toContain(`<base href="${asWebviewUri(baseUri).toString(true)}/">`);
 	});
 
-	describe('fill viewport', () => {
-		const createService = () => {
-			const htmls: string[] = [];
-			const webviewService = stubInterface<IWebviewService>({
+	/** Builds the service with every MIME type drawn by the renderer `rendererFor` names. */
+	const createService = (rendererFor: (mimeType: string) => string = () => 'renderer') => {
+		const htmls: string[] = [];
+		let getRenderMessages: (() => readonly IPositronRenderMessage[]) | undefined;
+		const renderer = (id: string) => stubInterface<INotebookRendererInfo>({
+			id,
+			extensionId: new ExtensionIdentifier(`${id}.ext`),
+			entrypoint: { path: URI.file(`/${id}/index.js`), extends: undefined },
+			messaging: RendererMessagingSpec.Never,
+		});
+		const service = new PositronNotebookOutputWebviewService(
+			stubInterface<IWebviewService>({
 				createWebviewOverlay: () => stubInterface<IOverlayWebview>({
 					setHtml(html: string) { htmls.push(html); },
 				}),
-			});
-			const renderer = stubInterface<INotebookRendererInfo>({
-				id: 'renderer',
-				extensionId: new ExtensionIdentifier('renderer.ext'),
-				entrypoint: { path: URI.file('/renderer/index.js'), extends: undefined },
-				messaging: RendererMessagingSpec.Never,
-			});
-			const service = new PositronNotebookOutputWebviewService(
-				webviewService,
-				stubInterface<INotebookService>({
-					getPreferredRenderer: () => renderer,
-					getMimeTypeInfo: () => [{ mimeType: 'text/html', rendererId: 'renderer', isTrusted: true }],
-					getRendererInfo: () => renderer,
-					getRenderers: () => [],
-				}),
-				stubInterface<IWorkspaceTrustManagementService>({ isWorkspaceTrusted: () => true }),
-				stubInterface<INotebookRendererMessagingService>({ getScoped: () => stubInterface({}) }),
-				stubInterface<ILogService>({}),
-				stubInterface<IInstantiationService>({
-					createInstance: (() => ({ dispose() { } })) as IInstantiationService['createInstance'],
-				}),
-			);
-			return { service, htmls };
-		};
+			}),
+			stubInterface<INotebookService>({
+				getPreferredRenderer: mimeType => renderer(rendererFor(mimeType)),
+				getMimeTypeInfo: (_viewType, _kernel, mimeTypes) =>
+					mimeTypes.map(mimeType => ({ mimeType, rendererId: rendererFor(mimeType), isTrusted: true })),
+				getRendererInfo: renderer,
+				getRenderers: () => [],
+			}),
+			stubInterface<IWorkspaceTrustManagementService>({ isWorkspaceTrusted: () => true }),
+			stubInterface<INotebookRendererMessagingService>({ getScoped: () => stubInterface({}) }),
+			stubInterface<ILogService>({}),
+			stubInterface<IInstantiationService>({
+				createInstance: ((_ctor: unknown, options: { getRenderMessages?: () => readonly IPositronRenderMessage[] }) => {
+					getRenderMessages = options.getRenderMessages;
+					return { dispose() { } };
+				}) as IInstantiationService['createInstance'],
+			}),
+		);
+		return { service, htmls, renderMessages: () => getRenderMessages?.() };
+	};
 
+	describe('fill viewport', () => {
 		const output = stubInterface<ILanguageRuntimeMessageWebOutput>({ id: 'output-1', data: { 'text/html': '' }, metadata: {}, resource_roots: [] });
 		const create = {
 			single: (service: PositronNotebookOutputWebviewService, fillViewport?: boolean) => service.createNotebookOutputWebview({
@@ -132,34 +137,7 @@ describe('PositronNotebookOutputWebviewService', () => {
 
 	describe('render messages', () => {
 		it('draws prerequisite outputs before the display output, each with its own renderer', async () => {
-			const rendererFor = (mimeType: string) => mimeType === 'application/javascript' ? 'js-renderer' : 'vega-renderer';
-			const renderer = (id: string) => stubInterface<INotebookRendererInfo>({
-				id,
-				extensionId: new ExtensionIdentifier(`${id}.ext`),
-				entrypoint: { path: URI.file(`/${id}/index.js`), extends: undefined },
-				messaging: RendererMessagingSpec.Never,
-			});
-			let getRenderMessages: (() => readonly IPositronRenderMessage[]) | undefined;
-			const service = new PositronNotebookOutputWebviewService(
-				stubInterface<IWebviewService>({
-					createWebviewOverlay: () => stubInterface<IOverlayWebview>({ setHtml() { } }),
-				}),
-				stubInterface<INotebookService>({
-					getMimeTypeInfo: (_viewType, _kernel, mimeTypes) =>
-						mimeTypes.map(mimeType => ({ mimeType, rendererId: rendererFor(mimeType), isTrusted: true })),
-					getRendererInfo: renderer,
-					getRenderers: () => [],
-				}),
-				stubInterface<IWorkspaceTrustManagementService>({ isWorkspaceTrusted: () => true }),
-				stubInterface<INotebookRendererMessagingService>({ getScoped: () => stubInterface({}) }),
-				stubInterface<ILogService>({}),
-				stubInterface<IInstantiationService>({
-					createInstance: ((_ctor: unknown, options: { getRenderMessages?: () => readonly IPositronRenderMessage[] }) => {
-						getRenderMessages = options.getRenderMessages;
-						return { dispose() { } };
-					}) as IInstantiationService['createInstance'],
-				}),
-			);
+			const { service, renderMessages } = createService(mimeType => mimeType === 'application/javascript' ? 'js-renderer' : 'vega-renderer');
 
 			await service.createMultiMessageWebview({
 				runtimeId: 'session-1',
@@ -172,7 +150,7 @@ describe('PositronNotebookOutputWebviewService', () => {
 			});
 
 			const decoder = new TextDecoder();
-			expect(getRenderMessages?.().map(m => ({
+			expect(renderMessages()?.map(m => ({
 				outputId: m.outputId,
 				elementId: m.elementId,
 				rendererId: m.rendererId,

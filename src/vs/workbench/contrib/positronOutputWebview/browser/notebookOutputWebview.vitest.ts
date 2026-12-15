@@ -35,10 +35,8 @@ describe('NotebookOutputWebview', () => {
 		const posted: string[] = [];
 		const webview = stubInterface<IOverlayWebview>({
 			onMessage: onMessage.event,
-			postMessage: async (message: unknown) => {
-				if ((message as IPositronRenderMessage).type === 'positronRender') {
-					posted.push((message as IPositronRenderMessage).outputId);
-				}
+			postMessage: async (message: IPositronRenderMessage) => {
+				posted.push(message.outputId);
 				return true;
 			},
 			dispose() { },
@@ -59,6 +57,7 @@ describe('NotebookOutputWebview', () => {
 	describe('redraw after the webview reloads', () => {
 		it('draws the output again each time the page reports it is ready', () => {
 			const { posted, pageLoaded } = createOutputWebview([renderMessage('chart')]);
+			expect(posted).toEqual([]);
 
 			pageLoaded();
 			expect(posted).toEqual(['chart']);
