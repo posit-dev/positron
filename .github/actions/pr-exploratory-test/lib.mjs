@@ -558,7 +558,7 @@ export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
 export function coldStartAppArgs(appArgs) {
 	const args = (appArgs ?? '').trim();
 	return args
-		? `For \`<app args>\`, start with the arguments the pre-launched instance has, \`${args}\`, and put your own after them. Without them the new instance may not start on this machine.`
+		? `For \`<app args>\`, start with the arguments the pre-launched instance has, \`${args}\`, and put your own after them; change the folder in them when your check needs another one. Without the rest the new instance may not start on this machine.`
 		: 'For `<app args>`, put the app arguments your check needs, or leave it out.';
 }
 
