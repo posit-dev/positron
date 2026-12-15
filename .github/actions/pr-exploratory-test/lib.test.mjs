@@ -1000,6 +1000,7 @@ test('webHints names web-sensitive paths and added calls, and skips tests, CI an
 });
 
 test('webQuestion lists the hints only when there are some', () => {
+	assert.match(webQuestion([]), /only on Positron Web is YES, and never a reason to answer NOT TESTABLE/);
 	assert.match(webQuestion(['`a.ts`: uses the clipboard']), /decide nothing on their own:\n\n- `a\.ts`: uses the clipboard\n/);
 	assert.doesNotMatch(webQuestion([]), /decide nothing/);
 });

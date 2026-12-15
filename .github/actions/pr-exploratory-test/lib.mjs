@@ -306,6 +306,7 @@ export function webQuestion(hints) {
 		'- Answer YES only when you can name the changed code that a web user would see behave differently, and the risk there is larger than what the desktop app would show.',
 		'- A shared code path that the desktop app also runs is NO, even if it is UI.',
 		'- "This may matter on web" is not evidence. Name the code, or answer NO.',
+		'- Code that runs only on Positron Web is YES, and never a reason to answer NOT TESTABLE.',
 		'- Use the rows of the platform table above that name web.',
 		...(hints.length ? ['', 'These changed files touch code that often behaves differently on web. Read them before you answer, but they decide nothing on their own:', '', ...hints.map(h => `- ${h}`)] : []),
 		'',

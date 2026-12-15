@@ -158,7 +158,7 @@ async function main() {
 		'',
 		'Answer NOT TESTABLE only when you can name the blocker:',
 		'- a dependency the change needs is not released or not pinned here, so the new behavior cannot run. A companion PR the description says this needs counts, unless it says that PR has shipped;',
-		'- the changed code path only runs on macOS, or another platform that is neither Linux nor Windows. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES;',
+		'- the changed code path only runs on macOS, or another platform that is neither Linux nor Windows. Code that runs only on Windows is not a blocker: answer TESTABLE and WINDOWS: YES. Code that runs only on Positron Web, the browser workbench Posit Workbench users get, is not a blocker either: answer TESTABLE and WEB: YES;',
 		'- the changed behavior is reachable only through something listed as not available above. A change that also touches UI or error handling reachable without it is TESTABLE;',
 		'- the diff changes nothing a user can observe (a refactor, a comment, tests or docs only).',
 		'',
