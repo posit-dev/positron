@@ -9,7 +9,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -23,9 +23,8 @@ let argsFile = '';
 let json: { pid: number; cdpPort: number; runDir: string; userDataDir: string; app: string | null } | undefined;
 let run: ReturnType<typeof spawnSync> | undefined;
 
-function launchApp(app: string) {
-	const seed = join(tmp, 'seed');
-	return spawnSync('bash', [launch, '--app', app, '--source-user-data-dir', seed, '--', '--log', 'debug'], {
+function launchApp(app: string, launcherArgs: string[] = [], seed = join(tmp, 'seed')) {
+	return spawnSync('bash', [launch, '--app', app, '--source-user-data-dir', seed, ...launcherArgs, '--', '--log', 'debug'], {
 		cwd: join(tmp, 'not-a-checkout'),
 		encoding: 'utf8',
 		env: { ...process.env, STUB_ARGS: argsFile, POSITRON_LAUNCH_TMP: join(tmp, 'runs') },
@@ -78,6 +77,33 @@ test('--app skips pre-launch', { skip }, () => {
 	assert.ok(json, String(run?.stderr));
 	assert.doesNotMatch(readFileSync(join(json.runDir, 'code.log'), 'utf8'), /pre-launch/i);
 	assert.doesNotMatch(String(run?.stderr), /pre-launch/i);
+});
+
+test('--app turns workspace trust off, and adds no rule for a key a packaged build has not got', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	assert.ok(readFileSync(argsFile, 'utf8').split('\0').includes('--disable-workspace-trust'));
+	assert.ok(!existsSync(join(json.userDataDir, 'User', 'keybindings.json')));
+	assert.doesNotMatch(String(run?.stderr), /Reload Window key/);
+});
+
+test('--workspace-trust leaves trust on, in the arguments and in the settings; --keep-dev-reload-key takes the rule out', { skip }, () => {
+	const seed = join(tmp, 'seed-trust');
+	mkdirSync(join(seed, 'User'), { recursive: true });
+	writeFileSync(join(seed, 'User', 'settings.json'), '{ "security.workspace.trust.enabled": false }\n');
+	writeFileSync(join(seed, 'User', 'keybindings.json'), '[\n\t{ "command": "-workbench.action.reloadWindow", "when": "isDevelopment" }\n]\n');
+	const r = launchApp(stub, ['--workspace-trust', '--keep-dev-reload-key'], seed);
+	const out = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		const args = readFileSync(argsFile, 'utf8').split('\0');
+		assert.ok(!args.includes('--disable-workspace-trust'), args.join(' '));
+		assert.ok(args.includes('--use-mock-keychain') && args.includes('--skip-welcome'), args.join(' '));
+		assert.match(readFileSync(join(out.userDataDir, 'User', 'settings.json'), 'utf8'), /"security\.workspace\.trust\.enabled": true/);
+		assert.doesNotMatch(readFileSync(join(out.userDataDir, 'User', 'keybindings.json'), 'utf8'), /reloadWindow/);
+		assert.match(String(r.stderr), /restored the source build's Reload Window key/);
+	} finally {
+		if (out?.pid) { try { process.kill(out.pid); } catch { /* already gone */ } }
+	}
 });
 
 test('--app with a missing binary is a usage error', { skip }, () => {

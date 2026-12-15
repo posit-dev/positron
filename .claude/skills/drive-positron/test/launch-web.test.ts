@@ -165,6 +165,22 @@ test('--web without a license fails before it copies the profile', { skip }, () 
 	assert.doesNotMatch(String(r.stderr), /slim copy/);
 });
 
+test('--web --workspace-trust leaves trust on in the server, and the profile gets the Reload Window rule', { skip }, () => {
+	const r = launch(['--workspace-trust']);
+	const out = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		assert.ok(!argsOf('server').includes('--disable-workspace-trust'), argsOf('server').join(' '));
+		assert.match(readFileSync(join(out.userDataDir, 'User', 'settings.json'), 'utf8'), /"security\.workspace\.trust\.enabled": true/);
+		assert.match(readFileSync(join(out.userDataDir, 'User', 'keybindings.json'), 'utf8'), /"-workbench\.action\.reloadWindow"/);
+		assert.match(String(r.stderr), /removed the source build's Reload Window key/);
+	} finally {
+		for (const pid of [out?.pid, out?.serverPid]) {
+			if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+		}
+	}
+});
+
 test('--web takes its connection token from DRIVE_POSITRON_WEB_TOKEN, so a key issued ahead serves it, and refuses a bad one', { skip }, () => {
 	const bad = launch([], [], { DRIVE_POSITRON_WEB_TOKEN: 'x y' });
 	assert.equal(bad.status, 2, String(bad.stderr));

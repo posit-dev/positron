@@ -5,6 +5,7 @@
 
 // launch.sh's keep_workspace_trust, run alone in bash on the launcher's own
 // AUTOMATION_ARGS: --workspace-trust drops one argument and keeps the rest.
+// launch-app.test.ts and launch-web.test.ts check the arguments of a launch.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,10 +35,4 @@ test('--workspace-trust drops that argument and no other', () => {
 	const before = automationArgs(false);
 	assert.deepEqual(automationArgs(true), before.filter(a => a !== '--disable-workspace-trust'));
 	assert.equal(automationArgs(true).length, before.length - 1);
-});
-
-test('the flag reaches keep_workspace_trust, and the web server keeps trust on too', () => {
-	assert.match(launch, /^\t\t--workspace-trust\) WORKSPACE_TRUST=1; shift ;;$/m);
-	assert.match(launch, /^\[\[ "\$WORKSPACE_TRUST" == "1" \]\] && keep_workspace_trust$/m);
-	assert.match(launch, /"\$WORKSPACE_TRUST" == "0" \]\] && SERVER_ARGS\+=\(--disable-workspace-trust\)/);
 });

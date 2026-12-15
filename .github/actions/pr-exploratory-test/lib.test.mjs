@@ -894,6 +894,8 @@ test('every run is told it can start a HiDPI window and a Restricted Mode window
 		assert.match(has, /--force-device-scale-factor=2/);
 		assert.match(has, /`--workspace-trust` before the `--`/);
 	}
+	assert.match(environment('linux', { web: true }), /`launch\.sh --web`/);
+	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
 });
 
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
