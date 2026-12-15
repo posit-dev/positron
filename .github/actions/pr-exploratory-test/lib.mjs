@@ -250,7 +250,6 @@ const WEB_CODE_HINTS = [
 	[/\benv\.clipboard\b|\bIClipboardService\b/, 'uses the clipboard'],
 	[/\bcreateWebviewPanel\b|\bregisterWebviewViewProvider\b|\bwebview\.html\b/, 'renders a webview'],
 	[/\bextensionKind\b/, 'sets where an extension runs'],
-	[/POSITRON_ENFORCED_SETTINGS|\benforced\b/i, 'reads enforced settings, which Workbench admins set'],
 	[/\b(localhost|127\.0\.0\.1)\b|['"`]file:\/\//, 'assumes localhost or a file: URI'],
 ];
 
