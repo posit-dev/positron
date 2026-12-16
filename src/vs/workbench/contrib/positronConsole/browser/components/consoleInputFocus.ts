@@ -67,6 +67,13 @@ export function okToTakeFocus(
 		return false;
 	}
 
+	// Sensitive to focus in the primary side bar. With the New UI on, the side bar holds the list
+	// of folders and sessions, which is not a view pane, so the focused view check above misses
+	// it. Picking an action there, such as Delete Session, changes the active console.
+	if (layoutService.hasFocus(Parts.SIDEBAR_PART) && focusedView !== POSITRON_CONSOLE_VIEW_ID) {
+		return false;
+	}
+
 	// Sensitive to focus anywhere in the editor part. This covers editors that hold focus without
 	// a text input, e.g. the Settings editor, the Data Explorer, and the welcome page.
 	// With the New UI on, the Console can be in an editor tab. Focus inside it is then in the

@@ -32,6 +32,8 @@ interface Scenario {
 	 * `ContextKeyService` rather than a stub.
 	 */
 	widgetKeys?: Record<string, ContextKeyValue>;
+	/** Whether focus is in the primary side bar. */
+	sidebarPartHasFocus?: boolean;
 	editorPartHasFocus?: boolean;
 	/**
 	 * Whether a webview holds focus. A webview mounts its iframe outside its view
@@ -59,6 +61,7 @@ describe('okToTakeFocus', () => {
 		rootKeys = {},
 		widgetKeys = {},
 		editorPartHasFocus = false,
+		sidebarPartHasFocus = false,
 		webviewHasFocus = false,
 	}: Scenario = {}): boolean {
 		const contextKeyService = disposables.add(
@@ -77,7 +80,7 @@ describe('okToTakeFocus', () => {
 		}
 
 		const layoutService = stubInterface<IWorkbenchLayoutService>({
-			hasFocus: (part: Parts) => part === Parts.EDITOR_PART && editorPartHasFocus
+			hasFocus: (part: Parts) => (part === Parts.EDITOR_PART && editorPartHasFocus) || (part === Parts.SIDEBAR_PART && sidebarPartHasFocus)
 		});
 
 		const webviewService = stubInterface<IWebviewService>({
@@ -95,6 +98,7 @@ describe('okToTakeFocus', () => {
 		['the terminal', { widgetKeys: { [TerminalContextKeys.focus.key]: true } }],
 		['another view', { rootKeys: { [FocusedViewContext.key]: 'workbench.view.search' } }],
 		['the editor part', { editorPartHasFocus: true }],
+		['the New UI folder and session list in the side bar, which is not a view', { sidebarPartHasFocus: true }],
 		['a webview, e.g. an extension chat view or the Help pane', { webviewHasFocus: true }],
 	])('refuses focus when %s has it', (_surface, scenario) => {
 		expect(check(scenario)).toBe(false);
@@ -116,8 +120,11 @@ describe('okToTakeFocus', () => {
 	// Focus already inside the console view is not focus worth protecting; that
 	// is where the console input lives. Refusing here would break switching
 	// between console session tabs.
-	it('takes focus when focus is already in the console view', () => {
-		expect(check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID } })).toBe(true);
+	it('takes focus when focus is already in the console view, also when the Console is in the side bar', () => {
+		expect({
+			inThePanel: check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID } }),
+			inTheSideBar: check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID }, sidebarPartHasFocus: true }),
+		}).toEqual({ inThePanel: true, inTheSideBar: true });
 	});
 
 	// With the New UI off nothing hosts the Console, so the editor part always wins.
