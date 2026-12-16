@@ -12,7 +12,8 @@ import { css, names } from '../scripts/selectors.ts';
 // A scope whose elements are just names: getByRole keeps the ones its name regex matches.
 const fakePage = () => {
 	const loc = { filter: () => loc };
-	return { locator: () => loc } as unknown as Page;
+	// lib.failure asks what is on top; with no page there is nothing.
+	return { locator: () => loc, evaluate: () => Promise.reject(new Error('no page')) } as unknown as Page;
 };
 const lib = makeLib(fakePage(), { css, names });
 const scopeOf = (shown: string[]) => ({
@@ -23,6 +24,12 @@ const scopeOf = (shown: string[]) => ({
 });
 const find = async (shown: string[], name: string, role = 'menuitem') =>
 	((await lib.byRole(scopeOf(shown) as never, role, name, false)) as unknown as { hits: string[] }).hits;
+// Every name regex byRole tries, in order, for a name nothing matches.
+const triesFor = async (name: string, role = 'menuitem') => {
+	const seen: RegExp[] = [];
+	await lib.byRole({ getByRole: (_r: string, o: { name: RegExp }) => { seen.push(o.name); return { count: async () => 0 }; } } as never, role, name, false);
+	return seen;
+};
 
 test('byRole matches a menu item whose name ends in a bare shortcut', async () => {
 	assert.deepEqual(await find(['Copy Path Ctrl+Alt+C'], 'Copy Path'), ['Copy Path Ctrl+Alt+C']);
@@ -48,4 +55,29 @@ test('byRole: a label never matches a longer, different label', async () => {
 
 test('byRole still matches a bracketed shortcut', async () => {
 	assert.deepEqual(await find(['Continue (F5)'], 'Continue', 'button'), ['Continue (F5)']);
+});
+
+test('byRole: only a menu item matches a bare shortcut', async () => {
+	assert.deepEqual(await find(['Open F1'], 'Open', 'treeitem'), []);
+	assert.deepEqual(await find(['Open Ctrl+O'], 'Open', 'button'), []);
+	assert.deepEqual(await find(['Open F1'], 'Open', 'menuitem'), ['Open F1']);
+	assert.deepEqual(await find(['Word Wrap Alt+Z'], 'Word Wrap', 'menuitemcheckbox'), ['Word Wrap Alt+Z']);
+	assert.deepEqual(await find(['Explorer Ctrl+Shift+E'], 'Explorer', 'menuitemradio'), ['Explorer Ctrl+Shift+E']);
+});
+
+test('byRole matches VS Code numpad, pause, context menu and caps lock key labels', async () => {
+	for (const shown of ['Zoom In Ctrl+NumPad_Add', 'Zoom In Ctrl+NumPad_Subtract', 'Zoom In Ctrl+NumPad_Multiply', 'Zoom In Ctrl+NumPad_Divide',
+		'Zoom In Ctrl+NumPad_Decimal', 'Zoom In Ctrl+NumPad0', 'Zoom In Ctrl+Numpad9', 'Zoom In Ctrl+NumpadAdd', 'Zoom In \u2318NumPad_Add',
+		'Zoom In Ctrl+PauseBreak', 'Zoom In Shift+ContextMenu', 'Zoom In Ctrl+CapsLock']) {
+		assert.deepEqual(await find([shown], 'Zoom In'), [shown], shown);
+	}
+});
+
+test('failure names the plain item, without the shortcut pattern', async () => {
+	const tries = await triesFor('Copy Path');
+	assert.ok(tries.some(re => re.source.includes("ctrl|control")), "the shortcut try ran");
+	for (const re of tries) {
+		const r = await lib.failure(new Error(`locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for getByRole('menuitem', { name: ${re} })`));
+		assert.match(r.error, /^the click on menuitem "Copy Path" did not happen within 3 s/, String(re));
+	}
 });
