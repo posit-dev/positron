@@ -187,6 +187,11 @@ describe('Win32UpdateService overwrite round', () => {
 			return UpdateType.Setup;
 		}
 
+		/** The shortest wait the 1s-resolution scheduler allows, instead of an hour. */
+		protected override get installerReadyTimeoutMs(): number {
+			return 1000;
+		}
+
 		/** The real service reaches Ready through the download chain, which these tests stub out. */
 		becomeReady(update: IUpdate): void {
 			this.url = FEED_URL;
@@ -338,6 +343,57 @@ describe('Win32UpdateService overwrite round', () => {
 		});
 
 		// The failed installer's poll was cancelled mid-sleep; let it wake and dispose its timers.
+		await new Promise<void>(resolve => setTimeout(resolve, 600));
+		listener.dispose();
+		service.dispose();
+	});
+
+	it('stops the newer installer and re-stages the pending one when the newer installer never gets ready', async () => {
+		fs.writeFileSync(join(cacheDir, `CodeSetup-dailies-${PENDING_VERSION}.exe`), 'pending installer');
+
+		const spawned: string[] = [];
+		let newerInstallerStopped = false;
+		installer.onSpawn = (child, packagePath) => {
+			const version = basename(packagePath).replace(/^CodeSetup-dailies-|\.exe$/g, '');
+			spawned.push(version);
+			if (version === NEWER_VERSION) {
+				// Hangs until the service asks it to stop through the cancel file, as Inno does.
+				const watch = setInterval(() => {
+					if (fs.existsSync(join(cacheDir, 'cancel.flag'))) {
+						clearInterval(watch);
+						newerInstallerStopped = true;
+						child.emit('exit', 1);
+					}
+				}, 50);
+			} else {
+				installer.activeMutexes.add('positron-ready');
+			}
+		};
+
+		const service = createService({ backgroundUpdates: true, download: successfulDownload });
+		service.becomeReady({ version: PENDING_VERSION, productVersion: PENDING_VERSION });
+
+		const states: { type: StateType; version?: string }[] = [];
+		const listener = service.onStateChange(state => states.push({ type: state.type, version: hasKey(state, { update: true }) ? state.update?.version : undefined }));
+
+		await service.checkForUpdates(true);
+		await vi.waitFor(() => expect(states.at(-1)?.type).toBe(StateType.Ready), { timeout: 5000 });
+
+		expect({ states, spawned, newerInstallerStopped }).toEqual({
+			states: [
+				{ type: StateType.Overwriting, version: PENDING_VERSION },
+				{ type: StateType.Downloading, version: NEWER_VERSION },
+				{ type: StateType.Downloaded, version: NEWER_VERSION },
+				{ type: StateType.Updating, version: NEWER_VERSION },
+				{ type: StateType.Downloaded, version: PENDING_VERSION },
+				{ type: StateType.Updating, version: PENDING_VERSION },
+				{ type: StateType.Ready, version: PENDING_VERSION },
+			],
+			spawned: [NEWER_VERSION, PENDING_VERSION],
+			newerInstallerStopped: true,
+		});
+
+		// Let the stopped poll wake from its sleep and dispose its timers.
 		await new Promise<void>(resolve => setTimeout(resolve, 600));
 		listener.dispose();
 		service.dispose();

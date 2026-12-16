@@ -748,6 +748,46 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 			this.updateCancellationTokenSource = undefined;
 		}
 	}
+
+	/** How long `doApplyUpdate()` waits for the installer to signal `-ready`. A multiple of 1s. */
+	protected get installerReadyTimeoutMs(): number {
+		return 60 * 60 * 1000;
+	}
+
+	/**
+	 * The installer that `doApplyUpdate()` waits on did not signal `-ready` in time. During an
+	 * overwrite round that was the newer update's installer: stop it, because the pending one cannot
+	 * start while it runs, and then re-stage the pending one (see `cleanup`) rather than drop to Idle.
+	 */
+	private async onInstallerTimedOut(): Promise<void> {
+		const message = 'Update did not complete within expected time';
+
+		if (this.overwrittenUpdate) {
+			try {
+				// Also stops the poll, and removes the installer's exit listener first.
+				await this.cancelPendingUpdate();
+			} catch (err) {
+				this.logService.error('update#onInstallerTimedOut: failed to stop the installer for the overwriting update', err);
+			}
+
+			// Updates were disabled meanwhile; leave the state to the disable flow.
+			if (this.state.type !== StateType.Updating) {
+				return;
+			}
+
+			// `cancelPendingUpdate()` clears `availableUpdate` only once the installer is gone. While
+			// it still runs, the pending installer cannot start on top of it.
+			if (!this.availableUpdate) {
+				const restore = this.handleFailedOverwrite('the installer for the overwriting update did not finish in time');
+				if (restore) {
+					await restore;
+					return;
+				}
+			}
+		}
+
+		this.setState(State.Idle(this.getUpdateType(), message));
+	}
 	// --- End Positron ---
 
 	protected override resumeDeferredDownload(): void {
@@ -916,10 +956,14 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 			}
 		};
 
+		// --- Start Positron ---
 		const cancelTimeout = new ProcessTimeRunOnceScheduler(() => {
 			this.logService.warn('update#doApplyUpdate: polling timed out waiting for update to be ready');
-			this.setState(State.Idle(this.getUpdateType(), 'Update did not complete within expected time'));
-		}, 60 * 60 * 1000);
+			// this.setState(State.Idle(this.getUpdateType(), 'Update did not complete within expected time'));
+			void this.onInstallerTimedOut();
+		}, this.installerReadyTimeoutMs);
+		// }, 60 * 60 * 1000);
+		// --- End Positron ---
 
 		// Poll for progress and ready mutex for 1 hour.
 		cancelTimeout.schedule();
@@ -1003,7 +1047,13 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 
 			// Wait for the process to exit gracefully, then force-kill if needed
 			const pid = updateProcess.pid;
-			const exited = await Promise.race([exitPromise, timeout(30 * 1000).then(() => false)]);
+			// --- Start Positron ---
+			// Cancel the 30s wait once the installer exits, rather than leave its timer running.
+			// const exited = await Promise.race([exitPromise, timeout(30 * 1000).then(() => false)]);
+			const exitTimeout = timeout(30 * 1000);
+			const exited = await Promise.race([exitPromise, exitTimeout.then(() => false, () => false)]);
+			exitTimeout.cancel();
+			// --- End Positron ---
 			if (pid && !exited) {
 				this.logService.trace('update#cancelPendingUpdate: process did not exit gracefully, killing process tree');
 				await killTree(pid, true);
