@@ -215,7 +215,7 @@ section{display:flex;flex-direction:column;gap:16px}
 /* The segment's own fill, stripes or outline at swatch size; outlines drop to 1px. */
 .key .ki i{flex:0 0 auto;display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;border-width:1px}
 .seg-detail[hidden],.acc-body[hidden]{display:none}
-.seg-detail{position:absolute;top:0;left:0;right:0;z-index:1;min-height:48px;background:#F5F4F0;display:flex;align-items:center;gap:20px;min-width:0}
+.seg-detail{position:absolute;top:0;bottom:0;left:0;right:0;z-index:1;min-height:48px;background:#F5F4F0;display:flex;align-items:center;gap:20px;min-width:0}
 .hero{flex:0 0 auto;font-family:'Source Serif 4',Georgia,serif;font-size:44px;font-weight:600;line-height:1}
 .seg-detail>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .what{font-size:15px;font-weight:600;color:#2B2A27}

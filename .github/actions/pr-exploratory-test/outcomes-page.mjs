@@ -15,7 +15,7 @@ import { accordion, barColumns, barKey, day, fitsLabel, FONTS, footer, inlineJso
 
 export { resolveRange, runUrl };
 
-// In this order everywhere, counted outcomes first and Already on main last. `group` is the evidence filter: fixed, filed, won't fix, not fixed, not merged, or no outcome yet;
+// In this order everywhere, counted outcomes first and Already on main last. `group` is the evidence filter: fixed, filed, won't fix, not fixed, not merged, PR still open, or can't tell;
 // `def` explains it under the bar, `brief` under its evidence group.
 export const OUTCOMES = [
 	{ key: 'fixed-in-pr', label: 'Fixed in the PR', group: 'fixed', def: 'A commit pushed to the PR after the run fixed it.', brief: 'Fixed by a later commit on the PR.' },
@@ -25,8 +25,8 @@ export const OUTCOMES = [
 	{ key: 'not-fixed', label: 'Not fixed', group: 'not', def: 'The PR merged with no fix. Moves to Filed as issue or Fixed later if that happens afterwards.', brief: 'Merged without a fix.' },
 	{ key: 'didnt-ship', label: 'Not merged', group: 'didnt-ship', def: 'The code this finding was about never reached main: the PR closed, or merged without it.', brief: 'The code it was about never reached main.' },
 	{ key: 'pending', label: 'PR still open', group: 'open', def: 'The PR hasn\'t merged or closed yet.', brief: 'Waiting for the PR to merge or close.' },
-	{ key: 'unclear', label: 'Unclear', group: 'open', def: 'A check failed or the model couldn\'t say.', brief: 'Couldn\'t tell from the diff.' },
-	{ key: 'no-paths', label: 'No files named', group: 'open', def: 'The finding names no file, so main couldn\'t be checked.', brief: 'No files named, so main couldn\'t be checked.' },
+	{ key: 'unclear', label: 'Unclear', group: 'cant-tell', def: 'A check failed or the model couldn\'t say.', brief: 'Couldn\'t tell from the diff.' },
+	{ key: 'no-paths', label: 'No files named', group: 'cant-tell', def: 'The finding names no file, so main couldn\'t be checked.', brief: 'No files named, so main couldn\'t be checked.' },
 	{ key: 'on-main', label: 'Already on main', group: 'on-main', def: 'The bug was already on main before this PR, so the PR didn\'t cause it. If the PR fixed it anyway, it counts as Fixed in the PR.', brief: 'The bug was on main before this PR.' },
 ];
 // What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Can't tell". The ? panel and each finding keep them apart.
@@ -118,8 +118,13 @@ const lower = label => label.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
 
 /** A By PR tail's style, after what it holds: dashed while the PR is open, outlined when all of it is Not merged, else a plain grey. */
 function prTail(rows) {
-	const rest = SHOWN.filter(o => !isCounted(o) && summarize(rows).counts[o.key]).map(o => o.key);
-	return rest.includes('pending') ? 'tail-open' : rest.length && rest.every(k => k === 'didnt-ship') ? 'tail-closed' : 'tail-mixed';
+	// Read the raw outcome: a pending finding also on main is bucketed as Already on main, but its PR is still open.
+	if (rows.some(r => r.outcome === 'pending')) {
+		return 'tail-open';
+	}
+	const { counts } = summarize(rows);
+	const rest = SHOWN.filter(o => !isCounted(o) && counts[o.key]).map(o => o.key);
+	return rest.length && rest.every(k => k === 'didnt-ship') ? 'tail-closed' : 'tail-mixed';
 }
 
 /** A severity or PR row's bar, `max` being the section's largest row: counted outcomes flush, then one tail for the rest, styled `tailCls`. */
@@ -223,7 +228,7 @@ function prLegend(lists) {
 	const all = summarize(lists.flat());
 	const items = SHOWN.filter(o => isCounted(o) && all.counts[o.key]).map(o => [`o-${o.key}`, o.label]);
 	const tails = new Set(lists.filter(list => summarize(list).notCounted).map(prTail));
-	const names = [['tail-open', 'Not counted, PR still open'], ['tail-closed', 'Not counted, PR closed'], ['tail-mixed', 'Not counted']];
+	const names = [['tail-open', 'Not counted, PR still open'], ['tail-closed', 'Not counted, not merged'], ['tail-mixed', 'Not counted']];
 	items.push(...names.filter(([cls]) => tails.has(cls)));
 	return `<ul class="pr-legend">${items.map(([cls, label]) => `<li><span class="lsw ${cls}" aria-hidden="true"></span>${label}</li>`).join('')}</ul>`;
 }

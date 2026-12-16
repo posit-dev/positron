@@ -222,11 +222,14 @@ test('a PR\'s tail takes the style of what it holds: open, all Not merged, or an
 		row('didnt-ship', { pr: 6 }), row('didnt-ship', { pr: 6, finding: 2 }),
 		row('fixed-in-pr', { pr: 7 }), row('unclear', { pr: 7, finding: 2 }),
 		row('didnt-ship', { pr: 8 }), row('unclear', { pr: 8, finding: 2 }),
+		row('pending', { pr: 9, origin: 'inherited' }),
 	]), 'pr-h');
 	assert.match(pr, /data-pr="5">[\s\S]*?rb-tail tail-open/);
 	assert.match(pr, /data-pr="6">[\s\S]*?rb-tail tail-closed/);
 	assert.match(pr, /data-pr="7">[\s\S]*?rb-tail tail-mixed/);
 	assert.match(pr, /data-pr="8">[\s\S]*?rb-tail tail-mixed/);
+	// Also on main, so bucketed as Already on main, but the PR is still open.
+	assert.match(pr, /data-pr="9">[\s\S]*?rb-tail tail-open/);
 	assert.doesNotMatch(pr, /tail-rest/);
 });
 
@@ -237,7 +240,7 @@ test('By PR has a legend of the outcomes its rows show; the other row sections h
 		['o-fixed-in-pr', 'Fixed in the PR'], ['o-not-fixed', 'Not fixed'], ['tail-open', 'Not counted, PR still open'], ['tail-mixed', 'Not counted'],
 	]);
 	const shut = section(render([row('didnt-ship', { pr: 5 })]), 'pr-h').match(/<ul class="pr-legend">[\s\S]*?<\/ul>/)[0];
-	assert.match(shut, /class="lsw tail-closed"[^>]*><\/span>Not counted, PR closed/);
+	assert.match(shut, /class="lsw tail-closed"[^>]*><\/span>Not counted, not merged/);
 	assert.ok(section(html, 'pr-h').indexOf('class="pr-legend"') < section(html, 'pr-h').indexOf('class="rows'));
 	assert.doesNotMatch(section(html, 'sev-h'), /class="pr-legend"/);
 	const closed = section(render([row('fixed-later', { pr: 7 })]), 'pr-h');
@@ -621,10 +624,10 @@ test('the page renders all time with an inert picker, and embeds the rows where 
 	assert.match(html, /<input id="range-from" type="date" min="2025-12-20" max="2026-10-14">/);
 });
 
-test('the detail sits over a 20px row under the bar and hangs into the gap below, so nothing moves', () => {
+test('the detail covers the row under the bar, key included, and hangs into the gap below, so nothing moves', () => {
 	const html = render(today);
 	assert.match(html, /\.under\{grid-column:1 \/ -1;display:grid;grid-template-columns:subgrid;position:relative;min-height:20px;margin-top:4px\}/);
-	assert.match(html, /\.seg-detail\{position:absolute;top:0;left:0;right:0;/);
+	assert.match(html, /\.seg-detail\{position:absolute;top:0;bottom:0;left:0;right:0;/);
 	assert.match(html, /\.hero\{[^}]*font-size:44px/);
 });
 
