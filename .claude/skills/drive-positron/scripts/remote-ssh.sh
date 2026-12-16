@@ -190,10 +190,8 @@ RUNNING=false
 WRAPPER="$DATA_DIR/bin/${COMMIT:-undefined}/bin/$SCRIPT_NAME"
 grep -qxF "$MARKER" "$WRAPPER" 2>/dev/null && pgrep -f "$WRAPPER" >/dev/null && RUNNING=true
 if [[ "$RUNNING" == false ]]; then
-	# Any other server, such as a daily one from an earlier connection, would be
-	# found running and used in place of this one.
-	# Only commands that start with a server script or its node, never a shell
-	# whose command line just mentions the folder.
+	# Another running server (a daily from an earlier connection) would be used in
+	# place of this one. Match commands that start with a server script or its node.
 	pkill -f "^([^ ]*/)?(ba|da)?sh $DATA_DIR/bin/|^$DATA_DIR/bin/" 2>/dev/null
 	make_root "$REPO" "$ROOT" || fail "could not make the server root $ROOT"
 	for name in ${COMMIT:+"$COMMIT"} undefined; do
