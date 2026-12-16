@@ -19,7 +19,7 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import { showCustomContextMenu } from '../../../positronComponents/customContextMenu/customContextMenu.js';
 import { CustomContextMenuItem } from '../../../positronComponents/customContextMenu/customContextMenuItem.js';
 import { FOOTER_ROW_HEIGHT, NewUIFooterRow } from './newUIFooterRow.js';
-import { FolderMenuItem, NewUISessionList } from './newUISessionList.js';
+import { RowMenuItem, NewUISessionList } from './newUISessionList.js';
 import { showSetupMenu } from './newUISetupMenu.js';
 import { NewUISidebarTop, SIDEBAR_TOP_HEIGHT } from './newUISidebarTop.js';
 
@@ -84,7 +84,7 @@ export class NewUISidebarAreas extends Disposable {
 		this.sessionList = this._register(instantiationService.createInstance(
 			NewUISessionList,
 			contentArea,
-			(anchor: HTMLElement | { x: number; y: number }, items: readonly FolderMenuItem[], onClose: () => void) => {
+			(anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => {
 				showCustomContextMenu({
 					anchorElement: isHTMLElement(anchor) ? anchor : contentArea,
 					anchorPoint: isHTMLElement(anchor) ? undefined : { clientX: anchor.x, clientY: anchor.y },

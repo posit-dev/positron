@@ -28,6 +28,7 @@ import { getFittedSessionName, getSessionDisplayName } from '../../common/sessio
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
 import { ResourceUsageStats } from './resourceUsageStats.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
+import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
 /**
@@ -94,7 +95,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	const [deleteDisabled, setDeleteDisabled] = useState(false);
 	const [isRenamingSession, setIsRenamingSession] = useState(false);
 	const [sessionName, setSessionName] = useState(sessionDisplayName);
-	const resourceUsageHistory = useResourceUsageHistory(positronConsoleInstance);
+	const resourceUsageHistory = useResourceUsageHistory(positronConsoleInstance.sessionId);
 	const [consoleState, setConsoleState] = useState(positronConsoleInstance.state);
 	const [fittedSessionName, setFittedSessionName] = useState(sessionDisplayName);
 	const [mouseInside, setMouseInside] = useState(false);
@@ -357,21 +358,24 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			run: () => deleteSession()
 		});
 
-		// Add the show resource monitor toggle action
-		actions.push({
-			id: 'workbench.action.positronConsole.toggleShowResourceMonitor',
-			label: localize('positron.console.showResourceMonitor', "Show Resource Monitor"),
-			tooltip: '',
-			class: undefined,
-			enabled: true,
-			checked: showResourceMonitor,
-			run: () => {
-				services.configurationService.updateValue(
-					'console.showResourceMonitor',
-					!showResourceMonitor
-				);
-			}
-		});
+		// Add the show resource monitor toggle action. With the New UI on, the
+		// session details card shows memory instead.
+		if (!isNewUIEnabled()) {
+			actions.push({
+				id: 'workbench.action.positronConsole.toggleShowResourceMonitor',
+				label: localize('positron.console.showResourceMonitor', "Show Resource Monitor"),
+				tooltip: '',
+				class: undefined,
+				enabled: true,
+				checked: showResourceMonitor,
+				run: () => {
+					services.configurationService.updateValue(
+						'console.showResourceMonitor',
+						!showResourceMonitor
+					);
+				}
+			});
+		}
 
 		actions.push(new Separator());
 
@@ -634,6 +638,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 
 			{/* Resource usage section */}
 			{isActiveTab && // Only show resource usage for the active tab
+				!isNewUIEnabled() && // With the New UI on, the session details card shows memory
 				showResourceMonitor && // Only show resource usage if enabled in settings
 				resourceUsageHistory.length > 0 && // Only show resource usage if we have data
 				consoleState !== PositronConsoleState.Exited && // Only show resource usage if the console is not exited

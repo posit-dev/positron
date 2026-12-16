@@ -47,21 +47,29 @@
 	display: inline;
 }
 
-/* The "..." button shows on hover and while the folder line has keyboard focus. */
-.positron-session-list .positron-session-list-folder-menu {
+/* A button on a row: the folder's "..." button, and a session's Restart and Details buttons. */
+.positron-session-list .positron-session-list-row-button {
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
 	width: 20px;
 	height: 20px;
-	margin: 0 0 0 auto;
 	padding: 0;
 	border: none;
 	border-radius: 4px;
 	background: none;
 	color: inherit;
 	cursor: pointer;
+}
+
+.positron-session-list .positron-session-list-row-button:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+/* The "..." button shows on hover and while the folder line has keyboard focus. */
+.positron-session-list .positron-session-list-folder-menu {
+	margin: 0 0 0 auto;
 	visibility: hidden;
 }
 
@@ -74,8 +82,16 @@
 	visibility: visible;
 }
 
-.positron-session-list .positron-session-list-folder-menu:hover {
-	background-color: var(--vscode-toolbar-hoverBackground);
+/* A session's Restart and Details buttons show only on the selected row. */
+.positron-session-list .positron-session-list-session-actions {
+	display: none;
+	flex-shrink: 0;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions {
+	display: flex;
 }
 
 .positron-session-list .positron-session-list-group {

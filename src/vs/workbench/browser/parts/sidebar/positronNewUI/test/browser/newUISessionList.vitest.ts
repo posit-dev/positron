@@ -9,6 +9,7 @@ import { Emitter } from '../../../../../../../base/common/event.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../../platform/commands/common/commands.js';
 import { IListService, ListService } from '../../../../../../../platform/list/browser/listService.js';
+import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../../../platform/workspace/common/workspace.js';
 import { createTestContainer } from '../../../../../../../test/vitest/positronTestContainer.js';
@@ -16,12 +17,12 @@ import { createTestContainer } from '../../../../../../../test/vitest/positronTe
 import '../../../../../actions/listCommands.js';
 import { IEditorService } from '../../../../../../services/editor/common/editorService.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { FOLDED_FOLDERS_STORAGE_KEY } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
+import { FOLDED_FOLDERS_STORAGE_KEY, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../../services/workspaces/common/workspaceEditing.js';
-import { ADD_ROOT_FOLDER_COMMAND_ID, FolderMenuItem, NewUISessionList, START_NEW_CONSOLE_SESSION_COMMAND_ID } from '../../newUISessionList.js';
+import { ADD_ROOT_FOLDER_COMMAND_ID, RowMenuItem, NewUISessionList, START_NEW_CONSOLE_SESSION_COMMAND_ID } from '../../newUISessionList.js';
 
 const FOLDER_A = URI.file('/work/a');
 const FOLDER_B = URI.file('/work/b');
@@ -64,6 +65,7 @@ describe('NewUISessionList', () => {
 	const openEditor = vi.fn(async () => undefined);
 	const openViewContainer = vi.fn(async (_id: string, _focus?: boolean) => null);
 	const removeFolders = vi.fn(async () => undefined);
+	const restartSession = vi.fn(async (_id: string, _source: string) => true);
 	let consoleVisible: boolean;
 
 	const ctx = createTestContainer()
@@ -80,6 +82,7 @@ describe('NewUISessionList', () => {
 			onDidDeleteRuntimeSession: onDidDeleteRuntimeSession.event,
 			onDidUpdateSessionName: onDidUpdateSessionName.event,
 			onDidChangeForegroundSession: onDidChangeForegroundSession.event,
+			restartSession,
 		} as Partial<IRuntimeSessionService>)
 		.stub(IWorkspaceContextService, {
 			getWorkspace: () => ({ id: 'test', folders: folders.map((uri, index) => ({ uri, name: uri.path.split('/').pop()!, index, toResource: () => uri } as IWorkspaceFolder)) }),
@@ -95,7 +98,7 @@ describe('NewUISessionList', () => {
 		.build();
 
 	let container: HTMLElement;
-	let menus: { items: readonly FolderMenuItem[]; onClose: () => void }[];
+	let menus: { items: readonly RowMenuItem[]; onClose: () => void }[];
 
 	beforeEach(() => {
 		sessions = [];
@@ -118,7 +121,7 @@ describe('NewUISessionList', () => {
 		const list = ctx.disposables.add(ctx.instantiationService.createInstance(
 			NewUISessionList,
 			container,
-			(_anchor: HTMLElement | { x: number; y: number }, items: readonly FolderMenuItem[], onClose: () => void) => menus.push({ items, onClose }),
+			(_anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => menus.push({ items, onClose }),
 		));
 		list.layout(600, 300);
 		return list;
@@ -265,5 +268,63 @@ describe('NewUISessionList', () => {
 		createList();
 
 		expect(treeItemNames()).toEqual(['No Folder Open', 'Sessions', 'New Session', 'Open Folder...']);
+	});
+	/** A button on a session row. The buttons are hidden from screen readers, so they are found by their tooltip. */
+	function rowButton(row: string, title: string): HTMLButtonElement {
+		// eslint-disable-next-line no-restricted-syntax -- the row buttons are aria-hidden mouse shortcuts, so no role query reaches them
+		return treeItem(row).querySelector<HTMLButtonElement>(`button[title="${title}"]`)!;
+	}
+
+	it('the Restart button on a session row restarts the session and moves focus to the row', async () => {
+		sessions = [fakeSession('1', 'Python'), fakeSession('2', 'R')];
+		foreground = sessions[0];
+		const list = createList();
+
+		await userEvent.click(rowButton('Python, Idle', 'Restart Session'));
+
+		expect({
+			restarts: restartSession.mock.calls.map(call => call[0]),
+			focus: list.tree.getFocus().map(node => node?.id),
+			listHasFocus: list.tree.getHTMLElement().contains(document.activeElement),
+			foreground: foreground?.sessionId,
+		}).toEqual({ restarts: ['1'], focus: ['session:1'], listHasFocus: true, foreground: '1' });
+	});
+
+	it('a failed restart shows an error', async () => {
+		sessions = [fakeSession('1', 'Python')];
+		foreground = sessions[0];
+		const error = vi.spyOn(ctx.get(INotificationService), 'error');
+		restartSession.mockRejectedValueOnce(new Error('Cannot restart'));
+		createList();
+
+		await userEvent.click(rowButton('Python, Idle', 'Restart Session'));
+		await settle();
+
+		expect(error.mock.calls.map(call => String(call[0]))).toEqual(['Error: Cannot restart']);
+	});
+
+	it('the Details button opens the session\'s details card next to the button', async () => {
+		sessions = [fakeSession('1', 'Python')];
+		foreground = sessions[0];
+		createList();
+		const button = rowButton('Python, Idle', 'Session Details');
+
+		await userEvent.click(button);
+
+		expect(executeCommand.mock.calls).toEqual([[SHOW_SESSION_DETAILS_COMMAND_ID, '1', button]]);
+	});
+
+	it('a right-click on a session opens its menu with the same actions as its buttons', async () => {
+		sessions = [fakeSession('1', 'Python')];
+		createList();
+		await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
+
+		expect(menus.map(menu => menu.items.map(item => item.label))).toEqual([['Restart Session', 'Session Details']]);
+		await menus[0].items[0].run();
+		await menus[0].items[1].run();
+		expect({
+			restarts: restartSession.mock.calls.map(call => call[0]),
+			commands: executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2)),
+		}).toEqual({ restarts: ['1'], commands: [[SHOW_SESSION_DETAILS_COMMAND_ID, '1']] });
 	});
 });

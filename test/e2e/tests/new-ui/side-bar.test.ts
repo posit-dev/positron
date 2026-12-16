@@ -94,6 +94,35 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(folderName)}`));
 		});
 
+		await test.step('The selected session row shows Restart and Details, and its menu opens the details card', async () => {
+			await expect(sessionRow.getByTitle('Restart Session')).toBeVisible();
+			await expect(sessionRow.getByTitle('Session Details')).toBeVisible();
+			// Folder line -> Sessions label -> the session row.
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('ArrowDown');
+			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(python.name)}, `));
+			await page.keyboard.press('Shift+F10');
+			await expect(sideBar.menuItem('Restart Session')).toBeVisible();
+			// Toasts can cover the menu, so pick the item with the keyboard.
+			await sideBar.menuItem('Session Details').focus();
+			await page.keyboard.press('Enter');
+			const card = page.locator('.console-instance-info');
+			await expect(card.getByTestId('session-name')).toHaveText(python.name);
+			await expect(card.getByTestId('session-started')).toBeVisible();
+			await expect(card.getByText('Restart', { exact: true })).toBeVisible();
+			if (process.env.NEW_UI_SHOTS) {
+				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-session-details.png') });
+			}
+			await page.keyboard.press('Escape');
+			await expect(card).toHaveCount(0);
+			await expect(sideBar.folderTree).toBeFocused();
+			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(python.name)}, `));
+		});
+
+		await test.step('The Console shows no memory gauge, because the details card shows memory', async () => {
+			await expect(page.locator('.console-resource-monitor')).toHaveCount(0);
+		});
+
 		await test.step('Closing the side bar from the tree moves focus to the editor area, and showing it opens no view', async () => {
 			await app.workbench.hotKeys.closePrimarySidebar();
 			await expect(sideBar.sideBar).toBeHidden();

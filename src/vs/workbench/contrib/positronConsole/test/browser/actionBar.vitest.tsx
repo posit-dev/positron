@@ -41,6 +41,8 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { ActionBar } from '../../browser/components/actionBar.js';
+import { RESOURCE_MONITOR_MAX_WIDTH } from '../../browser/components/consoleResourceMonitor.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 import { PositronConsoleContextProvider } from '../../browser/positronConsoleContext.js';
 
 describe('ActionBar', () => {
@@ -271,5 +273,38 @@ describe('ActionBar', () => {
 			  },
 			}
 		`);
+	});
+	describe('resource monitor', () => {
+		afterEach(() => setNewUIEnabled(false));
+
+		/**
+		 * Renders one console that has a memory sample, and reports whether the
+		 * action bar holds the resource monitor.
+		 */
+		async function renderMonitor(sessionId: string): Promise<boolean> {
+			vi.spyOn(ctx.get(IResourceUsageHistoryService), 'getHistory').mockResolvedValue([
+				{ cpu_percent: 1, memory_bytes: 1024, thread_count: 1, sampling_period_ms: 1000, timestamp: 1 },
+			]);
+			const history = vi.mocked(ctx.get(IResourceUsageHistoryService).getHistory);
+			addIdleConsoleInstance(sessionId);
+			rtl.render(
+				<PositronConsoleContextProvider>
+					<ActionBar reactComponentContainer={container} />
+				</PositronConsoleContextProvider>
+			);
+			await waitFor(() => expect(history).toHaveBeenCalledWith(sessionId));
+			// Let the loaded history render.
+			await act(async () => { await Promise.resolve(); });
+			return renderedActions.rightActions.some(action => action.maxWidth === RESOURCE_MONITOR_MAX_WIDTH);
+		}
+
+		it('shows with the New UI off', async () => {
+			expect(await renderMonitor('monitor-off')).toBe(true);
+		});
+
+		it('is left out with the New UI on, because the side bar details card shows memory', async () => {
+			setNewUIEnabled(true);
+			expect(await renderMonitor('monitor-on')).toBe(false);
+		});
 	});
 });

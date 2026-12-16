@@ -13,6 +13,13 @@ export const FOLDED_FOLDERS_STORAGE_KEY = newUIStorageKey('sidebar.foldedFolders
 /** The key of the folder line shown when the window has no folder open. */
 export const NO_FOLDER_KEY = '';
 
+/**
+ * The command that opens a session's details card. Its arguments are the
+ * session id and the element the card points at. The Console registers it,
+ * because the card is part of the Console.
+ */
+export const SHOW_SESSION_DETAILS_COMMAND_ID = 'positron.newUI.showSessionDetails';
+
 /** A folder line in the list. */
 export interface SessionListFolder {
 	/** Names the folder across updates: its URI as a string, or NO_FOLDER_KEY. */

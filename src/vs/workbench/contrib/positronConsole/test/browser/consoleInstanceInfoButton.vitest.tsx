@@ -18,6 +18,8 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ConsoleInstanceInfoModalPopup } from '../../browser/components/consoleInstanceInfoButton.js';
+import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
+import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 
 describe('ConsoleInstanceInfoModalPopup', () => {
 	const openUserSettings = vi.fn(async () => undefined);
@@ -37,6 +39,9 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 					displayName: 'Shiny',
 				}),
 			],
+		})
+		.stub(IResourceUsageHistoryService, {
+			getHistory: async () => [{ cpu_percent: 1, memory_bytes: 512 * 1024 * 1024, thread_count: 1, sampling_period_ms: 1000, timestamp: 1 }],
 		})
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
@@ -178,5 +183,112 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 		renderPopup('Affiliated Python runtime for workspace');
 
 		expect(screen.queryByTestId('session-start-reason')).not.toBeInTheDocument();
+	});
+	describe('session details', () => {
+		const interrupt = vi.fn();
+		beforeEach(() => vi.clearAllMocks());
+		afterEach(() => vi.restoreAllMocks());
+
+		/** Renders the card as the New UI side bar opens it. */
+		function renderDetails(state: RuntimeState, workingDirectory?: string) {
+			const session = stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'python-1',
+				metadata: {
+					sessionId: 'python-1',
+					sessionMode: LanguageRuntimeSessionMode.Console,
+					notebookUri: undefined,
+					workingDirectory,
+					createdTimestamp: 0,
+					startReason: '',
+					owner: 'user',
+				},
+				runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({
+					runtimeDisplayPath: '/usr/bin/python3',
+					runtimeSource: 'System',
+					languageName: 'Python',
+					languageId: 'python',
+					runtimeName: 'Python 3.12.4',
+					extensionId: new ExtensionIdentifier('positron.positron-python'),
+				}),
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'Python 3.12' }),
+				getRuntimeState: () => state,
+				onDidChangeRuntimeState: Event.None,
+				onDidUpdateResourceUsage: Event.None,
+				listOutputChannels: async () => [],
+				interrupt,
+			});
+			return rtl.render(
+				<ConsoleInstanceInfoModalPopup
+					showSessionDetails
+					anchorElement={document.createElement('div')}
+					renderer={renderer}
+					session={session}
+				/>
+			);
+		}
+
+		it('the Console\'s card leaves them out', () => {
+			renderPopup('');
+
+			expect({
+				startFolder: screen.queryByTestId('session-start-folder'),
+				started: screen.queryByTestId('session-started'),
+				restart: screen.queryByRole('menuitem', { name: 'Restart' }) ?? screen.queryByRole('button', { name: 'Restart' }),
+			}).toEqual({ startFolder: null, started: null, restart: null });
+		});
+
+		it('shows the start folder, start time and memory', async () => {
+			renderDetails(RuntimeState.Idle, '/work/project');
+
+			expect(screen.getByTestId('session-start-folder')).toHaveTextContent('Start Folder: /work/project');
+			expect(screen.getByTestId('session-started')).toHaveTextContent(/^Started: \S/);
+			expect(await screen.findByTestId('session-memory')).toHaveTextContent(`Memory: ${formatCompactMemory(512 * 1024 * 1024)}`);
+		});
+
+		it('leaves out memory once the session has exited', async () => {
+			renderDetails(RuntimeState.Exited, '/work/project');
+			await new Promise(resolve => setTimeout(resolve, 0));
+
+			expect(screen.queryByTestId('session-memory')).not.toBeInTheDocument();
+		});
+
+		it('Restart and Delete close the card, then restart or delete the session', async () => {
+			const restartSession = vi.spyOn(ctx.reactServices.runtimeSessionService, 'restartSession').mockResolvedValue(true);
+			const deleteConsole = vi.spyOn(ctx.reactServices.positronConsoleService, 'deleteConsole').mockResolvedValue(true);
+			const user = userEvent.setup();
+			renderDetails(RuntimeState.Idle);
+
+			await user.click(screen.getByText('Restart'));
+			await user.click(screen.getByText('Delete'));
+
+			expect({
+				restarts: restartSession.mock.calls.map(call => call[0]),
+				deletes: deleteConsole.mock.calls,
+				closed: vi.mocked(renderer.dispose).mock.calls.length,
+			}).toEqual({ restarts: ['python-1'], deletes: [['python-1']], closed: 2 });
+		});
+
+		it('Interrupt works only while the session is busy', async () => {
+			const user = userEvent.setup();
+			const idle = renderDetails(RuntimeState.Idle);
+			await user.click(screen.getByText('Interrupt'));
+			const callsWhileIdle = interrupt.mock.calls.length;
+			idle.unmount();
+			renderDetails(RuntimeState.Busy);
+			await user.click(screen.getByText('Interrupt'));
+
+			expect({ callsWhileIdle, callsWhileBusy: interrupt.mock.calls.length }).toEqual({ callsWhileIdle: 0, callsWhileBusy: 1 });
+		});
+
+		it('a failed Restart shows an error', async () => {
+			vi.spyOn(ctx.reactServices.runtimeSessionService, 'restartSession').mockRejectedValue(new Error('Cannot restart'));
+			const error = vi.spyOn(ctx.reactServices.notificationService, 'error');
+			const user = userEvent.setup();
+			renderDetails(RuntimeState.Idle);
+
+			await user.click(screen.getByText('Restart'));
+
+			await vi.waitFor(() => expect(error.mock.calls.map(call => String(call[0]))).toEqual(['Error: Cannot restart']));
+		});
 	});
 });

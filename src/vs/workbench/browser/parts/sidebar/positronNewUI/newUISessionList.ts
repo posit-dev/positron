@@ -25,7 +25,7 @@ import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
-import { buildSessionList, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, SessionListFolderNode, SessionListNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { buildSessionList, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
@@ -45,14 +45,14 @@ export const REVEAL_IN_OS_COMMAND_ID = 'revealFileInOS';
 /** The height of a row, in pixels. */
 const ROW_HEIGHT = 22;
 
-/** An item of the folder menu. */
-export interface FolderMenuItem {
+/** An item of a row's menu. */
+export interface RowMenuItem {
 	readonly label: string;
 	readonly run: () => Promise<void>;
 }
 
-/** Shows the folder menu. A function, so tests can see the items without a real menu. */
-export type ShowFolderMenu = (anchor: HTMLElement | { x: number; y: number }, items: readonly FolderMenuItem[], onClose: () => void) => void;
+/** Shows a row's menu. A function, so tests can see the items without a real menu. */
+export type ShowRowMenu = (anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => void;
 
 class SessionListDelegate implements IListVirtualDelegate<SessionListNode> {
 	getHeight(): number {
@@ -91,11 +91,8 @@ class FolderRenderer implements ITreeRenderer<SessionListNode, void, FolderTempl
 		const row = append(container, $('.positron-session-list-folder'));
 		const name = append(row, $('span.positron-session-list-folder-name'));
 		const count = append(row, $('span.positron-session-list-folder-count'));
-		const menuButton = append(row, $<HTMLButtonElement>('button.positron-session-list-folder-menu'));
-		menuButton.type = 'button';
-		menuButton.tabIndex = -1;
-		menuButton.setAttribute('aria-hidden', 'true');
-		append(menuButton, $(`span${ThemeIcon.asCSSSelector(Codicon.ellipsis)}`));
+		const menuButton = append(row, rowButton(Codicon.ellipsis, localize('positron.newUI.folderActions', "Folder Actions")));
+		menuButton.classList.add('positron-session-list-folder-menu');
 		return { name, count, menuButton, disposables: new DisposableStore() };
 	}
 
@@ -106,17 +103,8 @@ class FolderRenderer implements ITreeRenderer<SessionListNode, void, FolderTempl
 		template.count.textContent = node.runningCount > 0 ? runningCountLabel(node.runningCount) : '';
 		const hasMenu = node.folder.key !== NO_FOLDER_KEY;
 		template.menuButton.hidden = !hasMenu;
-		template.menuButton.title = localize('positron.newUI.folderActions', "Folder Actions");
 		if (hasMenu) {
-			// The list would fold the folder on a press here, so stop the press reaching it.
-			for (const type of [EventType.POINTER_DOWN, EventType.MOUSE_DOWN]) {
-				template.disposables.add(addDisposableListener(template.menuButton, type, e => e.stopPropagation()));
-			}
-			template.disposables.add(addDisposableListener(template.menuButton, EventType.CLICK, e => {
-				e.preventDefault();
-				e.stopPropagation();
-				this._openMenu(node, template.menuButton);
-			}));
+			template.disposables.add(onRowButtonClick(template.menuButton, () => this._openMenu(node, template.menuButton)));
 		}
 	}
 
@@ -149,29 +137,82 @@ interface SessionTemplate {
 	readonly row: HTMLElement;
 	readonly dot: HTMLElement;
 	readonly name: HTMLElement;
+	readonly restartButton: HTMLButtonElement;
+	readonly detailsButton: HTMLButtonElement;
+	readonly disposables: DisposableStore;
 }
 
-/** Draws a session row: a state dot and the session's name. */
+/** What the buttons on a session row do. */
+interface SessionRowActions {
+	restart(node: SessionListSessionNode): void;
+	showDetails(node: SessionListSessionNode, anchor: HTMLElement): void;
+}
+
+/**
+ * Draws a session row: a state dot, the session's name, and Restart and
+ * Details buttons that show only on the selected row. The buttons are mouse
+ * shortcuts: the row's menu has the same actions for the keyboard.
+ */
 class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTemplate> {
 	static readonly TEMPLATE_ID = 'session';
 	readonly templateId = SessionRenderer.TEMPLATE_ID;
+
+	constructor(private readonly _actions: SessionRowActions) { }
 
 	renderTemplate(container: HTMLElement): SessionTemplate {
 		const row = append(container, $('.positron-session-list-session'));
 		const dot = append(row, $('span.positron-session-list-state'));
 		dot.setAttribute('aria-hidden', 'true');
 		const name = append(row, $('span.positron-session-list-session-name'));
-		return { row, dot, name };
+		const buttons = append(row, $('.positron-session-list-session-actions'));
+		const restartButton = append(buttons, rowButton(Codicon.debugRestart, restartSessionLabel()));
+		const detailsButton = append(buttons, rowButton(Codicon.info, sessionDetailsLabel()));
+		return { row, dot, name, restartButton, detailsButton, disposables: new DisposableStore() };
 	}
 
 	renderElement(treeNode: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
-		const { session } = treeNode.element as SessionListSessionNode;
+		const node = treeNode.element as SessionListSessionNode;
+		const { session } = node;
+		template.disposables.clear();
 		template.dot.className = `positron-session-list-state ${sessionStateKind(session.state)}`;
 		template.name.textContent = session.name;
 		template.row.title = sessionAriaLabel(session);
+		template.disposables.add(onRowButtonClick(template.restartButton, () => this._actions.restart(node)));
+		template.disposables.add(onRowButtonClick(template.detailsButton, () => this._actions.showDetails(node, template.detailsButton)));
 	}
 
-	disposeTemplate(): void { }
+	disposeElement(_node: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
+		template.disposables.clear();
+	}
+
+	disposeTemplate(template: SessionTemplate): void {
+		template.disposables.dispose();
+	}
+}
+
+/** Makes a button for a row. It is hidden from screen readers and is not a Tab stop: the list is one Tab stop. */
+function rowButton(icon: ThemeIcon, title: string): HTMLButtonElement {
+	const button = $<HTMLButtonElement>('button.positron-session-list-row-button');
+	button.type = 'button';
+	button.tabIndex = -1;
+	button.title = title;
+	button.setAttribute('aria-hidden', 'true');
+	append(button, $(`span${ThemeIcon.asCSSSelector(icon)}`));
+	return button;
+}
+
+/** Runs an action when a row button is clicked. The press does not reach the list, so it does not select or fold the row. */
+function onRowButtonClick(button: HTMLButtonElement, action: () => void): DisposableStore {
+	const disposables = new DisposableStore();
+	for (const type of [EventType.POINTER_DOWN, EventType.MOUSE_DOWN]) {
+		disposables.add(addDisposableListener(button, type, e => e.stopPropagation()));
+	}
+	disposables.add(addDisposableListener(button, EventType.CLICK, e => {
+		e.preventDefault();
+		e.stopPropagation();
+		action();
+	}));
+	return disposables;
 }
 
 interface ActionRowTemplate {
@@ -204,6 +245,14 @@ class ActionRowRenderer implements ITreeRenderer<SessionListNode, void, ActionRo
 
 function runningCountLabel(count: number): string {
 	return localize('positron.newUI.runningCount', "{0} running", count);
+}
+
+function restartSessionLabel(): string {
+	return localize('positron.newUI.restartSession', "Restart Session");
+}
+
+function sessionDetailsLabel(): string {
+	return localize('positron.newUI.sessionDetails', "Session Details");
 }
 
 function sessionsLabel(): string {
@@ -249,11 +298,11 @@ export class NewUISessionList extends Disposable {
 
 	/**
 	 * @param container The element the list draws in.
-	 * @param _showFolderMenu Shows the folder menu.
+	 * @param _showRowMenu Shows a folder's or a session's menu.
 	 */
 	constructor(
 		container: HTMLElement,
-		private readonly _showFolderMenu: ShowFolderMenu,
+		private readonly _showRowMenu: ShowRowMenu,
 		@ICommandService private readonly _commandService: ICommandService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IInstantiationService instantiationService: IInstantiationService,
@@ -274,9 +323,12 @@ export class NewUISessionList extends Disposable {
 			element,
 			new SessionListDelegate(),
 			[
-				new FolderRenderer((node, anchor) => this.openFolderMenu(node, anchor)),
+				new FolderRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new GroupRenderer(),
-				new SessionRenderer(),
+				new SessionRenderer({
+					restart: node => this.restartSession(node),
+					showDetails: (node, anchor) => this.showSessionDetails(node, anchor),
+				}),
 				new ActionRowRenderer(),
 			],
 			{
@@ -314,10 +366,11 @@ export class NewUISessionList extends Disposable {
 			}
 		}));
 		this._register(this._tree.onContextMenu(e => {
-			if (e.element?.kind === 'folder' && e.element.folder.key !== NO_FOLDER_KEY) {
+			const node = e.element;
+			if ((node?.kind === 'folder' && node.folder.key !== NO_FOLDER_KEY) || node?.kind === 'session') {
 				e.browserEvent.preventDefault();
 				const anchor = e.anchor;
-				this.openFolderMenu(e.element, isHTMLElement(anchor) ? anchor : { x: anchor.posx, y: anchor.posy });
+				this.openRowMenu(node, isHTMLElement(anchor) ? anchor : { x: anchor.posx, y: anchor.posy });
 			}
 		}));
 
@@ -510,9 +563,9 @@ export class NewUISessionList extends Disposable {
 	}
 
 	/** The items of a folder's menu. */
-	folderMenuItems(node: SessionListFolderNode): FolderMenuItem[] {
+	folderMenuItems(node: SessionListFolderNode): RowMenuItem[] {
 		const uri = URI.parse(node.folder.key);
-		const items: FolderMenuItem[] = [];
+		const items: RowMenuItem[] = [];
 		const revealLabel = revealInOSLabel();
 		if (revealLabel !== undefined && uri.scheme === 'file') {
 			items.push({ label: revealLabel, run: () => this.runCommand(REVEAL_IN_OS_COMMAND_ID, uri) });
@@ -530,13 +583,60 @@ export class NewUISessionList extends Disposable {
 		return items;
 	}
 
+	/** The items of a session row's menu: the same actions as the row's buttons. */
+	sessionMenuItems(node: SessionListSessionNode): RowMenuItem[] {
+		return [
+			{ label: restartSessionLabel(), run: () => this.restartSession(node) },
+			{ label: sessionDetailsLabel(), run: async () => this.showSessionDetails(node, this.focusedRowElement()) },
+		];
+	}
+
 	/**
-	 * Opens a folder's menu. When it closes, focus comes back to the list: to
-	 * the folder line, or after Close Folder to the row update() picks.
+	 * Restarts a session. Focus moves to its row, so it never stays on the
+	 * hidden button. A failed restart shows an error. If the user declines to
+	 * interrupt a busy session, nothing happens. A session that is starting
+	 * is left alone: a restart asked for then waits and fails.
 	 */
-	private openFolderMenu(node: SessionListFolderNode, anchor: HTMLElement | { x: number; y: number }): void {
+	private async restartSession(node: SessionListSessionNode): Promise<void> {
+		this.focusRow(node);
+		if (sessionStateKind(node.session.state) === 'starting') {
+			return;
+		}
+		try {
+			await this._runtimeSessionService.restartSession(node.session.id, 'User clicked Restart in the side bar');
+		} catch (error) {
+			this._notificationService.error(error);
+		}
+	}
+
+	/**
+	 * Opens a session's details card. Focus moves to the row first, so the
+	 * card gives focus back to the row when it closes.
+	 */
+	private showSessionDetails(node: SessionListSessionNode, anchor: HTMLElement): void {
+		this.focusRow(node);
+		this.runCommand(SHOW_SESSION_DETAILS_COMMAND_ID, node.session.id, anchor);
+	}
+
+	private focusRow(node: SessionListNode): void {
 		this._tree.setFocus([node]);
-		this._showFolderMenu(anchor, this.folderMenuItems(node), () => this._tree.domFocus());
+		this._tree.domFocus();
+	}
+
+	/** The focused row's element, else the list's element. */
+	private focusedRowElement(): HTMLElement {
+		const list = this._tree.getHTMLElement();
+		return list.querySelector<HTMLElement>('.monaco-list-row.focused') ?? list;
+	}
+
+	/**
+	 * Opens a folder's or a session's menu. When it closes, focus comes back
+	 * to the list: to the row, or after Close Folder to the row update() picks.
+	 */
+	private openRowMenu(node: SessionListFolderNode | SessionListSessionNode, anchor: HTMLElement | { x: number; y: number }): void {
+		this._tree.setFocus([node]);
+		const items = node.kind === 'folder' ? this.folderMenuItems(node) : this.sessionMenuItems(node);
+		this._showRowMenu(anchor, items, () => this._tree.domFocus());
 	}
 }
 
