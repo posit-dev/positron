@@ -30,6 +30,8 @@ hvplot
 graphviz
 pydot
 vetiver
+# ensure-connect-token.sh needs the /v1/bootstrap endpoint (Connect 2026.12.0 dropped the old one)
+rsconnect-python>=1.33.0
 great-tables
 gradio
 marimo
