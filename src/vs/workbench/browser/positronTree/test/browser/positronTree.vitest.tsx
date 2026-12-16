@@ -1115,6 +1115,30 @@ describe('PositronTree rendering and loading states', () => {
 		expect(twisty).toHaveClass('positron-tree-twisty-error');
 		expect(twisty).toHaveAttribute('title', 'boom');
 	});
+
+	it('fetches the children again on one click of the error affordance', async () => {
+		// The instance logs the failure via console.error; silence it for a clean test run.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const user = userEvent.setup();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const instance = makeTree(async () => [branch('r0')], getChildren);
+		await instance.refresh();
+		await instance.expand('r0');
+		rtl.render(<PositronTree instance={instance} />);
+
+		const twisty = await screen.findByRole('button', { name: 'Expand' });
+		expect(twisty).toHaveClass('positron-tree-twisty-error');
+
+		// One click retries the fetch, rather than collapsing the node first.
+		await user.click(twisty);
+
+		expect(await screen.findByText('r0.0')).toBeInTheDocument();
+		expect(getChildren).toHaveBeenCalledTimes(2);
+		expect(instance.isExpanded('r0')).toBe(true);
+		expect(instance.getError('r0')).toBeUndefined();
+	});
 });
 
 describe('PositronTree sticky scroll', () => {
