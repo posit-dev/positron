@@ -1376,14 +1376,17 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 	// --- Start Positron ---
 	/**
-	 * Opens a tab in the right column while the New UI is on: the tab that was last active if
-	 * the user left it open, else the first open tab. With no open tab, nothing opens and the
-	 * column shows its views list. Upstream falls back to the default view group, which would
-	 * bring back a tab the user closed.
+	 * Opens a tab in the right column while the New UI is on: the tab the last focused tab group
+	 * showed, else the tab that was last active if the user left it open, else the first open
+	 * tab. With no open tab, nothing opens and the column shows its views list. Upstream falls
+	 * back to the default view group, which would bring back a tab the user closed.
 	 */
 	private async positronRestoreRightColumnTab(lastActiveId: string | undefined, focus?: boolean): Promise<void> {
 		const location = ViewContainerLocation.AuxiliaryBar;
-		for (const id of rightColumnTabsToRestore(lastActiveId, this.paneCompositeService.getPinnedPaneCompositeIds(location))) {
+		// The tab groups saved which tab each one shows. Opening any other tab of the last focused
+		// group would replace the one it showed.
+		const shownId = (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronLastFocusedShownId();
+		for (const id of rightColumnTabsToRestore(shownId ?? lastActiveId, this.paneCompositeService.getPinnedPaneCompositeIds(location))) {
 			if (await this.paneCompositeService.openPaneComposite(id, location, focus)) {
 				return;
 			}

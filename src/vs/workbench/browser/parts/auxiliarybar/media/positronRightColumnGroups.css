@@ -272,10 +272,16 @@
 	gap: 2px;
 }
 
-/* A view group's own progress bar, over the top edge of its content. */
+/*
+ * A view group fills its group's body. The part's own rule for this matches only a composite in
+ * the part's content element.
+ */
 .monaco-workbench .part.auxiliarybar .positron-rc-group-body > .composite {
-	position: relative;
+	position: absolute;
+	inset: 0;
 }
+
+/* A view group's own progress bar, over the top edge of its content. */
 
 .monaco-workbench .part.auxiliarybar .composite > .positron-rc-progress {
 	position: absolute;

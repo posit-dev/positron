@@ -791,6 +791,11 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 		return this.positronGrid?.shownViewGroupIds();
 	}
 
+	/** The view group the last focused tab group shows. Undefined without groups or tabs. */
+	positronLastFocusedShownId(): string | undefined {
+		return this.positronGrid?.lastFocusedShownId();
+	}
+
 	/**
 	 * Moves the shown tab of the last focused group into a new group below it or to its right.
 	 * @returns Whether a new group was made.

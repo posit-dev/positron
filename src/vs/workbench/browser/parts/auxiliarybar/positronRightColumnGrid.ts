@@ -148,15 +148,21 @@ export class PositronRightColumnGrid extends Disposable {
 		return this.model.getGroups().map(group => group.shown).filter((id): id is string => id !== undefined);
 	}
 
+	/** The view group the last focused group shows, if it shows one. */
+	lastFocusedShownId(): string | undefined {
+		return this.model.getGroup(this.model.lastFocusedGroupId)?.shown;
+	}
+
 	/**
-	 * Shows a view group. If no group holds it yet, it gets a group of its own.
+	 * Shows a view group. If no group holds it yet, it gets a tab in the last focused group, as a
+	 * new editor joins the active editor group.
 	 * @returns The view group's composite, or undefined if it could not be built.
 	 */
 	open(viewGroupId: string, focus: boolean): PaneComposite | undefined {
 		const wasEmpty = this.model.isEmpty();
 		let groupId = this.model.findGroupOf(viewGroupId);
 		if (groupId === undefined) {
-			groupId = this.groupForNewTab();
+			groupId = this.model.lastFocusedGroupId;
 			this.model.addTab(viewGroupId, groupId);
 			this.delegate.pin(viewGroupId);
 		} else {
@@ -440,19 +446,6 @@ export class PositronRightColumnGrid extends Disposable {
 	}
 
 	/** The group a view group that opens for the first time goes to. */
-	private groupForNewTab(): number {
-		const lastFocusedId = this.model.lastFocusedGroupId;
-		const lastFocused = this.model.getGroup(lastFocusedId);
-		const lastFocusedView = this.views.get(lastFocusedId);
-		if (!lastFocused || lastFocused.tabs.length === 0 || !lastFocusedView) {
-			return lastFocusedId;
-		}
-		const id = this.model.addGroup().id;
-		this.grid.addView(this.createView(id), Sizing.Split, lastFocusedView, Direction.Down);
-		this.updateGlobalActions();
-		return id;
-	}
-
 	private createView(groupId: number): PositronRightColumnGroupView {
 		const view = this.instantiationService.createInstance(PositronRightColumnGroupView, groupId, {
 			build: viewGroupId => this.delegate.build(viewGroupId),

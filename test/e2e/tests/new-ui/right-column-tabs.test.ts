@@ -160,9 +160,9 @@ test.describe('New UI: Right Column Tabs', {
 			await expect(rightColumn.viewsButton).toHaveAttribute('aria-expanded', 'false');
 		});
 
-		await test.step('Picking an unchecked view group opens it in a new group', async () => {
+		await test.step('Picking an unchecked view group opens it as a tab in the same group', async () => {
 			await rightColumn.pickFromViewsMenu('Plots');
-			await rightColumn.expectGroups([['Help', 'Console'], ['Plots']]);
+			await rightColumn.expectGroups([['Help', 'Console', 'Plots']]);
 			await rightColumn.expectActiveTab('Plots');
 		});
 

@@ -27,19 +27,29 @@ test.describe('New UI: Right Column Groups', {
 		await rightColumn.expectGroups([['Help', 'Console']]);
 	});
 
-	test('A view group that is not open yet opens in a new group below', async ({ app }) => {
+	test('A view group that is not open yet joins the last focused group, and its content fills the group', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.pickFromViewsMenu('Files');
+		await rightColumn.expectGroups([['Help', 'Console', 'Files']]);
+		await rightColumn.expectActiveTab('Files');
+
+		// toBeVisible passes for a row clipped by a zero-height parent, so check the row is on screen.
+		await expect(rightColumn.column.getByRole('treeitem').first()).toBeInViewport();
+	});
+
+	test('Two groups show their content at once, one below the other', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await rightColumn.openViewGroup('Plots');
+		await rightColumn.splitGroup('down');
 		await rightColumn.expectGroups([['Help', 'Console'], ['Plots']]);
 
-		await test.step('Both groups show their content at once', async () => {
-			await expect(rightColumn.groupBodyOf('Console')).toBeVisible();
-			await expect(rightColumn.groupBodyOf('Plots')).toBeVisible();
-			const consoleBox = await rightColumn.groupBodyOf('Console').boundingBox();
-			const plotsBox = await rightColumn.groupBodyOf('Plots').boundingBox();
-			expect(plotsBox!.y).toBeGreaterThan(consoleBox!.y);
-		});
+		await expect(rightColumn.groupBodyOf('Console')).toBeVisible();
+		await expect(rightColumn.groupBodyOf('Plots')).toBeVisible();
+		const consoleBox = await rightColumn.groupBodyOf('Console').boundingBox();
+		const plotsBox = await rightColumn.groupBodyOf('Plots').boundingBox();
+		expect(plotsBox!.y).toBeGreaterThan(consoleBox!.y);
 	});
 
 	test('Split moves the shown tab into a new group, and Join puts it back', async ({ app }) => {
@@ -63,6 +73,7 @@ test.describe('New UI: Right Column Groups', {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await rightColumn.openViewGroup('Plots');
+		await rightColumn.splitGroup('down');
 		await rightColumn.expectGroups([['Help', 'Console'], ['Plots']]);
 		await rightColumn.tab('Console').click();
 
@@ -90,6 +101,7 @@ test.describe('New UI: Right Column Groups', {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await rightColumn.openViewGroup('Plots');
+		await rightColumn.splitGroup('down');
 		await rightColumn.expectGroups([['Help', 'Console'], ['Plots']]);
 		await rightColumn.closeTab('Plots');
 		await rightColumn.expectGroups([['Help', 'Console']]);
