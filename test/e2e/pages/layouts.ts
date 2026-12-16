@@ -300,7 +300,8 @@ export class Layouts {
 	 * Assert that content drawn above the page, such as the Viewer's integrated browser,
 	 * stays clear of a pane's focus ring. Screenshots of the window leave that content
 	 * out, so `expectFullFocusRing` cannot see it cover the ring. This compares boxes
-	 * instead: the content must stay 1px in from the pane's left, right, and bottom edges.
+	 * instead: the content must stay 1px in from the pane's left, right, and bottom edges,
+	 * and no further, or a strip of the pane's background shows around it.
 	 * @param pane The pane whose ring must stay visible.
 	 * @param content The element the content is drawn over.
 	 */
@@ -314,7 +315,9 @@ export class Layouts {
 					right: (paneBox.x + paneBox.width) - (contentBox.x + contentBox.width),
 					bottom: (paneBox.y + paneBox.height) - (contentBox.y + contentBox.height),
 				};
-				expect(Math.min(space.left, space.right, space.bottom), `space between the content and the pane edges: ${JSON.stringify(space)}`).toBeGreaterThanOrEqual(1);
+				const message = `space between the content and the pane edges: ${JSON.stringify(space)}`;
+				expect(Math.min(space.left, space.right, space.bottom), message).toBeGreaterThanOrEqual(1);
+				expect(Math.max(space.left, space.right, space.bottom), message).toBeLessThan(2);
 			}).toPass({ timeout: 15000 });
 		});
 	}
