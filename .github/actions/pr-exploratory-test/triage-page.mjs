@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { REPO_URL, SEVERITY_LABEL } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { escapeHtml, safeUrl } from '../../../.claude/skills/exploratory-test/renderer/shared/text.mjs';
-import { accordion, day, FONTS, footer, inlineJson, inlineScript, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
+import { accordion, barColumns, barKey, day, fitsLabel, FONTS, footer, inlineJson, inlineScript, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
 
 // In bar order; `triaged` puts it under the Triaged bracket, `rule` is its row in the counting panel.
 const OUT = [
@@ -76,21 +76,24 @@ function bar(rows) {
 	const awaiting = count(rows, 'awaiting');
 	const brackets = [
 		k ? `<div class="bracket triaged" style="grid-column:1 / span ${k}"><b>Triaged</b><span>${total - awaiting}</span></div>` : '',
-		awaiting ? `<div class="bracket awaiting" style="grid-column:span 1"><b>Awaiting</b><span>${awaiting}</span></div>` : '',
+		awaiting ? `<div class="bracket awaiting" style="grid-column:${k ? k + 2 : 1} / span 1"><b>Awaiting</b><span>${awaiting}</span></div>` : '',
 	].join('');
-	const segs = present.map(o => {
+	const fits = o => fitsLabel(o.label, count(rows, o.key), total, present.length, k > 0 && k < present.length);
+	const segs = present.map((o, i) => {
 		const n = count(rows, o.key);
-		return `<a class="seg o-${o.key}" href="#issues" data-out="${o.key}" aria-label="${n} ${o.label}, ${pct(n, total)} of findings. List them.">${n}${n / total >= 0.15 ? `<span>${o.label}</span>` : ''}</a>`;
+		// Awaiting starts after the spacer column, and rounds its own left corners.
+		const start = k && i === k ? ` g2" style="grid-column-start:${k + 2}` : '';
+		return `<a class="seg o-${o.key}${fits(o) ? ' fit' : ''}${start}" href="#issues" data-out="${o.key}" data-key="${o.key}" aria-label="${n} ${o.label}, ${pct(n, total)} of findings. List them."><span class="cnt">${n}</span><span class="lbl">${o.label}</span></a>`;
 	}).join('');
 	const details = present.map(o => {
 		const n = count(rows, o.key);
 		return `<div class="seg-detail" data-for="${o.key}" hidden><span class="hero" style="color:${o.hero}">${pct(n, total)}</span>`
 			+ `<div><div class="what">${o.label}</div><div class="def">${escapeHtml(o.def)}</div></div></div>`;
 	}).join('');
-	return `<div class="all" style="grid-template-columns:${present.map(o => `minmax(0, ${count(rows, o.key)}fr)`).join(' ')}">
+	return `<div class="all" style="grid-template-columns:${barColumns(present.map(o => count(rows, o.key)), k)}">
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segs}</div>
-<div class="under" aria-live="polite">${details}</div>
+<div class="under" aria-live="polite">${details}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fits(o) })), k)}</div>
 </div>`;
 }
 
@@ -286,6 +289,7 @@ const render = () => {
 	$('.head').innerHTML = view.head;
 	$('.slot').innerHTML = view.bar;
 	$('.view').innerHTML = view.body;
+	fitBar();
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 };
 const apply = (param, write) => {
