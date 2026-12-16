@@ -38,6 +38,20 @@ const MINIMUM_NAME_COLUMN_WIDTH = 100;
 const RIGHT_COLUMN_VISIBILITY_THRESHOLD = 250;
 
 /**
+ * Share the pane across all rows, reserving at least a third for details.
+ * Keep the preferred split independent of temporary constraints on narrow panes.
+ */
+export function getVariableColumnWidths(width: number, nameRatio?: number) {
+	const maximumWidth = Math.floor(2 * width / 3);
+	const minimumWidth = Math.min(MINIMUM_NAME_COLUMN_WIDTH, maximumWidth);
+	const preferredWidth = nameRatio === undefined
+		? Math.max(DEFAULT_NAME_COLUMN_WIDTH, Math.round(width / 3))
+		: Math.round(width * nameRatio);
+	const nameColumnWidth = Math.min(maximumWidth, Math.max(minimumWidth, preferredWidth));
+	return { nameColumnWidth, detailsColumnWidth: width - nameColumnWidth, minimumWidth, maximumWidth };
+}
+
+/**
  * VariablesInstanceProps interface.
  */
 interface VariablesInstanceProps {
@@ -150,11 +164,9 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 	const innerRef = useRef<HTMLElement>(undefined!);
 
 	// State hooks.
-	const [nameColumnWidth, setNameColumnWidth] = useState(DEFAULT_NAME_COLUMN_WIDTH);
-	const [detailsColumnWidth, setDetailsColumnWidth] =
-		useState(props.width - DEFAULT_NAME_COLUMN_WIDTH);
-	const [rightColumnVisible, setRightColumnVisible] =
-		useState(props.width - DEFAULT_NAME_COLUMN_WIDTH > RIGHT_COLUMN_VISIBILITY_THRESHOLD);
+	const [nameRatio, setNameRatio] = useState<number>();
+	const { nameColumnWidth, detailsColumnWidth, minimumWidth, maximumWidth } = getVariableColumnWidths(props.width, nameRatio);
+	const rightColumnVisible = detailsColumnWidth > RIGHT_COLUMN_VISIBILITY_THRESHOLD;
 	const [initializing, setInitializing] = useState(true);
 	const [variableEntries, setVariableEntries] = useState<VariableEntry[]>([]);
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
@@ -219,22 +231,6 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 		scrollStateRef,
 		setScrollState
 	]);
-
-	// Width useEffect hook.
-	useEffect(() => {
-		// Calculate the new details column width.
-		const newDetailsColumnWidth = Math.max(
-			props.width - nameColumnWidth,
-			Math.trunc(props.width / 3)
-		);
-
-		// Adjust the column widths.
-		setNameColumnWidth(props.width - newDetailsColumnWidth);
-		setDetailsColumnWidth(newDetailsColumnWidth);
-
-		// Set the right column visibility.
-		setRightColumnVisible(newDetailsColumnWidth > RIGHT_COLUMN_VISIBILITY_THRESHOLD);
-	}, [nameColumnWidth, props.width]);
 
 	// Entries useEffect hook.
 	useEffect(() => {
@@ -458,8 +454,8 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 	 * @returns A VerticalSplitterResizeParams containing the resize parameters.
 	 */
 	const beginResizeNameColumnHandler = (): VerticalSplitterResizeParams => ({
-		minimumWidth: MINIMUM_NAME_COLUMN_WIDTH,
-		maximumWidth: Math.trunc(2 * props.width / 3),
+		minimumWidth,
+		maximumWidth,
 		startingWidth: nameColumnWidth
 	});
 
@@ -468,15 +464,9 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 	 * @param newNameColumnWidth The new name column width.
 	 */
 	const resizeNameColumnHandler = (newNameColumnWidth: number) => {
-		// Calculate the new details column width.
-		const newDetailsColumnWidth = props.width - newNameColumnWidth;
-
-		// Adjust the column widths.
-		setNameColumnWidth(newNameColumnWidth);
-		setDetailsColumnWidth(newDetailsColumnWidth);
-
-		// Set the right column visibility.
-		setRightColumnVisible(newDetailsColumnWidth > RIGHT_COLUMN_VISIBILITY_THRESHOLD);
+		if (props.width > 0) {
+			setNameRatio(newNameColumnWidth / props.width);
+		}
 	};
 
 	/**

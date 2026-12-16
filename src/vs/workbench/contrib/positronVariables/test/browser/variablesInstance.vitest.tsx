@@ -14,7 +14,24 @@ import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/com
 import { IPositronVariablesService } from '../../../../services/positronVariables/common/interfaces/positronVariablesService.js';
 import { TestPositronVariablesInstance } from '../../../../services/positronVariables/test/common/testPositronVariablesInstance.js';
 import { PositronVariablesContextProvider } from '../../browser/positronVariablesContext.js';
-import { VariablesInstance } from '../../browser/components/variablesInstance.js';
+import { getVariableColumnWidths, VariablesInstance } from '../../browser/components/variablesInstance.js';
+
+describe('getVariableColumnWidths', () => {
+	it('shares extra space between names and details without changing the pane width', () => {
+		const widths = [300, 600, 900].map(width => {
+			const { nameColumnWidth, detailsColumnWidth } = getVariableColumnWidths(width);
+			return [nameColumnWidth, detailsColumnWidth];
+		});
+		expect(widths).toEqual([[130, 170], [200, 400], [300, 600]]);
+	});
+
+	it('scales the manual split and reserves a third for details even on narrow panes', () => {
+		expect(getVariableColumnWidths(600, 0.5).nameColumnWidth).toBe(300);
+		expect(getVariableColumnWidths(120, 0.5)).toEqual({
+			nameColumnWidth: 80, detailsColumnWidth: 40, minimumWidth: 80, maximumWidth: 80
+		});
+	});
+});
 
 describe('VariablesInstance', () => {
 	const ctx = createTestContainer()
