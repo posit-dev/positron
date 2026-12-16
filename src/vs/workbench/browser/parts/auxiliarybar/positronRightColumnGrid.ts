@@ -104,6 +104,23 @@ export class PositronRightColumnGrid extends Disposable {
 			split: direction => this.split(direction),
 			joinAll: () => this.joinAll(),
 			closeFocusedTab: () => this.closeFocusedTab(),
+			dropTargetAt: (clientX, clientY) => {
+				const view = [...this.views.values()].find(v => v.contains(clientX, clientY));
+				return view ? { groupId: view.id, zone: view.zoneAt(clientX, clientY) } : undefined;
+			},
+			showDropFeedback: target => {
+				for (const view of this.views.values()) {
+					if (target && view.id === target.groupId) {
+						view.showDropOverlay(target.zone);
+					} else {
+						view.hideDropOverlay();
+					}
+				}
+			},
+			openAt: (viewGroupId, target) => {
+				this.moveTab(viewGroupId, target.groupId, target.zone);
+				return this.model.findGroupOf(viewGroupId) !== undefined;
+			},
 		};
 		this._register(toDisposable(() => {
 			positronRightColumnGroups.host = undefined;

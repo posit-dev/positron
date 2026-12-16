@@ -407,7 +407,7 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 			if (e.dataTransfer) {
 				e.dataTransfer.dropEffect = 'move';
 			}
-			this.showDropOverlay(this.zoneAt(e));
+			this.showDropOverlay(this.zoneAt(e.clientX, e.clientY));
 		};
 		this._register(addDisposableListener(this.element, EventType.DRAG_ENTER, accept, true));
 		this._register(addDisposableListener(this.element, EventType.DRAG_OVER, accept, true));
@@ -423,7 +423,7 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 				return;
 			}
 			EventHelper.stop(e, true);
-			const zone = this.zoneAt(e);
+			const zone = this.zoneAt(e.clientX, e.clientY);
 			// The move can remove the dragged tab, and a removed element gets no drag end event.
 			CompositeDragAndDropObserver.INSTANCE.positronEndCompositeDrag(e);
 			this.delegate.drop(viewGroupId, this.id, zone);
@@ -431,14 +431,14 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 		this._register(addDisposableListener(getWindow(this.element), EventType.DRAG_END, () => this.hideDropOverlay()));
 	}
 
-	/** The drop zone under the pointer. */
-	private zoneAt(event: DragEvent): PositronRightColumnDropZone {
+	/** The drop zone at a point in this group, in client coordinates. */
+	zoneAt(clientX: number, clientY: number): PositronRightColumnDropZone {
 		const header = this.tabList.parentElement;
-		if (header && event.clientY < header.getBoundingClientRect().bottom) {
+		if (header && clientY < header.getBoundingClientRect().bottom) {
 			const tabs = this.tabElements();
 			const index = tabs.findIndex(tab => {
 				const box = tab.getBoundingClientRect();
-				return event.clientX < box.left + box.width / 2;
+				return clientX < box.left + box.width / 2;
 			});
 			return { kind: 'tabs', index: index === -1 ? tabs.length : index };
 		}
@@ -446,16 +446,24 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 		if (box.width === 0 || box.height === 0) {
 			return { kind: 'center' };
 		}
-		return positronRightColumnBodyZone((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+		return positronRightColumnBodyZone((clientX - box.left) / box.width, (clientY - box.top) / box.height);
 	}
 
-	private showDropOverlay(zone: PositronRightColumnDropZone): void {
+	/** Whether a point, in client coordinates, is in this group. */
+	contains(clientX: number, clientY: number): boolean {
+		const box = this.element.getBoundingClientRect();
+		return clientX >= box.left && clientX < box.right && clientY >= box.top && clientY < box.bottom;
+	}
+
+	/** Shows where a dragged tab will land in this group. */
+	showDropOverlay(zone: PositronRightColumnDropZone): void {
 		this.dropOverlay.className = 'positron-rc-drop-overlay shown';
 		this.dropOverlay.classList.add(zone.kind === 'edge' ? `edge-${zone.side}` : zone.kind);
 		this.element.classList.add('positron-rc-drag-over');
 	}
 
-	private hideDropOverlay(): void {
+	/** Hides where a dragged tab will land. */
+	hideDropOverlay(): void {
 		this.dropOverlay.className = 'positron-rc-drop-overlay';
 		this.element.classList.remove('positron-rc-drag-over');
 	}

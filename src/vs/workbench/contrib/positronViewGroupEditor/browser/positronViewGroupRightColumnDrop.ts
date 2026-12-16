@@ -11,6 +11,7 @@ import { DraggedEditorIdentifier } from '../../../browser/dnd.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+import { IPositronRightColumnDropTarget, positronRightColumnGroups } from '../../../services/positronNewUI/browser/newUIRightColumnGroups.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
 import { IPositronViewGroupEditorService } from './positronViewGroupEditorService.js';
 
@@ -31,9 +32,17 @@ export function draggedViewGroupEditorTab(): string | undefined {
  * @param rightColumn The right column's element.
  * @param moveToRightColumn Moves the view group back to the right column.
  */
-export function registerViewGroupDropOnRightColumn(rightColumn: HTMLElement, moveToRightColumn: (groupId: string) => void): IDisposable {
+export function registerViewGroupDropOnRightColumn(rightColumn: HTMLElement, moveToRightColumn: (groupId: string, target: IPositronRightColumnDropTarget | undefined) => void): IDisposable {
 	const store = new DisposableStore();
-	const setHighlighted = (highlighted: boolean) => rightColumn.classList.toggle(VIEW_GROUP_DROP_TARGET_CLASS, highlighted);
+	// With tab groups, the group and zone under the pointer show where the tab lands, and the
+	// whole column is not highlighted.
+	let groupsTarget: IPositronRightColumnDropTarget | undefined;
+	const setHighlighted = (highlighted: boolean, event?: DragEvent) => {
+		const host = positronRightColumnGroups.host;
+		groupsTarget = highlighted && host && event ? host.dropTargetAt(event.clientX, event.clientY) : undefined;
+		host?.showDropFeedback(groupsTarget);
+		rightColumn.classList.toggle(VIEW_GROUP_DROP_TARGET_CLASS, highlighted && !host);
+	};
 	const accept = (event: DragEvent) => {
 		if (draggedViewGroupEditorTab() === undefined) {
 			return;
@@ -44,7 +53,7 @@ export function registerViewGroupDropOnRightColumn(rightColumn: HTMLElement, mov
 		if (event.dataTransfer) {
 			event.dataTransfer.dropEffect = 'move';
 		}
-		setHighlighted(true);
+		setHighlighted(true, event);
 	};
 	store.add(addDisposableListener(rightColumn, EventType.DRAG_ENTER, accept, true));
 	store.add(addDisposableListener(rightColumn, EventType.DRAG_OVER, accept, true));
@@ -54,6 +63,7 @@ export function registerViewGroupDropOnRightColumn(rightColumn: HTMLElement, mov
 		}
 	}, true));
 	store.add(addDisposableListener(rightColumn, EventType.DROP, event => {
+		const target = positronRightColumnGroups.host?.dropTargetAt(event.clientX, event.clientY);
 		setHighlighted(false);
 		const groupId = draggedViewGroupEditorTab();
 		if (groupId === undefined) {
@@ -62,7 +72,7 @@ export function registerViewGroupDropOnRightColumn(rightColumn: HTMLElement, mov
 		EventHelper.stop(event, true);
 		// The move closes the dragged editor tab, and a removed element gets no drag end event.
 		LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>().clearData(DraggedEditorIdentifier.prototype);
-		moveToRightColumn(groupId);
+		moveToRightColumn(groupId, target);
 	}, true));
 	store.add(addDisposableListener(getWindow(rightColumn), EventType.DRAG_END, () => setHighlighted(false)));
 	store.add({ dispose: () => setHighlighted(false) });
@@ -86,7 +96,7 @@ export class PositronViewGroupRightColumnDropContribution extends Disposable imp
 		}
 		const rightColumn = layoutService.getContainer(mainWindow, Parts.AUXILIARYBAR_PART);
 		if (rightColumn) {
-			this._register(registerViewGroupDropOnRightColumn(rightColumn, groupId => void viewGroupEditorService.moveToRightColumn(groupId)));
+			this._register(registerViewGroupDropOnRightColumn(rightColumn, (groupId, target) => void viewGroupEditorService.moveToRightColumn(groupId, target)));
 		}
 	}
 }

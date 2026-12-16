@@ -80,6 +80,22 @@ test.describe('New UI: Right Column Groups', {
 		});
 	});
 
+	test('An editor tab dropped on a group\'s right edge comes back in a new group there', async ({ app, page }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+		const editorArea = page.locator('.part.editor .editor-group-container').first();
+
+		await rightColumn.dragAndDrop(rightColumn.tab('Help'), editorArea);
+		await expect(rightColumn.editorTab('Help')).toHaveAttribute('aria-selected', 'true');
+		await rightColumn.expectGroups([['Console']]);
+
+		await rightColumn.dragAndDrop(rightColumn.editorTab('Help'), rightColumn.groupBodyOf('Console'), { x: 0.95, y: 0.5 });
+		await expect(rightColumn.editorTab('Help')).toHaveCount(0);
+		await rightColumn.expectGroups([['Console'], ['Help']]);
+		const consoleBox = await rightColumn.groupBodyOf('Console').boundingBox();
+		const helpBox = await rightColumn.groupBodyOf('Help').boundingBox();
+		expect(helpBox!.x).toBeGreaterThan(consoleBox!.x);
+	});
+
 	test('Groups and their tabs come back after a reload', async ({ app, hotKeys }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 

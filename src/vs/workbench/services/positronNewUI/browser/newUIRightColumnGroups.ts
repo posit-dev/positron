@@ -4,6 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter, Event } from '../../../../base/common/event.js';
+import { PositronRightColumnDropZone } from '../../../browser/parts/auxiliarybar/positronRightColumnGroupsModel.js';
+
+/** A place in the right column's tab groups where a dragged tab can land. */
+export interface IPositronRightColumnDropTarget {
+	/** The group under the pointer. */
+	readonly groupId: number;
+	/** Where in that group the tab lands. */
+	readonly zone: PositronRightColumnDropZone;
+}
 
 /**
  * What the right column's tab groups do for the views service. The right
@@ -29,6 +38,15 @@ export interface IPositronRightColumnGroupsHost {
 	 * @returns Whether a tab closed.
 	 */
 	closeFocusedTab(): boolean;
+	/** The group and zone under a point on the screen, in client coordinates. */
+	dropTargetAt(clientX: number, clientY: number): IPositronRightColumnDropTarget | undefined;
+	/** Shows where a dragged tab will land, or hides that when the target is undefined. */
+	showDropFeedback(target: IPositronRightColumnDropTarget | undefined): void;
+	/**
+	 * Gives a view group a tab at a drop target, moving its tab if it has one.
+	 * @returns Whether the view group has a tab there now.
+	 */
+	openAt(viewGroupId: string, target: IPositronRightColumnDropTarget): boolean;
 }
 
 /**
