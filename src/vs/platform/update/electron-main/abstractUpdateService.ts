@@ -1301,6 +1301,10 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		this._discardedUpdateRetriesLeft = (this._discardedUpdateRetriesLeft ?? 1) - 1;
 		// A check started some other way in the meantime is already doing this one's job:
 		// `checkForUpdates` only starts one from Idle.
+		// On a metered connection `checkForUpdates` only marks the check deferred and stays in Idle,
+		// so no retry follows. The retries left stay set: in 'default' and 'start' mode the deferred
+		// check runs once the connection is unmetered, and the next check that falls back to Idle
+		// carries on with them.
 		this.discardedUpdateRetry.value = disposableTimeout(() => void this.checkForUpdates(false), this.overwriteCheckIntervalMs);
 	}
 
