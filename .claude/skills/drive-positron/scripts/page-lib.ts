@@ -23,6 +23,12 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 	// description ("Extensions (Ctrl+Shift+X) - 1 requires restart"), as VS Code's
 	// CompositeBarActionViewItem.computeTitle joins them.
 	const keysAndBadges = '(?:\\s*\\(.*\\))?(?:\\s-\\s.*)?';
+	// A menu item's shortcut after its label, with no brackets: "Copy Path Ctrl+Alt+C",
+	// "Copy Path \u2325\u2318C" on macOS, "F5", or a chord ("Ctrl+K Ctrl+O"). Each
+	// part needs a modifier (or is a function key), so "Copy" never reaches "Copy Path".
+	const key = '(?:F\\d{1,2}|[a-z0-9]|enter|return|escape|esc|tab|space|backspace|delete|del|insert|home|end|pageup|pagedown|up|down|left|right|uparrow|downarrow|leftarrow|rightarrow|[^\\sa-z0-9])';
+	const keyPart = `(?:(?:(?:ctrl|control|alt|option|opt|shift|cmd|command|meta|win|windows|super)\\+)+${key}|[\\u2303\\u2325\\u21e7\\u2318]+${key}|F\\d{1,2})`;
+	const shortcut = `(?:\\s+${keyPart})+`;
 	const lib = {
 		css: ui.css,
 		names: ui.names,
@@ -171,7 +177,8 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		},
 		/**
 		 * Tries the exact name, then the name said more than once, then with a "(keys)"
-		 * suffix (a tab's may run on into its badges), then before a comma, then (partial) any name containing it. Icon glyphs
+		 * suffix (a tab's may run on into its badges), then with a bare shortcut (a menu
+		 * item's "Copy Path Ctrl+Alt+C"), then before a comma, then (partial) any name containing it. Icon glyphs
 		 * at either end are ignored. A name is said twice when the element's own
 		 * aria-label is empty and the name comes from children that each carry it
 		 * (an activity bar tab with a badge, selected or not, once VS Code's
@@ -181,7 +188,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			const lead = '^[\\s\\uE000-\\uF8FF]*';
 			const tail = '[\\s\\uE000-\\uF8FF]*$';
-			const tries = [new RegExp(`${lead}${esc}${tail}`, 'i'), new RegExp(`${lead}${esc}(?:\\s+${esc})+${tail}`, 'i'), new RegExp(`${lead}${esc}${role === 'tab' ? keysAndBadges : '\\s*\\(.*\\)'}${tail}`, 'i'), new RegExp(`${lead}${esc}\\s*,`, 'i'), ...(partial ? [new RegExp(esc, 'i')] : [])];
+			const tries = [new RegExp(`${lead}${esc}${tail}`, 'i'), new RegExp(`${lead}${esc}(?:\\s+${esc})+${tail}`, 'i'), new RegExp(`${lead}${esc}${role === 'tab' ? keysAndBadges : '\\s*\\(.*\\)'}${tail}`, 'i'), new RegExp(`${lead}${esc}${shortcut}${tail}`, 'i'), new RegExp(`${lead}${esc}\\s*,`, 'i'), ...(partial ? [new RegExp(esc, 'i')] : [])];
 			for (const re of tries) {
 				const all = scope.getByRole(role as Parameters<typeof page.getByRole>[0], { name: re });
 				if (await all.count()) { return all; }
@@ -627,7 +634,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			const parts: Record<string, string> = { [s.editorGroup.active]: 'editor', [s.part.editor]: 'editor', [s.part.sidebar]: 'sidebar', [s.part.secondary]: 'secondary', [s.part.panel]: 'panel', [s.part.statusbar]: 'statusbar', [s.overlay.dialog]: 'dialog', [s.overlay.menu]: 'menu', [s.quickInput.widget]: 'quickpick' };
 			const role = waiting.match(/getByRole\('(\w+)'(?:, \{ name: \/(.*?)\/i? \})?/);
 			// Undo lib.byRole's regex to get the plain name back, dropping its repeated-name group.
-			const name = (role?.[2] ?? '').split(keysAndBadges).join('').replace(/\(\?:\\s\+.*\)\+(?=\[|\$)/, '').split('[\\s\\uE000-\\uF8FF]*').join('').split('\\s*').join('').replace(/^\^|\$$/g, '').replace(/(\\\(\.\*\\\)|,)$/, '').replace(/\\(.)/g, '$1');
+			const name = (role?.[2] ?? '').split(keysAndBadges).join('').split(shortcut).join('').replace(/\(\?:\\s\+.*\)\+(?=\[|\$)/, '').split('[\\s\\uE000-\\uF8FF]*').join('').split('\\s*').join('').replace(/^\^|\$$/g, '').replace(/(\\\(\.\*\\\)|,)$/, '').replace(/\\(.)/g, '$1');
 			const target = role ? `${role[1]}${name ? ` "${name}"` : ''}` : 'the element';
 			const where = parts[css] ? ` in ${parts[css]}` : css && !/^(body|html)$/.test(css) ? ` in ${css.length > 60 ? 'its view' : css}` : '';
 			const why = /intercepts pointer events/.test(msg) ? 'something drawn on top of it took the click'
