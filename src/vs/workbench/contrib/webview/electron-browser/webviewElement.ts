@@ -199,8 +199,9 @@ export class ElectronWebviewElement extends WebviewElement {
 		// to the webview's viewport.
 		const bounding = this.element.getBoundingClientRect();
 
-		return this._webviewMainService.captureContentsAsPng(
-			{ windowId: this._nativeHostService.windowId }, bounding);
+		// The bounds are in the coordinates of the webview's own window, which
+		// may be an auxiliary window such as the Plots Gallery.
+		return this._webviewMainService.captureContentsAsPng(this.findTarget, bounding);
 	}
 
 	public override trackFrameNavigation(): Promise<void> {

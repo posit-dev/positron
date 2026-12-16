@@ -181,19 +181,19 @@ export class WebviewMainService extends Disposable implements IWebviewManagerSer
 	/**
 	 * Captures the contents of the webview in the given window as a PNG image.
 	 *
-	 * @param windowId The ID of the window containing the webview
+	 * @param id The window, or the web contents of an auxiliary window, that
+	 *   holds the webview
 	 * @param area The bounding box of the area to capture. If omitted, the
 	 *   entire window will be captured.
 	 * @returns A promise that resolves to the contents of the webview as a PNG
 	 *   image, or undefined if the webview is not found.
 	 */
-	public async captureContentsAsPng(windowId: WebviewWindowId, area?: Rectangle):
+	public async captureContentsAsPng(id: WebviewWebContentsId | WebviewWindowId, area?: Rectangle):
 		Promise<VSBuffer | undefined> {
-		const window = this.windowsMainService.getWindowById(windowId.windowId);
-		if (!window?.win) {
-			throw new Error(`Invalid windowId: ${windowId}`);
+		const contents = this.getWebContents(id);
+		if (!contents) {
+			throw new Error(hasKey(id, { windowId: true }) ? `Invalid windowId: ${id.windowId}` : `Invalid webContentsId: ${id.webContentsId}`);
 		}
-		const contents = window.win.webContents;
 		const image = await contents.capturePage(area);
 		return VSBuffer.wrap(image.toPNG());
 	}
