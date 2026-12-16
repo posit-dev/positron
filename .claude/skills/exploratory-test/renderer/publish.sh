@@ -41,6 +41,8 @@ cp -a "$RUN/." "$STAGE/"
 # The agents' prompts and instances.jsonl name local paths, and the replies are in the report already.
 # tmp/ is the run's scratch, never part of the report.
 rm -rf "$STAGE/actions.log" "$STAGE/logs/all" "$STAGE/tmp" "$STAGE/index.html" "$STAGE/og.png" "$STAGE"/*-prompt.md "$STAGE"/*-reply.md "$STAGE/instances.jsonl"
+# Hidden entries, as CI's upload leaves them out; scan-shots.mjs skips them.
+find "$STAGE" -mindepth 1 -name '.*' -prune -exec rm -rf {} +
 # From the run directory, whose logs and start time the page reads. The render
 # exits non-zero for a listed file that is missing, to fail the run that wrote
 # it; the page is written first and shows that file unlinked, so publishing
