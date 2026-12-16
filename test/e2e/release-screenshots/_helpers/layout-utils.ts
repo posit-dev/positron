@@ -119,6 +119,12 @@ export async function hideToasts(app: Application): Promise<void> {
  */
 export async function unhoverAll(page: Page): Promise<void> {
 	await page.mouse.move(0, 0);
+	// A tooltip of a button that was rendered again under the pointer stays.
+	await page.evaluate(() => {
+		for (const hover of document.querySelectorAll<HTMLElement>('.context-view:has(.hover-contents)')) {
+			hover.style.display = 'none';
+		}
+	});
 }
 
 /**
