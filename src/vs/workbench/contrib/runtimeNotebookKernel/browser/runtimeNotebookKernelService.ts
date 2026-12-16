@@ -163,6 +163,12 @@ export class RuntimeNotebookKernelService extends Disposable implements IRuntime
 
 			// Handle selection of our kernel
 			if (isRuntimeKernelId(e.newKernel)) {
+				// A kernel chosen before its notebook opens (the New UI's
+				// New Session form does this) is handled when the notebook
+				// opens, since opening it reports the choice again.
+				if (!this._notebookService.getNotebookTextModel(e.notebook)) {
+					return;
+				}
 				const newKernel = this._kernels.get(e.newKernel);
 				if (newKernel) {
 					// Kernel is registered, start the session

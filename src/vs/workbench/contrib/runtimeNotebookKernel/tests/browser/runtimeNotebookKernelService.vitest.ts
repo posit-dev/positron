@@ -152,6 +152,20 @@ describe('Positron - RuntimeNotebookKernelService', () => {
 		expect(session.metadata.startReasonId).toBe(SessionStartReasonId.NotebookKernelSelected);
 	});
 
+	it('a kernel chosen before its notebook opens starts no session and keeps the choice for when it opens', async () => {
+		const unopened = { uri: URI.file('/work/unopened.ipynb'), notebookType: IPYNB_VIEW_TYPE };
+		const willStartSession = vi.fn();
+		ctx.disposables.add(runtimeSessionService.onWillStartSession(willStartSession));
+
+		notebookKernelService.selectKernelForNotebook(kernel, unopened);
+		await new Promise(resolve => setTimeout(resolve, 0));
+
+		expect({
+			starts: willStartSession.mock.calls.length,
+			selected: notebookKernelService.getMatchingKernel(unopened).selected?.id,
+		}).toEqual({ starts: 0, selected: kernel.id });
+	});
+
 	it('runtime is started once a kernel selected before its runtime registered becomes available', async () => {
 		// Select a kernel for a runtime that hasn't registered yet.
 		const deferredRuntime = { ...runtime, runtimeId: 'deferred-runtime' };

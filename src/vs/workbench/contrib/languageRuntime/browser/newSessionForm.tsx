@@ -4,28 +4,42 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './newSessionForm.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getWindow, isHTMLElement } from '../../../../base/browser/dom.js';
 import { PositronModalReactRenderer } from '../../../../base/browser/positronModalReactRenderer.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { Button } from '../../../../base/browser/ui/positronComponents/button/button.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
+import { relativePath } from '../../../../base/common/resources.js';
+import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
+import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { DropDownListBox } from '../../../browser/positronComponents/dropDownListBox/dropDownListBox.js';
 import { DropDownListBoxItem } from '../../../browser/positronComponents/dropDownListBox/dropDownListBoxItem.js';
 import { RadioButtonItem } from '../../../browser/positronComponents/positronModalDialog/components/radioButton.js';
 import { RadioGroup } from '../../../browser/positronComponents/positronModalDialog/components/radioGroup.js';
 import { PositronModalPopup } from '../../../browser/positronComponents/positronModalPopup/positronModalPopup.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { sessionStartPath, SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../services/positronNewUI/common/newUISessionList.js';
 import { IRuntimeSessionService, RuntimeSessionOwner, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { QueryBuilder } from '../../../services/search/common/queryBuilder.js';
+import { ISearchService } from '../../../services/search/common/search.js';
+import { INotebookKernelService } from '../../notebook/common/notebookKernelService.js';
 import { AGENT_SESSIONS_ENABLED_KEY, AI_ENABLED_KEY } from '../../positronAssistant/common/positronAIConfiguration.js';
+import { IRuntimeNotebookKernelService } from '../../runtimeNotebookKernel/common/interfaces/runtimeNotebookKernelService.js';
+import { findNotebooks, MAX_LISTED_NOTEBOOKS, NewSessionNotebookActions, NewSessionNotebooks, startNotebookFromForm } from './newSessionNotebook.js';
 
 /** What the form starts. */
-export type NewSessionKind = 'console' | 'agent';
+export type NewSessionKind = 'console' | 'notebook' | 'agent';
 
 /** A workspace folder the form can start a session in. */
 export interface NewSessionFolder {
@@ -79,15 +93,19 @@ interface NewSessionFormProps {
 	readonly folderKey: string | undefined;
 	/** Whether to offer an agent session. */
 	readonly agentAvailable: boolean;
+	/** Lists and opens notebooks. Without it, or without a folder, there is no Notebook choice. */
+	readonly notebookActions?: NewSessionNotebookActions;
 }
 
 const KIND_CONSOLE_ID = 'positron-new-session-kind-console';
+const KIND_NOTEBOOK_ID = 'positron-new-session-kind-notebook';
 const KIND_AGENT_ID = 'positron-new-session-kind-agent';
 const TITLE_ID = 'positron-new-session-title';
 
 /**
  * The New Session form the New UI side bar opens from a folder's New Session
- * row: what to start, the interpreter, and the folder to start in.
+ * row: what to start, the interpreter, and the folder to start in or, for a
+ * notebook, the folder to look in and the notebook.
  */
 export const NewSessionForm = (props: NewSessionFormProps) => {
 	const services = usePositronReactServicesContext();
@@ -100,9 +118,44 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 	const [folderKey, setFolderKey] = useState(props.folders.find(folder => folder.key === props.folderKey)?.key ?? props.folders.at(0)?.key);
 	const [starting, setStarting] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
+	// The notebooks in the folder: undefined while the search runs.
+	const [notebooks, setNotebooks] = useState<NewSessionNotebooks | undefined>(undefined);
+	const [notebookKey, setNotebookKey] = useState<string | undefined>(undefined);
+	// The popup lays out again only when its props change, so the form passes its own height.
+	const [height, setHeight] = useState<number | 'auto'>('auto');
 	const formRef = useRef<HTMLDivElement>(null);
 	const mountedRef = useRef(true);
 	useEffect(() => () => { mountedRef.current = false; }, []);
+
+	const notebookAvailable = !!props.notebookActions && props.folders.length > 0;
+	const findInFolder = kind === 'notebook' ? folderKey : undefined;
+
+	// Search the folder for notebooks while Notebook is chosen. A new folder searches again and drops the choice.
+	useEffect(() => {
+		if (!findInFolder || !props.notebookActions) {
+			return;
+		}
+		setNotebooks(undefined);
+		setNotebookKey(undefined);
+		const source = new CancellationTokenSource();
+		props.notebookActions.find(URI.parse(findInFolder), source.token).then(found => {
+			setNotebooks(found);
+			setNotebookKey(found.notebooks.at(0)?.toString());
+		}, err => {
+			if (!isCancellationError(err)) {
+				setNotebooks({ notebooks: [], limitHit: false });
+			}
+		});
+		return () => source.dispose(true);
+	}, [findInFolder, props.notebookActions]);
+
+	// Lay the popup out again when a line appears or goes.
+	useLayoutEffect(() => {
+		const formHeight = formRef.current?.offsetHeight ?? 0;
+		if (formHeight > 0) {
+			setHeight(formHeight + 2);
+		}
+	}, [kind, notebooks, error]);
 
 	// Focus the selected Kind choice when the form opens.
 	useEffect(() => {
@@ -112,13 +165,20 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 	const runtime = runtimes.find(candidate => candidate.runtimeId === runtimeId);
 	const folder = props.folders.find(candidate => candidate.key === folderKey);
 
+	const notebook = kind === 'notebook' ? notebooks?.notebooks.find(candidate => candidate.toString() === notebookKey) : undefined;
+	const canStart = !!runtime && !starting && (kind !== 'notebook' || !!notebook);
+
 	const start = async () => {
-		if (!runtime || starting) {
+		if (!runtime || !canStart) {
 			return;
 		}
 		setStarting(true);
 		setError(undefined);
 		try {
+			if (kind === 'notebook' && notebook && props.notebookActions) {
+				await props.notebookActions.start(runtime.runtimeId, notebook, () => props.renderer.dispose());
+				return;
+			}
 			await startSessionFromForm(services.runtimeSessionService, kind, runtime, folder?.path);
 			if (mountedRef.current) {
 				props.renderer.dispose();
@@ -138,6 +198,7 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 
 	const kindEntries = [
 		new RadioButtonItem({ identifier: KIND_CONSOLE_ID, title: localize('positron.newSession.console', "Console") }),
+		...(notebookAvailable ? [new RadioButtonItem({ identifier: KIND_NOTEBOOK_ID, title: localize('positron.newSession.notebook', "Notebook") })] : []),
 		...(props.agentAvailable ? [new RadioButtonItem({ identifier: KIND_AGENT_ID, title: localize('positron.newSession.agent', "Agent") })] : []),
 	];
 
@@ -145,7 +206,7 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 		<PositronModalPopup
 			anchorElement={props.anchorElement}
 			fixedHeight={true}
-			height='auto'
+			height={height}
 			keyboardNavigationStyle='dialog'
 			popupAlignment='auto'
 			popupPosition='auto'
@@ -156,10 +217,10 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 				<div className='title' id={TITLE_ID}>{localize('positron.newSession.title', "New Session")}</div>
 				<RadioGroup
 					entries={kindEntries}
-					initialSelectionId={kind === 'agent' ? KIND_AGENT_ID : KIND_CONSOLE_ID}
+					initialSelectionId={KIND_CONSOLE_ID}
 					labelledBy={TITLE_ID}
 					name='positron-new-session-kind'
-					onSelectionChanged={id => setKind(id === KIND_AGENT_ID ? 'agent' : 'console')}
+					onSelectionChanged={id => setKind(id === KIND_AGENT_ID ? 'agent' : id === KIND_NOTEBOOK_ID ? 'notebook' : 'console')}
 				/>
 				<label className='field'>
 					{localize('positron.newSession.interpreter', "Interpreter")}
@@ -180,7 +241,9 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 				</label>
 				{props.folders.length > 0 &&
 					<label className='field'>
-						{localize('positron.newSession.startIn', "Start In")}
+						{kind === 'notebook' ?
+							localize('positron.newSession.lookIn', "Look In") :
+							localize('positron.newSession.startIn', "Start In")}
 						<DropDownListBox
 							disabled={starting}
 							entries={props.folders.map(candidate => new DropDownListBoxItem<string, string>({
@@ -189,9 +252,33 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 								value: candidate.key,
 							}))}
 							selectedIdentifier={folderKey}
-							title={localize('positron.newSession.startIn', "Start In")}
+							title={kind === 'notebook' ? localize('positron.newSession.lookIn', "Look In") : localize('positron.newSession.startIn', "Start In")}
 							onSelectionChanged={item => setFolderKey(item.options.identifier)}
 						/>
+					</label>
+				}
+				{kind === 'notebook' && folder &&
+					<label className='field'>
+						{localize('positron.newSession.notebookField', "Notebook")}
+						{notebooks && notebooks.notebooks.length > 0 &&
+							<DropDownListBox
+								disabled={starting}
+								entries={notebooks.notebooks.map(candidate => new DropDownListBoxItem<string, string>({
+									identifier: candidate.toString(),
+									title: relativePath(URI.parse(folder.key), candidate) ?? candidate.path,
+									value: candidate.toString(),
+								}))}
+								selectedIdentifier={notebookKey}
+								title={localize('positron.newSession.notebookField', "Notebook")}
+								onSelectionChanged={item => setNotebookKey(item.options.identifier)}
+							/>
+						}
+						<span className='empty' role='status'>
+							{notebooks === undefined ? localize('positron.newSession.findingNotebooks', "Looking for notebooks...") :
+								notebooks.notebooks.length === 0 ? localize('positron.newSession.noNotebooks', "No notebooks in this folder") :
+									notebooks.limitHit ? localize('positron.newSession.notebookLimit', "Showing the first {0} notebooks.", MAX_LISTED_NOTEBOOKS) :
+										''}
+						</span>
 					</label>
 				}
 				{error !== undefined &&
@@ -199,7 +286,7 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 				}
 				<div className='buttons'>
 					<Button
-						ariaDisabled={!runtime || starting}
+						ariaDisabled={!canStart}
 						className='start-button'
 						onPressed={start}
 					>
@@ -224,12 +311,27 @@ CommandsRegistry.registerCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, (accessor, fo
 	const renderer = new PositronModalReactRenderer({
 		container: accessor.get(IWorkbenchLayoutService).getContainer(getWindow(anchor)),
 	});
+	const searchService = accessor.get(ISearchService);
+	const queryBuilder = accessor.get(IInstantiationService).createInstance(QueryBuilder);
+	const notebookServices = {
+		editorService: accessor.get(IEditorService),
+		notebookKernelService: accessor.get(INotebookKernelService),
+		notificationService: accessor.get(INotificationService),
+		runtimeNotebookKernelService: accessor.get(IRuntimeNotebookKernelService),
+		uriIdentityService: accessor.get(IUriIdentityService),
+		workspaceTrustManagementService: accessor.get(IWorkspaceTrustManagementService),
+	};
+	const notebookActions: NewSessionNotebookActions = {
+		find: (folder, token) => findNotebooks(searchService, queryBuilder, folder, token),
+		start: (runtimeId, notebook, closeForm) => startNotebookFromForm(notebookServices, runtimeId, notebook, closeForm),
+	};
 	renderer.render(
 		<NewSessionForm
 			agentAvailable={agentSessionsAvailable(accessor.get(IConfigurationService))}
 			anchorElement={anchor}
 			folderKey={typeof folderKey === 'string' ? folderKey : undefined}
 			folders={folders}
+			notebookActions={notebookActions}
 			renderer={renderer}
 		/>
 	);

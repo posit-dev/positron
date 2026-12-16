@@ -160,6 +160,26 @@ test.describe('New UI: Side Bar', {
 			await expect(form).toHaveCount(0);
 			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(2, { timeout: 60000 });
 		});
+
+		await test.step('Notebook in the form opens a notebook with the interpreter, and the notebook has no kernel badge', async () => {
+			await sideBar.focusFolderTree();
+			await page.keyboard.press('End');
+			await page.keyboard.press('ArrowUp');
+			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', 'New Session');
+			await page.keyboard.press('Enter');
+			const form = page.locator('.positron-new-session-form');
+			await form.getByRole('radio', { name: 'Notebook' }).click();
+			await expect(form.getByText('Look In')).toBeVisible();
+			await expect(form.locator('.drop-down-list-box').last()).toContainText('.ipynb', { timeout: 30000 });
+			if (process.env.NEW_UI_SHOTS) {
+				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-new-session-notebook.png') });
+			}
+			await form.getByRole('button', { name: 'Start Session' }).click();
+			await expect(form).toHaveCount(0);
+			await expect(page.locator('.part.editor .tabs-container').getByRole('tab', { name: /\.ipynb/ })).toBeVisible();
+			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(3, { timeout: 60000 });
+			await expect(page.getByTestId('notebook-kernel-status')).toHaveCount(0);
+		});
 	});
 });
 

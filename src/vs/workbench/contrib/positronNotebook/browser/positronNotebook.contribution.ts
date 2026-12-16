@@ -55,6 +55,7 @@ import { IExtensionService } from '../../../services/extensions/common/extension
 import { extname, isEqual } from '../../../../base/common/resources.js';
 import { CellKind, CellUri, NotebookWorkingCopyTypeIdentifier } from '../../notebook/common/notebookCommon.js';
 import { registerNotebookWidget } from './registerNotebookWidget.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { bindContextKey } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { IPositronNotebookService } from './positronNotebookService.js';
@@ -2629,7 +2630,9 @@ registerNotebookWidget({
 	menu: {
 		id: MenuId.EditorActionsRight,
 		order: 100  // High order to appear after other actions
-	}
+	},
+	// With the New UI on, the notebook's session row in the side bar shows the kernel instead.
+	when: ContextKeyExpr.and(ContextKeyExpr.equals('activeEditor', POSITRON_NOTEBOOK_EDITOR_ID), PositronNewUIDisabledContext),
 });
 
 //#endregion Notebook Header Actions
