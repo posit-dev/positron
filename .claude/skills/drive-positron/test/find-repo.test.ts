@@ -28,6 +28,16 @@ test('a copy without node_modules uses the checkout around it; a checkout uses i
 	assert.equal(findRepo(join(harness, SCRIPTS)), harness);
 });
 
+test('a CLI two folders up is not used: only the checkout and the folder holding it count', (t) => {
+	const ws = mkdtempSync(join(tmpdir(), 'find-repo-'));
+	t.after(() => rmSync(ws, { recursive: true, force: true }));
+	mkdirSync(join(ws, 'node_modules/@playwright/cli'), { recursive: true });
+	writeFileSync(join(ws, 'node_modules/@playwright/cli/playwright-cli.js'), '');
+	const checkout = join(ws, 'a/b');
+	mkdirSync(join(checkout, SCRIPTS), { recursive: true });
+	assert.equal(findRepo(join(checkout, SCRIPTS)), checkout);
+});
+
 test('with no CLI anywhere above, the checkout root as before', (t) => {
 	const ws = mkdtempSync(join(tmpdir(), 'find-repo-'));
 	t.after(() => rmSync(ws, { recursive: true, force: true }));
