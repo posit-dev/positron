@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, coldStartAppArgs, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -888,6 +888,16 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
 });
 
+test('every run is told it can start a HiDPI window and a Restricted Mode window', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		const has = text.split('Not available')[0];
+		assert.match(has, /--force-device-scale-factor=2/);
+		assert.match(has, /`--workspace-trust` before the `--`/);
+	}
+	assert.match(environment('linux', { web: true }), /`launch\.sh --web`/);
+	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
+});
+
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
 	const [has, lacks] = environment('linux', { web: true }).split('Not available');
 	assert.match(has, /- Positron Web on Linux/);
@@ -1062,4 +1072,11 @@ test('settleWeb never declines: old helpers or a failed check run on Linux, and 
 test('the web helpers this branch ships are new enough for settleWeb', () => {
 	const text = readFileSync(new URL(`../../../${WEB_HELPERS_FILE}`, import.meta.url), 'utf8');
 	assert.ok(text.includes(WEB_HELPERS_MARKER));
+});
+
+test('the cold start text names the arguments the pre-launched instance has, when there are any', () => {
+	assert.match(coldStartAppArgs('--no-sandbox --disable-gpu-compositing'), /`--no-sandbox --disable-gpu-compositing`, and put your own after them/);
+	for (const none of [undefined, '', '  ']) {
+		assert.doesNotMatch(coldStartAppArgs(none), /pre-launched/);
+	}
 });

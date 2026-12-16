@@ -554,6 +554,14 @@ export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
 	};
 }
 
+// What goes in the Cold start command's `<app args>`. The container runs as root, and the app does not start there without the workflow's arguments.
+export function coldStartAppArgs(appArgs) {
+	const args = (appArgs ?? '').trim();
+	return args
+		? `For \`<app args>\`, start with the arguments the pre-launched instance has, \`${args}\`, and put your own after them; change the folder in them when your check needs another one. Without the rest the new instance may not start on this machine.`
+		: 'For `<app args>`, put the app arguments your check needs, or leave it out.';
+}
+
 /**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
@@ -581,6 +589,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 			'- Environment Modules, on Linux only and once you install it: `.harness/.claude/skills/drive-positron/scripts/env-modules.sh` (the harness copy; the branch may not have it) installs it and writes a modulefile for each interpreter you name. Lmod is not available.',
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
+		`- A second ${web ? 'Positron Web' : 'Positron'} instance that you start with \`launch.sh${web ? ' --web' : ''}\`, for two things the pre-launched one cannot show. Start it with the Cold start command and add to it; that command runs the harness copy of \`launch.sh\`, which has both options. A HiDPI display: \`--force-device-scale-factor=2\` after the \`--\` gives a window at device pixel ratio 2; read \`window.devicePixelRatio\` to confirm it, and expect a smaller window in CSS pixels, where the panel's tabs can fold into Additional Views. Restricted Mode: \`--workspace-trust\` before the \`--\` opens the folder untrusted, and the Trust button in Manage Workspace Trust trusts it.`,
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
 		...(windows ? [
 			'- A Postgres server at host `localhost`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
