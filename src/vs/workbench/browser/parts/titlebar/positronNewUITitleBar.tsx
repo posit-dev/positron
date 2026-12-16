@@ -13,7 +13,6 @@ import { ActionBarCommandButton } from '../../../../platform/positronActionBar/b
 import { PositronActionBarContextProvider } from '../../../../platform/positronActionBar/browser/positronActionBarContext.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { NavigateBackwardsAction, NavigateForwardAction } from '../editor/editorActions.js';
-import { TopActionBarSessionPicker } from '../positronTopActionBar/components/topActionBarSessionPicker.js';
 import { addPositronViewsButton } from './positronViewsMenu.js';
 
 /** The class the title bar gets while it holds the New UI controls. */
@@ -35,18 +34,12 @@ export const TitleBarNavigation = () => (
 	</PositronActionBarContextProvider>
 );
 
-/** The interpreter picker, on the right of the title bar. */
-export const TitleBarSessionPicker = () => (
-	<PositronActionBarContextProvider>
-		<TopActionBarSessionPicker />
-	</PositronActionBarContextProvider>
-);
-
 /**
  * Adds the New UI controls to the main window's title bar: Back and Forward on
- * the left, and the interpreter picker and the Views button on the right. The
- * folder name is in the left column, so the window title is hidden. With the
- * New UI off, or in a floating window, it adds nothing.
+ * the left, and the Views button on the right. The folder name is in the left
+ * column, and sessions are in the left column's list, so the window title and
+ * the interpreter picker are left out. With the New UI off, or in a floating
+ * window, it adds nothing.
  *
  * @param leftContent The title bar's left element.
  * @param rightContent The title bar's right element. Call before the layout buttons are added, so the controls sit before them.
@@ -66,10 +59,6 @@ export function positronCreateTitleBarControls(leftContent: HTMLElement, rightCo
 	const navigation = append(leftContent, $('.positron-title-bar-navigation'));
 	const navigationRenderer = store.add(new PositronReactRenderer(navigation));
 	navigationRenderer.render(<TitleBarNavigation />);
-
-	const sessionPicker = append(rightContent, $('.positron-title-bar-session-picker'));
-	const sessionPickerRenderer = store.add(new PositronReactRenderer(sessionPicker));
-	sessionPickerRenderer.render(<TitleBarSessionPicker />);
 
 	store.add(addPositronViewsButton(append(rightContent, $('.positron-title-bar-views'))));
 

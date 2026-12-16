@@ -14,6 +14,7 @@ import { createTestContainer } from '../../../../../test/vitest/positronTestCont
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PositronConsoleContextProvider, usePositronConsoleContext } from '../../browser/positronConsoleContext.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 /**
  * Shows whether the console state says the tab list is visible.
@@ -64,5 +65,23 @@ describe('usePositronConsoleState consoleTabListVisible', () => {
 		);
 
 		expect(screen.getByRole('status')).toHaveTextContent(expected);
+	});
+	it('is hidden with the New UI on, because the side bar lists the sessions', async () => {
+		setNewUIEnabled(true);
+		try {
+			const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+			await configurationService.setUserConfiguration(CONSOLE_TABS_ENABLED_SETTING_ID, true);
+			addConsoles(2);
+
+			rtl.render(
+				<PositronConsoleContextProvider>
+					<TabListVisibleProbe />
+				</PositronConsoleContextProvider>
+			);
+
+			expect(screen.getByRole('status')).toHaveTextContent('hidden');
+		} finally {
+			setNewUIEnabled(false);
+		}
 	});
 });

@@ -536,8 +536,8 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		}
 
 		// --- Start Positron ---
-		// The New UI has no top action bar. Back, Forward, and the interpreter
-		// picker show in the title bar. The picker goes before the layout buttons.
+		// The New UI has no top action bar. Back, Forward, and the Views button
+		// show in the title bar. The Views button goes before the layout buttons.
 		this._register(positronCreateTitleBarControls(this.leftContent, this.rightContent, this.isAuxiliary));
 		// --- End Positron ---
 

@@ -8,7 +8,6 @@
  * the drag region, or they get no clicks.
  */
 .monaco-workbench .part.titlebar .positron-title-bar-navigation,
-.monaco-workbench .part.titlebar .positron-title-bar-session-picker,
 .monaco-workbench .part.titlebar .positron-title-bar-views {
 	display: flex;
 	align-items: center;
@@ -37,12 +36,8 @@
 	visibility: hidden;
 }
 
-.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
-	margin-left: auto;
-	margin-right: 4px;
-}
-
 .monaco-workbench .part.titlebar .positron-title-bar-views {
+	margin-left: auto;
 	margin-right: 8px;
 }
 
@@ -51,7 +46,7 @@
 	margin-right: 16px;
 }
 
-/* The picker takes the free space on its left, so the Views button and the layout buttons sit right after it. */
+/* The Views button takes the free space on its left, so the layout buttons sit right after it. */
 .monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-views + .action-toolbar-container {
 	margin-left: 0;
 }

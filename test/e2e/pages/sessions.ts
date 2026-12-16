@@ -66,8 +66,8 @@ export class Sessions {
 	get sessions() { return this.page.getByTestId(/console-(?!tab-)[a-zA-Z0-9-]+/); }
 	get sessionTabs() { return this.page.getByTestId(/console-tab/); }
 	get currentSessionTab() { return this.page.locator('.tab-button--active'); }
-	// The New UI has no top action bar and shows the picker in the title bar. Only one of the two is on screen.
-	get sessionPicker() { return this.page.locator('[id="workbench.parts.positron-top-action-bar"] .action-bar-region-right, .positron-title-bar-session-picker').locator('visible=true').getByRole('button').first(); }
+	// The picker in the top action bar. The New UI has no top action bar and no picker: use openSessionPicker().
+	get sessionPicker() { return this.page.locator('[id="workbench.parts.positron-top-action-bar"] .action-bar-region-right').locator('visible=true').getByRole('button').first(); }
 	private get renameMenuItem() { return this.page.getByRole('menuitem', { name: 'Rename...' }); }
 	get deleteMenuItem() { return this.page.getByRole('menuitem', { name: 'Delete' }); }
 	get switchConsoleDropdown() { return this.page.getByRole('combobox', { name: 'Open Consoles.' }); }
@@ -677,6 +677,17 @@ export class Sessions {
 
 			return sessionId!;
 		});
+	}
+
+	/**
+	 * Action: Click the session picker. With the New UI on there is no picker, so run the command it runs instead.
+	 */
+	async openSessionPicker(): Promise<void> {
+		if (await this.sessionPicker.count() > 0) {
+			await this.sessionPicker.click();
+		} else {
+			await this.quickaccess.runCommand('workbench.action.language.runtime.selectSession', { keepOpen: true });
+		}
 	}
 
 	/**
@@ -1506,7 +1517,7 @@ export class SessionQuickPick {
 			// unfortunately we need to retry the session picker until it works
 			await expect(async () => {
 				if (!await this.sessionQuickMenu.isVisible()) {
-					await this.sessions.sessionPicker.click();
+					await this.sessions.openSessionPicker();
 				}
 
 				// Wait for the menu to actually render before callers query

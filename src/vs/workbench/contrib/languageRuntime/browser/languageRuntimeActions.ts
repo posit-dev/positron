@@ -37,6 +37,7 @@ import { createCSSRule } from '../../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../../base/browser/cssValue.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { PositronConsoleInstanceCountContext, PositronConsoleTabFocused } from '../../../common/contextkeys.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -1194,9 +1195,11 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				group: 'navigation',
 				id: MenuId.ViewTitle,
 				order: 1,
+				// With the New UI on, the side bar's New Session row starts sessions.
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)
+					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0),
+					PositronNewUIDisabledContext
 				),
 			}],
 		});
@@ -1268,9 +1271,11 @@ export class StartNewConsoleSessionAction extends Action2 {
 				group: 'navigation',
 				id: MenuId.ViewTitle,
 				order: 1,
+				// With the New UI on, the side bar's New Session row starts sessions.
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					ContextKeyExpr.equals(PositronConsoleInstanceCountContext.key, 0)
+					ContextKeyExpr.equals(PositronConsoleInstanceCountContext.key, 0),
+					PositronNewUIDisabledContext
 				),
 			}],
 			keybinding: {

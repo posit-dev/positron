@@ -27,9 +27,9 @@ test.describe('New UI: Top Bar', {
 			await expect(page.locator('[id="workbench.parts.positron-top-action-bar"]')).toBeHidden();
 		});
 
-		await test.step('The title bar shows Back, Forward, and the interpreter picker', async () => {
+		await test.step('The title bar shows Back and Forward, and no interpreter picker, because sessions are in the left column', async () => {
 			await expect(titleBar.locator('.positron-title-bar-navigation').getByRole('button')).toHaveCount(2);
-			await expect(app.workbench.sessions.sessionPicker).toBeVisible();
+			await expect(app.workbench.sessions.sessionPicker).toHaveCount(0);
 		});
 
 		await test.step('The Command Palette button opens the palette, and Escape returns focus to it', async () => {
@@ -39,12 +39,6 @@ test.describe('New UI: Top Bar', {
 			await page.keyboard.press('Escape');
 			await expect(page.locator('.quick-input-widget')).toBeHidden();
 			await expect(button).toBeFocused();
-		});
-
-		await test.step('The interpreter picker opens the session quick pick', async () => {
-			await app.workbench.sessions.sessionPicker.click();
-			await expect(page.locator('.quick-input-widget')).toBeVisible();
-			await page.keyboard.press('Escape');
 		});
 
 		await page.screenshot({ path: join(process.env.NEW_UI_SHOTS ?? 'test-results', 'top-bar.png') });

@@ -12,6 +12,8 @@ import { KeyboardEvent, MouseEvent, UIEvent, useCallback, useEffect, useLayoutEf
 // Other dependencies.
 import { getActiveWindow } from '../../../../../base/browser/dom.js';
 import * as nls from '../../../../../nls.js';
+import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
+import { getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
 import * as DOM from '../../../../../base/browser/dom.js';
 import { ConsoleInstanceItems } from './consoleInstanceItems.js';
 import { SubmittingOverlay } from './submittingOverlay.js';
@@ -62,6 +64,26 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 	// Context hooks.
 	const services = usePositronReactServicesContext();
 	const positronConsoleContext = usePositronConsoleContext();
+
+	// The name the console goes by with the New UI on, where there is no tab to name it.
+	const [sessionDisplayName, setSessionDisplayName] = useState(() => !isNewUIEnabled() ? '' : getSessionDisplayName({
+		notebookUri: props.positronConsoleInstance.sessionMetadata.notebookUri,
+		sessionName: props.positronConsoleInstance.sessionName,
+	}));
+	useEffect(() => {
+		if (!isNewUIEnabled()) {
+			return undefined;
+		}
+		const disposable = services.runtimeSessionService.onDidUpdateSessionName(session => {
+			if (session.sessionId === props.positronConsoleInstance.sessionId) {
+				setSessionDisplayName(getSessionDisplayName({
+					notebookUri: session.dynState.currentNotebookUri,
+					sessionName: session.dynState.sessionName,
+				}));
+			}
+		});
+		return () => disposable.dispose();
+	}, [services.runtimeSessionService, props.positronConsoleInstance]);
 
 	// Reference hooks.
 	const consoleInstanceRef = useRef<HTMLDivElement>(undefined!);
@@ -783,16 +805,21 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 	props.positronConsoleInstance.setWidthInChars(Math.floor(consoleInputWidth / fontInfo.spaceWidth));
 
 	// Render.
+	const newUI = isNewUIEnabled();
 	return (
+		// The role is 'tabpanel' or 'region', chosen at run time, which the rule cannot see.
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
 		<div
 			ref={consoleInstanceRef}
-			aria-labelledby={`console-panel-${props.positronConsoleInstance.sessionMetadata.sessionId}`}
+			// With the New UI on there is no tab to name the console, so it names itself.
+			aria-label={newUI ? nls.localize('positron.console.instanceLabel', "Console: {0}", sessionDisplayName) : undefined}
+			aria-labelledby={newUI ? undefined : `console-panel-${props.positronConsoleInstance.sessionMetadata.sessionId}`}
 			className='console-instance'
 			data-testid={`console-${props.positronConsoleInstance.sessionMetadata.sessionId}`}
 			// An inactive console sits behind the active one (z-index), so take it out of
 			// the accessibility tree and the tab order too.
 			inert={!props.active}
-			role='tabpanel'
+			role={newUI ? 'region' : 'tabpanel'}
 			style={{
 				width: adjustedWidth,
 				whiteSpace: wordWrap ? 'pre-wrap' : 'pre',
