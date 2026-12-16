@@ -1110,8 +1110,9 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 	/**
 	 * Tree-semantic right arrow:
 	 * - If the focused row is collapsed and expandable, expand it (fire-and-forget the fetch).
+	 * - If the focused row is in the error state, retry the fetch, as a click on its twisty does.
 	 * - If the focused row is already expanded, move the cursor to its first child.
-	 * - If it's a leaf or in error / loading state, do nothing.
+	 * - If it's a leaf or in the loading state, do nothing.
 	 */
 	override moveCursorRight(): void {
 		const visible = this._visibleNodes[this.cursorRowIndex];
@@ -1119,8 +1120,8 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 			return;
 		}
 
-		if (visible.expandState === 'collapsed') {
-			void this.expand(visible.node.id);
+		if (visible.expandState === 'collapsed' || visible.expandState === 'error') {
+			void this.toggle(visible.node.id);
 			return;
 		}
 

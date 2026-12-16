@@ -996,6 +996,40 @@ describe('PositronTree keyboard navigation', () => {
 		// The cursor (focus) moved, but selection is left untouched -- the two stay independent.
 		expect(instance.getSelectedNode()).toBeUndefined();
 	});
+
+	it('Right arrow on a row in the error state fetches its children again', async () => {
+		// The instance logs the failure via console.error; silence it for a clean test run.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const user = userEvent.setup();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const instance = new PositronTreeInstance<DemoNode>({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(instance);
+		await instance.refresh();
+		await instance.expand('r0');
+
+		rtl.render(<PositronTree instance={instance} />);
+		await instance.setSize(VIEWPORT_WIDTH, TALL_VIEWPORT_HEIGHT);
+		screen.getByRole('grid').focus();
+		expect(instance.focusedId).toBe('r0');
+
+		await user.keyboard('{ArrowRight}');
+
+		await waitFor(() => {
+			expect({
+				fetches: getChildren.mock.calls.length,
+				error: instance.getError('r0'),
+				rows: instance.visibleNodes.map(visible => visible.node.id),
+			}).toEqual({ fetches: 2, error: undefined, rows: ['r0', 'r0.0'] });
+		});
+	});
 });
 
 describe('PositronTree rendering and loading states', () => {
