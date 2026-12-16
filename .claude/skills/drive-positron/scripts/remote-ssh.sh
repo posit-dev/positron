@@ -45,7 +45,14 @@ MARKER="# Written by drive-positron remote-ssh.sh"
 
 ARGV=("$@")
 usage_error() { exec node "$DIR/dp.ts" usage-error "${0##*/}" "$1" ${ARGV[@]+"${ARGV[@]}"}; }
-fail() { jq -cn --arg e "$1" '{ok: false, error: $e}'; exit 1; }
+# Each call leaves a line in the action log, so a run's log shows the setup.
+fail() {
+	local out
+	out=$(jq -cn --arg e "$1" '{ok: false, error: $e}')
+	echo "$out"
+	node "$DIR/dp.ts" fail remote-ssh.sh '' "$out" ${ARGV[@]+"${ARGV[@]}"} >/dev/null 2>&1
+	exit 1
+}
 
 # make_root REPO ROOT: the checkout's out/ without the web UI page, whose
 # presence makes the server ask for a license, and links to the rest.
@@ -188,5 +195,6 @@ if [[ "$RUNNING" == false ]]; then
 	done
 fi
 
+node "$DIR/dp.ts" log remote-ssh.sh '' "host $HOST ready -> server ${COMMIT:-undefined}, $([[ $RUNNING == true ]] && echo 'kept the running one' || echo 'planted')" >/dev/null 2>&1
 jq -cn --arg h "$HOST" --argjson p "$PORT" --argjson i "$INSTALLED" --arg c "$COMMIT" --arg s "$DATA_DIR/bin/${COMMIT:-undefined}" --arg n "$NODE" --argjson r "$RUNNING" \
 	'{ok: true, host: $h, port: $p, installed: $i, commit: (if $c == "" then null else $c end), server: $s, node: $n, running: $r}'

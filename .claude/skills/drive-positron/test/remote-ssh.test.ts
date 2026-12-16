@@ -55,6 +55,13 @@ test('it refuses before it changes the machine', { skip: wouldSetUp && 'root on 
 	assert.match(r.json.error, process.platform === 'linux' ? /needs root/ : /Linux only/);
 });
 
+test('a refusal leaves a FAILED line in the action log', () => {
+	const log = join(mkdtempSync(join(tmpdir(), 'remote-ssh-')), 'actions.log');
+	const r = spawnSync('bash', [script], { encoding: 'utf8', env: { ...process.env, DRIVE_POSITRON_LOG: log, CI: '' } });
+	assert.equal(r.status, 1);
+	assert.match(readFileSync(log, 'utf8'), /remote-ssh\.sh.*FAILED.*CI only/);
+});
+
 test('make_root links the checkout and leaves out the web UI page', () => {
 	const f = fn('make_root');
 	assert.ok(f, 'no make_root() { ... } in remote-ssh.sh');
