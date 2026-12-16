@@ -38,6 +38,23 @@ test.describe('New UI: Right Column Groups', {
 		await expect(rightColumn.column.getByRole('treeitem').first()).toBeInViewport();
 	});
 
+	test('Run and Debug shows its start button and configuration picker on one line in the group header', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.pickFromViewsMenu('Run and Debug');
+		await rightColumn.expectActiveTab('Run and Debug');
+
+		const startControl = rightColumn.column.locator('.start-debug-action-item');
+		const startButton = startControl.locator('.codicon-debug-start');
+		const picker = startControl.locator('.configuration');
+		await expect(startButton).toBeVisible();
+		await expect(picker).toBeVisible();
+		const [buttonBox, pickerBox] = [await startButton.boundingBox(), await picker.boundingBox()];
+		// On one line, the picker starts to the right of the button and their middles line up.
+		expect(pickerBox!.x).toBeGreaterThanOrEqual(buttonBox!.x + buttonBox!.width - 1);
+		expect(Math.abs((pickerBox!.y + pickerBox!.height / 2) - (buttonBox!.y + buttonBox!.height / 2))).toBeLessThanOrEqual(2);
+	});
+
 	test('Two groups show their content at once, one below the other', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 

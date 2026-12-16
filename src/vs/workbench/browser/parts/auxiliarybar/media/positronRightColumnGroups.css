@@ -292,3 +292,33 @@
 	z-index: 5;
 	pointer-events: none;
 }
+
+/*
+ * Run and Debug's start button and configuration picker, on one line. Upstream lays them out only
+ * in a part's title (debugViewlet.css), and a group's actions are not in one.
+ */
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item {
+	display: flex;
+	align-items: center;
+	line-height: 20px;
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.monaco-workbench.mac .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item {
+	border-radius: 5px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item .codicon {
+	line-height: inherit;
+	flex-shrink: 0;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item .codicon-debug-start {
+	width: 18px;
+	height: 22px;
+	padding-left: 2px;
+	padding-right: 1px;
+	margin-left: 1px;
+	border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
+}
