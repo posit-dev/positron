@@ -8,9 +8,11 @@
 // JSON. From the repo root (needs a built checkout, R, and the positron-python
 // venv; about 14 minutes, --quick about 2):
 //
-//   node .claude/skills/drive-positron/test/smoke.ts [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
+//   node .claude/skills/drive-positron/test/smoke.ts [--web] [--quick] [--until NAME [--from-start]] [--results FILE] [--keep] [-- APP ARGS...]
 //   node .claude/skills/drive-positron/test/smoke.ts --list
 //
+// --web runs the cases on Positron Web (launch.sh --web) instead of the
+// desktop app; it needs a web license (see launch.sh --help).
 // --quick runs only the cases marked quick: one happy path per helper, and
 // the cases they stand on. --keep leaves the instance running at the end and
 // prints how to stop it.
@@ -46,6 +48,7 @@ const dash = process.argv.indexOf('--');
 const own = process.argv.slice(0, dash < 0 ? undefined : dash);
 const keep = own.includes('--keep');
 const quickOnly = own.includes('--quick');
+const web = own.includes('--web');
 const flag = (name: string) => {
 	const v = flagValue(own, name);
 	if (v instanceof Error) { console.log(v.message); process.exit(2); }
@@ -89,6 +92,11 @@ const includes = (what: unknown, needle: string) => flat(what).includes(needle) 
 /** The run's action log, where every action and reading leaves a line. */
 const logged = (needle: string) => { const f = join(root, 'actions.log'); return includes(existsSync(f) ? readFileSync(f, 'utf8').split('\n').slice(-20) : '', needle); };
 const keys = (j: Json | null, ...ks: string[]) => { const miss = ks.filter(k => !(j && k in j)); return miss.length ? `missing keys: ${miss.join(', ')}` : undefined; };
+/**
+ * Positron Web names its user data with no authority, so a user settings file changed on disk never
+ * reaches the window, and settings.sh refuses --user there; the Settings editor then shows nothing modified.
+ */
+const webUserSettings = web ? 'Positron Web never picks up its user settings file changed on disk, so settings.sh refuses --user there' : undefined;
 /** On the Windows runner the R completion list never fills; a Windows machine with the daily build fills it. */
 const rCompletionsStuck = process.platform === 'win32' ? '#17711: on the Windows CI runner the R completion list stays on "Loading..."; a Windows machine with the daily shows it in under 1 s' : undefined;
 /**
@@ -265,6 +273,7 @@ const cases: Case[] = [
 	{ name: 'ui read Plots', quick: true, run: ['ui.sh', 'read', 'Plots'], check: o => includes(o.json!.tree, 'img "plot') },
 	{ name: 'ui read missing view', run: ['ui.sh', 'read', 'No Such View'], fail: true },
 	{ name: 'ui read of several views, none on screen, says why', run: ['ui.sh', 'read', 'menu', 'dialog'], fail: true, check: o => includes(o.json!.error, 'none of these views is on screen: no menu is open | no dialog is open') },
+	{ name: 'ui click in a menu, none open, names the call that opens one', run: ['ui.sh', 'click', 'menuitem', 'Move To', '--in', 'menu'], fail: true, check: o => includes(o.json!.hint, 'ui.sh click ROLE NAME --right') },
 	{ name: 'plots zoom 50%', run: ['plots.sh', 'zoom', '50%'], check: o => (o.json!.zoom !== '50%' && `zoom ${o.json!.zoom}`) || logged('plots.sh -s=net1: zoom 50% -> Plots: "plot') },
 	// A toast comes a moment after the click and closes within seconds: the click reports it.
 	{ name: 'ui click Copy Plot (toast)', quick: true, run: ['ui.sh', 'click', 'button', 'Copy Plot to Clipboard', '--in', 'Plots'], check: o => (!o.json!.notification && `no notification: ${JSON.stringify(o.json)}`) || logged('-> toast Info: Plot copied') },
@@ -509,13 +518,13 @@ const cases: Case[] = [
 	{ name: 'settings set workspace', quick: true, run: ['settings.sh', 'set', 'smoke.number', '42'], check: o => (o.json!.value !== 42 && `value ${JSON.stringify(o.json!.value)}`) || includes(readFileSync(join(ws, '.vscode/settings.json'), 'utf8'), '"smoke.number": 42') },
 	// Merged, not overwritten: the first key is still there.
 	{ name: 'settings set workspace, second key', run: ['settings.sh', 'set', 'smoke.text', 'hello'], check: o => includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.number": 42') || includes(readFileSync(String(o.json!.file), 'utf8'), '"smoke.text": "hello"') },
-	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled') },
+	{ name: 'settings set --user', run: ['settings.sh', 'set', 'smoke.flag', 'true', '--user'], check: o => (o.json!.scope !== 'user' && `scope ${o.json!.scope}`) || includes(readFileSync(String(o.json!.file), 'utf8'), 'quarto.inlineOutput.enabled'), known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'settings set without a value', run: ['settings.sh', 'set', 'smoke.number'], fail: true },
 	// The Settings editor's More Actions draws its menu inside a shadow root: choose must count it as what opened.
 	// Its name ends in the shortcut, (Shift+F9) or (\u21e7F9) on macOS, so the case names it without one.
-	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'] },
+	{ name: 'settings set editor.fontSize --user (for the Settings editor)', run: ['settings.sh', 'set', 'editor.fontSize', '16', '--user'], known: webUserSettings, knownWhen: /does not pick up a user settings file/ },
 	{ name: 'palette-run Open Settings (UI)', run: ['palette-run.sh', 'Preferences: Open Settings (UI)'] },
-	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.') },
+	{ name: 'ui type editor.fontSize in the Settings dialog', run: ['ui.sh', 'type', 'editor.fontSize', '--in', 'dialog'], check: o => includes(o.json!.diff, 'Editor Font Size. Modified.'), known: webUserSettings, knownWhen: /Editor Font Size\. Modified\./ },
 	{ name: 'ui choose Reset Setting from a menu drawn in a shadow root', run: ['ui.sh', 'choose', 'button', 'More Actions...', 'Reset Setting', '--in', 'dialog', '--nth', '1'], check: o => (o.json!.chose !== 'Reset Setting' && `chose ${o.json!.chose}`) || includes(o.json!.diff, '+ - treeitem "Editor Font Size. Controls the font size in pixels."') },
 	{ name: 'ui click Close Modal Editor (Settings)', run: ['ui.sh', 'click', 'button', 'Close Modal Editor', '--in', 'dialog'], check: o => includes(o.json!.note, 'closed') },
 	// An enum setting's select box draws its list in the workbench context view, outside the dialog, and reuses that element each time it opens.
@@ -532,6 +541,7 @@ const cases: Case[] = [
 	// No earlier case opens the notification center, so the error names how to open it.
 	{ name: 'notifications click missing points to the closed center', run: ['notifications.sh', '--click', 'No Such Button'], fail: true, check: o => includes(o.json!.error, 'no notification on screen has a "No Such Button" button') || includes(o.json!.error, "open it with palette-run.sh 'Notifications: Show Notifications'") },
 	{ name: 'notifications clear', run: ['notifications.sh', '--clear'], check: o => keys(o.json, 'remaining') },
+	{ name: 'notifications list as a command word says it takes none', run: ['notifications.sh', 'list'], fail: true, check: o => includes(o.json!.error, 'takes no command') || includes(o.json!.error, '"notifications.sh --session NAME"') },
 	{ name: 'shot window', quick: true, run: ['shot.sh', 'smoke-window.png'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot one element', run: ['shot.sh', 'smoke-statusbar.png', '.part.statusbar'], check: o => !existsSync(o.text.trim()) && `no file ${o.text.trim()}` },
 	{ name: 'shot missing element', run: ['shot.sh', 'smoke-none.png', '.no-such-element'], fail: true },
@@ -652,7 +662,7 @@ function cleanup(): void {
 for (const sig of ['SIGINT', 'SIGTERM'] as const) { process.on(sig, () => { cleanup(); process.exit(130); }); }
 
 function launch(): void {
-	launchFixture({ session: SESSION, root, appArgs, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
+	launchFixture({ session: SESSION, root, appArgs, web, onStarted: app => { instance = app; writeFileSync(join(root, 'instance.json'), JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir })); } });
 }
 
 /**
@@ -704,7 +714,7 @@ try {
 	if (own.includes('--list')) { console.log(JSON.stringify(cases.map(c => ({ name: c.name, group: groupOf.get(c) })))); process.exit(0); }
 	run = selectCases(cases, { quick: quickOnly, until, fromStart }, groups);
 } catch (e) { console.log(String(e instanceof Error ? e.message : e)); process.exit(2); }
-const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, launch: 'FAIL', launchProblem: '', cases: [] };
+const results: SmokeResults = { startedAt: new Date().toISOString(), until, quick: quickOnly, web, launch: 'FAIL', launchProblem: '', cases: [] };
 const start = Date.now();
 const tally = { PASS: 0, FAIL: 0, KNOWN: 0 };
 let current: { name: string; args: string[]; t0: number; group?: string } | null = null;
@@ -713,7 +723,7 @@ try {
 	launch();
 	settle();
 	pickNames();
-	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (cdp ${instance!.cdpPort})`);
+	console.log(`PASS ${String(Date.now() - t).padStart(6)} ms  launch, attach, first Python session ready, names: R ${found.rName}, Python ${found.pyName} (${web ? 'web, ' : ''}cdp ${instance!.cdpPort})`);
 	results.launch = 'PASS';
 	for (const c of run) {
 		if (c.wait) { spawnSync('sleep', [String(c.wait / 1000)]); }

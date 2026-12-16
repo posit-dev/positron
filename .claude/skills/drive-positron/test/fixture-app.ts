@@ -34,16 +34,17 @@ function sh(root: string, args: string[], timeout = 120_000) {
 }
 
 /** onStarted runs once the app is up, before attach and the wait, so a caller can stop it if those throw. */
-export function launchFixture(opts: { session: string; root: string; appArgs: string[]; onStarted?: (app: App) => void }): App {
+export function launchFixture(opts: { session: string; root: string; appArgs: string[]; web?: boolean; onStarted?: (app: App) => void }): App {
 	const { session, root, appArgs } = opts;
 	const ws = join(root, 'ws');
 	rmSync(root, { recursive: true, force: true });
 	mkdirSync(join(root, 'seed/User'), { recursive: true });
 	cpSync(join(test, 'fixture'), ws, { recursive: true });
 	symlinkSync(join(repo, 'extensions/positron-python/.venv'), join(ws, '.venv'));
-	writeFileSync(join(root, 'seed/User/settings.json'), JSON.stringify({ 'quarto.inlineOutput.enabled': true, 'positron.notebook.enabled': true, 'workbench.startupEditor': 'none' }, null, '\t'));
+	// Positron Web saves edits after a delay by default; the cases read unsaved files as the desktop app leaves them.
+	writeFileSync(join(root, 'seed/User/settings.json'), JSON.stringify({ 'quarto.inlineOutput.enabled': true, 'positron.notebook.enabled': true, 'workbench.startupEditor': 'none', ...(opts.web ? { 'files.autoSave': 'off' } : {}) }, null, '\t'));
 	// Smoke clicks an error's Explain, which needs a chat model.
-	const r = sh(root, [join(scripts, 'launch.sh'), '--source-user-data-dir', join(root, 'seed'), '--no-pyrefly', '--pass-env', 'ANTHROPIC_API_KEY', '--', '--folder-uri', pathToFileURL(ws).href, ...appArgs], 600_000);
+	const r = sh(root, [join(scripts, 'launch.sh'), ...(opts.web ? ['--web'] : []), '--source-user-data-dir', join(root, 'seed'), '--no-pyrefly', '--pass-env', 'ANTHROPIC_API_KEY', '--', '--folder-uri', pathToFileURL(ws).href, ...appArgs], 600_000);
 	if (!r.json?.cdpPort) { throw new Error(`launch.sh failed: ${r.stderr.trim().split('\n').slice(-5).join(' | ')}`); }
 	const app: App = { session, root, cdpPort: r.json.cdpPort, runDir: r.json.runDir! };
 	opts.onStarted?.(app);
@@ -86,7 +87,10 @@ function isMain(): boolean {
 
 function main(): number {
 	const dash = process.argv.indexOf('--');
-	const own = process.argv.slice(2, dash < 0 ? undefined : dash);
+	const all = process.argv.slice(2, dash < 0 ? undefined : dash);
+	// --web is the one flag without a value.
+	const web = all.includes('--web');
+	const own = all.filter(a => a !== '--web');
 	const appArgs = dash < 0 ? [] : process.argv.slice(dash + 1);
 	const bad = unknownArg(own, ['--session', '--root', '--state'], ['launch', 'stop']);
 	if (bad !== null) { console.log(`fixture-app: unknown argument ${JSON.stringify(bad)}`); return 2; }
@@ -99,13 +103,13 @@ function main(): number {
 	const root = value('--root');
 	const state = value('--state');
 	if (!session || !root || !state || (own[0] !== 'launch' && own[0] !== 'stop')) {
-		console.log('usage: fixture-app.ts launch --session S --root DIR --state FILE [-- APP ARGS...] | stop --session S --root DIR --state FILE');
+		console.log('usage: fixture-app.ts launch --session S --root DIR --state FILE [--web] [-- APP ARGS...] | stop --session S --root DIR --state FILE');
 		return 2;
 	}
 	if (own[0] === 'launch') {
 		let started: App | null = null;
 		try {
-			const app = launchFixture({ session, root, appArgs, onStarted: a => { started = a; } });
+			const app = launchFixture({ session, root, appArgs, web, onStarted: a => { started = a; } });
 			writeFileSync(state, JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir }));
 			console.log(JSON.stringify({ cdpPort: app.cdpPort, runDir: app.runDir }));
 			return 0;

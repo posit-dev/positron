@@ -29,9 +29,10 @@ test('4: could not run never becomes introduced', () => {
 	assert.equal(origin({ steps: [] }).reason, 'could not run');
 });
 
-test('5: drift leaves no label', () => {
-	assert.deepEqual(origin({ steps: [step(2, 2)] }, { drift: true }), { origin: '', reason: 'drift', detail: '' });
-	assert.equal(origin({ steps: [step(0, 2)] }, { drift: true }).reason, 'drift');
+test('5: drift leaves no label, unless main fails the same way', () => {
+	assert.deepEqual(origin({ steps: [step(0, 2)] }, { drift: true }), { origin: '', reason: 'drift', detail: '' });
+	assert.deepEqual(origin({ steps: [step(2, 2)] }, { drift: true }), { origin: 'inherited', reason: '', detail: '', rule: 'same failure despite drift' });
+	assert.equal(origin({ steps: [{ ...step(2, 2), same: false }] }, { drift: true }).reason, 'drift');
 });
 
 test('6: a failing step that also fails on main is inherited', () => {
@@ -91,7 +92,7 @@ test('an unchecked drift blocks only Introduced: Main stays Main', () => {
 	assert.deepEqual(origin({ steps: [step(0, 2)] }, { drift: 'unchecked' }), { origin: '', reason: 'drift unchecked', detail: '' });
 	assert.equal(origin({ steps: [step(2, 2)] }, { drift: 'unchecked' }).origin, 'inherited');
 	assert.equal(origin({ missing: ['x'] }, { drift: 'unchecked' }).origin, 'introduced');
-	assert.equal(origin({ steps: [step(2, 2)] }, { drift: 'drift' }).reason, 'drift');
+	assert.equal(origin({ steps: [step(0, 2)] }, { drift: 'drift' }).reason, 'drift');
 });
 
 test('a rate with no tries is never enough', () => {
@@ -107,4 +108,18 @@ test('a check that fails differently on main is not Also in latest build', () =>
 test('a replay that could not run is Only in PR when the code involved is new in the change', () => {
 	assert.equal(origin({ couldNotRun: 'the Export button is not in the toolbar' }, { newCode: true }).origin, 'introduced');
 	assert.equal(origin({ couldNotRun: 'R did not start' }, { newCode: false }).reason, 'could not run');
+});
+
+test('a different failure on some tries leaves the clean tries to decide', () => {
+	const raced = { step: 4, n: 1, m: 3, saw: 'the old list, before discovery ran', same: false };
+	assert.deepEqual(origin({ steps: [raced] }), { origin: 'introduced', reason: '', detail: '', rule: 'clean tries' }, 'two clean tries are enough for a 2 of 2 finding');
+	assert.equal(origin({ steps: [{ ...raced, n: 2 }] }).reason, 'fails differently', 'one clean try is too few');
+	assert.equal(origin({ steps: [raced] }, { drift: true }).reason, 'drift');
+});
+
+test('a bug in the test tools gets no label from the replay, which runs the same tools on main', () => {
+	const seenOnMain = { steps: [{ step: 2, n: 2, m: 2, saw: 'x', same: true }] };
+	const cleanOnMain = { steps: [{ step: 2, n: 0, m: 4 }] };
+	assert.deepEqual([origin(seenOnMain, { testTools: true }), origin(cleanOnMain, { testTools: true })].map(o => o.reason), ['test tools', 'test tools']);
+	assert.equal(origin(seenOnMain, { testTools: true, newCode: true }).origin, 'introduced');
 });

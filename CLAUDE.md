@@ -4,7 +4,7 @@ Positron is a next-generation data science IDE built on VS Code with first-class
 
 ## Build System
 
-**NEVER run direct TypeScript compilation on the main project** (`pnpm exec tsc`, `npx tsc`, `tsc --noEmit`, etc. against `src/tsconfig.json`). This project is too large and it will fail or hang. The background daemons handle all compilation. If you need to verify code compiles:
+**NEVER run direct TypeScript compilation on the main project** (`pnpm exec tsc`, `npx tsc`, `tsc --noEmit`, etc. against `src/tsconfig.json`). This project is too large and it will fail or hang. The background daemons handle all compilation. This overrides the `typecheck-client`, `compile` and `build-fast` advice in `.github/copilot-instructions.md`; use the build daemons instead. If you need to verify code compiles:
 
 1. Check daemon status first: `pnpm run build-ps`
 2. Start missing daemons in the background if needed: `pnpm run build-start`
@@ -21,15 +21,9 @@ Edge cases:
 
 ### Reproducing CI Failures Locally (Posit-internal)
 
-Only when the user explicitly asks to reproduce a CI-only failure on the real CI
-image (arm64). Requires private GHCR access + license files (not for external
-contributors) -- gate on `gh api repos/posit-dev/positron-ci-images` (404 = no
-access; tell the user, don't attempt setup).
+Only when the user explicitly asks to reproduce a CI-only failure on the real CI image (arm64). Requires private GHCR access + license files (not for external contributors) -- gate on `gh api repos/posit-dev/positron-ci-images` (404 = no access; tell the user, don't attempt setup).
 
-Then read *all* of `.devcontainer/ci-arm/README.md` before acting -- not just its
-"Claude Workflows" section, whose commands depend on Setup/Gotchas context from the
-rest of the file. It covers reusing the long-lived lab worktree (don't recreate it)
-and repointing it at a new branch.
+Then read *all* of `.devcontainer/ci-arm/README.md` before acting -- not just its "Claude Workflows" section, whose commands depend on Setup/Gotchas context from the rest of the file. It covers reusing the long-lived lab worktree (don't recreate it) and repointing it at a new branch.
 
 ## Upstream Compatibility
 
@@ -99,12 +93,7 @@ Positron has three test categories:
 	- `pnpm run test:ext-host` (or `./scripts/test-integration.sh`): run the full CI driver
 	- positron-python has its own test setup -- see `extensions/positron-python/CLAUDE.md`
 - **E2E** (Playwright, full app): `pnpm exec playwright test test/e2e/tests/<test-name>.test.ts --project e2e-electron --grep '<pattern>'`
-	- **Run it in the background, not the foreground.** Use Bash `run_in_background: true`
-	  (or `nohup ... &` for runs longer than the tool timeout) and tail the log, rather than
-	  blocking on the call. A single e2e test takes 1-7 minutes and a suite takes tens of
-	  minutes; a foreground call that long means the user's messages are not delivered until
-	  it returns, so "it's stuck, stop" cannot reach you and you cannot `TaskStop` the run.
-	  Background runs also let you watch a log with Monitor and act on failures as they land.
+	- **Run it in the background, not the foreground.** Use Bash `run_in_background: true` (or `nohup ... &` for runs longer than the tool timeout) and tail the log, rather than blocking on the call. A single e2e test takes 1-7 minutes and a suite takes tens of minutes; a foreground call that long means the user's messages are not delivered until it returns, so "it's stuck, stop" cannot reach you and you cannot `TaskStop` the run. Background runs also let you watch a log with Monitor and act on failures as they land.
 
 ### Where CI runs
 
@@ -112,22 +101,14 @@ The unit, extension host, and e2e lanes do not run in this repo. `test-pr-dispat
 
 ### Triaging an e2e test that is failing or flaking
 
-For a **named e2e test that is failing or flaking**, use the `debug-e2e-test`
-skill rather than a general debugging skill. It is the e2e-specific version of
-one, with two entries:
+For a **named e2e test that is failing or flaking**, use the `debug-e2e-test` skill rather than a general debugging skill. It is the e2e-specific version of one, with two entries:
 
-- **failing in CI** -- it starts from the test's real CI failure history rather
-  than a guess at the mechanism
-- **failed on your machine** -- it starts from that run's own `test-results/`
-  trace, snapshot, and logs (no API key or network needed)
+- **failing in CI** -- it starts from the test's real CI failure history rather than a guess at the mechanism
+- **failed on your machine** -- it starts from that run's own `test-results/` trace, snapshot, and logs (no API key or network needed)
 
-Either way it already requires a falsifiable root cause with the evidence ruled
-in and out. Do not run a general debugging workflow on top of it, and do not
-reach for one first and consult the skill later -- by then the expensive part
-(deciding what to investigate) has been done without the evidence.
+Either way it already requires a falsifiable root cause with the evidence ruled in and out. Do not run a general debugging workflow on top of it, and do not reach for one first and consult the skill later -- by then the expensive part (deciding what to investigate) has been done without the evidence.
 
-General debugging skills still own everything else: a Vitest or extension-host
-failure, and any bug that is not a test failure.
+General debugging skills still own everything else: a Vitest or extension-host failure, and any bug that is not a test failure.
 
 ## Directory Structure
 
@@ -153,4 +134,4 @@ failure, and any bug that is not a test failure.
 ## General
 
 - Use the `gh` CLI for GitHub interactions
-- Do not use unscoped search tools - they will search large compiled data and hang. Always use the builtin search tool
+- Do not use unscoped search tools - they will search large compiled data and hang.
