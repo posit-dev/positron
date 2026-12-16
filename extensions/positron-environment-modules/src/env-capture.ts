@@ -22,8 +22,10 @@ export const VOLATILE_ENV_VARS = new Set<string>([
  * module table and reference counts, Environment Modules' state). These only
  * matter to the module command itself, and on large module stacks they are big
  * enough to push a terminal's environment past the kernel's argument size limit.
+ * `LOADEDMODULES` and `_LMFILES_` are kept: they are small, and `module list`
+ * and `module unload` need them.
  */
-const MODULE_BOOKKEEPING_ENV_VAR = /^(_ModuleTable|__LMOD_|__MODULES_|_LMFILES_$|LOADEDMODULES$)/;
+const MODULE_BOOKKEEPING_ENV_VAR = /^(_ModuleTable|__LMOD_|__MODULES_)/;
 
 /**
  * Terminals receive captured variables through shell integration, which packs

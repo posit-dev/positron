@@ -29,8 +29,8 @@ suite('env-capture', () => {
 			UNCHANGED: 'same',              // omitted
 			SHLVL: '2',                     // volatile, omitted
 			R_HOME: '/mod/R',               // new -> replace
-			LOADEDMODULES: 'R/4.3',         // bookkeeping, omitted
-			_LMFILES_: '/mods/R/4.3.lua',   // bookkeeping, omitted
+			LOADEDMODULES: 'R/4.3',         // new -> replace
+			_LMFILES_: '/mods/R/4.3.lua',   // new -> replace
 			_ModuleTable001_: 'X01vZHVsZVRhYmxl', // bookkeeping, omitted
 			__LMOD_REF_COUNT_PATH: '/mod/bin:1', // bookkeeping, omitted
 			__MODULES_SHARE_PATH: '/mod/bin:1', // bookkeeping, omitted
@@ -41,6 +41,8 @@ suite('env-capture', () => {
 			{ name: 'PATH', value: '/mod/bin:', action: 'prepend' },
 			{ name: 'MANPATH', value: ':/mod/man', action: 'append' },
 			{ name: 'R_HOME', value: '/mod/R', action: 'replace' },
+			{ name: 'LOADEDMODULES', value: 'R/4.3', action: 'replace' },
+			{ name: '_LMFILES_', value: '/mods/R/4.3.lua', action: 'replace' },
 			{ name: 'EBROOTR', value: '/mod/R', action: 'replace' },
 		]);
 	});
