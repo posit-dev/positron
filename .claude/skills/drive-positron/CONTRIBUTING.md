@@ -140,8 +140,8 @@ node .claude/skills/drive-positron/test/smoke.ts   # every helper on one instanc
 node .claude/skills/drive-positron/test/smoke.ts --quick   # one happy path per helper, ~2 min
 ```
 
-In CI, `drive-positron-checks.yml` runs check.ts on a PR that changes the skill, its
-lint setup, or a product file that remote-ssh.test.ts reads. Its drift check reads the
+In CI, `drive-positron-checks.yml` runs check.ts on a PR that changes the skill, the
+setup it uses, or a product file that remote-ssh.test.ts reads. Its drift check reads the
 product on the PR's merge with main, so it can fail for a rename that is already on
 main. `drive-positron-nightly.yml` in posit-dev/positron-builds runs smoke.ts every
 weekday night and fixes the helper bugs it finds. Other product PRs are not checked

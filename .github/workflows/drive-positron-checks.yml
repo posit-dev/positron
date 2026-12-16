@@ -1,9 +1,9 @@
 name: "Drive Positron: Checks"
 
 # Runs the drive-positron skill's own checks (test/check.ts) on a PR that changes
-# the skill, or a product file that one of its tests reads. Nothing else in CI
-# runs these checks. Selector drift from other product changes is left to the
-# nightly heal run.
+# the skill, the setup these checks use, or a product file that one of its tests
+# reads. Nothing else in CI runs these checks. Selector drift from other product
+# changes is left to the nightly heal run.
 #
 # Plain `pull_request`: no secrets and a read-only token, so a fork PR is safe.
 
