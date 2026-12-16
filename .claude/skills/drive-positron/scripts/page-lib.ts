@@ -549,9 +549,11 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (!m) { return { ok: false as const, error: 'no menu is open' }; }
 			const close = () => m.inline ? Promise.resolve(true) : lib.closeMenu(given ? m.box : undefined);
 			const want = item.toLowerCase();
+			const withShortcut = new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${shortcut}\\s*$`, 'i');
 			const pick = [
 				m.names.findIndex(x => x.toLowerCase() === want),
 				m.names.findIndex(x => x.toLowerCase().replace(/\s*\(.*\)\s*$/, '') === want),
+				m.names.findIndex(x => withShortcut.test(x)),
 				m.names.findIndex(x => x.toLowerCase().startsWith(want) && !/[a-z]/.test(x.slice(want.length))),
 				// A select box option is named "value. description" ("afterDelay. An editor with ...").
 				m.names.findIndex(x => x.toLowerCase().startsWith(`${want}. `)),

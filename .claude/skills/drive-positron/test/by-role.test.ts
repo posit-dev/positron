@@ -13,7 +13,7 @@ import { css, names } from '../scripts/selectors.ts';
 const fakePage = () => {
 	const loc = { filter: () => loc };
 	// lib.failure asks what is on top; with no page there is nothing.
-	return { locator: () => loc, evaluate: () => Promise.reject(new Error('no page')) } as unknown as Page;
+	return { locator: () => loc, evaluate: () => Promise.reject(new Error('no page')), waitForFunction: () => Promise.resolve(), waitForTimeout: () => Promise.resolve() } as unknown as Page;
 };
 const lib = makeLib(fakePage(), { css, names });
 const scopeOf = (shown: string[]) => ({
@@ -101,4 +101,17 @@ test('byRole: macOS modifier symbols may be spaced', async () => {
 	assert.deepEqual(await find(['Copy \u2325 \u2318 C'], 'Copy'), ['Copy \u2325 \u2318 C']);
 	assert.deepEqual(await find(['Copy \u2318 C'], 'Copy', 'button', true), ['Copy \u2318 C']);
 	assert.deepEqual(await find(['Copy Path \u2325 \u2318 C'], 'Copy'), []);
+});
+
+// A menu already open with these item names; every click takes.
+const choose = (names: string[], item: string) => {
+	const el = { elementHandle: async () => null, hover: async () => { }, click: async () => { } };
+	const box = { isVisible: async () => false };
+	return lib.choose(item, { box, items: { nth: () => el }, names, off: names.map(() => false) } as never);
+};
+
+test('choose picks a menu item whose name ends in a bare shortcut', async () => {
+	assert.deepEqual(await choose(['Copy Ctrl+C', 'Copy Path Ctrl+Alt+C'], 'Copy Path'), { ok: true, chose: 'Copy Path Ctrl+Alt+C' });
+	assert.deepEqual(await choose(['Copy Path Ctrl+Alt+C', 'Copy Ctrl+C'], 'Copy'), { ok: true, chose: 'Copy Ctrl+C' });
+	assert.equal((await choose(['Copy Path Ctrl+Alt+C'], 'Copy')).ok, false);
 });

@@ -33,7 +33,7 @@ const action: PageFn<Target & { kind: string; text: string; want: string; wait: 
 			const l = await lib.byRole(scope, role, a.name, a.partial, inMenu);
 			if (await l.filter({ visible: true }).count()) { return l; }
 		}
-		return lib.byRole(scope, a.role, a.name, a.partial);
+		return lib.byRole(scope, a.role, a.name, a.partial, inMenu);
 	};
 	let all = await find();
 	let shown = all.filter({ visible: true });
