@@ -564,6 +564,51 @@ describe('AbstractUpdateService overwrite updates', () => {
 			service.dispose();
 		});
 
+		// A newer build that always fails to download (a feed checksum that does not match the
+		// file, a proxy that resets large downloads) would otherwise be downloaded again every
+		// interval for the rest of the session.
+
+		it('stops re-checking every interval after the newer build fails to download three times', async () => {
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			overwriteCheckIntervalMs = 5;
+			const service = createService();
+			service.becomeReady();
+
+			for (let round = 0; round < 3; round++) {
+				await vi.waitFor(() => expect(service.state.type).toBe(StateType.Overwriting));
+				service.startDownload(NEWER_VERSION);
+				service.failDownload();
+			}
+
+			// Long enough for several intervals: no fourth round starts on its own.
+			await new Promise<void>(resolve => setTimeout(resolve, 50));
+			expect({ rounds: calls.filter(call => call === 'cancelPendingUpdate').length, state: stateSummary(service) })
+				.toEqual({ rounds: 3, state: { type: StateType.Ready, version: PENDING_VERSION } });
+
+			// "Check for Updates" still tries the newer build.
+			await service.checkForUpdates(true);
+			expect(service.state.type).toBe(StateType.Overwriting);
+			service.dispose();
+		});
+
+		it('keeps re-checking every interval when only the feed check fails', async () => {
+			// A failed feed check costs one small request; it is what a dark wake looks like.
+			const NEWER_VERSION = '2026.09.0-2';
+			feedVersion = NEWER_VERSION;
+			overwriteCheckIntervalMs = 5;
+			const service = createService();
+			service.becomeReady();
+
+			for (let round = 0; round < 3; round++) {
+				await vi.waitFor(() => expect(service.state.type).toBe(StateType.Overwriting));
+				service.failDownload();
+			}
+
+			await vi.waitFor(() => expect(service.state.type).toBe(StateType.Overwriting));
+			service.dispose();
+		});
+
 		// On macOS the staged update is gone once the round reaches Squirrel, which prunes it before
 		// requesting the feed. Offering it again would put "Restart to Update" in the menu for an
 		// update that cannot install, so the round ends in Idle and checks again soon instead.

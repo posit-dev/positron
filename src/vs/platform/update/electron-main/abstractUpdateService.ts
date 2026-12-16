@@ -62,6 +62,16 @@ const OVERWRITE_CHECK_TIMEOUT = 2000;
  * enough that a feed that no longer offers anything does not get polled indefinitely.
  */
 const DISCARDED_UPDATE_RETRY_LIMIT = 12;
+
+/**
+ * How many overwrite rounds may fail after the feed check passed (in the download or staging) for
+ * the same pending update before the overwrite re-check stops running every interval. Each such
+ * round downloads the newer installer again, so a newer build that always fails (a bad checksum,
+ * a proxy that resets large downloads, an installer that exits early) would otherwise cost a full
+ * download every interval. The scheduled check, an explicit check, and the check at restart still
+ * try it.
+ */
+const FAILED_OVERWRITE_DOWNLOAD_LIMIT = 3;
 //--- End Positron ---
 
 /**
@@ -198,6 +208,11 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	private _discardedUpdateRetriesLeft: number | undefined;
 	/** The next of those checks, if one is scheduled. */
 	private readonly discardedUpdateRetry = this._register(new MutableDisposable<IDisposable>());
+	/**
+	 * How many overwrite rounds in a row failed in the download or staging while `pendingVersion`
+	 * was the pending update (see `FAILED_OVERWRITE_DOWNLOAD_LIMIT`). Cleared in Idle and Disabled.
+	 */
+	private _failedOverwriteDownloads: { pendingVersion: string; count: number } | undefined;
 	// --- End Positron ---
 	private _internalOrg: string | undefined = undefined;
 
@@ -234,6 +249,9 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		if (!isOverwriteRoundState(state.type)) {
 			this._overwrittenUpdate = undefined;
 		}
+		if (state.type === StateType.Idle || state.type === StateType.Disabled) {
+			this._failedOverwriteDownloads = undefined;
+		}
 		this.continueDiscardedUpdateRetries(previousType, state.type);
 		// --- End Positron ---
 		this._onStateChange.fire(state);
@@ -246,7 +264,11 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 
 		// Schedule recurring checks when in Ready state and overwrite is supported
 		if (this.supportsUpdateOverwrite) {
-			if (state.type === StateType.Ready) {
+			// --- Start Positron ---
+			// Not after the newer build has failed to download or stage too many times in a row.
+			// if (state.type === StateType.Ready) {
+			if (state.type === StateType.Ready && !this.hasTooManyFailedOverwriteDownloads(state.update)) {
+				// --- End Positron ---
 				this.overwriteUpdatesCheckInterval.cancelAndSet(() => this.checkForOverwriteUpdates(), this.overwriteCheckIntervalMs);
 			} else {
 				this.overwriteUpdatesCheckInterval.cancel();
@@ -1220,8 +1242,29 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return Promise.resolve();
 		}
 
+		// A failed feed check costs one small request and is what a dark wake looks like, so only a
+		// round that got as far as the download or staging counts towards the limit.
+		if (this.state.type !== StateType.Overwriting && pendingVersion) {
+			const count = this._failedOverwriteDownloads?.pendingVersion === pendingVersion ? this._failedOverwriteDownloads.count + 1 : 1;
+			this._failedOverwriteDownloads = { pendingVersion, count };
+		}
+
 		this.logService.info(`update#handleFailedOverwrite - ${reason}, keeping the pending ${pendingVersion}`);
 		return this.restorePendingUpdate(overwritten.update, overwritten.explicit);
+	}
+
+	/**
+	 * Whether the newer build failed to download or stage over `update` so many times in a row that
+	 * the overwrite re-check should stop running every interval (see
+	 * `FAILED_OVERWRITE_DOWNLOAD_LIMIT`).
+	 */
+	private hasTooManyFailedOverwriteDownloads(update: IUpdate): boolean {
+		const failed = this._failedOverwriteDownloads;
+		if (!failed || failed.pendingVersion !== (update.version || update.productVersion) || failed.count < FAILED_OVERWRITE_DOWNLOAD_LIMIT) {
+			return false;
+		}
+		this.logService.info(`update#hasTooManyFailedOverwriteDownloads - the newer update failed to download or stage over the pending ${failed.pendingVersion} ${failed.count} times, leaving it to the next scheduled, manual or restart check`);
+		return true;
 	}
 
 	/**
