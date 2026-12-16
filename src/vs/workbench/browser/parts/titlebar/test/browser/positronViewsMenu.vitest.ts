@@ -55,7 +55,8 @@ describe('positronViewsMenuEntries', () => {
 		expect(summary(positronViewsMenuEntries(ROWS, true, services, () => { }))).toEqual([
 			'## Run Code', '[x] Console',
 			'## Data and Results', '[x] Session', '[ ] Plots',
-			'## Get Help', '[ ] Help', '[ ] Posit Assistant',
+			'## Assistant', '[ ] Posit Assistant',
+			'## Get Help', '[ ] Help',
 		]);
 	});
 

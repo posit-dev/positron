@@ -134,3 +134,9 @@
 .positron-session-list .positron-session-list-action-icon {
 	flex-shrink: 0;
 }
+
+/* Add Folder and Open Folder have no arrow space, so their icon lines up with a folder's arrow. */
+.positron-session-list .monaco-tl-row:has(> .monaco-tl-contents > .positron-session-list-action.top-level) > .monaco-tl-twistie {
+	width: 0;
+	padding-right: 0;
+}

@@ -41,7 +41,7 @@ export const POSIT_PUBLISHER_CONTAINER_ID = 'workbench.view.extension.posit-publ
 export const POSIT_PUBLISHER_LOGS_CONTAINER_ID = 'workbench.view.extension.posit-publisher-logs';
 
 /** A group of the Views menu and of the right column's views list. */
-export type ViewsMenuGroupId = 'project' | 'runCode' | 'dataAndResults' | 'findAndFixProblems' | 'getHelp' | 'share' | 'other' | 'fromExtensions';
+export type ViewsMenuGroupId = 'project' | 'runCode' | 'dataAndResults' | 'findAndFixProblems' | 'assistant' | 'getHelp' | 'share' | 'other' | 'fromExtensions';
 
 /**
  * The view groups each menu group lists, in the order it lists them. A view group that is not
@@ -52,7 +52,8 @@ const MENU_GROUPS: ReadonlyArray<{ readonly id: ViewsMenuGroupId; readonly viewG
 	{ id: 'runCode', viewGroupIds: [CONSOLE_CONTAINER_ID, TERMINAL_CONTAINER_ID, HISTORY_CONTAINER_ID, PORTS_CONTAINER_ID] },
 	{ id: 'dataAndResults', viewGroupIds: [SESSION_CONTAINER_ID, PLOTS_CONTAINER_ID, VIEWER_CONTAINER_ID, POSITRON_DATA_CONNECTIONS_VIEW_ID] },
 	{ id: 'findAndFixProblems', viewGroupIds: [PROBLEMS_CONTAINER_ID, OUTPUT_CONTAINER_ID, DEBUG_CONTAINER_ID, DEBUG_CONSOLE_CONTAINER_ID, TESTING_CONTAINER_ID, TEST_RESULTS_CONTAINER_ID] },
-	{ id: 'getHelp', viewGroupIds: [HELP_CONTAINER_ID, POSIT_ASSISTANT_CONTAINER_ID] },
+	{ id: 'assistant', viewGroupIds: [POSIT_ASSISTANT_CONTAINER_ID] },
+	{ id: 'getHelp', viewGroupIds: [HELP_CONTAINER_ID] },
 	{ id: 'share', viewGroupIds: [POSIT_PUBLISHER_CONTAINER_ID, POSIT_PUBLISHER_LOGS_CONTAINER_ID] },
 	{ id: 'other', viewGroupIds: [] },
 	{ id: 'fromExtensions', viewGroupIds: [] },
@@ -65,6 +66,7 @@ export function viewsMenuGroupLabel(id: ViewsMenuGroupId): string {
 		case 'runCode': return localize('positron.newUI.viewsMenu.runCode', "Run Code");
 		case 'dataAndResults': return localize('positron.newUI.viewsMenu.dataAndResults', "Data and Results");
 		case 'findAndFixProblems': return localize('positron.newUI.viewsMenu.findAndFixProblems', "Find and Fix Problems");
+		case 'assistant': return localize('positron.newUI.viewsMenu.assistant', "Assistant");
 		case 'getHelp': return localize('positron.newUI.viewsMenu.getHelp', "Get Help");
 		case 'share': return localize('positron.newUI.viewsMenu.share', "Share");
 		case 'other': return localize('positron.newUI.viewsMenu.other', "Other");

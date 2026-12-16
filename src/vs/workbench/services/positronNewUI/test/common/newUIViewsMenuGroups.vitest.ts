@@ -47,13 +47,13 @@ describe('the Views menu groups', () => {
 		]);
 	});
 
-	it('lists Posit Assistant in Get Help only while AI features are on', () => {
+	it('lists Posit Assistant in its own Assistant group, only while AI features are on', () => {
 		const items = [item(HELP_CONTAINER_ID, 'Help'), item(POSIT_ASSISTANT_CONTAINER_ID, 'Posit Assistant', true)];
 		expect({
 			on: summarize(items, true),
 			off: summarize(items, false),
 		}).toEqual({
-			on: [['Get Help', ['Help', 'Posit Assistant']]],
+			on: [['Assistant', ['Posit Assistant']], ['Get Help', ['Help']]],
 			off: [['Get Help', ['Help']]],
 		});
 	});

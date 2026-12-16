@@ -305,6 +305,17 @@ describe('NewUISessionList', () => {
 		}).toEqual({ restarts: ['1'], focus: ['session:1'], listHasFocus: true, foreground: '1' });
 	});
 
+	it('the Restart button uses the thin Positron restart icon, which the debug colors leave alone', () => {
+		sessions = [fakeSession('1', 'Python')];
+		foreground = sessions[0];
+		createList();
+
+		// eslint-disable-next-line no-restricted-syntax -- the icon is a decorative span with no role or text
+		const icon = rowButton('Python, Idle', 'Restart Session').querySelector('span');
+		expect(icon).toHaveClass('codicon-positron-restart-runtime-thin');
+		expect(icon).not.toHaveClass('codicon-debug-restart');
+	});
+
 	it('a failed restart shows an error', async () => {
 		sessions = [fakeSession('1', 'Python')];
 		foreground = sessions[0];

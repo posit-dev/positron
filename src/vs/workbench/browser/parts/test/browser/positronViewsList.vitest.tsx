@@ -34,7 +34,8 @@ describe('PositronViewsList', () => {
 		expect(lists()).toEqual([
 			['Run Code', ['Console']],
 			['Data and Results', ['Plots']],
-			['Get Help', ['Help', 'Posit Assistant']],
+			['Assistant', ['Posit Assistant']],
+			['Get Help', ['Help']],
 			['From Extensions', ['Some Extension']],
 		]);
 	});
@@ -60,7 +61,7 @@ describe('PositronViewsList', () => {
 
 		await user.tab();
 		expect(screen.getByRole('button', { name: 'Console' })).toHaveFocus();
-		await user.keyboard('{ArrowDown}{ArrowDown}');
+		await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
 		expect(screen.getByRole('button', { name: 'Help' })).toHaveFocus();
 		await user.keyboard('{End}');
 		expect(screen.getByRole('button', { name: 'Some Extension' })).toHaveFocus();

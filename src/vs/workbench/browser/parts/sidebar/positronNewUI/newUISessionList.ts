@@ -162,7 +162,7 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		dot.setAttribute('aria-hidden', 'true');
 		const name = append(row, $('span.positron-session-list-session-name'));
 		const buttons = append(row, $('.positron-session-list-session-actions'));
-		const restartButton = append(buttons, rowButton(Codicon.debugRestart, restartSessionLabel()));
+		const restartButton = append(buttons, rowButton(Codicon.positronRestartRuntimeThin, restartSessionLabel()));
 		const detailsButton = append(buttons, rowButton(Codicon.info, sessionDetailsLabel()));
 		return { row, dot, name, restartButton, detailsButton, disposables: new DisposableStore() };
 	}
@@ -213,6 +213,7 @@ function onRowButtonClick(button: HTMLButtonElement, action: () => void): Dispos
 }
 
 interface ActionRowTemplate {
+	readonly row: HTMLElement;
 	readonly icon: HTMLElement;
 	readonly label: HTMLElement;
 }
@@ -227,7 +228,7 @@ class ActionRowRenderer implements ITreeRenderer<SessionListNode, void, ActionRo
 		const icon = append(row, $('span.positron-session-list-action-icon'));
 		icon.setAttribute('aria-hidden', 'true');
 		const label = append(row, $('span.positron-session-list-action-label'));
-		return { icon, label };
+		return { row, icon, label };
 	}
 
 	renderElement(treeNode: ITreeNode<SessionListNode, void>, _index: number, template: ActionRowTemplate): void {
@@ -235,6 +236,9 @@ class ActionRowRenderer implements ITreeRenderer<SessionListNode, void, ActionRo
 		const icon = node.kind === 'newSession' ? Codicon.add : node.kind === 'addFolder' ? Codicon.newFolder : Codicon.folderOpened;
 		template.icon.className = `positron-session-list-action-icon ${ThemeIcon.asClassName(icon)}`;
 		template.label.textContent = rowLabel(node);
+		// Add Folder and Open Folder sit beside the folders, not in one, so they start where a
+		// folder's arrow starts.
+		template.row.classList.toggle('top-level', treeNode.depth === 1);
 	}
 
 	disposeTemplate(): void { }
