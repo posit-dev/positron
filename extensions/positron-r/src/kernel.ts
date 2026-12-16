@@ -9,6 +9,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { LOGGER } from './extension';
 import { EXTENSION_ROOT_DIR } from './constants';
+import { getRConfig } from './r-config';
 
 /**
  * Options that help locate the Ark kernel binary.
@@ -30,7 +31,7 @@ type WindowsKernelArch = 'arm64' | 'x64';
  * Attempts to locate a copy of the Ark kernel. The kernel is searched for in the following
  * locations, in order:
  *
- * 1. The `positron.r.kernel.path` setting, if specified.
+ * 1. The `r.kernel.path` setting, if specified.
  * 2. A fresh build in the ark submodule's `target/{release,debug}` directory.
  *    This is the dev fast path: a `cargo build` in the submodule is picked up
  *    immediately without re-running install-kernel.
@@ -44,8 +45,7 @@ type WindowsKernelArch = 'arm64' | 'x64';
 export function getArkKernelPath(options?: ArkKernelLookupOptions): string | undefined {
 
 	// First, check to see whether there is an override for the kernel path.
-	const arkConfig = vscode.workspace.getConfiguration('positron.r');
-	const kernelPath = arkConfig.get<string>('kernel.path');
+	const kernelPath = getRConfig<string>('kernel.path');
 	if (kernelPath) {
 		return kernelPath;
 	}

@@ -238,6 +238,12 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		...edited(f => { f.impact = `${words(51)}.`; }),
 		...edited(f => { f.impact = 'Few hit it. It needs a renamed file. Reopening fixes it.'; }),
 	],
+	'a Cause that calls the code deliberate, unless the finding is marked intended': () => [
+		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; }),
+		...edited(f => { f.cause = 'The hook starts a new figure on purpose when the code comes from another file.'; f.byDesign = 'The e2e test plots.test.ts asserts a new figure per file.'; }),
+	],
+	'a Cause that says the code is not deliberate is clean': () => ['is not intentional', 'isn\'t deliberate', 'isn\u2019t deliberate', 'was not done on purpose', 'was not really done on purpose', 'is not done that way on purpose', 'never ran by design']
+		.flatMap(said => edited(f => { f.cause = `The hook's second figure ${said}.`; })),
 	'a two-sentence impact within the limit is clean': () => edited(f => { f.impact = `Anyone who clicks Retry stays stuck. ${words(40)}.`; }),
 	'the schema names a missing Feature, notExercised or rate, and a step shot outside shots/': () => [
 		...schemaProblems(report(f => { delete f.feature; })), ...schemaProblems(report((f, r) => { delete r.header.notExercised; })),
@@ -430,6 +436,8 @@ test('every lint scene gives what it gave before', () => checkScenes('lint-scene
 		'ledger, renderer log as the renderer': ledgerOnly('   Log: none found in logs/r.log', '   Log: logs/1-renderer.log:5 | Renderer | 1x\n     Error: x'),
 		'report, exthost log as the main process': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-exthost.log:5', process: 'Main process', quote: 'x' }); }),
 		'report, a log whose name says nothing': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/python-kernel.log:5', process: 'Extension host', quote: 'x' }); }),
+		'report, a web run\'s browser log as the browser': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-browser.log:5', process: 'Browser', quote: 'x' }); }),
+		'report, a web run\'s browser log as the main process': edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-browser.log:5', process: 'Main process', quote: 'x' }); }),
 	}),
 	'Evidence holds Positron log lines only: no notes, no agent files': () => [
 		...edited(f => { f.evidence.push({ kind: 'log', path: 'logs/1-exthost.log:5', process: 'Extension host', when: '00:18:39', quote: 'env change ==/x== remove' }, { kind: 'missing', path: 'logs/1-exthost.log', window: '00:18:39-00:19:24', quote: 'env change /x add' }); }),

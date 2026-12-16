@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+// Run by close-done-issues.yml in posit-dev/positron-builds, from this repository's main.
 // Closes every open issue in this repository whose status on the Positron Backlog board is
 // Done. Dragging an issue to Done on the board does not close it, so without this the issue
 // stays open until someone notices.

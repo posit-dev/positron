@@ -441,8 +441,9 @@ describe('Positron - RuntimeSessionService', () => {
 				}
 
 				// Listen to the onWillStartSession event and stub session.start() to throw an error.
+				const failingStarts: { mockRestore(): void }[] = [];
 				const willStartSession = vi.fn((e: IRuntimeSessionWillStartEvent) => {
-					vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start'));
+					failingStarts.push(vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start')));
 				});
 				const willStartSessionDisposable = runtimeSessionService.onWillStartSession(willStartSession);
 
@@ -480,7 +481,9 @@ describe('Positron - RuntimeSessionService', () => {
 				expect(didStartRuntime).not.toHaveBeenCalled();
 
 				// If we start now, without session.start() rejecting, it should work.
+				// A restore reuses the session object, so remove its stub too.
 				willStartSessionDisposable.dispose();
+				failingStarts.forEach(spy => spy.mockRestore());
 				const session2 = await start(runtime);
 
 				if (action === 'select' || action === 'restore') {
@@ -501,8 +504,9 @@ describe('Positron - RuntimeSessionService', () => {
 					skip();
 				}
 				// Listen to the onWillStartSession event and stub session.start() to throw an error.
+				const failingStarts: { mockRestore(): void }[] = [];
 				const willStartSession = vi.fn((e: IRuntimeSessionWillStartEvent) => {
-					vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start'));
+					failingStarts.push(vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start')));
 				});
 				ctx.disposables.add(runtimeSessionService.onWillStartSession(willStartSession));
 
@@ -1804,69 +1808,91 @@ describe('Positron - RuntimeSessionService', () => {
 			expect(await runtimeSessionService.deleteSession(session.sessionId)).toBe(true);
 		});
 
-		// Reconnecting brings the same session id back as a *new* session object,
-		// bound to the new extension host. The old object's RPC protocol is
-		// disposed, so anything still holding it talks to a dead extension host.
-		// `activate` is false to match the reconnect in the extension-activation
-		// handler.
+		// Reconnecting keeps the session object and swaps only its connection
+		// to the extension host, so everything holding the object keeps
+		// working. `activate` is false to match the reconnect in the
+		// extension-activation handler.
 		async function disconnectAndReconnect() {
 			const workspaceRuntime = createTestLanguageRuntimeMetadata(
 				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
-			const replaced = await startConsole(workspaceRuntime);
-			await waitForRuntimeState(replaced, RuntimeState.Ready);
-			runtimeSessionService.foregroundSession = replaced;
+			const session = await startConsole(workspaceRuntime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			runtimeSessionService.foregroundSession = session;
 
-			await disconnectViaExtensionHost(replaced);
+			await disconnectViaExtensionHost(session);
 			const reconnected = await restoreSession(
-				replaced.metadata, replaced.runtimeMetadata, /* activate */ false);
+				session.metadata, session.runtimeMetadata, /* activate */ false);
 
-			// Without a replacement there is nothing stale to catch, and every
-			// case below would pass vacuously.
-			expect(reconnected, 'Expected reconnect to replace the session object').not.toBe(replaced);
-
-			return { runtime: workspaceRuntime, replaced, reconnected };
+			return { runtime: workspaceRuntime, session, reconnected };
 		}
+
+		it('keeps the session object across a reconnect', async () => {
+			const { session, reconnected } = await disconnectAndReconnect();
+
+			expect(reconnected).toBe(session);
+		});
+
+		it('passes the existing session to the manager when reconnecting', async () => {
+			const workspaceRuntime = createTestLanguageRuntimeMetadata(
+				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+			const session = await startConsole(workspaceRuntime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await disconnectViaExtensionHost(session);
+			const restore = vi.spyOn(manager, 'restoreSession');
+
+			await restoreSession(session.metadata, session.runtimeMetadata, /* activate */ false);
+
+			expect(restore).toHaveBeenCalledWith(
+				session.runtimeMetadata, session.metadata, expect.anything(), session);
+		});
+
+		it('fires onWillStartSession with the same session object when reconnecting', async () => {
+			const workspaceRuntime = createTestLanguageRuntimeMetadata(
+				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+			const session = await startConsole(workspaceRuntime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await disconnectViaExtensionHost(session);
+			const started: { session: unknown; startMode: RuntimeStartMode }[] = [];
+			ctx.disposables.add(runtimeSessionService.onWillStartSession(e =>
+				started.push({ session: e.session, startMode: e.startMode })));
+
+			await restoreSession(session.metadata, session.runtimeMetadata, /* activate */ false);
+
+			expect(started).toEqual([{ session, startMode: RuntimeStartMode.Reconnecting }]);
+		});
+
+		it('reports state changes of the reconnected session once', async () => {
+			const { session } = await disconnectAndReconnect();
+			const states: RuntimeState[] = [];
+			ctx.disposables.add(runtimeSessionService.onDidChangeRuntimeState(e => {
+				if (e.session_id === session.sessionId) {
+					states.push(e.new_state);
+				}
+			}));
+
+			session.setRuntimeState(RuntimeState.Busy);
+
+			expect(states).toEqual([RuntimeState.Busy]);
+		});
 
 		function openHelpResource() {
 			return (runtimeSessionService as unknown as IOpener)
 				.open(URI.parse('x-r-help:utils::sessionInfo'));
 		}
 
-		it('opens a resource with the reconnected session, not the replaced one', async () => {
-			const { replaced, reconnected } = await disconnectAndReconnect();
-			const replacedOpen = vi.spyOn(replaced, 'openResource').mockResolvedValue(true);
-			const reconnectedOpen = vi.spyOn(reconnected, 'openResource').mockResolvedValue(true);
+		it('opens a resource with the reconnected session', async () => {
+			const { session } = await disconnectAndReconnect();
+			const open = vi.spyOn(session, 'openResource').mockResolvedValue(true);
 
 			expect(await openHelpResource(), 'Expected the resource to be opened').toBe(true);
-			expect(reconnectedOpen, 'Expected the reconnected session to open the resource')
-				.toHaveBeenCalled();
-			expect(replacedOpen, 'Expected the replaced session not to be used')
-				.not.toHaveBeenCalled();
-		});
-
-		it('opens a resource with the reconnected session after it is set as foreground', async () => {
-			const { replaced, reconnected } = await disconnectAndReconnect();
-			const replacedOpen = vi.spyOn(replaced, 'openResource').mockResolvedValue(true);
-			const reconnectedOpen = vi.spyOn(reconnected, 'openResource').mockResolvedValue(true);
-
-			// The console pane does this whenever it gains focus, so a stale
-			// reference should not outlive the next click in the console.
-			runtimeSessionService.foregroundSession = reconnected;
-
-			expect(await openHelpResource(), 'Expected the resource to be opened').toBe(true);
-			expect(reconnectedOpen, 'Expected the reconnected session to open the resource')
-				.toHaveBeenCalled();
-			expect(replacedOpen, 'Expected the replaced session not to be used')
-				.not.toHaveBeenCalled();
+			expect(open).toHaveBeenCalled();
 		});
 
 		it('returns the reconnected session from getConsoleSessionForLanguage', async () => {
-			const { runtime: workspaceRuntime, reconnected } = await disconnectAndReconnect();
+			const { runtime: workspaceRuntime, session } = await disconnectAndReconnect();
 
-			expect(
-				runtimeSessionService.getConsoleSessionForLanguage(workspaceRuntime.languageId),
-				'Expected the console session for the language to be the reconnected session, not the replaced one'
-			).toBe(reconnected);
+			expect(runtimeSessionService.getConsoleSessionForLanguage(workspaceRuntime.languageId))
+				.toBe(session);
 		});
 
 		describe('when the extension comes back', () => {
@@ -1909,10 +1935,10 @@ describe('Positron - RuntimeSessionService', () => {
 
 				extensionCameBack();
 
-				await vi.waitFor(() => expect(service.getSession(session.sessionId)).not.toBe(session));
-				const reconnected = service.getSession(session.sessionId);
-				expect(reconnected).toBeDefined();
-				ctx.disposables.add(reconnected as TestLanguageRuntimeSession);
+				await vi.waitFor(() => expect(service.isSessionDisconnected(session.sessionId)).toBe(false));
+				await vi.waitFor(() => expect(service.getActiveSession(session.sessionId)?.startMode)
+					.toBe(RuntimeStartMode.Reconnecting));
+				expect(service.getSession(session.sessionId)).toBe(session);
 			});
 
 			it('does not reconnect a session whose kernel is gone, and does not delete it', async () => {
@@ -1941,12 +1967,9 @@ describe('Positron - RuntimeSessionService', () => {
 		});
 
 		it('returns the reconnected session from getLastActiveConsoleSession', async () => {
-			const { reconnected } = await disconnectAndReconnect();
+			const { session } = await disconnectAndReconnect();
 
-			expect(
-				runtimeSessionService.getLastActiveConsoleSession(),
-				'Expected the last active console session to be the reconnected session, not the replaced one'
-			).toBe(reconnected);
+			expect(runtimeSessionService.getLastActiveConsoleSession()).toBe(session);
 		});
 	});
 
@@ -2514,6 +2537,8 @@ describe('Positron - RuntimeSessionService', () => {
 			const firstOutcome = outcome(runtimeSessionService.restartSession(running.sessionId, startReason, false));
 			await timeout(0);
 
+			// The restore keeps the session object, so let later restarts through.
+			vi.mocked(running.restart).mockRestore();
 			const restored = await restoreSession(running.metadata, runtime, false);
 			await waitForRuntimeState(restored, RuntimeState.Ready);
 			const timer = timeout(1000);

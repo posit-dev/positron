@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { Job, Lane } from './lanes.ts';
+import { inLane, type Job, type Lane } from './lanes.ts';
 import { sanitizeName, type CacheEntry, type FailedTest, type Results } from './results.ts';
 
 /** A lane's result: status, conclusion, one-line title, and its details for the run summary. */
@@ -161,6 +161,10 @@ export function renderRequiredSummary(jobs: Job[]): string {
 				out += 'The PR may have conflicts with its base, or GitHub had not finished preparing its merge commit.\n\n';
 			}
 		}
+	}
+	// No lane shows these, so name them here; otherwise required-tests fails with every lane green.
+	for (const j of jobs.filter(j => j !== resolve && !inLane(j.name) && (j.conclusion === 'failure' || j.conclusion === 'timed_out'))) {
+		out += `A job outside the test lanes failed: ${code(j.name)} - [log](${j.html_url})\n\n`;
 	}
 	out += '<sub>To re-run the tests, re-run required-tests on this PR. Re-running jobs in positron-builds does not update the PR.</sub>\n';
 	return out;

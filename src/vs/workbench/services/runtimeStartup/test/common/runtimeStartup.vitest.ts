@@ -3507,6 +3507,17 @@ describe('RuntimeStartupService - startup sequence', () => {
 			});
 		});
 
+		it('says the project needs the pinned runtime when the answer gives a recommendation reason', async () => {
+			const projectR = { ...pinnedR, picker: { group: 'R', groupOrder: 0, label: 'R 4.4', recommendationReason: 'rig project' } };
+			const { started } = await runStartupSequence({
+				languages: [{ ...rLanguage, discovered: [oldR], affiliated: affiliatedR }],
+				startupBehavior: { default: LanguageStartupBehavior.Auto },
+				manager: { pinnedWorkspaceRuntime: vi.fn(async (_extensionId: string, languageId: string) => languageId === 'r' ? projectR : undefined) },
+			});
+
+			expect(started).toEqual([{ runtimeId: projectR.runtimeId, reason: SessionStartReasonId.ProjectPinnedRuntime }]);
+		});
+
 		it('says the runtime started because it is pinned when the pin already is the affiliated runtime', async () => {
 			const { started } = await runStartupSequence({
 				languages: [{ ...rLanguage, discovered: [pinnedR], affiliated: { metadata: pinnedR, lastUsed: 2, lastStarted: 1 } }],

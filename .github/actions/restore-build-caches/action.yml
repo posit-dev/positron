@@ -229,6 +229,17 @@ runs:
         path: ${{ steps.cache-paths.outputs.npm-extensions-stable-paths }}
         key: ${{ steps.cache-npm-extensions-stable.outputs.cache-primary-key }}
 
+    # Warn-only for now: reports a stable cache whose node_modules don't match their lockfiles,
+    # or whose install outputs are missing, without changing what the job does.
+    - name: Check npm stable extensions cache (warn-only)
+      if: ${{ inputs.restore-npm-extensions == 'true' && (steps.cache-npm-extensions-stable-retry.outputs.cache-hit || steps.cache-npm-extensions-stable.outputs.cache-hit) == 'true' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        if ! node build/npm/verify-stable-cache.ts; then
+          echo "::warning title=stable-cache-check::The restored stable extensions cache failed its check (see this step's log). Warn-only: the job continues as before."
+        fi
+
     - name: Restore built-in extensions cache
       if: ${{ inputs.restore-builtins == 'true' }}
       id: cache-builtins

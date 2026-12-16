@@ -13,7 +13,7 @@ import * as vscode from 'vscode';
 import { dataExplorerQueryClient, SnowflakeConnection, SnowflakeConnectionConfig } from '../snowflakeConnection.js';
 import { defaultConnectionFactory, isStatementError, SnowflakeConnectionFactory, SnowflakeClient, SnowflakeConnectionOptions, SnowflakeQueryOptions } from '../snowflakeClient.js';
 import { createDatabaseNode, createSchemaNode, parseSemanticViewDescription, stageFilePath } from '../snowflakeNodes.js';
-import { connectionOptionsFromToml, connectionsFileOptions, parseSnowflakeAccount } from '../snowflakeDriver.js';
+import { connectionOptionsFromToml, connectionsFileOptions, isWorkbenchGgsqlTarget, parseSnowflakeAccount, snowflakeConnectionLanguageIds, snowflakeWorkbenchGgsqlCode, workbenchGgsqlSessionParams } from '../snowflakeDriver.js';
 import { isWorkbenchManaged } from '../workbenchCredentials.js';
 
 // Default config for tests -- not used to connect, just to construct.
@@ -1399,6 +1399,118 @@ suite('Snowflake Account Parsing', () => {
 			parseSnowflakeAccount('https://app.snowflake.com/duloftf/posit_software_pbc_dev/'),
 			'DULOFTF-POSIT_SOFTWARE_PBC_DEV'
 		);
+	});
+});
+
+suite('Snowflake ggsql Connection Code', () => {
+	const driver = '/opt/rstudio-drivers/snowflake/bin/lib/libsnowflakeodbc_sb64.so';
+
+	test('the Workbench line names the account server and carries no token', () => {
+		assert.deepStrictEqual(
+			snowflakeWorkbenchGgsqlCode({ locator: ' myorg-acct ' }, { warehouse: 'WH', role: 'ANALYST' }, driver),
+			[{ id: 'ggsql', label: 'ggsql', code: `-- @connect: odbc://Driver=${driver};Server=myorg-acct.snowflakecomputing.com;Warehouse=WH;Role=ANALYST` }]);
+	});
+
+	test('the Workbench line connects through the host Workbench names', () => {
+		const [variant] = snowflakeWorkbenchGgsqlCode({ locator: 'a', host: 'a.internal.snowflakecomputing.com' }, {}, driver);
+		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${driver};Server=a.internal.snowflakecomputing.com`);
+	});
+
+	// ggsql adds the token only when Server= is the account as Workbench wrote it plus the Snowflake
+	// domain. An account in another form would give a line that names no real server.
+	test('an account that is not a bare identifier gives no line', () => {
+		const lines = ['https://myorg-acct.snowflakecomputing.com', 'myorg-acct.snowflakecomputing.com', 'myorg/acct', '']
+			.map(locator => snowflakeWorkbenchGgsqlCode({ locator }, {}, driver));
+		assert.deepStrictEqual(lines, [[], [], [], []]);
+	});
+
+	// Snowflake serves an account with an underscore at the hostname with a hyphen too, and only
+	// that hostname passes TLS host checks everywhere. ggsql gives the token to both.
+	test('the Workbench line names an underscore account by its hyphen hostname', () => {
+		const [variant] = snowflakeWorkbenchGgsqlCode({ locator: 'myorg-my_acct' }, {}, driver);
+		assert.strictEqual(variant.code, `-- @connect: odbc://Driver=${driver};Server=myorg-my-acct.snowflakecomputing.com`);
+	});
+
+	test('a value that would break the line gives no line', () => {
+		assert.deepStrictEqual(snowflakeWorkbenchGgsqlCode({ locator: 'a' }, { warehouse: 'x;Token=y' }, driver), []);
+	});
+
+	test('only the Workbench mechanism and the Workbench entry of connections.toml get a line', () => {
+		// ggsql reads the token from the `workbench` entry, whatever the connector's default
+		// connection is. So the connector default must not move the line to another entry.
+		const previous = process.env.SNOWFLAKE_DEFAULT_CONNECTION_NAME;
+		process.env.SNOWFLAKE_DEFAULT_CONNECTION_NAME = 'dev';
+		const target = (mechanismId: string, connectionName: string | undefined, managed: boolean) =>
+			isWorkbenchGgsqlTarget(mechanismId, { connectionName }, managed);
+		const result = {
+			workbenchMechanism: target('workbench-oauth', undefined, true),
+			workbenchEntry: target('connections-file', 'workbench', true),
+			workbenchEntryOffWorkbench: target('connections-file', 'workbench', false),
+			otherEntry: target('connections-file', 'dev', true),
+			pat: target('pat', undefined, true),
+			keypair: target('keypair', undefined, true),
+			externalBrowser: target('externalbrowser', undefined, true),
+		};
+		if (previous === undefined) {
+			delete process.env.SNOWFLAKE_DEFAULT_CONNECTION_NAME;
+		} else {
+			process.env.SNOWFLAKE_DEFAULT_CONNECTION_NAME = previous;
+		}
+		assert.deepStrictEqual(result, {
+			workbenchMechanism: true,
+			workbenchEntry: true,
+			workbenchEntryOffWorkbench: false,
+			otherEntry: false,
+			pat: false,
+			keypair: false,
+			externalBrowser: false,
+		});
+	});
+
+	test('Connect With offers only the languages each connection can generate code for', () => {
+		const fileConnections = { workbench: { account: 'a', warehouse: 'WH' } };
+		const languages = (mechanismId: string, connectionName: string | undefined, managed: boolean, params: positron.DataConnectionParameterValues = {}, files: typeof fileConnections = fileConnections) =>
+			snowflakeConnectionLanguageIds(mechanismId, { ...params, ...(connectionName ? { connectionName } : {}) }, managed, files);
+		assert.deepStrictEqual({
+			// A setting that would break the line gets no line, so no menu item: for the mechanism's
+			// own parameters, and for an entry's settings in connections.toml.
+			workbenchMechanismBadRole: languages('workbench-oauth', undefined, true, { role: 'x;Token=y' }),
+			workbenchEntryBadWarehouse: languages('connections-file', 'workbench', true, {}, { workbench: { account: 'a', warehouse: 'a;b' } }),
+			workbenchMechanism: languages('workbench-oauth', undefined, true),
+			workbenchMechanismOffWorkbench: languages('workbench-oauth', undefined, false),
+			workbenchEntry: languages('connections-file', 'workbench', true),
+			otherEntry: languages('connections-file', 'dev', true),
+			workbenchEntryOffWorkbench: languages('connections-file', 'workbench', false),
+			pat: languages('pat', undefined, true),
+			keypairOffWorkbench: languages('keypair', undefined, false),
+		}, {
+			workbenchMechanismBadRole: ['python', 'r'],
+			workbenchEntryBadWarehouse: ['python'],
+			workbenchMechanism: ['python', 'r', 'ggsql'],
+			// Matches generateConnectionCode. Off Workbench the driver does not declare ggsql, so
+			// Positron leaves it out anyway.
+			workbenchMechanismOffWorkbench: ['python', 'r', 'ggsql'],
+			workbenchEntry: ['python', 'ggsql'],
+			otherEntry: ['python'],
+			workbenchEntryOffWorkbench: ['python'],
+			pat: ['python', 'r'],
+			keypairOffWorkbench: ['python', 'r'],
+		});
+	});
+
+	test('the Workbench entry takes its session settings from connections.toml', () => {
+		const fileConnections = {
+			workbench: { account: 'a', token: 'secret', authenticator: 'oauth', warehouse: 'WH', database: 'DB', schema: 'S', role: 'R', port: 443 },
+		};
+		assert.deepStrictEqual({
+			entry: workbenchGgsqlSessionParams('connections-file', { connectionName: 'workbench' }, fileConnections),
+			missingEntry: workbenchGgsqlSessionParams('connections-file', { connectionName: 'gone' }, fileConnections),
+			mechanism: workbenchGgsqlSessionParams('workbench-oauth', { warehouse: 'W2' }, fileConnections),
+		}, {
+			entry: { warehouse: 'WH', database: 'DB', schema: 'S', role: 'R' },
+			missingEntry: {},
+			mechanism: { warehouse: 'W2' },
+		});
 	});
 });
 

@@ -15,7 +15,6 @@ import * as DOM from '../../../../base/browser/dom.js';
 import { DataGridScrollbar } from './dataGridScrollbar.js';
 import { DataGridRowHeaders } from './dataGridRowHeaders.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { mainWindow } from '../../../../base/browser/window.js';
 import { DataGridCornerTopLeft } from './dataGridCornerTopLeft.js';
 import { DataGridColumnHeaders } from './dataGridColumnHeaders.js';
 import { DataGridLoadingIndicator } from './dataGridLoadingIndicator.js';
@@ -23,9 +22,10 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { DataGridScrollbarCorner } from './dataGridScrollbarCorner.js';
 import { pinToRange } from '../../../../base/common/positronUtilities.js';
 import { computeWheelScrollDeltas } from '../utilities/wheelUtilities.js';
+import { observeElementSize } from '../utilities/observeElementSize.js';
 import { usePositronDataGridContext } from '../positronDataGridContext.js';
 import { FontConfigurationManager } from '../../fontConfigurationManager.js';
-import { isElectron, isMacintosh } from '../../../../base/common/platform.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
 import { ExtendColumnSelectionBy, ExtendRowSelectionBy } from '../classes/dataGridInstance.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { TableSummaryDataGridInstance } from '../../../services/positronDataExplorer/browser/tableSummaryDataGridInstance.js';
@@ -130,45 +130,14 @@ export const DataGridWaffle = forwardRef<HTMLDivElement>((_: unknown, ref) => {
 			return;
 		}
 
-		// If we're not in Electron, or the data grid waffle is in the main window, allocate and
-		// initialize the data grid waffle resize observer. Otherwise, poll the size of the data
-		// grid waffle every 250 milliseconds. This is a workaround for ResizeObserver not working
-		// in secondary Electron windows.
-		if (!isElectron || DOM.getWindow(dataGridWaffleRef.current) === mainWindow) {
-			// Allocate and initialize the data grid waffle resize observer.
-			const dataGridWaffleResizeObserver = new ResizeObserver(async entries => {
-				await setSize(
-					entries[0].contentRect.width,
-					entries[0].contentRect.height
-				);
-			});
+		// Observe the size of the data grid waffle. ResizeObserver does not fire in secondary
+		// Electron windows, so there the size is checked every 250 milliseconds instead.
+		const sizeObserver = observeElementSize(dataGridWaffleRef.current, (width, height) => {
+			void setSize(width, height);
+		}, true);
 
-			// Start observing the size of the data grid waffle.
-			dataGridWaffleResizeObserver.observe(dataGridWaffleRef.current);
-
-			// Return the cleanup function that will disconnect the resize observers.
-			return () => dataGridWaffleResizeObserver.disconnect();
-		} else {
-			// Get the window of the data grid waffle.
-			const window = DOM.getWindow(dataGridWaffleRef.current);
-
-			// Set the last width and height.
-			let lastWidth = dataGridWaffleRef.current.offsetWidth;
-			let lastHeight = dataGridWaffleRef.current.offsetHeight;
-
-			// Poll the size of the data grid waffle every 250 milliseconds.
-			const interval = window.setInterval(async () => {
-				// If the size of the data grid waffle has changed, update the last width and height and set the screen size.
-				if (lastWidth !== dataGridWaffleRef.current.offsetWidth || lastHeight !== dataGridWaffleRef.current.offsetHeight) {
-					lastWidth = dataGridWaffleRef.current.offsetWidth;
-					lastHeight = dataGridWaffleRef.current.offsetHeight;
-					await setSize(lastWidth, lastHeight);
-				}
-			}, 250);
-
-			// Return the cleanup function that will clear the interval.
-			return () => window.clearInterval(interval);
-		}
+		// Return the cleanup function that will stop observing the size.
+		return () => sizeObserver.dispose();
 	}, [context.instance, dataGridWaffleRef]);
 
 	/**

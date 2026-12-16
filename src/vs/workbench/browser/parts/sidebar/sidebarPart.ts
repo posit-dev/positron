@@ -36,6 +36,11 @@ import { localize2 } from '../../../../nls.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
+// --- Start Positron ---
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+import { NEW_UI_SIDEBAR_CLASS, NewUISidebarAreas } from './positronNewUI/newUISidebarAreas.js';
+// --- End Positron ---
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
@@ -79,6 +84,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	private readonly activityBarPart = this._register(this.instantiationService.createInstance(ActivitybarPart, this.location, this));
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 	private readonly primarySideBarSashClassDisposable = this._register(new MutableDisposable());
+	// --- Start Positron ---
+	/** The view rows header and the footer row, while the New UI is on. */
+	private positronNewUIAreas: NewUISidebarAreas | undefined;
+	// --- End Positron ---
 
 	//#endregion
 
@@ -99,8 +108,20 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	) {
 		super(
 			Parts.SIDEBAR_PART,
-			{ hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
-			SidebarPart.activeViewletSettingsKey,
+			// --- Start Positron ---
+			// The New UI sizes the header and footer areas itself, and keeps its
+			// own last active tab.
+			// { hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
+			{
+				hasTitle: true,
+				trailingSeparator: false,
+				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
+				headerHeight: () => this.positronNewUIAreas?.headerHeight,
+				footerHeight: () => this.positronNewUIAreas?.footerHeight,
+			},
+			// SidebarPart.activeViewletSettingsKey,
+			windowStorageKey(SidebarPart.activeViewletSettingsKey),
+			// --- End Positron ---
 			ActiveViewletContext.bindTo(contextKeyService),
 			SidebarFocusContext.bindTo(contextKeyService),
 			'sideBar',
@@ -141,6 +162,23 @@ export class SidebarPart extends AbstractPaneCompositePart {
 
 		this.registerActions();
 	}
+
+	// --- Start Positron ---
+	override create(parent: HTMLElement): void {
+		super.create(parent);
+
+		// With the New UI on, the activity bar is hidden, so the header and
+		// footer areas are free. The view rows and the footer row go there.
+		if (isNewUIEnabled()) {
+			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas, this.contentArea, this));
+			this.positronNewUIAreas = areas;
+			parent.classList.add(NEW_UI_SIDEBAR_CLASS);
+			this.setHeaderArea(areas.header);
+			this.setFooterArea(areas.footer);
+			this._register(areas.onDidChangeHeight(() => this.positronRelayout()));
+		}
+	}
+	// --- End Positron ---
 
 	private onDidChangeAutoHideViewContainers(e: { before: number; after: number }): void {
 		// Only update if auto-hide is enabled and composite bar position is top/bottom
@@ -218,9 +256,16 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	protected getCompositeBarOptions(): IPaneCompositeBarOptions {
 		return {
 			partContainerClass: 'sidebar',
-			pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
-			placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
-			viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			// --- Start Positron ---
+			// While the New UI is on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: ActivitybarPart.pinnedViewContainersKey,
+			// placeholderViewContainersKey: ActivitybarPart.placeholderViewContainersKey,
+			// viewContainersWorkspaceStateKey: ActivitybarPart.viewContainersWorkspaceStateKey,
+			pinnedViewContainersKey: windowStorageKey(ActivitybarPart.pinnedViewContainersKey),
+			placeholderViewContainersKey: windowStorageKey(ActivitybarPart.placeholderViewContainersKey),
+			viewContainersWorkspaceStateKey: windowStorageKey(ActivitybarPart.viewContainersWorkspaceStateKey),
+			// --- End Positron ---
 			icon: true,
 			orientation: ActionsOrientation.HORIZONTAL,
 			recomputeSizes: true,
@@ -322,6 +367,14 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	}
 
 	async focusActivityBar(): Promise<void> {
+		// --- Start Positron ---
+		// The New UI hides the activity bar, and showing it here would write the
+		// user's activity bar setting. Focus the selected view row instead.
+		if (isNewUIEnabled()) {
+			this.positronNewUIAreas?.focusSelectedRow();
+			return;
+		}
+		// --- End Positron ---
 		if (this.configurationService.getValue(LayoutSettings.ACTIVITY_BAR_LOCATION) === ActivityBarPosition.HIDDEN) {
 			await this.configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, this.getRememberedActivityBarVisiblePosition());
 
@@ -349,6 +402,12 @@ export class SidebarPart extends AbstractPaneCompositePart {
 				});
 			}
 			run(): Promise<void> {
+				// --- Start Positron ---
+				// The New UI hides the activity bar, so keep the user's setting as it is.
+				if (isNewUIEnabled()) {
+					return Promise.resolve();
+				}
+				// --- End Positron ---
 				const value = that.configurationService.getValue(LayoutSettings.ACTIVITY_BAR_LOCATION) === ActivityBarPosition.HIDDEN ? that.getRememberedActivityBarVisiblePosition() : ActivityBarPosition.HIDDEN;
 				return that.configurationService.updateValue(LayoutSettings.ACTIVITY_BAR_LOCATION, value);
 			}

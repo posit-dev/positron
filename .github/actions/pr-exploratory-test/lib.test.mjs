@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, takeStepSummary, environment } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+import { buildTaskLine, coldStartAppArgs, relaunchText, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -143,6 +144,14 @@ test('parseGate returns null when it cannot tell, so the run proceeds', () => {
 	assert.equal(parseGate(null), null);
 });
 
+test('parseWindows reads yes with its note, and no', () => {
+	assert.deepStrictEqual(parseWindows('GATE: TESTABLE - x\nWINDOWS: YES - `updateService.win32.ts` branches on install type'), { windows: true, note: '`updateService.win32.ts` branches on install type' });
+	assert.deepStrictEqual(parseWindows('windows: no - a shared path'), { windows: false, note: '' });
+});
+test('parseWindows gives null for a missing line, a bare yes, or text that is not a string', () => {
+	assert.deepStrictEqual([parseWindows('GATE: TESTABLE - x'), parseWindows('WINDOWS: YES'), parseWindows('WINDOWS: MAYBE'), parseWindows(undefined)], [null, null, null, null]);
+});
+
 test('renderCostFooter renders passes in the order they ran, then a total', () => {
 	const footer = renderCostFooter([
 		{ label: 'gate', costUsd: 0.01, turns: 3 },
@@ -202,6 +211,31 @@ test('renderStepSummary leaves out the findings the page lists as known issues',
 	const summary = renderStepSummary(SUMMARY, 'https://cdn.example/run', [1, 4]);
 	assert.match(summary, /^\*\*2 moderate \u00b7 1 minor\*\*$/m);
 	assert.match(renderStepSummary({ findings: [finding(1, 'major')] }, 'https://cdn.example/run', [1]), /\*\*No findings\*\*/);
+});
+
+test('renderStepSummary counts a finding marked possibly by design apart from the bugs', () => {
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), design(2)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [design(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 possibly by design\*\*$/m);
+});
+
+test('renderStepSummary counts a finding the verifier found intended apart from the bugs, even when disputed', () => {
+	const intended = n => ({ ...finding(n, 'minor'), verified: 'disputed', design: 'a comment hints at it', byDesign: 'R\'s ?locator says so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), intended(2), design(3)] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended \u00b7 1 possibly by design\*\*$/m);
+	assert.match(renderStepSummary({ findings: [intended(1)] }, 'https://cdn.example/run'), /^\*\*No findings \u00b7 1 intended\*\*$/m);
+	// The explorer's own settled case counts the same, with no verdict.
+	assert.match(renderStepSummary({ findings: [finding(1, 'major'), { ...finding(2, 'minor'), byDesign: 'the docs say so' }] }, 'https://cdn.example/run'), /^\*\*1 major \u00b7 1 intended\*\*$/m);
+});
+
+test('renderStepSummary leads with No findings when nothing counts as a bug', () => {
+	const tally = findings => renderStepSummary({ findings }, 'https://cdn.example/run').match(/^\*\*(.*)\*\*$/m)[1];
+	const intended = n => ({ ...finding(n, 'minor'), byDesign: 'the docs say so' });
+	const design = n => ({ ...finding(n, 'moderate'), design: 'The PR description says it does this.' });
+	assert.equal(tally([]), 'No findings');
+	assert.equal(tally([intended(1)]), 'No findings \u00b7 1 intended');
+	assert.equal(tally([design(1)]), 'No findings \u00b7 1 possibly by design');
+	assert.equal(tally([finding(1, 'minor'), intended(2)]), '1 minor \u00b7 1 intended');
 });
 
 test('renderStepSummary points at the artifact when nothing was published', () => {
@@ -303,20 +337,116 @@ test('renderPrComment on a finished run is a title, the tally and the report lin
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\n1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n`);
 });
 
-test('renderPrComment on an automatic run says so, and asks for feedback once there is a report', () => {
-	const running = renderPrComment({ state: 'running', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true });
+test('renderPrComment says a run was automatic on every comment but its report', () => {
+	const auto = { report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, autoRun: true };
 	// A quote block of its own, set apart from the result above it.
-	assert.match(running, /\)\n\n> Started automatically .*issues\/16610/);
-	assert.doesNotMatch(running, /React with/);
-	const done = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA, autoRun: true });
-	assert.match(done, /\n\n> Started automatically/);
-	assert.match(done, /React with \u{1F44D} or \u{1F44E}/u);
-	assert.doesNotMatch(renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA }), /automatically/);
+	assert.match(renderPrComment({ ...auto, state: 'running' }), /\)\n\n> Started automatically when this PR became ready for review\.\n$/);
+	for (const state of ['declined', 'refused']) {
+		assert.match(renderPrComment({ ...auto, state, reason: 'why' }), /\n\n> Checked automatically when this PR became ready for review\.\n$/, state);
+	}
+	const done = renderPrComment({ ...auto, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' });
+	assert.ok(done.endsWith(`index.html)\n${AUTO_RUN_MARKER}\n`));
+	// A run that ended with no report notifies the author, so it says nobody asked for it.
+	for (const state of ['cancelled', 'job-timeout', 'scan-failed', 'failed', 'no-report']) {
+		assert.match(renderPrComment({ ...auto, state }), /\n\n> Started automatically when this PR became ready for review\.\n$/, state);
+		assert.doesNotMatch(renderPrComment({ ...auto, autoRun: false, state }), /automatically/, state);
+	}
+	for (const body of [done, renderPrComment({ ...auto, state: 'outdated' })]) {
+		assert.doesNotMatch(body, /automatically|React with/);
+	}
+	const asked = renderPrComment({ state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
+	assert.doesNotMatch(asked, /auto-run/);
 });
 
 test('renderPrComment running state names the head and links the run', () => {
 	const body = renderPrComment({ state: 'running', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA });
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nOff exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n`);
+});
+
+test('renderPrComment names the OS after the commit', () => {
+	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
+	assert.deepStrictEqual([title('windows'), title('linux'), title('web'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe \u00b7 Web', '9d5a9fe', '9d5a9fe']);
+	assert.ok(!renderPrComment({ state: 'declined', headSha: '9d5a9fe0000', os: 'windows', reason: 'docs only' }).includes('Windows'));
+});
+
+const WINDOWS_NOTE = 'The `win32` branch of `binFragments()` in `provider.ts` sets the order of the `R.exe` paths searched. Linux and macOS never run that branch.';
+const WHY_WINDOWS = `<details><summary>Why Windows?</summary>\n\n${WINDOWS_NOTE}\n\n</details>`;
+
+test('renderPrComment says why a run is on Windows, collapsed after the result, before the auto-run note', () => {
+	const head = `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234 \u00b7 Windows\n\n`;
+	const args = { runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: WINDOWS_NOTE };
+	assert.deepStrictEqual([
+		renderPrComment({ ...args, state: 'running' }),
+		renderPrComment({ ...args, state: 'complete', report: SUMMARY, baseUrl: 'https://cdn.example/run' }),
+		renderPrComment({ ...args, state: 'running', autoRun: true }).replace(/\n> Started[^\n]*/, '\n> AUTO'),
+		renderPrComment({ ...args, state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', autoRun: true }),
+		renderPrComment({ ...args, state: '' }),
+	], [
+		`${head}Off exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
+		`${head}1 major \u00b7 2 moderate \u00b7 2 minor\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n`,
+		`${head}Off exploring, back soon\u2026\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n\n> AUTO\n`,
+		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n${AUTO_RUN_MARKER}\n`,
+		`${head}The run failed before the agent produced a report.\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
+	]);
+});
+
+test('renderPrComment says why Positron Web for a web run the gate picked', () => {
+	const got = renderPrComment({ runUrl: RUN_URL, headSha: SHA, state: 'complete', report: SUMMARY, os: 'web', osNote: 'The `isWeb` branch in a.ts' });
+	assert.ok(got.includes('<details><summary>Why Positron Web?</summary>\n\nThe `isWeb` branch in a.ts\n\n</details>'));
+});
+
+test('renderPrComment says why Windows only for a Windows run that went ahead with a note', () => {
+	const has = args => renderPrComment({ runUrl: RUN_URL, headSha: SHA, state: 'complete', report: SUMMARY, ...args }).includes('Why Windows?');
+	assert.deepStrictEqual([
+		has({ os: 'windows', osNote: WINDOWS_NOTE }),
+		has({ os: 'windows', osNote: '' }),
+		has({ os: 'windows', osNote: '   ' }),
+		has({ os: 'linux', osNote: WINDOWS_NOTE }),
+		has({ os: '', osNote: WINDOWS_NOTE }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'declined', reason: 'docs only' }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'refused', reason: 'moved on' }),
+		has({ os: 'windows', osNote: WINDOWS_NOTE, state: 'outdated' }),
+	], [true, false, false, false, false, false, false, false]);
+});
+
+test('renderPrComment turns a hostile Windows note into one bounded line of text inside the block', () => {
+	const hostile = `# Heading\n\n@someone look <img src=x onerror=alert(1)></details><summary>x</summary><details open> https://github.com/o/r/actions/runs/999 see o/r#12\n${'a'.repeat(2000)}`;
+	const body = renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: hostile });
+	const note = body.split('<details><summary>Why Windows?</summary>\n\n')[1].split('\n\n</details>')[0];
+	assert.deepStrictEqual({
+		note: note.slice(0, 40),
+		oneLine: !note.includes('\n'),
+		length: note.length,
+		html: /[<>]/.test(note),
+		ping: /@\w/.test(note),
+		blocks: body.match(/<\/?(details|summary)\b/g).length,
+		runs: body.match(/actions\/runs\/\d+/g),
+	}, {
+		note: '\\# Heading @\u200bsomeone look x see number 1',
+		oneLine: true,
+		length: 501,
+		html: false,
+		ping: false,
+		blocks: 4,
+		runs: ['actions/runs/1'],
+	});
+	const notes = ['- item', '> quote', '1. item', '2) two', '```js', '+ plus', '**`win32`** branch', '*italic* x', '#hashtag', '___', '* * *', '---', 'Focus: the isWindows branch'];
+	const bodies = notes.map(n => renderPrComment({ state: 'running', runUrl: RUN_URL, headSha: SHA, os: 'windows', osNote: n }));
+	assert.deepStrictEqual({
+		notes: bodies.map(b => b.match(/\n\n(?<note>.*)\n\n<\/details>/).groups.note),
+		focused: bodies.some(b => b.includes('\nFocus: ')),
+	}, {
+		notes: ['\\- item', 'quote', '1\\. item', '2\\) two', '\\```js', '\\+ plus', '**`win32`** branch', '*italic* x', '#hashtag', '\\___', '\\* * *', '\\---', '\u200bFocus: the isWindows branch'],
+		focused: false,
+	});
+});
+
+test('buildTaskLine adds a priority as test-first, and a focus wins', () => {
+	const line = buildTaskLine('', null, '`updateService.win32.ts` branches on install type');
+	assert.ok(line.includes('Read the diff') && line.includes('Test this first') && line.includes('> `updateService.win32.ts`'));
+	assert.ok(!buildTaskLine('the picker', null, 'note').includes('Test this first'));
+	const upstream = { from: '1.100', to: '1.101', files: 10, seam: 'files' };
+	assert.strictEqual(buildTaskLine('', upstream, 'note'), buildTaskLine('', upstream));
 });
 
 test('renderPrComment on a cancelled run says it was cancelled', () => {
@@ -325,15 +455,16 @@ test('renderPrComment on a cancelled run says it was cancelled', () => {
 });
 
 test('renderPrComment on a refused run says why', () => {
-	const body = renderPrComment({ state: 'refused', runUrl: RUN_URL, headSha: SHA, reason: 'PR #1 has new commits.' });
-	assert.match(body, /^Not run: PR #1 has new commits\.$/m);
+	// Cleaned as a decline reason is: no links, pings or issue references.
+	const body = renderPrComment({ state: 'refused', runUrl: RUN_URL, headSha: SHA, reason: 'PR #1 has new commits, see [this](https://example.com) @someone.' });
+	assert.match(body, /^Not run: PR number 1 has new commits, see this @\u200bsomeone\.$/m);
 });
 
 test('renderPrComment on an outdated branch says why and what to do', () => {
-	const reason = 'this branch predates the drive-positron helper update that exploratory runs need. Rebase it onto main and comment /explore again.';
+	const reason = 'this branch predates the drive-positron helper update that exploratory runs need. Merge main into it (or rebase it onto main) and comment /explore again.';
 	const body = renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, reason });
 	assert.equal(body, `${COMMENT_MARKER}\n**\u{1F50E} Exploratory testing** abc1234\n\nNot run: ${reason}\n[View run \u2192](${RUN_URL})\n`);
-	assert.match(renderPrComment({ state: 'outdated', runUrl: RUN_URL, headSha: SHA }), /^Not run: .*Rebase it onto main/m);
+	assert.match(renderPrComment({ state: 'outdated', runUrl: RUN_URL, headSha: SHA }), /^Not run: .*Merge main into it \(or rebase it onto main\)/m);
 });
 
 test('renderPrComment names the focus, so two runs on one head can be told apart', () => {
@@ -347,6 +478,8 @@ test('renderPrComment names the focus, so two runs on one head can be told apart
 test('renderPrComment says No findings for an empty table', () => {
 	const body = renderPrComment({ state: 'complete', report: { findings: [] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
 	assert.match(body, /^No findings$/m);
+	const intended = renderPrComment({ state: 'complete', report: { findings: [{ ...finding(1, 'minor'), byDesign: 'the docs say so' }] }, baseUrl: 'https://cdn.example/run', runUrl: RUN_URL, headSha: SHA });
+	assert.match(intended, /^No findings \u00b7 1 intended$/m);
 });
 
 test('renderPrComment points at the artifact when the upload failed', () => {
@@ -442,7 +575,7 @@ test('renderPrComment says a declined run was not run, and why', () => {
 test('renderPrComment tells an auto-run author how to run a declined change anyway', () => {
 	const body = renderPrComment({ state: 'declined', runUrl: RUN_URL, headSha: SHA, reason: 'needs ggsql', autoRun: true });
 	assert.match(body, /^If that is wrong, comment `\/explore <what to test>` to run it anyway\./m);
-	assert.match(body, /Started automatically/);
+	assert.match(body, /Checked automatically/);
 	assert.doesNotMatch(renderPrComment({ state: 'declined', runUrl: RUN_URL, headSha: SHA, reason: 'needs ggsql' }), /run it anyway/);
 });
 
@@ -567,12 +700,16 @@ test('renderPrBody is empty for no description, or one that is only template com
 	}
 });
 
-test('ENVIRONMENT says a PR description\'s environment is not this run\'s', () => {
-	assert.match(ENVIRONMENT, /about where its author worked, not about this run/);
+test('GATE_ENVIRONMENT says a PR description\'s environment is not this run\'s', () => {
+	assert.match(GATE_ENVIRONMENT, /about where its author worked, not about this run/);
 });
 
-test('ENVIRONMENT lists GitHub and Copilot sign-in as unavailable', () => {
-	const unavailable = ENVIRONMENT.split('Not available')[1];
+test('GATE_ENVIRONMENT, the gate\'s list, leaves out how to fill a field', () => {
+	assert.doesNotMatch(GATE_ENVIRONMENT, /form field/);
+});
+
+test('GATE_ENVIRONMENT lists GitHub and Copilot sign-in as unavailable', () => {
+	const unavailable = GATE_ENVIRONMENT.split('Not available')[1];
 	assert.match(unavailable, /GitHub sign-in, and so GitHub Copilot/);
 });
 
@@ -611,6 +748,37 @@ test('describeChange lists the whole diff when it is not an upstream merge', () 
 	const { upstream, stat } = describeChange({ git, base: 'b', head: 'h' });
 	assert.equal(upstream, null);
 	assert.match(stat, /^src\/a\.ts \| \+1 -0$/m);
+});
+
+const M = 'a'.repeat(40), P = 'b'.repeat(40), B = 'c'.repeat(40);
+
+test('mergeContext is null for a branch run', () => {
+	assert.equal(mergeContext({ headSha: M, prHeadSha: '', baseSha: B, baseRef: 'main' }), null);
+});
+
+test('mergeContext names the merge commit, the PR head and the base', () => {
+	assert.deepStrictEqual(mergeContext({ headSha: M, prHeadSha: P, baseSha: B, baseRef: 'main' }), {
+		headLine: `Head: \`${M}\` (PR head \`${P}\` merged with \`main\` at \`${B}\`)`,
+		branchCheck: `CI compiled \`out/\` in this job from the merge commit \`${M.slice(0, 10)}\`: PR head \`${P.slice(0, 10)}\` merged with \`main\` at \`${B.slice(0, 10)}\`.`,
+		header: { headSha: P, mergedBaseSha: B, mergedBaseRef: 'main' },
+	});
+});
+
+test('mergeContext with no base name says the base branch', () => {
+	const { headLine, branchCheck } = mergeContext({ headSha: M, prHeadSha: P, baseSha: B, baseRef: '' });
+	assert.deepStrictEqual([headLine.includes('merged with the base branch at'), branchCheck.includes('merged with the base branch at')], [true, true]);
+});
+
+test('describeChange does not read a merge commit head as an upstream merge', () => {
+	const git = fakeGit({ numstat: '1\t1\tsrc/a.ts\n', log: `${M}\tMerge ${P} into ${B}\n${P}\tFix the plot title\n` });
+	assert.equal(describeChange({ git, base: B, head: M }).upstream, null);
+});
+
+test('describeChange does not read the author\'s own merge of main as an upstream merge', () => {
+	const log = `${M}\tMerge ${P} into ${B}\n${P}\tMerge branch 'main' into feature/plot-title\nd1\tMerge remote-tracking branch 'origin/main' into feature/plot-title\nd2\tFix the plot title\n`;
+	const { upstream, stat } = describeChange({ git: fakeGit({ numstat: '1\t1\tsrc/a.ts\n', log }), base: B, head: M });
+	assert.equal(upstream, null);
+	assert.match(stat, /^src\/a\.ts \| \+1 -1$/m);
 });
 
 test('describeChange narrows an upstream merge to where Positron meets it', () => {
@@ -680,9 +848,13 @@ test('resolveDispatchOutcome keeps a published complete report over a later time
 	assert.deepEqual(resolveDispatchOutcome({ ...base, result: { ...result, outcome: 'partial' }, runConclusion: 'cancelled', timedOutModels: new Set(['m']) }), { state: 'job-timeout', reportUrl: '' });
 });
 
-test('renderPrComment on a job timeout names the 90-minute limit', () => {
-	const body = renderPrComment({ state: 'job-timeout', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA });
-	assert.match(body, /Stopped at the 90-minute job limit before the agent produced a report\./);
+test('renderPrComment on a job timeout names the limit of the OS the run used', () => {
+	const line = os => renderPrComment({ state: 'job-timeout', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, os }).split('\n').find(l => l.startsWith('Stopped'));
+	assert.deepStrictEqual(['linux', 'windows', ''].map(line), [
+		'Stopped at the 90-minute job limit before the agent produced a report.',
+		'Stopped at the 120-minute job limit before the agent produced a report.',
+		'Stopped at the 90-minute job limit before the agent produced a report.',
+	]);
 });
 
 test('renderPrComment on a failed scan links the scan job and shows nothing from the run', () => {
@@ -699,7 +871,7 @@ test('renderPrComment on a positron-builds failure names the repo and the privat
 });
 
 test('renderPrComment outdated falls back to the shared reason constant', () => {
-	assert.match(renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA }), new RegExp(`Not run: ${OUTDATED_HELPERS_REASON.replace(/[.]/g, '\\.')}`));
+	assert.ok(renderPrComment({ state: 'outdated', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA }).includes(`Not run: ${OUTDATED_HELPERS_REASON}`));
 });
 
 test('the artifact text names the positron-builds run once', () => {
@@ -712,7 +884,222 @@ test('the artifact text names the positron-builds run once', () => {
 test('environment describes a Windows run as Windows, and the gate keeps the Linux text', () => {
 	const windows = environment('win32');
 	assert.match(windows.split('Not available')[0], /on Windows x64/);
-	assert.match(windows.split('Not available')[1], /- Linux and macOS\./);
 	assert.doesNotMatch(windows, /\/root\/|host `postgres`/);
-	assert.match(ENVIRONMENT.split('Not available')[1], /- Windows and macOS\./);
+	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
+});
+
+test('every run is told it can start a HiDPI window and a Restricted Mode window', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		const has = text.split('Not available')[0];
+		assert.match(has, /--force-device-scale-factor=2/);
+		assert.match(has, /`--workspace-trust` before the `--`/);
+	}
+	assert.match(environment('linux', { web: true }), /`launch\.sh --web`/);
+	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
+});
+
+test('every run is told it can start an instance with enforced settings, and the variable is not read as a missing secret', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /POSITRON_ENFORCED_SETTINGS=.*Managed by organization/);
+	}
+	assert.doesNotMatch(missingEnvWarning('linux', {}), /POSITRON_ENFORCED_SETTINGS/);
+});
+
+test('every run is told to install a package a check needs, not skip the check', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /package a check needs .* install it into the run's own venv/);
+	}
+});
+
+test('a web run is told Positron Web is what it has, not what it lacks', () => {
+	const [has, lacks] = environment('linux', { web: true }).split('Not available');
+	assert.match(has, /- Positron Web on Linux/);
+	assert.doesNotMatch(has, /Positron desktop/);
+	assert.match(lacks, /- Positron desktop \(Electron\)/);
+	assert.doesNotMatch(lacks, /Positron Web/);
+});
+
+test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
+	const osLine = text => text.split('Not available')[1].split('\n').filter(l => /macOS/.test(l));
+	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(environment('linux', { fillEnv: false })), osLine(GATE_ENVIRONMENT)], [
+		['- Windows and macOS.'], ['- Linux and macOS.'], ['- Windows and macOS.'], ['- macOS.'],
+	]);
+	assert.doesNotMatch(GATE_ENVIRONMENT, /Windows and macOS/);
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /on Windows x64 when the change behaves differently on Windows/);
+	// The gate picks web too, so it must not read web as out of reach and decline a web-only change.
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /or on Positron Web .* when the change behaves differently there/);
+	assert.doesNotMatch(GATE_ENVIRONMENT.split('Not available')[1], /Positron Web/);
+	assert.match(environment('linux').split('Not available')[1], /Positron Web or server mode/);
+	assert.doesNotMatch(environment('linux') + environment('win32'), /when the change behaves differently on Windows/);
+});
+
+test('environment offers fill --env only to a branch whose helper has it', () => {
+	assert.match(environment('win32'), /ui\.sh fill NAME --env VAR/);
+	const old = environment('win32', { fillEnv: false });
+	assert.doesNotMatch(old, /--env VAR/);
+	assert.match(old, /MSYS_NO_PATHCONV=1/);
+	assert.doesNotMatch(environment('linux', { fillEnv: false }), /--env VAR|MSYS_NO_PATHCONV/);
+});
+
+test('missingEnvWarning names only the listed variables the job leaves unset', () => {
+	const all = Object.fromEntries(environment('win32').match(/\$[A-Z][A-Z0-9_]*/g).map(n => [n.slice(1), 'x']));
+	assert.equal(missingEnvWarning('win32', all), null);
+	const warning = missingEnvWarning('win32', { ...all, DATABRICKS_HTTP_PATH: '', DATABRICKS_PAT: undefined });
+	assert.deepEqual(warning.match(/: (?<names>[A-Z_, ]+)\./).groups.names.split(', ').sort(), ['DATABRICKS_HTTP_PATH', 'DATABRICKS_PAT']);
+});
+
+test('environment tells the agent which listed variables are not set, and says nothing when all are', () => {
+	assert.match(environment('win32', { missing: ['DATABRICKS_PAT'] }), /- Not set in this run: `\$DATABRICKS_PAT`\./);
+	assert.doesNotMatch(environment('win32'), /Not set in this run/);
+});
+
+test('windowsByRule answers yes for a native submodule bump only', () => {
+	assert.match(windowsByRule([{ path: 'extensions/positron-r/ark' }, { path: 'README.md' }]), /positron-r\/ark/);
+	assert.strictEqual(windowsByRule([{ path: 'extensions/positron-r/src/ark.ts' }]), '');
+});
+
+test('settleWindows declines old helpers only for a PR into main, and sends any other base to Linux', () => {
+	const yes = { windows: true, note: 'n' };
+	const old = () => '#   fill NAME VALUE\n';
+	const fresh = () => '#   fill NAME --env VAR\n';
+	const got = [settleWindows(yes, old, 'main'), settleWindows(yes, old, ''), settleWindows(yes, old, 'release/2026.11'), settleWindows(yes, fresh, 'release/2026.11')]
+		.map(s => [Boolean(s.decline), s.windows.windows, /targets release\/2026\.11, not main/.test(s.note)]);
+	assert.deepStrictEqual(got, [[true, true, false], [true, true, false], [false, false, true], [false, true, false]]);
+});
+
+test('windowsHelpersDecline declines Windows on old or missing helpers, and keeps the run when the check fails', () => {
+	const usage = '#   fill NAME --env VAR   the same, with the value of $VAR, read by the helper:\n';
+	const yes = { windows: true, note: 'the `isWindows` branch in a.ts' };
+	const logged = [];
+	const log = line => logged.push(line);
+	const reason = 'This change behaves differently on Windows, but this branch\'s test helpers are older than the Windows fixes. Merge main into the branch and comment /explore again.';
+	assert.deepStrictEqual([
+		windowsHelpersDecline(yes, () => usage, log),
+		windowsHelpersDecline(yes, () => '#   fill NAME VALUE\n', log),
+		windowsHelpersDecline(yes, () => null, log),
+		windowsHelpersDecline(yes, () => '', log),
+		windowsHelpersDecline({ windows: false, note: '' }, () => null, log),
+		windowsHelpersDecline(yes, () => { throw new Error('boom'); }, log),
+		windowsHelpersDecline(undefined, () => null, log),
+		logged.length,
+	], [
+		'', reason, reason, reason, '', '', '', 1,
+	]);
+	// The model's note never reaches the reason, which the PR comment shows.
+	assert.doesNotMatch(reason, /isWindows/);
+});
+
+// Rewording the `fill --env` usage line in ui.sh would decline every Windows run.
+test('windowsHelpersDecline accepts this repo\'s own helpers', () => {
+	const text = readFileSync(new URL(`../../../${WINDOWS_HELPERS_FILE}`, import.meta.url), 'utf8');
+	assert.strictEqual(windowsHelpersDecline({ windows: true, note: '' }, () => text), '');
+});
+
+test('cleanNote gives one capped line', () => {
+	assert.strictEqual(cleanNote('a\r\n\tb   c'), 'a b c');
+	assert.strictEqual(cleanNote('x'.repeat(2000)).length, 500);
+});
+
+test('windowsQuestion states the six rules and the answer format', () => {
+	const q = windowsQuestion('| signal | targets |');
+	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |', 'A shared code path that Linux also runs is NO', 'Whether you can reach that code here is not part of this question', 'Do not decline it for running on another platform']) {
+		assert.ok(q.includes(part), part);
+	}
+});
+
+test('webHints names web-sensitive paths and added calls, and skips tests, CI and harness files', () => {
+	const entries = ['src/vs/server/node/serverServices.ts', 'src/vs/server/test/node/x.vitest.ts', 'src/vs/workbench/foo/electron-main/bar.ts', 'extensions/pins/src/auth.ts', 'src/vs/workbench/plain.ts', '.github/workflows/x.yml', '.claude/skills/drive-positron/scripts/launch.sh'].map(path => ({ path }));
+	const added = addedLinesByPath([
+		'+++ b/extensions/pins/src/auth.ts', '+const s = await vscode.authentication.getSession("posit-connect", []);', '+await vscode.env.openExternal(uri);',
+		'+++ b/src/vs/workbench/plain.ts', '+const x = 1;',
+		'+++ b/.claude/skills/drive-positron/scripts/launch.sh', '+curl http://127.0.0.1/',
+		'+++ /dev/null', '+gone',
+	].join('\n'));
+	assert.deepStrictEqual(webHints(entries, added), [
+		'`src/vs/server/node/serverServices.ts`: the server that Positron Web runs on',
+		'`src/vs/workbench/foo/electron-main/bar.ts`: desktop-only code, which web never runs; web runs its browser fallback instead',
+		'`extensions/pins/src/auth.ts`: opens or maps an external URI, signs in through an authentication provider',
+	]);
+});
+
+test('webHints matches web entry points with more than one dot in the name', () => {
+	const entries = ['src/vs/workbench/workbench.web.main.ts', 'src/vs/workbench/workbench.web.main.internal.ts', 'src/vs/workbench/webview.ts'].map(path => ({ path }));
+	assert.deepStrictEqual(webHints(entries), [
+		'`src/vs/workbench/workbench.web.main.ts`: web-only workbench code',
+		'`src/vs/workbench/workbench.web.main.internal.ts`: web-only workbench code',
+	]);
+});
+
+test('addedLinesByPath keeps an added line that starts with ++ inside a hunk', () => {
+	const added = addedLinesByPath([
+		'diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,0 +1,2 @@', '+++ counter;', '+openExternal(uri);',
+		'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -1,0 +1 @@', '+const b = 1;',
+	].join('\n'));
+	assert.deepStrictEqual([...added], [['a.ts', '++ counter;\nopenExternal(uri);\n'], ['b.ts', 'const b = 1;\n']]);
+});
+
+test('webQuestion lists the hints only when there are some', () => {
+	assert.match(webQuestion([]), /only on Positron Web is YES, and never a reason to answer NOT TESTABLE/);
+	assert.match(webQuestion(['`a.ts`: uses the clipboard']), /decide nothing on their own:\n\n- `a\.ts`: uses the clipboard\n/);
+	assert.doesNotMatch(webQuestion([]), /decide nothing/);
+});
+
+test('parseWeb reads the first WEB line, as parseGate and parseWindows do: yes with its note, no, and null for a bare yes or none', () => {
+	assert.deepStrictEqual([
+		parseWeb('GATE: TESTABLE - x\nWINDOWS: NO\nWEB: YES - `auth.ts` signs in with a browser redirect'),
+		parseWeb('WEB: no\nWEB: YES - a later draft'),
+		parseWeb('WEB: YES'),
+		parseWeb('GATE: TESTABLE - x'),
+		parseWeb(undefined),
+	], [{ web: true, note: '`auth.ts` signs in with a browser redirect' }, { web: false, note: '' }, null, null, null]);
+});
+
+test('renderWebRecord shows the web answer with its hints', () => {
+	assert.equal(renderWebRecord({ web: true, note: 'a.ts' }, ['`a.ts`: uses the clipboard']),
+		'**Positron Web answer:** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
+	assert.equal(renderWebRecord(null, []), '**Positron Web answer:** no clear answer\n');
+});
+
+test('settleWeb never declines: old helpers or a failed check run on Linux, and only old helpers leave a note', () => {
+	const yes = { web: true, note: 'the `isWeb` branch in a.ts' };
+	const fresh = () => `export ${WEB_HELPERS_MARKER}=x\n`;
+	const logged = [];
+	const got = [
+		settleWeb(yes, fresh),
+		settleWeb(yes, () => '#!/bin/bash\n'),
+		settleWeb(yes, () => null),
+		settleWeb(yes, () => { throw new Error('EACCES'); }, line => logged.push(line)),
+		settleWeb({ web: false, note: '' }, fresh),
+		settleWeb(null, fresh),
+	].map(s => [Object.keys(s).sort().join(), s.web, /older than web support, so the run is on Linux/.test(s.note)]);
+	assert.deepStrictEqual([got, logged.length], [[
+		['note,web', true, false],
+		['note,web', false, true],
+		['note,web', false, true],
+		['note,web', false, false],
+		['note,web', false, false],
+		['note,web', false, false],
+	], 1]);
+});
+
+test('the web helpers this branch ships are new enough for settleWeb', () => {
+	const text = readFileSync(new URL(`../../../${WEB_HELPERS_FILE}`, import.meta.url), 'utf8');
+	assert.ok(text.includes(WEB_HELPERS_MARKER));
+});
+
+test('the cold start text names the arguments the pre-launched instance has, when there are any', () => {
+	assert.match(coldStartAppArgs('--no-sandbox --disable-gpu-compositing'), /`--no-sandbox --disable-gpu-compositing`, and put your own after them/);
+	for (const none of [undefined, '', '  ']) {
+		assert.doesNotMatch(coldStartAppArgs(none), /pre-launched/);
+	}
+});
+
+test('a desktop run is told how to relaunch its own instance on the same profile; a web run is told it cannot', () => {
+	const desktop = relaunchText(false);
+	assert.match(desktop, /'Close Window'/);
+	assert.match(desktop, /stop\.sh --cdp-port <its port>` without `--run-dir`/);
+	assert.match(desktop, /--reuse-profile <its runDir>` before the `--`/);
+	const web = relaunchText(true);
+	assert.match(web, /Not run/);
+	assert.doesNotMatch(web, /Close Window/);
 });

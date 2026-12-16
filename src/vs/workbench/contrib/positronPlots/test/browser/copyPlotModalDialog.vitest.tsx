@@ -24,10 +24,12 @@ describe('Copy Plot dialog', () => {
 
 	const { state, createClient } = setupPlotDialog(() => ctx.reactServices);
 
-	async function open(options: { lastRenderSize?: IPlotSize; intrinsicSize?: IntrinsicSize; resolution?: number } = {}) {
+	async function open(options: { lastRenderSize?: IPlotSize; intrinsicSize?: IntrinsicSize; resolution?: number; language?: string; pixelsPerInch?: number } = {}) {
 		const { client, renderOnce } = createClient({
 			lastRenderSize: 'lastRenderSize' in options ? options.lastRenderSize : { width: 700, height: 500 },
 			intrinsicSize: options.intrinsicSize,
+			language: options.language,
+			pixelsPerInch: options.pixelsPerInch,
 		});
 		const onCopy = vi.fn(async (_uri: string) => { });
 		const onResolutionChange = vi.fn();
@@ -46,9 +48,22 @@ describe('Copy Plot dialog', () => {
 	});
 
 	it('opens at the intrinsic size without a last render', async () => {
-		await open({ lastRenderSize: undefined, intrinsicSize: { width: 6, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } });
+		// A Python plot with no reported pixels per inch falls back to matplotlib's 100.
+		await open({ lastRenderSize: undefined, language: 'python', intrinsicSize: { width: 6, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } });
 		expect(widthInput()).toHaveValue(600);
 		expect(heightInput()).toHaveValue(400);
+	});
+
+	it('opens at the intrinsic size at the reported pixels per inch', async () => {
+		await open({ lastRenderSize: undefined, language: 'python', pixelsPerInch: 200, intrinsicSize: { width: 6, height: 4, unit: PlotUnit.Inches, source: 'Matplotlib' } });
+		expect(widthInput()).toHaveValue(1200);
+		expect(heightInput()).toHaveValue(800);
+	});
+
+	it('opens an R intrinsic size at 96 px per inch without a reported value', async () => {
+		await open({ lastRenderSize: undefined, language: 'r', intrinsicSize: { width: 6, height: 4, unit: PlotUnit.Inches, source: 'Quarto' } });
+		expect(widthInput()).toHaveValue(576);
+		expect(heightInput()).toHaveValue(384);
 	});
 
 	it('opens at 640 x 480 without any known size and draws a preview', async () => {

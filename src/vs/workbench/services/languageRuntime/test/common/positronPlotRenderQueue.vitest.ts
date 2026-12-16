@@ -11,7 +11,7 @@ import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtil
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeSession } from '../../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from '../../common/languageRuntimeService.js';
-import { PlotRenderFormat, PlotResult, PlotSize, PositronPlotComm } from '../../common/positronPlotComm.js';
+import { PlotRenderFormat, PlotResult, PlotUnit, PositronPlotComm, RenderSize } from '../../common/positronPlotComm.js';
 import { DeferredRender, PositronPlotRenderQueue, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PositronPlotRenderQueue', () => {
@@ -21,7 +21,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 	let stateEmitter: Emitter<RuntimeState>;
 	let closeEmitter: Emitter<void>;
 	let renderResults: DeferredPromise<PlotResult>[];
-	let commRender: ReturnType<typeof vi.fn<(size: PlotSize | undefined, pixelRatio: number, format: PlotRenderFormat, preview: boolean | undefined) => Promise<PlotResult>>>;
+	let commRender: ReturnType<typeof vi.fn<(size: RenderSize | undefined, pixelRatio: number, format: PlotRenderFormat, preview: boolean | undefined) => Promise<PlotResult>>>;
 	let comm: PositronPlotComm;
 	let queue: PositronPlotRenderQueue;
 
@@ -79,7 +79,7 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		setState(RuntimeState.Idle);
 		await drain();
 
-		expect(commRender.mock.calls.map(call => call[0])).toEqual([{ width: 300, height: 100 }]);
+		expect(commRender.mock.calls.map(call => call[0])).toEqual([{ width: 300, height: 100, unit: PlotUnit.Pixels }]);
 		await expect(second.promise).resolves.toBeDefined();
 	});
 
@@ -92,11 +92,34 @@ describe('Positron - PositronPlotRenderQueue', () => {
 		await drain();
 
 		expect(commRender.mock.calls.map(call => call[0])).toEqual([
-			{ width: 300, height: 100 },
-			{ width: 400, height: 100 },
+			{ width: 300, height: 100, unit: PlotUnit.Pixels },
+			{ width: 400, height: 100, unit: PlotUnit.Pixels },
 		]);
 		await expect(oneTime.promise).resolves.toBeDefined();
 		await expect(paneRender.promise).resolves.toBeDefined();
+	});
+
+	it('sends a one-time render\'s size in its unit', async () => {
+		const render = queue.queueOneTimeRender({ size: { width: 11, height: 8.5 }, unit: PlotUnit.Inches, pixel_ratio: 1, format: PlotRenderFormat.Pdf }, comm);
+		await drain();
+
+		await render.promise;
+		expect(commRender).toHaveBeenCalledExactlyOnceWith({ width: 11, height: 8.5, unit: PlotUnit.Inches }, 1, PlotRenderFormat.Pdf, true);
+	});
+
+	it('carries the kernel\'s pixels per inch onto the rendered plot', async () => {
+		const render = queue.queueOneTimeRender(request(300), comm);
+		await timeout(0);
+		renderResults[0].complete({ ...result, pixels_per_inch: 150 });
+
+		expect((await render.promise).pixelsPerInch).toBe(150);
+	});
+
+	it('leaves pixels per inch unset when the kernel sends none', async () => {
+		const render = queue.queueOneTimeRender(request(300), comm);
+		await drain();
+
+		expect((await render.promise).pixelsPerInch).toBeUndefined();
 	});
 
 	it('tells the runtime which renders are previews', async () => {

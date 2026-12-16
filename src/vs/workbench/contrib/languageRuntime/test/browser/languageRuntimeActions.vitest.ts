@@ -1492,8 +1492,11 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 
 	function makeConsoleForegroundSession(): ILanguageRuntimeSession {
 		return stubInterface<ILanguageRuntimeSession>({
-			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'python-runtime-1' }),
-			dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'My Python Session' }),
+			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({
+				runtimeId: 'python-runtime-1',
+				runtimeName: 'Python 3.12',
+			}),
+			dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'Shiny' }),
 			metadata: {
 				sessionId: 'console-session-1',
 				sessionMode: LanguageRuntimeSessionMode.Console,
@@ -1530,13 +1533,13 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 		expect(startNewRuntimeSession).not.toHaveBeenCalled();
 	});
 
-	it('calls startNewRuntimeSession with the foreground session runtimeId, sessionName, and sessionMode', async () => {
+	it('names the new console with the runtime name, not the foreground session name', async () => {
 		foregroundSession = makeConsoleForegroundSession();
 		await runAction();
 		expect(executeCommand).toHaveBeenCalledWith('workbench.panel.positronConsole.focus');
 		expect(startNewRuntimeSession).toHaveBeenCalledWith(
 			'python-runtime-1',
-			'My Python Session',
+			'Python 3.12',
 			LanguageRuntimeSessionMode.Console,
 			undefined,
 			{ id: SessionStartReasonId.DuplicatedConsoleSession },

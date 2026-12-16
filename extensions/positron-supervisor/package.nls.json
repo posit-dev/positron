@@ -37,7 +37,7 @@
 	"command.reconnectSession.title": "Reconnect the Current Session",
 	"command.restartSupervisor.title": "Restart the Kernel Supervisor",
 	"command.positron.mcp.category": "Positron MCP",
-	"command.copyConnectionDetails.title": "Copy Connection Details",
+	"command.showConnectionDetails.title": "Show Connection Details",
 	"command.configureAgent.title": "Add to Coding Agent",
 	"command.showConnectedAgents.title": "Show Connected Agents",
 	"mcp.positronSessions.label": "Positron Sessions"

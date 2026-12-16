@@ -27,6 +27,7 @@ import { secretValues } from '../infra/appEnv.js';
 import { scrubDirectory, scrubZip } from '../infra/secretScrub.js';
 import { loadEnvironmentVars, validateEnvironmentVars } from '../fixtures/load-environment-vars.js';
 import { RecordMetric } from '../utils/metrics/metric-base.js';
+import { WorkbenchVersion } from '../utils/workbench-version.js';
 import { runDockerCommand, RunResult, FOUNDRY_ASSISTANT_SETTINGS } from '../fixtures/test-setup/docker-utils.js';
 
 // used specifically for app fixture error handling in test.afterAll
@@ -359,6 +360,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 		await manager.backupIfExists();
 		await use(manager);
 		await manager.restoreFromBackup();
+	}, { scope: 'worker' }],
+
+	// The Workbench release under test; undefined outside the e2e-workbench project.
+	workbenchVersion: [async ({ }, use, workerInfo) => {
+		await use(workerInfo.project.name === 'e2e-workbench' ? await WorkbenchVersion.fetchFromContainer() : undefined);
 	}, { scope: 'worker' }],
 
 	vsCodeSettings: [async ({ }, use) => {
@@ -698,6 +704,7 @@ export interface WorkerFixtures {
 	settings: Settings;
 	settingsFile: SettingsFile;
 	vsCodeSettings: SettingsFile;
+	workbenchVersion: WorkbenchVersion | undefined;
 }
 
 export { CustomTestOptions };

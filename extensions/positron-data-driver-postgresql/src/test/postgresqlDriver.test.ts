@@ -5,8 +5,11 @@
 
 import * as assert from 'assert';
 import * as positron from 'positron';
+import * as vscode from 'vscode';
 import { PostgreSQLClient } from '../postgresqlClient.js';
 import { buildPgClient, connectionTarget, PostgreSQLConnection, PostgreSQLConnectionConfig } from '../postgresqlConnection.js';
+import { createPostgreSQLDriver } from '../postgresqlDriver.js';
+import { PostgresDataExplorerRpcHandler } from '../postgresqlDataExplorerRpcHandler.js';
 import { createSchemaNode } from '../postgresqlNodes.js';
 
 // Default config for tests -- not used to connect, just to construct.
@@ -520,6 +523,19 @@ suite('PostgreSQL Driver Tests', () => {
 			connectionTarget({ kind: 'fields', host: '/var/run/postgresql', port: 5432, database: 'sales', user: 'alice' }),
 			'the local socket');
 	});
+
+	test('connectionTarget reports where pg connects for a field config with no host', () => {
+		const noHost: PostgreSQLConnectionConfig = { kind: 'fields', user: 'alice' };
+		assert.deepStrictEqual({
+			tcp: connectionTarget(noHost, {}),
+			pghost: connectionTarget(noHost, { PGHOST: 'db.example.com', PGPORT: '5433' }),
+			pghostSocket: connectionTarget(noHost, { PGHOST: '/var/run/postgresql' }),
+		}, {
+			tcp: 'localhost:5432',
+			pghost: 'db.example.com:5433',
+			pghostSocket: 'the local socket',
+		});
+	});
 });
 
 suite('PostgreSQL Server Mode Tests', () => {
@@ -740,7 +756,7 @@ suite('PostgreSQL Reconnecting Client', () => {
 				end: async () => { },
 				on: () => { },
 			} as any;
-		}, async () => { });
+		}, { sleep: async () => { } });
 		return { client, state };
 	}
 
@@ -790,5 +806,40 @@ suite('PostgreSQL SSL Options', () => {
 		assert.deepStrictEqual(
 			{ permissive: await sslOf({ ssl: true }), off: await sslOf({ ssl: false }) },
 			{ permissive: { rejectUnauthorized: false }, off: false });
+	});
+});
+
+suite('PostgreSQL Connect With Languages', () => {
+	// Complete, non-secret settings for each case, as [mechanism id, settings], so that code generation
+	// has what it needs.
+	const cases: Record<string, [string, positron.DataConnectionParameterValues]> = {
+		password: ['password', { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales' }],
+		passwordSocket: ['password', { host: '/var/run/postgresql', port: 5432, user: 'alice', database: 'sales' }],
+		localServer: ['localServer', { user: 'alice', database: 'sales' }],
+		clientCert: ['clientCert', { host: 'db.example.com', port: 5432, user: 'alice', database: 'sales', sslcert: '/certs/client.crt', sslkey: '/certs/client.key' }],
+		entra: ['workbench-entra', { host: 'srv.postgres.database.azure.com', port: 5432, user: 'alice', database: 'sales' }],
+		connectionString: ['connectionString', { connectionString: 'postgresql://alice@db.example.com/sales' }],
+	};
+
+	// Connect With must offer ggsql only for the mechanisms that get ggsql code, because choosing a
+	// language with no code shows an error.
+	test('offers ggsql only where ggsql code is generated', async () => {
+		const extension = vscode.extensions.getExtension('positron.positron-data-driver-postgresql')!;
+		const context = { extensionPath: extension.extensionPath } as vscode.ExtensionContext;
+		const driver = createPostgreSQLDriver(context, {} as PostgresDataExplorerRpcHandler);
+		const ggsql: Record<string, { offered: boolean; generated: boolean }> = {};
+		for (const [name, [mechanismId, params]] of Object.entries(cases)) {
+			const languageIds = await driver.getSupportedLanguageIds!(mechanismId, params);
+			const code = await driver.generateConnectionCode!(mechanismId, 'ggsql', params);
+			ggsql[name] = { offered: languageIds.includes('ggsql'), generated: code.length > 0 };
+		}
+		assert.deepStrictEqual(ggsql, {
+			password: { offered: true, generated: true },
+			passwordSocket: { offered: false, generated: false },
+			localServer: { offered: false, generated: false },
+			clientCert: { offered: false, generated: false },
+			entra: { offered: false, generated: false },
+			connectionString: { offered: true, generated: true },
+		});
 	});
 });

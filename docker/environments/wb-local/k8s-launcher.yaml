@@ -1,0 +1,99 @@
+# Cluster objects for `npm run pwb -- --launcher=k8s`: the namespace of the
+# session pods and the service account that the Workbench launcher uses.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: positron-sessions
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: job-launcher
+  namespace: positron-sessions
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: job-launcher-token
+  namespace: positron-sessions
+  annotations:
+    kubernetes.io/service-account.name: job-launcher
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: job-launcher
+  namespace: positron-sessions
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/attach", "pods/exec"]
+    verbs: ["get", "create", "update", "patch", "watch", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["watch"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["create", "get", "watch", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "list", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "create", "update", "patch", "watch", "list", "delete"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: job-launcher
+  namespace: positron-sessions
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: job-launcher
+subjects:
+  - kind: ServiceAccount
+    name: job-launcher
+    namespace: positron-sessions
+---
+# The launcher reads the node addresses: Workbench reaches a session through a
+# NodePort service.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: job-launcher-nodes
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "watch", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: job-launcher-nodes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: job-launcher-nodes
+subjects:
+  - kind: ServiceAccount
+    name: job-launcher
+    namespace: positron-sessions
+---
+# A cluster DNS name for Workbench, which runs outside the cluster. The script
+# writes the EndpointSlice with the current address of the test container.
+apiVersion: v1
+kind: Service
+metadata:
+  name: workbench
+  namespace: positron-sessions
+spec:
+  clusterIP: None
+  ports:
+    - port: 8787

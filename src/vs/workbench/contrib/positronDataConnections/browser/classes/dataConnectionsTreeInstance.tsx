@@ -362,7 +362,15 @@ export class DataConnectionsTreeInstance extends PositronTreeInstance<DataConnec
 		// because the request may well have been made while this tree was being built -- the pane
 		// is opened first and renders a moment later -- in which case there was nothing here to
 		// hear it. Both paths run the same take, so whichever gets there first honors it.
-		const revealRequested = () => { void this._revealRequestedConnection(); };
+		// Only the active tree takes a request (see IPositronDataConnectionsService.isActiveNodeOpener):
+		// with the Data Connections page open next to the side bar view, there are two trees, and
+		// the page's is the one the user is looking at. A tree that becomes the active one takes
+		// whatever is waiting.
+		const revealRequested = () => {
+			if (this._service.isActiveNodeOpener(this)) {
+				void this._revealRequestedConnection();
+			}
+		};
 		this._register(this._service.onDidRequestRevealConnection(revealRequested));
 		revealRequested();
 
@@ -418,6 +426,9 @@ export class DataConnectionsTreeInstance extends PositronTreeInstance<DataConnec
 		// reveal that had to open the view fired before this instance existed. Claiming covers
 		// both cases with one path, and a claimed request is never acted on twice.
 		const claimReveal = () => {
+			if (!this._service.isActiveNodeOpener(this)) {
+				return;
+			}
 			const request = this._service.takePendingReveal();
 			if (request !== undefined) {
 				void this.reveal(request);
@@ -425,6 +436,12 @@ export class DataConnectionsTreeInstance extends PositronTreeInstance<DataConnec
 		};
 		this._register(this._service.onDidRequestReveal(claimReveal));
 		claimReveal();
+
+		// A tree that has just become the active one takes the requests that are waiting for it.
+		this._register(this._service.onDidChangeNodeOpeners(() => {
+			revealRequested();
+			claimReveal();
+		}));
 	}
 
 	/**

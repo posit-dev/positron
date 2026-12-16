@@ -12,7 +12,20 @@ import tseslint from 'typescript-eslint';
 
 import stylistic from '@stylistic/eslint-plugin';
 import * as pluginLocal from './.eslint-plugin-local/index.ts';
-import * as pluginCopilotLocal from './extensions/copilot/.eslintplugin/index.ts';
+// --- Start Positron ---
+// Positron removed extensions/copilot, so its local plugin is gone. The blocks
+// that use it only match files under extensions/copilot. This stand-in resolves
+// every `copilot-local/*` rule to a no-op that accepts any options, so the config
+// still loads and those blocks merge cleanly. Upstream's eslint plugin tests lint
+// virtual paths under extensions/copilot, which validates those rules.
+// import * as pluginCopilotLocal from './extensions/copilot/.eslintplugin/index.ts';
+const pluginCopilotLocal = {
+	meta: { name: 'copilot-local-removed' },
+	rules: new Proxy({}, {
+		get: (_target, name) => typeof name === 'string' ? { meta: { schema: false }, create: () => ({}) } : undefined,
+	}),
+};
+// --- End Positron ---
 import pluginImport from 'eslint-plugin-import';
 import pluginJsdoc from 'eslint-plugin-jsdoc';
 
@@ -2093,6 +2106,13 @@ export default defineConfig(
 							'when': 'test',
 							'pattern': 'vs/workbench/contrib/*/~'
 						}, // TODO@layers
+						// --- Start Positron ---
+						// Vitest helpers shared by one service's tests.
+						{
+							'when': 'test',
+							'pattern': 'vs/workbench/services/*/test/vitest/**'
+						},
+						// --- End Positron ---
 						'tas-client', // node module allowed even in /common/
 						'vscode-textmate', // node module allowed even in /common/
 						'@vscode/vscode-languagedetection', // node module allowed even in /common/
@@ -2380,6 +2400,17 @@ export default defineConfig(
 						'vs/test/vitest/**',
 						'@testing-library/react',
 						'@testing-library/user-event',
+					]
+				},
+				{
+					// Vitest helpers shared by one service's tests; excluded from the main build.
+					'target': 'src/vs/workbench/services/*/test/vitest/**',
+					'restrictions': [
+						'vs/base/**',
+						'vs/platform/**',
+						'vs/editor/**',
+						'vs/workbench/**',
+						'vs/test/vitest/**',
 					]
 				},
 				// --- End Positron ---

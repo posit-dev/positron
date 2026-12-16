@@ -33,6 +33,11 @@ interface DropDownListBoxProps<T extends NonNullable<any>, V extends NonNullable
 	disabled?: boolean;
 	entries: DropDownListBoxEntry<T, V>[];
 	selectedIdentifier?: T;
+	/**
+	 * When true, the button is as wide as its widest item, so it doesn't resize as the selection
+	 * changes. Every item's title is laid out in the same cell and only the current one is shown.
+	 */
+	sizeToWidestItem?: boolean;
 	title: string;
 	onSelectionChanged: (dropDownListBoxItem: DropDownListBoxItem<T, V>) => void;
 }
@@ -118,6 +123,25 @@ const DropDownListBoxActual = <T extends NonNullable<any>, V extends NonNullable
 		return <span>{props.title}</span>;
 	};
 
+	/**
+	 * Renders every item's title in the same grid cell, hiding all but the current one, so the
+	 * title area takes the width of the widest item. Called as a function, like renderTitle.
+	 * @returns The stacked titles.
+	 */
+	const renderTitlesSizedToWidest = () => {
+		const current = highlightedDropDownListBoxItem ?? selectedDropDownListBoxItem;
+		const items = props.entries.filter(entry => entry instanceof DropDownListBoxItem);
+		return (
+			<div className='titles-sized-to-widest'>
+				{!current && <span>{props.title}</span>}
+				{items.map(item => item === current ?
+					<span key={String(item.options.identifier)}>{item.options.title}</span> :
+					<span key={String(item.options.identifier)} aria-hidden='true' className='inactive'>{item.options.title}</span>
+				)}
+			</div>
+		);
+	};
+
 	// Render.
 	return (
 		<Button
@@ -153,7 +177,7 @@ const DropDownListBoxActual = <T extends NonNullable<any>, V extends NonNullable
 			}}
 		>
 			<div className='title'>
-				{renderTitle()}
+				{props.sizeToWidestItem && !props.createItem ? renderTitlesSizedToWidest() : renderTitle()}
 			</div>
 			<div aria-hidden='true' className='chevron'>
 				<div className='codicon codicon-chevron-down' />

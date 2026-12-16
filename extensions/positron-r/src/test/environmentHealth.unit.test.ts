@@ -19,6 +19,7 @@ import {
 	probeEnvironmentReady,
 	probeNoUsableTarget,
 	probeRInstalled,
+	probeRigProject,
 	resolveLibRPath,
 	RInstallationLike,
 	RInstallationRankable,
@@ -408,6 +409,18 @@ suite('environment health: assembleItems cascade', () => {
 		assert.strictEqual(result.ok, true);
 	});
 
+	test('a rig project adds its row last, and skips it when an earlier check failed', async () => {
+		const withRig = { ...allPass, rigProject: () => warn('rigProject') };
+		const passed = await assembleItems(withRig);
+		const failed = await assembleItems({ ...withRig, rInstalled: () => fail('rInstalled') });
+		assert.deepStrictEqual(
+			[passed.items.map((i) => [i.id, i.status]), failed.items.map((i) => [i.id, i.status])],
+			[
+				[['discovery', 'pass'], ['rInstalled', 'pass'], ['environmentReady', 'pass'], ['rigProject', 'warn']],
+				[['discovery', 'pass'], ['rInstalled', 'fail'], ['environmentReady', 'skipped'], ['rigProject', 'skipped']],
+			]);
+	});
+
 	test('a throwing producer becomes a fail item rather than rejecting', async () => {
 		const logError = sinon.stub();
 		const thrown = new Error('kaboom');
@@ -427,5 +440,49 @@ suite('environment health: assembleItems cascade', () => {
 		assert.deepStrictEqual(logError.firstCall.args, [
 			`Environment health check 'environmentReady' failed`, thrown,
 		]);
+	});
+});
+
+suite('environment health: rig project', () => {
+	const isSameFile = (a: string, b: string) => a === b;
+	const r46 = { version: '4.6.0', binpath: '/opt/R/4.6/bin/R' };
+	const r45 = { version: '4.5.2', binpath: '/opt/R/4.5/bin/R' };
+
+	test('an unsynced project offers to sync, or to install rig', () => {
+		const withRig = probeRigProject({ synced: false, trusted: true, rigFound: true, isSameFile });
+		const withoutRig = probeRigProject({ synced: false, trusted: true, rigFound: false, isSameFile });
+		assert.deepStrictEqual(
+			[[withRig.status, withRig.fix?.commandId], [withoutRig.status, withoutRig.fix, withoutRig.learnMoreUrl]],
+			[['warn', 'r.rigProjectSync'], ['warn', undefined, 'https://github.com/r-lib/rig#installation']]);
+	});
+
+	test('an unsynced project in an untrusted workspace asks for trust, not a sync', () => {
+		const item = probeRigProject({ synced: false, trusted: false, rigFound: true, isSameFile });
+		assert.deepStrictEqual(
+			[item.status, item.detail, item.fix?.commandId],
+			['warn', 'Trust this workspace to set up its rig project environment.', 'workbench.trust.manage']);
+	});
+
+	test('a synced project without its R offers to sync when that R is missing, and diagnostics when it is rejected', () => {
+		const missing = { rMinor: '4.6', rBinary: r46.binpath, exists: false };
+		const rejected = { ...missing, exists: true };
+		const items = [
+			probeRigProject({ synced: true, trusted: true, rigFound: true, cfgR: missing, selectedR: r45, isSameFile }),
+			probeRigProject({ synced: true, trusted: false, rigFound: true, cfgR: missing, selectedR: r45, isSameFile }),
+			probeRigProject({ synced: true, trusted: true, rigFound: true, cfgR: rejected, selectedR: r45, isSameFile }),
+		];
+		assert.deepStrictEqual(items.map(item => [item.status, item.detail, item.fix?.commandId]), [
+			['warn', 'The project needs R 4.6, which is not installed.', 'r.rigProjectSync'],
+			['warn', 'Trust this workspace to set up its rig project environment.', 'workbench.trust.manage'],
+			['warn', 'The project needs R 4.6, but Positron can\'t use the R at /opt/R/4.6/bin/R.', 'positron.startupDiagnostics.show'],
+		]);
+	});
+
+	test('a synced project warns when another R is selected', () => {
+		const other = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r45, isSameFile });
+		const same = probeRigProject({ synced: true, trusted: true, rigFound: true, projectR: r46, selectedR: r46, isSameFile });
+		assert.deepStrictEqual(
+			[[other.status, other.detail, other.fix?.commandId], [same.status, same.fix]],
+			[['warn', 'The project needs R 4.6.0, but R 4.5.2 is selected.', 'r.selectRigProjectR'], ['pass', undefined]]);
 	});
 });

@@ -68,6 +68,10 @@ export class LanguageInputHistory extends Disposable {
 			return;
 		}
 
+		// The entry for the input being run, so that an error raised by
+		// running it can be recorded.
+		let running: { parentId: string; entry: IInputHistoryEntry } | undefined;
+
 		// When a runtime records an input, emit it to the history.
 		this._register(session.onDidReceiveRuntimeMessageInput(languageRuntimeMessageInput => {
 			// Do not record history for empty codes.
@@ -94,9 +98,45 @@ export class LanguageInputHistory extends Disposable {
 					debug: getForegroundDebugState(this._contextKeyService)
 				};
 				this._pendingEntries.push(entry);
+				running = { parentId: languageRuntimeMessageInput.parent_id, entry };
 				this.delayedSave();
 			}
 		}));
+
+		this._register(session.onDidReceiveRuntimeMessageError(languageRuntimeMessageError => {
+			if (running?.parentId === languageRuntimeMessageError.parent_id) {
+				this.markError(running.entry);
+				running = undefined;
+			}
+		}));
+	}
+
+	/**
+	 * Records that running an entry's input raised an error.
+	 *
+	 * @param entry The entry, which may already have been flushed to storage.
+	 */
+	private markError(entry: IInputHistoryEntry): void {
+		entry.failed = true;
+		if (this._pendingEntries.includes(entry)) {
+			return;
+		}
+
+		let parsedEntries: IInputHistoryEntry[];
+		try {
+			parsedEntries = JSON.parse(this._storageService.get(this._storageKey, this._storageScope, '[]'));
+		} catch (err) {
+			this._logService.error(`LanguageInputHistory (${this._languageId}): Failed to parse JSON from storage: ${err}.`);
+			return;
+		}
+		const stored = parsedEntries.findLast(e => e.when === entry.when && e.input === entry.input);
+		if (stored) {
+			stored.failed = true;
+			this._storageService.store(this._storageKey,
+				JSON.stringify(parsedEntries),
+				this._storageScope,
+				StorageTarget.USER);
+		}
 	}
 
 	/**

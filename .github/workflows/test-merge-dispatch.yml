@@ -58,29 +58,28 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           DOCS_ONLY: ${{ steps.docs-only.outputs.docs_only == 'true' }}
+          # The commit author's GitHub login is empty when their email is not on
+          # a GitHub account; then show who pushed the commit instead.
+          AUTHOR: ${{ github.event.head_commit.author.username || github.actor }}
         run: |
           set -euo pipefail
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          full=$(git log -1 --format=%s "$SHA" || true)
-          if [ -z "$full" ]; then echo "::warning::Could not read the commit subject for the run title."; fi
-          # The whole title stays within 72 characters, so it fits on one line in
-          # the positron-builds Actions run list.
-          prefix="merge $BRANCH :: "
-          suffix=" (${SHA:0:7})"
-          room=$((72 - ${#prefix} - ${#suffix}))
-          subject=$full
-          if [ ${#full} -gt $room ]; then subject="${full:0:room-3}"; subject="${subject% }..."; fi
-          title="$prefix$subject$suffix"
+          # Author first: every run in the positron-builds list is started by the
+          # dispatch bot, so the name is the only place to see whose change it is.
+          # A squash merge ends its subject with "(#1234)"; show that PR number.
+          subject=$(git log -1 --format=%s "$SHA" || true)
+          pr=""
+          if [[ "$subject" =~ \(#([0-9]+)\)$ ]]; then pr=" · pr #${BASH_REMATCH[1]}"; fi
+          title="$AUTHOR · $BRANCH$pr · ${SHA:0:7}"
           # Privileged runs dispatch from main so their caches land in main's scope.
           gh workflow run test-merge.yml -R posit-dev/positron-builds --ref main \
             -f "positron_sha=$SHA" -f "branch=$BRANCH" -f "docs_only=$DOCS_ONLY" -f "title=$title"
-          # The dispatch API returns no run id; find the run by the start and end
-          # of its run-name (the commit subject between them is only for show), and
+          # The dispatch API returns no run id; find the run by its run-name, and
           # only among dispatches the bot itself started.
           id=""
           for i in $(seq 1 24); do
             id=$(gh api "repos/posit-dev/positron-builds/actions/runs?event=workflow_dispatch&branch=main&created=>=$since&per_page=20" |
-              jq -r --arg start "merge $BRANCH :: " --arg end " (${SHA:0:7})" '.workflow_runs[] | select(.path == ".github/workflows/test-merge.yml" and (.display_title | startswith($start) and endswith($end)) and (.triggering_actor.login | IN("positron-builds-dispatch[bot]", "positron-bot[bot]"))) | .id' | head -n 1)
+              jq -r --arg title "$title" '.workflow_runs[] | select(.path == ".github/workflows/test-merge.yml" and .display_title == $title and (.triggering_actor.login | IN("positron-builds-dispatch[bot]", "positron-bot[bot]"))) | .id' | head -n 1)
             if [ -n "$id" ]; then break; fi
             sleep 5
           done

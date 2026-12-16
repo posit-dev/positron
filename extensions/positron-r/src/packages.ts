@@ -313,7 +313,7 @@ export class RPackageManager {
 			const unloadCode = packageNames
 				.map(pkg => `try(unloadNamespace("${pkg}"), silent = TRUE)`)
 				.join('; ');
-			await this._executeSilently(unloadCode);
+			await this._session.executeSilently(unloadCode);
 		} catch {
 			// Ignore errors from namespace unloading
 		}
@@ -692,58 +692,5 @@ export class RPackageManager {
 					reject(err);
 				});
 		});
-	}
-
-	/**
-	 * Execute R code silently without showing in the console.
-	 * @param code The R code to execute
-	 * @param token Optional cancellation token - if cancelled, interrupts the R session
-	 */
-	private async _executeSilently(code: string, token?: vscode.CancellationToken): Promise<void> {
-		if (token?.isCancellationRequested) {
-			throw new vscode.CancellationError();
-		}
-
-		const id = randomUUID();
-
-		const promise = new Promise<void>((resolve, reject) => {
-			// Register cancellation handler to interrupt R execution
-			const cancelDisp = token?.onCancellationRequested(async () => {
-				await positron.runtime.interruptSession(this._session.metadata.sessionId);
-				reject(new vscode.CancellationError());
-				disp.dispose();
-			});
-
-			const disp = this._session.onDidReceiveRuntimeMessage((msg) => {
-				if (msg.parent_id !== id) {
-					return;
-				}
-
-				if (msg.type === positron.LanguageRuntimeMessageType.State) {
-					const stateMsg = msg as positron.LanguageRuntimeState;
-					if (stateMsg.state === positron.RuntimeOnlineState.Idle) {
-						resolve();
-						disp.dispose();
-						cancelDisp?.dispose();
-					}
-				}
-
-				if (msg.type === positron.LanguageRuntimeMessageType.Error) {
-					const errorMsg = msg as positron.LanguageRuntimeError;
-					reject(new Error(errorMsg.message));
-					disp.dispose();
-					cancelDisp?.dispose();
-				}
-			});
-		});
-
-		this._session.execute(
-			code,
-			id,
-			positron.RuntimeCodeExecutionMode.Silent,
-			positron.RuntimeErrorBehavior.Continue
-		);
-
-		return promise;
 	}
 }

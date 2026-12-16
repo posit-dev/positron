@@ -255,6 +255,8 @@ describe('DataConnectionsTreeInstance', () => {
 			onDidRequestRevealConnection: Event.None,
 			onDidRequestRefresh: Event.None,
 			takePendingRevealConnection: () => undefined,
+			isActiveNodeOpener: () => true,
+			onDidChangeNodeOpeners: Event.None,
 			onDidRequestReveal: onDidRequestReveal.event,
 			takePendingReveal: () => {
 				const request = pendingReveal;
@@ -335,6 +337,8 @@ describe('DataConnectionsTreeInstance', () => {
 			onDidRequestRevealConnection: Event.None,
 			onDidRequestRefresh: Event.None,
 			takePendingRevealConnection: () => undefined,
+			isActiveNodeOpener: () => true,
+			onDidChangeNodeOpeners: Event.None,
 			onDidRequestReveal: Event.None,
 			takePendingReveal: () => undefined,
 			getAllProfiles: () => profiles,
@@ -391,7 +395,7 @@ describe('DataConnectionsTreeInstance', () => {
 			{
 				nodeGetDetails,
 				// openEditor is overloaded for every kind of input; the tree only passes this one.
-				editorService: stubInterface<IEditorService>({ editors: [], openEditor: openEditor as unknown as IEditorService['openEditor'] }),
+				editorService: stubInterface<IEditorService>({ editors: [], activeEditor: undefined, openEditor: openEditor as unknown as IEditorService['openEditor'] }),
 			}
 		);
 		await tree.refresh();
@@ -425,7 +429,7 @@ describe('DataConnectionsTreeInstance', () => {
 			{
 				nodeGetDetails,
 				// openEditor is overloaded for every kind of input; the tree only passes this one.
-				editorService: stubInterface<IEditorService>({ editors: [], openEditor: openEditor as unknown as IEditorService['openEditor'] }),
+				editorService: stubInterface<IEditorService>({ editors: [], activeEditor: undefined, openEditor: openEditor as unknown as IEditorService['openEditor'] }),
 			}
 		);
 		await tree.refresh();
@@ -1900,7 +1904,7 @@ describe('DataConnectionsTreeInstance reveal', () => {
 		});
 		// openEditor is overloaded for every kind of input; the tree only ever passes an EditorInput,
 		// so the one-signature mock stands in for all of them.
-		const editorService = stubInterface<IEditorService>({ editors: [], openEditor: openEditor as unknown as IEditorService['openEditor'] });
+		const editorService = stubInterface<IEditorService>({ editors: [], activeEditor: undefined, openEditor: openEditor as unknown as IEditorService['openEditor'] });
 
 		const service = stubInterface<IPositronDataConnectionsService>({
 			onDidChangeProfiles: Event.None,
@@ -1915,6 +1919,8 @@ describe('DataConnectionsTreeInstance reveal', () => {
 			},
 			// These tests are about revealing a whole connection; no row-level reveal is
 			// outstanding, but the tree still takes one on construction.
+			isActiveNodeOpener: () => true,
+			onDidChangeNodeOpeners: Event.None,
 			onDidRequestReveal: Event.None,
 			takePendingReveal: () => undefined,
 			getAllProfiles: () => [...filler, profile],
@@ -2236,6 +2242,8 @@ describe('DataConnectionsTreeInstance focus when a row goes away', () => {
 			onDidChangeDiscoveredProfiles: Event.None,
 			onDidRequestRevealConnection: Event.None,
 			takePendingRevealConnection: () => undefined,
+			isActiveNodeOpener: () => true,
+			onDidChangeNodeOpeners: Event.None,
 			onDidRequestReveal: Event.None,
 			takePendingReveal: () => undefined,
 			onDidRequestRefresh: Event.None,

@@ -199,6 +199,23 @@ def test_pixel_ratio_scales_png_size_and_attaches_metadata(backend):
     assert scaled.metadata["height"] == pytest.approx(base.png_pixel_size[1], abs=5)
 
 
+@pytest.mark.parametrize("ratio", [1, 2])
+def test_set_dpi_after_creation_matches_dpi_at_creation(backend, ratio):
+    """A dpi set after the figure is created is drawn at that dpi, at any pixel ratio."""
+    backend.import_matplotlib()
+    outputs = {}
+    for name, code in {
+        "at_creation": "fig = plt.figure(figsize=(4, 3), dpi=150)",
+        "set_dpi": "fig = plt.figure(figsize=(4, 3)); fig.set_dpi(150)",
+    }.items():
+        with capture_output() as captured:
+            run_with_metadata(f"{code}\nplt.plot([0, 1])", {"output_pixel_ratio": ratio})
+        png, metadata = _parse_png_output(captured.outputs[0])
+        outputs[name] = (_pngxy(png), metadata)
+
+    assert outputs["set_dpi"] == outputs["at_creation"]
+
+
 def test_pixel_ratio_missing_is_noop(backend):
     """ratio=1 produces the same output as no ratio at all."""
     result = backend.plot()

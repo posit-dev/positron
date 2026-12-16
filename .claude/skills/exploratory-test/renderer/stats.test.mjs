@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problem } from './lint/lint-rules.mjs';
 import { withLogsRun, withTmpDir } from './shared/tmp-dirs.mjs';
+import { bugCounts } from './page/page-common.mjs';
 import { buildStats, CHECKS_FILE, readChecks, recordCheck, statsFromLog, summarizeByVersion, summarizeChecks } from './stats.mjs';
 
 // The renders these tests spawn must not post usage rows.
@@ -50,6 +51,15 @@ test('buildStats counts findings and verdicts from the parsed report', () => {
 	assert.equal(stats.timeLimit, null);
 	const limited = buildStats({ where: 'ci', parsed: null, timeLimit: { minutes: 20, reached: true, stopped: false } });
 	assert.deepEqual(limited.timeLimit, { minutes: 20, reached: true, stopped: false });
+});
+
+test('buildStats counts the bugs as findings, and the intended and possibly by design findings apart', () => {
+	const findings = [{ severity: 'major' }, { severity: 'minor', byDesign: 'the docs say so' }, { severity: 'minor', byDesign: 'a test asserts it' }, { severity: 'moderate', design: 'a comment hints at it' }];
+	const stats = buildStats({ where: 'ci', parsed: { chips: [], findings, ...bugCounts(findings) } });
+	assert.equal(stats.findings, 1);
+	assert.equal(stats.intended, 2);
+	assert.equal(stats.design, 1);
+	assert.deepEqual(stats.severity, { major: 1, moderate: 0, minor: 0 });
 });
 
 test('statsFromLog reads the line run.mjs prints, from a timestamped job log', () => {

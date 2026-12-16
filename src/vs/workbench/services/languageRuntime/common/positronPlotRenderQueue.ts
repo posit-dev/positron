@@ -9,7 +9,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IPlotSize } from '../../positronPlots/common/sizingPolicy.js';
 import { ILanguageRuntimeSession } from '../../runtimeSession/common/runtimeSessionService.js';
 import { RuntimeState } from './languageRuntimeService.js';
-import { PlotRenderFormat, PositronPlotComm, IntrinsicSize, PlotMetadata } from './positronPlotComm.js';
+import { PlotRenderFormat, PlotUnit, PositronPlotComm, IntrinsicSize, PlotMetadata, PlotResult } from './positronPlotComm.js';
 import { padBase64 } from './utils.js';
 
 /**
@@ -44,6 +44,21 @@ export interface IRenderedPlot {
 
 	/** The time to render the plot. */
 	renderTimeMs: number;
+
+	/**
+	 * The pixels per inch, at a pixel ratio of 1, the kernel drew the plot at, if it said.
+	 * Used to convert the plot's pixel size to inches.
+	 */
+	pixelsPerInch?: number;
+}
+
+/**
+ * Gets the pixels per inch a kernel reported with a rendered plot.
+ * @param result The kernel's render result.
+ * @returns The reported value, or undefined if the kernel sent none (it may send null).
+ */
+export function reportedPixelsPerInch(result: PlotResult): number | undefined {
+	return typeof result.pixels_per_inch === 'number' ? result.pixels_per_inch : undefined;
 }
 
 /**
@@ -61,6 +76,9 @@ export interface PlotOperationRequest {
 	 * For intrinsic size operations: not used.
 	 */
 	size?: IPlotSize;
+
+	/** For render operations: the unit of `size` */
+	unit?: PlotUnit;
 
 	/** For render operations: the pixel ratio of the device for which the plot was rendered */
 	pixel_ratio?: number;
@@ -81,6 +99,9 @@ export interface RenderRequest {
 	 * intrinsic size, if known.
 	 */
 	size?: IPlotSize;
+
+	/** The unit of `size`: logical pixels (the default) or inches, which only vector formats accept */
+	unit?: PlotUnit;
 
 	/** The pixel ratio of the device for which the plot was rendered */
 	pixel_ratio: number;
@@ -311,6 +332,7 @@ export class PositronPlotRenderQueue extends Disposable {
 		const operationRequest: PlotOperationRequest = {
 			type: OperationType.Render,
 			size: deferredRender.renderRequest.size,
+			unit: deferredRender.renderRequest.unit,
 			pixel_ratio: deferredRender.renderRequest.pixel_ratio,
 			format: deferredRender.renderRequest.format,
 			preview: deferredRender.preview
@@ -342,6 +364,7 @@ export class PositronPlotRenderQueue extends Disposable {
 		const deferredOperation = this.queueOperation({
 			type: OperationType.Render,
 			size: request.size,
+			unit: request.unit,
 			pixel_ratio: request.pixel_ratio,
 			format: request.format,
 			preview: true
@@ -502,7 +525,8 @@ export class PositronPlotRenderQueue extends Disposable {
 
 		if (operationRequest.type === OperationType.Render) {
 			// Handle render operation
-			queuedOperation.comm.render(operationRequest.size,
+			const unit = operationRequest.unit ?? PlotUnit.Pixels;
+			queuedOperation.comm.render(operationRequest.size && { ...operationRequest.size, unit },
 				operationRequest.pixel_ratio!,
 				operationRequest.format!,
 				operationRequest.preview).then((response) => {
@@ -517,7 +541,8 @@ export class PositronPlotRenderQueue extends Disposable {
 						pixel_ratio: operationRequest.pixel_ratio!,
 						format: operationRequest.format,
 						uri,
-						renderTimeMs
+						renderTimeMs,
+						pixelsPerInch: reportedPixelsPerInch(response),
 					};
 					queuedOperation.operation.complete(renderResult);
 				}).catch((err) => {

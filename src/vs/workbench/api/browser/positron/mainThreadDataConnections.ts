@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { raceTimeout } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -16,6 +17,12 @@ import { closeDataConnectionHandle, DataConnectionParameterValues, IDataConnecti
 import { IDataConnectionDriverMetadataDTO, IDataConnectionDriverSummaryDTO, IDataConnectionMechanismDTO, IDataConnectionNodeDetailsDTO, IDataConnectionNodeDTO, IDataConnectionParameterDTO, IDataConnectionSummaryDTO } from '../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
 import { isRuntimeDataConnectionDriverId } from '../../../services/positronConnections/common/runtimeDataConnections.js';
 import { ExtHostDataConnectionsShape, ExtHostPositronContext, MainPositronContext, MainThreadDataConnectionsShape } from '../../common/positron/extHost.positron.protocol.js';
+
+/**
+ * How long a connection menu waits for a driver to name the languages one connection supports before
+ * it offers every language the driver declares.
+ */
+const SUPPORTED_LANGUAGES_TIMEOUT_MS = 500;
 
 /**
  * Narrows a wire-format IDataConnectionParameterDTO to the service-level
@@ -96,6 +103,7 @@ function dtoToServiceMetadata(dto: IDataConnectionDriverMetadataDTO): IDataConne
 		mechanisms: dto.mechanisms.map(dtoToServiceMechanism),
 		supportedLanguageIds: dto.supportedLanguageIds,
 		validatesParameters: dto.validatesParameters,
+		narrowsLanguageIds: dto.narrowsLanguageIds,
 	};
 }
 
@@ -275,6 +283,25 @@ export class MainThreadDataConnections implements MainThreadDataConnectionsShape
 	}
 
 	/**
+	 * Called by the ext host when a connection's contents changed. Asks the pane to re-fetch what it
+	 * has loaded for the user's connection behind the handle. A handle that is not one -- one an
+	 * extension opened through the API, or one already closed -- has no row to refresh.
+	 * @param connectionHandle The handle the ext host assigned to the connection.
+	 */
+	$onDidChangeConnectionChildren(connectionHandle: number): void {
+		// Handle numbers are only unique within one extension host, so the handle must also have
+		// come through this main thread's proxy: another extension host, or an in-core runtime
+		// driver, can have a connection under the same number.
+		const instance = this._dataConnectionsService.getInstances().find(i =>
+			i.connectionHandle instanceof MainThreadDataConnectionHandleAdapter &&
+			i.connectionHandle.handle === connectionHandle &&
+			i.connectionHandle.isFrom(this._proxy));
+		if (instance !== undefined) {
+			this._dataConnectionsService.requestRefresh(instance.profileId);
+		}
+	}
+
+	/**
 	 * Returns summaries of all registered drivers from the service, except the in-core runtime
 	 * drivers, which serve connections R and Python sessions opened and cannot be connected to.
 	 */
@@ -396,6 +423,12 @@ export class MainThreadDataConnections implements MainThreadDataConnectionsShape
  */
 class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 	/**
+	 * The driver's last answer to getSupportedLanguageIds for each connection (keyed by mechanism and
+	 * parameter values), used when the driver is slow or fails.
+	 */
+	private readonly _lastSupportedLanguageIds = new Map<string, string[]>();
+
+	/**
 	 * Constructor.
 	 * @param id The unique driver identifier.
 	 * @param metadata Serializable driver info forwarded from the ext host.
@@ -431,6 +464,33 @@ class MainThreadDataConnectionDriverAdapter implements IDataConnectionDriver {
 	async generateConnectionCode(mechanismId: string, languageId: string, params: DataConnectionParameterValues): Promise<IDataConnectionCodeVariant[]> {
 		const variants = await this._proxy.$generateConnectionCode(this.id, mechanismId, languageId, params);
 		return variants.map(variant => ({ id: variant.id, label: variant.label, code: variant.code }));
+	}
+
+	/**
+	 * Asks the ext host to run driver.getSupportedLanguageIds() via RPC. Resolves to every supported
+	 * language, without the round trip, when the driver does not narrow them. When the driver fails
+	 * or takes longer than {@link SUPPORTED_LANGUAGES_TIMEOUT_MS}, resolves to the driver's last
+	 * answer for the same connection, or to every supported language when there is none: a
+	 * connection menu waits for this, and offering a language that then reports no code is better
+	 * than no menu. An answer that arrives after the timeout is still kept for next time.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	async getSupportedLanguageIds(mechanismId: string, params: DataConnectionParameterValues): Promise<string[]> {
+		if (this.metadata.narrowsLanguageIds !== true) {
+			return [...this.metadata.supportedLanguageIds];
+		}
+		const key = JSON.stringify([mechanismId, params]);
+		const fallback = () => [...(this._lastSupportedLanguageIds.get(key) ?? this.metadata.supportedLanguageIds)];
+		try {
+			const request = this._proxy.$getSupportedLanguageIds(this.id, mechanismId, params).then(languageIds => {
+				this._lastSupportedLanguageIds.set(key, languageIds);
+				return languageIds;
+			});
+			return (await raceTimeout(request, SUPPORTED_LANGUAGES_TIMEOUT_MS)) ?? fallback();
+		} catch {
+			return fallback();
+		}
 	}
 
 	/**
@@ -488,6 +548,13 @@ class MainThreadDataConnectionHandleAdapter implements IDataConnectionHandle {
 		readonly handle: number,
 		private readonly _proxy: ExtHostDataConnectionsShape
 	) { }
+
+	/**
+	 * Whether this handle was opened through the given extension host proxy.
+	 */
+	isFrom(proxy: ExtHostDataConnectionsShape): boolean {
+		return this._proxy === proxy;
+	}
 
 	/**
 	 * Checks whether the extension-side connection is read-only.

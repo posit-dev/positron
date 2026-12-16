@@ -108,7 +108,12 @@ export function buildStats({ where, date, run, version, model, turns, maxTurns, 
 		durationMs: durationMs ?? null,
 		// Minutes the explorer spent replaying findings on main, when the run had a main build.
 		mainReplayMinutes: typeof mainReplayMs === 'number' ? Math.round(mainReplayMs / 6000) / 10 : null,
-		findings: parsed?.findings?.length ?? 0,
+		// The bugs, as the PR comment counts them. From 1.95 this leaves out the
+		// findings a source says are intended, counted in `intended` and `design`;
+		// before, `findings` counted every finding.
+		findings: parsed?.findingCount ?? parsed?.findings?.length ?? 0,
+		intended: parsed?.intendedCount ?? 0,
+		design: parsed?.designCount ?? 0,
 		severity: parsed?.severityCounts ?? null,
 		verdicts,
 		// By their number in report.json, which the PR comment and outcomes count from.

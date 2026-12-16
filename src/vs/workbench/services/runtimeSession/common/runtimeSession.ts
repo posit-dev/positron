@@ -216,9 +216,8 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 	 * The ID of the foreground session. This is the session that is currently
 	 * active in the Console view.
 	 *
-	 * Stored as an ID rather than a session object: reconnecting replaces the
-	 * session object, and anything holding the old one talks to a disposed
-	 * extension host.
+	 * Stored as an ID rather than a session object, so that a deleted session
+	 * is never returned.
 	 */
 	private _foregroundSessionId?: string;
 
@@ -1093,10 +1092,13 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 
 		// Restore the session. This can take some time; it may involve waiting
 		// for the extension to finish activating and the network to attempt to
-		// reconnect, etc.
+		// reconnect, etc. A session that lost its extension host keeps its
+		// object, so that everything holding it keeps working.
+		const existingSession = this.getSession(sessionMetadata.sessionId);
 		let session: ILanguageRuntimeSession;
 		try {
-			session = await sessionManager.restoreSession(runtimeMetadata, sessionMetadata, sessionName);
+			session = await sessionManager.restoreSession(
+				runtimeMetadata, sessionMetadata, sessionName, existingSession);
 		} catch (err) {
 			this._logService.error(
 				`Reconnecting to session '${sessionMetadata.sessionId}' for language runtime ` +
@@ -1653,11 +1655,11 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 					`was deleted while restarting.`));
 			}
 		}));
-		// The session's tracking is disposed when a reconnect replaces it
-		// (or the service shuts down). Nothing can then finish the restart, so
-		// fail it instead of leaving it pending.
+		// The session's tracking is disposed when the session reconnects (or
+		// the service shuts down). Nothing can then finish the restart, so fail
+		// it instead of leaving it pending.
 		restartDisposables.add(toDisposable(() => settle(new Error(
-			`Session ${formatLanguageRuntimeSession(session)} was replaced while restarting.`))));
+			`Session ${formatLanguageRuntimeSession(session)} reconnected while restarting.`))));
 
 		if (session.getRuntimeState() === RuntimeState.Exited) {
 			onOldRuntimeExited();
@@ -2502,6 +2504,12 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 			hasConsole,
 		);
 		activeSession.startMode = startMode;
+		if (startMode === RuntimeStartMode.Reconnecting) {
+			// A reconnecting session can still report the state its previous
+			// connection ended in (e.g. exited). Tracking starts afresh, so
+			// that state is not mistaken for a restart.
+			activeSession.state = RuntimeState.Uninitialized;
+		}
 		this._activeSessionsBySessionId.set(session.sessionId, activeSession);
 		this._register(activeSession);
 		this._register(activeSession.onDidReceiveRuntimeEvent(evt => {

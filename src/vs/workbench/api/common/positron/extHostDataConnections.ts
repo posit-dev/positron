@@ -8,8 +8,9 @@ import * as extHostProtocol from './extHost.positron.protocol.js';
 import { IDataConnectionCodeVariantDTO, IDataConnectionDriverMetadataDTO, IDataConnectionParameterValidationDTO, IDataConnectionDriverSummaryDTO, IDataConnectionLineageDTO, IDataConnectionLineageEdgeDTO, IDataConnectionLineageObjectDTO, IDataConnectionLineageRequestDTO, IDataConnectionNodeDetailsDTO, IDataConnectionNodeDetailsSectionDTO, IDataConnectionNodeDTO, IDataConnectionParameterDTO, IDataConnectionSummaryDTO, IDiscoveredDataConnectionDTO } from '../../../services/positronDataConnections/common/interfaces/dataConnectionDTOs.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { CancellationError } from '../../../../base/common/errors.js';
+import { CancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { DisposableMap, IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { Disposable } from '../extHostTypes.js';
 
@@ -197,6 +198,9 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 	 */
 	private readonly _retained = new Map<number, Set<number>>();
 
+	/** Connection handle -> subscription to the connection's onDidChangeChildren, if it has one. */
+	private readonly _childrenListeners = new DisposableMap<number, IDisposable>();
+
 	/** Fires when the user's connections change; see {@link onDidChangeConnections}. */
 	private readonly _onDidChangeConnections = new Emitter<void>();
 
@@ -371,6 +375,19 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 		this._connections.set(handle, connection);
 		this._nodes.set(handle, new Map());
 
+		// A connection whose contents change while it is open asks the pane to re-fetch them.
+		// This calls extension code, which can throw (a driver passing the emitter rather than its
+		// event, say). The connection is already open and the main thread has no handle for it yet,
+		// so a throw here would leak it: carry on without the listener instead.
+		try {
+			const childrenListener = connection.onDidChangeChildren?.(() => this._proxy.$onDidChangeConnectionChildren(handle));
+			if (childrenListener) {
+				this._childrenListeners.set(handle, childrenListener);
+			}
+		} catch (e) {
+			onUnexpectedError(e);
+		}
+
 		return handle;
 	}
 
@@ -393,6 +410,27 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 
 		const variants = await driver.generateConnectionCode(mechanismId, languageId, params);
 		return variants.map(variant => ({ id: variant.id, label: variant.label, code: variant.code }));
+	}
+
+	/**
+	 * Calls the extension's driver.getSupportedLanguageIds() for the languages one connection can
+	 * generate code for. Keeps only the driver's supported languages, in the driver's order. Returns
+	 * every supported language when the driver does not narrow them, and none when it is gone.
+	 * @param driverId The unique identifier of the driver.
+	 * @param mechanismId The id of the mechanism the connection uses.
+	 * @param params The connection's parameter values, without the secret ones.
+	 */
+	async $getSupportedLanguageIds(driverId: string, mechanismId: string, params: Record<string, string | number | boolean>): Promise<string[]> {
+		const driver = this._drivers.get(driverId);
+		if (!driver) {
+			return [];
+		}
+		if (!driver.getSupportedLanguageIds) {
+			return [...driver.supportedLanguageIds];
+		}
+
+		const languageIds = new Set(await driver.getSupportedLanguageIds(mechanismId, params));
+		return driver.supportedLanguageIds.filter(languageId => languageIds.has(languageId));
 	}
 
 	/**
@@ -597,6 +635,7 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 
 	/** Frees a connection handle and all its associated node handles. */
 	$releaseConnection(connectionHandle: number): void {
+		this._childrenListeners.deleteAndDispose(connectionHandle);
 		this._connections.delete(connectionHandle);
 		this._nodes.delete(connectionHandle);
 		this._retained.delete(connectionHandle);
@@ -622,6 +661,7 @@ export class ExtHostDataConnections implements extHostProtocol.ExtHostDataConnec
 			})),
 			supportedLanguageIds: driver.supportedLanguageIds,
 			validatesParameters: typeof driver.validateParameters === 'function',
+			narrowsLanguageIds: typeof driver.getSupportedLanguageIds === 'function',
 		};
 	}
 

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
@@ -57,8 +57,14 @@ describe('MainThreadDataConnections', () => {
 	// The ext host end of $validateParameters, so a test can see whether the round trip was made.
 	const $validateParameters = vi.fn(async () => ({ normalizedValues: { databasePath: '/ws/db.duckdb' } }));
 
+	// The ext host end of $getSupportedLanguageIds, so a test can see whether the round trip was made.
+	const $getSupportedLanguageIds = vi.fn(async () => ['python']);
+
 	// The ext host end of the session connection code notification.
 	const $onDidChangeSessionConnectionCode = vi.fn<(sessionId: string, code: string | undefined) => void>();
+
+	// The service's refresh request, so a test can see which connection the pane is asked to reload.
+	const requestRefresh = vi.fn<(profileId: string) => void>();
 
 	// The service's own connect, which openConnection goes through. A test sets what it does; by
 	// default it opens the profile it was asked for.
@@ -104,6 +110,7 @@ describe('MainThreadDataConnections', () => {
 		configurationService = new TestConfigurationService({ dataConnections: { enabled: true } });
 		$onDidChangeDataConnections.mockClear();
 		$onDidChangeSessionConnectionCode.mockClear();
+		requestRefresh.mockClear();
 		connect.mockReset();
 		connect.mockImplementation(async (profileId: string) => instance(profileId, {}));
 		const driverManager = stubInterface<IDataConnectionsDriverManager>({
@@ -119,14 +126,17 @@ describe('MainThreadDataConnections', () => {
 			getInstances: () => instances,
 			getInstanceForProfile: (profileId: string) => instances.find(i => i.profileId === profileId),
 			connect,
+			requestRefresh,
 			onDidChangeInstances: onDidChangeInstances.event,
 			onDidChangeProfiles: onDidChangeProfiles.event,
 		});
 		const extHostContext = stubInterface<IExtHostContext>({
 			getProxy: (<T>() => stubInterface<ExtHostDataConnectionsShape>({
 				$discoverConnections,
+				$driverConnect: async () => 7,
 				$onDidChangeDataConnections,
 				$validateParameters,
+				$getSupportedLanguageIds,
 				$onDidChangeSessionConnectionCode,
 			}) as T) as IExtHostContext['getProxy'],
 		});
@@ -189,6 +199,63 @@ describe('MainThreadDataConnections', () => {
 			results: [{}, { normalizedValues: { databasePath: '/ws/db.duckdb' } }],
 			calls: [['validating', 'file', { databasePath: 'db.duckdb' }]],
 		});
+	});
+
+	it('asks the ext host for a connection\'s languages only for a driver that narrows them', async () => {
+		mainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+		mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+		const [plain, narrowing] = registeredDrivers;
+
+		const results = [
+			await plain.getSupportedLanguageIds('file', { databasePath: 'db.duckdb' }),
+			await narrowing.getSupportedLanguageIds('file', { databasePath: 'db.duckdb' }),
+		];
+
+		expect({ results, calls: $getSupportedLanguageIds.mock.calls }).toEqual({
+			results: [['python', 'r'], ['python']],
+			calls: [['narrowing', 'file', { databasePath: 'db.duckdb' }]],
+		});
+	});
+
+	it('falls back to every supported language when the driver fails to narrow them', async () => {
+		$getSupportedLanguageIds.mockRejectedValueOnce(new Error('driver threw'));
+		mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+		const [narrowing] = registeredDrivers;
+
+		expect(await narrowing.getSupportedLanguageIds('file', {})).toEqual(['python', 'r']);
+	});
+
+	it('stops waiting for a driver that does not answer, and offers every supported language', async () => {
+		vi.useFakeTimers();
+		try {
+			$getSupportedLanguageIds.mockReturnValueOnce(new Promise<string[]>(() => { }));
+			mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+			const [narrowing] = registeredDrivers;
+
+			const languageIds = narrowing.getSupportedLanguageIds('file', {});
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(await languageIds).toEqual(['python', 'r']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('uses the connection\'s last answer when the driver is slow, not every supported language', async () => {
+		vi.useFakeTimers();
+		try {
+			mainThread.$registerDataConnectionDriver('narrowing', { ...metadataDto, id: 'narrowing', narrowsLanguageIds: true });
+			const [narrowing] = registeredDrivers;
+			const first = await narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+
+			$getSupportedLanguageIds.mockReturnValueOnce(new Promise<string[]>(() => { }));
+			const languageIds = narrowing.getSupportedLanguageIds('file', { databasePath: 'a' });
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect({ first, slow: await languageIds }).toEqual({ first: ['python'], slow: ['python'] });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('round-trips driver mechanisms back to the wire shape in driver summaries', async () => {
@@ -598,6 +665,57 @@ describe('MainThreadDataConnections', () => {
 			onDidChangeSessionConnectionCode.fire({ sessionId: 's1', code: undefined });
 
 			expect($onDidChangeSessionConnectionCode.mock.calls).toEqual([['s1', code], ['s1', undefined]]);
+		});
+	});
+
+	describe('a connection whose contents changed', () => {
+		it('asks the pane to refresh the user\'s connection behind the handle', async () => {
+			// Opened the way the service opens the user's connection: through the driver the
+			// extension registered, with the instance wrapping the adapter its connect returned.
+			mainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+			const handle = await registeredDrivers[0].connect('file', {});
+			instances.push(stubInterface<IDataConnectionInstance>({ profileId: 'discovered:duckdb:a', connectionHandle: handle }));
+
+			mainThread.$onDidChangeConnectionChildren(handle.handle);
+
+			expect(requestRefresh.mock.calls).toEqual([['discovered:duckdb:a']]);
+		});
+
+		it('ignores a handle that is not one of the user\'s live connections', async () => {
+			// An in-core runtime driver's connection, under the number the extension host hands out.
+			instances.push(instance('runtime-profile', { handle: 7 }));
+
+			mainThread.$onDidChangeConnectionChildren(7);
+			mainThread.$onDidChangeConnectionChildren(99);
+
+			expect(requestRefresh).not.toHaveBeenCalled();
+		});
+
+		it('ignores a handle with the same number from another extension host', async () => {
+			// Handle numbers count up per extension host, so a second host hands out 7 as well. Its
+			// connection is wrapped in an adapter over that host's own proxy, which is what `isFrom`
+			// tells apart from this main thread's: only a different proxy gets this past `instanceof`.
+			let otherDriver: IDataConnectionDriver | undefined;
+			const otherMainThread = disposables.add(new MainThreadDataConnections(
+				stubInterface<IExtHostContext>({
+					getProxy: (<T>() => stubInterface<ExtHostDataConnectionsShape>({ $driverConnect: async () => 7 }) as T) as IExtHostContext['getProxy'],
+				}),
+				stubInterface<IPositronDataConnectionsService>({
+					driverManager: stubInterface<IDataConnectionsDriverManager>({ registerDriver: driver => { otherDriver = driver; } }),
+					onDidChangeInstances: Event.None,
+					onDidChangeProfiles: Event.None,
+				}),
+				configurationService,
+				new NullLogService(),
+				stubInterface<IPositronConnectionsService>({ onDidChangeSessionConnectionCode: Event.None }),
+			));
+			otherMainThread.$registerDataConnectionDriver('duckdb', metadataDto);
+			const otherHandle = await otherDriver!.connect('file', {});
+			instances.push(stubInterface<IDataConnectionInstance>({ profileId: 'discovered:duckdb:other', connectionHandle: otherHandle }));
+
+			mainThread.$onDidChangeConnectionChildren(7);
+
+			expect(requestRefresh).not.toHaveBeenCalled();
 		});
 	});
 });

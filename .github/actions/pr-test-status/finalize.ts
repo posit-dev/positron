@@ -54,16 +54,14 @@ export function parseMode(raw: string | undefined): Mode {
 	throw new Error('MODE must be final, cancel or timeout');
 }
 
-/** The builds run's status, retrying a failed read once; null if both reads fail. */
+/** The builds run's status; null if the read fails. getRun sends a failed read again itself. */
 async function readRunStatus(deps: Deps): Promise<string | null> {
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			return (await deps.getRun(deps.runId)).status;
-		} catch (e) {
-			console.log(`Could not read the run status: ${(e as Error).message}`);
-		}
+	try {
+		return (await deps.getRun(deps.runId)).status;
+	} catch (e) {
+		console.log(`Could not read the run status: ${(e as Error).message}`);
+		return null;
 	}
-	return null;
 }
 
 /**

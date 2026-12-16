@@ -12,6 +12,7 @@ import { LOGGER } from './extension';
 import { exec } from 'child_process';
 import { RBinary } from './provider.js';
 import { ReasonDiscovered } from './r-installation.js';
+import { getRConfig } from './r-config';
 
 const execPromise = util.promisify(exec);
 
@@ -85,7 +86,7 @@ export async function discoverCondaBinaries(): Promise<RBinary[]> {
 
 	const rBinaries: RBinary[] = [];
 
-	const enabled = vscode.workspace.getConfiguration('positron.r').get<boolean>('interpreters.condaDiscovery');
+	const enabled = getRConfig<boolean>('interpreters.condaDiscovery');
 	if (enabled) {
 		// getCondaEnvironments() will try conda command first, then fall back to environments.txt
 		const condaEnvs = await getCondaEnvironments();

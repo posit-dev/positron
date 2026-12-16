@@ -29,6 +29,9 @@ import { expectRuntimeListedOnce } from './helpers/create-environment.js';
 
 const WORKON_HOME = path.join(os.tmpdir(), 'vscsmoke', 'create-env-workon-home');
 const GLOBAL_ENV_PATH = path.join(WORKON_HOME, 'positron');
+// uv may download a Python; keep it out of ~/.local/share/uv/python, which other
+// workers' apps scan, so their remembered startup interpreters stay valid.
+const UV_PYTHON_INSTALL_DIR = path.join(os.tmpdir(), 'vscsmoke', 'create-env-uv-python');
 
 const test = base.extend<{}, {}>({
 	beforeApp: [
@@ -43,7 +46,7 @@ const test = base.extend<{}, {}>({
 
 test.use({
 	suiteId: __filename,
-	extraEnv: { WORKON_HOME },
+	extraEnv: { WORKON_HOME, UV_PYTHON_INSTALL_DIR },
 });
 
 function hasUv(): boolean {

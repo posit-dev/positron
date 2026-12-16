@@ -7,6 +7,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IEditorOptions, LineNumbersType } from '../../../../../editor/common/config/editorOptions.js';
 import { IFontOptions } from '../../../../browser/fontConfigurationManager.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { inlineSuggestionsSettingId } from '../../../../services/positronConsole/browser/positronConsoleService.js';
 
 /**
  * The subset of IEditorOptions that controls the console input's line numbers,
@@ -38,6 +39,11 @@ export function createConsoleInputEditorOptions(configurationService: IConfigura
 		// IEditorOptions we override from their configured values.
 		...{
 			readOnly: false,
+			// The Console setting, not the editor one, turns inline suggestions on.
+			inlineSuggest: {
+				...editorOptions.inlineSuggest,
+				enabled: configurationService.getValue<string>(inlineSuggestionsSettingId) !== 'off',
+			},
 			minimap: {
 				enabled: false
 			},

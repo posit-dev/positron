@@ -68,14 +68,23 @@ export class MergedEnvironmentVariableCollection implements IMergedEnvironmentVa
 		});
 	}
 
-	async applyToProcessEnvironment(env: IProcessEnvironment, scope: EnvironmentVariableScope | undefined, variableResolver?: VariableResolver): Promise<void> {
+	// --- Start Positron ---
+	// Positron applies collections for the extension host's OS, which can differ from this one.
+	// async applyToProcessEnvironment(env: IProcessEnvironment, scope: EnvironmentVariableScope | undefined, variableResolver?: VariableResolver): Promise<void> {
+	//	let lowerToActualVariableNames: { [lowerKey: string]: string | undefined } | undefined;
+	//	if (isWindows) {
+	async applyToProcessEnvironment(env: IProcessEnvironment, scope: EnvironmentVariableScope | undefined, variableResolver?: VariableResolver, isWindowsEnv: boolean = isWindows): Promise<void> {
 		let lowerToActualVariableNames: { [lowerKey: string]: string | undefined } | undefined;
-		if (isWindows) {
+		if (isWindowsEnv) {
+			// --- End Positron ---
 			lowerToActualVariableNames = {};
 			Object.keys(env).forEach(e => lowerToActualVariableNames![e.toLowerCase()] = e);
 		}
 		for (const [variable, mutators] of this.getVariableMap(scope)) {
-			const actualVariable = isWindows ? lowerToActualVariableNames![variable.toLowerCase()] || variable : variable;
+			// --- Start Positron ---
+			// const actualVariable = isWindows ? lowerToActualVariableNames![variable.toLowerCase()] || variable : variable;
+			const actualVariable = isWindowsEnv ? lowerToActualVariableNames![variable.toLowerCase()] || variable : variable;
+			// --- End Positron ---
 			for (const mutator of mutators) {
 				const value = variableResolver ? await variableResolver(mutator.value) : mutator.value;
 

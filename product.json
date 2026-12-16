@@ -3,7 +3,7 @@
 	"nameShort": "Positron",
 	"nameLong": "Positron",
 	"version": "",
-	"positronVersion": "2026.12.0",
+	"positronVersion": "2027.01.0",
 	"positronBuildNumber": 0,
 	"positronLlmsDocsUrl": "https://cdn.posit.co/positron/releases/docs",
 	"applicationName": "positron",
@@ -100,10 +100,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2026.12.2",
+			"version": "2027.1.3",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "748795fa2eed67e04105d02019b16b4b14e442ea96a99daceb01b118d6423b25",
+			"sha256": "e22dde0d7b0822b7b8b6486e3ce0c94157240be677d96559d54e590fdf977339",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
@@ -132,7 +132,7 @@
 	"bootstrapExtensions": [
 		{
 			"name": "charliermarsh.ruff",
-			"version": "2026.98.0",
+			"version": "2026.100.0",
 			"repo": "https://github.com/astral-sh/ruff-vscode",
 			"metadata": {
 				"publisherId": {
@@ -226,7 +226,7 @@
 		},
 		{
 			"name": "meta.pyrefly",
-			"version": "1.5.0",
+			"version": "1.5.3",
 			"repo": "https://github.com/facebook/pyrefly",
 			"metadata": {
 				"publisherId": {
@@ -256,7 +256,7 @@
 		},
 		{
 			"name": "posit.publisher",
-			"version": "2.12.0",
+			"version": "2.14.0",
 			"repo": "https://github.com/posit-dev/publisher",
 			"metadata": {
 				"id": "ccc4be7e-a835-4fcf-b439-79c25a0ae11e",
@@ -267,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.140.0",
-			"sha256": "05b677ba48900db5b8c2dafd4a96e4ff16545117a945b455fc191612d083ed22",
+			"version": "1.141.0",
+			"sha256": "33b8b83712e5786d53a2a35d50178da494c79a3c8858cc1fd23bc6c0c68d83ed",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
@@ -320,8 +320,8 @@
 		},
 		{
 			"name": "posit.assistant",
-			"version": "1.14.0",
-			"sha256": "21ae3f36087c630a4c2110360448a7954ab8a67a59e09970df588bebbd49f27e",
+			"version": "1.16.1",
+			"sha256": "b5e0cd5279f56f16619946727cf03ee3952dd66f70de8fd8ff165c94de9fba46",
 			"metadata": {
 				"publisherId": "090804ff-7eb2-4fbd-bb61-583e34f2b070",
 				"displayName": "Posit Assistant"
@@ -352,6 +352,11 @@
 		"https://staging.connect.posit.cloud",
 		"https://posit.co",
 		"https://support.posit.co",
+		"https://docs.posit.co",
+		"https://survey.positron.posit.co",
+		"https://assistant.posit.co",
+		"https://posit.ai",
+		"https://staging.posit.ai",
 		"https://*.cloud.databricks.com",
 		"https://*.azuredatabricks.net",
 		"https://*.gcp.databricks.com",
@@ -429,9 +434,7 @@
 		"mcpConnectorsUrl": "https://api.github.com/copilot-connectors/api/v1",
 		"managedSettingsUrl": "https://api.github.com/copilot_internal/managed_settings"
 	},
-	"extensionsEnabledWithApiProposalVersion": [
-		"GitHub.copilot-chat"
-	],
+	"extensionsEnabledWithApiProposalVersion": [],
 	"extensionEnabledApiProposals": {
 		"ms-vscode.vscode-selfhost-test-provider": [
 			"testObserver",
@@ -592,39 +595,6 @@
 		"GitHub.copilot-nightly": [
 			"inlineCompletionsAdditions"
 		],
-		"GitHub.copilot-chat": [
-			"interactive",
-			"terminalDataWriteEvent",
-			"terminalExecuteCommandEvent",
-			"terminalSelection",
-			"terminalQuickFixProvider",
-			"chatParticipantAdditions",
-			"defaultChatParticipant",
-			"embeddings",
-			"chatVariableResolver",
-			"chatProvider",
-			"mappedEditsProvider",
-			"aiRelatedInformation",
-			"codeActionAI",
-			"findTextInFiles",
-			"textSearchProvider",
-			"activeComment",
-			"commentReveal",
-			"contribSourceControlInputBoxMenu",
-			"contribCommentEditorActionsMenu",
-			"contribCommentThreadAdditionalMenu",
-			"contribCommentsViewThreadMenus",
-			"newSymbolNamesProvider",
-			"findFiles2",
-			"extensionsAny",
-			"authGetSessions",
-			"authLearnMore",
-			"testObserver",
-			"aiTextSearchProvider",
-			"documentFiltersExclusive",
-			"chatParticipantPrivate",
-			"lmTools"
-		],
 		"GitHub.remotehub": [
 			"contribRemoteHelp",
 			"contribMenuBarHome",
@@ -723,10 +693,10 @@
 	],
 	"trustedExtensionAuthAccess": {
 		"github": [
-			"posit.assistant"
+			"posit.assistant",
+			"positron.positron-copilot-completions"
 		],
 		"github-enterprise": [
-			"GitHub.copilot-chat",
 			"posit.assistant"
 		],
 		"posit-workbench": [
@@ -741,6 +711,9 @@
 		],
 		"ms-foundry": [
 			"posit.assistant"
+		],
+		"posit-connect": [
+			"positron.positron-data-driver-pins"
 		],
 		"bedrock": [
 			"positron.authentication",
@@ -851,9 +824,7 @@
 			"type": "light"
 		}
 	],
-	"builtInExtensionsEnabledWithAutoUpdates": [
-		"GitHub.copilot-chat"
-	],
+	"builtInExtensionsEnabledWithAutoUpdates": [],
 	"sessionsWindowAllowedExtensions": [],
 	"voiceWsUrl": "wss://falcon-caas.mai.microsoft.com/voice-code/api/v1/realtime/voice"
 }

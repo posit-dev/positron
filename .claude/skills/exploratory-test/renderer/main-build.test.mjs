@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cachedDaily, ensureCommit, fetchDaily, localMainBuild, mainBuildBrief, platformFor, readMainBuild } from './main-build.mjs';
+import { cachedDaily, commitsBehind, ensureCommit, fetchDaily, isServerBuild, localMainBuild, mainBuildBrief, platformFor, readMainBuild, serverPlatformFor } from './main-build.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
 const BODY = Buffer.from('zip');
@@ -40,11 +40,36 @@ function fakeExtract(file, dir) {
 	chmodSync(join(bin, 'Positron'), 0o755);
 }
 
-test('platformFor maps the two supported platforms', () => {
+test('platformFor maps the three supported platforms', () => {
 	assert.equal(platformFor('darwin', 'arm64'), 'mac/arm64');
 	assert.equal(platformFor('linux', 'x64'), 'deb/x86_64');
-	assert.equal(platformFor('win32', 'x64'), null);
+	assert.equal(platformFor('win32', 'x64'), 'win/x86_64');
+	assert.equal(platformFor('win32', 'arm64'), null);
 });
+
+test('serverPlatformFor maps Linux to the server dailies, and nothing else', () => {
+	assert.deepEqual(
+		[serverPlatformFor('linux', 'x64'), serverPlatformFor('linux', 'arm64'), serverPlatformFor('darwin', 'arm64'), serverPlatformFor('win32', 'x64')],
+		['server/x86_64', 'server/arm64', null, null]);
+	assert.deepEqual([isServerBuild({ platform: 'server/arm64' }), isServerBuild({ platform: 'deb/x86_64' }), isServerBuild(null)], [true, false, false]);
+});
+
+test('fetchDaily unpacks the server daily\'s .tar.gz and finds bin/positron-server', () => withTmpDir('main-build-', async dir => {
+	const src = join(dir, 'src', 'vscode-reh-web-linux-x64', 'bin');
+	mkdirSync(src, { recursive: true });
+	writeFileSync(join(src, 'positron-server'), '#!/bin/sh\n');
+	chmodSync(join(src, 'positron-server'), 0o755);
+	const tarball = join(dir, 'server.tar.gz');
+	execFileSync('tar', ['-czf', tarball, '-C', join(dir, 'src'), 'vscode-reh-web-linux-x64']);
+	const body = readFileSync(tarball);
+	const fetchImpl = async url => url.endsWith('/releases.json')
+		? new Response(JSON.stringify({ version: '2027.01.0-19', url: 'https://cdn.posit.co/positron/dailies/server/x86_64/positron-server-linux-x64-2027.01.0-19.tar.gz', commit: 'c'.repeat(40), sha256hash: sha(body) }))
+		: new Response(body);
+	const out = join(dir, 'out');
+	const build = await fetchDaily({ platform: 'server/x86_64', outDir: out, fetchImpl });
+	assert.equal(build.binary, join(out, 'vscode-reh-web-linux-x64', 'bin', 'positron-server'));
+	assert.ok(!existsSync(join(out, 'positron-server-linux-x64-2027.01.0-19.tar.gz')), 'the download is removed once extracted');
+}));
 
 test('fetchDaily rejects a hash mismatch', () => withTmpDir('main-build-', async dir => {
 	await assert.rejects(
@@ -93,6 +118,14 @@ test('mainBuildBrief names the binary, commit and launch command', () => {
 	assert.ok(brief.includes('git -C /repo grep -q <id> 57b03d33f537a868e49c48c7acd0c59d84f9b453 -- src extensions'));
 });
 
+test('mainBuildBrief launches a server build as Positron Web, with a launcher that has --server', () => {
+	const brief = mainBuildBrief({ version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'server/x86_64', binary: '/m/vscode-reh-web-linux-x64/bin/positron-server' }, { repo: '/repo', base: 'abc', appArgs: '--folder-uri file:///tmp/w --no-sandbox' });
+	assert.match(brief, /- Positron Web server: `\/m\/vscode-reh-web-linux-x64\/bin\/positron-server`/);
+	const launcher = /`(\S+launch\.sh) --web --server \/m\/vscode-reh-web-linux-x64\/bin\/positron-server --pass-env ANTHROPIC_API_KEY -- --folder-uri file:\/\/\/tmp\/w --no-sandbox`/.exec(brief)?.[1];
+	assert.ok(launcher && existsSync(launcher), brief);
+	assert.ok(readFileSync(launcher, 'utf8').includes('--server)'));
+});
+
 test('mainBuildBrief says a failed lookup is not a missing ID', () => {
 	const brief = mainBuildBrief({ version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'mac/arm64', binary: '/b' }, { repo: '/repo', base: 'abc' });
 	assert.match(brief, /exit 0: main has it; exit 1: main lacks it; any other exit: the lookup failed, so record `couldNotRun`/);
@@ -102,6 +135,14 @@ test('mainBuildBrief gives the app arguments when the run knows them', () => {
 	const build = { version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'deb/x86_64', binary: '/b' };
 	assert.match(mainBuildBrief(build, { repo: '/r', base: 'a', appArgs: '--no-sandbox --log debug' }), /--app \/b --pass-env ANTHROPIC_API_KEY -- --no-sandbox --log debug`/);
 	assert.match(mainBuildBrief(build, { repo: '/r', base: 'a' }), /the same launcher flags and app arguments as your PR instance/);
+});
+
+test('mainBuildBrief gives Windows paths with forward slashes, which bash keeps', () => {
+	const build = { version: 'v', commit: 'c'.repeat(40), pubDate: '', platform: 'win/x86_64', binary: 'D:\\a\\main\\Positron.exe' };
+	const brief = mainBuildBrief(build, { repo: 'D:\\a\\positron', base: 'a' });
+	assert.match(brief, /--app D:\/a\/main\/Positron\.exe`/);
+	assert.match(brief, /git -C D:\/a\/positron grep/);
+	assert.doesNotMatch(brief, /\\/);
 });
 
 test('ensureCommit is true for a commit the checkout has, and false for one it cannot fetch', () => withTmpDir('main-commit-', dir => {
@@ -197,3 +238,21 @@ test('cachedDaily keeps a good build when an old one cannot be removed', () => w
 	assert.ok(tried, 'the old build was due for removal');
 	assert.equal(build?.version, '2026.11.0-236');
 }));
+
+test('commitsBehind counts the commits from the daily build to the base', () => {
+	const git = args => args[0] === 'merge-base' ? '' : '12\n';
+	assert.equal(commitsBehind('/r', 'd', 'b', git), 12);
+});
+
+test('commitsBehind is null when the daily build is not an ancestor of the base', () => {
+	const git = args => { if (args[0] === 'merge-base') { throw new Error('exit 1'); } return '3\n'; };
+	assert.equal(commitsBehind('/r', 'd', 'b', git), null);
+});
+
+test('commitsBehind is null when the count is not a number', () => {
+	assert.equal(commitsBehind('/r', 'd', 'b', () => ''), null);
+});
+
+test('commitsBehind is 0 when the base is the daily build commit', () => {
+	assert.equal(commitsBehind('/r', 'd', 'b', args => args[0] === 'merge-base' ? '' : '0\n'), 0);
+});

@@ -10,9 +10,3 @@ export function activate(context: vscode.ExtensionContext) {
 	// We always register the drivers.
 	registerConnectionDrivers(context);
 }
-
-export function deactivate(context: vscode.ExtensionContext) {
-	context.subscriptions.forEach((e) => {
-		e.dispose();
-	});
-}

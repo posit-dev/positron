@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 
 // Other dependencies.
-import { DisposableStore, IDisposable } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore, IDisposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { ILanguageRuntimeResourceUsage } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -76,10 +76,12 @@ export function useResourceUsageHistory(
 		if (session) {
 			disposableStore.add(addResourceUsageListener(session));
 		} else {
+			// The session starts again after each reconnect; listen to it once.
+			const usageListener = disposableStore.add(new MutableDisposable());
 			disposableStore.add(
 				services.runtimeSessionService.onDidStartRuntime(e => {
 					if (e.sessionId === instance.sessionId) {
-						disposableStore.add(addResourceUsageListener(e));
+						usageListener.value = addResourceUsageListener(e);
 					}
 				})
 			);

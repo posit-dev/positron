@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
@@ -45,6 +45,12 @@ test('secretEnv takes credential-shaped names and the listed others, never short
 		USER: 'somebody-long-enough',
 	});
 	assert.deepEqual(found.map(s => s.name), ['DATABRICKS_PAT', 'GITHUB_TOKEN', 'OPENAI_KEY', 'SNOWFLAKE_USER']);
+});
+
+test('secretEnv leaves out the warehouse path prefix the Databricks form shows as a placeholder', () => {
+	const [found] = secretEnv({ DATABRICKS_HTTP_PATH: '/sql/1.0/warehouses/0123abcd4567ef89' });
+	assert.equal(found.value, '0123abcd4567ef89');
+	assert.ok(!showsValue('HTTP Path /sql/1.0/warehouses/<warehouse-id>', found.value));
 });
 
 test('fold ignores case, whitespace and the lookalikes OCR swaps', () => {
@@ -167,6 +173,26 @@ test('scanShots reports a shot OCR cannot read rather than skipping it', () => w
 		throw new Error('unreadable');
 	});
 	assert.deepEqual(results.map(r => r.status), ['unreadable']);
+}));
+
+// A Linux venv's lib64 links to lib: each image once, or removing it twice fails the scan.
+test('scanShots checks a shot reached through a linked folder once', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {
+	mkdirSync(join(dir, '.venv/lib'), { recursive: true });
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, '.venv/lib/bus.png'));
+	symlinkSync('lib', join(dir, '.venv/lib64'));
+	const results = await scanShots(dir, SECRETS, async () => {
+		throw new Error('unreadable');
+	});
+	assert.deepEqual(results.map(r => r.file), [join(dir, '.venv/lib/bus.png')]);
+}));
+
+test('scanShots keeps the real file over a link to it, so removing it removes the image', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, 'real.png'));
+	symlinkSync('real.png', join(dir, 'a.png'));
+	const results = await scanShots(dir, SECRETS, async () => {
+		throw new Error('unreadable');
+	});
+	assert.deepEqual(results.map(r => r.file), [join(dir, 'real.png')]);
 }));
 
 test('scanShots calls a shot a leak when painting does not stop the key reading', () => withShots(['leak.png'], async dir => {

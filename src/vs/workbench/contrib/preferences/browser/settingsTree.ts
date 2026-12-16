@@ -467,13 +467,25 @@ function getShowAddButtonList(dataElement: SettingsTreeSettingElement, listDispl
 	}
 }
 
-export function resolveSettingsTree(tocData: ITOCEntry<string>, coreSettingsGroups: ISettingsGroup[], filter: ITOCFilter | undefined, logService: ILogService): { tree: ITOCEntry<ISetting>; leftoverSettings: Set<ISetting> } {
+// --- Start Positron ---
+// Also returns the hidden entries that claim their settings, in layout order.
+// export function resolveSettingsTree(tocData: ITOCEntry<string>, coreSettingsGroups: ISettingsGroup[], filter: ITOCFilter | undefined, logService: ILogService): { tree: ITOCEntry<ISetting>; leftoverSettings: Set<ISetting> } {
+// 	const allSettings = getFlatSettings(coreSettingsGroups);
+// 	return {
+// 		tree: _resolveSettingsTree(tocData, allSettings, filter, logService),
+// 		leftoverSettings: allSettings
+// 	};
+// }
+export function resolveSettingsTree(tocData: ITOCEntry<string>, coreSettingsGroups: ISettingsGroup[], filter: ITOCFilter | undefined, logService: ILogService): { tree: ITOCEntry<ISetting>; leftoverSettings: Set<ISetting>; hiddenEntries: ITOCEntry<ISetting>[] } {
 	const allSettings = getFlatSettings(coreSettingsGroups);
+	const hiddenEntries: ITOCEntry<ISetting>[] = [];
 	return {
-		tree: _resolveSettingsTree(tocData, allSettings, filter, logService),
-		leftoverSettings: allSettings
+		tree: _resolveSettingsTree(tocData, allSettings, filter, logService, hiddenEntries),
+		leftoverSettings: allSettings,
+		hiddenEntries
 	};
 }
+// --- End Positron ---
 
 export function resolveConfiguredUntrustedSettings(groups: ISettingsGroup[], target: SettingsTarget, languageFilter: string | undefined, configurationService: IWorkbenchConfigurationService): ISetting[] {
 	const allSettings = getFlatSettings(groups);
@@ -566,13 +578,37 @@ export async function createTocTreeForExtensionSettings(extensionService: IExten
 	});
 }
 
-function _resolveSettingsTree(tocData: ITOCEntry<string>, allSettings: Set<ISetting>, filter: ITOCFilter | undefined, logService: ILogService): ITOCEntry<ISetting> {
+// --- Start Positron ---
+// Collects the hidden entries that claim their settings (`claimWhenHidden`), so
+// the caller can still order those settings in search results.
+// function _resolveSettingsTree(tocData: ITOCEntry<string>, allSettings: Set<ISetting>, filter: ITOCFilter | undefined, logService: ILogService): ITOCEntry<ISetting> {
+function _resolveSettingsTree(tocData: ITOCEntry<string>, allSettings: Set<ISetting>, filter: ITOCFilter | undefined, logService: ILogService, hiddenEntries: ITOCEntry<ISetting>[] = []): ITOCEntry<ISetting> {
+	// --- End Positron ---
 	let children: ITOCEntry<ISetting>[] | undefined;
 	if (tocData.children) {
+		// --- Start Positron ---
+		// Resolve hidden entries that set `claimWhenHidden` too, so they claim
+		// their settings and keep them out of the leftovers (which are logged as
+		// missing from the layout), then keep them out of the tree. The filter
+		// only decides what is shown (it drops advanced settings), and hidden
+		// entries show nothing, so they claim every setting they match.
+		// children = tocData.children
+		// 	.filter(child => child.hide !== true)
+		// 	.map(child => _resolveSettingsTree(child, allSettings, filter, logService))
+		// 	.filter(child => child.children?.length || child.settings?.length);
 		children = tocData.children
-			.filter(child => child.hide !== true)
-			.map(child => _resolveSettingsTree(child, allSettings, filter, logService))
+			.filter(child => child.hide !== true || child.claimWhenHidden === true)
+			.map(child => ({ hide: child.hide, resolved: _resolveSettingsTree(child, allSettings, child.hide === true ? undefined : filter, logService, hiddenEntries) }))
+			.filter(({ hide, resolved }) => {
+				if (hide === true) {
+					hiddenEntries.push(resolved);
+					return false;
+				}
+				return true;
+			})
+			.map(({ resolved }) => resolved)
 			.filter(child => child.children?.length || child.settings?.length);
+		// --- End Positron ---
 	}
 
 	let settings: ISetting[] | undefined;

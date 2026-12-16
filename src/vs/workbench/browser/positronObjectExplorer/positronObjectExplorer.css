@@ -21,6 +21,11 @@
 	min-height: 0;
 }
 
+.positron-object-explorer .object-explorer-text-exemplar {
+	position: absolute;
+	visibility: hidden;
+}
+
 .positron-object-explorer .positron-tree-row:not(.selected):hover {
 	background-color: var(--vscode-list-hoverBackground);
 }

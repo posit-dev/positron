@@ -18,7 +18,7 @@ import { Checkbox } from '../../../../browser/positronComponents/positronModalDi
 import { IPlotSize } from '../../../../services/positronPlots/common/sizingPolicy.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
 import { linkedHeight, linkedWidth, ratioOf } from './aspectRatioLock.js';
-import { MAX_PLOT_SIZE, MIN_PLOT_SIZE, parsePlotDimension, PlotSizeError, resizeFromDrag, TYPED_SIZE_DELAY_MS } from './plotSizeLimits.js';
+import { MAX_PLOT_SIZE, MIN_PLOT_SIZE, parsePlotDimension, PlotSizeError, PlotSizeUnit, resizeFromDrag, TYPED_SIZE_DELAY_MS } from './plotSizeLimits.js';
 
 /** The state of the preview drawing, as shown under the size boxes. */
 export type PlotPreviewStatus = 'idle' | 'waiting' | 'drawing' | 'failed' | 'unavailable';
@@ -40,12 +40,14 @@ function useDelayedFlag(active: boolean, delayMs: number): boolean {
 	return active && shown;
 }
 
-/** What made a size change: typing in the size boxes, or the drag handle. */
-export type PlotSizeCommitSource = 'typed' | 'drag';
+/** What made a size change: typing in the size boxes, the drag handle, or the host through `setSize`. */
+export type PlotSizeCommitSource = 'typed' | 'drag' | 'set';
 
 export interface PlotSizeEditorHandle {
 	/** Commits a typed size or handle key resize still waiting on its timer. */
 	commitPending: () => void;
+	/** Shows and commits a size the host chose, e.g. a page size preset. A kept aspect ratio becomes the new size's. */
+	setSize: (size: IPlotSize) => void;
 }
 
 export interface PlotSizeEditorProps {
@@ -58,6 +60,8 @@ export interface PlotSizeEditorProps {
 	maxDragSize: IPlotSize;
 	/** The largest valid width or height; defaults to MAX_PLOT_SIZE. */
 	maxSize?: number;
+	/** Shows sizes in this unit instead of pixels. Sizes passed in and out, and maxSize, are then in its steps. */
+	unit?: PlotSizeUnit;
 	/** The multiplier from the size to the drawn image's pixels; defaults to 1. */
 	resolution?: number;
 	/** Extra controls shown after the size boxes, on the same row. */
@@ -81,8 +85,11 @@ export interface PlotSizeEditorProps {
 	fixed?: PlotSizeEditorFixedSize;
 	/** Holds the size while a save or copy waits: the boxes turn read-only, the handle and keep-ratio off. */
 	locked?: boolean;
-	/** The note shown when the preview is scaled down to fit; defaults to Copy's wording. */
-	scaledNote?: (size: IPlotSize, resolution: number) => string;
+	/**
+	 * The note shown when the preview is scaled down to fit; defaults to Copy's wording. Returning
+	 * undefined shows no note.
+	 */
+	scaledNote?: (size: IPlotSize, resolution: number) => string | undefined;
 	ref?: React.Ref<PlotSizeEditorHandle>;
 }
 
@@ -103,14 +110,18 @@ const FRAME_BORDER = 1;
 
 const sameSize = (a: IPlotSize, b: IPlotSize) => a.width === b.width && a.height === b.height;
 
-const errorMessage = (error: PlotSizeError | undefined, max: number): string | undefined => {
+const errorMessage = (error: PlotSizeError | undefined, min: number, max: number, unit: PlotSizeUnit | undefined): string | undefined => {
 	switch (error) {
 		case 'empty':
 			return localize('positron.plotSizeEditor.emptyError', "Enter a number.");
 		case 'tooSmall':
-			return localize('positron.plotSizeEditor.tooSmallError', "Enter at least {0} px.", MIN_PLOT_SIZE);
+			return unit
+				? localize('positron.plotSizeEditor.tooSmallErrorUnit', "Enter at least {0} {1}.", min / unit.stepsPerUnit, unit.label)
+				: localize('positron.plotSizeEditor.tooSmallError', "Enter at least {0} px.", min);
 		case 'tooLarge':
-			return localize('positron.plotSizeEditor.tooLargeError', "Enter at most {0} px.", max);
+			return unit
+				? localize('positron.plotSizeEditor.tooLargeErrorUnit', "Enter at most {0} {1}.", max / unit.stepsPerUnit, unit.label)
+				: localize('positron.plotSizeEditor.tooLargeError', "Enter at most {0} px.", max);
 		default:
 			return undefined;
 	}
@@ -120,9 +131,9 @@ const errorMessage = (error: PlotSizeError | undefined, max: number): string | u
 const fixedValue = (value: number, unit: string) => localize('positron.plotSizeEditor.fixedValue', "{0} {1}", value, unit);
 
 /** Gets the typed size, if both boxes hold a valid size. */
-const typedSize = (widthText: string, heightText: string, max: number): IPlotSize | undefined => {
-	const width = parsePlotDimension(widthText, max);
-	const height = parsePlotDimension(heightText, max);
+const typedSize = (widthText: string, heightText: string, max: number, min: number, stepsPerUnit: number): IPlotSize | undefined => {
+	const width = parsePlotDimension(widthText, max, min, stepsPerUnit);
+	const height = parsePlotDimension(heightText, max, min, stepsPerUnit);
 	if (width.error || height.error || width.value === undefined || height.value === undefined) {
 		return undefined;
 	}
@@ -157,8 +168,14 @@ const copyScaledNote = (size: IPlotSize, resolution: number) => resolution === 1
  */
 export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const maxSize = props.maxSize ?? MAX_PLOT_SIZE;
-	const [widthText, setWidthText] = useState(() => String(props.initialSize.width));
-	const [heightText, setHeightText] = useState(() => String(props.initialSize.height));
+	const minSize = props.unit?.min ?? MIN_PLOT_SIZE;
+	const stepsPerUnit = props.unit?.stepsPerUnit ?? 1;
+	/** The text a size box shows for a value in pixels or steps, e.g. 8.27 for 827 steps of 0.01 in. */
+	const toText = (value: number) => String(value / stepsPerUnit);
+	const parse = (text: string) => parsePlotDimension(text, maxSize, minSize, stepsPerUnit);
+	const typed = (widthValue: string, heightValue: string) => typedSize(widthValue, heightValue, maxSize, minSize, stepsPerUnit);
+	const [widthText, setWidthText] = useState(() => toText(props.initialSize.width));
+	const [heightText, setHeightText] = useState(() => toText(props.initialSize.height));
 	// The aspect ratio (width / height) kept while resizing, or undefined when unlocked.
 	const [lockedRatio, setLockedRatio] = useState<number | undefined>(
 		() => props.keepRatio ? ratioOf(props.initialSize.width, props.initialSize.height) : undefined
@@ -193,8 +210,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 
 	useEffect(() => () => clearTimeout(timerRef.current), []);
 
-	const width = parsePlotDimension(widthText, maxSize);
-	const height = parsePlotDimension(heightText, maxSize);
+	const width = parse(widthText);
+	const height = parse(heightText);
 	const valid = !width.error && !height.error;
 
 	const clearTimer = () => {
@@ -222,8 +239,8 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	};
 
 	const setBoxes = (size: IPlotSize) => {
-		setWidthText(String(size.width));
-		setHeightText(String(size.height));
+		setWidthText(toText(size.width));
+		setHeightText(toText(size.height));
 	};
 
 	// Typing.
@@ -240,7 +257,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		if (fixed) {
 			return;
 		}
-		const size = typedSize(widthText, heightText, maxSize);
+		const size = typed(widthText, heightText);
 		if (size) {
 			commit(size, 'typed');
 		} else {
@@ -250,24 +267,24 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 
 	const updateWidth = (text: string) => {
 		let linkedText = heightText;
-		const value = parsePlotDimension(text).value;
+		const value = parse(text).value;
 		if (lockedRatio !== undefined && value !== undefined) {
-			linkedText = String(linkedHeight(value, lockedRatio));
+			linkedText = toText(linkedHeight(value, lockedRatio));
 		}
 		setWidthText(text);
 		setHeightText(linkedText);
-		scheduleTypedCommit(typedSize(text, linkedText, maxSize));
+		scheduleTypedCommit(typed(text, linkedText));
 	};
 
 	const updateHeight = (text: string) => {
 		let linkedText = widthText;
-		const value = parsePlotDimension(text).value;
+		const value = parse(text).value;
 		if (lockedRatio !== undefined && value !== undefined) {
-			linkedText = String(linkedWidth(value, lockedRatio));
+			linkedText = toText(linkedWidth(value, lockedRatio));
 		}
 		setHeightText(text);
 		setWidthText(linkedText);
-		scheduleTypedCommit(typedSize(linkedText, text, maxSize));
+		scheduleTypedCommit(typed(linkedText, text));
 	};
 
 	const pairKeyDownHandler = (e: React.KeyboardEvent) => {
@@ -286,7 +303,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			return;
 		}
 		maxSizeRef.current = maxSize;
-		const size = typedSize(widthText, heightText, maxSize);
+		const size = typed(widthText, heightText);
 		if (size && !fixed && !dragRef.current && !keyResizeRef.current) {
 			commit(size, 'typed');
 		}
@@ -301,7 +318,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	};
 
 	// The ratio a new lock would capture from the current size, if the size is valid.
-	const currentSize = typedSize(widthText, heightText, maxSize);
+	const currentSize = typed(widthText, heightText);
 	const currentRatio = currentSize ? ratioOf(currentSize.width, currentSize.height) : undefined;
 
 	// A size that just failed to draw would fail again on Copy; typing another size allows it.
@@ -319,9 +336,10 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			clearTimer();
 			dragRef.current = undefined;
 			setLiveSize(undefined);
-			setBoxes(lastCommittedRef.current);
+			setWidthText(String(lastCommittedRef.current.width / stepsPerUnit));
+			setHeightText(String(lastCommittedRef.current.height / stepsPerUnit));
 		}
-	}, [fixed]);
+	}, [fixed, stepsPerUnit]);
 
 	const keepRatioChangedHandler = (checked: boolean) => {
 		setLockedRatio(checked ? currentRatio : undefined);
@@ -337,6 +355,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		: liveSize ? fitWithin(scaleBy(liveSize, liveScale), props.maxDragSize) : areaSize;
 	const frameSize = fitWithin(shownSize, shownArea);
 	const scaled = !liveSize && !sameSize(frameSize, lastCommitted);
+	const scaledNote = !fixed && scaled && valid
+		? (props.scaledNote ?? copyScaledNote)(lastCommitted, props.resolution ?? 1)
+		: undefined;
 
 	const onAreaSizeChangeRef = useRef(props.onAreaSizeChange);
 	useEffect(() => {
@@ -373,7 +394,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 	const dragSize = (e: React.PointerEvent) => {
 		const drag = dragRef.current!;
 		const max = { width: Math.floor(props.maxDragSize.width / drag.scale), height: Math.floor(props.maxDragSize.height / drag.scale) };
-		return resizeFromDrag(drag.start, (e.clientX - drag.x) / drag.scale, (e.clientY - drag.y) / drag.scale, lockedRatio, max);
+		return resizeFromDrag(drag.start, (e.clientX - drag.x) / drag.scale, (e.clientY - drag.y) / drag.scale, lockedRatio, max, minSize);
 	};
 
 	const pointerMoveHandler = (e: React.PointerEvent) => {
@@ -424,7 +445,9 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		if (size) {
 			setLiveSize(undefined);
 			commit(size, 'drag', keyScaleRef.current);
-			status(localize('positron.plotSizeEditor.sizeAnnouncement', "{0} x {1}", size.width, size.height));
+			status(props.unit
+				? localize('positron.plotSizeEditor.sizeAnnouncementUnit', "{0} x {1} {2}", toText(size.width), toText(size.height), props.unit.label)
+				: localize('positron.plotSizeEditor.sizeAnnouncement', "{0} x {1}", size.width, size.height));
 		}
 	};
 
@@ -439,6 +462,18 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			} else {
 				commitTypedNow();
 			}
+		},
+		setSize: (size: IPlotSize) => {
+			if (dragRef.current) {
+				return;
+			}
+			clearTimer();
+			setLiveSize(undefined);
+			setBoxes(size);
+			if (lockedRatio !== undefined) {
+				setLockedRatio(ratioOf(size.width, size.height));
+			}
+			commit(size, 'set');
 		},
 	}));
 
@@ -463,7 +498,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 		}
 		e.preventDefault();
 		// Keys step from the real size, so they work on sizes larger than maxDragSize.
-		const size = resizeFromDrag(shownSize, delta[0], delta[1], lockedRatio, { width: maxSize, height: maxSize });
+		const size = resizeFromDrag(shownSize, delta[0], delta[1], lockedRatio, { width: maxSize, height: maxSize }, minSize);
 		if (!keyResizeRef.current) {
 			keyScaleRef.current = fitScale(lastCommitted, areaSize);
 			setLiveScale(keyScaleRef.current);
@@ -498,25 +533,28 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 				{/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
 				<div ref={pairRef} className={fixed ? 'plot-size-pair fixed' : 'plot-size-pair'} onBlur={pairBlurHandler} onKeyDown={pairKeyDownHandler}>
 					<LabeledTextInput
-						errorMsg={fixed ? undefined : errorMessage(width.error, maxSize)}
+						errorMsg={fixed ? undefined : errorMessage(width.error, minSize, maxSize, props.unit)}
 						label={localize('positron.plotSizeEditor.width', "Width")}
-						max={maxSize}
-						min={MIN_PLOT_SIZE}
+						max={maxSize / stepsPerUnit}
+						min={minSize / stepsPerUnit}
 						readOnly={fixed || props.locked}
+						step={1 / stepsPerUnit}
 						type={fixed ? 'text' : 'number'}
 						value={props.fixed ? fixedValue(props.fixed.width, props.fixed.unit) : widthText}
 						onChange={e => updateWidth(e.target.value)}
 					/>
 					<LabeledTextInput
-						errorMsg={fixed ? undefined : errorMessage(height.error, maxSize)}
+						errorMsg={fixed ? undefined : errorMessage(height.error, minSize, maxSize, props.unit)}
 						label={localize('positron.plotSizeEditor.height', "Height")}
-						max={maxSize}
-						min={MIN_PLOT_SIZE}
+						max={maxSize / stepsPerUnit}
+						min={minSize / stepsPerUnit}
 						readOnly={fixed || props.locked}
+						step={1 / stepsPerUnit}
 						type={fixed ? 'text' : 'number'}
 						value={props.fixed ? fixedValue(props.fixed.height, props.fixed.unit) : heightText}
 						onChange={e => updateHeight(e.target.value)}
 					/>
+					{props.unit && !fixed && <span className='plot-size-unit'>{props.unit.label}</span>}
 				</div>
 				{props.children}
 			</div>
@@ -582,9 +620,7 @@ export const PlotSizeEditor = (props: PlotSizeEditorProps) => {
 			</div>
 			{errorNote && <div className='plot-size-failed-note'>{errorNote}</div>}
 			{!errorNote && waitingNote && <div className='plot-size-waiting-note'>{waitingNote}</div>}
-			{!errorNote && !waitingNote && !fixed && scaled && valid && <div className='plot-size-scaled-note'>
-				{(props.scaledNote ?? copyScaledNote)(lastCommitted, props.resolution ?? 1)}
-			</div>}
+			{!errorNote && !waitingNote && scaledNote && <div className='plot-size-scaled-note'>{scaledNote}</div>}
 		</div>
 	);
 };

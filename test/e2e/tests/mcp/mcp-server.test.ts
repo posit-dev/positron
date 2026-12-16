@@ -23,25 +23,49 @@ test.use({
 });
 
 /**
- * Reads the endpoint and token Positron published for this window, by way of
- * the command that puts them on the clipboard. This is the same pair an agent
- * finds in an integrated terminal's environment.
+ * Reads one variable from the copied connection details: POSIX `export NAME=value`, or
+ * PowerShell `$env:NAME = 'value'` on Windows.
+ *
+ * @param details The copied details.
+ * @param name The variable's name.
+ * @returns The value, if the details set it.
+ */
+function connectionDetail(details: string, name: string): string | undefined {
+	return details.match(new RegExp(`${name}\\s*=\\s*'?(?<value>[^'\\s]+)`))?.groups?.value;
+}
+
+/**
+ * Reads the endpoint and token Positron published for this window, by copying them from the
+ * connection details dialog. This is the same pair an agent finds in an integrated terminal's
+ * environment.
  *
  * @param app The running application.
  * @returns A client bound to this window's MCP server.
  */
 async function connectAgent(app: Application): Promise<McpTestClient> {
 	await app.workbench.clipboard.clearClipboard();
-	await app.workbench.quickaccess.runCommand('positron.mcp.copyConnectionDetails');
+
+	// The dialog only opens once the workspace is registered, which may still be under way.
+	const dialog = app.code.driver.currentPage.getByRole('dialog', { name: 'Connect Another Agent' });
+	await expect(async () => {
+		await app.workbench.quickaccess.runCommand('positron.mcp.showConnectionDetails');
+		await expect(dialog).toBeVisible({ timeout: 2000 });
+	}, 'MCP connection details dialog').toPass({ timeout: 30000 });
+
+	await dialog.locator('label').filter({ hasText: 'Environment Variables' }).click();
+	await expect(dialog.getByRole('radio', { name: 'Environment Variables' })).toBeChecked();
+	await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
 
 	let details = '';
 	await expect(async () => {
 		details = (await app.workbench.clipboard.getClipboardText()) ?? '';
 		expect(details).toContain('POSITRON_MCP_URL');
 	}, 'MCP connection details on the clipboard').toPass({ timeout: 30000 });
+	await app.code.driver.currentPage.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
 
-	const url = details.match(/POSITRON_MCP_URL=(\S+)/)?.[1];
-	const token = details.match(/POSITRON_MCP_TOKEN=(\S+)/)?.[1];
+	const url = connectionDetail(details, 'POSITRON_MCP_URL');
+	const token = connectionDetail(details, 'POSITRON_MCP_TOKEN');
 	if (!url || !token) {
 		throw new Error(`Could not read the MCP connection details: ${details}`);
 	}
@@ -196,8 +220,7 @@ test.describe('MCP Server', {
 		const agent = await connectAgent(app);
 		// Reach the same endpoint the real client is using, with a token that
 		// was never issued.
-		const url = ((await app.workbench.clipboard.getClipboardText()) ?? '')
-			.match(/POSITRON_MCP_URL=(\S+)/)?.[1];
+		const url = connectionDetail((await app.workbench.clipboard.getClipboardText()) ?? '', 'POSITRON_MCP_URL');
 		expect(url).toBeTruthy();
 
 		const impostor = new McpTestClient(url!, 'f'.repeat(64));
@@ -207,6 +230,21 @@ test.describe('MCP Server', {
 		expect(await agent.listTools()).toContain('execute_code');
 	});
 });
+
+/**
+ * The environment an agent started outside Positron gives the bridge. Without
+ * the variables a Positron terminal exports, the bridge has to find the
+ * workspace from the directory the agent runs in, and the connections
+ * directory from the launcher's arguments. appEnv also keeps CI secrets away
+ * from the bridge and the app it starts.
+ */
+function bridgeEnv(): NodeJS.ProcessEnv {
+	return appEnv(process.env, {
+		POSITRON_MCP_URL: undefined,
+		POSITRON_MCP_TOKEN: undefined,
+		POSITRON_MCP_CONNECTIONS: undefined,
+	});
+}
 
 // Runs on Windows too, where the launcher is a batch file run by cmd.exe
 // rather than a shell script run by /bin/sh.
@@ -222,16 +260,7 @@ test.describe('MCP Server over stdio', {
 		// The launcher, handed to its shell, is all an agent needs to be told to start.
 		expect(path.parse(args[args.length - 1]).name).toBe('positron-mcp');
 
-		// Without the variables a Positron terminal exports, the bridge has
-		// to find the workspace from the directory the agent runs in, and
-		// the connections directory from the launcher's arguments. appEnv also
-		// keeps CI secrets away from the bridge and the app it starts.
-		const env = appEnv(process.env, {
-			POSITRON_MCP_URL: undefined,
-			POSITRON_MCP_TOKEN: undefined,
-			POSITRON_MCP_CONNECTIONS: undefined,
-		});
-		const agent = new McpStdioClient(command, args, app.workspacePathOrFolder, env, 'codex');
+		const agent = new McpStdioClient(command, args, app.workspacePathOrFolder, bridgeEnv(), 'codex');
 		try {
 			await agent.initialize();
 			expect(await agent.listTools()).toContain('execute_code');
@@ -242,6 +271,40 @@ test.describe('MCP Server over stdio', {
 			expect(result.isError).not.toBe(true);
 			expect(toolResultText(result)).toContain('hello over stdio');
 			await app.workbench.console.waitForConsoleContents('hello over stdio', { exact: true });
+		} finally {
+			agent.close();
+		}
+	});
+
+	test('Python - An agent configured by hand from the copied stdio config connects', { tag: [tags.PYTHON] }, async function ({ app, python }) {
+		await connectAgent(app);
+		await app.workbench.clipboard.clearClipboard();
+		await app.workbench.quickaccess.runCommand('positron.mcp.configureAgent', { keepOpen: true });
+		await app.workbench.quickInput.waitForQuickInputOpened();
+		await app.workbench.quickInput.type('Other');
+		await app.workbench.quickInput.selectQuickInputElementContaining('Other Agent');
+
+		// The dialog opens on the stdio method.
+		const dialog = app.code.driver.currentPage.getByRole('dialog', { name: 'Connect Another Agent' });
+		await expect(dialog.getByRole('radio', { name: 'Stdio (Recommended)' })).toBeChecked();
+		await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+		await expect(dialog.getByRole('status')).toHaveText('Copied');
+
+		let config = '';
+		await expect(async () => {
+			config = (await app.workbench.clipboard.getClipboardText()) ?? '';
+			expect(config).toContain('mcpServers');
+		}, 'stdio server config on the clipboard').toPass({ timeout: 30000 });
+
+		const { command, args } = JSON.parse(config).mcpServers.positron;
+		expect(path.parse(args[args.length - 1]).name).toBe('positron-mcp');
+		await app.code.driver.currentPage.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+
+		const agent = new McpStdioClient(command, args, app.workspacePathOrFolder, bridgeEnv(), 'other');
+		try {
+			await agent.initialize();
+			expect(await agent.listTools()).toContain('execute_code');
 		} finally {
 			agent.close();
 		}

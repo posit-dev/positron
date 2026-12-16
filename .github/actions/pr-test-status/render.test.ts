@@ -154,6 +154,14 @@ test('renderRequiredSummary normal run', () => {
 	assert.strictEqual(renderRequiredSummary([job('resolve PR 17', 'success'), job('unit / run-1', 'success')]), RERUN + '\n');
 });
 
+test('renderRequiredSummary names failed jobs outside the lanes', () => {
+	const publish = job('e2e / electron-publish', 'failure');
+	assert.strictEqual(renderRequiredSummary([job('resolve PR 17', 'success'), job('e2e / electron', 'success'), publish, job('e2e / chromium-publish', 'success')]), [
+		`A job outside the test lanes failed: \`e2e / electron-publish\` - [log](${publish.html_url})`, '',
+		RERUN, '',
+	].join('\n'));
+});
+
 test('names are sanitized into code spans; empty names become (unnamed)', () => {
 	const r = results({ failed: 1, failures: [{ file: 'a`.ts', title: 'Run `evil` tests' }] });
 	const j = job('unit / run-1', 'failure');

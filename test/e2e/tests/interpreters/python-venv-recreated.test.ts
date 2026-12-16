@@ -36,7 +36,9 @@ test.describe('Python Venv Recreated Outside Positron', {
 	test.skip(process.env.IS_OPENSUSE === 'true', 'Skip on openSuse');
 
 	test('Recreated venv stays in the session picker', async function ({ app, openFolder, sessions }) {
-		const workspace = path.join(os.tmpdir(), 'vscsmoke', 'test-files', 'venv-recreate-test');
+		// Kept outside the shared test-files workspace: other specs open that folder, and a
+		// .venv appearing there changes which Python they recommend and start.
+		const workspace = path.join(os.tmpdir(), 'vscsmoke', 'venv-recreate-test');
 		const venvPath = path.join(workspace, '.venv');
 		const createVenv = () => execFileAsync('python3', ['-m', 'venv', '--without-pip', venvPath]);
 		const venvListed = async () => {
@@ -48,7 +50,7 @@ test.describe('Python Venv Recreated Outside Positron', {
 		await createVenv();
 
 		try {
-			await openFolder('test-files/venv-recreate-test');
+			await openFolder('venv-recreate-test');
 			await sessions.expectNoStartUpMessaging();
 			await sessions.start('python');
 			await expect.poll(venvListed, { timeout: 60000 }).toBe(true);

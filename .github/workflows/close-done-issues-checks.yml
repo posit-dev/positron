@@ -1,12 +1,12 @@
 name: Close Done Issues Checks
 
-# Unit tests for the Close Done Issues workflow's script.
+# Unit tests for the script of the Close Done Issues workflow, which runs in posit-dev/positron-builds.
 
 on:
   pull_request:
     paths:
       - '.github/scripts/close-done-issues*.mts'
-      - '.github/workflows/close-done-issues*.yml'
+      - '.github/workflows/close-done-issues-checks.yml'
 
 permissions:
   contents: read

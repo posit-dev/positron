@@ -13,9 +13,10 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from './positronDataConnectionsConfiguration.js';
 import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IDataConnectionInstance } from '../../../services/positronDataConnections/common/interfaces/dataConnectionInstance.js';
-import { IPositronDataConnectionsService } from '../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
+import { IPositronDataConnectionsService, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../../services/positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { getDataConnectionCode, getDataConnectionDetails, getDataConnectionLineage, getDataConnectionSchema, getDataConnections } from './positronDataConnectionsCommands.js';
 import { showHiddenDataConnections } from './showHiddenDataConnections.js';
+import { groupBesideSetupPage } from '../../../browser/positronSetupPage/positronSetupPage.js';
 
 // The Command Palette category these actions appear under.
 const CATEGORY = localize2('positron.dataConnections.category', 'Data Connections');
@@ -58,7 +59,7 @@ async function showPayload(editorService: IEditorService, payload: unknown): Pro
 		contents: JSON.stringify(payload, null, 2),
 		languageId: 'json',
 		options: { pinned: true },
-	} satisfies IUntitledTextResourceEditorInput);
+	} satisfies IUntitledTextResourceEditorInput, groupBesideSetupPage(editorService, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID));
 }
 
 /**

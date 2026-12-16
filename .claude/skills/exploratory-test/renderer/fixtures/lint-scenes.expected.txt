@@ -9,6 +9,12 @@ report: Finding 1 has no impact; say in one or two sentences who runs into it, w
 report: Finding 1 impact is 51 words; keep it to two sentences of 50 words or fewer
 report: Finding 1 impact has 3 sentences; keep it to two sentences of 50 words or fewer
 
+==== a Cause that calls the code deliberate, unless the finding is marked intended
+report: Finding 1 cause says "on purpose"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set `byDesign` to it; a source that only hints at it leaves the finding a bug; if the code is deliberate but this effect of it is not, reword the Cause to say what the code was added for and what it does here instead
+
+==== a Cause that says the code is not deliberate is clean
+(none)
+
 ==== a two-sentence impact within the limit is clean
 (none)
 
@@ -534,6 +540,10 @@ report, exthost log as the main process
   -> report: Finding 1 evidence credits logs/1-exthost.log:5 to Main process, but that file is the extension host's log; name the process that wrote it
 report, a log whose name says nothing
   -> (none)
+report, a web run's browser log as the browser
+  -> (none)
+report, a web run's browser log as the main process
+  -> report: Finding 1 evidence credits logs/1-browser.log:5 to Main process, but that file is the browser's log; name the process that wrote it
 
 ==== Evidence holds Positron log lines only: no notes, no agent files
 report: Finding 1 evidence has a note ("so nothing resolved the new path"); evidence is log lines only, so state it in observed or cause

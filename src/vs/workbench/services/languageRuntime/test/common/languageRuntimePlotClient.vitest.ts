@@ -14,7 +14,7 @@ import { IPositronPlotSizingPolicy } from '../../../positronPlots/common/sizingP
 import { PlotSizingPolicyAuto } from '../../../positronPlots/common/sizingPolicyAuto.js';
 import { PlotSizingPolicyFill } from '../../../positronPlots/common/sizingPolicyFill.js';
 import { PlotSizingPolicyIntrinsic } from '../../../positronPlots/common/sizingPolicyIntrinsic.js';
-import { PlotRenderFormat, PlotResult, PlotSize, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
+import { PlotRenderFormat, PlotResult, PlotSize, PlotUnit, ShowEvent, UpdateEvent, IntrinsicSize } from '../../common/positronPlotComm.js';
 import { DeferredRender, IOneTimeRender, IRenderedPlot, RenderRequest } from '../../common/positronPlotRenderQueue.js';
 
 describe('Positron - PlotClientInstance', () => {
@@ -34,6 +34,11 @@ describe('Positron - PlotClientInstance', () => {
 			mime_type: 'image/png',
 			settings: { size, pixel_ratio: 1, format: PlotRenderFormat.Png },
 		};
+	}
+
+	/** Build the runtime's answer to a render. */
+	function rendered(data: string, size: PlotSize = { width: 100, height: 100 }): IRenderedPlot {
+		return { uri: `data:image/png;base64,${data}`, size, pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0 };
 	}
 
 	function createPlotClient(
@@ -71,6 +76,16 @@ describe('Positron - PlotClientInstance', () => {
 		getIntrinsicSize = vi.fn(() => Promise.resolve(undefined));
 	});
 
+	it('carries the pre-render\'s pixels per inch onto lastRender', () => {
+		const client = createPlotClient({ pre_render: { ...preRender('AAAA'), pixels_per_inch: 200 } });
+		expect(client.lastRender?.pixelsPerInch).toBe(200);
+	});
+
+	it('leaves pixels per inch unset when the pre-render has none', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+		expect(client.lastRender?.pixelsPerInch).toBeUndefined();
+	});
+
 	it('renderOnce does not change lastRender or fire events', async () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA') });
 		const before = client.lastRender;
@@ -93,7 +108,17 @@ describe('Positron - PlotClientInstance', () => {
 		client.renderOnce({ width: 640.7, height: 480.2 }, 2);
 
 		expect(renderOnceSpy).toHaveBeenCalledWith({
-			size: { width: 640, height: 480 }, pixel_ratio: 2, format: PlotRenderFormat.Png,
+			size: { width: 640, height: 480 }, unit: PlotUnit.Pixels, pixel_ratio: 2, format: PlotRenderFormat.Png,
+		});
+	});
+
+	it('renderOnce sends an inch size as given, with its unit', () => {
+		const client = createPlotClient({ pre_render: preRender('AAAA') });
+
+		client.renderOnce({ width: 7.25, height: 5.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+
+		expect(renderOnceSpy).toHaveBeenCalledWith({
+			size: { width: 7.25, height: 5.5 }, unit: PlotUnit.Inches, pixel_ratio: 1, format: PlotRenderFormat.Pdf,
 		});
 	});
 
@@ -102,7 +127,7 @@ describe('Positron - PlotClientInstance', () => {
 
 		client.renderOnce(undefined, 1, PlotRenderFormat.Svg);
 
-		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, pixel_ratio: 1, format: PlotRenderFormat.Svg });
+		expect(renderOnceSpy).toHaveBeenCalledWith({ size: undefined, unit: PlotUnit.Pixels, pixel_ratio: 1, format: PlotRenderFormat.Svg });
 	});
 
 	it('onDidShowPlot only fires a complete render when the pre-render URI changed', () => {
@@ -126,9 +151,9 @@ describe('Positron - PlotClientInstance', () => {
 		};
 		const client = createPlotClient({ pre_render: intrinsic });
 
-		const rendered = await client.render(undefined, 1);
+		const result = await client.render(undefined, 1);
 
-		expect(rendered.uri).toBe('data:image/png;base64,AAAA');
+		expect(result.uri).toBe('data:image/png;base64,AAAA');
 		expect(renderSpy).not.toHaveBeenCalled();
 	});
 
@@ -154,6 +179,32 @@ describe('Positron - PlotClientInstance', () => {
 
 		expect(renderSpy).not.toHaveBeenCalled();
 		expect(client.lastRender?.uri).toBe('data:image/png;base64,BBBB');
+	});
+
+	// The show must not settle the render in flight with its own image.
+	it('shows the runtime\'s answer to a render in flight when the figure changed after a show event', async () => {
+		const client = createPlotClient({});
+		const viewRender = client.render({ width: 100, height: 100 }, 1);
+		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
+
+		showPlotEmitter.fire({ pre_render: preRender('BBBB') });
+		// The cell drew more after the show, and nothing else redraws the figure (plt.ioff()).
+		renderSpy.mock.calls[0][0].complete(rendered('CCCC'));
+
+		expect((await viewRender).uri).toBe('data:image/png;base64,CCCC');
+		expect(client.lastRender?.uri).toBe('data:image/png;base64,CCCC');
+	});
+
+	it('does not send a render cancelled while it waits to be sent', async () => {
+		const client = createPlotClient({});
+		const pending = client.render({ width: 400, height: 300 }, 1);
+
+		// The plot closes before the render's timer fires.
+		closeEmitter.fire();
+
+		await expect(pending).rejects.toThrow('Canceled');
+		await timeout(0);
+		expect(renderSpy).not.toHaveBeenCalled();
 	});
 
 	/** Render a Save Plot preview that finishes, as the save dialog does. */
@@ -256,10 +307,7 @@ describe('Positron - PlotClientInstance', () => {
 		// Asking for the saved image's size must ask R again, not reuse the old image.
 		const redraw = client.render({ width: 100, height: 100 }, 1);
 		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(2));
-		const current: IRenderedPlot = {
-			uri: 'data:image/png;base64,CCCC', size: { width: 100, height: 100 },
-			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
-		};
+		const current = rendered('CCCC');
 		renderSpy.mock.calls[1][0].complete(current);
 		await redraw;
 
@@ -294,10 +342,7 @@ describe('Positron - PlotClientInstance', () => {
 		const client = createPlotClient({ pre_render: preRender('AAAA', { width: 100, height: 100 }) });
 		const render = client.render({ width: 200, height: 200 }, 1);
 		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
-		renderSpy.mock.calls[0][0].complete({
-			uri: 'data:image/png;base64,BBBB', size: { width: 200, height: 200 },
-			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
-		});
+		renderSpy.mock.calls[0][0].complete(rendered('BBBB', { width: 200, height: 200 }));
 		await render;
 
 		const emitter = event === 'show' ? showPlotEmitter : renderUpdateEmitter;
@@ -311,10 +356,7 @@ describe('Positron - PlotClientInstance', () => {
 
 		const render = client.render({ width: 200, height: 200 }, 1);
 		await vi.waitFor(() => expect(renderSpy).toHaveBeenCalledTimes(1));
-		renderSpy.mock.calls[0][0].complete({
-			uri: 'data:image/png;base64,BBBB', size: { width: 200, height: 200 },
-			pixel_ratio: 1, format: PlotRenderFormat.Png, renderTimeMs: 0,
-		});
+		renderSpy.mock.calls[0][0].complete(rendered('BBBB', { width: 200, height: 200 }));
 		await render;
 
 		expect(client.lastRenderIsPreRender).toBe(false);

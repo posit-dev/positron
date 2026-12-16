@@ -16,6 +16,7 @@ import * as DOM from '../../../../../base/browser/dom.js';
 import { ConsoleInstanceItems } from './consoleInstanceItems.js';
 import { SubmittingOverlay } from './submittingOverlay.js';
 import { isWheelScrollUp } from './consoleWheel.js';
+import { drivesKeyToInput } from './consoleKeys.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { disposableTimeout } from '../../../../../base/common/async.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
@@ -146,8 +147,10 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		};
 	}, [props.positronConsoleInstance]);
 
-	// Anchor to bottom on shrink. The browser auto-clamps scrollTop on grow but not on shrink, so
-	// we need to set it ourselves. ResizeObserver fires between layout and paint, keeping the
+	// Anchor to bottom when the console shrinks or its contents grow. The browser keeps scrollTop
+	// in range on its own but does not follow the bottom, so we need to set it ourselves. Content
+	// can grow without moving the cursor (such as a multi-line inline suggestion in the input), so
+	// the browser won't scroll to it. ResizeObserver fires between layout and paint, keeping the
 	// correction in the same frame as the size change — a useLayoutEffect would run a frame later
 	// because it waits for VS Code's onSizeChanged → React state → re-render. See consoleCore.css
 	// for the overall layout scheme.
@@ -171,8 +174,9 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			}
 		});
 
-		// Observe the console instance element for size changes.
+		// Observe the console instance element and its contents for size changes.
 		resizeObserver.observe(consoleInstanceElement);
+		resizeObserver.observe(consoleInstanceContainerRef.current);
 
 		// Disconnect the observer on cleanup.
 		return () => resizeObserver.disconnect();
@@ -523,9 +527,6 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 			!e.shiftKey &&
 			!e.altKey;
 
-		// Shift key is pressed without other modifiers.
-		const onlyShiftKey = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-
 		// Calculates the page height.
 		const pageHeight = () =>
 			Math.max(
@@ -629,7 +630,7 @@ export const ConsoleInstance = (props: ConsoleInstanceProps) => {
 		}
 
 		// Typing keys get driven to the input.
-		if (noModifierKey || onlyShiftKey) {
+		if (drivesKeyToInput(e)) {
 			scrollToBottom();
 			props.positronConsoleInstance.focusInput();
 			return;

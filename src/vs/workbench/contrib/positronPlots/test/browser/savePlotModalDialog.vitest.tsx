@@ -22,6 +22,7 @@ import { PlotSizingPolicyAuto } from '../../../../services/positronPlots/common/
 import { PlotSizingPolicyIntrinsic } from '../../../../services/positronPlots/common/sizingPolicyIntrinsic.js';
 import { showCopyPlotModalDialog } from '../../browser/modalDialogs/copyPlotModalDialog.js';
 import { showSavePlotModalDialog } from '../../browser/modalDialogs/savePlotModalDialog.js';
+import { PdfSizeChoice } from '../../browser/modalDialogs/pdfPageSize.js';
 import { SaveResolutionsConfigKey } from '../../browser/modalDialogs/saveResolution.js';
 import { heightInput, pick, rendered, resolutionButton, retype, setupPlotDialog, widthInput } from '../vitest/plotDialogTestUtils.js';
 
@@ -36,6 +37,11 @@ interface OpenOptions {
 	format?: PlotRenderFormat;
 	suggestedResolution?: number;
 	keepRatio?: boolean;
+	suggestedPdfSize?: PdfSizeChoice;
+	/** The plot's language; defaults to R. */
+	language?: string;
+	/** The pixels per inch the kernel reported with the last render. */
+	pixelsPerInch?: number;
 }
 
 /** Sets up the services and a fake plot client whose one-time renders the tests settle by hand. */
@@ -73,7 +79,7 @@ function setupSaveDialog() {
 	async function open(options: OpenOptions = {}) {
 		const policy = options.policy ?? new PlotSizingPolicyAuto();
 		const lastRenderSize = options.lastRenderSize === undefined ? { width: 700, height: 500 } : options.lastRenderSize;
-		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize });
+		const { client, renderOnce } = createClient({ lastRenderSize: lastRenderSize ?? undefined, intrinsicSize: options.intrinsicSize, language: options.language, pixelsPerInch: options.pixelsPerInch });
 		const onSave = vi.fn();
 		const onKeepRatioChange = vi.fn();
 		showSavePlotModalDialog({
@@ -85,6 +91,7 @@ function setupSaveDialog() {
 			suggestedPath: URI.file('/tmp'),
 			suggestedFormat: options.format ?? PlotRenderFormat.Svg,
 			suggestedResolution: options.suggestedResolution,
+			suggestedPdfSize: options.suggestedPdfSize,
 		});
 		// The modal renderer mounts the dialog asynchronously.
 		expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument();
@@ -382,6 +389,21 @@ describe('Save Plot dialog drawing', () => {
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: 2 }));
 	});
 
+	// The frame shows the intrinsic size in pixels. The test container caps the frame at 100 px,
+	// so the plot is 0.4 x 0.3 in to show unscaled.
+	it.each([
+		['the reported pixels per inch', 'python', 200, '80px', '60px'],
+		['R\'s 96 without a reported value', 'r', undefined, '38px', '29px'],
+	])('Use intrinsic size shows pixels at %s', async (_name, language, pixelsPerInch, width, height) => {
+		const { user } = await open({
+			policy: new PlotSizingPolicyIntrinsic(), lastRenderSize: null, format: PlotRenderFormat.Png, language, pixelsPerInch,
+			intrinsicSize: { width: 0.4, height: 0.3, unit: PlotUnit.Inches, source: 'Matplotlib' },
+		});
+
+		expect(screen.getByTestId('plot-size-frame')).toHaveStyle({ width, height });
+		await close(user);
+	});
+
 	it('Enter in a fixed intrinsic size box saves', async () => {
 		const { onSave, user } = await open({ policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Png });
 		await act(async () => state.renders[0].result.complete(rendered({ width: 1, height: 1 }, 'drawn')));
@@ -562,5 +584,161 @@ describe('Save Plot dialog resolution', () => {
 
 		expect(renderOnce).toHaveBeenCalledWith({ width: 700, height: 500 }, 1, PlotRenderFormat.Svg);
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }));
+	});
+});
+
+describe('Save Plot dialog PDF page', () => {
+	const { open, save } = setupSaveDialog();
+
+	const sizeButton = () => screen.getByRole('button', { name: 'Size' });
+	const radio = (name: string) => screen.getByRole('radio', { name });
+
+	// The fake plot last rendered at 700 x 500 px. R draws at 96 px per inch, so the Plot Pane
+	// page is 7.29 x 5.21 in; Python draws at 100 px per inch, so it is 7 x 5 in.
+	it('opens on the Plot Pane page in inches at the kernel\'s pixels per inch', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf });
+
+		expect(sizeButton()).toHaveTextContent('Plot Pane');
+		expect(radio('Landscape')).toBeChecked();
+		expect(widthInput()).toHaveValue(7.29);
+		expect(heightInput()).toHaveValue(5.21);
+		await close(user);
+	});
+
+	it('opens a Python plot at 7 x 5 in', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf, language: 'python' });
+
+		expect(widthInput()).toHaveValue(7);
+		expect(heightInput()).toHaveValue(5);
+		await close(user);
+	});
+
+	// Letter landscape is 11 x 8.5 in: 1056 x 816 px at R's 96 px per inch.
+	it('previews a preset as a PNG at the kernel\'s pixels per inch and saves it in inches', async () => {
+		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf });
+
+		await pick(user, 'Size', 'Letter');
+
+		expect(widthInput()).toHaveValue(11);
+		expect(heightInput()).toHaveValue(8.5);
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1056, height: 816 }, 1));
+		await save(user, onSave);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 11, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: { preset: 'letter', orientation: 'landscape' } }));
+	});
+
+	it('PDF Plot Pane preset uses the kernel-reported pixels per inch', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf, language: 'python', pixelsPerInch: 200 });
+
+		expect(widthInput()).toHaveValue(3.5);
+		expect(heightInput()).toHaveValue(2.5);
+		await close(user);
+	});
+
+	// Letter landscape is 11 x 8.5 in: 2200 x 1700 px at 200 px per inch.
+	it('PDF preview renders at inches x reported pixels per inch', async () => {
+		const { renderOnce, user } = await open({ format: PlotRenderFormat.Pdf, language: 'python', pixelsPerInch: 200 });
+
+		await pick(user, 'Size', 'Letter');
+
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 2200, height: 1700 }, 1));
+		await close(user);
+	});
+
+	// Letter landscape is 1100 x 850 px at Python's 100 px per inch.
+	it('previews a Python preset at 100 px per inch', async () => {
+		const { renderOnce, user } = await open({ format: PlotRenderFormat.Pdf, language: 'python' });
+
+		await pick(user, 'Size', 'Letter');
+
+		await vi.waitFor(() => expect(renderOnce).toHaveBeenCalledWith({ width: 1100, height: 850 }, 1));
+		await close(user);
+	});
+
+	it('turns a preset page with the orientation', async () => {
+		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf });
+
+		await pick(user, 'Size', 'Letter');
+		await user.click(radio('Portrait'));
+
+		expect(widthInput()).toHaveValue(8.5);
+		expect(heightInput()).toHaveValue(11);
+		await save(user, onSave);
+		expect(renderOnce).toHaveBeenCalledWith({ width: 8.5, height: 11 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: { preset: 'letter', orientation: 'portrait' } }));
+	});
+
+	it('switches Size to Custom when a size is typed', async () => {
+		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf, keepRatio: false });
+
+		await pick(user, 'Size', 'A5');
+		await retype(user, widthInput(), '3.5{Enter}');
+
+		expect(sizeButton()).toHaveTextContent('Custom');
+		await save(user, onSave);
+		// A5 landscape is 8.27 x 5.83 in.
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 5.83 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+			pdfSize: { preset: 'custom', orientation: 'portrait', width: 3.5, height: 5.83 },
+		}));
+	});
+
+	// A page has no on-screen size to be scaled down from: the preview is always a picture of it.
+	it('never says the preview of a page is scaled', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf });
+
+		await pick(user, 'Size', 'Letter');
+
+		expect(widthInput()).toHaveValue(11);
+		expect(screen.queryByText(/Preview scaled/)).not.toBeInTheDocument();
+		await close(user);
+	});
+
+	// Save commits a size still being typed, so the page it remembers is that custom size.
+	it('remembers a custom page when Save is pressed while a size is being typed', async () => {
+		const { renderOnce, onSave, user } = await open({ format: PlotRenderFormat.Pdf, keepRatio: false });
+
+		await pick(user, 'Size', 'Letter');
+		await retype(user, widthInput(), '3.5');
+		await save(user, onSave);
+
+		expect(renderOnce).toHaveBeenCalledWith({ width: 3.5, height: 8.5 }, 1, PlotRenderFormat.Pdf, PlotUnit.Inches);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+			pdfSize: { preset: 'custom', orientation: 'portrait', width: 3.5, height: 8.5 },
+		}));
+	});
+
+	it('opens on a remembered page', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Pdf, suggestedPdfSize: { preset: 'a4', orientation: 'portrait' } });
+
+		expect(sizeButton()).toHaveTextContent('A4');
+		expect(radio('Portrait')).toBeChecked();
+		expect(widthInput()).toHaveValue(8.27);
+		expect(heightInput()).toHaveValue(11.69);
+		await close(user);
+	});
+
+	it('keeps the pixel size when switching through PDF and back', async () => {
+		const { user } = await open({ format: PlotRenderFormat.Png, keepRatio: false });
+
+		await retype(user, widthInput(), '900{Enter}');
+		await pick(user, 'Format', 'PDF');
+		await pick(user, 'Format', 'PNG');
+
+		expect(widthInput()).toHaveValue(900);
+		expect(heightInput()).toHaveValue(500);
+		await close(user);
+	});
+
+	it('turns the page controls off and saves at the intrinsic size', async () => {
+		const { renderOnce, onSave, user } = await open({
+			policy: new PlotSizingPolicyIntrinsic(), intrinsicSize, format: PlotRenderFormat.Pdf,
+		});
+
+		expect(sizeButton()).toBeDisabled();
+		expect(radio('Portrait')).toBeDisabled();
+		await save(user, onSave);
+		expect(renderOnce).toHaveBeenCalledWith(undefined, 1, PlotRenderFormat.Pdf);
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ pdfSize: undefined }));
 	});
 });

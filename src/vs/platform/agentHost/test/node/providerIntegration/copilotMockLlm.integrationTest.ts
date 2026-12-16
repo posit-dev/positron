@@ -50,7 +50,11 @@ function quoteShellArgument(value: string): string {
 	return isWindows ? `'${value.replace(/'/g, '\'\'')}'` : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-suite('Agent Host Provider Integration — Copilot with Mock LLM', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot with Mock LLM', function () {
+suite.skip('Agent Host Provider Integration — Copilot with Mock LLM', function () {
+	// --- End Positron ---
 
 	let server: IServerHandle;
 	let client: TestProtocolClient;
@@ -591,7 +595,11 @@ session = await joinSession({
  * The dedicated server uses a zero residency cap and short provider-veto retry
  * so release is deterministic without changing production policy.
  */
-suite('Agent Host Provider Integration — Copilot Idle Release', function () {
+// --- Start Positron ---
+// Positron's agent host does not register CopilotAgent, so authenticating to it fails.
+// suite('Agent Host Provider Integration — Copilot Idle Release', function () {
+suite.skip('Agent Host Provider Integration — Copilot Idle Release', function () {
+	// --- End Positron ---
 
 	// Short enough that a post-unsubscribe wait reliably outlasts it, long
 	// enough that the intra-test subscribe calls in createProviderSession don't race it.

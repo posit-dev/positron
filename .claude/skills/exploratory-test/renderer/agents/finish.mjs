@@ -108,7 +108,10 @@ const SEVERITIES = ['major', 'moderate', 'minor'];
  * The verifier's reply: the fenced `json` block it opens with, and its notes
  * after the block. Anything before the block is its notes to itself, and is
  * dropped. `findings` maps a finding number to `{ verified, known, intended,
- * feature, title, fix }`, `linked` an issue number to its severity, `unmet`
+ * byDesign, intent, mainDiffers, feature, title, fix }`, where `byDesign` is the source that settles the
+ * behavior is intended, `intent` overturns the explorer's Intended
+ * (`{ to: 'bug', reason }`, or null), `mainDiffers` lists the main failures it read as
+ * different from the finding (`{ step, reason }`), `linked` an issue number to its severity, `unmet`
  * one the run did not meet to why, and
  * `problem` says why the block could not be read, or is ''. An entry it
  * cannot read is skipped, so one bad entry costs only that finding.
@@ -151,7 +154,10 @@ export function parseVerifyReply(text) {
 			const dupes = Array.isArray(f.dupes)
 				? f.dupes.filter(x => matched.has(x?.issue) && typeof x.why === 'string' && x.why.trim()).map(x => ({ issue: x.issue, why: x.why.trim() }))
 				: [];
-			out.findings.set(f.n, { verified, known: issues(f.known), intended: issues(f.intended), feature: words(f.feature), title: words(f.title), cause: prose(f.cause), observed: prose(f.observed), tests: testsCorrection(f.tests), fix: Array.isArray(f.fix) ? f.fix.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [], log, shots, setup, dupes });
+			const mainDiffers = Array.isArray(f.mainDiffers)
+				? f.mainDiffers.filter(x => Number.isInteger(x?.step) && prose(x.reason)).map(x => ({ step: x.step, reason: x.reason.trim() }))
+				: [];
+			out.findings.set(f.n, { verified, known: issues(f.known), intended: issues(f.intended), byDesign: prose(f.byDesign), intent: intentOverturn(f.intent), mainDiffers, feature: words(f.feature), title: words(f.title), cause: prose(f.cause), observed: prose(f.observed), tests: testsCorrection(f.tests), fix: Array.isArray(f.fix) ? f.fix.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [], log, shots, setup, dupes });
 		}
 	}
 	for (const l of Array.isArray(data?.linked) ? data.linked : []) {
@@ -168,6 +174,19 @@ export function parseVerifyReply(text) {
 		}
 	}
 	return out;
+}
+
+// `possibly by design` is from the verifier prompt before that tier was removed: a hint no longer keeps a finding off the count.
+const INTENT_TO = { 'possibly by design': 'bug', 'bug': 'bug' };
+
+/**
+ * A reply's `intent`, which overturns the explorer's Intended: `{ to: 'bug', reason }`.
+ * Null without a known `to` and a reason.
+ */
+function intentOverturn(value) {
+	const to = INTENT_TO[String(value?.to ?? '').trim().toLowerCase()];
+	const reason = typeof value?.reason === 'string' ? value.reason.trim() : '';
+	return to && reason ? { to, reason } : null;
 }
 
 /**
@@ -257,7 +276,17 @@ function failShots(f) {
  * read, when its runner records them; without it only the reply's own word is
  * checked. Without an action log there is nothing to check the steps against.
  */
+/** Each `**Finding N:**` section of the verifier's notes, by N. */
+function notesByFinding(notes) {
+	const parts = String(notes ?? '').split(/^(?=\*\*Finding \d+\b)/m);
+	return new Map(parts.map(p => [Number(/^\*\*Finding (\d+)\b/.exec(p)?.[1]), p]).filter(([n]) => n));
+}
+
+// "contradicts the PR's stated trade-off", not "does not contradict the docs".
+const CONTRADICTS = /(?<!(?:\bnot|\bnever|n't)\s+)\bcontradict(?:s|ed)?\s+(?:the|its|a|this)\s+(?:PR|pull request|test|docs?|documentation|help page)\b/i;
+
 export function checkGaps(report, reply, { ledger, actionsLog, opened = null }) {
+	const sections = notesByFinding(reply.notes);
 	// A shot the notes say was not opened was not checked, whatever the list says.
 	const unopened = new Set([...String(reply.notes ?? '').matchAll(/\b(?:did not|didn't|could not|couldn't) (?:open|view|look at|check|read)\s+`?([\w.-]+\.(?:png|jpe?g))/gi)].map(m => m[1]));
 	// A shot is seen only by reading it: its "shows" can be copied from the ledger.
@@ -299,6 +328,10 @@ export function checkGaps(report, reply, { ledger, actionsLog, opened = null }) 
 				gaps.push({ n, kind: 'setup', why: `is confirmed with a setup that alone would show it, ${unsettled.join('; ')}, and does not say what settles it` });
 			}
 		}
+		// The page counts an Intended finding only once `intent` overturns it; a note alone leaves it hidden.
+		if (f.byDesign && got && got.intent?.to !== 'bug' && CONTRADICTS.test(sections.get(n) ?? '')) {
+			gaps.push({ n, kind: 'intent', why: 'says the finding contradicts the PR, a test or the docs, but keeps its by-design label with no `intent`' });
+		}
 		return gaps;
 	});
 }
@@ -309,6 +342,7 @@ export function checkMessage(gaps) {
 		log: 'For a log gap, read the lines of actions.log its failing scenario covers and check its steps and VERIFY lines against them, giving that range as `log`.',
 		shots: 'For a screenshot gap, open each screenshot its failing VERIFY steps cite with the Read tool and check its Observed against it, listing each in `shots` with what it shows. List only screenshots you opened.',
 		setup: 'For a setup gap, list each setup the run made, as question 2 asks, in `setup`, reading the code each one reaches, and settle any that alone would show the finding or mark it unresolved.',
+		intent: 'For an intent gap, if the PR, a test or the docs state the opposite behavior, send `intent` with `to: bug` and quote that statement in `reason`; if not, say in the note what it does state.',
 	};
 	const kinds = Object.keys(asks).filter(kind => gaps.some(g => g.kind === kind));
 	return `Your reply ${gaps.map(g => `for Finding ${g.n} ${g.why}`).join('; ')}. ${kinds.map(kind => asks[kind]).join(' ')} Reply again in full, in the same format.`;
@@ -363,7 +397,8 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		const originReason = Object.fromEntries((json.findings ?? []).map(f => [f.n, { reason: 'not verified', detail: '' }]));
 		return { ...json, verification: { failed, text, ...(Object.keys(originReason).length ? { originReason } : {}) } };
 	}
-	const findings = (json.findings ?? []).map(f => {
+	// The Possibly by design tier is gone: an explorer's `design` hint, from an older prompt, settles nothing.
+	const findings = (json.findings ?? []).map(({ design: _hint, ...f }) => {
 		const v = reply.findings.get(f.n);
 		if (!v) {
 			return f;
@@ -372,22 +407,41 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		// under `explorer` so the page can say what changed.
 		const corrections = Object.fromEntries(CORRECTABLE.filter(key => v[key] && canonical(v[key]) !== canonical(f[key])).map(key => [key, v[key]]));
 		const corrected = Object.keys(corrections);
-		return {
+		const settles = Boolean(v.byDesign) && v.verified === 'disputed';
+		const out = {
 			...f,
 			verified: v.verified,
 			...(v.known.length ? { known: v.known } : {}),
 			...(v.intended.length ? { intended: v.intended } : {}),
+			// A source that settles the behavior is intended: the page shows Intended, not a bug.
+			// Only with a false positive verdict; with any other it is ignored.
+			...(settles ? { byDesign: v.byDesign } : {}),
 			...(v.dupes.length ? { dupes: v.dupes } : {}),
 			...corrections,
 			...(corrected.length ? { corrected, explorer: Object.fromEntries(corrected.map(key => [key, f[key] ?? null])) } : {}),
 		};
+		// The verifier overturns the explorer's Intended when its source does not settle it: the finding is a bug again.
+		if (!settles && v.intent && f.byDesign) {
+			delete out.byDesign;
+			out.overturned = { byDesign: f.byDesign, to: 'bug', reason: v.intent.reason };
+		}
+		// A main failure the explorer read as the same, and the verifier as different, counts as different.
+		const differs = new Map((v.mainDiffers ?? []).filter(d => f.main?.steps?.some(s => s.step === d.step && s.n > 0 && s.same !== false)).map(d => [d.step, d.reason]));
+		if (differs.size) {
+			out.main = { ...f.main, steps: f.main.steps.map(s => (differs.has(s.step) ? { ...s, same: false } : s)) };
+			out.mainDiffers = [...differs].map(([step, reason]) => ({ step, reason }));
+		}
+		return out;
 	});
 	// Each confirmed finding's Origin from its replay on main, or why it has none.
+	// So does one the verifier found intended: its card says whether the change changed the behavior.
 	const origin = {};
 	const originReason = {};
-	for (const f of replay ? json.findings ?? [] : []) {
+	const originRule = {};
+	// The findings as overturned, so an Intended the explorer set counts as the verifier's would.
+	for (const f of replay ? findings : []) {
 		const v = reply.findings.get(f.n);
-		if (v?.verified !== 'confirmed') {
+		if (v?.verified !== 'confirmed' && !(f.byDesign && v?.verified === 'disputed')) {
 			continue;
 		}
 		// A record lint rejects (a failing check left out, two kinds of result) cannot be read as counts; a warning does not void it.
@@ -403,9 +457,14 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 		}
 		const drift = mainBuild ? fixDrift(repoRoot, mainBuild.commit, baseSha, v.fix, headSha) : 'none';
 		const newCode = Boolean(mainBuild) && newInChange(repoRoot, mainBuild.commit, baseSha, headSha, v.fix);
-		const o = originFromMain({ main: f.main, reproduced: f.reproduced, drift, hasMainBuild: Boolean(mainBuild), newCode });
+		// The replay swaps in main's build but runs this change's .claude/ helpers.
+		const testTools = v.fix.length > 0 && v.fix.every(file => file.startsWith('.claude/'));
+		const o = originFromMain({ main: f.main, reproduced: f.reproduced, drift, hasMainBuild: Boolean(mainBuild), newCode, testTools });
 		if (o.origin) {
 			origin[f.n] = o.origin;
+			if (o.rule) {
+				originRule[f.n] = o.rule;
+			}
 		} else {
 			originReason[f.n] = { reason: o.reason, detail: o.detail };
 		}
@@ -429,6 +488,7 @@ export function applyVerification(json, reply, { failed = false, text = '', gaps
 			text: [PREAMBLE, skipped ? reply.notes.replace(/\n*No process issues\.?\s*$/, '') : reply.notes, skipped ? `_The verifier did not show it checked ${skipped}._` : ''].filter(Boolean).join('\n\n'),
 			...(Object.keys(origin).length ? { origin } : {}),
 			...(Object.keys(originReason).length ? { originReason } : {}),
+			...(Object.keys(originRule).length ? { originRule } : {}),
 			...(linked.length ? { linked } : {}),
 			...(unmet.length ? { unmet } : {}),
 			...(skipped ? { unchecked } : {}),
@@ -506,14 +566,29 @@ export function unconfirmedMissing(repoRoot, mainCommit, headSha, ids) {
 	}
 	// The whole ID, not part of a longer one: `positron.brand` must not match `positron.brandNew`.
 	const whole = id => `(^|[^A-Za-z0-9_.-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_.-])`;
-	// 0: found; 1: not found; anything else: git could not tell.
-	const found = (commit, id) => {
+	// The files that hold a pattern; null when git could not tell (1 is no match).
+	const filesWith = (commit, pattern) => {
 		try {
-			execFileSync('git', ['-C', repoRoot, 'grep', '-q', '-E', '-e', whole(id), commit, '--', 'src', 'extensions'], { stdio: 'ignore' });
-			return true;
+			const out = execFileSync('git', ['-C', repoRoot, 'grep', '-l', '-E', '-e', pattern, commit, '--', 'src', 'extensions'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+			return new Set(out.split('\n').filter(Boolean));
 		} catch (err) {
-			return err.status === 1 ? false : null;
+			return err.status === 1 ? new Set() : null;
 		}
+	};
+	// A setting read as section and key, `getConfiguration('quarto.cells').get('autoLoadParameters')`,
+	// never spells the whole ID: a file with the quoted section and the whole key counts too.
+	const found = (commit, id) => {
+		const files = filesWith(commit, whole(id));
+		if (files === null || files.size || !id.includes('.')) {
+			return files === null ? null : files.size > 0;
+		}
+		const at = id.lastIndexOf('.');
+		const section = filesWith(commit, `['"\`]${id.slice(0, at).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`);
+		const key = filesWith(commit, whole(id.slice(at + 1)));
+		if (section === null || key === null) {
+			return null;
+		}
+		return [...section].some(f => key.has(f));
 	};
 	return ids.filter(id => !(found(headSha, id) === true && found(mainCommit, id) === false));
 }

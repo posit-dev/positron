@@ -15,6 +15,9 @@ import { IPlotLocator, IPlotLocatorPoints } from './plotLocator.js';
 
 export const POSITRON_PLOTS_VIEW_ID = 'workbench.panel.positronPlots';
 
+/** The id of the view group that holds only Plots, used while the New UI is on. */
+export const POSITRON_PLOTS_CONTAINER_ID = 'workbench.panel.positronPlotsContainer';
+
 /**
  * Context key that tracks where plots are currently displayed.
  * Value is 'MainWindow' or 'AuxiliaryWindow'

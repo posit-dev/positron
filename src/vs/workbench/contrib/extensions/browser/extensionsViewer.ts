@@ -39,7 +39,11 @@ import { ExtensionIconWidget } from './extensionsWidgets.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 
-function getAriaLabelForExtension(extension: IExtension | null): string {
+// --- Start Positron ---
+// Exported so the Extensions setup page can reuse it.
+// function getAriaLabelForExtension(extension: IExtension | null): string {
+export function getAriaLabelForExtension(extension: IExtension | null): string {
+	// --- End Positron ---
 	if (!extension) {
 		return '';
 	}

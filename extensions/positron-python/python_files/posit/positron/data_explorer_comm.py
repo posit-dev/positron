@@ -1889,6 +1889,7 @@ class ReturnColumnProfilesParams(BaseModel):
     )
 
     error_message: Optional[StrictStr] = Field(
+        default=None,
         description="Optional error message if something failed to compute",
     )
 

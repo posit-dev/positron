@@ -717,7 +717,8 @@ declare module 'positron' {
 		description?: string;
 		/**
 		 * Why the runtime is recommended for the workspace, e.g. 'project environment'.
-		 * Set only on the runtime returned as the workspace recommendation.
+		 * Set only on the runtime returned as the workspace recommendation, or
+		 * by `pinnedWorkspaceRuntime` for the interpreter the project needs.
 		 */
 		recommendationReason?: string;
 	}
@@ -1330,6 +1331,11 @@ declare module 'positron' {
 		 * affiliated runtime as saved. The pin decides which interpreter starts,
 		 * not when, so Positron treats the answer as `Implicit`, whatever its
 		 * `startupBehavior`.
+		 *
+		 * The answer can also be the interpreter the workspace's project needs,
+		 * such as the R a rig project names. Set its `picker.recommendationReason`
+		 * (e.g. 'rig project') to say so: Positron then tells the user that the
+		 * project needs it, rather than that a setting names it.
 		 */
 		pinnedWorkspaceRuntime?(): Thenable<LanguageRuntimeMetadata | undefined>;
 
@@ -2611,6 +2617,22 @@ declare module 'positron' {
 		generateConnectionCode?(mechanismId: string, languageId: string, parameters: DataConnectionParameterValues): Thenable<ConnectionCodeVariant[]>;
 
 		/**
+		 * The languages one connection can generate code for, when that is fewer than the driver's
+		 * `supportedLanguageIds` (for example, a language that works with only one of the driver's
+		 * mechanisms). Positron offers Connect With only for these languages. Languages that are not
+		 * in `supportedLanguageIds` are ignored. When not implemented, every one of the driver's
+		 * `supportedLanguageIds` is offered.
+		 *
+		 * Positron calls this each time the user opens a connection's menu, so it must be fast. It
+		 * gets the saved parameter values without the secret ones.
+		 *
+		 * @param mechanismId The id of the mechanism the connection uses. One of this driver's
+		 *   `mechanisms`.
+		 * @param parameters The connection's parameter values, without the secret ones.
+		 */
+		getSupportedLanguageIds?(mechanismId: string, parameters: DataConnectionParameterValues): Thenable<string[]>;
+
+		/**
 		 * Produces a display-safe, redacted form of a stored secret parameter value, shown in the
 		 * configuration dialog when editing an existing connection (for example, masking the password
 		 * embedded in a connection string). Only called for secret parameters that render in plaintext
@@ -3094,6 +3116,27 @@ declare module 'positron' {
 		 * @param request Which object, which direction, and how far to follow it.
 		 */
 		getLineage?(request: DataConnectionLineageRequest): Thenable<DataConnectionLineage>;
+
+		/**
+		 * Fires when the connection's contents changed and what the Data Connections pane shows for
+		 * it is out of date: a schema or table was added or dropped, say. Optional; implement it when
+		 * the data source can change while the connection is open, and something outside the pane
+		 * changes it (a script, a console session).
+		 *
+		 * Positron then re-fetches what the pane has loaded for the connection, as its Refresh does:
+		 * it calls {@link getChildren} again, and `getChildren` on the nodes that are expanded, and
+		 * keeps them expanded. A connection whose contents the pane has not loaded yet ignores it,
+		 * since its first expand fetches fresh anyway.
+		 *
+		 * Do not fire it from inside {@link getChildren} or in response to the pane's own reads,
+		 * such as a metadata cache that refreshes while `getChildren` runs. Each fire re-fetches
+		 * the loaded rows, so a fire during that fetch queues another one, and the pane reloads
+		 * the connection without end.
+		 *
+		 * Only connections the pane opened are refreshed: the event does nothing for a connection
+		 * an extension opens itself through {@link dataConnections.connect}.
+		 */
+		onDidChangeChildren?: vscode.Event<void>;
 	}
 
 	/**
@@ -4269,7 +4312,46 @@ declare module 'positron' {
 		ProcessCreation = 'processCreation',
 	}
 
+	/**
+	 * Options for {@link environment.resolveTerminalEnvironment}.
+	 */
+	export interface ResolveTerminalEnvironmentOptions {
+		/**
+		 * The environment to start from. It is used as given: unlike terminals,
+		 * variables such as `ELECTRON_RUN_AS_NODE` and `VSCODE_*` aren't
+		 * removed, so remove them first when starting from `process.env`.
+		 */
+		baseEnv: { [key: string]: string | undefined };
+
+		/**
+		 * The workspace folder whose scoped contributions apply too. When
+		 * omitted, or not a folder open in the workspace, only contributions
+		 * that apply everywhere are used.
+		 */
+		workspaceFolder?: vscode.Uri;
+
+		/** The IDs of extensions whose contributions are left out. */
+		excludeExtensions?: readonly string[];
+	}
+
 	namespace environment {
+		/**
+		 * Add to an environment what terminals add to theirs, in the same order:
+		 * the `terminal.integrated.env.*` setting, `LANG` as
+		 * `terminal.integrated.detectLocale` decides, and the environment
+		 * variable changes extensions contribute, with the same precedence and
+		 * for the workspace folder. References such as `${env:HOME}` resolve
+		 * against `baseEnv`; one that can't be resolved is left as it is.
+		 *
+		 * The environment is for processes without shell integration, so
+		 * contributions terminals apply through shell integration are applied
+		 * directly. Variables that identify the terminal, such as
+		 * `TERM_PROGRAM`, aren't added.
+		 *
+		 * @returns `baseEnv` with these additions.
+		 */
+		export function resolveTerminalEnvironment(options: ResolveTerminalEnvironmentOptions): Thenable<{ [key: string]: string }>;
+
 		/**
 		 * Get the environment variable contributions for the current session.
 		 *

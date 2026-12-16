@@ -7,6 +7,7 @@ import base64
 import gc
 import inspect
 import io
+import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -17,7 +18,13 @@ from PIL import Image
 
 from positron.matplotlib_backend.backend import Backend
 from positron.matplotlib_backend.registry import registry
-from positron.plot_comm import PlotRenderFormat, PlotRenderSettings, PlotSize, PlotUnit
+from positron.plot_comm import (
+    PlotRenderFormat,
+    PlotRenderSettings,
+    PlotSize,
+    PlotUnit,
+    RenderSize,
+)
 from positron.plots import PlotsService
 from positron.positron_ipkernel import PositronIPyKernel, _CommTarget
 
@@ -139,12 +146,15 @@ def _verify_show_notification(message: dict[str, Any]) -> None:
 
 def _do_render(
     plot_comm: DummyComm,
-    size: PlotSize | None = None,
+    size: PlotSize | RenderSize | None = None,
     pixel_ratio=2.0,
     format_="png",
     *,
     preview: bool | None = None,
+    raise_errors: bool = True,
 ) -> dict[str, Any]:
+    if isinstance(size, PlotSize):
+        size = RenderSize(width=size.width, height=size.height, unit=PlotUnit.Pixels)
     params: dict[str, Any] = {
         "size": size.dict() if size else None,
         "pixel_ratio": pixel_ratio,
@@ -157,7 +167,7 @@ def _do_render(
         params,
         comm_id="dummy_comm_id",
     )
-    plot_comm.handle_msg(msg)
+    plot_comm.handle_msg(msg, raise_errors=raise_errors)
 
     assert len(plot_comm.messages) == 1
     response = plot_comm.messages[0]
@@ -286,21 +296,19 @@ def test_mpl_get_intrinsic_size(shell: PositronShell, plots_service: PlotsServic
 
 
 def test_mpl_get_metadata(shell: PositronShell, plots_service: PlotsService) -> None:
-    # Create a plot.
-    plot_comm = _create_mpl_plot(shell, plots_service)
+    shell.run_cell("plt.figure()").raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    open_data = plot_comm.messages[0]["data"]
+    plot_comm.messages.clear()
 
-    # Send a get_metadata request to the plot comm.
-    msg = json_rpc_request("get_metadata", {}, comm_id="dummy_comm_id")
-    plot_comm.handle_msg(msg)
-
-    # Check that the response includes the expected metadata.
+    plot_comm.handle_msg(json_rpc_request("get_metadata", {}, comm_id="dummy_comm_id"))
     assert len(plot_comm.messages) == 1
-    response = plot_comm.messages[0]
-    result = response["data"]["result"]
+    result = plot_comm.messages[0]["data"]["result"]
 
-    # Verify the metadata structure
-    assert result["kind"] == "matplotlib"
-    assert result["name"] == "matplotlib 1"
+    # comm_open sends the name too, so the frontend doesn't relabel the plot when this reply
+    # arrives after the cell.
+    assert open_data["name"] == result["name"] == "matplotlib 1"
+    assert open_data["kind"] == result["kind"] == "matplotlib"
     # execution_id and code may be empty in test context since there's no real execute_request
     assert "execution_id" in result
     assert "code" in result
@@ -403,7 +411,11 @@ def test_mpl_render(shell: PositronShell, plots_service: PlotsService, images_pa
             size=requested_size, pixel_ratio=pixel_ratio, format=PlotRenderFormat(format_)
         )
         assert response == json_rpc_response(
-            {"mime_type": f"image/{format_}", "settings": settings.dict()}
+            {
+                "mime_type": f"image/{format_}",
+                "settings": settings.dict(),
+                "pixels_per_inch": dpi,
+            }
         )
 
     verify_response(response, "test-mpl-render-0-explicit-size", size, (size.width, size.height))
@@ -430,6 +442,180 @@ def test_mpl_render(shell: PositronShell, plots_service: PlotsService, images_pa
         size,
         (size.width, size.height),
     )
+
+
+def _pdf_media_box(pdf_bytes: bytes) -> list[float]:
+    match = re.search(rb"/MediaBox\s*\[([^\]]+)\]", pdf_bytes)
+    assert match is not None
+    return [float(v) for v in match.group(1).split()]
+
+
+@pytest.mark.parametrize("figure_dpi", [None, 200])
+def test_mpl_render_pdf_in_inches(
+    shell: PositronShell,
+    plots_service: PlotsService,
+    monkeypatch: pytest.MonkeyPatch,
+    figure_dpi: int | None,
+) -> None:
+    if figure_dpi is not None:
+        monkeypatch.setitem(plt.rcParams, "figure.dpi", figure_dpi)
+    # No dpi here, so the figure takes `figure.dpi`
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+    shell.run_cell("plt.gca().plot([0, 1], [0, 1])").raise_error()
+    plot_comm.messages.clear()
+    assert plt.gcf().dpi == (figure_dpi or 100)
+
+    size = RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches)
+    response = _do_render(plot_comm, size, 2.0, "pdf")
+
+    result = response["data"]["result"]
+    assert result["mime_type"] == "application/pdf"
+    assert result["settings"] is None
+    assert _pdf_media_box(base64.b64decode(result["data"])) == pytest.approx([0, 0, 522, 396])
+
+
+def test_mpl_render_inches_rejects_raster(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0), 100)
+    plot_comm.messages.clear()
+
+    size = RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches)
+    response = _do_render(plot_comm, size, 2.0, "png", raise_errors=False)
+
+    assert "error" in response["data"]
+    assert "result" not in response["data"]
+
+
+@pytest.mark.parametrize("figure_dpi", [100, 200, 72.27])
+@pytest.mark.parametrize("pixel_ratio", [1.0, 2.0])
+def test_mpl_render_reports_pixels_per_inch(
+    shell: PositronShell,
+    plots_service: PlotsService,
+    monkeypatch: pytest.MonkeyPatch,
+    figure_dpi: float,
+    pixel_ratio: float,
+) -> None:
+    # The figure's own dpi, not doubled on a HiDPI screen.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", figure_dpi)
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, pixel_ratio, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(figure_dpi)
+
+
+def test_mpl_render_reports_figure_dpi_not_rcparams(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # rcParams stays at 100; this figure is 150.
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0), 150)
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, 2.0, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(150)
+
+
+def test_mpl_render_reports_numpy_float32_dpi(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # matplotlib accepts a numpy float32 dpi; the reported value must still be a plain float.
+    shell.run_cell(
+        "import numpy as np; plt.figure(figsize=(6, 4), dpi=np.float32(150))"
+    ).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    plot_comm.messages.clear()
+
+    size = RenderSize(width=700, height=500, unit=PlotUnit.Pixels)
+    result = _do_render(plot_comm, size, 2.0, "png")["data"]["result"]
+
+    assert result["pixels_per_inch"] == pytest.approx(150)
+
+
+def test_mpl_render_pdf_reports_pixels_per_inch(
+    shell: PositronShell, plots_service: PlotsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An inch render has no pixel settings, but the value still describes the figure.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", 200)
+    plot_comm = _create_mpl_plot(shell, plots_service, (6.0, 4.0))
+
+    size = RenderSize(width=11, height=8.5, unit=PlotUnit.Inches)
+    result = _do_render(plot_comm, size, 2.0, "pdf")["data"]["result"]
+
+    assert result["settings"] is None
+    assert result["pixels_per_inch"] == pytest.approx(200)
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_pre_render_reports_pixels_per_inch(
+    shell: PositronShell, plots_service: PlotsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A plot never resized since creation is only ever drawn by its pre-render.
+    monkeypatch.setitem(plt.rcParams, "figure.dpi", 200)
+    plots_service.update_render_settings(
+        PlotRenderSettings(
+            size=PlotSize(width=700, height=500), pixel_ratio=2.0, format=PlotRenderFormat.Png
+        )
+    )
+    shell.run_cell("plt.figure(figsize=(6, 4)); plt.plot([1, 2]); plt.show()").raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+
+    # The figure was empty when opened, so its only pre-render comes with the show.
+    show = plot_comm.messages[1]
+    assert show["data"]["params"]["pre_render"]["pixels_per_inch"] == pytest.approx(200)
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_set_dpi_updates_pixels_per_inch_after_cell(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # A dpi change marks the figure stale; the redraw after the cell sends an update whose
+    # pre-render carries the new value.
+    plots_service.update_render_settings(
+        PlotRenderSettings(
+            size=PlotSize(width=700, height=500), pixel_ratio=1.0, format=PlotRenderFormat.Png
+        )
+    )
+    shell.run_cell(
+        "fig = plt.figure(figsize=(6, 4), dpi=100); plt.plot([1, 2]); plt.show()"
+    ).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    plot_comm.messages.clear()
+
+    shell.run_cell("fig.set_dpi(150)").raise_error()
+
+    assert plot_comm.messages
+    update = plot_comm.messages[-1]
+    assert update["data"]["params"]["pre_render"]["pixels_per_inch"] == pytest.approx(150)
+
+
+@pytest.mark.usefixtures("no_render_settings")
+def test_mpl_render_inches_does_not_change_pre_render_settings(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # A page in inches is an export, so even a render not marked as a preview shouldn't
+    # become the size the plot is pre-rendered at.
+    plot_comm = _create_mpl_plot(shell, plots_service)
+    square = PlotRenderSettings(
+        size=PlotSize(width=400, height=400), pixel_ratio=2.0, format=PlotRenderFormat.Png
+    )
+    _do_render(plot_comm, square.size, preview=False)
+    _do_render(
+        plot_comm,
+        RenderSize(width=7.25, height=5.5, unit=PlotUnit.Inches),
+        1.0,
+        "pdf",
+        preview=False,
+    )
+    plot_comm.messages.clear()
+
+    shell.run_cell("plt.plot([1, 2]); plt.show()").raise_error()
+
+    assert plot_comm.messages
+    for message in plot_comm.messages:
+        assert message["data"]["params"]["pre_render"]["settings"] == square.dict()
 
 
 @pytest.fixture
@@ -498,12 +684,63 @@ def test_mpl_pre_render_uses_render_settings(
     assert comm_open["msg_type"] == "comm_open"
     _verify_show_notification(show)
 
-    for pre_render in [comm_open["data"]["pre_render"], show["data"]["params"]["pre_render"]]:
-        assert pre_render["settings"] == settings.dict()
-        image = Image.open(io.BytesIO(base64.b64decode(pre_render["data"])))
-        threshold = 0.0 if size is not None else 0.1
-        assert percent_difference(image.size[0], expected_pixels[0] * pixel_ratio) <= threshold
-        assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
+    pre_render = show["data"]["params"]["pre_render"]
+    assert pre_render["settings"] == settings.dict()
+    image = Image.open(io.BytesIO(base64.b64decode(pre_render["data"])))
+    threshold = 0.0 if size is not None else 0.1
+    assert percent_difference(image.size[0], expected_pixels[0] * pixel_ratio) <= threshold
+    assert percent_difference(image.size[1], expected_pixels[1] * pixel_ratio) <= threshold
+
+
+def test_mpl_comm_open_pre_render_only_with_content(
+    shell: PositronShell, plots_service: PlotsService
+) -> None:
+    # An empty figure isn't pre-rendered on comm_open: the frontend would show the empty image,
+    # then replace it when the figure is shown. A figure that already has content is.
+    pytest.importorskip("ipywidgets")
+    settings = PlotRenderSettings(size=None, pixel_ratio=1.0, format=PlotRenderFormat.Png)
+    plots_service.update_render_settings(settings)
+
+    shell.run_cell("plt.figure()").raise_error()
+    empty_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    assert "pre_render" not in (empty_comm.messages[0]["data"] or {})
+
+    # A figure drawn while an ipywidgets Output is capturing is opened after the cell.
+    shell.run_cell(
+        """\
+import ipywidgets as w
+with w.Output():
+    plt.figure()
+    plt.plot([1, 2])
+"""
+    ).raise_error()
+    drawn_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+    assert drawn_comm is not empty_comm
+    assert drawn_comm.messages[0]["data"]["pre_render"]["settings"] == settings.dict()
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        # A figure that's still as empty as when it was opened changes nothing.
+        ("fig = plt.figure(); fig.canvas.draw()", []),
+        # A loop that redraws with `fig.canvas.draw()` updates the Plots pane while the cell
+        # runs, though the frontend hasn't rendered the figure, which was empty when opened.
+        # The first draw adds empty axes; each later draw changes the line.
+        (
+            "fig, ax = plt.subplots(); fig.canvas.draw(); line, = ax.plot([1, 2]);"
+            " fig.canvas.draw(); line.set_ydata([2, 1]); fig.canvas.draw()",
+            ["update", "update", "update"],
+        ),
+    ],
+)
+def test_mpl_draw_after_open_without_pre_render(
+    shell: PositronShell, plots_service: PlotsService, code: str, expected: list[str]
+) -> None:
+    shell.run_cell(code).raise_error()
+    plot_comm = cast("DummyComm", plots_service._plots[-1]._comm.comm)  # noqa: SLF001
+
+    assert _event_methods(plot_comm) == expected
 
 
 @pytest.mark.usefixtures("no_render_settings")

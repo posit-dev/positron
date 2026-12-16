@@ -5,7 +5,7 @@
 
 import { Disposable, IDisposable } from '../../../../../base/common/lifecycle.js';
 import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget, WillSaveStateReason } from '../../../../../platform/storage/common/storage.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService, IRuntimeSessionStartReason, RuntimeStartMode, ILanguageRuntimeSessionStateEvent, ILanguageRuntimeGlobalEvent, IRuntimeSessionMetadata, IRuntimeSessionWillStartEvent, INotebookSessionUriChangedEvent, INotebookLanguageRuntimeSession, IRuntimeSessionDisplayInfo } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IExecutionHistoryService, ExecutionEntryType, IExecutionHistoryEntry, projectExecutionEntriesToConsoleHistory, DEFAULT_CONSOLE_HISTORY_ENTRY_COUNT, CONSOLE_HISTORY_API_ENABLED_KEY } from '../../common/executionHistoryService.js';
 import { getConsoleHistory } from '../../common/helpers/sessionConsoleHistory.js';
@@ -973,6 +973,52 @@ describe('ExecutionHistoryService', () => {
 		// Verify history was cleared
 		inputEntries = executionHistoryService.getSessionInputEntries('test-session-7');
 		expect(inputEntries.length).toBe(0);
+	});
+
+	describe('language input history errors', () => {
+		function startSession() {
+			const session = createSession('test-session-errors');
+			runtimeSessionService.onWillStartSessionEmitter.fire({
+				session,
+				startMode: RuntimeStartMode.Starting,
+				hasConsole: true,
+				activate: false
+			});
+			return session;
+		}
+
+		function run(session: TestLanguageRuntimeSession, executionId: string, code: string, error: boolean) {
+			session.onDidReceiveRuntimeMessageInputEmitter.fire({ parent_id: executionId, id: `input-${executionId}`, code, when: new Date().toISOString() });
+			if (error) {
+				session.onDidReceiveRuntimeMessageErrorEmitter.fire({ parent_id: executionId, id: `error-${executionId}`, name: 'Error', message: 'failed', traceback: [] });
+			}
+		}
+
+		function inputErrors() {
+			return executionHistoryService.getInputEntries('test').map(entry => [entry.input, entry.failed]);
+		}
+
+		it('marks the entries whose run raised an error', () => {
+			const session = startSession();
+			run(session, 'exec-1', 'summry(m)', true);
+			run(session, 'exec-2', 'summary(m)', false);
+			expect(inputErrors()).toEqual([['summry(m)', true], ['summary(m)', undefined]]);
+		});
+
+		it('marks an entry that was already saved to storage', () => {
+			const session = startSession();
+			session.onDidReceiveRuntimeMessageInputEmitter.fire({ parent_id: 'exec-1', id: 'input-exec-1', code: 'fit()', when: new Date().toISOString() });
+			storageService.testEmitWillSaveState(WillSaveStateReason.SHUTDOWN);
+			session.onDidReceiveRuntimeMessageErrorEmitter.fire({ parent_id: 'exec-1', id: 'error-exec-1', name: 'Error', message: 'failed', traceback: [] });
+			expect(inputErrors()).toEqual([['fit()', true]]);
+		});
+
+		it('ignores an error from another execution', () => {
+			const session = startSession();
+			run(session, 'exec-1', 'summary(m)', false);
+			session.onDidReceiveRuntimeMessageErrorEmitter.fire({ parent_id: 'other', id: 'error-other', name: 'Error', message: 'failed', traceback: [] });
+			expect(inputErrors()).toEqual([['summary(m)', undefined]]);
+		});
 	});
 
 	it('should delete session history when session ends with shutdown reason', () => {

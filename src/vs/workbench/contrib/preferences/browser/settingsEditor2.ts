@@ -71,6 +71,9 @@ import { preferencesAiResultsIcon, preferencesClearInputIcon, preferencesFilterI
 import { SettingsTarget, SettingsTargetsWidget } from './preferencesWidgets.js';
 import { ISettingOverrideClickEvent } from './settingsEditorSettingIndicators.js';
 import { getCommonlyUsedData, ITOCEntry, tocData } from './settingsLayout.js';
+// --- Start Positron ---
+import { getHiddenSettingKeys, shouldShowHiddenSetting } from './positronHiddenSettings.js';
+// --- End Positron ---
 import { SettingsSearchFilterDropdownMenuActionViewItem } from './settingsSearchMenu.js';
 import { AbstractSettingRenderer, createTocTreeForExtensionSettings, HeightChangeParams, ISettingLinkClickEvent, resolveConfiguredUntrustedSettings, resolveSettingsTree, SettingsTree, SettingTreeRenderers } from './settingsTree.js';
 import { ISettingsEditorViewState, parseQuery, SearchResultIdx, SearchResultModel, SettingsTreeElement, SettingsTreeGroupChild, SettingsTreeGroupElement, SettingsTreeModel, SettingsTreeSettingElement } from './settingsTreeModels.js';
@@ -244,6 +247,14 @@ export class SettingsEditor2 extends EditorPane {
 	private searchResultLabel: string | null = null;
 	private lastSyncedLabel: string | null = null;
 	private settingsOrderByTocIndex: Map<string, number> | null = null;
+	// --- Start Positron ---
+	// Hidden layout entries that still claim their settings (such as Chat). They
+	// are indexed after the visible tree, so filter-only searches keep their
+	// settings grouped in layout order.
+	private hiddenTocEntries: ITOCEntry<ISetting>[] = [];
+	// The keys of the settings in hiddenTocEntries; see shouldShowHiddenSetting.
+	private hiddenTocSettingKeys = new Set<string>();
+	// --- End Positron ---
 
 	private tocRowFocused: IContextKey<boolean>;
 	private settingRowFocused: IContextKey<boolean>;
@@ -441,6 +452,13 @@ export class SettingsEditor2 extends EditorPane {
 		}
 		return false;
 	}
+
+	// --- Start Positron ---
+	/** Whether search shows a setting that a hidden layout entry (such as Chat) claims. */
+	private shouldShowHiddenSetting(setting: ISetting): boolean {
+		return shouldShowHiddenSetting(setting.key, this.hiddenTocSettingKeys, this.viewState);
+	}
+	// --- End Positron ---
 
 	private disableAiSearchToggle(): void {
 		if (this.showAiResultsAction) {
@@ -1478,7 +1496,13 @@ export class SettingsEditor2 extends EditorPane {
 			}
 			return counter;
 		}
-		indexSettings(resolvedSettingsRoot);
+		// --- Start Positron ---
+		// indexSettings(resolvedSettingsRoot);
+		let counter = indexSettings(resolvedSettingsRoot);
+		for (const entry of this.hiddenTocEntries) {
+			counter = indexSettings(entry, counter);
+		}
+		// --- End Positron ---
 		return index;
 	}
 
@@ -1511,6 +1535,10 @@ export class SettingsEditor2 extends EditorPane {
 
 		const settingsResult = resolveSettingsTree(tocData, coreSettingsGroups, filter, this.logService);
 		const resolvedSettingsRoot = settingsResult.tree;
+		// --- Start Positron ---
+		this.hiddenTocEntries = settingsResult.hiddenEntries;
+		this.hiddenTocSettingKeys = getHiddenSettingKeys(this.hiddenTocEntries);
+		// --- End Positron ---
 
 		// Warn for settings not included in layout
 		if (settingsResult.leftoverSettings.size && !this.hasWarnedMissingSettings) {
@@ -2008,6 +2036,11 @@ export class SettingsEditor2 extends EditorPane {
 					if (!shouldShowAdvanced && !this.shouldShowSetting(setting)) {
 						continue;
 					}
+					// --- Start Positron ---
+					if (!this.shouldShowHiddenSetting(setting)) {
+						continue;
+					}
+					// --- End Positron ---
 					fullResult.filterMatches.push({
 						setting,
 						matches: [],
@@ -2146,6 +2179,12 @@ export class SettingsEditor2 extends EditorPane {
 			return null;
 		}
 
+		// --- Start Positron ---
+		if (result) {
+			result.filterMatches = result.filterMatches.filter(match => this.shouldShowHiddenSetting(match.setting));
+		}
+		// --- End Positron ---
+
 		// Only log the elapsed time if there are actual results.
 		if (result && result.filterMatches.length > 0) {
 			const elapsed = stopWatch.elapsed();
@@ -2170,6 +2209,11 @@ export class SettingsEditor2 extends EditorPane {
 		if (result && !this.canShowAdvancedSettings()) {
 			result.filterMatches = result.filterMatches.filter(match => this.shouldShowSetting(match.setting));
 		}
+		// --- Start Positron ---
+		if (result) {
+			result.filterMatches = result.filterMatches.filter(match => this.shouldShowHiddenSetting(match.setting));
+		}
+		// --- End Positron ---
 
 		// Only log the elapsed time if there are actual results.
 		if (result && result.filterMatches.length > 0) {

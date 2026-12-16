@@ -26,6 +26,14 @@ const UNEXPANDED = /\$\{\{|inputs\.| \|\| /;
 const SUFFIX = /-(?:publish|scan-\d+|logs-scan|\d+)$/;
 
 /**
+ * True for a lane's summary job, the one with no suffix (`unit / vitest`, `e2e / electron`).
+ * It runs after the lane's tests and scans; only publish jobs and failure log scans follow it.
+ */
+export function isSummaryJob(jobName: string): boolean {
+	return laneName(jobName) !== null && !SUFFIX.test(jobName);
+}
+
+/**
  * Maps a job name like `e2e / e2e-electron-ubuntu-3` to its lane name, or
  * null for a job that is not part of a lane (no ` / `, or an unexpanded template name).
  */
@@ -47,14 +55,20 @@ function laneState(jobs: Job[], runCompleted: boolean): Lane['state'] {
 		return 'failure';
 	}
 	// Jobs that wait on others are not listed until they start, so while the
-	// run is going a lane with no failure may still gain jobs.
-	if (!runCompleted) {
+	// run is going a lane with no failure may still gain jobs, until its summary job has run.
+	if (!runCompleted && !jobs.some(j => isSummaryJob(j.name))) {
 		return 'in_progress';
 	}
-	if (jobs.some(j => j.conclusion === 'cancelled')) {
+	// The summary job runs unless the run was cancelled, so a skipped one means the lane never finished.
+	if (jobs.some(j => j.conclusion === 'cancelled' || (j.conclusion === 'skipped' && isSummaryJob(j.name)))) {
 		return 'cancelled';
 	}
 	return 'success';
+}
+
+/** False for jobs outside every lane: setup jobs, and publish jobs, which upload the report after the tests. */
+export function inLane(jobName: string): boolean {
+	return laneName(jobName) !== null && !jobName.endsWith('-publish');
 }
 
 /** Groups jobs into lanes sorted by name; lanes where every job was skipped are dropped. */
@@ -62,7 +76,7 @@ export function groupLanes(jobs: Job[], runCompleted = true): Lane[] {
 	const byName = new Map<string, Job[]>();
 	for (const job of jobs) {
 		const name = laneName(job.name);
-		if (name === null) {
+		if (name === null || !inLane(job.name)) {
 			continue;
 		}
 		byName.set(name, [...(byName.get(name) ?? []), job]);

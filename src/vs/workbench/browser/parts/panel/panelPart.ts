@@ -36,6 +36,7 @@ import { Extensions } from '../../panecomposite.js';
 // --- Start Positron ---
 // eslint-disable-next-line no-duplicate-imports
 import { PANEL_HEADER_BACKGROUND } from '../../../common/theme.js';
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 // --- End Positron ---
 
 export class PanelPart extends AbstractPaneCompositePart {
@@ -103,7 +104,11 @@ export class PanelPart extends AbstractPaneCompositePart {
 		super(
 			Parts.PANEL_PART,
 			{ hasTitle: true, trailingSeparator: true },
-			PanelPart.activePanelSettingsKey,
+			// --- Start Positron ---
+			// The New UI keeps its own last active tab.
+			// PanelPart.activePanelSettingsKey,
+			windowStorageKey(PanelPart.activePanelSettingsKey),
+			// --- End Positron ---
 			ActivePanelContext.bindTo(contextKeyService),
 			PanelFocusContext.bindTo(contextKeyService),
 			'panel',
@@ -156,9 +161,16 @@ export class PanelPart extends AbstractPaneCompositePart {
 	protected getCompositeBarOptions(): IPaneCompositeBarOptions {
 		return {
 			partContainerClass: 'panel',
-			pinnedViewContainersKey: 'workbench.panel.pinnedPanels',
-			placeholderViewContainersKey: 'workbench.panel.placeholderPanels',
-			viewContainersWorkspaceStateKey: 'workbench.panel.viewContainersWorkspaceState',
+			// --- Start Positron ---
+			// While the New UI is on, the tab row keeps its own copy of its state,
+			// so the user's tab order and hidden tabs stay as they left them.
+			// pinnedViewContainersKey: 'workbench.panel.pinnedPanels',
+			// placeholderViewContainersKey: 'workbench.panel.placeholderPanels',
+			// viewContainersWorkspaceStateKey: 'workbench.panel.viewContainersWorkspaceState',
+			pinnedViewContainersKey: windowStorageKey('workbench.panel.pinnedPanels'),
+			placeholderViewContainersKey: windowStorageKey('workbench.panel.placeholderPanels'),
+			viewContainersWorkspaceStateKey: windowStorageKey('workbench.panel.viewContainersWorkspaceState'),
+			// --- End Positron ---
 			icon: this.configurationService.getValue('workbench.panel.showLabels') === false,
 			orientation: ActionsOrientation.HORIZONTAL,
 			recomputeSizes: true,

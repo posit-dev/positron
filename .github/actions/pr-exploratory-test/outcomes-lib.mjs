@@ -7,7 +7,7 @@
 // commits, merges and issues. The pure half of outcomes.mjs.
 
 import { createHash } from 'node:crypto';
-import { COMMENT_MARKER } from './lib.mjs';
+import { AUTO_RUN_MARKER, COMMENT_MARKER } from './lib.mjs';
 
 /** A result comment's tested short SHA, report base URL, run id and what started it, or null when it links no report. */
 export function parseResultComment(body) {
@@ -17,7 +17,8 @@ export function parseResultComment(body) {
 	const sha = body.match(/Exploratory testing\*\* ([0-9a-f]{7,40})/)?.[1];
 	const base = body.match(/\[View report [^\]]*\]\((https:\/\/\S+?)\/index\.html\)/)?.[1];
 	const run = base?.match(/exploratory-report-(\d+)-/)?.[1];
-	const trigger = body.includes('Started automatically for the [auto-run experiment]') ? 'auto' : 'explore';
+	// Reports posted before the marker existed carry the sentence instead.
+	const trigger = body.includes(AUTO_RUN_MARKER) || body.includes('Started automatically for the [auto-run experiment]') ? 'auto' : 'explore';
 	return sha && base && run ? { shortSha: sha, reportBase: base, run, trigger } : null;
 }
 
@@ -115,10 +116,14 @@ export function parseCheck(text) {
 const evidenceOf = c => `${c.source}: ${c.reason}`;
 const decidedByOf = c => c.source.startsWith('issue') ? 'issue+model' : 'diff+model';
 
-/** The run's confirmed findings, less those its page listed as known issues (stats.json's `demoted`). */
+/**
+ * The run's confirmed findings, less those its page listed as known issues
+ * (stats.json's `demoted`) and those a source says are intended (`byDesign`
+ * or `design`), which the page does not count as bugs either.
+ */
 export function outcomeFindings(report, stats) {
 	const demoted = new Set((stats?.demoted ?? []).map(d => d.finding));
-	return (report.findings ?? []).filter(f => f.verified === 'confirmed' && !demoted.has(f.n));
+	return (report.findings ?? []).filter(f => f.verified === 'confirmed' && !f.byDesign && !f.design && !demoted.has(f.n));
 }
 
 /**

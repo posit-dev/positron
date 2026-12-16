@@ -166,3 +166,9 @@ test('explorer.md ledger template parses into its scenarios, files and not-run l
 	assert.deepEqual(parsed.files.map(f => f.path), ['files/data.csv']);
 	assert.equal(parsed.notExercised.length, 2, 'a Not run entry and an already-filed skip');
 });
+
+test('explorer.md says only a source that settles it keeps a finding off the bug count', () => {
+	const text = EXPLORER.replace(/\s+/g, ' ');
+	assert.match(text, /Anything weaker, such as a code comment, a commit message or a PR scope that does not name the case, settles nothing: the finding is a bug\./);
+	assert.doesNotMatch(text, /`design`/);
+});

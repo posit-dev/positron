@@ -28,3 +28,4 @@ A lazy initializer runs once, so a value that must track later changes needs a s
 ## Related
 
 - Lists, tables, grids, and `DataGridInstance`: use the `positron-data-grid-pattern` skill.
+- Putting a VS Code widget (`CodeEditorWidget`, `FindInput`, `InputBox`) inside a React component: [react-imperative-widgets.md](react-imperative-widgets.md).

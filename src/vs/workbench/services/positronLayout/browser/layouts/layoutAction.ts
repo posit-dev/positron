@@ -7,7 +7,8 @@ import { ILocalizedString } from '../../../../../nls.js';
 import { Categories } from '../../../../../platform/action/common/actionCommonCategories.js';
 import { Action2 } from '../../../../../platform/actions/common/actions.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
+import { PositronNewUIDisabledContext } from '../../../positronNewUI/common/newUIContextKeys.js';
 import { IPositronLayoutService } from '../interfaces/positronLayoutService.js';
 import { CustomPositronLayoutDescription } from '../../common/positronCustomViews.js';
 
@@ -50,7 +51,8 @@ export abstract class PositronLayoutAction extends Action2 {
 			title: layoutInfo.label,
 			category: Categories.View,
 			f1: showInPalette,
-			precondition: layoutInfo.precondition,
+			// Layouts move views, so they are hidden while the New UI is on.
+			precondition: ContextKeyExpr.and(layoutInfo.precondition, PositronNewUIDisabledContext),
 			metadata: layoutInfo.agentCompatible ? {
 				description: layoutInfo.agentDescription ?? layoutInfo.label.value,
 				agentCompatible: true,

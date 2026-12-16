@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import * as positron from 'positron';
+import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { generateDirectInjectionId, PromiseHandles } from './util';
@@ -22,11 +23,15 @@ import { getEnvironmentHealth, logErrorTo } from './environmentHealth';
 import { LOGGER } from './extension.js';
 import { printInterpreterSettingsInfo } from './interpreter-settings.js';
 import { UnsavedScriptFiles } from './unsavedScripts';
+import { readRigProject, rigProjectState } from './rig-project.js';
+import { findRig, RigProjectSync } from './rig-sync.js';
+import { rigWorkspaceRoot } from './workspace-root.js';
+import { getRConfig } from './r-config';
 
 /** Backs the "run file" gesture for unsaved (untitled) R scripts. */
 let unsavedScripts: UnsavedScriptFiles;
 
-export async function registerCommands(context: vscode.ExtensionContext, runtimeManager: RRuntimeManager) {
+export async function registerCommands(context: vscode.ExtensionContext, runtimeManager: RRuntimeManager, rigSync: RigProjectSync) {
 
 	unsavedScripts = new UnsavedScriptFiles();
 	context.subscriptions.push(unsavedScripts);
@@ -41,8 +46,7 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		}),
 
 		vscode.commands.registerCommand('r.insertPipe', () => {
-			const extConfig = vscode.workspace.getConfiguration('positron.r');
-			const pipeString = extConfig.get<string>('pipe') || '|>';
+			const pipeString = getRConfig<string>('pipe') || '|>';
 			insertOperatorWithSpace(pipeString);
 		}),
 
@@ -55,8 +59,7 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		// This works around the fact that the vim plugin overrides the 'type' command.
 		// https://github.com/posit-dev/positron/issues/3279
 		vscode.commands.registerCommand('r.insertPipeConsole', () => {
-			const extConfig = vscode.workspace.getConfiguration('positron.r');
-			const pipeString = extConfig.get<string>('pipe') || '|>';
+			const pipeString = getRConfig<string>('pipe') || '|>';
 			vscode.commands.executeCommand('default:type', { text: ` ${pipeString} ` });
 		}),
 
@@ -268,7 +271,30 @@ export async function registerCommands(context: vscode.ExtensionContext, runtime
 		// Returns a JSON report on whether the current R setup can start a
 		// session. Internal: consumed by a frontend, not surfaced in the palette.
 		vscode.commands.registerCommand('r.getEnvironmentHealth',
-			async () => getEnvironmentHealth(logErrorTo(LOGGER))),
+			async () => getEnvironmentHealth(logErrorTo(LOGGER), {
+				state: async () => {
+					const root = rigWorkspaceRoot();
+					return root ? rigProjectState(root) : 'none';
+				},
+				rigFound: async () => (await findRig()) !== undefined,
+				cfgR: async () => {
+					const root = rigWorkspaceRoot();
+					const project = root ? await readRigProject(root) : undefined;
+					if (!project) {
+						return undefined;
+					}
+					const exists = await fs.promises.access(project.rBinary).then(() => true, () => false);
+					return { rMinor: project.rMinor, rBinary: project.rBinary, exists };
+				},
+				projectR: () => runtimeManager.rigProjectRInstallation(),
+			})),
+
+		// Sets up the workspace's rig project environment with `rig proj sync`.
+		vscode.commands.registerCommand('r.rigProjectSync', () => rigSync.sync()),
+
+		// Starts the R the workspace's rig project needs. Internal: the
+		// Welcome page's environment health row offers it.
+		vscode.commands.registerCommand('r.selectRigProjectR', () => rigSync.switchToProjectR(false)),
 
 		// Commands used in RStudio migration walkthrough
 		vscode.commands.registerCommand('r.walkthrough.updateRStudioKeybindings', async () => {

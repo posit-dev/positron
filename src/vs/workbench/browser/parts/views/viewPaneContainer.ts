@@ -42,6 +42,9 @@ import { getFloatingPanelMargin, isHorizontal, IWorkbenchLayoutService, LayoutSe
 import { IBaseActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { ViewContainerMenuActions } from './viewMenuActions.js';
+// --- Start Positron ---
+import { windowStorageKey } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
+// --- End Positron ---
 
 export const ViewsSubMenu = new MenuId('Views');
 MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
@@ -375,7 +378,12 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 
 
 		this.viewContainer = container;
-		this.visibleViewsStorageId = `${id}.numberOfVisibleViews`;
+		// --- Start Positron ---
+		// While the New UI is on, the view group's visible view count is saved
+		// under a New UI name. The New UI moves views out of some view groups.
+		// this.visibleViewsStorageId = `${id}.numberOfVisibleViews`;
+		this.visibleViewsStorageId = windowStorageKey(`${id}.numberOfVisibleViews`);
+		// --- End Positron ---
 		this.visibleViewsCountFromCache = this.storageService.getNumber(this.visibleViewsStorageId, StorageScope.WORKSPACE, undefined);
 		this.viewContainerModel = this.viewDescriptorService.getViewContainerModel(container);
 	}
@@ -1155,6 +1163,30 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 		return assertReturnsDefined(this.paneview).getPaneSize(pane);
 	}
 
+	// --- Start Positron ---
+	private positronHosted = false;
+
+	/**
+	 * Says whether this view group shows in an editor tab. There it has no part title
+	 * to merge a single view into, so each view keeps its own header and toolbar.
+	 */
+	positronSetHosted(hosted: boolean): void {
+		if (this.positronHosted === hosted) {
+			return;
+		}
+		this.positronHosted = hosted;
+		if (hosted) {
+			// A view the merge expanded stays expanded. With one view its header cannot
+			// expand it again.
+			this.lastMergedCollapsedPane = undefined;
+		}
+		if (this.paneItems.length > 0) {
+			this.updateViewHeaders();
+		}
+		this.updateTitleArea();
+	}
+	// --- End Positron ---
+
 	private updateViewHeaders(): void {
 		if (this.isViewMergedWithContainer()) {
 			if (this.paneItems[0].pane.isExpanded()) {
@@ -1186,6 +1218,11 @@ export class ViewPaneContainer<MementoType extends object = object> extends Comp
 	}
 
 	isViewMergedWithContainer(): boolean {
+		// --- Start Positron ---
+		if (this.positronHosted) {
+			return false;
+		}
+		// --- End Positron ---
 		if (!(this.options.mergeViewWithContainerWhenSingleView && this.paneItems.length === 1)) {
 			return false;
 		}

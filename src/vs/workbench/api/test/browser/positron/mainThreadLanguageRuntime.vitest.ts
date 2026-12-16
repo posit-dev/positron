@@ -20,7 +20,7 @@ import { IQuartoExecutionManager } from '../../../../contrib/positronQuarto/comm
 import { IRuntimeNotebookKernelService } from '../../../../contrib/runtimeNotebookKernel/common/interfaces/runtimeNotebookKernelService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
-import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPathService } from '../../../../services/path/common/pathService.js';
 import { IPositronConnectionsService } from '../../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -231,6 +231,85 @@ describe('ExtHostLanguageRuntimeSessionAdapter - missing-package capabilities', 
 	});
 });
 
+describe('ExtHostLanguageRuntimeSessionAdapter - reconnecting to a new extension host', () => {
+	const disposables = ensureNoLeakedDisposables();
+
+	function createProxy() {
+		return stubInterface<ExtHostLanguageRuntimeShape>({
+			$openResource: vi.fn().mockResolvedValue(true),
+			$getPackages: vi.fn().mockResolvedValue([]),
+			$disposeLanguageRuntime: vi.fn(),
+		});
+	}
+
+	const initialState = (handle: number) => ({
+		handle,
+		dynState: { inputPrompt: '>', continuationPrompt: '+', sessionName: 'test' },
+		capabilities: { listMissingPackages: false, getMissingPackageProbe: false },
+	});
+
+	function createAdapter(proxy: ExtHostLanguageRuntimeShape) {
+		return disposables.add(new ExtHostLanguageRuntimeSessionAdapter(
+			initialState(0),
+			stubInterface<ILanguageRuntimeMetadata>({}),
+			stubInterface<IRuntimeSessionMetadata>({ sessionId: 'python-1', notebookUri: undefined }),
+			stubInterface<IRuntimeSessionService>({
+				onDidChangeForegroundSession: Event.None,
+				onDidReceiveRuntimeEvent: Event.None,
+			}),
+			stubInterface<INotificationService>({}),
+			new NullLogService(),
+			stubInterface<ICommandService>({}),
+			stubInterface<INotebookService>({}),
+			stubInterface<IEditorService>({}),
+			stubInterface<IPathService>({}),
+			stubInterface<IWorkbenchEnvironmentService>({}),
+			proxy,
+			stubInterface<IOpenerService>({}),
+		));
+	}
+
+	it('delivers events from the new connection, whose clock starts over', () => {
+		const adapter = createAdapter(createProxy());
+		adapter.emitState(1, RuntimeState.Ready);
+		adapter.emitState(2, RuntimeState.Idle);
+		const states: RuntimeState[] = [];
+		disposables.add(adapter.onDidChangeRuntimeState(state => states.push(state)));
+
+		adapter.disconnect();
+		adapter.reconnect(createProxy(), initialState(5));
+		adapter.emitState(1, RuntimeState.Starting);
+		adapter.emitState(2, RuntimeState.Ready);
+
+		expect(states).toEqual([RuntimeState.Starting, RuntimeState.Ready]);
+	});
+
+	it('sends calls to the new connection', async () => {
+		const oldProxy = createProxy();
+		const newProxy = createProxy();
+		const adapter = createAdapter(oldProxy);
+		const packageManager = adapter.getPackageManager();
+
+		adapter.disconnect();
+		adapter.reconnect(newProxy, initialState(5));
+		await adapter.openResource('x-r-help:utils::sessionInfo');
+		await packageManager.getPackages(CancellationToken.None);
+
+		expect(oldProxy.$openResource).not.toHaveBeenCalled();
+		expect(newProxy.$openResource).toHaveBeenCalledWith(5, 'x-r-help:utils::sessionInfo');
+		expect(newProxy.$getPackages).toHaveBeenCalledWith(5, CancellationToken.None);
+	});
+
+	it('rejects calls while it has no extension host', async () => {
+		const adapter = createAdapter(createProxy());
+
+		adapter.disconnect();
+
+		await expect(adapter.openResource('x-r-help:utils::sessionInfo'))
+			.rejects.toThrow('Session python-1 is not connected to an extension host.');
+	});
+});
+
 /**
  * Creates a MainThreadLanguageRuntime with stub services.
  */
@@ -240,6 +319,7 @@ function createMainThreadLanguageRuntime(
 	consoleExecuteCode?: IPositronConsoleService['executeCode'],
 	options: {
 		getPreferredRuntime?: IRuntimeStartupService['getPreferredRuntime'];
+		proxy?: Partial<ExtHostLanguageRuntimeShape>;
 	} = {},
 ) {
 	const consoleEmitter = disposables.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
@@ -247,7 +327,7 @@ function createMainThreadLanguageRuntime(
 	const quartoEmitter = disposables.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
 
 	const $notifyCodeExecuted = vi.fn();
-	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted });
+	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted, ...options.proxy });
 	const extHostContext = stubInterface<IExtHostContext>({
 		getProxy: (() => proxy) as unknown as IExtHostContext['getProxy'],
 	});
@@ -288,6 +368,75 @@ function createMainThreadLanguageRuntime(
 	disposables.add(mainThread);
 	return { mainThread, consoleEmitter, notebookEmitter, quartoEmitter, $notifyCodeExecuted };
 }
+
+describe('MainThreadLanguageRuntime - extension host restart', () => {
+	const disposables = ensureNoLeakedDisposables();
+
+	const runtimeSessionService = stubInterface<IRuntimeSessionService>({
+		registerSessionManager: () => Disposable.None,
+		onDidChangeForegroundSession: Event.None,
+		onDidReceiveRuntimeEvent: Event.None,
+	});
+	const runtimeMetadata = stubInterface<ILanguageRuntimeMetadata>({ runtimeName: 'Python 3.12' });
+	const sessionMetadata = stubInterface<IRuntimeSessionMetadata>({ sessionId: 'python-1', notebookUri: undefined });
+
+	function initialState(handle: number) {
+		return {
+			handle,
+			dynState: { inputPrompt: '>', continuationPrompt: '+', sessionName: 'test' },
+			capabilities: { listMissingPackages: false, getMissingPackageProbe: false },
+		};
+	}
+
+	function createProxy(handle: number): Partial<ExtHostLanguageRuntimeShape> {
+		return {
+			$createLanguageRuntimeSession: vi.fn().mockResolvedValue(initialState(handle)),
+			$restoreLanguageRuntimeSession: vi.fn().mockResolvedValue(initialState(handle)),
+			$openResource: vi.fn().mockResolvedValue(true),
+			$disposeLanguageRuntime: vi.fn(),
+		};
+	}
+
+	it('reconnects the same session object to the new extension host', async () => {
+		// The first extension host starts the session, then goes away.
+		const oldHostDisposables = new DisposableStore();
+		const oldProxy = createProxy(0);
+		const { mainThread: oldHost } = createMainThreadLanguageRuntime(oldHostDisposables, runtimeSessionService, undefined, { proxy: oldProxy });
+		const session = disposables.add(await oldHost.createSession(runtimeMetadata, sessionMetadata, 'test') as ExtHostLanguageRuntimeSessionAdapter);
+		const states: RuntimeState[] = [];
+		const exits: RuntimeExitReason[] = [];
+		disposables.add(session.onDidChangeRuntimeState(state => states.push(state)));
+		disposables.add(session.onDidEndSession(exit => exits.push(exit.reason)));
+
+		oldHostDisposables.dispose();
+
+		expect(states).toEqual([RuntimeState.Exited]);
+		expect(exits).toEqual([RuntimeExitReason.ExtensionHost]);
+		await expect(session.openResource('x-r-help:utils::sessionInfo'))
+			.rejects.toThrow('Session python-1 is not connected to an extension host.');
+
+		// The new extension host restores it.
+		const newProxy = createProxy(7);
+		const { mainThread: newHost } = createMainThreadLanguageRuntime(disposables, runtimeSessionService, undefined, { proxy: newProxy });
+		const restored = await newHost.restoreSession(runtimeMetadata, sessionMetadata, 'test', session);
+		await restored.openResource('x-r-help:utils::sessionInfo');
+		newHost.$emitLanguageRuntimeState('python-1', 1, RuntimeState.Ready);
+
+		expect(restored).toBe(session);
+		expect(oldProxy.$openResource).not.toHaveBeenCalled();
+		expect(newProxy.$openResource).toHaveBeenCalledWith(7, 'x-r-help:utils::sessionInfo');
+		expect(states).toEqual([RuntimeState.Exited, RuntimeState.Ready]);
+	});
+
+	it('creates a new session object when there is none to reuse', async () => {
+		const { mainThread } = createMainThreadLanguageRuntime(disposables, runtimeSessionService, undefined, { proxy: createProxy(3) });
+
+		const restored = disposables.add(await mainThread.restoreSession(runtimeMetadata, sessionMetadata, 'test') as ExtHostLanguageRuntimeSessionAdapter);
+
+		expect(restored).toBeInstanceOf(ExtHostLanguageRuntimeSessionAdapter);
+		expect(restored.sessionId).toBe('python-1');
+	});
+});
 
 describe('MainThreadLanguageRuntime - code execution event forwarding', () => {
 	const disposables = ensureNoLeakedDisposables();

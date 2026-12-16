@@ -4,10 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
-import { forwardRef, RefObject, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, RefObject, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 // VS Code utilities.
 import { Delayer } from '../../../../../../base/common/async.js';
+import { isCancellationError, onUnexpectedError } from '../../../../../../base/common/errors.js';
+import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 
 // Other dependencies.
 import { FindInput, IFindInputOptions } from '../../../../../../base/browser/ui/findinput/findInput.js';
@@ -15,8 +17,6 @@ import { IKeyboardEvent } from '../../../../../../base/browser/keyboardEvent.js'
 import { ContextScopedFindInput } from '../../../../../../platform/history/browser/contextScopedHistoryWidget.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { useDisposableEffect } from '../../useDisposableEffect.js';
-import { useDelayer } from './useDelayer.js';
 
 export interface PositronFindInputHandle {
 	focus(): void;
@@ -45,7 +45,8 @@ export interface PositronFindInputProps {
 
 export const PositronFindInput = forwardRef<PositronFindInputHandle, PositronFindInputProps>((props, ref) => {
 	const containerRef = useRef<HTMLDivElement>(null);
-	const findInput = useFindInput({ containerRef, ...props });
+	const findInput = useFindInput(containerRef, props);
+	const { value, matchCase = false, matchWholeWord = false, useRegex = false } = props;
 
 	useImperativeHandle(ref, () => ({
 		focus() { findInput?.focus(); },
@@ -53,111 +54,77 @@ export const PositronFindInput = forwardRef<PositronFindInputHandle, PositronFin
 		focusOnCaseSensitive() { findInput?.focusOnCaseSensitive(); },
 	}), [findInput]);
 
-	return <div ref={containerRef} className='find-input-container'>
-		{findInput && <FindInputEffects findInput={findInput} {...props} />}
-	</div>;
-});
-
-/**
- * Internal component that wires up effects between the FindInput widget and React props.
- * Rendered conditionally so that hooks only run when the widget is available, avoiding
- * null guards in every effect.
- */
-const FindInputEffects = ({
-	findInput,
-	value,
-	matchCase = false,
-	matchWholeWord = false,
-	useRegex = false,
-	onKeyDown,
-	onCaseSensitiveKeyDown,
-	onRegexKeyDown,
-	onValueChange,
-	onMatchCaseChange,
-	onMatchWholeWordChange,
-	onUseRegexChange,
-	onFocus,
-	onBlur,
-}: { findInput: FindInput } & PositronFindInputProps) => {
-	/** Delayer/throttler for history updates (500ms like SimpleFindWidget) */
-	const delayer = useDelayer(() => new Delayer<void>(500));
-
-	/** Add the current find input value to the history (no delay) */
-	const updateHistory = useCallback(() => {
-		findInput.inputBox.addToHistory();
-	}, [findInput.inputBox]);
-
-	// Connect find input events to component callbacks
-	useDisposableEffect(() => onKeyDown && findInput.onKeyDown((e) => onKeyDown(e)), [findInput, onKeyDown]);
-	useDisposableEffect(() => onFocus && findInput.inputBox.onDidFocus(() => onFocus()), [findInput.inputBox, onFocus]);
-	useDisposableEffect(() => onBlur && findInput.inputBox.onDidBlur(() => onBlur()), [findInput.inputBox, onBlur]);
-	useDisposableEffect(() => onCaseSensitiveKeyDown && findInput.onCaseSensitiveKeyDown((e) => onCaseSensitiveKeyDown(e)), [findInput, onCaseSensitiveKeyDown]);
-	useDisposableEffect(() => onRegexKeyDown && findInput.onRegexKeyDown((e) => onRegexKeyDown(e)), [findInput, onRegexKeyDown]);
-
-	// Use separate callbacks for each option
-	useDisposableEffect(() => findInput.onDidOptionChange(() => {
-		onMatchCaseChange(findInput.getCaseSensitive());
-		onMatchWholeWordChange(findInput.getWholeWords());
-		onUseRegexChange(findInput.getRegex());
-		delayer.trigger(updateHistory);
-	}), [findInput, onMatchCaseChange, onMatchWholeWordChange, onUseRegexChange, delayer, updateHistory]);
-
-	// Update value and trigger delayed history update on input
-	useDisposableEffect(() => findInput.onInput(() => {
-		onValueChange(findInput.getValue());
-		delayer.trigger(updateHistory);
-	}), [findInput, onValueChange, delayer, updateHistory]);
-
 	// Connect scalar props to find input
 	useEffect(() => {
 		const newValue = value || '';
-		if (findInput.getValue() !== newValue) {
+		if (findInput && findInput.getValue() !== newValue) {
 			findInput.setValue(newValue);
 		}
 	}, [findInput, value]);
-	useEffect(() => findInput.setCaseSensitive(matchCase), [findInput, matchCase]);
-	useEffect(() => findInput.setWholeWords(matchWholeWord), [findInput, matchWholeWord]);
-	useEffect(() => findInput.setRegex(useRegex), [findInput, useRegex]);
+	useEffect(() => findInput?.setCaseSensitive(matchCase), [findInput, matchCase]);
+	useEffect(() => findInput?.setWholeWords(matchWholeWord), [findInput, matchWholeWord]);
+	useEffect(() => findInput?.setRegex(useRegex), [findInput, useRegex]);
 
-	return null;
-};
+	return <div ref={containerRef} className='find-input-container' />;
+});
 
-function useFindInput({
-	containerRef,
-	findInputOptions,
-	contextViewService,
-	contextKeyService,
-	value,
-}: {
-	containerRef: RefObject<HTMLElement | null>;
-	findInputOptions: IFindInputOptions;
-	contextViewService: IContextViewService;
-	contextKeyService: IContextKeyService;
-	value?: string;
-}): FindInput | null {
+/**
+ * Creates the FindInput widget once on mount and subscribes to all of its events in the
+ * same step, so the widget never accepts input before something is listening. Handlers read
+ * the latest props through a ref, so prop changes do not resubscribe.
+ */
+function useFindInput(
+	containerRef: RefObject<HTMLElement | null>,
+	props: PositronFindInputProps,
+): FindInput | null {
 	const [findInput, setFindInput] = useState<FindInput | null>(null);
 
-	// Capture initial options to avoid recreating FindInput on prop changes
-	const initialOptionsRef = useRef(findInputOptions);
-	const initialValueRef = useRef(value);
+	const propsRef = useRef(props);
+	propsRef.current = props;
 
-	// Initialize FindInput widget once on mount
+	const { contextKeyService, contextViewService } = props;
+
 	useEffect(() => {
 		if (!containerRef.current) {
 			return;
 		}
 
-		// Create the FindInput widget
-		const input = new ContextScopedFindInput(
+		const disposables = new DisposableStore();
+		const input = disposables.add(new ContextScopedFindInput(
 			containerRef.current,
 			contextViewService,
-			initialOptionsRef.current,
+			propsRef.current.findInputOptions,
 			contextKeyService,
-		);
+		));
+
+		/** Delayer/throttler for history updates (500ms like SimpleFindWidget) */
+		const historyDelayer = disposables.add(new Delayer<void>(500));
+		// Disposing the delayer cancels a pending update, which is expected on unmount
+		const updateHistory = () => historyDelayer.trigger(() => input.inputBox.addToHistory()).catch(err => {
+			if (!isCancellationError(err)) {
+				onUnexpectedError(err);
+			}
+		});
+
+		disposables.add(input.onKeyDown(e => propsRef.current.onKeyDown?.(e)));
+		disposables.add(input.onCaseSensitiveKeyDown(e => propsRef.current.onCaseSensitiveKeyDown?.(e)));
+		disposables.add(input.onRegexKeyDown(e => propsRef.current.onRegexKeyDown?.(e)));
+		disposables.add(input.inputBox.onDidFocus(() => propsRef.current.onFocus?.()));
+		disposables.add(input.inputBox.onDidBlur(() => propsRef.current.onBlur?.()));
+		disposables.add(input.onDidOptionChange(() => {
+			propsRef.current.onMatchCaseChange(input.getCaseSensitive());
+			propsRef.current.onMatchWholeWordChange(input.getWholeWords());
+			propsRef.current.onUseRegexChange(input.getRegex());
+			updateHistory();
+		}));
+		disposables.add(input.onInput(() => {
+			propsRef.current.onValueChange(input.getValue());
+			updateHistory();
+		}));
 
 		// Set the initial value immediately to avoid a flicker waiting for the value effect
-		if (initialValueRef.current !== undefined) {
-			input.setValue(initialValueRef.current);
+		if (propsRef.current.value !== undefined) {
+			input.setValue(propsRef.current.value);
 		}
 
 		// Auto-focus on creation. The React tree is lazily mounted on first
@@ -168,9 +135,7 @@ function useFindInput({
 
 		setFindInput(input);
 
-		return () => {
-			input.dispose();
-		};
+		return () => disposables.dispose();
 	}, [containerRef, contextKeyService, contextViewService]);
 
 	return findInput;

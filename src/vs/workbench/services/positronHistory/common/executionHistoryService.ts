@@ -133,6 +133,9 @@ export interface IInputHistoryEntry {
 
 	/** The code that was submitted, as a multi-line string */
 	input: string;
+
+	/** Whether running the code raised an error */
+	failed?: boolean;
 }
 
 /**
@@ -227,12 +230,14 @@ const inputHistoryConfigurationNode: IConfigurationNode = {
 	...replConfigurationBaseNode,
 	properties: {
 		'console.inputHistorySize': {
+			order: 5,
 			type: 'number',
 			markdownDescription: nls.localize('console.inputHistorySize', "The number of recent commands to store for each language. Set to 0 to disable history storage."),
 			'default': 1000,
 			'minimum': 0
 		},
 		[CONSOLE_HISTORY_API_ENABLED_KEY]: {
+			order: 18,
 			type: 'boolean',
 			markdownDescription: nls.localize('positron.console.historyApiEnabled', "Allow extensions to read recent console history (commands, output, and errors) through the console history API. Disable this if you don't want console content exposed to extensions."),
 			'default': true,

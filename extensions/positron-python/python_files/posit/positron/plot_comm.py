@@ -113,6 +113,11 @@ class PlotResult(BaseModel):
         description="The settings used to render the plot",
     )
 
+    pixels_per_inch: Optional[Union[StrictInt, StrictFloat]] = Field(
+        default=None,
+        description="The number of pixels per inch, at a pixel ratio of 1, that the plot was drawn at. Used to convert the rendered pixel size to inches. If absent, the frontend assumes a default for the plot's language.",
+    )
+
 
 class PlotSize(BaseModel):
     """
@@ -125,6 +130,24 @@ class PlotSize(BaseModel):
 
     width: StrictInt = Field(
         description="The plot's width, in pixels",
+    )
+
+
+class RenderSize(BaseModel):
+    """
+    The requested size of a rendered plot, with its unit
+    """
+
+    width: Union[StrictInt, StrictFloat] = Field(
+        description="The width of the plot, in the given unit. Pixel sizes are integers.",
+    )
+
+    height: Union[StrictInt, StrictFloat] = Field(
+        description="The height of the plot, in the given unit. Pixel sizes are integers.",
+    )
+
+    unit: PlotUnit = Field(
+        description="The unit of measurement of the plot's dimensions. Inches are valid only for vector formats (svg, pdf); the pixel_ratio does not scale an inch size.",
     )
 
 
@@ -237,9 +260,9 @@ class RenderParams(BaseModel):
     base64-encoded string.
     """
 
-    size: Optional[PlotSize] = Field(
+    size: Optional[RenderSize] = Field(
         default=None,
-        description="The requested size of the plot. If not provided, the plot will be rendered at its intrinsic size.",
+        description="The requested size of the plot, with its unit. If not provided, the plot will be rendered at its intrinsic size.",
     )
 
     pixel_ratio: Union[StrictInt, StrictFloat] = Field(
@@ -304,6 +327,7 @@ class UpdateParams(BaseModel):
     """
 
     pre_render: Optional[PlotResult] = Field(
+        default=None,
         description="Optional pre-rendering data for immediate display",
     )
 
@@ -314,6 +338,7 @@ class ShowParams(BaseModel):
     """
 
     pre_render: Optional[PlotResult] = Field(
+        default=None,
         description="Optional pre-rendering data for immediate display",
     )
 
@@ -325,6 +350,8 @@ PlotMetadata.update_forward_refs()
 PlotResult.update_forward_refs()
 
 PlotSize.update_forward_refs()
+
+RenderSize.update_forward_refs()
 
 PlotOrigin.update_forward_refs()
 

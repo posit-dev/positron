@@ -33,6 +33,7 @@ vi.mock('../../../positronComponents/customContextMenu/customContextMenu.js', ()
 
 const VIEWPORT_WIDTH = 600;
 const VIEWPORT_HEIGHT = 240; // Ten 24px rows.
+const CHARACTER_WIDTH = 7;
 
 describe('ObjectExplorerTreeInstance', () => {
 	const ctx = createTestContainer().withReactServices().build();
@@ -57,6 +58,7 @@ describe('ObjectExplorerTreeInstance', () => {
 		const backend = new JsonObjectExplorerBackend('json:test', 'data', value);
 		const client = store.add(new ObjectExplorerClientInstance(backend));
 		const columnWidths = store.add(new ObjectExplorerColumnWidths());
+		columnWidths.setTextWidthCalculator(text => text.length * CHARACTER_WIDTH);
 		const clipboardService = stubInterface<IClipboardService>({ writeText: vi.fn(async () => { }) });
 		const notificationService = stubInterface<INotificationService>({ error: vi.fn() });
 		const editorService = stubInterface<IEditorService>({ openEditor: vi.fn(async () => undefined) });
@@ -81,7 +83,7 @@ describe('ObjectExplorerTreeInstance', () => {
 		await tree.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
 		await waitFor(() => expect(tree.isExpanded(objectNodeId([]))).toBe(true));
 		await waitFor(() => expect(tree.isLoading(objectNodeId([]))).toBe(false));
-		return { tree, backend, clipboardService, notificationService, editorService, dataExplorerService, clearSearch };
+		return { tree, backend, columnWidths, clipboardService, notificationService, editorService, dataExplorerService, clearSearch };
 	}
 
 	const rowNames = (tree: ObjectExplorerTreeInstance) => tree.visibleNodes.map(visible =>
@@ -103,8 +105,38 @@ describe('ObjectExplorerTreeInstance', () => {
 
 		const rows = await screen.findAllByTestId('object-explorer-row');
 
-		// 280 - 19 (twisty) at depth 0, and 16 less again at depth 1.
-		expect(rows.map(row => row.style.getPropertyValue('--object-explorer-name-width'))).toEqual(['261px', '245px']);
+		// 80 (the minimum) - 19 (twisty) at depth 0, and 16 less again at depth 1.
+		expect(rows.map(row => row.style.getPropertyValue('--object-explorer-name-width'))).toEqual(['61px', '45px']);
+	});
+
+	it('sizes the Name and Type columns to their contents within the available width', async () => {
+		const { tree, columnWidths } = await createTree({ a_rather_long_name: 1 });
+		const widths = () => [columnWidths.name, columnWidths.type];
+
+		// 16 (indent) + 19 (twisty) + 18 * 7 + 8 for the name; the minimum for the type.
+		const fitted = widths();
+		await tree.setSize(300, VIEWPORT_HEIGHT);
+		const narrow = widths();
+
+		// The user's widths shrink in proportion to leave the Value column 80px, and stay otherwise.
+		columnWidths.set(200, 150);
+		const userNarrow = widths();
+		await tree.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+		expect([fitted, narrow, userNarrow, widths()]).toEqual([[169, 80], [120, 75], [126, 94], [200, 150]]);
+	});
+
+	it('leaves room in the Name column for two more levels when a child can be expanded', async () => {
+		const { columnWidths } = await createTree({ a_rather_long_name: { x: 1 } });
+
+		// 16 (indent) + 32 (two more levels) + 19 (twisty) + 18 * 7 + 8.
+		expect(columnWidths.name).toBe(201);
+	});
+
+	it('keeps short Name cells at their minimum width in the levels it leaves room for', async () => {
+		const { columnWidths } = await createTree({ a: { b: 1 } });
+
+		// 16 (indent) + 32 (two more levels) + 19 (twisty) + 40 (the narrowest Name cell).
+		expect(columnWidths.name).toBe(107);
 	});
 
 	it('toggles the cursor row with Enter and Space', async () => {

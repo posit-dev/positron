@@ -45,6 +45,7 @@ nodeLanguageServer/**
 nodeLanguageServer.*/**
 bin/**
 build/**
+packages.config
 BuildOutput/**
 coverage/**
 data/**

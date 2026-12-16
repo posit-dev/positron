@@ -82,7 +82,8 @@ once, then write it out in full in every later command, or put it in
 
 For a PR, start with its own code paths: the lines the diff changes and the
 manual checks its description lists, then the wider blast radius. A fix whose
-trigger you cannot produce goes under Not run, saying why.
+trigger you cannot produce goes under Not run, saying why. A package the run
+lacks is a trigger you can produce: install it into the run's own venv.
 
 Take the way in a person takes. `palette-run.sh` is the safest way to run a
 command and the least common way a person does: they click the toolbar button
@@ -149,8 +150,9 @@ yet a finding about the other.
 
 Abandon dead ends and say you did, but tell a dead end from a door: a reload,
 a moved binary, or a blocked host is often the only way into the state under
-test. A mechanism reachable only in a dev build or an admin deployment is the
-test environment showing; note it as dropped and move on.
+test. A mechanism reachable only in a dev build or an admin deployment is
+the test environment showing; note it as dropped and move on. Settings an
+administrator enforces are the exception: the run can set them.
 
 ### When the environment gets in the way
 
@@ -184,8 +186,8 @@ A run that is not for a PR has no linked issues; do not spend turns searching
 GitHub, since the verifier does. If you already know of an issue that matches
 a finding, read it with `node <known-issues.mjs beside the renderer> --view N`,
 not `gh`, which has no login in CI. When its discussion settles that the
-behavior is intended, it is not a finding. Otherwise write the finding anyway
-and name the issue in its Cause (`Possibly #N`).
+behavior is intended, set the finding's `byDesign` to the issue and what it
+says. Otherwise name the issue in its Cause (`Possibly #N`).
 
 ## Before you write the ledger: the slips lint finds most
 
@@ -465,7 +467,10 @@ line per file with its error count to start `## Logs` from. Cite these names:
 
 `<port>-renderer.log`, `-exthost.log`, `-code.log`, `-console.log` (the
 browser console), `-<language>-console.log` (what each interpreter's console
-printed) and `-<language>-kernel.log` (the kernel's own log). Search both
+printed) and `-<language>-kernel.log` (the kernel's own log). On Positron
+Web there is no `-renderer.log`, since the window's log stays in the browser:
+read `-console.log` for its errors, and `-server.log` for the server's. Its
+`-code.log` is `-browser.log`, the browser's own output. Search both
 renderer copies for an error: `renderer.log` has the errors the workbench
 caught, with stacks, but an uncaught `throw` reaches only `-console.log`. A
 kernel log can show 0 errors while the user saw a traceback, which is in the
@@ -480,6 +485,25 @@ over three without. Before you report a bug that followed a Command Palette or
 quick-input action, confirm in the action log that the intended command ran: a
 different row run in its place is a tool error, not a finding. A proven bug
 belongs in the report even if the change did not introduce it.
+
+Before you give a finding a severity, check that the behavior is not meant:
+
+1. The PR description and its linked issues: what it changes, and the gaps it admits.
+2. A test that asserts the behavior.
+3. The docs: Positron's, the R or Python help page (`?name`, `help(...)`), and the setting's description.
+4. The same behavior in R, Python, upstream VS Code or RStudio.
+5. The comments on the code the Cause names, and the commit that added it (`git blame`, then `git show`).
+
+Keep the finding either way. A test that asserts the behavior, docs that
+state it, or the PR saying so settles it: set `byDesign` to one line that
+names the source and what it says ("The settings doc says the panel closes
+when it loses focus."). The page marks it Intended and does not count it as a
+bug. Anything weaker, such as a code comment, a commit message or a PR scope
+that does not name the case, settles nothing: the finding is a bug. When the
+PR names the gap outright, such as a trade-off that says a case is not
+covered, set `byDesign`. An open linked issue, or "Addresses" instead of
+"Fixes", is never evidence. A Cause never quotes code as deliberate while
+calling it a bug.
 
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
@@ -627,6 +651,7 @@ field it can have:
 	"feature": "<feature>",
 	"title": "<concise claim>",
 	"impact": "<how the bug affects users, in one or two sentences>",
+	"byDesign": "<only when a source settles that the behavior is intended: the source and what it says, in one line>",
 	"preconditions": [
 		{ "name": "<2 to 4 words, for Coverage, e.g. `slow.py`>", "text": "<the full line the finding shows, e.g. `slow.py`, which builds tables that are slow to summarize; the step that runs it comes first>" }
 	],

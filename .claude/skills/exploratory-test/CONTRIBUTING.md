@@ -73,8 +73,11 @@ about cost:
    note with the reason and says to comment `/explore <what to test>` to run
    it anyway. A later "no" edits that note. The note goes once something
    newer speaks for the PR: a tip, or any run's first comment on it. An
-   auto-run the gate refuses posts nothing, so the note stays. Other authors
-   get no note.
+   auto-run the gate refuses posts nothing, so the note stays, except a
+   refusal the author can act on: merge conflicts, new commits pushed
+   while the run was starting, or GitHub not computing the merge. That is
+   posted, and the message says to comment `/explore`. Other authors get
+   no note.
 
 Every run, however it started, then goes through the worthiness check
 (`gate.mjs`, run in positron-builds by `explore-gate.yml`) unless a focus was
@@ -104,9 +107,11 @@ the branch, and the suggest workflow skips a PR that already has a run with
 that prefix. If starting the run
 fails, it posts the tip instead.
 
-Its PR comment says it was started automatically and, once there is a
-report, asks for a thumbs up or down on the comment and an answer to "Is this
-finding right?" on each finding in the report.
+Its first PR comment says it was automatic: "Started automatically" when a
+run starts, "Checked automatically" when the gate turns the PR down. A
+failure comment that replaces it says "Started automatically" too. A report
+comment does not: it carries a hidden marker instead, which the outcomes
+page reads.
 
 To try the whole path before merging, dispatch `test-exploratory-suggest.yml`
 from your branch with dry run off. The run it starts uses your branch's

@@ -140,6 +140,27 @@ to mark each finding, so nothing else goes in it:
   match does not change the verdict.
 - `intended`: the issues closed as not planned that the finding matched, when
   there are any. It does not change the verdict either.
+- `byDesign`: only with the `false positive` verdict, when a source settles
+  that the behavior is intended: a test that asserts it, the docs (Positron's,
+  an R or Python help page, a setting's description), or the PR saying so,
+  including a trade-off that names the gap. One line: the source and what it
+  says ("the settings doc says the panel closes when it loses focus"). A
+  comment that only hints at it does not settle it.
+- `intent`: overturn the report's Intended when its source does not settle
+  it, or when the PR (title, summary, trade-offs), a test or the docs state
+  the opposite of the finding's behavior: send `intent` with `to: bug` and a
+  one-line `reason` that quotes that statement ("the PR description covers
+  the editor, not the viewer"). A note that says so without `intent` leaves
+  the finding off the bug count. Leave it out when you agree. An open linked
+  issue, or "Addresses" instead of "Fixes", is never evidence.
+- `mainDiffers`: the finding's `main` says what its replay on a build of main
+  showed. For each check there that failed on main and is not marked
+  `"same": false`, compare its `saw` and its screenshots with the finding's
+  Observed. When main showed a different failure (another error, another
+  element, or a step that stopped short of the check), send one entry: `step`
+  is the check's step number, and `reason` says in one line what differs.
+  Leave it out when they match. A main failure read as the same puts the
+  finding on main, so judge it as closely as the finding itself.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its
@@ -194,8 +215,10 @@ section is for what the verdict cannot say.
 - A finding you CONFIRM gets one line: the evidence that convinced you that
   the report does not already cite, or `Matches the report's cause.` Don't
   restate the cause.
-- A finding whose behavior a test asserts gets one line: the test, and that
-  it may be intended.
+- A finding with `byDesign` gets one line: the source, and where it says so.
+  One you overturn needs only `intent` in the block.
+  One whose behavior a test asserts only in part gets one line: the test, and
+  that it may be intended.
 - Read every passing scenario's `Result:` in the ledger too. One that
   describes behavior a user would not expect, such as a prompt left
   unanswered that went ahead anyway, gets one line: the scenario and what

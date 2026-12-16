@@ -68,6 +68,20 @@ function isFatalConnectionError(err: unknown): boolean {
 		lower.includes('server closed the connection');
 }
 
+/** pg's error when the server answers that it does not support SSL. */
+const SSL_REFUSED_MESSAGE = 'The server does not support SSL connections';
+
+/** Options for a PostgreSQLClient. */
+export interface PostgreSQLClientOptions {
+	/**
+	 * Builds a pg Client without SSL. When given, a server that refuses SSL is connected to again
+	 * through this factory, and every later reconnect uses it too. This is libpq's `sslmode=prefer`.
+	 */
+	createPlaintextPgClient?: PgClientFactory;
+	/** Backoff delay between connect attempts. Overridden in tests to avoid real waits. */
+	sleep?: (ms: number) => Promise<void>;
+}
+
 /**
  * A pg Client that survives an idle socket dropping out from under it. Presents the small slice of
  * the pg Client surface the rest of the driver uses -- connect(), query(), end() -- and swaps the
@@ -82,23 +96,28 @@ export class PostgreSQLClient {
 	// client once rather than racing to create several.
 	private _reconnecting: Promise<void> | null = null;
 
+	// Whether the server refused SSL, so that the client connects without it from then on.
+	private _sslRefused = false;
+
 	/**
 	 * @param _createPgClient Builds the underlying pg Client (with keepalive) each time one is needed.
-	 * @param _sleep Backoff delay between connect attempts. Overridden in tests to avoid real waits.
+	 * @param _options The SSL fallback and the backoff delay.
 	 */
 	constructor(
 		private readonly _createPgClient: PgClientFactory,
-		private readonly _sleep: (ms: number) => Promise<void> = defaultSleep
+		private readonly _options: PostgreSQLClientOptions = {}
 	) { }
 
 	/**
 	 * Builds a pg client, attaches the idle-error guard, connects it, and adopts it. Retries a
 	 * transient connection failure with backoff so a briefly-unreachable server is waited out; a
-	 * terminal error (bad auth, unknown host) or exhausting the attempts propagates.
+	 * terminal error (bad auth, unknown host) or exhausting the attempts propagates. A server that
+	 * refuses SSL is connected to again at once without SSL, when the options allow that.
 	 */
 	private async _open(): Promise<void> {
+		const { createPlaintextPgClient, sleep = defaultSleep } = this._options;
 		for (let attempt = 1; ; attempt++) {
-			const pg = await this._createPgClient();
+			const pg = await (this._sslRefused && createPlaintextPgClient ? createPlaintextPgClient : this._createPgClient)();
 			// When the socket dies while no query is in flight, the pg Client emits an asynchronous
 			// 'error' event. With no listener that becomes an unhandled 'error' and takes down the
 			// extension host, so absorb it here; the next query() observes the broken client and
@@ -114,10 +133,14 @@ export class PostgreSQLClient {
 				} catch {
 					// The client never connected; nothing to close.
 				}
+				if (createPlaintextPgClient && !this._sslRefused && err instanceof Error && err.message === SSL_REFUSED_MESSAGE) {
+					this._sslRefused = true;
+					continue;
+				}
 				if (!isFatalConnectionError(err) || attempt >= CONNECT_MAX_ATTEMPTS) {
 					throw err;
 				}
-				await this._sleep(Math.min(CONNECT_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), CONNECT_RETRY_MAX_DELAY_MS));
+				await sleep(Math.min(CONNECT_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), CONNECT_RETRY_MAX_DELAY_MS));
 			}
 		}
 	}

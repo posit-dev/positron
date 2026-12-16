@@ -167,7 +167,7 @@ def _reset_matplotlib_inline(shell: PositronShell) -> None:
     with contextlib.suppress(ValueError):
         shell.events.unregister("post_execute", module.flush_figures)
 
-    saved_rc_params = shell.__dict__.pop("_saved_rcParams", None)
+    saved_rc_params = vars(shell).pop("_saved_rcParams", None)
     if saved_rc_params is not None:
         matplotlib.rcParams.update(saved_rc_params)
 

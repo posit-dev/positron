@@ -40,17 +40,11 @@ describe('getUserDataPath', () => {
 		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(portableDir, 'user-data'));
 	});
 
-	test('prefers POSITRON_PORTABLE over VSCODE_PORTABLE', () => {
-		vi.stubEnv('POSITRON_PORTABLE', portableDir);
-		vi.stubEnv('VSCODE_PORTABLE', resolve('/tmp/vscode-portable'));
-
-		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(portableDir, 'user-data'));
-	});
-
-	test('falls back to VSCODE_PORTABLE, which the server relies on since it never normalizes', () => {
+	test('ignores VSCODE_PORTABLE', () => {
+		const defaultPath = getUserDataPath(parseArgs([], OPTIONS), product.nameShort);
 		vi.stubEnv('VSCODE_PORTABLE', portableDir);
 
-		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(portableDir, 'user-data'));
+		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(defaultPath);
 	});
 
 	test('uses POSITRON_APPDATA', () => {
@@ -59,17 +53,11 @@ describe('getUserDataPath', () => {
 		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(appDataDir, product.nameShort));
 	});
 
-	test('prefers POSITRON_APPDATA over VSCODE_APPDATA', () => {
-		vi.stubEnv('POSITRON_APPDATA', appDataDir);
-		vi.stubEnv('VSCODE_APPDATA', resolve('/tmp/vscode-appdata'));
-
-		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(appDataDir, product.nameShort));
-	});
-
-	test('falls back to VSCODE_APPDATA', () => {
+	test('ignores VSCODE_APPDATA', () => {
+		const defaultPath = getUserDataPath(parseArgs([], OPTIONS), product.nameShort);
 		vi.stubEnv('VSCODE_APPDATA', appDataDir);
 
-		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(join(appDataDir, product.nameShort));
+		expect(getUserDataPath(parseArgs([], OPTIONS), product.nameShort)).toBe(defaultPath);
 	});
 });
 
@@ -84,17 +72,11 @@ describe('NativeEnvironmentService path overrides', () => {
 		expect(createEnvironmentService().extensionsPath).toBe(positronExtensions);
 	});
 
-	test('extensionsPath prefers POSITRON_EXTENSIONS over VSCODE_EXTENSIONS', () => {
-		vi.stubEnv('POSITRON_EXTENSIONS', positronExtensions);
+	test('extensionsPath ignores VSCODE_EXTENSIONS', () => {
+		const defaultPath = createEnvironmentService().extensionsPath;
 		vi.stubEnv('VSCODE_EXTENSIONS', vscodeExtensions);
 
-		expect(createEnvironmentService().extensionsPath).toBe(positronExtensions);
-	});
-
-	test('extensionsPath falls back to VSCODE_EXTENSIONS', () => {
-		vi.stubEnv('VSCODE_EXTENSIONS', vscodeExtensions);
-
-		expect(createEnvironmentService().extensionsPath).toBe(vscodeExtensions);
+		expect(createEnvironmentService().extensionsPath).toBe(defaultPath);
 	});
 
 	test('--extensions-dir wins over POSITRON_EXTENSIONS', () => {

@@ -277,6 +277,18 @@ describe('Positron - Plots Service', () => {
 		expect(JSON.parse(stored!).pre_render).toBeUndefined();
 	});
 
+	it('plot client: takes its name and kind from comm_open before the metadata reply', async () => {
+		const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+		const client = new TestRuntimeClientInstance('plot1', RuntimeClientType.Plot);
+		// A busy kernel doesn't answer get_metadata until the cell finishes.
+		client.rpcHandler = vi.fn(() => new Promise<never>(() => { }));
+		session.receiveClientCreatedMessage(client, { data: { name: 'matplotlib 1', kind: 'matplotlib' } });
+
+		const plot = plotsService.positronPlotInstances[0] as PlotClientInstance;
+		expect(plot.metadata.name).toBe('matplotlib 1');
+		expect(plot.metadata.kind).toBe('matplotlib');
+	});
+
 	it('sizing policy: a stored custom size keeps its own width and height', () => {
 		plotsService.setCustomPlotSize({ width: 500, height: 200 });
 
@@ -663,7 +675,7 @@ describe('Positron - Plots Service', () => {
 				await vi.waitFor(() => expect(assistant.getCurrentPlotUri()).toBe('data:image/png;base64,dGVzdA=='));
 				expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
 					method: 'render',
-					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400 }, pixel_ratio: 1, format: 'png', preview: false },
+					params: { size: hasIntrinsicSize ? undefined : { width: 640, height: 400, unit: PlotUnit.Pixels }, pixel_ratio: 1, format: 'png', preview: false },
 				}), expect.any(Number));
 				expect(openViewSpy).not.toHaveBeenCalled();
 			});
@@ -714,6 +726,19 @@ describe('Positron - Plots Service', () => {
 				client.receiveData({ data: { method: 'show', params: {} } });
 
 				expect(plotsService.selectedPlotId).toBe('plot1');
+				expect(openViewSpy).not.toHaveBeenCalled();
+			});
+
+			it('adds a new plot without a parent ID without switching tabs', async () => {
+				const openViewSpy = showOtherContainer();
+				const session = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+				const client = new TestRuntimeClientInstance('r-plot', RuntimeClientType.Plot);
+				client.rpcHandler = async () => ({ data: { result: { name: 'Plot 1', kind: 'plot', execution_id: 'exec-preserve', code: '' } } });
+
+				session.receiveInputMessage({ parent_id: 'exec-preserve', code: 'plot(1)' });
+				session.receiveClientCreatedMessage(client);
+
+				expect(plotsService.positronPlotInstances.map(p => p.id)).toEqual(['r-plot']);
 				expect(openViewSpy).not.toHaveBeenCalled();
 			});
 		});

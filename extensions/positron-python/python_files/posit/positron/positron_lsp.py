@@ -531,7 +531,8 @@ class PositronLanguageServer(LanguageServer):
     Provides namespace-aware completions and Positron-specific LSP features.
     """
 
-    protocol: PositronLanguageServerProtocol
+    # Narrows the base attribute; pygls builds it from the protocol_cls we pass in.
+    protocol: PositronLanguageServerProtocol  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -562,8 +563,8 @@ class PositronLanguageServer(LanguageServer):
         self._snippet_support = False
         self._complete_function_parens = False
 
-    def start_tcp(self, host: str) -> None:
-        """Start the TCP server."""
+    def start_tcp(self, host: str, port: int = 0) -> None:
+        """Start the TCP server. The default port of 0 lets the OS pick one."""
         # Create a new event loop for the LSP server thread
         self._loop = asyncio.new_event_loop()
         self._loop.set_debug(self._debug)
@@ -596,14 +597,13 @@ class PositronLanguageServer(LanguageServer):
                 self._stop_serving()
 
         async def start_server() -> None:
-            # Use port=0 to let the OS pick a port
-            self._server = await asyncio.start_server(lsp_connection, host, 0)
+            self._server = await asyncio.start_server(lsp_connection, host, port)
 
             # Find the port we're listening on
             for socket in self._server.sockets:
-                addr, port = socket.getsockname()
+                addr, bound_port = socket.getsockname()
                 if addr == host:
-                    logger.info("LSP server listening on %s:%d", host, port)
+                    logger.info("LSP server listening on %s:%d", host, bound_port)
                     break
             else:
                 raise AssertionError("Unable to determine LSP server port")
@@ -613,7 +613,7 @@ class PositronLanguageServer(LanguageServer):
                 logger.warning("LSP comm not set, cannot send server_started message")
             else:
                 logger.info("LSP server ready, sending server_started message")
-                self._comm.send({"msg_type": "server_started", "content": {"port": port}})
+                self._comm.send({"msg_type": "server_started", "content": {"port": bound_port}})
 
             # Serve until stopped
             async with self._server:

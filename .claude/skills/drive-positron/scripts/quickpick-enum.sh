@@ -45,6 +45,8 @@
 
 set -u
 DIR="$(dirname "${BASH_SOURCE[0]}")"
+# jq.exe on Windows ends each line it prints with \r\n, so a value read back holds a stray \r; -b keeps \n.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) command jq -b -n 1 >/dev/null 2>&1 && jq() { command jq -b "$@"; } ;; esac
 # A usage error: the error on stderr, a FAILED line in the action log, exit 2.
 ARGV=("$@")
 usage_error() { exec node "$DIR/dp.ts" usage-error --text "${0##*/}" "$1" ${ARGV[@]+"${ARGV[@]}"}; }
@@ -53,7 +55,7 @@ usage_error() { exec node "$DIR/dp.ts" usage-error --text "${0##*/}" "$1" ${ARGV
 # costs about a second per invocation. Located from this script, not from $PWD.
 PW_CLI=("$(cd "$DIR/../../../.." && pwd)/node_modules/.bin/playwright-cli")
 if [[ ! -x "${PW_CLI[0]}" ]]; then
-	PW_CLI=(npx @playwright/cli)
+	PW_CLI=(npx --no-install @playwright/cli)
 fi
 
 MAX=500

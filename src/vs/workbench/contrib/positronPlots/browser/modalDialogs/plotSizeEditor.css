@@ -37,6 +37,13 @@
 	width: 100px;
 }
 
+/* A unit such as "in" after the boxes, on the inputs' baseline rather than their labels'. */
+.plot-size-editor .plot-size-pair .plot-size-unit {
+	align-self: flex-end;
+	margin-left: -12px;
+	padding-bottom: 6px;
+}
+
 .plot-size-editor .plot-size-progress {
 	display: flex;
 	height: 4px;

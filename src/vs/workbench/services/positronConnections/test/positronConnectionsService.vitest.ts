@@ -472,6 +472,18 @@ describe('Positron - Connections Service', () => {
 				]));
 			});
 
+			// showTree without focus leaves focus where it is, for the side bar view and the page alike.
+			it('shows the tree without taking focus from the Console', async () => {
+				const showTree = vi.spyOn(dataConnections(), 'showTree');
+				const revealConnection = vi.spyOn(dataConnections(), 'revealConnection');
+				const { client } = await openConnectedRow('r');
+
+				client.receiveData(focusEvent());
+
+				await vi.waitFor(() => expect(revealConnection).toHaveBeenCalled());
+				expect(showTree.mock.calls).toEqual([[]]);
+			});
+
 			// Real Python sends focus whenever the pane should show; the reveal follows the event.
 			it('does not reveal a row on open without a focus event', async () => {
 				const revealConnection = vi.spyOn(dataConnections(), 'revealConnection');

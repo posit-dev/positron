@@ -18,7 +18,7 @@
 //
 // Names are printed, values never are.
 
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -28,7 +28,10 @@ import { fileURLToPath } from 'node:url';
  * Credentials CI holds under names the suffix rule misses. Widening the rule to
  * USER or URL would catch $USER and every harmless URL too.
  */
-export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE'];
+export const OTHER_NAMES = ['MS_FOUNDRY_BASE_URL', 'SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'DATABRICKS_WORKSPACE', 'DATABRICKS_HTTP_PATH'];
+
+/** A prefix every value of the name shares, which the app shows as a placeholder. */
+const PUBLIC_PREFIX = { DATABRICKS_HTTP_PATH: '/sql/1.0/warehouses/' };
 
 /** Shorter values would match ordinary words on screen. */
 const MIN_LENGTH = 8;
@@ -38,7 +41,11 @@ export function secretEnv(env) {
 	return Object.keys(env)
 		.filter(name => /(KEY|TOKEN|SECRET|PASSWORD|PAT)$/i.test(name) || OTHER_NAMES.includes(name))
 		.sort()
-		.map(name => ({ name, value: env[name] ?? '' }))
+		.map(name => {
+			const value = env[name] ?? '';
+			const prefix = PUBLIC_PREFIX[name];
+			return { name, value: prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value };
+		})
 		.filter(({ value }) => value.length >= MIN_LENGTH);
 }
 
@@ -96,10 +103,20 @@ const IMAGE = /\.(png|jpe?g|webp)$/i;
 const SCRATCH = /^tmp(\/|\\|$)/;
 
 function images(dir) {
+	// Once per real file: a linked folder (a Linux venv's lib64) lists it again,
+	// and removing it a second time would fail the scan. A path that is not
+	// itself a link comes first, so removing it removes the image, not a link.
+	const seen = new Set();
+	const isLink = p => lstatSync(p).isSymbolicLink() ? 1 : 0;
 	return readdirSync(dir, { recursive: true })
 		.filter(p => !SCRATCH.test(String(p)))
 		.map(p => join(dir, String(p)))
 		.filter(p => IMAGE.test(p) && statSync(p).isFile())
+		.sort((a, b) => isLink(a) - isLink(b) || (a < b ? -1 : a > b ? 1 : 0))
+		.filter(p => {
+			const real = realpathSync(p);
+			return !seen.has(real) && !!seen.add(real);
+		})
 		.sort();
 }
 

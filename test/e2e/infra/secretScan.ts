@@ -6,7 +6,7 @@
 import { promises as fs } from 'fs';
 import { basename, join } from 'path';
 import type { SecretValue } from './appEnv';
-import { encodedForms, readZipEntries, scrubBuffer, toLatin1Needle, type SecretEncoding } from './secretScrub';
+import { encodedForms, latin1Needles, readZipEntries, scrubBuffer, type SecretEncoding } from './secretScrub';
 
 export interface ScanHit {
 	file: string;
@@ -30,7 +30,7 @@ function redact(text: string, secrets: SecretValue[]): string {
 function findSecrets(label: string, text: string, secrets: SecretValue[], hits: Map<string, ScanHit>): void {
 	for (const { name, value } of secrets) {
 		for (const { encoding, text: form } of encodedForms(value)) {
-			if (text.includes(toLatin1Needle(form))) {
+			if (latin1Needles(form).some(needle => text.includes(needle.pattern))) {
 				const file = redact(label, secrets);
 				hits.set(`${file}\0${name}\0${encoding}`, { file, name, encoding });
 			}

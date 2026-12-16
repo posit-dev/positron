@@ -3,7 +3,22 @@
 	"initiator": "backend",
 	"initial_data": {
 		"schema": {
-			"type": "null"
+			"type": "object",
+			"description": "Data sent with comm_open. Every field is optional; a kernel that sends none (null data) gets the name and kind from get_metadata.",
+			"properties": {
+				"name": {
+					"type": "string",
+					"description": "A unique, human-readable name for the plot"
+				},
+				"kind": {
+					"type": "string",
+					"description": "The kind of plot e.g. 'Matplotlib', 'ggplot2', etc."
+				},
+				"pre_render": {
+					"description": "A render at the frontend's current render settings, for immediate display. Omitted when the figure is empty or the frontend has not sent render settings.",
+					"$ref": "plot-backend-openrpc.json#/components/schemas/plot_result"
+				}
+			}
 		}
 	}
 }

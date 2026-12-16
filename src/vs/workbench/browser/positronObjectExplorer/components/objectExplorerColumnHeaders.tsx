@@ -7,7 +7,7 @@
 import './objectExplorerColumnHeaders.css';
 
 // React.
-import { CSSProperties, useEffect, useReducer, useRef } from 'react';
+import { CSSProperties, useLayoutEffect, useReducer, useRef } from 'react';
 
 // Other dependencies.
 import { localize } from '../../../../nls.js';
@@ -29,7 +29,8 @@ export const ObjectExplorerColumnHeaders = ({ columnWidths }: ObjectExplorerColu
 	const ref = useRef<HTMLDivElement>(null);
 	const [, rerender] = useReducer((x: number) => x + 1, 0);
 
-	useEffect(() => {
+	// Subscribe before the parent's layout effects, which can change the widths.
+	useLayoutEffect(() => {
 		const disposable = columnWidths.onDidChange(rerender);
 		return () => disposable.dispose();
 	}, [columnWidths]);

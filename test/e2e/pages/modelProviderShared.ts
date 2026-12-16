@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { expect, chromium, Browser, BrowserContext, Page } from '@playwright/test';
+import { expect, chromium, test, Browser, BrowserContext, Page } from '@playwright/test';
 import { Code } from '../infra/code';
 import { completeDatabricksOktaSignIn } from '../utils/databricksOAuth.js';
 import { OktaPasskeyCredentials } from '../utils/oktaSignIn.js';
@@ -235,17 +235,20 @@ async function completePositLogin(page: Page, config: OAuthDeviceCodeConfig, ver
 	await expect(authorizeButton).toBeVisible({ timeout: 15000 });
 	await authorizeButton.click();
 
+	// The text check below can match the consent page itself, so wait for that page to go first.
+	await expect(authorizeButton).toBeHidden({ timeout: 10000 });
 	await expect(page.locator('body')).toContainText(/success|authorized|complete|congratulations/i, { timeout: 30000 });
-
-	await page.close();
 }
 
 /**
  * Drives the external Posit login for a device code the caller already has,
  * e.g. one read from the Posit Assistant provider manager webview.
  * Pass `verificationUrl` when the auth server supplied one; otherwise it's built from the auth host.
+ *
+ * @param confirmSignedIn Runs before the login browser closes, and must reject until the app
+ * shows that it is signed in. On a failure, the login page is attached to the report.
  */
-export async function completeOAuthDeviceCodeLoginWithCode(config: OAuthDeviceCodeConfig, verificationCode: string, options: LoginModelProviderOptions = {}, verificationUrl?: string): Promise<void> {
+export async function completeOAuthDeviceCodeLoginWithCode(config: OAuthDeviceCodeConfig, verificationCode: string, options: LoginModelProviderOptions = {}, verificationUrl?: string, confirmSignedIn?: () => Promise<void>): Promise<void> {
 	const { headless = false } = options;
 
 	let finalVerificationUrl = verificationUrl || config.verificationUrl;
@@ -269,6 +272,17 @@ export async function completeOAuthDeviceCodeLoginWithCode(config: OAuthDeviceCo
 		context = await browser.newContext();
 		page = await context.newPage();
 		await completePositLogin(page, config, finalVerificationUrl);
+		await confirmSignedIn?.();
+	} catch (error) {
+		// The trace does not cover this browser, so its last page is the only record of the login.
+		if (page && !page.isClosed()) {
+			try {
+				await test.info().attach('posit-login-page', { body: await page.screenshot(), contentType: 'image/png' });
+			} catch {
+				// Keep the original error.
+			}
+		}
+		throw error;
 	} finally {
 		if (context) { await context.close(); }
 		if (browser) { await browser.close(); }

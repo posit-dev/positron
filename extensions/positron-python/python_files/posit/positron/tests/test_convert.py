@@ -3,6 +3,8 @@
 # Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
 #
 
+# Optional database drivers are imported in try blocks and guarded by has_* flags.
+# pyright: reportPossiblyUnboundVariable=false
 import datetime
 import sqlite3
 

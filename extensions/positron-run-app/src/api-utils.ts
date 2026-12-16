@@ -188,6 +188,11 @@ async function showConsoleSession(sessionId: string): Promise<void> {
 	await vscode.commands.executeCommand('workbench.panel.positronConsole.focus');
 }
 
+/** The origin of a URI, e.g. `https://example.com:8443`. */
+export function originOf(uri: vscode.Uri): string {
+	return `${uri.scheme}://${uri.authority}`;
+}
+
 /**
  * Check if the Positron proxy should be used for the given app.
  * Generally, we should avoid skipping the proxy unless there is a good reason to do so, as the

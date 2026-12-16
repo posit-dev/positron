@@ -36,7 +36,7 @@
 // Shared: dp-lib.ts (Node side: run-code, log, parsing, help), page-lib.ts
 // (the `lib` page functions get), selectors.ts (every selector and name).
 
-import { Exit, explainFailure, failureText, logFailure, logLine, usage, type Json } from './dp-lib.ts';
+import { Exit, explainFailure, failureText, isSetVariable, logFailure, logLine, usage, type Json } from './dp-lib.ts';
 import { paletteCommands } from './dp-palette.ts';
 import { consoleCommands } from './dp-console.ts';
 import { notificationsCommands } from './dp-notifications.ts';
@@ -100,7 +100,10 @@ function logFailed(script: string, argv: string[], error: string): void {
 	// failure itself, often) names none, so the first one given, else PW_SESSION.
 	const given = argv.map((a, i) => a === '--session' ? argv[i + 1] ?? '' : a.startsWith('--session=') ? a.slice('--session='.length) : '');
 	const session = given.find(s => s && !s.startsWith('--')) || String(process.env.PW_SESSION ?? '');
-	const args = argv.filter((a, i) => !/^--session(=|$)/.test(a) && argv[i - 1] !== '--session');
+	// An --env argument that names no set variable may be a value passed by mistake.
+	const args = argv
+		.map((a, i) => argv[i - 1] === '--env' && !isSetVariable(a) ? '<not-a-variable>' : a.startsWith('--env=') && !isSetVariable(a.slice(6)) ? '--env=<not-a-variable>' : a)
+		.filter((a, i) => !/^--session(=|$)/.test(a) && argv[i - 1] !== '--session');
 	logFailure(script, session, args, error);
 }
 

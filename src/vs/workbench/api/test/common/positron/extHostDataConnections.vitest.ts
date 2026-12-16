@@ -5,7 +5,8 @@
 
 import type * as positron from 'positron';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { CancellationError } from '../../../../../base/common/errors.js';
+import { CancellationError, errorHandler, setUnexpectedErrorHandler } from '../../../../../base/common/errors.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ExtHostDataConnections } from '../../../common/positron/extHostDataConnections.js';
 import { IMainPositronContext, MainThreadDataConnectionsShape } from '../../../common/positron/extHost.positron.protocol.js';
@@ -28,7 +29,7 @@ function createExtHost(proxyMethods: Partial<MainThreadDataConnectionsShape>) {
  * DTOs, so a test can call back into a node by its handle.
  */
 async function connectWithNodes(nodes: positron.DataConnectionNode[]) {
-	const { extHost, connectionHandle } = await connectWith(stubInterface<positron.DataConnection>({ getChildren: async () => nodes }));
+	const { extHost, connectionHandle } = await connectWith(createConnection({ getChildren: async () => nodes }));
 	const dtos = await extHost.$connectionGetChildren(connectionHandle);
 	return { extHost, connectionHandle, dtos };
 }
@@ -334,7 +335,7 @@ describe('ExtHostDataConnections parameter validation', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			...members,
 		});
 		return extHost;
@@ -365,7 +366,7 @@ describe('ExtHostDataConnections parameter validation', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			...members,
 		});
 
@@ -388,6 +389,54 @@ describe('ExtHostDataConnections parameter validation', () => {
 	});
 });
 
+describe('ExtHostDataConnections per-connection languages', () => {
+	// Registers a driver that supports Python, R, and ggsql, built from the given members.
+	function registerDriver(members: Partial<positron.DataConnectionDriver>) {
+		const $registerDataConnectionDriver = vi.fn<MainThreadDataConnectionsShape['$registerDataConnectionDriver']>();
+		const extHost = createExtHost({ $registerDataConnectionDriver });
+		extHost.registerDriver({
+			id: 'test-driver',
+			name: 'Test',
+			description: 'A test driver',
+			iconSvg: '<svg/>',
+			mechanisms: [],
+			supportedLanguageIds: ['python', 'r', 'ggsql'],
+			connect: async () => createConnection(),
+			...members,
+		});
+		return { extHost, narrows: $registerDataConnectionDriver.mock.calls[0][1].narrowsLanguageIds };
+	}
+
+	it('asks the driver, and keeps only languages the driver supports, in the driver\'s order', async () => {
+		const getSupportedLanguageIds = vi.fn(async () => ['ggsql', 'sql', 'python']);
+		const { extHost, narrows } = registerDriver({ getSupportedLanguageIds });
+
+		expect({
+			narrows,
+			languageIds: await extHost.$getSupportedLanguageIds('test-driver', 'pat', { account: 'a' }),
+			calls: getSupportedLanguageIds.mock.calls,
+		}).toEqual({
+			narrows: true,
+			languageIds: ['python', 'ggsql'],
+			calls: [['pat', { account: 'a' }]],
+		});
+	});
+
+	it('gives every supported language for a driver that does not narrow them, and none for a driver that is gone', async () => {
+		const { extHost, narrows } = registerDriver({});
+
+		expect({
+			narrows,
+			plain: await extHost.$getSupportedLanguageIds('test-driver', 'pat', {}),
+			gone: await extHost.$getSupportedLanguageIds('no-such-driver', 'pat', {}),
+		}).toEqual({
+			narrows: false,
+			plain: ['python', 'r', 'ggsql'],
+			gone: [],
+		});
+	});
+});
+
 describe('ExtHostDataConnections unregistering a driver', () => {
 	it('leaves the driver\'s connections open for the main thread to close', async () => {
 		const removeDriver = vi.fn();
@@ -396,7 +445,7 @@ describe('ExtHostDataConnections unregistering a driver', () => {
 			$removeDataConnectionDriver: removeDriver,
 		});
 		const disconnect = vi.fn(async () => { });
-		const connection = stubInterface<positron.DataConnection>({
+		const connection = createConnection({
 			getChildren: async () => [{ name: 'users', kind: 'table' as positron.DataConnectionNodeKind }],
 			disconnect,
 		});
@@ -448,7 +497,7 @@ describe('ExtHostDataConnections unregistering a driver', () => {
 			iconSvg: '<svg/>',
 			mechanisms: [],
 			supportedLanguageIds: [],
-			connect: async () => stubInterface<positron.DataConnection>({}),
+			connect: async () => createConnection(),
 			generateConnectionCode: async () => [{ id: name, label: name, code: '' }],
 		});
 		const stale = extHost.registerDriver(driver('old'));
@@ -567,5 +616,69 @@ describe('ExtHostDataConnections getSchema', () => {
 
 		await expect(extHost.getSchema('p', {}, CancellationToken.None))
 			.resolves.toEqual({ profileId: 'p', nodes: [], truncated: false });
+	});
+});
+
+describe('ExtHostDataConnections onDidChangeChildren', () => {
+	it('tells the main thread when a connection\'s contents change, until the connection is released', async () => {
+		const $onDidChangeConnectionChildren = vi.fn<(connectionHandle: number) => void>();
+		const extHost = createExtHost({
+			$registerDataConnectionDriver: () => { },
+			$onDidChangeConnectionChildren,
+		});
+		const changed = new Emitter<void>();
+		extHost.registerDriver({
+			id: 'test-driver',
+			name: 'Test',
+			description: 'A test driver',
+			iconSvg: '<svg/>',
+			mechanisms: [],
+			supportedLanguageIds: [],
+			connect: async () => createConnection({ onDidChangeChildren: changed.event }),
+		});
+		const connectionHandle = await extHost.$driverConnect('test-driver', 'default', {});
+
+		changed.fire();
+		extHost.$releaseConnection(connectionHandle);
+		changed.fire();
+
+		expect({
+			notified: $onDidChangeConnectionChildren.mock.calls,
+			listeners: changed.hasListeners(),
+		}).toEqual({
+			notified: [[connectionHandle]],
+			listeners: false,
+		});
+		changed.dispose();
+	});
+
+	it('connects a connection that does not implement onDidChangeChildren', async () => {
+		const { extHost, connectionHandle } = await connectWith(createConnection());
+
+		expect(() => extHost.$releaseConnection(connectionHandle)).not.toThrow();
+	});
+
+	it('still connects when subscribing to onDidChangeChildren throws', async () => {
+		// A driver that hands over the emitter rather than its event: calling it throws. The main
+		// thread must still get the handle, or it could never disconnect the open connection.
+		const unexpectedErrors: Error[] = [];
+		const originalHandler = errorHandler.getUnexpectedErrorHandler();
+		setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
+		try {
+			const subscribe: positron.DataConnection['onDidChangeChildren'] = () => { throw new Error('not a function'); };
+			const { extHost, connectionHandle } = await connectWith(createConnection({ onDidChangeChildren: subscribe }));
+
+			extHost.$releaseConnection(connectionHandle);
+
+			expect({
+				handle: typeof connectionHandle,
+				unexpectedErrors: unexpectedErrors.map(error => error.message),
+			}).toEqual({
+				handle: 'number',
+				unexpectedErrors: ['not a function'],
+			});
+		} finally {
+			setUnexpectedErrorHandler(originalHandler);
+		}
 	});
 });

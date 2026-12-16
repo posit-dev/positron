@@ -1,6 +1,8 @@
 import importlib
+import linecache
 import platform
 import sys
+from importlib.machinery import ModuleSpec, SourceFileLoader
 from pathlib import Path
 from typing import Any, Protocol, cast
 from unittest.mock import Mock
@@ -56,7 +58,7 @@ def test_displayhook_call():
     importlib.reload(pythonrc)
     mock_displayhook = Mock()
 
-    hooks = sys.displayhook.__self__
+    hooks = cast("Any", sys.displayhook).__self__
     hooks.original_displayhook = mock_displayhook
 
     hooks.vscode_displayhook("mock_value")
@@ -68,7 +70,7 @@ def test_excepthook_call():
     importlib.reload(pythonrc)
     mock_excepthook = Mock()
 
-    hooks = sys.excepthook.__self__
+    hooks = cast("Any", sys.excepthook).__self__
     hooks.original_excepthook = mock_excepthook
 
     hooks.vscode_excepthook("mock_type", "mock_value", "mock_traceback")
@@ -79,6 +81,23 @@ def test_does_not_pollute_namespace():
     importlib.reload(pythonrc)
 
     assert not [name for name in vars(pythonrc) if not name.startswith("__")]
+
+
+def test_pythonstartup_clears_loader_metadata_for_tracebacks(monkeypatch, tmp_path):
+    source = PYTHONRC_PATH.read_text(encoding="utf-8")
+    loader = SourceFileLoader("__main__", str(PYTHONRC_PATH))
+    namespace: dict[str, Any] = {
+        "__name__": "__main__",
+        "__loader__": loader,
+        "__spec__": ModuleSpec("__main__", loader),
+    }
+    monkeypatch.setattr(linecache, "cache", {})
+
+    exec(compile(source, str(PYTHONRC_PATH), "exec"), namespace)
+
+    assert linecache.getline(str(tmp_path / "missing.py"), 1, namespace) == ""
+    assert namespace["__loader__"] is None
+    assert namespace["__spec__"] is None
 
 
 def test_replacement_regex_removes_bel_terminated_osc():
@@ -187,7 +206,7 @@ if sys.platform == "darwin":
         with monkeypatch.context() as m:
             m.setattr("builtins.print", Mock())
             importlib.reload(sys.modules["pythonrc"])
-            print.assert_any_call(
+            cast("Mock", print).assert_any_call(
                 "Cmd click to launch VS Code Native REPL (https://aka.ms/python-native-repl)"
             )
 
@@ -199,6 +218,6 @@ if sys.platform != "darwin":
         with monkeypatch.context() as m:
             m.setattr("builtins.print", Mock())
             importlib.reload(sys.modules["pythonrc"])
-            print.assert_any_call(
+            cast("Mock", print).assert_any_call(
                 "Ctrl click to launch VS Code Native REPL (https://aka.ms/python-native-repl)"
             )

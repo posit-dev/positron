@@ -1477,7 +1477,8 @@ def get_inspector(value: T) -> PositronInspector[T]:
     if inspector_cls is None:
         inspector_cls = PositronInspector
 
-    return inspector_cls(value)
+    # Pyright keeps the `is MapInspector` narrowing from the guard above past the fallbacks.
+    return inspector_cls(value)  # pyright: ignore[reportArgumentType]
 
 
 def _get_kind(value: Any) -> str:

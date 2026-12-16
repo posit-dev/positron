@@ -21,6 +21,8 @@
 
 set -u
 DIR="$(dirname "${BASH_SOURCE[0]}")"
+# jq.exe on Windows ends each line it prints with \r\n, so a value read back holds a stray \r; -b keeps \n.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) command jq -b -n 1 >/dev/null 2>&1 && jq() { command jq -b "$@"; } ;; esac
 # A usage error: one JSON line on stdout, a FAILED line in the action log, exit 2.
 ARGV=("$@")
 usage_error() { exec node "$DIR/dp.ts" usage-error "${0##*/}" "$1" ${ARGV[@]+"${ARGV[@]}"}; }

@@ -11,6 +11,8 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { LOGGER } from './extension';
 import { EXTENSION_ROOT_DIR } from './constants';
+import { getRConfig } from './r-config';
+import { R_CONFIG_SECTION } from './r-config-source';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,7 +43,7 @@ const submoduleCommitFile = path.join(EXTENSION_ROOT_DIR, 'resources', 'ark', 'S
 const GIT_TIMEOUT_MS = 5_000;
 
 /** Configuration section the Ark kernel settings live under. */
-const CONFIG_SECTION = 'positron.r';
+const CONFIG_SECTION = R_CONFIG_SECTION;
 
 /** Setting controlling whether the version-mismatch warning is shown. */
 const WARN_ON_MISMATCH_SETTING = 'kernel.warnOnVersionMismatch';
@@ -82,8 +84,8 @@ interface ExpectedCommit {
  * Any failure to determine the expected commit is treated as "can't tell" and
  * stays silent rather than showing a spurious warning.
  *
- * The check can be turned off via the `positron.r.kernel.warnOnVersionMismatch`
- * setting. When the user has set a custom `positron.r.kernel.path`, the warning
+ * The check can be turned off via the `r.kernel.warnOnVersionMismatch`
+ * setting. When the user has set a custom `r.kernel.path`, the warning
  * names that path and points at the kernel path setting instead. If that path is
  * a Cargo build output (`.../target/{debug,release}/ark`), the enclosing Ark
  * checkout is inspected too: when its HEAD is at or ahead of the expected commit
@@ -100,10 +102,8 @@ export async function warnOnArkVersionMismatch(runtimeInfo: positron.LanguageRun
 		return;
 	}
 
-	const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-
 	// Respect the opt-out. Defaults to true, so an unset value still warns.
-	if (config.get<boolean>(WARN_ON_MISMATCH_SETTING) === false) {
+	if (getRConfig<boolean>(WARN_ON_MISMATCH_SETTING) === false) {
 		return;
 	}
 
@@ -128,7 +128,7 @@ export async function warnOnArkVersionMismatch(runtimeInfo: positron.LanguageRun
 	// A non-empty kernel path setting means the user has explicitly pointed
 	// Positron at an Ark binary of their choosing. The fix for a mismatch there
 	// is to correct that setting rather than to reinstall.
-	const customKernelPath = config.get<string>(KERNEL_PATH_SETTING)?.trim() || undefined;
+	const customKernelPath = getRConfig<string>(KERNEL_PATH_SETTING)?.trim() || undefined;
 
 	// The commits differ. Suppress the warning when the developer is iterating on
 	// Ark locally and therefore expects a mismatch.

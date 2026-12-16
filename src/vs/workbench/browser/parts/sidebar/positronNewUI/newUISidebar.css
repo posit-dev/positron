@@ -1,0 +1,124 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * part.css gives the header and footer a fixed 35px row that hides overflow.
+ * With the New UI on, the side bar sets their heights itself, and stacks
+ * their content in a column.
+ */
+.monaco-workbench .part.sidebar.positron-new-ui > .header-or-footer {
+	flex-direction: column;
+	flex-shrink: 0;
+	width: 100%;
+	/* The side bar sets the height inline, from row counts. */
+	height: auto;
+}
+
+/* The Setup, Manage and Accounts row. Its height is in newUIFooterRow.ts too. */
+.positron-new-ui-footer .positron-new-ui-footer-row {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	height: 35px;
+	margin-top: auto;
+	padding: 0 4px;
+	border-top: 1px solid var(--vscode-sideBarSectionHeader-border, transparent);
+	overflow: hidden;
+}
+
+.positron-new-ui-footer .positron-new-ui-menubar:empty {
+	display: none;
+}
+
+/* Setup sits at the left end of the row and opens a menu above itself. */
+.positron-new-ui-footer .positron-new-ui-setup-button {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	gap: 6px;
+	box-sizing: border-box;
+	height: 24px;
+	margin: 0;
+	padding: 0 8px 0 6px;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.positron-new-ui-footer .positron-new-ui-setup-button:hover,
+.positron-new-ui-footer .positron-new-ui-setup-button[aria-expanded='true'] {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.positron-new-ui-footer .positron-new-ui-setup-button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+/* Manage and Accounts sit at the right end of the row. */
+.positron-new-ui-footer .positron-new-ui-global-actions {
+	flex-shrink: 0;
+	margin-left: auto;
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .actions-container {
+	gap: 2px;
+}
+
+/* The footer shows no profile. The Manage menu names the profile, as in VS Code. */
+.positron-new-ui-footer .positron-new-ui-manage .profile-badge {
+	display: none !important;
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .action-item {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 28px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .action-item:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .action-item:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .action-label {
+	padding: 0 6px;
+	color: inherit;
+}
+
+/* Badges, like the update badge on Manage, sit on the top right of the icon. */
+.positron-new-ui-footer .positron-new-ui-global-actions .action-item .badge.compact {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 2;
+}
+
+.positron-new-ui-footer .positron-new-ui-global-actions .action-item .badge.compact .badge-content {
+	position: absolute;
+	top: 2px;
+	left: 16px;
+	box-sizing: border-box;
+	min-width: 12px;
+	height: 12px;
+	padding: 0 2px;
+	border-radius: 16px;
+	font-size: 9px;
+	font-weight: 600;
+	line-height: 12px;
+	text-align: center;
+}

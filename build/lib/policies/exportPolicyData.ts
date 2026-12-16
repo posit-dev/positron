@@ -80,7 +80,7 @@ function runPolicyExport(codeScript: string, outputPath: string, userDataPath: s
 	delete env['VSCODE_PORTABLE'];
 	delete env['VSCODE_APPDATA'];
 	// --- Start Positron ---
-	// Positron reads POSITRON_* first, so clear those too for a clean child env.
+	// Positron reads POSITRON_*, so clear those too for a clean child env.
 	delete env['POSITRON_PORTABLE'];
 	delete env['POSITRON_APPDATA'];
 	delete env['POSITRON_EXTENSIONS'];

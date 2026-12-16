@@ -254,7 +254,7 @@ class DataExplorerTableView:
             ]
 
     @property
-    def _has_row_labels(self):
+    def _has_row_labels(self) -> bool:
         return False
 
     @classmethod
@@ -1718,8 +1718,8 @@ class PandasView(DataExplorerTableView):
             self.schema_memo[column_index] = col_schema
             return col_schema
 
-    def _get_column_name(self, index: int):
-        return str(self.table.columns[index])
+    def _get_column_name(self, column_index: int) -> str:
+        return str(self.table.columns[column_index])
 
     def _get_column_type_display(self, column_index: int) -> ColumnDisplayType:
         column = self.table.iloc[:, column_index]

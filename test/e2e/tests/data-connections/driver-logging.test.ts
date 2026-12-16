@@ -27,7 +27,7 @@ const connectionName = 'driverLoggingSQLite';
 const allDriverNames = ['DuckDB', 'Databricks', 'ODBC', 'PostgreSQL', 'Posit Connect Pins', 'Redshift', 'SQLite', 'Snowflake'];
 
 test.describe('Data connection driver logging', {
-	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.WORKBENCH]
+	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.WORKBENCH, tags.WORKBENCH_K8S]
 }, () => {
 
 	// Order matters: the first test needs a window where no connection has been made yet, so it

@@ -252,6 +252,35 @@ export const promptWhenIncompleteSettingId = 'console.promptWhenIncomplete';
 export const notebookPlotPreviewHeightSettingId = 'console.notebookPlotPreviewHeight';
 
 /**
+ * The setting that controls the source of inline suggestions in the Console input.
+ */
+export const inlineSuggestionsSettingId = 'console.inlineSuggestions';
+
+/**
+ * The setting that controls whether the Console input suggests the command that
+ * usually follows the one just run.
+ */
+export const suggestNextCommandSettingId = 'console.suggestNextCommand';
+
+/**
+ * The setting for the most lines a command can have to be suggested inline in
+ * the Console input.
+ */
+export const inlineSuggestionsMaxLinesSettingId = 'console.inlineSuggestionsMaxLines';
+
+/**
+ * The setting for the number of characters that must be typed before the
+ * Console input suggests code inline.
+ */
+export const inlineSuggestionsMinCharactersSettingId = 'console.inlineSuggestionsMinCharacters';
+
+/**
+ * The setting for the delay, in milliseconds, before the Console input
+ * suggests code inline.
+ */
+export const inlineSuggestionsDelaySettingId = 'console.inlineSuggestionsDelay';
+
+/**
  * Storage key guarding the one-time migration that clears any pre-existing user override of
  * `console.scrollbackSize`. The default was raised (thanks to render memoization ) so most
  * previously-picked values are obsolete; we reset once per profile and then let the user set
@@ -264,12 +293,14 @@ configurationRegistry.registerConfiguration({
 	properties: {
 		// Font family.
 		'console.fontFamily': {
+			order: 2,
 			type: 'string',
 			'default': EDITOR_FONT_DEFAULTS.fontFamily,
 			description: localize('console.fontFamily', "Controls the font family."),
 		},
 		// Font ligatures.
 		'console.fontLigatures': {
+			order: 11,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -285,6 +316,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font size.
 		'console.fontSize': {
+			order: 1,
 			type: 'number',
 			minimum: 6,
 			maximum: 100,
@@ -293,6 +325,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font variations.
 		'console.fontVariations': {
+			order: 12,
 			anyOf: [
 				{
 					type: 'boolean',
@@ -308,6 +341,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Font weight.
 		'console.fontWeight': {
+			order: 9,
 			type: 'string',
 			enum: ['normal', 'bold'],
 			enumDescriptions: [
@@ -319,6 +353,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Letter spacing.
 		'console.letterSpacing': {
+			order: 10,
 			type: 'number',
 			minimum: -5,
 			maximum: 20,
@@ -327,6 +362,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Line height.
 		'console.lineHeight': {
+			order: 3,
 			type: 'number',
 			minimum: 0,
 			maximum: 150,
@@ -336,6 +372,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Scrollback size.
 		'console.scrollbackSize': {
+			order: 4,
 			type: 'number',
 			'minimum': 1_000,
 			'maximum': 20_000,
@@ -344,6 +381,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to automatically create consoles for notebook sessions
 		'console.showNotebookConsoles': {
+			order: 20,
 			type: 'boolean',
 			default: false,
 			markdownDescription: localize('console.showNotebookConsoles', "Controls whether consoles are automatically shown for open notebooks. This includes Quarto and R Markdown documents when `#quarto.inlineOutput.enabled#` is on."),
@@ -351,6 +389,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// The height (in pixels) of plot previews shown in notebook consoles.
 		'console.notebookPlotPreviewHeight': {
+			order: 22,
 			type: 'number',
 			minimum: 0,
 			maximum: 1000,
@@ -360,6 +399,7 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to show the notebook console actions in menus
 		'console.showNotebookConsoleActions': {
+			order: 21,
 			type: 'boolean',
 			default: false,
 			markdownDescription: localize('console.showNotebookConsoleActions', "Controls whether notebook console actions are visible in notebook toolbars. When enabled, you can manually show or focus a notebook console using the 'Show Notebook Console' menu item."),
@@ -367,18 +407,21 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to show the resource monitor in the console tab list
 		'console.showResourceMonitor': {
+			order: 8,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('console.showResourceMonitor', "Controls whether the resource monitor (CPU and memory usage) is shown in the console. The monitor appears in the console tabs when they are shown, or in the console action bar when they are hidden."),
 		},
 		// Whether to show the console tab list
 		[CONSOLE_TABS_ENABLED_SETTING_ID]: {
+			order: 6,
 			type: 'boolean',
 			default: true,
 			markdownDescription: localize('positron.console.tabs.enabled', "Controls whether console tabs display as a list to the side of the console. When this is disabled a dropdown will display instead."),
 		},
 		// Whether to show Assistant-powered actions (Fix, Explain) on console errors
 		'console.assistantActions.enabled': {
+			order: 19,
 			type: 'boolean',
 			default: true,
 			description: localize('positron.console.assistantActions.enabled', "Enable Assistant-powered console actions, such as Fix and Explain."),
@@ -386,9 +429,61 @@ configurationRegistry.registerConfiguration({
 		},
 		// Whether to check submitted code for completeness before running it
 		'console.promptWhenIncomplete': {
+			order: 7,
 			type: 'boolean',
 			default: true,
 			description: localize('positron.console.promptWhenIncomplete', "When enabled, code submitted in the Console is checked for completeness first; if it is incomplete, the Console prompts for more input instead of running it. When disabled, submitted code runs immediately without a completeness check."),
+		},
+		// The source of inline suggestions (ghost text) in the Console input
+		[inlineSuggestionsSettingId]: {
+			order: 13,
+			type: 'string',
+			enum: ['historyAndFiles', 'history', 'off'],
+			enumDescriptions: [
+				localize('positron.console.inlineSuggestions.historyAndFiles', "Suggest code you have run before in the same language or, when none matches, statements in the same language from open files."),
+				localize('positron.console.inlineSuggestions.history', "Suggest code you have run before in the same language."),
+				localize('positron.console.inlineSuggestions.off', "Do not show inline suggestions."),
+			],
+			enumItemLabels: [
+				localize('positron.console.inlineSuggestions.historyAndFiles.label', "History and Files"),
+				localize('positron.console.inlineSuggestions.history.label', "History"),
+				localize('positron.console.inlineSuggestions.off.label', "Off"),
+			],
+			default: 'historyAndFiles',
+			description: localize('positron.console.inlineSuggestions', "Controls the inline suggestions shown as you type in the Console. Accept a suggestion with Tab."),
+		},
+		// Whether to suggest the next command before anything is typed
+		[suggestNextCommandSettingId]: {
+			order: 14,
+			type: 'boolean',
+			default: true,
+			markdownDescription: localize('positron.console.suggestNextCommand', "When the Console input is empty, suggest the command that has usually followed the one just run. Requires `#console.inlineSuggestions#` to be on."),
+		},
+		// The most lines a suggested command can have
+		[inlineSuggestionsMaxLinesSettingId]: {
+			order: 17,
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			markdownDescription: localize('positron.console.inlineSuggestionsMaxLines', "The most lines a suggestion can have to be shown inline in the Console. Taller suggestions are not shown, so that a suggestion does not push the Console's contents out of view."),
+		},
+		// The number of characters to type before suggesting
+		[inlineSuggestionsMinCharactersSettingId]: {
+			order: 16,
+			type: 'integer',
+			default: 3,
+			minimum: 1,
+			maximum: 10,
+			markdownDescription: localize('positron.console.inlineSuggestionsMinCharacters', "The number of characters, not counting leading or trailing whitespace, to type in the Console before inline suggestions are shown."),
+		},
+		// The delay before suggesting
+		[inlineSuggestionsDelaySettingId]: {
+			order: 15,
+			type: 'integer',
+			default: 50,
+			minimum: 50,
+			maximum: 5000,
+			markdownDescription: localize('positron.console.inlineSuggestionsDelay', "The time to wait, in milliseconds, after you stop typing in the Console before inline suggestions are shown."),
 		}
 	}
 });
@@ -593,29 +688,7 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 				return;
 			}
 
-			/**
-			 * Reuse an instance for the same runtime if we have one. This needs to happen when
-			 * the extension host is disconnected and we have disconnected sessions that need to be
-			 * restored.
-			 *
-			 * NOTE: This logic for re-using a console instance has issues!
-			 * - If a user attempts to start a session for a specific console instance there is no
-			 * gaurantee the session will be attached to that console instance.
-			 * - If a user attempts to create a new console session while there is a console instance
-			 * whose session has exited, that console instance will be repurposed instead of creating
-			 * a new one. This is problematic because the user's intention was to creat a new console
-			 * instance with a new session.
-			 */
-			const positronConsoleInstance = this._positronConsoleInstancesBySessionId.get(e.session.sessionId);
-
-			if (positronConsoleInstance) {
-				this._positronConsoleInstancesBySessionId.delete(positronConsoleInstance.sessionId);
-				positronConsoleInstance.attachRuntimeSession(e.session, attachMode);
-				this._positronConsoleInstancesBySessionId.set(e.session.sessionId, positronConsoleInstance);
-			} else {
-				// Create a new Positron console instance if we don't have a console instance we can reuse
-				this.startPositronConsoleInstance(e.session, attachMode, e.activate);
-			}
+			this.startPositronConsoleInstance(e.session, attachMode, e.activate);
 		}));
 
 		// Register the onDidFailStartRuntime event handler so we activate the new Positron console instance when the runtime starts up.
@@ -2306,8 +2379,8 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param executionId An optional ID that can be used to identify the execution
 	 *   (e.g. for tracking execution history). If not provided, one will be assigned.
 	 * @param executionMetadata Optional metadata to pass to the language runtime.
-	 * @param preserveActiveTab Whether plots from this execution, including from each
-	 *   statement it's split into, should avoid switching the active tab. Requires `executionId`.
+	 * @param preserveActiveTab Whether plots from this execution should avoid switching
+	 *   the active tab. Requires `executionId`.
 	 */
 	async enqueueCode(code: string,
 		attribution: IConsoleCodeAttribution,
@@ -2485,9 +2558,13 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							return false;
 						}
 
-						// Invalid, or all whitespace: execute the whole text so
-						// the interpreter surfaces any error / echoes a prompt.
-						if (fragments.invalid || fragments.fragments.length === 0) {
+						// Execute the whole text when it's invalid or all
+						// whitespace, so the interpreter surfaces any error or
+						// echoes a prompt, and when the caller has an execution
+						// ID, because the caller tracks that one execution to
+						// its end.
+						if (fragments.invalid || fragments.fragments.length === 0 ||
+							pendingExecutionId !== undefined) {
 							executeWhole();
 							return true;
 						}
@@ -2502,9 +2579,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							attribution,
 							effectiveMode,
 							errorBehavior ?? RuntimeErrorBehavior.Continue,
-							pendingExecutionId,
-							executionMetadata,
-							preserveActiveTab
+							executionMetadata
 						);
 						return true;
 					}
@@ -2998,7 +3073,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			attribution,
 			RuntimeCodeExecutionMode.Interactive,
 			RuntimeErrorBehavior.Continue,
-			undefined,
 			undefined
 		);
 		return CodeSubmissionResult.Executed;
@@ -3015,18 +3089,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param attribution The attribution describing the source of the code.
 	 * @param mode The execution mode.
 	 * @param errorBehavior The error behavior.
-	 * @param executionId The execution ID for the first fragment, if any.
 	 * @param executionMetadata Metadata to associate with the executions.
-	 * @param preserveActiveTab Whether the fragments' executions preserve the active tab.
 	 */
 	private executeVerifiedFragments(
 		fragments: IInputBoundaryFragment[],
 		attribution: IConsoleCodeAttribution,
 		mode: RuntimeCodeExecutionMode,
 		errorBehavior: RuntimeErrorBehavior,
-		executionId: string | undefined,
-		executionMetadata: Record<string, unknown> | undefined,
-		preserveActiveTab?: boolean
+		executionMetadata: Record<string, unknown> | undefined
 	): void {
 		const [first, ...rest] = fragments;
 		void this.doExecuteCode(
@@ -3034,19 +3104,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			this.attributeFragment(attribution, first),
 			mode,
 			errorBehavior,
-			executionId,
+			undefined,
 			executionMetadata
 		);
 		for (const fragment of rest) {
-			let fragmentExecutionId: string | undefined;
-			if (preserveActiveTab) {
-				fragmentExecutionId = `${POSITRON_CONSOLE_EXEC_PREFIX}-${generateUuid()}`;
-				this.rememberPreserveActiveTabExecution(fragmentExecutionId);
-			}
 			this.addPendingInput(
 				fragment.code,
 				this.attributeFragment(attribution, fragment),
-				fragmentExecutionId,
+				undefined,
 				mode,
 				errorBehavior,
 				executionMetadata,
@@ -3167,10 +3232,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 					this.emitStartRuntimeItems(attachMode);
 				}
 			} else {
-				// It's the same one, but it isn't attached. Reattach it. Note
-				// that even though the IDs match we may still need to update
-				// our reference to the session object (it changes during e.g.
-				// extension host restarts)
+				// It's the same one, but it isn't attached. Reattach it.
 				this.attachRuntime(session, attachMode);
 			}
 			return;

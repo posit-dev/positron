@@ -10,11 +10,13 @@ name: "Test: PR (dispatch)"
 # never runs PR code, so a PR cannot edit this file to point the dispatch app key at
 # something else. Fork PRs fail with a message instead of skipping, because a
 # skipped required check would count as passing. A maintainer tests a fork PR
-# through the Full Suite lane in positron-builds and merges with an admin override.
+# through the Full Suite lane in positron-builds, then either merges it with an
+# admin override or copies its commits to a branch here and opens a new PR. The
+# message links contributors to .github/CONTRIBUTING.md, which explains this.
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -41,8 +43,13 @@ jobs:
         if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         shell: bash
         run: |
-          echo "::error::This PR comes from a fork, so it is not tested automatically. A maintainer runs it through positron-builds (test-full-suite.yml) and merges with an admin override."
-          echo "Tests do not run for PRs from forks, so there are no test statuses." >> "$GITHUB_STEP_SUMMARY"
+          url="https://github.com/posit-dev/positron/blob/main/.github/CONTRIBUTING.md#pull-requests-from-forks"
+          echo "::error::This PR comes from a fork, so the tests do not run automatically. This is expected, and you do not need to fix it. A maintainer runs the tests after a review. See $url"
+          {
+            echo "Tests do not run automatically for pull requests from forks, so this check fails. This is expected, and you do not need to fix it."
+            echo
+            echo "A maintainer runs the tests after a review. See [Pull requests from forks]($url)."
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
       # The scripts come from the base branch, never the PR.
@@ -106,7 +113,7 @@ jobs:
           set -euo pipefail
           for state in queued in_progress waiting pending; do
             gh api --paginate "repos/posit-dev/positron-builds/actions/workflows/test-pr.yml/runs?branch=pr-lane&event=workflow_dispatch&status=$state&per_page=100" \
-              --jq ".workflow_runs[] | select((.display_title | startswith(\"pr #$PR :: \") or startswith(\"positron PR #$PR at \")) and (.triggering_actor.login | IN(\"positron-builds-dispatch[bot]\", \"positron-bot[bot]\"))) | .id"
+              --jq ".workflow_runs[] | select((.display_title | contains(\" · pr #$PR · \") or startswith(\"pr #$PR :: \") or startswith(\"positron PR #$PR at \")) and (.triggering_actor.login | IN(\"positron-builds-dispatch[bot]\", \"positron-bot[bot]\"))) | .id"
           done | sort -u |
             while read -r id; do
               echo "Cancelling https://github.com/posit-dev/positron-builds/actions/runs/$id"
@@ -119,30 +126,24 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          # The whole title stays within 72 characters, so it fits on one line in
-          # the positron-builds Actions run list.
-          prefix="pr #$PR :: "
-          suffix=" (${HEAD_SHA:0:7})"
-          room=$((72 - ${#prefix} - ${#suffix}))
-          subject=$PR_TITLE
-          if [ ${#PR_TITLE} -gt $room ]; then subject="${PR_TITLE:0:room-3}"; subject="${subject% }..."; fi
-          title="$prefix$subject$suffix"
+          # Author first: every run in the positron-builds list is started by the
+          # dispatch bot, so the name is the only place to see whose PR it is.
+          title="$AUTHOR · pr #$PR · ${HEAD_SHA:0:7}"
           # pr-lane mirrors positron-builds main; PR runs use it so their build caches
           # stay in that branch's cache scope, away from the privileged main runs.
           gh workflow run test-pr.yml -R posit-dev/positron-builds --ref pr-lane \
             -f "pr_number=$PR" -f "head_sha=$HEAD_SHA" -f "title=$title"
-          # The dispatch API returns no run id; find the run by the start and end
-          # of its run-name (the PR title between them is only for show), and only
-          # among dispatches the bot itself started, so a same-named run pushed by
-          # someone else on positron-builds cannot stand in for it.
+          # The dispatch API returns no run id; find the run by its run-name, and
+          # only among dispatches the bot itself started, so a same-named run pushed
+          # by someone else on positron-builds cannot stand in for it.
           id=""
           for i in $(seq 1 24); do
             id=$(gh api "repos/posit-dev/positron-builds/actions/runs?event=workflow_dispatch&branch=pr-lane&created=>=$since&per_page=20" |
-              jq -r --arg start "pr #$PR :: " --arg end " (${HEAD_SHA:0:7})" '.workflow_runs[] | select(.path == ".github/workflows/test-pr.yml" and (.display_title | startswith($start) and endswith($end)) and (.triggering_actor.login | IN("positron-builds-dispatch[bot]", "positron-bot[bot]"))) | .id' | head -n 1)
+              jq -r --arg title "$title" '.workflow_runs[] | select(.path == ".github/workflows/test-pr.yml" and .display_title == $title and (.triggering_actor.login | IN("positron-builds-dispatch[bot]", "positron-bot[bot]"))) | .id' | head -n 1)
             if [ -n "$id" ]; then break; fi
             sleep 5
           done

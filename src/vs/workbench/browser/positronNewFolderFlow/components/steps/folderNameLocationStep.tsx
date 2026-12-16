@@ -27,6 +27,9 @@ import { combineLabelWithPathUri, pathUriToLabel } from '../../../utils/path.js'
 import { ActionBarButtonConfig } from '../../../positronComponents/positronModalDialog/components/okCancelBackNextActionBar.js';
 import { checkCanCreateFolderIn } from '../../../utils/createFolder.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { useContextKeyFromString, usePositronConfiguration } from '../../../../../base/browser/positronReactHooks.js';
+import { AI_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
+import { POSIT_HAS_CHAT_MODELS_KEY } from '../../../../contrib/positronAssistant/browser/positAssistantChat.js';
 
 // OK button configuration interface.
 interface OKButtonConfig {
@@ -55,6 +58,15 @@ export const FolderNameLocationStep = (props: PropsWithChildren<NewFolderFlowSte
 
 	// Hooks.
 	const [folderName, setFolderName] = useState(context.folderName);
+	const [generateWithAIPrompt, setGenerateWithAIPrompt] = useState(context.generateWithAIPrompt ?? '');
+	// Posit Assistant is on only when both the AI main switch and its own setting are on, and can
+	// take the prompt only once it has a model. The extension sets the models key by name, so
+	// there is no RawContextKey for it.
+	const aiEnabled = usePositronConfiguration<boolean>(AI_ENABLED_KEY);
+	const assistantEnabled = usePositronConfiguration<boolean>('assistant.enabled');
+	const hasChatModels = useContextKeyFromString<boolean>(POSIT_HAS_CHAT_MODELS_KEY);
+	const showGenerateWithAI = aiEnabled === true && assistantEnabled === true && hasChatModels === true &&
+		context.folderTemplate !== FolderTemplate.EmptyProject;
 	const [parentFolder, setParentFolder] = useState(() => pathUriToLabel(context.parentFolder, labelService));
 	const [folderNameFeedback, setFolderNameFeedback] = useState(context.folderNameFeedback);
 	// Set by the location check that runs when Next or Create is pressed.
@@ -355,6 +367,27 @@ export const FolderNameLocationStep = (props: PropsWithChildren<NewFolderFlowSte
 					/>
 				)}
 			</PositronFlowSubStep>
+			{showGenerateWithAI && (
+				<PositronFlowSubStep
+					title={localize(
+						'positron.folderNameLocationSubStep.generateWithAI.label',
+						"Generate with AI (Optional)"
+					)}
+				>
+					<LabeledTextInput
+						label={localize(
+							'positron.folderNameLocationSubStep.generateWithAI.description',
+							"Describe your project and Posit Assistant will help set it up when the folder opens"
+						)}
+						type='text'
+						value={generateWithAIPrompt}
+						onChange={(e) => {
+							setGenerateWithAIPrompt(e.target.value);
+							context.generateWithAIPrompt = e.target.value;
+						}}
+					/>
+				</PositronFlowSubStep>
+			)}
 		</PositronFlowStep>
 	);
 };

@@ -11,6 +11,7 @@ import * as vscode from 'vscode';
 import which from 'which';
 import * as positron from 'positron';
 import * as crypto from 'crypto';
+import { getRConfig } from './r-config';
 
 import { RInstallation, RMetadataExtra, getRHomePath, ReasonDiscovered, friendlyReason, PackagerMetadata, isPixiMetadata, isModuleMetadata, isCondaMetadata, isRVersionsMetadata, ModuleMetadata } from './r-installation';
 import { LOGGER } from './extension';
@@ -163,12 +164,12 @@ export function computeRootSignatureEntries(candidates: readonly string[]): RRoo
  *     symlink repoint that may not move a headquarters mtime the signature
  *     already captured -- flip the signature and trigger a clean
  *     re-discovery, instead of relying on the per-binary fingerprint path.
- *   - User-specified `positron.r.customRootFolders`.
- *   - User-specified `positron.r.customBinaries`.
- *   - User-specified `positron.r.interpreters.override`.
+ *   - User-specified `r.customRootFolders`.
+ *   - User-specified `r.customBinaries`.
+ *   - User-specified `r.interpreters.override`.
  *   - Hard-coded server-installation roots (POSIX only).
  *   - Hard-coded ad-hoc binary paths.
- *   - Discovery-gating settings (`positron.r.interpreters.exclude` /
+ *   - Discovery-gating settings (`r.interpreters.exclude` /
  *     `.condaDiscovery` / `.pixiDiscovery` / `.pathDiscoveryMode`)
  *     folded into the opaque digest so a settings change flips the signature
  *     and re-runs discovery.
@@ -233,13 +234,12 @@ export async function getRDiscoveryRootSignature(): Promise<positron.RuntimeRoot
  * two workspaces with the same setting text don't share a cache entry.
  */
 function getRFilterSettingsDigest(): string {
-	const config = vscode.workspace.getConfiguration('positron.r');
 	// Adding or removing a key changes every user's digest, which clears R's cached runtimes on their next launch.
 	const payload = {
 		exclude: getResolvedExcludePaths(),
-		condaDiscovery: config.get<boolean>('interpreters.condaDiscovery') ?? false,
-		pixiDiscovery: config.get<boolean>('interpreters.pixiDiscovery') ?? false,
-		pathDiscoveryMode: config.get<string>('interpreters.pathDiscoveryMode') ?? '',
+		condaDiscovery: getRConfig<boolean>('interpreters.condaDiscovery') ?? false,
+		pixiDiscovery: getRConfig<boolean>('interpreters.pixiDiscovery') ?? false,
+		pathDiscoveryMode: getRConfig<string>('interpreters.pathDiscoveryMode') ?? '',
 		// Only included when set, so the digest is unchanged for everyone else.
 		...(isDefinitionsOnlyDiscovery() ? { definitionsOnly: true } : {}),
 	};
@@ -908,7 +908,8 @@ function packagerDescription(rInst: RInstallation, runtimeSource: RRuntimeSource
 
 /**
  * Builds the interpreter picker info for an R installation: one "R" group with
- * the current R first.
+ * the current R first. The R a rig project names says so, which also tells
+ * Positron that the project needs it (see `pinnedWorkspaceRuntime`).
  */
 export function createRPickerInfo(
 	rInst: RInstallation,
@@ -930,6 +931,9 @@ export function createRPickerInfo(
 		rowOrder: rInst.current ? 0 : 1,
 		label,
 		description: description || undefined,
+		recommendationReason: rInst.reasonDiscovered?.includes(ReasonDiscovered.rigProject) ?
+			vscode.l10n.t('rig project') :
+			undefined,
 	};
 }
 
@@ -951,8 +955,7 @@ export async function currentRBinary(): Promise<RBinary | undefined> {
 }
 
 function isPathDiscoveryEnabled(): boolean {
-	const mode = vscode.workspace.getConfiguration('positron.r')
-		.get<'auto' | 'on' | 'off'>('interpreters.pathDiscoveryMode', 'auto');
+	const mode = getRConfig<'auto' | 'on' | 'off'>('interpreters.pathDiscoveryMode') ?? 'auto';
 	if (mode === 'on') { return true; }
 	if (mode === 'off') { return false; }
 	return os.platform() !== 'win32';
@@ -980,7 +983,7 @@ async function currentRBinaryCandidates(): Promise<RBinary[]> {
 			candidates.push(candidate);
 		}
 	} else {
-		LOGGER.info('Skipping PATH-based R discovery (change this behavior with positron.r.interpreters.pathDiscoveryMode).');
+		LOGGER.info('Skipping PATH-based R discovery (change this behavior with r.interpreters.pathDiscoveryMode).');
 	}
 
 	if (os.platform() !== 'win32') {
@@ -1286,7 +1289,7 @@ function discoverServerBinaries(): RBinary[] {
 }
 
 /**
- * Discovers R binaries that are specified via the `positron.r.interpreters.override` setting.
+ * Discovers R binaries that are specified via the `r.interpreters.override` setting.
  * @returns R binaries that are installed in the settings-specified locations.
  */
 function discoverOverrideBinaries(): RBinary[] | undefined {
@@ -1533,7 +1536,8 @@ export async function looksLikeRProject(folder?: vscode.Uri, timeoutMs = FOLDER_
 		'renv.lock',
 		'.Rbuildignore',
 		'.Renviron',
-		'*.Rproj'
+		'*.Rproj',
+		'rproj.toml'
 	];
 	// Convert to the glob format used by vscode.workspace.findFiles.
 	const glob = `{${globs.join(',')}}`;

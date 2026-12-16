@@ -71,9 +71,9 @@ def new_figure_manager(
     manager: FigureManagerPositronNotebook = cast(
         "FigureManagerPositronNotebook", FigureCanvasPositronNotebook.new_manager(figure, num)
     )
-    # Set the device pixel ratio to the execute request's value, if provided.
+    # Set the output pixel ratio to the execute request's value, if provided.
     if (pixel_ratio := execute_request.output_pixel_ratio) is not None:
-        manager.canvas.set_device_pixel_ratio(pixel_ratio)
+        manager.canvas.set_output_pixel_ratio(pixel_ratio)
 
     return manager
 
@@ -123,13 +123,21 @@ class FigureManagerPositronNotebook(FigureManagerBase):
 class FigureCanvasPositronNotebook(FigureCanvasAgg):
     manager_class = FigureManagerPositronNotebook  # type: ignore
 
-    def set_device_pixel_ratio(self, ratio: float) -> None:
+    # The output's device pixel ratio, applied when the figure is displayed. See
+    # `set_output_pixel_ratio`.
+    output_pixel_ratio: float = 1.0
+
+    def set_output_pixel_ratio(self, ratio: float) -> None:
         """Scale rendered pixels by `ratio`, leaving the figure's size in inches unchanged.
 
-        A public seam over matplotlib's protected setter, since the ratio is applied by
-        `new_figure_manager` from outside the canvas.
+        The ratio is applied only while the figure is drawn for display, not to the figure
+        itself. matplotlib's `_set_device_pixel_ratio` would set `figure.dpi` to the ratio
+        times the dpi the figure was created with, so a later `fig.set_dpi()` would be
+        taken as device pixels and drawn too small.
         """
-        self._set_device_pixel_ratio(ratio)  # type: ignore
+        if ratio <= 0:
+            raise ValueError(f"The output pixel ratio must be positive, not {ratio}")
+        self.output_pixel_ratio = ratio
 
 
 # Fulfil the matplotlib backend API.

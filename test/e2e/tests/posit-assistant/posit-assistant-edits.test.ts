@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Application } from '../../infra';
 import { test, expect, tags } from '../_test.setup';
+import { positronOlderThan } from '../../utils/positron-release';
 
 test.use({
 	suiteId: __filename,
@@ -22,11 +23,19 @@ test.describe('Posit Assistant: Edit Review', {
 	tag: [tags.ASSISTANT],
 }, () => {
 
+	// Reviewing Assistant's edits in the editor is Positron's side of the feature, first shipped in 2026.12 (#17329).
+	// 2026.12.0 dailies before build 145 lack it too, and are not worth a build-number check.
+	test.skip(positronOlderThan('2026.12'), 'Edit review in the editor needs Positron 2026.12 or later');
+
 	test.beforeAll(async function ({ app, settings }) {
 		// Update before signing in; see posit-assistant.test.ts.
 		await app.workbench.positAssistant.checkForDevBuildUpdate(settings, app.workbench.quickaccess);
 		await app.workbench.providerManager.loginModelProvider(PROVIDER);
 		await app.workbench.quickaccess.runCommand('workbench.action.fullSizedSidebar');
+	});
+
+	test.afterAll(async function ({ app }) {
+		await app.workbench.positAssistant.setApprovalMode('auto').catch(() => { });
 	});
 
 	test.afterEach(async function ({ hotKeys }) {
@@ -44,6 +53,8 @@ test.describe('Posit Assistant: Edit Review', {
 		await assistant.waitForReady();
 		await assistant.startNewConversation();
 		await assistant.selectProviderModel(PROVIDER);
+		// Auto mode, the default, applies edits without marking them for review.
+		await assistant.setApprovalMode('normal');
 		await assistant.sendMessage(
 			`In the file ${fileName}, change the line \`x <- 1\` to \`x <- 100\` using your edit tool. Make no other changes and do not run any code.`,
 			false, { newConversation: false });

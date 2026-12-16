@@ -15,7 +15,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 import pandas as pd
@@ -1205,7 +1205,7 @@ class TestCompletions:
         """Test completions for line magics."""
         server = create_test_server()
         assert server.shell is not None
-        server.shell.magics_manager.lsmagic.return_value = {
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
             "line": {"timeit": None, "time": None},
             "cell": {},
         }
@@ -1220,7 +1220,7 @@ class TestCompletions:
         """Test completions for cell magics."""
         server = create_test_server()
         assert server.shell is not None
-        server.shell.magics_manager.lsmagic.return_value = {
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
             "line": {},
             "cell": {"timeit": None, "time": None},
         }
@@ -1245,7 +1245,7 @@ class TestCompletions:
         """Magic command completions get low priority."""
         server = create_test_server()
         assert server.shell is not None
-        server.shell.magics_manager.lsmagic.return_value = {
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
             "line": {"timeit": None},
             "cell": {},
         }

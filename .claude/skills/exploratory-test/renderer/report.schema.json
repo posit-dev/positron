@@ -132,6 +132,16 @@
 				"headSha": {
 					"type": "string"
 				},
+				"mergedBaseSha": {
+					"type": "string"
+				},
+				"mergedBaseRef": {
+					"type": "string"
+				},
+				"mainBuildBehind": {
+					"type": "integer",
+					"minimum": 0
+				},
 				"pr": {
 					"type": "object",
 					"properties": {
@@ -490,6 +500,39 @@
 						"$ref": "#/$defs/md",
 						"description": "How the bug affects users, in one or two sentences: who runs into it, what it costs them, and whether they would notice. It opens the GitHub issue filed from this finding."
 					},
+					"design": {
+						"$ref": "#/$defs/md",
+						"description": "Old reports only. The explorer's hint that the behavior may be intended, which the page marks Possibly by design and leaves out of the bug count. That tier was removed: new runs do not set it, and the pipeline drops it."
+					},
+					"byDesign": {
+						"$ref": "#/$defs/md",
+						"description": "Set only when a source (a test that asserts it, the docs, a help page, a setting description, the PR description, an issue closed as intended) settles that the behavior is intended: that source and what it says, in one line. The explorer sets it, and the verifier sets, replaces or overturns it (see overturned). The page marks the finding Intended in place of its verdict, dims its severity and leaves it out of the bug count."
+					},
+					"overturned": {
+						"type": "object",
+						"description": "Set by the pipeline when the verifier found the explorer's byDesign source does not settle intent: the finding is a bug again. Old reports also have to design, which kept the source as design (Possibly by design), and overturns of a design hint.",
+						"required": ["to", "reason"],
+						"additionalProperties": false,
+						"properties": {
+							"byDesign": { "$ref": "#/$defs/md", "description": "The explorer's byDesign the verifier overturned." },
+							"design": { "$ref": "#/$defs/md", "description": "The explorer's design hint the verifier overturned to bug." },
+							"to": { "enum": ["design", "bug"], "description": "bug. Old reports also have design, when a hint remained." },
+							"reason": { "$ref": "#/$defs/md", "description": "Why the source does not settle it, in one line." }
+						}
+					},
+					"mainDiffers": {
+						"type": "array",
+						"description": "Set by the pipeline when the verifier read a main failure the explorer called the same as a different one: that check's same is false in main, and this says why.",
+						"items": {
+							"type": "object",
+							"required": ["step", "reason"],
+							"additionalProperties": false,
+							"properties": {
+								"step": { "type": "integer" },
+								"reason": { "type": "string" }
+							}
+						}
+					},
 					"where": {
 						"$ref": "#/$defs/md",
 						"description": "Where the finding happens, beside summary. Written by the editor pass in reports before version 1.64; the explorer leaves it out."
@@ -566,6 +609,16 @@
 					},
 					"description": "Linked issues the ledger marks as observed that the verifier says the run did not meet, with what the run did not do or see. The report lists them as not observed."
 				},
+				"originRule": {
+					"type": "object",
+					"propertyNames": {
+						"pattern": "^[0-9]+$"
+					},
+					"additionalProperties": {
+						"enum": ["same failure despite drift", "clean tries"]
+					},
+					"description": "The Origin labels that rest on one of the newer rules, by finding number, so they can be checked by hand: same failure despite drift (main failed the same way, though the fix's files differ between main and the base), or clean tries (main failed differently on some tries and passed on enough others). Both rest on the explorer's same on a main failure."
+				},
 				"originReason": {
 					"type": "object",
 					"propertyNames": {
@@ -586,7 +639,8 @@
 									"drift",
 									"drift unchecked",
 									"not verified",
-									"fails differently"
+									"fails differently",
+									"test tools"
 								]
 							},
 							"detail": {

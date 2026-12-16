@@ -55,6 +55,13 @@ describe('secretScan', () => {
 		expect(new Set(hits.map(h => `${h.file}|${h.name}|${h.encoding}`)).size).toBe(hits.length);
 	});
 
+	it.each(['utf16le', 'utf16be'] as const)('finds a secret in a %s file', async encoding => {
+		const utf16le = Buffer.from(`\ufefftoken=${SECRET}\n`, 'utf16le');
+		writeFileSync(join(dir, 'out.log'), encoding === 'utf16le' ? utf16le : utf16le.swap16());
+		const hits = await scanPaths([dir], secrets);
+		expect(hits.map(h => h.name)).toContain('FAKE_SECRET');
+	});
+
 	it('finds a secret inside a zip inside a zip', async () => {
 		await zip(join(dir, 'inner.zip'), { 'log.txt': `token=${SECRET}` });
 		const innerBytes = readFileSync(join(dir, 'inner.zip'));

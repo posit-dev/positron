@@ -45,3 +45,9 @@ test('samePath ignores case and slash direction on Windows only', () => {
 		[samePath('c:\\Users\\me\\ws', 'C:/Users/me/ws', 'win32'), samePath('c:\\ws\\a', 'c:\\ws\\b', 'win32'), samePath('/Users/me/WS', '/Users/me/ws', 'darwin'), samePath('/tmp/ws', '/tmp/ws', 'linux')],
 		[true, false, false, true]);
 });
+
+test('samePath puts a path with no drive on the drive of cwd on Windows', () => {
+	assert.deepEqual(
+		[samePath('c:\\private\\tmp\\ws', '/private/tmp/ws', 'win32', 'C:\\repo'), samePath('d:\\private\\tmp\\ws', '/private/tmp/ws', 'win32', 'C:\\repo'), samePath('c:\\ws\\', 'C:/ws', 'win32', 'C:\\repo')],
+		[true, false, true]);
+});

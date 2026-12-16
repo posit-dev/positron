@@ -90,16 +90,18 @@ interface DynamicPlotInstanceProps {
 export const DynamicPlotInstance = (props: DynamicPlotInstanceProps) => {
 
 	const services = usePositronReactServicesContext();
-	const [uri, setUri] = useState('');
+	const [uri, setUriState] = useState('');
+	// The render effect's callbacks outlive a render, so they read the shown image from here.
+	// Set it with the state, not in an effect: an effect can run after the next render fails.
+	const uriRef = React.useRef(uri);
+	const setUri = (value: string) => {
+		uriRef.current = value;
+		setUriState(value);
+	};
 	// The size of the image at `uri`, in logical pixels, if known.
 	const [uriSize, setUriSize] = useState<IPlotSize | undefined>(undefined);
 	const [error, setError] = useState<RenderError | undefined>(undefined);
 	const progressRef = React.useRef<HTMLDivElement>(null);
-	// The render effect's callbacks outlive a render, so they read the shown image from here.
-	const uriRef = React.useRef(uri);
-	useEffect(() => {
-		uriRef.current = uri;
-	}, [uri]);
 	const wrapperRef = React.useRef<HTMLDivElement>(null);
 	const plotId = props.plotClient.id;
 	const sessionId = props.plotClient.metadata.session_id;

@@ -152,7 +152,7 @@ suite('Web app commands', () => {
     async function verifyRunAppCommand(
         command: string,
         expectedTerminalOptions: RunAppTerminalOptions | undefined,
-        options?: { documentText?: string; urlPrefix?: string },
+        options?: { documentText?: string; urlPrefix?: string; proxyOrigin?: string },
     ) {
         // Call the command callback and ensure that it sets runAppOptions.
         const callback = commands.get(command);
@@ -171,7 +171,12 @@ suite('Web app commands', () => {
                 return options?.documentText ?? '';
             },
         } as vscode.TextDocument;
-        const terminalOptions = await runAppOptions.getTerminalOptions(runtime, document, options?.urlPrefix);
+        const terminalOptions = await runAppOptions.getTerminalOptions(
+            runtime,
+            document,
+            options?.urlPrefix,
+            options?.proxyOrigin,
+        );
         assert.deepStrictEqual(terminalOptions, expectedTerminalOptions);
     }
 
@@ -265,6 +270,34 @@ suite('Web app commands', () => {
         );
     });
 
+    test('Exec Marimo in terminal - on the desktop', async () => {
+        await verifyRunAppCommand(Commands.Exec_Marimo_In_Terminal, {
+            command: runtimePath,
+            args: ['-m', 'marimo', 'run', documentPath, '--headless'],
+        });
+    });
+
+    test('Exec Marimo in terminal - behind the proxy', async () => {
+        await verifyRunAppCommand(
+            Commands.Exec_Marimo_In_Terminal,
+            {
+                command: runtimePath,
+                args: [
+                    '-m',
+                    'marimo',
+                    'run',
+                    documentPath,
+                    '--headless',
+                    '--base-url',
+                    '/proxy/1234',
+                    '--allow-origins',
+                    'https://example.com',
+                ],
+            },
+            { urlPrefix: '/proxy/1234/', proxyOrigin: 'https://example.com' },
+        );
+    });
+
     test('Exec Streamlit in terminal - without urlPrefix', async () => {
         await verifyRunAppCommand(Commands.Exec_Streamlit_In_Terminal, {
             command: runtimePath,
@@ -286,7 +319,7 @@ suite('Web app commands', () => {
     async function verifyDebugAppCommand(
         command: string,
         expectedDebugConfig: vscode.DebugConfiguration | undefined,
-        options?: { documentText?: string; urlPrefix?: string },
+        options?: { documentText?: string; urlPrefix?: string; proxyOrigin?: string },
     ) {
         // Call the command callback and ensure that it sets runAppOptions.
         const callback = commands.get(command);
@@ -305,7 +338,12 @@ suite('Web app commands', () => {
                 return options?.documentText ?? '';
             },
         } as vscode.TextDocument;
-        const terminalOptions = await debugAppOptions!.getDebugConfiguration(runtime, document, options?.urlPrefix);
+        const terminalOptions = await debugAppOptions!.getDebugConfiguration(
+            runtime,
+            document,
+            options?.urlPrefix,
+            options?.proxyOrigin,
+        );
         assert.deepStrictEqual(terminalOptions, expectedDebugConfig);
     }
 
@@ -338,6 +376,30 @@ suite('Web app commands', () => {
                 args: ['dev', documentPath],
             },
             { urlPrefix },
+        );
+    });
+
+    test('Debug Marimo in terminal - behind the proxy', async () => {
+        await verifyDebugAppCommand(
+            Commands.Debug_Marimo_In_Terminal,
+            {
+                type: 'python',
+                name: 'Marimo',
+                request: 'launch',
+                jinja: true,
+                stopOnEntry: false,
+                module: 'marimo',
+                args: [
+                    'run',
+                    documentPath,
+                    '--headless',
+                    '--base-url',
+                    '/proxy/1234',
+                    '--allow-origins',
+                    'https://example.com',
+                ],
+            },
+            { urlPrefix: '/proxy/1234/', proxyOrigin: 'https://example.com' },
         );
     });
 

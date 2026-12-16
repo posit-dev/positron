@@ -4,10 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 // React.
-import { forwardRef, RefObject, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, RefObject, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 // VS Code utilities.
 import { Delayer } from '../../../../../../base/common/async.js';
+import { isCancellationError, onUnexpectedError } from '../../../../../../base/common/errors.js';
+import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 
 // Other dependencies.
 import { IReplaceInputOptions, ReplaceInput } from '../../../../../../base/browser/ui/findinput/replaceInput.js';
@@ -15,8 +17,6 @@ import { IKeyboardEvent } from '../../../../../../base/browser/keyboardEvent.js'
 import { ContextScopedReplaceInput } from '../../../../../../platform/history/browser/contextScopedHistoryWidget.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { useDisposableEffect } from '../../useDisposableEffect.js';
-import { useDelayer } from './useDelayer.js';
 
 export interface PositronReplaceInputHandle {
 	focus(): void;
@@ -40,7 +40,8 @@ export interface PositronReplaceInputProps {
 
 export const PositronReplaceInput = forwardRef<PositronReplaceInputHandle, PositronReplaceInputProps>((props, ref) => {
 	const containerRef = useRef<HTMLDivElement>(null);
-	const replaceInput = useReplaceInput({ containerRef, ...props });
+	const replaceInput = useReplaceInput(containerRef, props);
+	const { value, preserveCase = false } = props;
 
 	useImperativeHandle(ref, () => ({
 		focus() { replaceInput?.focus(); },
@@ -48,108 +49,78 @@ export const PositronReplaceInput = forwardRef<PositronReplaceInputHandle, Posit
 		focusOnPreserveCase() { replaceInput?.focusOnPreserve(); },
 	}), [replaceInput]);
 
-	return <div ref={containerRef} className='replace-input-container'>
-		{replaceInput && <ReplaceInputEffects replaceInput={replaceInput} {...props} />}
-	</div>;
-});
-
-/**
- * Internal component that wires up effects between the ReplaceInput widget and React props.
- * Rendered conditionally so that hooks only run when the widget is available, avoiding
- * null guards in every effect.
- */
-const ReplaceInputEffects = ({
-	replaceInput,
-	value,
-	preserveCase = false,
-	onKeyDown,
-	onPreserveCaseKeyDown,
-	onValueChange,
-	onPreserveCaseChange,
-	onFocus,
-	onBlur,
-}: { replaceInput: ReplaceInput } & PositronReplaceInputProps) => {
-	/** Delayer/throttler for history updates (500ms like SimpleFindWidget) */
-	const delayer = useDelayer(() => new Delayer<void>(500));
-
-	/** Add the current replace input value to the history (no delay) */
-	const updateHistory = useCallback(() => {
-		replaceInput.inputBox.addToHistory();
-	}, [replaceInput.inputBox]);
-
-	// Connect replace input events to component callbacks
-	useDisposableEffect(() => onKeyDown && replaceInput.onKeyDown((e) => onKeyDown(e)), [replaceInput, onKeyDown]);
-	useDisposableEffect(() => onFocus && replaceInput.inputBox.onDidFocus(() => onFocus()), [replaceInput.inputBox, onFocus]);
-	useDisposableEffect(() => onBlur && replaceInput.inputBox.onDidBlur(() => onBlur()), [replaceInput.inputBox, onBlur]);
-	useDisposableEffect(() => onPreserveCaseKeyDown && replaceInput.onPreserveCaseKeyDown((e) => onPreserveCaseKeyDown(e)), [replaceInput, onPreserveCaseKeyDown]);
-
-	// Handle option change (preserve case toggle)
-	useDisposableEffect(() => replaceInput.onDidOptionChange(() => {
-		onPreserveCaseChange(replaceInput.getPreserveCase());
-		delayer.trigger(updateHistory);
-	}), [replaceInput, onPreserveCaseChange, delayer, updateHistory]);
-
-	// Update value and trigger delayed history update on input
-	useDisposableEffect(() => replaceInput.onInput(() => {
-		onValueChange(replaceInput.getValue());
-		delayer.trigger(updateHistory);
-	}), [replaceInput, onValueChange, delayer, updateHistory]);
-
 	// Connect scalar props to replace input
 	useEffect(() => {
 		const newValue = value || '';
-		if (replaceInput.getValue() !== newValue) {
+		if (replaceInput && replaceInput.getValue() !== newValue) {
 			replaceInput.setValue(newValue);
 		}
 	}, [replaceInput, value]);
-	useEffect(() => replaceInput.setPreserveCase(preserveCase), [replaceInput, preserveCase]);
+	useEffect(() => replaceInput?.setPreserveCase(preserveCase), [replaceInput, preserveCase]);
 
-	return null;
-};
+	return <div ref={containerRef} className='replace-input-container' />;
+});
 
-function useReplaceInput({
-	containerRef,
-	replaceInputOptions,
-	contextViewService,
-	contextKeyService,
-	value,
-}: {
-	containerRef: RefObject<HTMLElement | null>;
-	replaceInputOptions: IReplaceInputOptions;
-	contextViewService: IContextViewService;
-	contextKeyService: IContextKeyService;
-	value?: string;
-}): ReplaceInput | null {
+/**
+ * Creates the ReplaceInput widget once on mount and subscribes to all of its events in the
+ * same step, so the widget never accepts input before something is listening. Handlers read
+ * the latest props through a ref, so prop changes do not resubscribe.
+ */
+function useReplaceInput(
+	containerRef: RefObject<HTMLElement | null>,
+	props: PositronReplaceInputProps,
+): ReplaceInput | null {
 	const [replaceInput, setReplaceInput] = useState<ReplaceInput | null>(null);
 
-	// Capture initial options to avoid recreating ReplaceInput on prop changes
-	const initialOptionsRef = useRef(replaceInputOptions);
-	const initialValueRef = useRef(value);
+	const propsRef = useRef(props);
+	propsRef.current = props;
 
-	// Initialize ReplaceInput widget once on mount
+	const { contextKeyService, contextViewService } = props;
+
 	useEffect(() => {
 		if (!containerRef.current) {
 			return;
 		}
 
-		const input = new ContextScopedReplaceInput(
+		const disposables = new DisposableStore();
+		const input = disposables.add(new ContextScopedReplaceInput(
 			containerRef.current,
 			contextViewService,
-			initialOptionsRef.current,
+			propsRef.current.replaceInputOptions,
 			contextKeyService,
 			true, // showReplaceOptions (preserve case toggle)
-		);
+		));
+
+		/** Delayer/throttler for history updates (500ms like SimpleFindWidget) */
+		const historyDelayer = disposables.add(new Delayer<void>(500));
+		// Disposing the delayer cancels a pending update, which is expected on unmount
+		const updateHistory = () => historyDelayer.trigger(() => input.inputBox.addToHistory()).catch(err => {
+			if (!isCancellationError(err)) {
+				onUnexpectedError(err);
+			}
+		});
+
+		disposables.add(input.onKeyDown(e => propsRef.current.onKeyDown?.(e)));
+		disposables.add(input.onPreserveCaseKeyDown(e => propsRef.current.onPreserveCaseKeyDown?.(e)));
+		disposables.add(input.inputBox.onDidFocus(() => propsRef.current.onFocus?.()));
+		disposables.add(input.inputBox.onDidBlur(() => propsRef.current.onBlur?.()));
+		disposables.add(input.onDidOptionChange(() => {
+			propsRef.current.onPreserveCaseChange(input.getPreserveCase());
+			updateHistory();
+		}));
+		disposables.add(input.onInput(() => {
+			propsRef.current.onValueChange(input.getValue());
+			updateHistory();
+		}));
 
 		// Set the initial value immediately to avoid a flicker waiting for the value effect
-		if (initialValueRef.current !== undefined) {
-			input.setValue(initialValueRef.current);
+		if (propsRef.current.value !== undefined) {
+			input.setValue(propsRef.current.value);
 		}
 
 		setReplaceInput(input);
 
-		return () => {
-			input.dispose();
-		};
+		return () => disposables.dispose();
 	}, [containerRef, contextKeyService, contextViewService]);
 
 	return replaceInput;

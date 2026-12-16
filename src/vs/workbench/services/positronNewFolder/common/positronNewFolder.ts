@@ -109,6 +109,8 @@ export interface NewFolderConfiguration {
 	readonly uvPythonVersion: string | undefined;
 	readonly useRenv: boolean | undefined;
 	readonly openInNewWindow: boolean;
+	/** Sent to Posit Assistant in a new chat once the new folder finishes starting up. */
+	readonly generateWithAIPrompt: string | undefined;
 }
 
 /**
@@ -184,6 +186,12 @@ export interface IPositronNewFolderService {
 	 * undefined if this isn't a new folder.
 	 */
 	readonly newFolderRuntimeMetadata: ILanguageRuntimeMetadata | undefined;
+
+	/**
+	 * Returns the prompt for Posit Assistant entered in the New Folder Flow, or undefined if this
+	 * isn't a new folder or the user didn't enter one.
+	 */
+	readonly newFolderGenerateWithAIPrompt: string | undefined;
 
 	/**
 	 * Stores the new folder configuration in the storage service.

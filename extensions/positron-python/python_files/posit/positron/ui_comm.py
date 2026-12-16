@@ -458,10 +458,12 @@ class OpenEditorParams(BaseModel):
     )
 
     kind: Optional[OpenEditorKind] = Field(
+        default=None,
         description="How to interpret the 'file' argument: as a file path or as a URI. If omitted, defaults to 'path'.",
     )
 
     pinned: Optional[StrictBool] = Field(
+        default=None,
         description="Whether to open the editor pinned (non-preview mode). If omitted, defaults to true.",
     )
 
@@ -572,6 +574,7 @@ class SelectFileParams(BaseModel):
     )
 
     default_dir: Optional[StrictStr] = Field(
+        default=None,
         description="The directory the file dialog starts in. If omitted, defaults to the session's working directory.",
     )
 
@@ -732,6 +735,7 @@ class LastActiveEditorContextParams(BaseModel):
     """
 
     allow_console: Optional[StrictBool] = Field(
+        default=None,
         description="Whether the calling session's console input may be returned when it was the last editor focused. Set to false to return only editors in the editor area. If omitted, defaults to true.",
     )
 
@@ -746,6 +750,7 @@ class ShowUrlParams(BaseModel):
     )
 
     source: Optional[PreviewSource] = Field(
+        default=None,
         description="Optional source information for the URL",
     )
 

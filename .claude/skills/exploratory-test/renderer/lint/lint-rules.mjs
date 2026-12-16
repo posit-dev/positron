@@ -84,6 +84,7 @@ export const LINT_RULES = {
 	'points-at-finding': 'error',
 	'finding-scenario-id': 'error',
 	'cause-lead-length': 'warning',
+	'cause-says-intended': 'warning',
 	'impact-missing': 'error',
 	'impact-length': 'warning',
 	// screenshots and evidence on a finding
