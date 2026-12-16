@@ -10,6 +10,7 @@ test.use({
 	suiteId: __filename,
 	extraSettings: {
 		'workbench.experimental.newUI': true,
+		'workbench.experimental.modernUI': true,
 		// Keeps a macOS keychain prompt from blocking local runs.
 		'assistant.enabled': false,
 	}

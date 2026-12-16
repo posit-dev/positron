@@ -18,6 +18,13 @@
 	visibility: inherit !important;
 }
 
+/* Modern UI draws the right column as a floating card with a margin, a border and rounded corners. A view group in an editor tab sits inside the editor's own card, so it draws none of them. */
+.monaco-workbench.floating-panels .part.auxiliarybar.positron-view-group-editor {
+	margin: 0 !important;
+	border: none !important;
+	border-radius: 0;
+}
+
 .positron-view-group-editor > .composite {
 	flex: 1;
 	min-height: 0;

@@ -10,6 +10,7 @@ test.use({
 	suiteId: __filename,
 	extraSettings: {
 		'workbench.experimental.newUI': true,
+		'workbench.experimental.modernUI': true,
 		// Keeps a macOS keychain prompt from blocking local runs.
 		'assistant.enabled': false,
 	}
@@ -58,6 +59,11 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await expect(rightColumn.viewGroupInEditorTab.getByRole('heading', { name: 'Variables' })).toBeVisible();
 			await expect(rightColumn.viewGroupInEditorTab.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 			await expect(rightColumn.viewGroupInEditorTab.locator(':focus')).toHaveCount(1);
+		});
+
+		await test.step('With Modern UI on, the view group draws no card of its own inside the editor', async () => {
+			await expect(rightColumn.viewGroupInEditorTab).toHaveCSS('border-top-width', '0px');
+			await expect(rightColumn.viewGroupInEditorTab).toHaveCSS('margin-left', '0px');
 		});
 
 		await test.step('Move View to Right Column closes the editor tab and opens the right column tab', async () => {
