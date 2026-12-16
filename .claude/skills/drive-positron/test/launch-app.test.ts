@@ -120,6 +120,41 @@ test('a forced scale factor opens the window maximized; without it the window si
 	}
 });
 
+test('a profile a scaled launch wrote opens at its own size again without the flag', { skip }, () => {
+	const seed = join(tmp, 'seed-size');
+	mkdirSync(join(seed, 'User'), { recursive: true });
+	for (const [settings, after] of [['{}\n', /"window\.newWindowDimensions": "default"/], ['{\n  "window.newWindowDimensions": "fullscreen",\n  "a": 1\n}\n', /"window\.newWindowDimensions": "fullscreen",/]] as const) {
+		writeFileSync(join(seed, 'User', 'settings.json'), settings);
+		const pids: number[] = [];
+		try {
+			const scaled = launchApp(stub, [], seed, ['--force-device-scale-factor=2']);
+			const one = scaled.status === 0 ? JSON.parse(String(scaled.stdout).trim().split('\n').pop()!) : undefined;
+			assert.ok(one, String(scaled.stderr));
+			pids.push(one.pid);
+			// Scaled again, it keeps the first value, not the maximized one.
+			const again = launchApp(stub, [], one.userDataDir, ['--force-device-scale-factor=2']);
+			const re = again.status === 0 ? JSON.parse(String(again.stdout).trim().split('\n').pop()!) : undefined;
+			assert.ok(re, String(again.stderr));
+			pids.push(re.pid);
+			assert.equal(readFileSync(join(re.userDataDir, 'User', 'settings.json'), 'utf8').match(/maximized/g)?.length, 1);
+			// Twice, as --reuse-profile and a reseed.sh seed carry the profile on.
+			let from = one.userDataDir;
+			for (let i = 0; i < 2; i++) {
+				const plain = launchApp(stub, [], from);
+				const two = plain.status === 0 ? JSON.parse(String(plain.stdout).trim().split('\n').pop()!) : undefined;
+				assert.ok(two, String(plain.stderr));
+				pids.push(two.pid);
+				const text = readFileSync(join(two.userDataDir, 'User', 'settings.json'), 'utf8');
+				assert.doesNotMatch(text, /maximized/);
+				assert.match(text, after);
+				from = two.userDataDir;
+			}
+		} finally {
+			for (const pid of pids) { try { process.kill(pid); } catch { /* already gone */ } }
+		}
+	}
+});
+
 test('--app with a missing binary is a usage error', { skip }, () => {
 	const missing = join(tmp, 'no-such-binary');
 	const r = launchApp(missing);

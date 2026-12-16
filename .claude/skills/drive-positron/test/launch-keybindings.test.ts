@@ -47,6 +47,18 @@ test('with no file, or an empty one, it writes the rule alone', () => {
 	}
 });
 
+test('a file of comments alone is an empty file: the rule goes after the comments', () => {
+	for (const before of ['// Place your key bindings in this file to override the defaults\n', '/* none yet */']) {
+		const r = patch(before);
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(parse(r.text), [RULE], before);
+		assert.ok(r.text.startsWith(before.trimEnd()), r.text);
+		const dropped = patch(before, 'drop');
+		assert.equal(dropped.status, 0, dropped.stderr);
+		assert.equal(dropped.text, before);
+	}
+});
+
 test('the rule names no key, so it is the same on every platform', () => {
 	assert.ok(!('key' in (parse(patch().text)[0] as object)));
 });

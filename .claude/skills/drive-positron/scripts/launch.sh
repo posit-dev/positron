@@ -50,7 +50,8 @@
 #                       forced scale its default size can shrink to the
 #                       app's minimum; where the display is at 1 it is still
 #                       half as wide and tall in CSS pixels. Screenshots
-#                       stay in CSS pixels.
+#                       stay in CSS pixels. A later launch on the same
+#                       profile without the flag gets its old size back.
 #
 # App arguments the launcher supplies (repeat one after `--` to override it):
 #   --disable-workspace-trust  without it a fresh profile starts in restricted
@@ -366,6 +367,11 @@ dev_reload_key_rule() {
 		bare += kind ? blank : chunk;
 		i = end;
 	}
+	// Comments alone are an empty file: the rule goes after them.
+	if (bare.trim() === '') {
+		if (mode === 'add') { write(text.trimEnd() + '\n[\n\t' + RULE + '\n]\n'); }
+		process.exit(0);
+	}
 	const open = bare.search(/\S/), close = bare.lastIndexOf(']');
 	if (bare[open] !== '[' || close < open) {
 		if (mode !== 'add') { process.exit(0); }
@@ -650,6 +656,7 @@ done
 if ! node - "$SETTINGS_FILE" "$FIRST_RUN_PROMPTS" "$NO_PYREFLY" "$WORKSPACE_TRUST" "$SCALED" <<'NODE'
 const fs = require('fs');
 const f = process.argv[2];
+const SCALED = '"maximized" /* launch.sh, for a forced scale factor; was ';
 // Keys forced into the disposable profile, with the JSON text of each value.
 const FORCED = [
 	['files.simpleDialog.enable', 'true'],
@@ -661,8 +668,9 @@ const FORCED = [
 	// --workspace-trust: the source profile may have turned trust off.
 	...(process.argv[5] === '1' ? [['security.workspace.trust.enabled', 'true']] : []),
 	// A forced scale factor: Windows then reports a smaller display, and the
-	// default first-window size falls to the app's minimum.
-	...(process.argv[6] === '1' ? [['window.newWindowDimensions', '"maximized"']] : []),
+	// default first-window size falls to the app's minimum. The comment keeps
+	// the value it replaced ($2), to put back on a launch without the flag.
+	...(process.argv[6] === '1' ? [['window.newWindowDimensions', SCALED + '"default" */', SCALED + '$2 */']] : []),
 ];
 
 let text;
@@ -670,6 +678,14 @@ try { text = fs.readFileSync(f, 'utf8'); }
 catch (e) {
 	if (e.code === 'ENOENT') text = '';
 	else { console.error('[launch.sh] cannot read ' + f + ': ' + e.message); process.exit(1); }
+}
+
+// A profile an earlier scaled launch wrote (--reuse-profile, a reseed.sh seed)
+// gets its own window size back first, and a scaled launch then sets it again.
+const scaledRe = /("window\.newWindowDimensions"\s*:\s*)"maximized" \/\* launch\.sh, for a forced scale factor; was (.*?) \*\//g;
+if (scaledRe.test(text)) {
+	text = text.replace(scaledRe, '$1$2');
+	if (process.argv[6] !== '1') { console.error('[launch.sh] put back the window size a forced scale factor had changed'); }
 }
 
 // Write a new object when the file is empty.
@@ -682,10 +698,10 @@ if (text.trim() === '') {
 // Update the keys that are already present; collect the rest for one insertion,
 // so a multi-key update cannot strand a comma on a line of its own.
 const missing = [];
-for (const [KEY, VALUE] of FORCED) {
+for (const [KEY, VALUE, REPLACE = VALUE] of FORCED) {
 	const keyValueRe = new RegExp('("' + KEY.replace(/\./g, '\\.') + '"\\s*:\\s*)(true|false|null|"[^"\\n]*"|-?\\d+(?:\\.\\d+)?)', 'g');
 	if (keyValueRe.test(text)) {
-		text = text.replace(keyValueRe, '$1' + VALUE);
+		text = text.replace(keyValueRe, '$1' + REPLACE);
 	} else if (text.includes('"' + KEY + '"')) {
 		console.error('[launch.sh] ' + KEY + ' is already set to an object in ' + f + '; left as it is');
 	} else {
