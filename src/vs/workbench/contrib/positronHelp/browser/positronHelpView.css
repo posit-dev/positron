@@ -15,9 +15,10 @@
 }
 
 .positron-help-view-container {
-	left: 0px;
+	/* Leave 1px for the pane's focus ring, which the help webview would cover. */
+	left: 1px;
 	top: 56px;
-	right: 0px;
-	bottom: 0px;
+	right: 1px;
+	bottom: 1px;
 	position: absolute;
 }

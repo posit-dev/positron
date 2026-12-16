@@ -3,9 +3,12 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.tabs-container {
+/* Scoped to the console because the editor and terminal tab bars also use .tabs-container. */
+.console-core > .tabs-container {
 	border-top: 1px solid var(--vscode-positronActionBar-border);
 	background-color: var(--vscode-tab-inactiveBackground);
 	flex-grow: 1;
 	overflow-y: auto;
+	/* The height set inline is the pane's height, so the border must fit inside it. */
+	box-sizing: border-box;
 }

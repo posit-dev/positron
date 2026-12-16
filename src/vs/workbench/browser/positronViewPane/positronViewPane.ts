@@ -2,6 +2,7 @@
  *  Copyright (C) 2024-2025 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
+import './media/positronFocusRing.css';
 import * as DOM from '../../../base/browser/dom.js';
 import { disposableTimeout } from '../../../base/common/async.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
@@ -84,6 +85,9 @@ export abstract class PositronViewPane extends ViewPane {
 		// at all times because otherwise blurring events do not occur and the
 		// viewpane management state becomes confused on toggle.
 		this.element.tabIndex = 0;
+
+		// Draw the focus ring above the pane's content, which would otherwise cover it.
+		this.element.classList.add('positron-focus-ring');
 
 		if (options.openFromCollapsedSize) {
 			// Register the onDidChangeBodyVisibility event handler.
