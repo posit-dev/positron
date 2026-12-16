@@ -402,9 +402,8 @@ describe('PythonEnvironmentStep environment location on Windows', () => {
 	it('starts the environment path with the drive letter, not a separator', async () => {
 		renderStep(rtl, ctx);
 
-		// The path is a code element inside the feedback sentence, with no role or label of its own.
 		// The flow here has no folder name, so the environment sits directly in the parent folder.
-		expect(await screen.findByText(/\.venv$/, { selector: 'code' })).toHaveTextContent(
+		expect(await screen.findByRole('code')).toHaveTextContent(
 			/^C:\\Users\\astrid\\projects\\\.venv$/
 		);
 	});
