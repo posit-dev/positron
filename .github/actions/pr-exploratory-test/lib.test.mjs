@@ -922,6 +922,7 @@ test('a web run is told Positron Web is what it has, not what it lacks', () => {
 test('only a Linux desktop run has Remote SSH, through the helper', () => {
 	const [has, lacks] = environment('linux').split('Not available');
 	assert.match(has, /- Remote SSH to this same container, .*remote-ssh\.sh/);
+	assert.match(has, /"version mismatch".*run the helper again/);
 	assert.doesNotMatch(lacks, /Remote SSH/);
 	for (const other of [environment('linux', { web: true }), environment('win32')]) {
 		assert.doesNotMatch(other.split('Not available')[0], /Remote SSH/);
