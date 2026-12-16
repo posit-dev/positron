@@ -22,6 +22,9 @@ import { PythonEnvironmentStep } from '../../components/steps/pythonEnvironmentS
 import { FlowDialogProvider } from '../../components/flowStep.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
+import { win32 } from '../../../../../base/common/path.js';
+import { ILabelService } from '../../../../../platform/label/common/label.js';
+import { IPathService } from '../../../../services/path/common/pathService.js';
 
 const UV_PROVIDER = { id: 'uv-id', name: 'uv', description: 'Creates a uv environment' };
 const CONDA_PROVIDER = { id: 'conda-id', name: 'Conda', description: 'Creates a Conda environment' };
@@ -368,6 +371,42 @@ describe('PythonEnvironmentStep Conda installed without versions', () => {
 			'No interpreters available since no environment providers were found.'
 		)).toBeInTheDocument();
 		expect(screen.queryByText('Conda is not installed')).not.toBeInTheDocument();
+	});
+});
+
+describe('PythonEnvironmentStep environment location on Windows', () => {
+	const executeCommand = vi.fn(async (commandId: string) => {
+		switch (commandId) {
+			case 'python.getCreateEnvironmentProviders':
+				return [UV_PROVIDER];
+			case 'python.isUvInstalled':
+				return true;
+			case 'python.getUvPythonVersions':
+				return { versions: ['3.13'] };
+			default:
+				return undefined;
+		}
+	});
+	const ctx = createTestContainer()
+		.withReactServices()
+		.stub(ICommandService, {
+			executeCommand: executeCommand as unknown as ICommandService['executeCommand'],
+		})
+		.stub(ILanguageRuntimeService, RUNTIME_SERVICE_STUB)
+		// A Windows server: the label service gives native paths, and paths join with win32 rules.
+		.stub(ILabelService, { getUriLabel: () => 'C:\\Users\\astrid\\projects' })
+		.stub(IPathService, { path: Promise.resolve(win32) })
+		.build();
+	const rtl = setupRTLRenderer(() => ctx.reactServices);
+
+	it('starts the environment path with the drive letter, not a separator', async () => {
+		renderStep(rtl, ctx);
+
+		// The path is a code element inside the feedback sentence, with no role or label of its own.
+		// The flow here has no folder name, so the environment sits directly in the parent folder.
+		expect(await screen.findByText(/\.venv$/, { selector: 'code' })).toHaveTextContent(
+			/^C:\\Users\\astrid\\projects\\\.venv$/
+		);
 	});
 });
 
