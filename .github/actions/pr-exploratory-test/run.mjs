@@ -19,7 +19,7 @@ import { mainReplayMs } from '../../../.claude/skills/exploratory-test/renderer/
 import { buildKnownIssuesBrief, pageIssueRefs } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
 import { buildStats, passStats, readChecks } from '../../../.claude/skills/exploratory-test/renderer/stats.mjs';
 import { runSession } from './session.mjs';
-import { buildTaskLine, coldStartAppArgs, cleanNote, exploreRepo, describeChange, mergeContext, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
+import { buildTaskLine, coldStartAppArgs, relaunchText, cleanNote, exploreRepo, describeChange, mergeContext, takeStepSummary, gitIn, mustEnv, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, renderStepSummary, runOutcome, turnCapWarning, parseTimeLimit, WRAP_UP_MINUTES, environment, missingEnvWarning, missingVariables, addCost, exploreTurnsUp, wrapUpTurn, WINDOWS_HELPERS_FILE, FILL_ENV_MARKER } from './lib.mjs';
 
 // Dates the report footer's copyright.
 const STARTED_AT = new Date();
@@ -141,6 +141,8 @@ chmod +x /tmp/launch-cold.sh
 \`\`\`
 
 ${process.platform === 'win32' ? COLD_START_WINDOWS : COLD_START_LINUX}${coldStartAppArgs(process.env.APP_ARGS)} Attach the result under its own session name and stop it with \`stop.sh --cdp-port <port>\` when you are done with it.
+
+${relaunchText(WEB)}
 
 The Python extension caches uv and conda detection for the extension host's lifetime, and reloading the window does not restart the extension host. A fresh instance is the only reliable way to make one of those tools read as absent.
 

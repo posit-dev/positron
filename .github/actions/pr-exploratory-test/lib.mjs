@@ -562,6 +562,13 @@ export function coldStartAppArgs(appArgs) {
 		: 'For `<app args>`, put the app arguments your check needs, or leave it out.';
 }
 
+// Runs used window reloads where the check needed the app quit and started again (#17683, #17809).
+export function relaunchText(web) {
+	return web
+		? 'A window reload is not an app restart. Positron Web cannot be restarted on the same profile (`launch.sh --web` refuses `--reuse-profile`), so a check that needs the app quit and started again goes under Not run.'
+		: 'A window reload is not an app restart: the main process keeps running through a reload. For a check that needs the app quit and started again on the same profile, launch your own instance with the Cold start command (leave out its `PATH="$COLD_PATH"` unless the check needs a tool hidden) and set up the state in it. Then relaunch it: run `palette-run.sh --session <its session> \'Close Window\'`, which saves the window\'s state; close that Playwright session; run `stop.sh --cdp-port <its port>` without `--run-dir`, which keeps its profile; and run the Cold start command again with `--reuse-profile <its runDir>` before the `--`. Attach the new instance under a new session name.';
+}
+
 /**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
@@ -590,7 +597,11 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		`- A second ${web ? 'Positron Web' : 'Positron'} instance that you start with \`launch.sh${web ? ' --web' : ''}\`, for two things the pre-launched one cannot show. Start it with the Cold start command and add to it; that command runs the harness copy of \`launch.sh\`, which has both options. A HiDPI display: \`--force-device-scale-factor=2\` after the \`--\` gives a window at device pixel ratio 2; read \`window.devicePixelRatio\` to confirm it, and expect a smaller window in CSS pixels, where the panel's tabs can fold into Additional Views. Restricted Mode: \`--workspace-trust\` before the \`--\` opens the folder untrusted, and the Trust button in Manage Workspace Trust trusts it.`,
+		// Earlier runs dropped these checks as needing Posit Workbench; the variable alone is enough.
+		'- Settings an administrator enforces, as Posit Workbench does: put `POSITRON_ENFORCED_SETTINGS=\'{"<setting key>": <value>}\'` in the `env` of the Cold start command (leave out its `PATH="$COLD_PATH"` unless the check needs a tool hidden), and the new instance gets those values. The Settings editor shows each one as "Managed by organization", and the user cannot change it. Posit Workbench itself is not needed.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
+		// Runs listed HoloViews and Bokeh checks as not run because the venv lacked them.
+		'- A Python package a check needs and the venvs lack is not a reason to skip the check: install it into the run\'s own venv and run the check.',
 		...(windows ? [
 			'- A Postgres server at host `localhost`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT` with the SQL warehouse at HTTP path `$DATABRICKS_HTTP_PATH`.',
