@@ -678,8 +678,9 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 
 	// --- Start Positron ---
 	/**
-	 * Puts back a pending update that `cancelPendingUpdate()` tore down for an overwrite check that
-	 * turned out to have nothing newer to install.
+	 * Puts back a pending update that `cancelPendingUpdate()` tore down for an overwrite round that
+	 * did not replace it: the round found nothing newer, or its check, download or installer failed
+	 * (see `handleFailedOverwrite`).
 	 *
 	 * Restoring `Ready` on its own is not enough: `cancelPendingUpdate()` clears `availableUpdate`
 	 * and deletes the flag file the waiting installer relaunches from, so the next "Restart to
