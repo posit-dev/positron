@@ -4,11 +4,23 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { createHash } from 'crypto';
 import { getLogger } from '../common/logger';
 import { getConfiguration } from '../common/configuration';
 import { ServerConfig, ServerConfigProvider, getServerConfigProvider } from './serverConfig';
 import { generateConnectionToken, revokeConnectionToken } from './connectionToken';
 import { generateInstallScript, parseInstallScriptOutput, InstallScriptOptions } from './installScript';
+import { EditorCustomizations, hasCustomizations, mergeMcpFile, mergeSettingsFile } from '../common/customizations';
+
+/**
+ * Paths, relative to $HOME in the container, of the files that hold the
+ * customizations applied to the server's data directory.
+ */
+const CUSTOMIZATION_FILES = {
+	settings: '.positron-server/data/Machine/settings.json',
+	mcp: '.positron-server/data/User/mcp.json',
+	marker: '.positron-server/data/devcontainer-customizations.sha256',
+} as const;
 
 /**
  * Server installation options
@@ -40,9 +52,10 @@ export interface ServerInstallOptions {
 	socketPath?: string;
 
 	/**
-	 * Extensions to install
+	 * Customizations (extensions, settings, MCP servers) from the dev
+	 * container metadata. Defaults to the default extensions setting.
 	 */
-	extensions?: string[];
+	customizations?: EditorCustomizations;
 
 	/**
 	 * Additional server arguments
@@ -163,9 +176,34 @@ export class ServerInstaller {
 			// Step 3: Generate connection token
 			const connectionToken = generateConnectionToken(containerId);
 
-			// Step 4: Get extensions to install
-			const config = getConfiguration();
-			const extensions = options.extensions || config.getDefaultExtensions();
+			// Step 4: Apply customizations. These are applied only when they
+			// differ from those last applied to this container, so that the
+			// user can change or uninstall what they added.
+			const customizations: EditorCustomizations = options.customizations ?? {
+				extensions: getConfiguration().getDefaultExtensions(),
+				settings: {},
+				mcpServers: {},
+				mcpInputs: [],
+			};
+			if (customizations.invalidExtensions?.length) {
+				this.logger.warn(`Skipping invalid extension IDs: ${customizations.invalidExtensions.join(', ')}`);
+			}
+			const { invalidExtensions: _, ...applied } = customizations;
+			const customizationsHash = createHash('sha256').update(JSON.stringify(applied)).digest('hex');
+			let extensions: string[] = [];
+			let applyCustomizations = false;
+			let configApplied = true;
+			if (hasCustomizations(customizations)) {
+				const appliedHash = (await this.readContainerFile(containerId, CUSTOMIZATION_FILES.marker)).trim();
+				applyCustomizations = appliedHash !== customizationsHash;
+			}
+			if (applyCustomizations) {
+				progress?.report({ message: vscode.l10n.t('Applying dev container customizations...') });
+				configApplied = await this.applyConfigCustomizations(containerId, customizations);
+				extensions = customizations.extensions;
+			} else {
+				this.logger.debug('Dev container customizations already applied');
+			}
 
 			// Step 5: Generate installation script
 			progress?.report({ message: vscode.l10n.t('Generating installation script...'), increment: 10 });
@@ -217,6 +255,18 @@ export class ServerInstaller {
 
 			this.logger.info(`Server installed successfully in container ${containerId}, listening on ${result.listeningOn}`);
 
+			// Record the customizations as applied only if every part of them
+			// succeeded, so a failure is retried on the next connect.
+			if (applyCustomizations && (!configApplied || parsedOutput.extensionFailures > 0)) {
+				this.logger.warn('Some dev container customizations could not be applied; they will be retried on the next connection');
+			} else if (applyCustomizations) {
+				try {
+					await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.marker, customizationsHash + '\n');
+				} catch (error) {
+					this.logger.warn(`Failed to record applied customizations: ${error}`);
+				}
+			}
+
 			return result;
 
 		} catch (error) {
@@ -229,6 +279,61 @@ export class ServerInstaller {
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Writes the settings and MCP servers from the customizations into the
+	 * server's data directory in the container, merging them with what is
+	 * already there.
+	 */
+	private async applyConfigCustomizations(containerId: string, customizations: EditorCustomizations): Promise<boolean> {
+		let succeeded = true;
+		const settingKeys = Object.keys(customizations.settings);
+		if (settingKeys.length > 0) {
+			this.logger.info(`Applying dev container settings: ${settingKeys.join(', ')}`);
+			try {
+				const text = await this.readContainerFile(containerId, CUSTOMIZATION_FILES.settings);
+				await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.settings, mergeSettingsFile(text, customizations.settings));
+			} catch (error) {
+				this.logger.warn(`Failed to apply dev container settings: ${error}`);
+				succeeded = false;
+			}
+		}
+
+		const serverNames = Object.keys(customizations.mcpServers);
+		if (serverNames.length > 0) {
+			this.logger.info(`Applying dev container MCP servers: ${serverNames.join(', ')}`);
+			try {
+				const text = await this.readContainerFile(containerId, CUSTOMIZATION_FILES.mcp);
+				await this.writeContainerFile(containerId, CUSTOMIZATION_FILES.mcp, mergeMcpFile(text, customizations.mcpServers, customizations.mcpInputs));
+			} catch (error) {
+				this.logger.warn(`Failed to apply dev container MCP servers: ${error}`);
+				succeeded = false;
+			}
+		}
+
+		if (customizations.extensions.length > 0) {
+			this.logger.info(`Installing dev container extensions: ${customizations.extensions.join(', ')}`);
+		}
+		return succeeded;
+	}
+
+	/**
+	 * Reads a file in the container, given relative to $HOME. Returns an
+	 * empty string if the file does not exist. The contents are not logged,
+	 * since files such as mcp.json can hold secrets.
+	 */
+	private async readContainerFile(containerId: string, relativePath: string): Promise<string> {
+		return this.executeCommandInContainer(containerId, `cat "$HOME/${relativePath}" 2>/dev/null || true`, undefined, { logOutput: false });
+	}
+
+	/**
+	 * Writes a file in the container, given relative to $HOME, creating its
+	 * parent directory if needed.
+	 */
+	private async writeContainerFile(containerId: string, relativePath: string, content: string): Promise<void> {
+		const file = `"$HOME/${relativePath}"`;
+		await this.executeCommandInContainer(containerId, `mkdir -p "$(dirname ${file})" && cat > ${file}`, content);
 	}
 
 	/**
@@ -339,9 +444,11 @@ export class ServerInstaller {
 	 * This is a simplified version that directly uses docker CLI
 	 * @param containerId Container ID
 	 * @param command Command to execute
+	 * @param input Text to write to the command's standard input
 	 * @returns Command output
 	 */
-	private async executeCommandInContainer(containerId: string, command: string): Promise<string> {
+	private async executeCommandInContainer(containerId: string, command: string, input?: string, options?: { logOutput?: boolean }): Promise<string> {
+		const logOutput = options?.logOutput ?? true;
 		const config = getConfiguration();
 		const dockerPath = config.getDockerPath();
 
@@ -353,6 +460,9 @@ export class ServerInstaller {
 			this.logger.debug(`Executing: ${dockerPath} ${args.join(' ')}`);
 
 			const proc = spawn(dockerPath, args);
+			if (input !== undefined) {
+				proc.stdin.end(input);
+			}
 
 			let stdout = '';
 			let stderr = '';
@@ -363,6 +473,9 @@ export class ServerInstaller {
 			proc.stdout.on('data', (data: Buffer) => {
 				const text = data.toString();
 				stdout += text;
+				if (!logOutput) {
+					return;
+				}
 				// Stream to output channel - split by lines for cleaner output
 				text.split('\n').filter(line => line.trim()).forEach(line => {
 					// Filter out download progress lines that contain percentage or are very repetitive
@@ -414,7 +527,7 @@ export class ServerInstaller {
 					}
 
 					// Also log stdout if it has content
-					if (stdout && stdout.trim()) {
+					if (logOutput && stdout && stdout.trim()) {
 						this.logger.error('--- Installation Script Output (stdout) ---');
 						this.logger.error(stdout);
 						this.logger.error('--- End Installation Script Output ---');
