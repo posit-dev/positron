@@ -120,8 +120,8 @@ jobs:
           uv pip install --upgrade -r build/test-requirements.txt
           uv sync --active --inexact --frozen --project python_files/posit
 
-      # Some optional packages aren't installed on 3.15 yet (see posit/pyproject.toml),
-      # so report their imports as warnings there. Other versions still fail on missing imports.
+      # databricks-sql-connector isn't installed on 3.15 yet (see posit/pyproject.toml),
+      # so report missing imports as warnings there. Other versions still fail on missing imports.
       - name: Allow missing imports on Python 3.15
         if: matrix.python == '3.15'
         run: sed -i '/^\[tool.pyright\]/a reportMissingImports = "warning"' pyproject.toml
