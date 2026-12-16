@@ -33,7 +33,7 @@ ensure_connect_token() {
   local tmp_file="${token_dir}/.tmp_token"
 
   # Reuse if already present
-  if [ -s "$token_file" ]; then
+  if grep -q '[^[:space:]]' "$token_file" 2>/dev/null; then
     echo "Bootstrap token already present at $token_file"
     export CONNECT_TOKEN="$(cat "$token_file")"
     return 0
