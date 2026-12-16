@@ -112,6 +112,7 @@ async function setUpStartSessionLayout(app: Application, page: Page, openFile: (
 	await sessions.deleteAll();
 	const [pySession] = await sessions.start(['python', 'r']);
 	await sessions.select(pySession.id);
+	await sessions.expectAllSessionsToBeReady();
 	// The startup banner names the real local interpreter, so clear it.
 	await console.clearButton.click();
 

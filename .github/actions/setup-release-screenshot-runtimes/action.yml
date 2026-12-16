@@ -55,12 +55,19 @@ runs:
       shell: bash
       run: npx playwright install chromium
 
+    # Outside the checkout: Positron shows a uv venv's folder name and path.
+    - name: Choose the venv folder
+      id: venv
+      shell: bash
+      run: echo "path=$HOME/my-project/.venv" >> "$GITHUB_OUTPUT"
+
     - name: Install uv + Python (primary, with venv)
       id: setup-python-primary
       uses: astral-sh/setup-uv@v7
       with:
         python-version: ${{ inputs.python-primary-version }}
         activate-environment: true
+        venv-path: ${{ steps.venv.outputs.path }}
         enable-cache: true
         cache-dependency-glob: test/e2e/test-files/requirements.txt
 
