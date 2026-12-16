@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, coldStartAppArgs, relaunchText, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -365,7 +365,7 @@ test('renderPrComment running state names the head and links the run', () => {
 
 test('renderPrComment names the OS after the commit', () => {
 	const title = os => renderPrComment({ state: 'running', headSha: '9d5a9fe0000', os }).split('\n')[1];
-	assert.deepStrictEqual([title('windows'), title('linux'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe', '9d5a9fe']);
+	assert.deepStrictEqual([title('windows'), title('linux'), title('web'), title(''), title('macos')].map(t => t.replace(/^.*\*\* /, '')), ['9d5a9fe \u00b7 Windows', '9d5a9fe \u00b7 Linux', '9d5a9fe \u00b7 Web', '9d5a9fe', '9d5a9fe']);
 	assert.ok(!renderPrComment({ state: 'declined', headSha: '9d5a9fe0000', os: 'windows', reason: 'docs only' }).includes('Windows'));
 });
 
@@ -388,6 +388,11 @@ test('renderPrComment says why a run is on Windows, collapsed after the result, 
 		`${head}No findings\n[View report \u2192](https://cdn.example/run/index.html)\n\n${WHY_WINDOWS}\n${AUTO_RUN_MARKER}\n`,
 		`${head}The run failed before the agent produced a report.\n[View run \u2192](${RUN_URL})\n\n${WHY_WINDOWS}\n`,
 	]);
+});
+
+test('renderPrComment says why Positron Web for a web run the gate picked', () => {
+	const got = renderPrComment({ runUrl: RUN_URL, headSha: SHA, state: 'complete', report: SUMMARY, os: 'web', osNote: 'The `isWeb` branch in a.ts' });
+	assert.ok(got.includes('<details><summary>Why Positron Web?</summary>\n\nThe `isWeb` branch in a.ts\n\n</details>'));
 });
 
 test('renderPrComment says why Windows only for a Windows run that went ahead with a note', () => {
@@ -883,6 +888,37 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
 });
 
+test('every run is told it can start a HiDPI window and a Restricted Mode window', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		const has = text.split('Not available')[0];
+		assert.match(has, /--force-device-scale-factor=2/);
+		assert.match(has, /`--workspace-trust` before the `--`/);
+	}
+	assert.match(environment('linux', { web: true }), /`launch\.sh --web`/);
+	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
+});
+
+test('every run is told it can start an instance with enforced settings, and the variable is not read as a missing secret', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /POSITRON_ENFORCED_SETTINGS=.*Managed by organization/);
+	}
+	assert.doesNotMatch(missingEnvWarning('linux', {}), /POSITRON_ENFORCED_SETTINGS/);
+});
+
+test('every run is told to install a package a check needs, not skip the check', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /package a check needs .* install it into the run's own venv/);
+	}
+});
+
+test('a web run is told Positron Web is what it has, not what it lacks', () => {
+	const [has, lacks] = environment('linux', { web: true }).split('Not available');
+	assert.match(has, /- Positron Web on Linux/);
+	assert.doesNotMatch(has, /Positron desktop/);
+	assert.match(lacks, /- Positron desktop \(Electron\)/);
+	assert.doesNotMatch(lacks, /Positron Web/);
+});
+
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
 	const osLine = text => text.split('Not available')[1].split('\n').filter(l => /macOS/.test(l));
 	assert.deepStrictEqual([osLine(environment('linux')), osLine(environment('win32')), osLine(environment('linux', { fillEnv: false })), osLine(GATE_ENVIRONMENT)], [
@@ -890,6 +926,10 @@ test('the gate can choose Windows, and each explore run still names the OSes it 
 	]);
 	assert.doesNotMatch(GATE_ENVIRONMENT, /Windows and macOS/);
 	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /on Windows x64 when the change behaves differently on Windows/);
+	// The gate picks web too, so it must not read web as out of reach and decline a web-only change.
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /or on Positron Web .* when the change behaves differently there/);
+	assert.doesNotMatch(GATE_ENVIRONMENT.split('Not available')[1], /Positron Web/);
+	assert.match(environment('linux').split('Not available')[1], /Positron Web or server mode/);
 	assert.doesNotMatch(environment('linux') + environment('win32'), /when the change behaves differently on Windows/);
 });
 
@@ -965,4 +1005,101 @@ test('windowsQuestion states the six rules and the answer format', () => {
 	for (const part of ['WINDOWS: YES - ', 'WINDOWS: NO', 'Kallichore', 'This may ship', '@:win', '| signal | targets |', 'A shared code path that Linux also runs is NO', 'Whether you can reach that code here is not part of this question', 'Do not decline it for running on another platform']) {
 		assert.ok(q.includes(part), part);
 	}
+});
+
+test('webHints names web-sensitive paths and added calls, and skips tests, CI and harness files', () => {
+	const entries = ['src/vs/server/node/serverServices.ts', 'src/vs/server/test/node/x.vitest.ts', 'src/vs/workbench/foo/electron-main/bar.ts', 'extensions/pins/src/auth.ts', 'src/vs/workbench/plain.ts', '.github/workflows/x.yml', '.claude/skills/drive-positron/scripts/launch.sh'].map(path => ({ path }));
+	const added = addedLinesByPath([
+		'+++ b/extensions/pins/src/auth.ts', '+const s = await vscode.authentication.getSession("posit-connect", []);', '+await vscode.env.openExternal(uri);',
+		'+++ b/src/vs/workbench/plain.ts', '+const x = 1;',
+		'+++ b/.claude/skills/drive-positron/scripts/launch.sh', '+curl http://127.0.0.1/',
+		'+++ /dev/null', '+gone',
+	].join('\n'));
+	assert.deepStrictEqual(webHints(entries, added), [
+		'`src/vs/server/node/serverServices.ts`: the server that Positron Web runs on',
+		'`src/vs/workbench/foo/electron-main/bar.ts`: desktop-only code, which web never runs; web runs its browser fallback instead',
+		'`extensions/pins/src/auth.ts`: opens or maps an external URI, signs in through an authentication provider',
+	]);
+});
+
+test('webHints matches web entry points with more than one dot in the name', () => {
+	const entries = ['src/vs/workbench/workbench.web.main.ts', 'src/vs/workbench/workbench.web.main.internal.ts', 'src/vs/workbench/webview.ts'].map(path => ({ path }));
+	assert.deepStrictEqual(webHints(entries), [
+		'`src/vs/workbench/workbench.web.main.ts`: web-only workbench code',
+		'`src/vs/workbench/workbench.web.main.internal.ts`: web-only workbench code',
+	]);
+});
+
+test('addedLinesByPath keeps an added line that starts with ++ inside a hunk', () => {
+	const added = addedLinesByPath([
+		'diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,0 +1,2 @@', '+++ counter;', '+openExternal(uri);',
+		'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -1,0 +1 @@', '+const b = 1;',
+	].join('\n'));
+	assert.deepStrictEqual([...added], [['a.ts', '++ counter;\nopenExternal(uri);\n'], ['b.ts', 'const b = 1;\n']]);
+});
+
+test('webQuestion lists the hints only when there are some', () => {
+	assert.match(webQuestion([]), /only on Positron Web is YES, and never a reason to answer NOT TESTABLE/);
+	assert.match(webQuestion(['`a.ts`: uses the clipboard']), /decide nothing on their own:\n\n- `a\.ts`: uses the clipboard\n/);
+	assert.doesNotMatch(webQuestion([]), /decide nothing/);
+});
+
+test('parseWeb reads the first WEB line, as parseGate and parseWindows do: yes with its note, no, and null for a bare yes or none', () => {
+	assert.deepStrictEqual([
+		parseWeb('GATE: TESTABLE - x\nWINDOWS: NO\nWEB: YES - `auth.ts` signs in with a browser redirect'),
+		parseWeb('WEB: no\nWEB: YES - a later draft'),
+		parseWeb('WEB: YES'),
+		parseWeb('GATE: TESTABLE - x'),
+		parseWeb(undefined),
+	], [{ web: true, note: '`auth.ts` signs in with a browser redirect' }, { web: false, note: '' }, null, null, null]);
+});
+
+test('renderWebRecord shows the web answer with its hints', () => {
+	assert.equal(renderWebRecord({ web: true, note: 'a.ts' }, ['`a.ts`: uses the clipboard']),
+		'**Positron Web answer:** YES - a.ts\n\nWeb hints: `a.ts`: uses the clipboard\n');
+	assert.equal(renderWebRecord(null, []), '**Positron Web answer:** no clear answer\n');
+});
+
+test('settleWeb never declines: old helpers or a failed check run on Linux, and only old helpers leave a note', () => {
+	const yes = { web: true, note: 'the `isWeb` branch in a.ts' };
+	const fresh = () => `export ${WEB_HELPERS_MARKER}=x\n`;
+	const logged = [];
+	const got = [
+		settleWeb(yes, fresh),
+		settleWeb(yes, () => '#!/bin/bash\n'),
+		settleWeb(yes, () => null),
+		settleWeb(yes, () => { throw new Error('EACCES'); }, line => logged.push(line)),
+		settleWeb({ web: false, note: '' }, fresh),
+		settleWeb(null, fresh),
+	].map(s => [Object.keys(s).sort().join(), s.web, /older than web support, so the run is on Linux/.test(s.note)]);
+	assert.deepStrictEqual([got, logged.length], [[
+		['note,web', true, false],
+		['note,web', false, true],
+		['note,web', false, true],
+		['note,web', false, false],
+		['note,web', false, false],
+		['note,web', false, false],
+	], 1]);
+});
+
+test('the web helpers this branch ships are new enough for settleWeb', () => {
+	const text = readFileSync(new URL(`../../../${WEB_HELPERS_FILE}`, import.meta.url), 'utf8');
+	assert.ok(text.includes(WEB_HELPERS_MARKER));
+});
+
+test('the cold start text names the arguments the pre-launched instance has, when there are any', () => {
+	assert.match(coldStartAppArgs('--no-sandbox --disable-gpu-compositing'), /`--no-sandbox --disable-gpu-compositing`, and put your own after them/);
+	for (const none of [undefined, '', '  ']) {
+		assert.doesNotMatch(coldStartAppArgs(none), /pre-launched/);
+	}
+});
+
+test('a desktop run is told how to relaunch its own instance on the same profile; a web run is told it cannot', () => {
+	const desktop = relaunchText(false);
+	assert.match(desktop, /'Close Window'/);
+	assert.match(desktop, /stop\.sh --cdp-port <its port>` without `--run-dir`/);
+	assert.match(desktop, /--reuse-profile <its runDir>` before the `--`/);
+	const web = relaunchText(true);
+	assert.match(web, /Not run/);
+	assert.doesNotMatch(web, /Close Window/);
 });

@@ -28,6 +28,9 @@ const BINARY = {
 	'mac/arm64': join('Positron.app', 'Contents', 'MacOS', 'Positron'),
 	'deb/x86_64': join('usr', 'share', 'positron', 'positron'),
 	'win/x86_64': 'Positron.exe',
+	// Positron Web: the server, which launch.sh --web --server starts.
+	'server/x86_64': join('vscode-reh-web-linux-x64', 'bin', 'positron-server'),
+	'server/arm64': join('vscode-reh-web-linux-arm64', 'bin', 'positron-server'),
 };
 // The launcher beside this renderer, which has --app. In CI the renderer comes
 // from the harness while the helpers come from the branch under test, which
@@ -52,7 +55,23 @@ export function platformFor(os = process.platform, arch = process.arch) {
 	return null;
 }
 
-/** Unpacks a downloaded daily into `dir`: a mac or Windows .zip, or a Linux .deb. */
+/**
+ * The feed platform of Positron Web's server for this machine, or null: the
+ * server dailies are Linux only.
+ */
+export function serverPlatformFor(os = process.platform, arch = process.arch) {
+	if (os !== 'linux') {
+		return null;
+	}
+	return arch === 'x64' ? 'server/x86_64' : arch === 'arm64' ? 'server/arm64' : null;
+}
+
+/** Whether `build` is Positron Web's server rather than the desktop app. */
+export function isServerBuild(build) {
+	return String(build?.platform ?? '').startsWith('server/');
+}
+
+/** Unpacks a downloaded daily into `dir`: a mac or Windows .zip, a Linux .deb, or the server's .tar.gz. */
 function defaultExtract(file, dir) {
 	if (file.endsWith('.zip') && process.platform === 'win32') {
 		// Windows' own tar reads zips; the Git Bash tar earlier on PATH does not.
@@ -61,6 +80,8 @@ function defaultExtract(file, dir) {
 		execFileSync('unzip', ['-q', '-o', file, '-d', dir], { stdio: 'inherit' });
 	} else if (file.endsWith('.deb')) {
 		execFileSync('dpkg-deb', ['-x', file, dir], { stdio: 'inherit' });
+	} else if (file.endsWith('.tar.gz')) {
+		execFileSync('tar', ['-xzf', file, '-C', dir], { stdio: 'inherit' });
 	} else {
 		throw new Error(`no way to extract ${basename(file)}`);
 	}
@@ -239,17 +260,19 @@ export function mainBuildBrief(build, { repo, base, appArgs = '' }) {
 	const slash = path => path.replaceAll('\\', '/');
 	const [launch, binary] = [slash(LAUNCH), slash(build.binary)];
 	repo = slash(repo);
+	// Positron Web's server starts with --web --server, and the license the PR instance used serves it too.
+	const start = isServerBuild(build) ? `--web --server ${binary}` : `--app ${binary}`;
 	return [
 		'## Main build',
 		'',
 		'A packaged build of main is ready for the main replay of each finding (see "On main" in your instructions).',
 		'',
 		`- Version ${build.version}, built from main at \`${build.commit}\`${build.pubDate ? ` (published ${build.pubDate})` : ''}. The base of this change is \`${base}\`; the daily is main as of its build, not the base.`,
-		`- Binary: \`${binary}\``,
+		`- ${isServerBuild(build) ? 'Positron Web server' : 'Binary'}: \`${binary}\``,
 		appArgs
 			// The PR launch passes the Assistant key through launch.sh's secret stripping; do the same here.
-			? `- Launch: \`${launch} --app ${binary} --pass-env ANTHROPIC_API_KEY -- ${appArgs}\`, with the same launcher flags (before the \`--\`) as your PR instance.`
-			: `- Launch: \`${launch} --app ${binary}\`, followed by the same launcher flags and app arguments as your PR instance.`,
+			? `- Launch: \`${launch} ${start} --pass-env ANTHROPIC_API_KEY -- ${appArgs}\`, with the same launcher flags (before the \`--\`) as your PR instance.`
+			: `- Launch: \`${launch} ${start}\`, followed by the same launcher flags and app arguments as your PR instance.`,
 		`- Whether main has a \`needs\` ID: \`git -C ${repo} grep -q <id> ${build.commit} -- src extensions\` (exit 0: main has it; exit 1: main lacks it; any other exit: the lookup failed, so record \`couldNotRun\`).`,
 	].join('\n');
 }
@@ -271,7 +294,7 @@ export function commitsBehind(repo, daily, base, git = args => execFileSync('git
 async function main() {
 	const { positionals, values } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, platform: { type: 'string' } } });
 	if (positionals[0] !== 'fetch' || !values.out) {
-		console.error('usage: node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64|win/x86_64]');
+		console.error('usage: node main-build.mjs fetch --out <dir> [--platform mac/arm64|deb/x86_64|win/x86_64|server/x86_64|server/arm64]');
 		process.exit(2);
 	}
 	const platform = values.platform ?? platformFor();

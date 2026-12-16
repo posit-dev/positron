@@ -22,7 +22,7 @@ import {
 	writeConnectionFiles,
 } from './mcpConnection';
 import { McpLaunch } from './McpAgents';
-import { installMcpLauncher, mcpLauncherPath } from './mcpLauncher';
+import { installMcpBridge, installMcpLauncher, mcpLauncherPath } from './mcpLauncher';
 import { summarizeError } from './util';
 
 // The `ai.*` settings below are registered by Positron core, in
@@ -537,11 +537,11 @@ export class McpFrontend implements vscode.Disposable {
 		this.setVariable(MCP_CONNECTIONS_ENV_VAR, mcpConnectionsDirectory(this._storageUri));
 		let launch: McpLaunch | undefined;
 		try {
-			const supervisorPath = await this._supervisorPath();
-			this.setVariable(SUPERVISOR_PATH_ENV_VAR, supervisorPath);
+			const bridgePath = await installMcpBridge(this._storageUri, await this._supervisorPath(), this._log);
+			this.setVariable(SUPERVISOR_PATH_ENV_VAR, bridgePath);
 			// Points the launcher at this window's supervisor, which may be a
 			// different version's than the one that last wrote it.
-			launch = await installMcpLauncher(this._storageUri, supervisorPath, this._log);
+			launch = await installMcpLauncher(this._storageUri, bridgePath, this._log);
 			this.setVariable(MCP_LAUNCHER_ENV_VAR, mcpLauncherPath(this._storageUri));
 		} catch (err) {
 			this._log(`Could not install the MCP launcher: ${summarizeError(err)}`);

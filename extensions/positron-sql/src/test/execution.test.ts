@@ -273,6 +273,220 @@ suite('StatementRunner', () => {
 		);
 	});
 
+	test('the next run connects the console a failed connect left, rather than starting another', async () => {
+		// The console keeps ggsql's error from the failed line, which the warning points the user to.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual(
+			{ outcome, started: api.started, executed: api.executed },
+			{
+				outcome: { kind: 'executed', sessionId: 'new-1' },
+				started: 1,
+				executed: [['new-1', SHOP], ['new-1', SHOP], ['new-1', SHOP], ['new-1', 'SELECT 1']],
+			},
+		);
+	});
+
+	test('a console a failed connect left is not connected again once it has exited', async () => {
+		// Positron keeps an exited session listed until it is deleted.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.endSession('new-1');
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again once it has moved', async () => {
+		// The user connected it somewhere else, so it may now hold a database they are working in.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.moveSession('new-1', '-- @connect: duckdb:///data/other.duckdb');
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again once someone runs code in it', async () => {
+		// The warning sends the user to that console, and connecting it would wipe what they make
+		// in its in-memory database. Typed, pasted, or sent by an assistant: the history has it.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.runIn('new-1', 'CREATE TABLE scratch AS SELECT 1');
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual(
+			{ outcome, started: api.started, executed: api.executed },
+			{
+				outcome: { kind: 'executed', sessionId: 'new-2' },
+				started: 2,
+				executed: [['new-1', SHOP], ['new-2', SHOP], ['new-2', 'SELECT 1']],
+			},
+		);
+	});
+
+	test('a console a failed connect left is not connected again once a SQL file runs statements in it', async () => {
+		// A file on the console's startup database finds it there, and its statements are the user's.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.connectCode = { kind: 'code', code: MEMORY };
+		await run.run(await document(), CONNECTION, ['CREATE TABLE scratch AS SELECT 1']);
+		await turns();
+		api.connectCode = { kind: 'code', code: SHOP };
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again while a SQL file is sending statements to it', async () => {
+		// A statement waiting behind another shows in neither the console's state nor its history.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.connectCode = { kind: 'code', code: MEMORY };
+		const finishFirst = api.holdStatement('CREATE TABLE a AS SELECT 1');
+		await run.run(await document(), CONNECTION, ['CREATE TABLE a AS SELECT 1', 'CREATE TABLE b AS SELECT 2']);
+		await turns();
+		api.connectCode = { kind: 'code', code: SHOP };
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+		finishFirst();
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('two runs at once do not both connect the same console a failed connect left', async () => {
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		const [first, second] = [await document(), await document()];
+		await Promise.all([run.run(first, CONNECTION, ['SELECT 1']), run.run(second, CONNECTION, ['SELECT 1'])]);
+		// The first run takes new-1 and finds it busy. Meanwhile the second run takes new-2, so the
+		// first must pass new-2 over rather than connect it too.
+		api.busy.add('new-1');
+		api.onConnect = 'connect';
+		const outcomes = await Promise.all([run.run(first, CONNECTION, ['SELECT 1']), run.run(second, CONNECTION, ['SELECT 1'])]);
+
+		assert.deepStrictEqual(
+			{ sessions: outcomes.map(outcome => outcome.kind === 'executed' && outcome.sessionId).sort(), started: api.started },
+			{ sessions: ['new-2', 'new-3'], started: 3 },
+		);
+	});
+
+	test('code run in a console while its connect is in flight keeps it from being connected again', async () => {
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		api.whileConnecting = sessionId => api.runIn(sessionId, 'CREATE TABLE scratch AS SELECT 1');
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.whileConnecting = undefined;
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again while it is running something', async () => {
+		// The `@connect` line would queue behind it and wipe whatever it makes.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.busy.add('new-1');
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again when its history cannot be read', async () => {
+		// The user can turn console history off for extensions; without it nothing says the
+		// console is untouched.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.historyOff = true;
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a connect reported after the wait for it is not counted as a console that did not connect', async () => {
+		// It is on the file's database, so a run for another one must not move it.
+		const api = new FakeApi();
+		api.onConnect = 'unreported';
+		api.whileConnecting = sessionId => api.reportAfterWait(sessionId, SHOP);
+		const run = runner(api, 10);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.whileConnecting = undefined;
+		api.onConnect = 'connect';
+		api.connectCode = { kind: 'code', code: '-- @connect: duckdb:///data/other.duckdb' };
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again on another ggsql than the preferred one', async () => {
+		// The `@connect` line is written for the preferred kernel; an older one may misread it.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.runtime = { runtimeId: 'ggsql-newer', runtimeName: 'ggsql' } as positron.LanguageRuntimeMetadata;
+		api.onConnect = 'connect';
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 1']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
+	test('a console a failed connect left is not connected again once that has worked', async () => {
+		// Once connected, it is like any console on a database, which is never moved to another.
+		const api = new FakeApi();
+		api.onConnect = 'fail';
+		const run = runner(api);
+
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.onConnect = 'connect';
+		await run.run(await document(), CONNECTION, ['SELECT 1']);
+		api.connectCode = { kind: 'code', code: '-- @connect: duckdb:///data/other.duckdb' };
+		const outcome = await run.run(await document(), CONNECTION, ['SELECT 2']);
+
+		assert.deepStrictEqual({ outcome, started: api.started }, { outcome: { kind: 'executed', sessionId: 'new-2' }, started: 2 });
+	});
+
 	test('a connect that fails on DuckDB\'s file lock says how ggsql tried to open the file', async () => {
 		// Explained beyond ggsql's own error, which names a process id rather than what to do.
 		const api = new FakeApi();
@@ -407,10 +621,11 @@ function document(): Thenable<vscode.TextDocument> {
 function session(
 	sessionId: string,
 	sessionMode = positron.LanguageRuntimeSessionMode.Console,
+	runtimeId = 'ggsql',
 ): positron.BaseLanguageRuntimeSession {
 	return {
 		metadata: { sessionId, sessionMode },
-		runtimeMetadata: { languageId: GGSQL_LANGUAGE_ID },
+		runtimeMetadata: { languageId: GGSQL_LANGUAGE_ID, runtimeId },
 	} as positron.BaseLanguageRuntimeSession;
 }
 
@@ -468,11 +683,61 @@ class FakeApi implements ExecutionApi {
 	public readonly onDidChangeSessionConnectionCode = this._onDidChange.event;
 	private readonly _onDidEnd = new vscode.EventEmitter<string>();
 
-	public addSession(sessionId: string, code: string | undefined, mode = positron.LanguageRuntimeSessionMode.Console): void {
-		this._sessions.push(session(sessionId, mode));
+	/** Each session's console history: the code of what ran there, oldest first. */
+	private readonly _history = new Map<string, string[]>();
+	private readonly _ended = new Set<string>();
+
+	/** Sessions running something. */
+	public readonly busy = new Set<string>();
+
+	/** Whether the user has turned console history off for extensions. */
+	public historyOff = false;
+
+	public addSession(
+		sessionId: string,
+		code: string | undefined,
+		mode = positron.LanguageRuntimeSessionMode.Console,
+		runtimeId = 'ggsql',
+	): void {
+		this._sessions.push(session(sessionId, mode, runtimeId));
 		if (code !== undefined) {
 			this._codes.set(sessionId, code);
 		}
+	}
+
+	/**
+	 * Ends a session, as its kernel exiting does. As in Positron, the session stays listed until it
+	 * is deleted, with no database known for it.
+	 */
+	public endSession(sessionId: string): void {
+		this._codes.delete(sessionId);
+		this._ended.add(sessionId);
+		this._onDidEnd.fire(sessionId);
+	}
+
+	/** Runs code in a session from somewhere other than the runner, as the user typing it does. */
+	public runIn(sessionId: string, code: string): void {
+		this._ran(sessionId, code);
+	}
+
+	/** Called as an `@connect` line is sent, before it settles. */
+	public whileConnecting: ((sessionId: string) => void) | undefined;
+
+	/** Puts a session on a database without the report the runner waits for, as a late one does. */
+	public reportAfterWait(sessionId: string, code: string): void {
+		this._codes.set(sessionId, code);
+	}
+
+	private _ran(sessionId: string, code: string): void {
+		const history = this._history.get(sessionId) ?? [];
+		history.push(code);
+		this._history.set(sessionId, history);
+	}
+
+	/** Moves a session to another database, as the user running an `@connect` line in it does. */
+	public moveSession(sessionId: string, code: string): void {
+		this._codes.set(sessionId, code);
+		this._onDidChange.fire({ sessionId, code });
 	}
 
 	onDidEndSession(sessionId: string, listener: () => void): vscode.Disposable {
@@ -489,6 +754,17 @@ class FakeApi implements ExecutionApi {
 
 	async getSessionConnectionCode(sessionId: string): Promise<string | undefined> {
 		return this._codes.get(sessionId);
+	}
+
+	async getConsoleInputs(sessionId: string, count: number): Promise<readonly string[]> {
+		if (this.historyOff) {
+			throw new Error('Console history is unavailable because the "console.historyApiEnabled" setting is disabled.');
+		}
+		return (this._history.get(sessionId) ?? []).slice(-count);
+	}
+
+	async isIdle(sessionId: string): Promise<boolean> {
+		return !this.busy.has(sessionId) && !this._ended.has(sessionId);
 	}
 
 	async getForegroundSession(): Promise<positron.BaseLanguageRuntimeSession | undefined> {
@@ -510,22 +786,31 @@ class FakeApi implements ExecutionApi {
 		this.started += 1;
 		const sessionId = `new-${this.started}`;
 		// A new ggsql session starts on an in-memory database.
-		this.addSession(sessionId, this.startCode);
+		this.addSession(sessionId, this.startCode, positron.LanguageRuntimeSessionMode.Console, this.runtime?.runtimeId);
 		return sessionId;
 	}
 
 	executeCode(code: string, sessionId: string): Thenable<unknown> {
 		this.executed.push([sessionId, code]);
 		if (!code.startsWith('-- @connect: ')) {
+			// As in Positron, console history has a statement once it has run, failed or not.
+			const ran = (): void => this._ran(sessionId, code);
 			if (code === this.failingStatement) {
+				ran();
 				return Promise.reject(new Error('Catalog Error: no such table'));
 			}
 			const held = this._held.get(code);
 			if (held) {
-				return held;
+				return held.finally(ran);
 			}
-			return this.statementsSettle ? Promise.resolve() : new Promise(() => { });
+			if (!this.statementsSettle) {
+				return new Promise(() => { });
+			}
+			ran();
+			return Promise.resolve();
 		}
+		this._ran(sessionId, code);
+		this.whileConnecting?.(sessionId);
 		switch (this.onConnect) {
 			case 'connect':
 				this._codes.set(sessionId, code);

@@ -30,6 +30,9 @@ import { IThemeService, registerThemingParticipant } from '../../../../platform/
 import { TAB_INACTIVE_BACKGROUND, TAB_ACTIVE_BACKGROUND, TAB_BORDER, EDITOR_DRAG_AND_DROP_BACKGROUND, TAB_UNFOCUSED_ACTIVE_BACKGROUND, TAB_UNFOCUSED_ACTIVE_BORDER, TAB_ACTIVE_BORDER, TAB_HOVER_BACKGROUND, TAB_HOVER_BORDER, TAB_UNFOCUSED_HOVER_BACKGROUND, TAB_UNFOCUSED_HOVER_BORDER, EDITOR_GROUP_HEADER_TABS_BACKGROUND, WORKBENCH_BACKGROUND, TAB_ACTIVE_BORDER_TOP, TAB_UNFOCUSED_ACTIVE_BORDER_TOP, TAB_ACTIVE_MODIFIED_BORDER, TAB_INACTIVE_MODIFIED_BORDER, TAB_UNFOCUSED_ACTIVE_MODIFIED_BORDER, TAB_UNFOCUSED_INACTIVE_MODIFIED_BORDER, TAB_UNFOCUSED_INACTIVE_BACKGROUND, TAB_HOVER_FOREGROUND, TAB_UNFOCUSED_HOVER_FOREGROUND, EDITOR_GROUP_HEADER_TABS_BORDER, TAB_LAST_PINNED_BORDER, TAB_SELECTED_BORDER_TOP } from '../../../common/theme.js';
 import { activeContrastBorder, contrastBorder, editorBackground } from '../../../../platform/theme/common/colorRegistry.js';
 import { ResourcesDropHandler, DraggedEditorIdentifier, DraggedEditorGroupIdentifier, extractTreeDropData, isWindowDraggedOver } from '../../dnd.js';
+// --- Start Positron ---
+import { positronDraggedViewGroupId, positronDropViewGroup } from './positronViewGroupDrop.js';
+// --- End Positron ---
 import { Color } from '../../../../base/common/color.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { MergeGroupMode, IMergeGroupOptions } from '../../../services/editor/common/editorGroupsService.js';
@@ -519,7 +522,11 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 
 				// Update the dropEffect to "copy" if there is no local data to be dragged because
 				// in that case we can only copy the data into and not move it from its source
-				if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype)) {
+				// --- Start Positron ---
+				// A dragged view group tab moves. It is not copied.
+				// if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype)) {
+				if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype) && positronDraggedViewGroupId() === undefined) {
+					// --- End Positron ---
 					if (e.dataTransfer) {
 						e.dataTransfer.dropEffect = 'copy';
 					}
@@ -1348,7 +1355,11 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 
 				// Update the dropEffect to "copy" if there is no local data to be dragged because
 				// in that case we can only copy the data into and not move it from its source
-				if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype)) {
+				// --- Start Positron ---
+				// A dragged view group tab moves. It is not copied.
+				// if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype)) {
+				if (!this.editorTransfer.hasData(DraggedEditorIdentifier.prototype) && positronDraggedViewGroupId() === undefined) {
+					// --- End Positron ---
 					if (e.dataTransfer) {
 						e.dataTransfer.dropEffect = 'copy';
 					}
@@ -1415,6 +1426,14 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	}
 
 	private isSupportedDropTransfer(e: DragEvent): boolean {
+		// --- Start Positron ---
+		// With the New UI on, a right column tab whose view group can show in an editor tab
+		// can be dropped on the tab row.
+		if (positronDraggedViewGroupId() !== undefined) {
+			return true;
+		}
+		// --- End Positron ---
+
 		if (this.groupTransfer.hasData(DraggedEditorGroupIdentifier.prototype)) {
 			const data = this.groupTransfer.getData(DraggedEditorGroupIdentifier.prototype);
 			if (Array.isArray(data) && data.length > 0) {
@@ -2734,6 +2753,15 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 			sticky: this.tabsModel instanceof StickyEditorGroupModel && this.tabsModel.stickyCount === targetEditorIndex,
 			index: targetEditorIndex
 		};
+
+		// --- Start Positron ---
+		// A right column tab was dropped: its view group moves to an editor tab at the drop position.
+		const viewGroupId = positronDraggedViewGroupId();
+		if (viewGroupId !== undefined) {
+			positronDropViewGroup(viewGroupId, this.groupView, e, targetEditorIndex);
+			return;
+		}
+		// --- End Positron ---
 
 		// Check for group transfer
 		if (this.groupTransfer.hasData(DraggedEditorGroupIdentifier.prototype)) {

@@ -1,0 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.narrow-layout-bar {
+	height: 36px;
+	min-width: 0;
+	flex: 0 0 36px;
+	display: flex;
+	overflow: hidden;
+	align-items: center;
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--vscode-positronDataGrid-border);
+}

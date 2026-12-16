@@ -128,10 +128,11 @@ export interface IWebviewManagerService {
 	/**
 	 * Capture a snapshot of the contents of a webview as a PNG image.
 	 *
-	 * @param windowId The window id of the webview to capture.
+	 * @param id The window, or the web contents of an auxiliary window, that
+	 *   holds the webview.
 	 * @param area The area of the webview to capture, in CSS pixels.
 	 */
-	captureContentsAsPng(windowId: WebviewWindowId, area?: WebviewRectangle): Promise<VSBuffer | undefined>;
+	captureContentsAsPng(id: WebviewWebContentsId | WebviewWindowId, area?: WebviewRectangle): Promise<VSBuffer | undefined>;
 
 	/**
 	 * Execute JavaScript code in a webview frame.

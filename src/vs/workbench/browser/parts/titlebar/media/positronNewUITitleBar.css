@@ -1,0 +1,52 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * The title bar drags the window. Controls in it must opt out, and sit above
+ * the drag region, or they get no clicks.
+ */
+.monaco-workbench .part.titlebar .positron-title-bar-navigation,
+.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	position: relative;
+	z-index: 2500;
+	-webkit-app-region: no-drag;
+}
+
+/* After the window buttons, the app icon, and the menu, which are added to the left element later. */
+.monaco-workbench .part.titlebar .positron-title-bar-navigation {
+	order: 1;
+	margin-left: 8px;
+}
+
+/*
+ * macOS draws its window buttons over the left end of the title bar, and the title bar
+ * leaves no room for them. In full screen there are no window buttons.
+ */
+.monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar .positron-title-bar-navigation {
+	margin-left: 78px;
+}
+
+/* The left column shows the folder name. The element stays, so the title bar lays out as before. */
+.monaco-workbench .part.titlebar > .positron-new-ui-title-bar > .titlebar-center > .window-title {
+	visibility: hidden;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
+	margin-left: auto;
+	margin-right: 8px;
+}
+
+/* On macOS the layout buttons are shifted 8px to the left, which would use up the picker's margin. */
+.monaco-workbench.mac:not(.web) .part.titlebar .positron-title-bar-session-picker {
+	margin-right: 16px;
+}
+
+/* The picker takes the free space on its left, so the layout buttons sit right after it. */
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-session-picker + .action-toolbar-container {
+	margin-left: 0;
+}

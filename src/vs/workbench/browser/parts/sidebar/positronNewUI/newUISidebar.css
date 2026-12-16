@@ -16,7 +16,7 @@
 	height: auto;
 }
 
-/* The Manage and Accounts row. Its height is in newUIFooterRow.ts too. */
+/* The Setup, Manage and Accounts row. Its height is in newUIFooterRow.ts too. */
 .positron-new-ui-footer .positron-new-ui-footer-row {
 	display: flex;
 	align-items: center;
@@ -33,31 +33,48 @@
 	display: none;
 }
 
+/* Setup sits at the left end of the row and opens a menu above itself. */
+.positron-new-ui-footer .positron-new-ui-setup-button {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	gap: 6px;
+	box-sizing: border-box;
+	height: 24px;
+	margin: 0;
+	padding: 0 8px 0 6px;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.positron-new-ui-footer .positron-new-ui-setup-button:hover,
+.positron-new-ui-footer .positron-new-ui-setup-button[aria-expanded='true'] {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.positron-new-ui-footer .positron-new-ui-setup-button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+/* Manage and Accounts sit at the right end of the row. */
 .positron-new-ui-footer .positron-new-ui-global-actions {
-	flex: 1;
-	min-width: 0;
+	flex-shrink: 0;
+	margin-left: auto;
 }
 
 .positron-new-ui-footer .positron-new-ui-global-actions .actions-container {
 	gap: 2px;
 }
 
-/* Manage shows the profile name in full, so the two-letter badge is not needed. */
+/* The footer shows no profile. The Manage menu names the profile, as in VS Code. */
 .positron-new-ui-footer .positron-new-ui-manage .profile-badge {
 	display: none !important;
-}
-
-.positron-new-ui-footer .positron-new-ui-manage {
-	display: flex;
-	align-items: center;
-	min-width: 0;
-}
-
-.positron-new-ui-footer .positron-new-ui-profile-name {
-	padding: 0 6px 0 2px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .positron-new-ui-footer .positron-new-ui-global-actions .action-item {

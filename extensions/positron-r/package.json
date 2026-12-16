@@ -319,6 +319,38 @@
             "default": false,
             "markdownDeprecationMessage": "%r.configuration.deprecated.workspaceSymbols.includeCommentSections%"
           },
+          "r.variables.showLastValue": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%r.configuration.variables.showLastValue.markdownDescription%"
+          },
+          "r.inlinePlots.width": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.width.markdownDescription%"
+          },
+          "r.inlinePlots.height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.height.markdownDescription%"
+          },
+          "r.inlinePlots.pixelRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "default": null,
+            "markdownDescription": "%r.configuration.inlinePlots.pixelRatio.markdownDescription%"
+          },
           "r.autoConvertFilePaths": {
             "type": "boolean",
             "default": true,
@@ -696,6 +728,44 @@
             "scope": "window",
             "type": "string",
             "markdownDeprecationMessage": "%r.configuration.deprecated.packageManagerRepository%"
+          },
+          "r.graphics.ragg": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.graphics.ragg.markdownDescription%"
+          },
+          "r.graphics.svglite": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.graphics.svglite.markdownDescription%"
+          },
+          "r.errors.entrace": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.errors.entrace.markdownDescription%"
+          },
+          "r.debugging.breakpointsInSourcedFiles": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.debugging.breakpointsInSourcedFiles.markdownDescription%"
+          },
+          "r.debugging.filterDebugOutput": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%r.configuration.debugging.filterDebugOutput.markdownDescription%"
+          },
+          "r.debugging.showHiddenFrames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fenced",
+                "internal"
+              ]
+            },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "%r.configuration.debugging.showHiddenFrames.markdownDescription%"
           }
         }
       }

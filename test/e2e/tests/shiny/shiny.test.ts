@@ -48,5 +48,13 @@ runExample("01_hello")`;
 		await app.workbench.console.sendEnterKey();
 		await app.workbench.viewer.expectContentVisible(content => content.locator('h1', { hasText: 'Hello Shiny!' }));
 	});
+
+	test('R - Verify Run Shiny App Opens the App in the Viewer', {
+		tag: [tags.ARK]
+	}, async function ({ app, r }) {
+		await app.workbench.quickaccess.openFile(join(app.workspacePathOrFolder, 'workspaces', 'shiny-r-example', 'app.R'));
+		await app.workbench.quickaccess.runCommand('shiny.r.runApp');
+		await app.workbench.viewer.expectContentVisible(content => content.locator('h2', { hasText: 'Guess the word' }));
+	});
 });
 

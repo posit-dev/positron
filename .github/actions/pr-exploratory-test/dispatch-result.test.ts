@@ -91,8 +91,8 @@ test('a Windows run takes only its own report URL, and an unknown OS is Linux', 
 		'explore-result-opus.json': { model: 'opus', outcome: 'complete', outdated: false, scan: 'passed' },
 		'explore-report-url-opus.json': { model: 'opus', reportUrl },
 	}), { models: ['opus'], os: 'windows' }).results.opus.reportUrl);
-	assert.deepEqual([...reportUrls, expectedReportUrl('7', '2', 'opus', 'linux'), expectedReportUrl('7', '2', 'opus', 'macos')],
-		[winReport, '', REPORT, REPORT]);
+	assert.deepEqual([...reportUrls, expectedReportUrl('7', '2', 'opus', 'linux'), expectedReportUrl('7', '2', 'opus', 'macos'), expectedReportUrl('7', '2', 'opus', 'web')],
+		[winReport, '', REPORT, REPORT, REPORT.replace('ubuntu-x64', 'web-ubuntu-x64')]);
 });
 
 test('timed-out models and a cancelled run override the result files', () => {

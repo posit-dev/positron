@@ -310,7 +310,7 @@ function generateServerStartScript(options: InstallScriptOptions, extensionsDir:
 	// Add extension installation commands
 	const extensionInstallCommands = extensions.map(ext =>
 		`	log "Installing extension: ${ext}"\n` +
-		`	"\${SERVER_BINARY}" --install-extension "${ext}" --extensions-dir="${expandedExtensionsDir}" || log "Warning: Failed to install extension ${ext}"`
+		`	"\${SERVER_BINARY}" --install-extension "${ext}" --extensions-dir="${expandedExtensionsDir}" || { log "Warning: Failed to install extension ${ext}"; EXTENSION_FAILURES=$((EXTENSION_FAILURES + 1)); }`
 	).join('\n');
 
 	// Add additional arguments
@@ -319,6 +319,7 @@ function generateServerStartScript(options: InstallScriptOptions, extensionsDir:
 	}
 
 	return `# Install extensions if requested
+EXTENSION_FAILURES=0
 ${extensionInstallCommands ? extensionInstallCommands + '\n' : ''}
 # Start the server
 log "Starting Positron server..."
@@ -383,6 +384,7 @@ echo "listeningOn=\${ACTUAL_LISTENING}"
 echo "connectionToken=${connectionToken}"
 echo "serverPid=\${SERVER_PID}"
 echo "exitCode=0"
+echo "extensionFailures=\${EXTENSION_FAILURES}"
 
 echo "\${MARKER_END}"
 
@@ -421,6 +423,11 @@ export interface InstallScriptOutput {
 	exitCode: number;
 
 	/**
+	 * Number of extensions that failed to install
+	 */
+	extensionFailures: number;
+
+	/**
 	 * Full output
 	 */
 	fullOutput: string;
@@ -446,6 +453,7 @@ export function parseInstallScriptOutput(output: string): InstallScriptOutput | 
 
 	// Parse key-value pairs
 	const result: Partial<InstallScriptOutput> = {
+		extensionFailures: 0,
 		fullOutput: output
 	};
 
@@ -465,6 +473,9 @@ export function parseInstallScriptOutput(output: string): InstallScriptOutput | 
 					break;
 				case 'exitCode':
 					result.exitCode = parseInt(value.trim(), 10);
+					break;
+				case 'extensionFailures':
+					result.extensionFailures = parseInt(value.trim(), 10) || 0;
 					break;
 			}
 		}
