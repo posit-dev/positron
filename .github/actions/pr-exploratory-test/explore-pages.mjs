@@ -64,7 +64,9 @@ export function accordion(id, title, count, body, attrs = '') {
  * The counted parts sit flush, then one tail for the rest. Each part is { n, cls, title, attrs }; `tag` is span or button.
  */
 export function rowBar(counted, tail, ratio, tag = 'span') {
-	const part = p => `<${tag} class="seg ${p.cls}" style="flex:${p.n} 1 0"${p.attrs ?? ''} title="${p.title}"><span class="c">${p.n}</span></${tag}>`;
+	// A plain span has no name a screen reader reads, and the count can be hidden, so it carries its title as hidden text. Buttons have an aria-label.
+	const said = p => tag === 'span' ? `<span class="c" aria-hidden="true">${p.n}</span><span class="vh">${p.title}</span>` : `<span class="c">${p.n}</span>`;
+	const part = p => `<${tag} class="seg ${p.cls}" style="flex:${p.n} 1 0"${p.attrs ?? ''} title="${p.title}">${said(p)}</${tag}>`;
 	const sum = counted.reduce((s, p) => s + p.n, 0);
 	// The 6px before the tail sits outside the scale, so segment widths stay proportional to counts.
 	const gap = sum && tail ? 6 : 0;
@@ -186,6 +188,7 @@ section{display:flex;flex-direction:column;gap:16px}
 .rb-counted .seg:first-child{border-top-left-radius:3px;border-bottom-left-radius:3px}.rb-counted .seg:last-child{border-top-right-radius:3px;border-bottom-right-radius:3px}
 .rbar .rb-tail{border-radius:3px}.rb-counted+.rb-tail{margin-left:6px}
 @container (width < 22px){.rbar .c{display:none}}
+.rbar .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .foot{margin:12px 0 0;font-size:13px;color:#7A766F}
 .accordion{display:flex;flex-direction:column;border-top:1px solid #E4E1D9}
 .accordion section{gap:0;border-bottom:1px solid #E4E1D9}

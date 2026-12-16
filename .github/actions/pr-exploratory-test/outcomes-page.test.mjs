@@ -16,8 +16,8 @@ const row = (outcome, extra = {}) => ({
 const NOW = new Date('2026-10-14T12:00:00Z');
 const preview = extra => ({ title: 'Plots: <one> name', author: 'someone', state: 'merged', date: '2026-10-03T09:00:00Z', additions: 38, deletions: 12, files: 3, desc: 'Fixes the thing.', ...extra });
 const render = rows => renderOutcomesPage(rows, { now: NOW });
-// Visible text only, with tags dropped and the entities used here undone.
-const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<[^>]+>/g, ' ')
+// Visible text only (not screen-reader-only text), with tags dropped and the entities used here undone.
+const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
 	.replace(/&middot;/g, '~').replace(/&ndash;/g, '-').replace(/&divide;/g, '/').replace(/&mdash;/g, '--').replace(/&#39;/g, '\'').replace(/\s+/g, ' ');
 // The markup, without the embedded rows and the script's copy of the view.
 const markup = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -162,7 +162,7 @@ test('By severity is the first accordion section, listing Major, Moderate and Mi
 test('severity and PR bars: counted outcomes flush, then one tail with the rest, on a scale shared with the section', () => {
 	const sev = section(render(today), 'sev-h');
 	const moderate = sev.slice(sev.indexOf('>Moderate<')).split('sev-row')[0];
-	assert.match(moderate, /<div class="grow"><span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 6px\)"><span class="rb-counted" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed in the PR"><span class="c">4<\/span><\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed"><span class="c">1<\/span><\/span><\/span><span class="seg rb-tail tail-rest" style="flex:3 1 0" title="3 PR still open"><span class="c">3<\/span><\/span><\/span><\/div>/);
+	assert.match(moderate, /<div class="grow"><span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 6px\)"><span class="rb-counted" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed in the PR"><span class="c" aria-hidden="true">4<\/span><span class="vh">4 Fixed in the PR<\/span><\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed"><span class="c" aria-hidden="true">1<\/span><span class="vh">1 Not fixed<\/span><\/span><\/span><span class="seg rb-tail tail-rest" style="flex:3 1 0" title="3 PR still open"><span class="c" aria-hidden="true">3<\/span><span class="vh">3 PR still open<\/span><\/span><\/span><\/div>/);
 	// Minor has 1 finding to Moderate's 4.
 	const scaled = section(render([row('fixed-in-pr'), ...[...Array(4)].map(() => row('fixed-in-pr', { severity: 'moderate' }))]), 'sev-h');
 	assert.match(scaled.slice(scaled.indexOf('>Minor<')), /class="rbar" style="width:calc\(\(100% - 6px\) \* 0\.25 \+ 0px\)"/);
@@ -170,13 +170,13 @@ test('severity and PR bars: counted outcomes flush, then one tail with the rest,
 	assert.match(html, /\.rb-counted\{display:flex;gap:1px;min-width:0\}/);
 	assert.match(html, /\.rb-counted\+\.rb-tail\{margin-left:6px\}/);
 	assert.match(html, /@container \(width < 22px\)\{\.rbar \.c\{display:none\}\}/);
-	assert.match(html, /\.tail-rest\{background:#EFECE6;color:#7A766F\}/);
+	assert.match(html, /\.tail-rest\{background:#EFECE6;color:#5A5751\}/);
 	assert.match(html, /\.tail-open\{background:#F5F4F0;color:#5A5751;border:1\.5px dashed #B5B1A7\}/);
 });
 
 test('the tail lists what it holds on hover, and a row with nothing counted is just the tail', () => {
 	const sev = section(render([row('didnt-ship'), row('pending'), row('pending'), row('unclear')]), 'sev-h');
-	assert.match(sev, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 0px\)"><span class="seg rb-tail tail-rest" style="flex:4 1 0" title="1 not merged &middot; 2 PR still open &middot; 1 unclear"><span class="c">4<\/span><\/span><\/span>/);
+	assert.match(sev, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 0px\)"><span class="seg rb-tail tail-rest" style="flex:4 1 0" title="1 not merged &middot; 2 PR still open &middot; 1 unclear"><span class="c" aria-hidden="true">4<\/span><span class="vh">1 not merged &middot; 2 PR still open &middot; 1 unclear<\/span><\/span><\/span>/);
 	assert.doesNotMatch(sev, /rb-counted/);
 });
 
@@ -207,6 +207,20 @@ test('By PR shows 20 rows, then a button for the rest', () => {
 	assert.equal([...pr.matchAll(/class="grid-row pr" data-more/g)].length, 3);
 	assert.match(pr, /<div class="rows clip">[\s\S]*<\/div><button type="button" class="show-all">Show all 23 PRs<\/button>/);
 	assert.doesNotMatch(section(render(many.slice(0, 20)), 'pr-h'), /show-all|clip|data-more/);
+	// The 20th row is the last one shown, so it drops its divider.
+	assert.match(render(many), /\.rows\.clip>:nth-child\(20\)\{border-bottom:0\}/);
+});
+
+test('Show all stays on across range changes, and focuses the first new row rather than its link', () => {
+	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
+	assert.match(script, /if \(allPrs\) \{ showAllPrs\(\); \}/);
+	assert.match(script, /allPrs = true;\s*showAllPrs\(\);\s*\/\/[^\n]*\s*const first = \$\('#pr-body \[data-more\]'\);\s*if \(first\) \{ first\.tabIndex = -1; first\.focus\(\); \}/);
+});
+
+test('a row bar segment carries its outcome as hidden text for screen readers', () => {
+	const html = render([row('fixed-in-pr'), row('not-fixed')]);
+	assert.match(section(html, 'sev-h'), /<span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed"><span class="c" aria-hidden="true">1<\/span><span class="vh">1 Not fixed<\/span><\/span>/);
+	assert.match(html, /\.rbar \.vh\{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset\(50%\);white-space:nowrap\}/);
 });
 
 test('the severity header has its ink rule under the labels, not above', () => {

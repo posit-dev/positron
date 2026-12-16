@@ -308,12 +308,13 @@ const CSS = `
 .bracket.not-counted{justify-content:flex-end}
 .bracket.counted{border-bottom:1px solid #5A5751}
 .bracket.not-counted{border-bottom:1px solid #C9C5BB}.bracket.not-counted b{color:#5A5751}
-.tail-rest{background:#EFECE6;color:#7A766F}
+.tail-rest{background:#EFECE6;color:#5A5751}
 .pr-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;padding:0;list-style:none;font:12px 'IBM Plex Sans',sans-serif;color:#5A5751}
 .pr-legend li{display:flex;align-items:center;gap:6px}
 .lsw{width:12px;height:9px;border-radius:2px;box-sizing:border-box}
 .tail-open{background:#F5F4F0;color:#5A5751;border:1.5px dashed #B5B1A7}
 .rows.clip [data-more]{display:none}
+.rows.clip>:nth-child(${PR_ROWS}){border-bottom:0}
 .show-all{display:block;margin-top:12px;padding:0;border:0;background:transparent;color:#2F6B55;font:13px 'IBM Plex Sans',sans-serif;text-decoration:underline;cursor:pointer}.show-all:hover{color:#1F4D3D}
 .o-fixed-in-pr{background:#3B7D4F;color:#FFF}
 .o-fixed-later{background:#9CC7A6;color:#1F3D28}
@@ -397,6 +398,8 @@ const findings = () => $$('.finding .row');
 const card = $('#pr-card');
 // Sections the reader opened or closed, kept across range changes; the rest follow each view's default.
 const chosen = {};
+// By PR's Show all, kept across range changes too.
+let allPrs = false;
 let howOpen = false;
 let anchor = null;
 let openTimer;
@@ -410,6 +413,7 @@ const filter = key => {
 };
 const setHow = open => { howOpen = open; const b = $('.how'); if (b) { b.setAttribute('aria-expanded', open); $('#how').hidden = !open; } };
 const show = key => { $$('.seg-detail').forEach(d => { d.hidden = d.dataset.for !== key; }); };
+const showAllPrs = () => { $('#pr-body .rows')?.classList.remove('clip'); $('#pr-body .show-all')?.remove(); };
 const apply = (param, write) => {
 	const range = resolveRange(param, dates, data.now);
 	const view = renderView(data.rows, { range });
@@ -418,6 +422,7 @@ const apply = (param, write) => {
 	$('.view').innerHTML = view.body;
 	setHow(howOpen);
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
+	if (allPrs) { showAllPrs(); }
 	syncPicker(range, write);
 };
 apply(new URLSearchParams(location.search).get('range'), false);
@@ -478,7 +483,13 @@ document.addEventListener('click', e => {
 	else if (acc) { toggle(acc, acc.getAttribute('aria-expanded') !== 'true'); }
 	else if (row) { setOpen(row, row.getAttribute('aria-expanded') !== 'true'); sync(); }
 	else if (f) { filter(f.dataset.filter); }
-	else if (t.closest('.show-all')) { $('#pr-body .rows').classList.remove('clip'); $('#pr-body [data-more] a')?.focus(); t.remove(); }
+	else if (t.closest('.show-all')) {
+		allPrs = true;
+		showAllPrs();
+		// The row, not its link: focus on a PR link opens its card.
+		const first = $('#pr-body [data-more]');
+		if (first) { first.tabIndex = -1; first.focus(); }
+	}
 	else if (t.closest('.toggle-all')) { const open = t.textContent === 'Expand all'; findings().forEach(b => setOpen(b, open)); sync(); }
 });
 `;
