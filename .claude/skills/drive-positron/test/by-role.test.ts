@@ -22,8 +22,8 @@ const scopeOf = (shown: string[]) => ({
 		return { hits, count: async () => hits.length };
 	},
 });
-const find = async (shown: string[], name: string, role = 'menuitem') =>
-	((await lib.byRole(scopeOf(shown) as never, role, name, false)) as unknown as { hits: string[] }).hits;
+const find = async (shown: string[], name: string, role = 'menuitem', inMenu = false) =>
+	((await lib.byRole(scopeOf(shown) as never, role, name, false, inMenu)) as unknown as { hits: string[] }).hits;
 // Every name regex byRole tries, in order, for a name nothing matches.
 const triesFor = async (name: string, role = 'menuitem') => {
 	const seen: RegExp[] = [];
@@ -80,4 +80,25 @@ test('failure names the plain item, without the shortcut pattern', async () => {
 		const r = await lib.failure(new Error(`locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for getByRole('menuitem', { name: ${re} })`));
 		assert.match(r.error, /^the click on menuitem "Copy Path" did not happen within 3 s/, String(re));
 	}
+});
+
+test('byRole: a button in a menu matches a bare shortcut, a button elsewhere does not', async () => {
+	assert.deepEqual(await find(['Copy Ctrl+C'], 'Copy', 'button', true), ['Copy Ctrl+C']);
+	assert.deepEqual(await find(['Copy Ctrl+C'], 'Copy', 'button', false), []);
+	assert.deepEqual(await find(['Copy Path Ctrl+Alt+C'], 'Copy', 'button', true), []);
+});
+
+test('byRole: a chord step after the first may be a plain key', async () => {
+	assert.deepEqual(await find(['Close Folder Ctrl+K F'], 'Close Folder'), ['Close Folder Ctrl+K F']);
+	assert.deepEqual(await find(['Zen Mode Ctrl+K Z'], 'Zen Mode'), ['Zen Mode Ctrl+K Z']);
+	assert.deepEqual(await find(['Close Folder \u2318K F'], 'Close Folder'), ['Close Folder \u2318K F']);
+	// The first step still needs a modifier.
+	assert.deepEqual(await find(['Close F'], 'Close'), []);
+	assert.deepEqual(await find(['Close Folder Ctrl+K F'], 'Close'), []);
+});
+
+test('byRole: macOS modifier symbols may be spaced', async () => {
+	assert.deepEqual(await find(['Copy \u2325 \u2318 C'], 'Copy'), ['Copy \u2325 \u2318 C']);
+	assert.deepEqual(await find(['Copy \u2318 C'], 'Copy', 'button', true), ['Copy \u2318 C']);
+	assert.deepEqual(await find(['Copy Path \u2325 \u2318 C'], 'Copy'), []);
 });

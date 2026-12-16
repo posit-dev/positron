@@ -26,10 +26,11 @@ const action: PageFn<Target & { kind: string; text: string; want: string; wait: 
 	// In a menu, an item is whatever is clickable there: a menu item, an option, or
 	// a button (Positron's context menu and a drop-down list's popup draw buttons),
 	// so `click menuitem SVG --in menu` reaches what `read menu` showed.
-	const roles = a.scope.toLowerCase() === 'menu' && /^(menuitem|option)/.test(a.role) ? [a.role, 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'button'] : [a.role];
+	const inMenu = a.scope.toLowerCase() === 'menu';
+	const roles = inMenu && /^(menuitem|option)/.test(a.role) ? [a.role, 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'button'] : [a.role];
 	const find = async () => {
 		for (const role of roles) {
-			const l = await lib.byRole(scope, role, a.name, a.partial);
+			const l = await lib.byRole(scope, role, a.name, a.partial, inMenu);
 			if (await l.filter({ visible: true }).count()) { return l; }
 		}
 		return lib.byRole(scope, a.role, a.name, a.partial);
