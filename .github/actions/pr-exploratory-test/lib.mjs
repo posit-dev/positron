@@ -594,6 +594,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 				: '- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
 			'- Environment Modules, on Linux only and once you install it: `.harness/.claude/skills/drive-positron/scripts/env-modules.sh` (the harness copy; the branch may not have it) installs it and writes a modulefile for each interpreter you name. Lmod is not available.',
+			...(web ? [] : ['- Remote SSH to this same container, once you set it up: `.harness/.claude/skills/drive-positron/scripts/remote-ssh.sh` (the harness copy) starts an SSH server and puts the branch\'s own server on the remote side. Then connect to the host it prints. The remote is this machine, as root, with the same files, but its login shell does not have the variables below.']),
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
 		`- A second ${web ? 'Positron Web' : 'Positron'} instance that you start with \`launch.sh${web ? ' --web' : ''}\`, for two things the pre-launched one cannot show. Start it with the Cold start command and add to it; that command runs the harness copy of \`launch.sh\`, which has both options. A HiDPI display: \`--force-device-scale-factor=2\` after the \`--\` gives a window at device pixel ratio 2; read \`window.devicePixelRatio\` to confirm it, and expect a smaller window in CSS pixels, where the panel's tabs can fold into Additional Views. Restricted Mode: \`--workspace-trust\` before the \`--\` opens the folder untrusted, and the Trust button in Manage Workspace Trust trusts it.`,
@@ -627,7 +628,9 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 				: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
 		windows
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
-			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
+			: web
+				? '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.'
+				: '- WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
 		windows
 			? '- Redshift and any database not listed above.'
 			: '- Redshift (private network) and any database not listed above.',

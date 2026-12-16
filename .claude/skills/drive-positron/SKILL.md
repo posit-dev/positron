@@ -208,6 +208,7 @@ All in `.claude/skills/drive-positron/scripts/`.
 | Launch again warm, from the last run's profile | `reseed.sh` |
 | Give a run its own Python venv to install into | `run-venv.sh` |
 | Install Environment Modules and write modulefiles (CI only: it refuses on a developer's machine) | `env-modules.sh` |
+| Set up Remote SSH to this machine with the checkout's own server (CI only: it refuses on a developer's machine) | `remote-ssh.sh` |
 | Find servers a run left listening | `listeners.sh --save`, then `--diff` |
 | Run a Command Palette command, or check one is listed | `palette-run.sh` (`--dry-run`) |
 | Open a workspace file | `open-file.sh` |
