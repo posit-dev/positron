@@ -1,10 +1,14 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2024-2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2024-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
 .folder-template-selection-step .folder-template-group {
 	display: grid;
-	grid-template-columns: repeat(3, 1fr);
+	/* Three columns at the dialog's full width: its content area is about 666px (700, less the 1px
+	borders and 16px padding), three columns need 3 x 180 + 2 x 18 = 576px, and four would need
+	774px. The dialog gets narrower than that at high zoom or in a small window, and the templates
+	drop to two columns, then one, rather than squeezing. */
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 	grid-gap: 18px;
 }

@@ -41,15 +41,33 @@ describe('PositronDynamicModalDialog', () => {
 			onKeyDown: keyDown.event,
 			onResize: resize.event
 		});
-		return render(
+		const element = (props: Partial<PositronDynamicModalDialogProps>) => (
 			<PositronDynamicModalDialog
 				content={<button>Inside</button>}
 				renderer={renderer}
 				title='My Dialog'
 				width={400}
-				{...overrides}
+				{...props}
 			/>
 		);
+		const result = render(element(overrides));
+		return {
+			...result,
+			/** Re-renders the same dialog, with the same renderer, with more props merged in. */
+			rerenderWith: (more: Partial<PositronDynamicModalDialogProps>) => result.rerender(element({ ...overrides, ...more }))
+		};
+	}
+
+	/**
+	 * Supplies the widths that happy-dom, which does no layout, cannot compute: the container's
+	 * clientWidth (the window) and the box's offsetWidth (the dialog after the CSS cap). Heights are
+	 * fixed so the vertical math stays out of the way.
+	 */
+	function mockLayout(containerWidth: () => number, boxWidth: () => number) {
+		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+		vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(containerWidth);
+		vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(boxWidth);
 	}
 
 	it('exposes itself as a modal dialog named by its title', () => {
@@ -163,6 +181,91 @@ describe('PositronDynamicModalDialog', () => {
 
 		// 800 tall container, 700 tall dialog, 40px gutter: the bottom sits at the gutter.
 		expect(screen.getByRole('dialog')).toHaveStyle({ top: '60px' });
+	});
+
+	it('caps its width to the window, minus the gutters', () => {
+		renderDialog({ width: 700 });
+
+		expect(screen.getByRole('dialog')).toHaveStyle({ width: '700px', maxWidth: 'calc(100% - 80px)' });
+	});
+
+	it('keeps a shrunk dialog on screen when its width prop changes', () => {
+		mockLayout(() => 600, () => 520);
+		const { rerenderWith } = renderDialog({ width: 400 });
+
+		rerenderWith({ width: 700 });
+
+		// Clamping with the width prop, 600 - 700 - 40, would put the dialog at -140px.
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '40px' });
+	});
+
+	it('moves the dialog back inside the window when the window narrows', () => {
+		let containerWidth = 1200;
+		let boxWidth = 700;
+		mockLayout(() => containerWidth, () => boxWidth);
+		renderDialog({ width: 700 });
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '250px' });
+
+		containerWidth = 600;
+		boxWidth = 520;
+		act(() => resize.fire(new UIEvent('resize')));
+
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '40px' });
+	});
+
+	it('centers the dialog again when the window widens after narrowing', () => {
+		let containerWidth = 1200;
+		let boxWidth = 700;
+		mockLayout(() => containerWidth, () => boxWidth);
+		renderDialog({ width: 700 });
+
+		containerWidth = 600;
+		boxWidth = 520;
+		act(() => resize.fire(new UIEvent('resize')));
+		containerWidth = 1200;
+		boxWidth = 700;
+		act(() => resize.fire(new UIEvent('resize')));
+
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '250px', top: '250px' });
+	});
+
+	it('centers a dialog dragged in a narrow window again when the window widens', async () => {
+		let containerWidth = 600;
+		let boxWidth = 520;
+		mockLayout(() => containerWidth, () => boxWidth);
+		vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(40);
+		vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(250);
+		renderDialog({ width: 700 });
+		await userEvent.pointer([
+			{ keys: '[MouseLeft>]', target: screen.getByText('My Dialog'), coords: { clientX: 0, clientY: 0 } },
+			{ coords: { clientX: 100, clientY: 50 } },
+			{ keys: '[/MouseLeft]' }
+		]);
+
+		containerWidth = 1200;
+		boxWidth = 700;
+		act(() => resize.fire(new UIEvent('resize')));
+
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '250px', top: '250px' });
+	});
+
+	it('drags a shrunk dialog up and down without moving it past the left edge', async () => {
+		// A 600 wide window caps the dialog at 520, so it sits at left 40, top 250, and only has room
+		// to move vertically.
+		mockLayout(() => 600, () => 520);
+		vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(40);
+		vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(250);
+		renderDialog({ width: 700 });
+
+		await userEvent.pointer([
+			{ keys: '[MouseLeft>]', target: screen.getByText('My Dialog'), coords: { clientX: 0, clientY: 0 } },
+			{ coords: { clientX: 100, clientY: 50 } },
+			{ keys: '[/MouseLeft]' }
+		]);
+
+		// Clamping with the width prop, 600 - 700 - 40, would put the dialog at -140px, and the
+		// "pinned" check would refuse the drag altogether.
+		expect(screen.getByRole('dialog')).toHaveStyle({ left: '40px', top: '300px' });
 	});
 
 	it('does not mark a dialog nested when it replaces one in the same commit', () => {
