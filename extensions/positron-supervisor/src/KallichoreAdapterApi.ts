@@ -18,7 +18,7 @@ import { isAxiosError } from 'axios';
 import { KallichoreServerState } from './ServerState.js';
 import { KallichoreApiInstance, KallichoreTransport } from './KallichoreApiInstance.js';
 import { KallichoreInstances } from './KallichoreInstances.js';
-import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, resolveDefinitionEnv } from './interpreterDefinition';
+import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, InterpreterEnvironmentSetup, resolveDefinitionEnv } from './interpreterDefinition';
 import { DapComm } from './DapComm';
 import { HandshakeSocket } from './HandshakeSocket.js';
 import { describeServerOutput, findTerminalPathOverride, terminalEnvSetting } from './serverOutput.js';
@@ -381,7 +381,7 @@ export class KCApi implements PositronSupervisorApi {
 			_context.environmentVariableCollection,
 			MCP_ENV_VARS,
 			sessionId => positron.runtime.getSession(sessionId),
-			session => this.getTerminalDefinitionEnv(session));
+			session => this.getInterpreterDefinitionEnv(session));
 		_context.subscriptions.push(positron.runtime.onDidChangeForegroundSession(sessionId => {
 			this._terminalEnvironment.update(sessionId).catch(err => {
 				this.log(`Failed to update terminal environment: ${summarizeError(err)}`);
@@ -1466,6 +1466,25 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
+	 * Get the environment variables that loading modules, sourcing a startup
+	 * script, and setting variables produce, as for an interpreter definition,
+	 * starting from this process's environment.
+	 *
+	 * @param setup The modules, startup script, and variables.
+	 * @returns The variables that are set or changed, by name.
+	 */
+	async resolveEnvironmentSetup(setup: InterpreterEnvironmentSetup): Promise<Record<string, string>> {
+		const baseEnv: Record<string, string> = {};
+		for (const [name, value] of Object.entries(process.env)) {
+			if (value !== undefined) {
+				baseEnv[name] = value;
+			}
+		}
+		const moduleInit = setup.startupScript || setup.modules?.length ? await getModuleInitScript() : undefined;
+		return resolveDefinitionEnv(setup, baseEnv, process.platform, moduleInit);
+	}
+
+	/**
 	 * Get a function that resolves the environment variables of the
 	 * interpreter definition a runtime is a variant of. It reads the setting
 	 * each time it is called, so a restart applies edits to the definition, and
@@ -1503,13 +1522,14 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
-	 * Get the variables a session's interpreter definition sets, for its
-	 * terminals.
+	 * Get the variables a session's interpreter definition sets, such as the
+	 * ones its modules set. Used for the session's terminals, and by language
+	 * extensions for the processes they start with the session's interpreter.
 	 *
 	 * @param session The session
 	 * @returns The variables, or none if the session has no definition
 	 */
-	private async getTerminalDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
+	async getInterpreterDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
 		const label = session.runtimeMetadata.interpreterDefinition;
 		if (!label) {
 			return {};

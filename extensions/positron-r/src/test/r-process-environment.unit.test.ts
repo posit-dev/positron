@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { RMetadataExtra } from '../r-installation';
-import { getRTerminalEnvironmentMutations, EnvVarMutation } from '../r-process-environment';
+import { ModuleMetadata, RMetadataExtra } from '../r-installation';
+import { getRTerminalEnvironmentMutations, getPackagerEnvironmentSetup, getRuntimeEnvMutations, resolveMutatedValues, valuesToMutations, EnvVarMutation, REnvironmentSetup, RuntimeEnvSources } from '../r-process-environment';
 
 /**
  * Build an RMetadataExtra with sensible defaults for the paths under test.
@@ -116,5 +116,174 @@ suite('getRTerminalEnvironmentMutations', () => {
 		const variables = mutations.map(m => m.name).sort();
 
 		assert.deepStrictEqual(variables, ['PATH', 'QUARTO_R']);
+	});
+});
+
+suite('getPackagerEnvironmentSetup', () => {
+
+	const moduleMetadata: ModuleMetadata = {
+		type: 'module',
+		environmentName: 'r-4.5',
+		modules: ['gcc/13', 'R/4.5.1'],
+		startupCommand: 'module load gcc/13 R/4.5.1',
+	};
+
+	test('loads the modules of an R discovered in a module, on Linux only', () => {
+		assert.deepStrictEqual({
+			linux: getPackagerEnvironmentSetup(moduleMetadata, 'linux'),
+			darwin: getPackagerEnvironmentSetup(moduleMetadata, 'darwin'),
+			win32: getPackagerEnvironmentSetup(moduleMetadata, 'win32'),
+		}, {
+			linux: { modules: ['gcc/13', 'R/4.5.1'] },
+			darwin: undefined,
+			win32: undefined,
+		});
+	});
+
+	test('covers the module, script, and library of an r-versions entry', () => {
+		assert.deepStrictEqual({
+			all: getPackagerEnvironmentSetup({ type: 'rversions', module: 'R/4.4', script: '/opt/R/4.4/env.sh', library: '/opt/R/4.4/site' }, 'linux'),
+			scriptOnly: getPackagerEnvironmentSetup({ type: 'rversions', script: '/opt/R/4.4/env.sh' }, 'linux'),
+			nothing: getPackagerEnvironmentSetup({ type: 'rversions', label: 'R 4.4' }, 'linux'),
+		}, {
+			all: { modules: ['R/4.4'], startupScript: '/opt/R/4.4/env.sh', env: { R_LIBS: '/opt/R/4.4/site' } },
+			scriptOnly: { startupScript: '/opt/R/4.4/env.sh' },
+			nothing: undefined,
+		});
+	});
+
+	test('is undefined for an R without packager metadata', () => {
+		assert.strictEqual(getPackagerEnvironmentSetup(undefined, 'linux'), undefined);
+	});
+});
+
+suite('getRuntimeEnvMutations', () => {
+
+	const moduleMetadata: ModuleMetadata = {
+		type: 'module',
+		environmentName: 'r-4.5',
+		modules: ['gcc/13', 'R/4.5.1'],
+		startupCommand: 'module load gcc/13 R/4.5.1',
+	};
+
+	const base = { LD_LIBRARY_PATH: '/usr/lib', PATH: '/usr/bin' };
+
+	/**
+	 * Sources that record the setups they are asked to resolve.
+	 */
+	function makeSources(): RuntimeEnvSources & { setups: REnvironmentSetup[] } {
+		const setups: REnvironmentSetup[] = [];
+		return {
+			setups,
+			getDefinitionEnv: async () => ({ PATH: '/apps/tools/bin:/usr/bin', R_LIBS_SITE: '/apps/site' }),
+			resolveSetup: async setup => {
+				setups.push(setup);
+				return { LD_LIBRARY_PATH: '/apps/libiconv/lib:/usr/lib' };
+			},
+		};
+	}
+
+	test('applies the definition of a runtime without packager metadata', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeEnvMutations({
+			interpreterDefinition: 'R 4.5 (modules)',
+			extraRuntimeData: makeMetadataExtra(),
+		}, sources, base, 'linux');
+
+		assert.deepStrictEqual({ mutations, setups: sources.setups }, {
+			mutations: [
+				{ name: 'PATH', value: '/apps/tools/bin:', action: 'prepend' },
+				{ name: 'R_LIBS_SITE', value: '/apps/site', action: 'replace' },
+			],
+			setups: [],
+		});
+	});
+
+	test('applies the modules of an R discovered in a module', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeEnvMutations({
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: moduleMetadata }),
+		}, sources, base, 'linux');
+
+		assert.deepStrictEqual({ mutations, setups: sources.setups }, {
+			mutations: [{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' }],
+			setups: [{ modules: ['gcc/13', 'R/4.5.1'] }],
+		});
+	});
+
+	test('applies both the discovered modules and the definition of a definition variant', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeEnvMutations({
+			interpreterDefinition: 'R 4.5 (site library)',
+			extraRuntimeData: makeMetadataExtra({ packagerMetadata: moduleMetadata }),
+		}, sources, base, 'linux');
+
+		assert.deepStrictEqual({ mutations, setups: sources.setups }, {
+			mutations: [
+				{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' },
+				{ name: 'PATH', value: '/apps/tools/bin:', action: 'prepend' },
+				{ name: 'R_LIBS_SITE', value: '/apps/site', action: 'replace' },
+			],
+			setups: [{ modules: ['gcc/13', 'R/4.5.1'] }],
+		});
+	});
+
+	test('is empty for an R without packager metadata or a definition', async () => {
+		const sources = makeSources();
+		const mutations = await getRuntimeEnvMutations({
+			extraRuntimeData: makeMetadataExtra(),
+		}, sources, base, 'linux');
+
+		assert.deepStrictEqual({ mutations, setups: sources.setups }, { mutations: [], setups: [] });
+	});
+});
+
+suite('valuesToMutations', () => {
+
+	test('turns additions to the start or end of a value into prepends and appends', () => {
+		const mutations = valuesToMutations({
+			PATH: '/apps/bin:/usr/bin',
+			MANPATH: '/usr/share/man:/apps/man',
+			R_LIBS: '/apps/site',
+			HOME: '/elsewhere',
+		}, { PATH: '/usr/bin', MANPATH: '/usr/share/man', HOME: '/home/user' }, 'linux');
+
+		assert.deepStrictEqual(mutations, [
+			{ name: 'PATH', value: '/apps/bin:', action: 'prepend' },
+			{ name: 'MANPATH', value: ':/apps/man', action: 'append' },
+			{ name: 'R_LIBS', value: '/apps/site', action: 'replace' },
+			{ name: 'HOME', value: '/elsewhere', action: 'replace' },
+		]);
+	});
+
+	test('compares against the base value in any case on Windows', () => {
+		const mutations = valuesToMutations({ PATH: 'C:\\tools;C:\\Windows' }, { Path: 'C:\\Windows' }, 'win32');
+
+		assert.deepStrictEqual(mutations, [{ name: 'PATH', value: 'C:\\tools;', action: 'prepend' }]);
+	});
+});
+
+suite('resolveMutatedValues', () => {
+
+	test('gives the final value of each mutated variable only', () => {
+		const values = resolveMutatedValues([
+			{ name: 'LD_LIBRARY_PATH', value: '/apps/libiconv/lib:', action: 'prepend' },
+			{ name: 'MANPATH', value: ':/apps/man', action: 'append' },
+			{ name: 'R_LIBS_SITE', value: '/apps/site', action: 'replace' },
+		], { LD_LIBRARY_PATH: '/usr/lib', MANPATH: '/usr/share/man', HOME: '/home/user' }, 'linux');
+
+		assert.deepStrictEqual(values, {
+			LD_LIBRARY_PATH: '/apps/libiconv/lib:/usr/lib',
+			MANPATH: '/usr/share/man:/apps/man',
+			R_LIBS_SITE: '/apps/site',
+		});
+	});
+
+	test('keeps the existing value of a variable named in another case on Windows', () => {
+		const values = resolveMutatedValues([
+			{ name: 'PATH', value: 'C:\\tools;', action: 'prepend' },
+		], { Path: 'C:\\Windows' }, 'win32');
+
+		assert.deepStrictEqual(values, { Path: 'C:\\tools;C:\\Windows' });
 	});
 });
