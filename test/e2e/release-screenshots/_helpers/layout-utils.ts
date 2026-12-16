@@ -219,6 +219,8 @@ export async function waitForStableUI(page: Page, ms = 250): Promise<void> {
 	await page.waitForTimeout(ms);
 }
 
+type RuntimeLabelOverrideWindow = Window & { releaseScreenshotLabelObserver?: MutationObserver };
+
 /**
  * Rewrite the Python interpreter label Positron renders in chips and
  * session names (e.g. "Python 3.10.15 (uv: positron)", "Python 3.10.15
@@ -239,8 +241,9 @@ export async function waitForStableUI(page: Page, ms = 250): Promise<void> {
  *   - `a.kernel-label`                           (VS Code Jupyter notebook kernel chip)
  *   - `[data-testid="quarto-kernel-status"]`     (Quarto inline output kernel chip)
  *
- * Call this AFTER `waitForStableUI` so any in-flight re-renders don't undo
- * the rewrite before the screenshot fires.
+ * A re-render after this call puts the real label back, so the rewrite is
+ * applied again on each DOM change until `stopRuntimeLabelOverride` runs.
+ * The capture helpers call that after they capture.
  */
 export async function overrideRuntimeLabel(page: Page, displayVersion: string = '3.13.5'): Promise<void> {
 	await page.evaluate(({ displayVersion }) => {
@@ -254,19 +257,40 @@ export async function overrideRuntimeLabel(page: Page, displayVersion: string = 
 		];
 		const PATTERN = /Python\s+[\d.]+\s+\([^)]+\)/g;
 		const REPLACEMENT = `Python ${displayVersion} (Venv: .venv)`;
-		for (const sel of SELECTORS) {
-			for (const root of document.querySelectorAll(sel)) {
-				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-				let node: Node | null;
-				while ((node = walker.nextNode())) {
-					const t = node as Text;
-					if (t.nodeValue && t.nodeValue.includes('Python ')) {
-						t.nodeValue = t.nodeValue.replace(PATTERN, REPLACEMENT);
+		const rewrite = () => {
+			for (const sel of SELECTORS) {
+				for (const root of document.querySelectorAll(sel)) {
+					const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+					let node: Node | null;
+					while ((node = walker.nextNode())) {
+						const t = node as Text;
+						const rewritten = t.nodeValue?.replace(PATTERN, REPLACEMENT);
+						// An unconditional write would trigger the observer again.
+						if (rewritten !== undefined && rewritten !== t.nodeValue) {
+							t.nodeValue = rewritten;
+						}
 					}
 				}
 			}
-		}
+		};
+		rewrite();
+		const holder = window as RuntimeLabelOverrideWindow;
+		holder.releaseScreenshotLabelObserver?.disconnect();
+		holder.releaseScreenshotLabelObserver = new MutationObserver(rewrite);
+		holder.releaseScreenshotLabelObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
 	}, { displayVersion });
+}
+
+/**
+ * Stop the rewrite that `overrideRuntimeLabel` keeps applied, so that the
+ * next test sees the real runtime labels.
+ */
+export async function stopRuntimeLabelOverride(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const holder = window as RuntimeLabelOverrideWindow;
+		holder.releaseScreenshotLabelObserver?.disconnect();
+		holder.releaseScreenshotLabelObserver = undefined;
+	});
 }
 
 /**

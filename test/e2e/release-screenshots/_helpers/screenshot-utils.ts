@@ -5,6 +5,7 @@
 
 import { Locator, Page } from '@playwright/test';
 import * as path from 'path';
+import { stopRuntimeLabelOverride } from './layout-utils';
 
 /**
  * Resolve a filename to its absolute output path under
@@ -36,6 +37,7 @@ async function cdpCapture(
 	const session = await page.context().newCDPSession(page);
 	const { data } = await session.send('Page.captureScreenshot', { format: 'png', clip });
 	await session.detach();
+	await stopRuntimeLabelOverride(page);
 	await writePng(filename, data);
 }
 
