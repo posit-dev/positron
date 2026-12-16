@@ -35,11 +35,22 @@ def opened_urls(monkeypatch):
     return urls
 
 
-def test_chart_is_written_to_html_file(opened_urls):
+# A fixed-size chart with `autosize="fit"` gets the same classes from Vega, but can be larger
+# than the pane, so it must keep scrolling.
+@pytest.mark.parametrize(
+    ("properties", "fills"),
+    [({"height": "container"}, True), ({"height": 700, "autosize": "fit"}, False)],
+)
+def test_chart_is_written_to_html_file(opened_urls, properties, fills):
     alt.renderers.enable("default")
     patch_altair_renderer(SessionMode.CONSOLE)
 
-    chart = alt.Chart(alt.Data(values=[{"x": 1}, {"x": 2}])).mark_point().encode(x="x:Q")
+    chart = (
+        alt.Chart(alt.Data(values=[{"x": 1}, {"x": 2}]))
+        .mark_point()
+        .encode(x="x:Q")
+        .properties(**properties)
+    )
     bundle = chart._repr_mimebundle_()
 
     assert len(opened_urls) == 1
@@ -51,7 +62,7 @@ def test_chart_is_written_to_html_file(opened_urls):
         "name": path.name.startswith("positron_altair_") and path.suffix == ".html",
         "embeds": "vegaEmbed(" in html and f"vega-lite@{alt.VEGALITE_VERSION}" in html,
         "fills": html.count(FILL_PANE_HEAD) == 1 and f"{FILL_PANE_HEAD}</head>" in html,
-    } == {"renderer": RENDERER_NAME, "bundle": {}, "name": True, "embeds": True, "fills": True}
+    } == {"renderer": RENDERER_NAME, "bundle": {}, "name": True, "embeds": True, "fills": fills}
 
 
 def test_user_renderer_is_kept():

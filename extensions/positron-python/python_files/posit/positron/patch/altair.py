@@ -28,10 +28,14 @@ RENDERER_NAME = "positron"
 
 # Added to the page's <head> so charts with `height="container"` fill the Plots pane (#4892).
 # Vega marks these charts `fit-y`, on `.vega-embed` or, when the actions menu shows, on
-# `.chart-wrapper`.
+# `.chart-wrapper`. Vega also marks fixed-size charts with `autosize="fit"` the same way, so
+# the renderer adds this only to charts with `height="container"`.
 #
 # - Height: only the elements above the chart get a height, and the body loses its margin,
 #   which would otherwise add a scrollbar.
+# - Stacked controls: Altair's page makes `.vega-embed` a flex row, keyed on the chart id, so
+#   overriding it needs !important. Without the actions menu the controls are its direct child
+#   and would sit beside the chart at its full height.
 # - Block marks: an inline chart sits on the text baseline and overflows by a few pixels; the
 #   scrollbar that adds takes width from the chart.
 # - Actions button: Altair keeps it in the layout, but it is added after Vega first measures,
@@ -45,7 +49,8 @@ RENDERER_NAME = "positron"
 #   (`.vega-bindings`, empty when there are none) inside that same container, so the controls
 #   would be pushed out of view (#17458). The script shrinks the container by the controls'
 #   height and fires a window resize, the only event on which Vega measures the container
-#   again. A no-op animation on the controls signals when they appear.
+#   again. A no-op animation on the controls signals when they appear. The chart keeps a
+#   minimum height, so a short pane scrolls instead of hiding the chart.
 FILL_PANE_HEAD = """
   <style>
     :has(.vega-embed.fit-y, .chart-wrapper.fit-y),
@@ -57,6 +62,9 @@ FILL_PANE_HEAD = """
     }
     .fit-y > .marks {
       display: block;
+    }
+    .vega-embed.fit-y {
+      display: block !important;
     }
     .fit-x.fit-y:has(> .marks):not(:has(> .vega-bindings:not(:empty))) {
       overflow: hidden;
@@ -84,7 +92,7 @@ FILL_PANE_HEAD = """
       new ResizeObserver(() => {
         const style = getComputedStyle(bindings);
         const height = bindings.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
-        chart.style.height = 'calc(100% - ' + height + 'px)';
+        chart.style.height = 'max(150px, 100% - ' + height + 'px)';
         window.dispatchEvent(new Event('resize'));
       }).observe(bindings);
     });
@@ -115,7 +123,9 @@ def positron_altair_renderer(spec: dict[str, Any], **metadata: Any) -> dict[str,
         vegaembed_version=alt.VEGAEMBED_VERSION,
         vegalite_version=alt.VEGALITE_VERSION,
         embed_options=metadata.get("embed_options"),
-    ).replace("</head>", f"{FILL_PANE_HEAD}</head>", 1)
+    )
+    if spec.get("height") == "container":
+        html = html.replace("</head>", f"{FILL_PANE_HEAD}</head>", 1)
     with tempfile.NamedTemporaryFile(
         mode="w",
         suffix=".html",

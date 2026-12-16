@@ -25,7 +25,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { webviewMessageCodeString } from '../../positronWebviewPreloads/browser/notebookOutputUtils.js';
 import { handleWebviewLinkClicksInjection } from './downloadUtils.js';
-import { FILL_VIEWPORT_CSS } from './fillViewport.js';
+import { FILL_VIEWPORT_HEAD } from './fillViewport.js';
 
 /**
  * Processed bundle of information about a message and how to render it for a webview.
@@ -334,7 +334,7 @@ export class PositronNotebookOutputWebviewService implements IPositronNotebookOu
 		}
 	</style>
 	${PositronNotebookOutputWebviewService.CssAddons}
-	${fillViewport ? FILL_VIEWPORT_CSS : ''}
+	${fillViewport ? FILL_VIEWPORT_HEAD : ''}
 	<script>
 		window.prompt = (message, _default) => {
 			return _default ?? 'Untitled';
