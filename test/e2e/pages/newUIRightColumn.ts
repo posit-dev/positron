@@ -18,7 +18,7 @@ const VIEWS_LIST = '.positron-views-list';
 const VIEW_GROUP_IN_EDITOR_TAB = '.positron-view-group-editor';
 const EDITOR_AREA = '[id="workbench.parts.editor"]';
 const TITLE_BAR = '[id="workbench.parts.titlebar"]';
-const SIDE_BAR_VIEW_HEADER = '.part.sidebar .pane-header';
+const COLUMN_VIEW_HEADER = '.part.auxiliarybar .pane-header';
 const EDITOR_AREA_WITH_FOCUS = '.part.editor:focus-within';
 
 const PROBLEMS_STATUS_BAR_ENTRY = '[id="status.problems"]';
@@ -70,8 +70,8 @@ export class NewUIRightColumn {
 	/** The Views button in the title bar. It opens the Views menu. */
 	get viewsButton(): Locator { return this.code.driver.currentPage.locator(TITLE_BAR).getByRole('button', { name: 'Views', exact: true }); }
 
-	/** The headers of the views in the side bar's open view group. */
-	get sideBarViewHeaders(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR_VIEW_HEADER); }
+	/** The headers of the views in the right column's tab groups. */
+	get columnViewHeaders(): Locator { return this.code.driver.currentPage.locator(COLUMN_VIEW_HEADER); }
 
 	/** The content of a view group that shows in an editor tab. */
 	get viewGroupInEditorTab(): Locator { return this.code.driver.currentPage.locator(VIEW_GROUP_IN_EDITOR_TAB); }

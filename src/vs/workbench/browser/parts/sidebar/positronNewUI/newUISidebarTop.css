@@ -13,7 +13,7 @@
 	padding: 10px 8px 4px 8px;
 }
 
-/* A plain row, like the view rows under it. */
+/* A plain row. */
 .positron-new-ui-sidebar-top .positron-new-ui-command-palette {
 	display: flex;
 	align-items: center;
@@ -53,9 +53,4 @@
 	flex-shrink: 0;
 	color: var(--vscode-descriptionForeground);
 	font-size: 11px;
-}
-
-/* The row sits close above the view rows. viewListHeight counts 8px here. */
-.positron-new-ui-header .positron-new-ui-view-list {
-	margin-top: 4px;
 }

@@ -14,6 +14,9 @@ import { Categories } from '../../../../platform/action/common/actionCommonCateg
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { ViewContainerLocation } from '../../../common/views.js';
 import { SideBarVisibleContext } from '../../../common/contextkeys.js';
+// --- Start Positron ---
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+// --- End Positron ---
 
 registerAction2(class extends Action2 {
 
@@ -56,6 +59,15 @@ export class FocusSideBarAction extends Action2 {
 		if (!layoutService.isVisible(Parts.SIDEBAR_PART)) {
 			layoutService.setPartHidden(false, Parts.SIDEBAR_PART);
 		}
+
+		// --- Start Positron ---
+		// With the New UI on, the side bar shows the folder list, which the
+		// layout service knows how to focus.
+		if (isNewUIEnabled()) {
+			layoutService.focusPart(Parts.SIDEBAR_PART);
+			return;
+		}
+		// --- End Positron ---
 
 		// Focus into active viewlet
 		const viewlet = paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar);

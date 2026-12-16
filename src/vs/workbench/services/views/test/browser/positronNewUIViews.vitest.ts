@@ -168,9 +168,30 @@ describe('ViewDescriptorService with the New UI', () => {
 
 			expect({ off, on }).toEqual({ off: rightColumnOwn.id, on: console.id });
 		});
+
+		it('the side bar has a default view group only with the setting off', () => {
+			const files = registerDefault('files', ViewContainerLocation.Sidebar, -100);
+
+			const windowOff = createService(false);
+			const off = windowOff.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id;
+			windowOff.dispose();
+			const on = createService(true).getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id;
+
+			expect({ off, on }).toEqual({ off: files.id, on: undefined });
+		});
 	});
 
 	describe('with the New UI on', () => {
+		it('shows a side bar view group in the right column', () => {
+			const service = createService(true);
+
+			expect({
+				location: service.getViewContainerLocation(sidebarContainer),
+				inRightColumn: service.getViewContainersByLocation(ViewContainerLocation.AuxiliaryBar).includes(sidebarContainer),
+				inSideBar: service.getViewContainersByLocation(ViewContainerLocation.Sidebar).includes(sidebarContainer),
+			}).toEqual({ location: ViewContainerLocation.AuxiliaryBar, inRightColumn: true, inSideBar: false });
+		});
+
 		it('shows a bottom panel view group in the right column', () => {
 			const service = createService(true);
 

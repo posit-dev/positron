@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../nls.js';
+import { POSITRON_DATA_CONNECTIONS_VIEW_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { DEBUG_CONSOLE_CONTAINER_ID, HELP_CONTAINER_ID, HISTORY_CONTAINER_ID, OUTPUT_CONTAINER_ID, PLOTS_CONTAINER_ID, PORTS_CONTAINER_ID, PROBLEMS_CONTAINER_ID, SESSION_CONTAINER_ID, VIEWER_CONTAINER_ID } from './newUIViewGroupEditors.js';
 import { DEBUG_CONTAINER_ID, PACKAGES_CONTAINER_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, TESTING_CONTAINER_ID } from './newUIViewGroups.js';
 
@@ -49,7 +50,7 @@ export type ViewsMenuGroupId = 'project' | 'runCode' | 'dataAndResults' | 'findA
 const MENU_GROUPS: ReadonlyArray<{ readonly id: ViewsMenuGroupId; readonly viewGroupIds: readonly string[] }> = [
 	{ id: 'project', viewGroupIds: [FILES_CONTAINER_ID, SEARCH_CONTAINER_ID, SCM_CONTAINER_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, PACKAGES_CONTAINER_ID, REFACTOR_PREVIEW_CONTAINER_ID] },
 	{ id: 'runCode', viewGroupIds: [CONSOLE_CONTAINER_ID, TERMINAL_CONTAINER_ID, HISTORY_CONTAINER_ID, PORTS_CONTAINER_ID] },
-	{ id: 'dataAndResults', viewGroupIds: [SESSION_CONTAINER_ID, PLOTS_CONTAINER_ID, VIEWER_CONTAINER_ID] },
+	{ id: 'dataAndResults', viewGroupIds: [SESSION_CONTAINER_ID, PLOTS_CONTAINER_ID, VIEWER_CONTAINER_ID, POSITRON_DATA_CONNECTIONS_VIEW_ID] },
 	{ id: 'findAndFixProblems', viewGroupIds: [PROBLEMS_CONTAINER_ID, OUTPUT_CONTAINER_ID, DEBUG_CONTAINER_ID, DEBUG_CONSOLE_CONTAINER_ID, TESTING_CONTAINER_ID, TEST_RESULTS_CONTAINER_ID] },
 	{ id: 'getHelp', viewGroupIds: [HELP_CONTAINER_ID, POSIT_ASSISTANT_CONTAINER_ID] },
 	{ id: 'share', viewGroupIds: [POSIT_PUBLISHER_CONTAINER_ID, POSIT_PUBLISHER_LOGS_CONTAINER_ID] },

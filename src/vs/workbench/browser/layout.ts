@@ -914,7 +914,12 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		};
 
 		// Sidebar View Container To Restore
-		if (this.isVisible(Parts.SIDEBAR_PART)) {
+		// --- Start Positron ---
+		// With the New UI on, the side bar shows the folder list, never a view
+		// group, so it has nothing to restore and never hides for want of one.
+		// if (this.isVisible(Parts.SIDEBAR_PART)) {
+		if (this.isVisible(Parts.SIDEBAR_PART) && !isNewUIEnabled()) {
+			// --- End Positron ---
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
@@ -1460,6 +1465,13 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 				break;
 			}
 			case Parts.SIDEBAR_PART: {
+				// --- Start Positron ---
+				// With the New UI on, the side bar shows the folder list.
+				if (isNewUIEnabled()) {
+					(this.getPart(Parts.SIDEBAR_PART) as SidebarPart).positronFocusFolderList();
+					break;
+				}
+				// --- End Positron ---
 				this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
 				break;
 			}
@@ -2180,6 +2192,13 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			return; // return: leaving maximised auxiliary bar made this part visible
 		}
 
+		// --- Start Positron ---
+		// With the New UI on, the side bar holds the folder list, not a view group.
+		// If the list has focus as the side bar hides, move focus out of it, as
+		// upstream does for a view group below.
+		const positronFolderListHadFocus = isNewUIEnabled() && hidden && this.hasFocus(Parts.SIDEBAR_PART);
+		// --- End Positron ---
+
 		this.stateModel.setRuntimeValue(LayoutStateKeys.SIDEBAR_HIDDEN, hidden);
 
 		// Adjust CSS
@@ -2191,6 +2210,17 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Propagate to grid
 		this.workbenchGrid.setViewVisible(this.sideBarPartView, !hidden);
+
+		// --- Start Positron ---
+		if (isNewUIEnabled()) {
+			// The side bar never opens a view group with the New UI on. The saved
+			// one would open in the right column and bring back a closed tab.
+			if (positronFolderListHadFocus && !this.isAuxiliaryBarMaximized()) {
+				this.focusPanelOrEditor();
+			}
+			return;
+		}
+		// --- End Positron ---
 
 		// If sidebar becomes hidden, also hide the current active Viewlet if any
 		if (hidden && this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)) {

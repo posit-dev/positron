@@ -16,7 +16,7 @@ test.use({
 	}
 });
 
-const BUILT_IN_VIEW_GROUPS = ['Session', 'Help', 'Plots', 'Viewer', 'History', 'Outline', 'Timeline', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports', 'Run and Debug', 'Packages', 'Testing'];
+const BUILT_IN_VIEW_GROUPS = ['Files', 'Search', 'Source Control', 'Session', 'Help', 'Plots', 'Viewer', 'Data Connections', 'History', 'Outline', 'Timeline', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports', 'Run and Debug', 'Packages', 'Testing'];
 
 test.describe('New UI: Right Column Tabs', {
 	tag: [tags.LAYOUTS]
@@ -75,32 +75,33 @@ test.describe('New UI: Right Column Tabs', {
 			for (const heading of ['Project', 'Run Code', 'Data and Results', 'Find and Fix Problems', 'Get Help']) {
 				await expect(rightColumn.viewsList.getByRole('heading', { name: heading })).toBeVisible();
 			}
-			// Ports gets its view after startup, so its place among the rows is not fixed.
-			await expect.poll(async () => (await rightColumn.viewsListRows.allTextContents()).sort()).toEqual([...BUILT_IN_VIEW_GROUPS].sort());
+			// Ports gets its view after startup, so its place among the rows is not fixed. Extensions
+			// add rows of their own, which differ from one machine to the next.
+			await expect.poll(async () => await rightColumn.viewsListRows.allTextContents()).toEqual(expect.arrayContaining(BUILT_IN_VIEW_GROUPS));
 		});
 
 		await test.step('Arrow keys, Home and End move between rows', async () => {
 			await rightColumn.viewsListRows.first().focus();
+			await expect(rightColumn.viewsListRow('Files')).toBeFocused();
 			await page.keyboard.press('ArrowDown');
-			await expect(rightColumn.viewsListRow('Timeline')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Search')).toBeFocused();
 			await page.keyboard.press('End');
-			await expect(rightColumn.viewsListRow('Help')).toBeFocused();
+			await expect(rightColumn.viewsListRows.last()).toBeFocused();
 			await page.keyboard.press('ArrowUp');
-			await expect(rightColumn.viewsListRow('Testing')).toBeFocused();
+			await expect(rightColumn.viewsListRows.nth(-2)).toBeFocused();
 			await page.keyboard.press('Home');
-			await expect(rightColumn.viewsListRow('Outline')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Files')).toBeFocused();
 		});
 
 		await test.step('Enter opens the focused row as a tab', async () => {
-			await page.keyboard.press('End');
 			await page.keyboard.press('Enter');
-			await rightColumn.expectOpenTabs(['Help']);
-			await rightColumn.expectActiveTab('Help');
+			await rightColumn.expectOpenTabs(['Files']);
+			await rightColumn.expectActiveTab('Files');
 			await expect(rightColumn.viewsList).toBeHidden();
 		});
 
 		await test.step('A click opens a row as a tab', async () => {
-			await rightColumn.closeTab('Help');
+			await rightColumn.closeTab('Files');
 			await rightColumn.openFromViewsList('Console');
 			await rightColumn.expectOpenTabs(['Console']);
 		});
@@ -220,10 +221,13 @@ test.describe('New UI: Right Column Tabs', {
 	test('Outline and Timeline open in the right column and leave Files', async ({ app, openFile }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
-		await test.step('Files in the side bar holds only the folder tree', async () => {
-			await expect(rightColumn.sideBarViewHeaders).toHaveCount(1);
+		await test.step('Files opens as a tab that holds only the folder tree', async () => {
+			await rightColumn.closeAllTabs();
+			await rightColumn.pickFromViewsMenu('Files');
+			await rightColumn.expectOpenTabs(['Files']);
+			await expect(rightColumn.columnViewHeaders).toHaveCount(1);
 			// The header is hidden while Files holds one view, so read its label, not its accessible name.
-			await expect(rightColumn.sideBarViewHeaders).toHaveAttribute('aria-label', /^Explorer Section/);
+			await expect(rightColumn.columnViewHeaders).toHaveAttribute('aria-label', /^Explorer Section/);
 		});
 
 		await test.step('Outline opens as a tab and shows the outline of the open file', async () => {

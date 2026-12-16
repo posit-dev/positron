@@ -6,9 +6,10 @@
 import './media/positronViewsList.css';
 
 // React.
-import { MutableRefObject } from 'react';
+import { CSSProperties, MutableRefObject } from 'react';
 
 // Other dependencies.
+import { asCSSUrl } from '../../../base/browser/cssValue.js';
 import { PositronReactRenderer } from '../../../base/browser/positronReactRenderer.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../base/common/themables.js';
@@ -19,8 +20,20 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../common/view
 import { AI_ENABLED_KEY, isAIEnabled } from '../../services/positronNewUI/common/newUISetup.js';
 import { groupViewsMenuItems, ViewsMenuItem } from '../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { keepWheelFromWorkbench } from '../positronWorkbenchWheel.js';
-import { RowIcon } from './sidebar/positronNewUI/newUIViewList.js';
 import { useListArrowKeys } from './sidebar/positronNewUI/useListArrowKeys.js';
+
+/** Draws a view group's icon. Extensions give a URI, drawn as a mask in the text color. */
+const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
+	if (ThemeIcon.isThemeIcon(icon)) {
+		return <span aria-hidden='true' className={`positron-new-ui-row-icon ${ThemeIcon.asClassName(icon)}`} />;
+	}
+	if (URI.isUri(icon)) {
+		const url = asCSSUrl(icon);
+		const style: CSSProperties = { maskImage: url, WebkitMaskImage: url };
+		return <span aria-hidden='true' className='positron-new-ui-row-icon uri-icon' style={style} />;
+	}
+	return <span aria-hidden='true' className='positron-new-ui-row-icon' />;
+};
 
 /** A row for one view group. */
 export interface PositronViewsListRow extends ViewsMenuItem {

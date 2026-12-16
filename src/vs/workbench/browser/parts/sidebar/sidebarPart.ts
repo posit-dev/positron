@@ -85,7 +85,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 	private readonly primarySideBarSashClassDisposable = this._register(new MutableDisposable());
 	// --- Start Positron ---
-	/** The view rows header and the footer row, while the New UI is on. */
+	/** The Command Palette row, the folder list and the footer row, while the New UI is on. */
 	private positronNewUIAreas: NewUISidebarAreas | undefined;
 	// --- End Positron ---
 
@@ -109,13 +109,14 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		super(
 			Parts.SIDEBAR_PART,
 			// --- Start Positron ---
-			// The New UI sizes the header and footer areas itself, and keeps its
-			// own last active tab.
+			// The New UI sizes the header and footer areas itself, shows no
+			// title row, and keeps its own last active tab.
 			// { hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			{
 				hasTitle: true,
 				trailingSeparator: false,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
+				titleHeight: () => this.positronNewUIAreas ? 0 : undefined,
 				headerHeight: () => this.positronNewUIAreas?.headerHeight,
 				footerHeight: () => this.positronNewUIAreas?.footerHeight,
 			},
@@ -168,15 +169,21 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		super.create(parent);
 
 		// With the New UI on, the activity bar is hidden, so the header and
-		// footer areas are free. The view rows and the footer row go there.
-		if (isNewUIEnabled()) {
-			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas, this.contentArea, this));
+		// footer areas are free. The Command Palette row and the footer row go
+		// there. Every view group shows in the right column, so the content
+		// area shows the folder list instead.
+		if (isNewUIEnabled() && this.contentArea) {
+			const areas = this._register(this.instantiationService.createInstance(NewUISidebarAreas, this.contentArea));
 			this.positronNewUIAreas = areas;
 			parent.classList.add(NEW_UI_SIDEBAR_CLASS);
 			this.setHeaderArea(areas.header);
 			this.setFooterArea(areas.footer);
-			this._register(areas.onDidChangeHeight(() => this.positronRelayout()));
 		}
+	}
+
+	/** Moves keyboard focus into the folder list. Does nothing with the New UI off. */
+	positronFocusFolderList(): void {
+		this.positronNewUIAreas?.focus();
 	}
 	// --- End Positron ---
 
@@ -235,6 +242,14 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		}
 
 		super.layout(width, height, top, left);
+
+		// --- Start Positron ---
+		// The folder list fills the content area while the New UI is on.
+		if (this.positronNewUIAreas && this.contentDimension) {
+			const contentSize = this.layoutContents(this.contentDimension.width, this.contentDimension.height).contentSize;
+			this.positronNewUIAreas.layoutContent(contentSize.height, contentSize.width);
+		}
+		// --- End Positron ---
 	}
 
 	override setBoundarySashes(sashes: IBoundarySashes): void {
@@ -369,9 +384,9 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	async focusActivityBar(): Promise<void> {
 		// --- Start Positron ---
 		// The New UI hides the activity bar, and showing it here would write the
-		// user's activity bar setting. Focus the selected view row instead.
+		// user's activity bar setting. Focus the folder list instead.
 		if (isNewUIEnabled()) {
-			this.positronNewUIAreas?.focusSelectedRow();
+			this.positronNewUIAreas?.focus();
 			return;
 		}
 		// --- End Positron ---
