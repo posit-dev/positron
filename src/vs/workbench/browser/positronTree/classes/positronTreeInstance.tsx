@@ -605,12 +605,8 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 	 */
 	async toggle(id: string): Promise<void> {
 		if (this._errors.has(id)) {
-			const node = this._findNode(id);
-			if (node !== undefined && node.hasChildren) {
-				this._expanded.add(id);
-				await this._fetchChildren(node);
-				return;
-			}
+			await this._retryFailedLoad(id);
+			return;
 		}
 
 		if (this._expanded.has(id)) {
@@ -618,6 +614,29 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 		} else {
 			await this.expand(id);
 		}
+	}
+
+	/**
+	 * Fetches the children of a node in the error state again. A reload of the node that is in
+	 * flight is waited for first, since it can clear the error itself. The retry then puts the
+	 * node back to collapsed and unloaded and goes through expand(), so a subclass that overrides
+	 * expand() runs for the retry as it does for a first expand.
+	 */
+	private async _retryFailedLoad(id: string): Promise<void> {
+		await this._pendingReloadAll;
+		await this._pendingReloads.get(id);
+		if (!this._errors.has(id)) {
+			return;
+		}
+
+		const node = this._findNode(id);
+		if (node === undefined || !node.hasChildren) {
+			return;
+		}
+
+		this._expanded.delete(id);
+		this._dropLoadedChildren(id);
+		await this.expand(id);
 	}
 
 	isExpanded(id: string): boolean {

@@ -1558,6 +1558,27 @@ describe('DataConnectionsTreeInstance', () => {
 		});
 	});
 
+	it('reports a notification again when a retry from the error twisty fails again', async () => {
+		const connectError = new Error('boom');
+		const { tree, notificationError } = createTree(
+			false, [], undefined, undefined, undefined, connectError);
+		await tree.refresh();
+		await tree.expand(ENTRY_ID);
+
+		await tree.toggle(ENTRY_ID);
+
+		expect({
+			notified: notificationError.mock.calls,
+			expandState: tree.visibleNodes[0].expandState,
+		}).toEqual({
+			notified: [
+				['Could not expand \'Test Connection\': boom'],
+				['Could not expand \'Test Connection\': boom'],
+			],
+			expandState: 'error',
+		});
+	});
+
 	it('fetches a failed node again when it is collapsed and expanded', async () => {
 		let tablesFail = true;
 		const { tree } = createTreeOverNodes(

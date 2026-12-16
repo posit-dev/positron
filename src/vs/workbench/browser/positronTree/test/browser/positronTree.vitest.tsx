@@ -419,6 +419,73 @@ describe('PositronTreeInstance', () => {
 		}).toEqual({ expanded: false, loadedChildren: false });
 	});
 
+	it('toggling a node in the error state retries through expand', async () => {
+		// Subclasses hook expand() (Data Connections reports the failure there), so the retry
+		// must reach it as a first expand does.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const expanded: string[] = [];
+		class RecordingTree extends PositronTreeInstance<DemoNode> {
+			override async expand(id: string): Promise<void> {
+				expanded.push(id);
+				await super.expand(id);
+			}
+		}
+
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const tree = new RecordingTree({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(tree);
+		await tree.refresh();
+		await tree.expand('r0');
+
+		await tree.toggle('r0');
+
+		expect({
+			expanded,
+			isExpanded: tree.isExpanded('r0'),
+			error: tree.getError('r0'),
+			fetches: getChildren.mock.calls.length,
+		}).toEqual({ expanded: ['r0', 'r0'], isExpanded: true, error: undefined, fetches: 2 });
+	});
+
+	it('toggling a node in the error state while it reloads waits for the reload instead of fetching again', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const pending = deferred<readonly TreeNode<DemoNode>[]>();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockReturnValueOnce(pending.promise);
+		const tree = new PositronTreeInstance<DemoNode>({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(tree);
+		await tree.refresh();
+		await tree.expand('r0');
+
+		// The node is in the error state and a reload of it is in flight when the user clicks.
+		const reload = tree.reload('r0');
+		const toggle = tree.toggle('r0');
+		pending.resolve([leaf('r0.0')]);
+		await Promise.all([reload, toggle]);
+
+		expect({
+			fetches: getChildren.mock.calls.length,
+			isExpanded: tree.isExpanded('r0'),
+			error: tree.getError('r0'),
+			children: tree.hasLoadedChildren('r0'),
+		}).toEqual({ fetches: 2, isExpanded: true, error: undefined, children: true });
+	});
+
 	it('reload caps how many getChildren calls run at once while restoring', async () => {
 		// A root with more expanded children than the concurrency cap, so the restore has to
 		// queue rather than fire them all at once.
