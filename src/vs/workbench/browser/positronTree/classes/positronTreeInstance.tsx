@@ -598,7 +598,21 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 		this._rebuildProjection();
 	}
 
+	/**
+	 * Toggles a node between expanded and collapsed. A node whose children failed to load shows
+	 * the error twisty, labeled "Expand", and can still be in the expanded set. Toggling such a
+	 * node retries the fetch, rather than collapsing it, so one click does what the label says.
+	 */
 	async toggle(id: string): Promise<void> {
+		if (this._errors.has(id)) {
+			const node = this._findNode(id);
+			if (node !== undefined && node.hasChildren) {
+				this._expanded.add(id);
+				await this._fetchChildren(node);
+				return;
+			}
+		}
+
 		if (this._expanded.has(id)) {
 			this.collapse(id);
 		} else {
