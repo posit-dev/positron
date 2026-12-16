@@ -62,15 +62,24 @@ ensure_connect_token() {
   # which hid the module environments from the session user and failed the
   # @:environment-modules tests. `mv` below preserves the 0600 mode.
   # Correct command (no --secret)
-  if ! ( umask 077; rsconnect bootstrap --server "${connect_url}" --raw > "$tmp_file" ); then
-    log_error "rsconnect bootstrap failed"
-    # optional: print tool version for debugging
-    rsconnect --version || true
-    return 1
-  fi
+  # With --raw, rsconnect prints a blank line and exits 0 on a non-200 answer.
+  local attempt
+  for attempt in {1..5}; do
+    if ! ( umask 077; rsconnect bootstrap --server "${connect_url}" --raw > "$tmp_file" ); then
+      log_error "rsconnect bootstrap failed"
+      # optional: print tool version for debugging
+      rsconnect --version || true
+      return 1
+    fi
+    if grep -q '[^[:space:]]' "$tmp_file"; then
+      break
+    fi
+    echo "Connect returned no API key (attempt ${attempt} of 5)"
+    sleep 3
+  done
 
-  # sanity-check non-empty
-  if ! [ -s "$tmp_file" ]; then
+  if ! grep -q '[^[:space:]]' "$tmp_file"; then
+    rm -f "$tmp_file"
     log_error "rsconnect returned empty token"
     return 1
   fi
