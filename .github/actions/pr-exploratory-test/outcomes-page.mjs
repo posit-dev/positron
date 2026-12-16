@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { REPO_URL, SEVERITY_LABEL } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { escapeHtml, safeUrl } from '../../../.claude/skills/exploratory-test/renderer/shared/text.mjs';
-import { accordion, day, FONTS, footer, inlineJson, inlineScript, PAGES, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
+import { accordion, barColumns, barKey, day, fitsLabel, FONTS, footer, inlineJson, inlineScript, PAGES, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
 
 export { resolveRange, runUrl };
 
@@ -29,7 +29,12 @@ export const OUTCOMES = [
 	{ key: 'no-paths', label: 'No files named', group: 'open', def: 'The finding names no file, so main couldn\'t be checked.', brief: 'No files named, so main couldn\'t be checked.' },
 	{ key: 'on-main', label: 'Already on main', group: 'on-main', def: 'The bug was already on main before this PR, so the PR didn\'t cause it. If the PR fixed it anyway, it counts as Fixed in the PR.', brief: 'The bug was on main before this PR.' },
 ];
-const FILTERS = [['fixed', 'Fixed'], ['filed', 'Filed as issue'], ['wont-fix', 'Won\'t fix'], ['not', 'Not fixed'], ['didnt-ship', 'Not merged'], ['open', 'No outcome yet'], ['on-main', 'Already on main']];
+// What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Can't tell". The ? panel and each finding keep them apart.
+const SHOWN_AS = { 'unclear': 'cant-tell', 'no-paths': 'cant-tell' };
+const SHOWN = OUTCOMES.flatMap(o => o.key === 'unclear'
+	? [{ key: 'cant-tell', label: 'Can\'t tell', group: 'cant-tell', def: 'A check failed, the model couldn\'t say, or the finding names no file, so main couldn\'t be checked.', brief: 'Couldn\'t tell from the diff, or no files named.' }]
+	: SHOWN_AS[o.key] ? [] : [o]);
+const FILTERS = [['fixed', 'Fixed'], ['filed', 'Filed as issue'], ['wont-fix', 'Won\'t fix'], ['not', 'Not fixed'], ['didnt-ship', 'Not merged'], ['open', 'PR still open'], ['cant-tell', 'Can\'t tell'], ['on-main', 'Already on main']];
 const DECIDED_BY = {
 	'diff+model': 'The diff, read by the model',
 	'issue+model': 'A matching issue, confirmed by the model',
@@ -69,15 +74,15 @@ const codeSpans = text => escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1</code
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const isFixed = r => r.outcome === 'fixed-in-pr' || r.outcome === 'fixed-later';
 // Outcomes in the % fixed; the rest are counted apart.
-const isCounted = o => o.group !== 'open' && o.group !== 'didnt-ship' && o.group !== 'on-main';
+const isCounted = o => !['open', 'cant-tell', 'didnt-ship', 'on-main'].includes(o.group);
 // A finding that also happened on main is shown apart, unless the PR fixed it anyway: that fix still counts.
 const onMainFixedInPr = r => r.origin === 'inherited' && r.outcome === 'fixed-in-pr';
-const bucketOf = r => r.origin === 'inherited' && !onMainFixedInPr(r) ? 'on-main' : r.outcome;
+const bucketOf = r => r.origin === 'inherited' && !onMainFixedInPr(r) ? 'on-main' : SHOWN_AS[r.outcome] ?? r.outcome;
 
 /** Counts for `rows`; rows marked `dupOf` are dropped first. */
 export function summarize(rows) {
 	const own = rows.filter(r => !r.dupOf);
-	const counts = Object.fromEntries(OUTCOMES.map(o => [o.key, own.filter(r => bucketOf(r) === o.key).length]));
+	const counts = Object.fromEntries(SHOWN.map(o => [o.key, own.filter(r => bucketOf(r) === o.key).length]));
 	const fixed = counts['fixed-in-pr'] + counts['fixed-later'];
 	const counted = fixed + counts['filed-issue'] + counts['wont-fix'] + counts['not-fixed'];
 	return { total: own.length, counts, fixed, counted, notCounted: own.length - counted };
@@ -94,24 +99,36 @@ export function splitEvidence(evidence) {
 	return { where: m[1], commits: m[1] === 'issue' ? [] : m[2].match(/\b[0-9a-f]{7,40}\b/g) ?? [], issue, text: text.slice(m[0].length) };
 }
 
-/** The big bar's segments, leaving out outcomes with none, each a link to its evidence. Narrow ones show their label only on hover. */
+/** The big bar's segments, leaving out outcomes with none, each a link to its evidence. Those whose label doesn't fit show only the count. */
 function segments(s) {
-	return OUTCOMES.filter(o => s.counts[o.key]).map(o => {
+	const present = SHOWN.filter(o => s.counts[o.key]);
+	const k = present.filter(isCounted).length;
+	const split = k > 0 && k < present.length;
+	return present.map((o, i) => {
 		const n = s.counts[o.key];
-		return `<a class="seg o-${o.key}" href="#evidence" data-filter="${o.group}" data-key="${o.key}" aria-label="${n} ${o.label}, show these findings">${n}${n / s.total >= 0.2 ? `<span>${o.label}</span>` : ''}</a>`;
+		// The first not-counted segment starts after the spacer column, and rounds its own left corners.
+		const start = split && i === k ? ` g2" style="grid-column-start:${k + 2}` : '';
+		const cls = `seg o-${o.key}${isCounted(o) ? '' : ' nc'}${fitsLabel(o.label, n, s.total, present.length, split) ? ' fit' : ''}${start}`;
+		return `<a class="${cls}" href="#evidence" data-filter="${o.group}" data-key="${o.key}" aria-label="${n} ${o.label}, show these findings"><span class="cnt">${n}</span><span class="lbl">${o.label}</span></a>`;
 	}).join('');
 }
 
 /** "Not merged" as it reads mid-sentence; "PR still open" keeps its capitals. */
 const lower = label => label.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
 
-/** A severity or PR row's bar, `max` being the section's largest row: counted outcomes flush, then one tail for the rest, dashed while `open`. */
-function splitBar(rows, max, open) {
+/** A By PR tail's style, after what it holds: dashed while the PR is open, outlined when all of it is Not merged, else a plain grey. */
+function prTail(rows) {
+	const rest = SHOWN.filter(o => !isCounted(o) && summarize(rows).counts[o.key]).map(o => o.key);
+	return rest.includes('pending') ? 'tail-open' : rest.length && rest.every(k => k === 'didnt-ship') ? 'tail-closed' : 'tail-mixed';
+}
+
+/** A severity or PR row's bar, `max` being the section's largest row: counted outcomes flush, then one tail for the rest, styled `tailCls`. */
+function splitBar(rows, max, tailCls = 'tail-rest') {
 	const s = summarize(rows);
-	const present = OUTCOMES.filter(o => s.counts[o.key]);
+	const present = SHOWN.filter(o => s.counts[o.key]);
 	const counted = present.filter(isCounted).map(o => ({ n: s.counts[o.key], cls: `o-${o.key}`, title: `${s.counts[o.key]} ${o.label}` }));
 	const rest = present.filter(o => !isCounted(o));
-	const tail = rest.length ? { n: s.notCounted, cls: open ? 'tail-open' : 'tail-rest', title: rest.map(o => `${s.counts[o.key]} ${lower(o.label)}`).join(SEP) } : null;
+	const tail = rest.length ? { n: s.notCounted, cls: tailCls, title: rest.map(o => `${s.counts[o.key]} ${lower(o.label)}`).join(SEP) } : null;
 	return `<div class="grow">${rowBar(counted, tail, s.total / max)}</div>`;
 }
 
@@ -131,12 +148,12 @@ function header(s) {
 
 function allBar(s) {
 	// Brackets and segments share the grid's columns, one per segment, so the brackets line up with the bar.
-	const present = OUTCOMES.filter(o => s.counts[o.key]);
-	const columns = present.map(o => `minmax(0, ${s.counts[o.key]}fr)`).join(' ');
+	const present = SHOWN.filter(o => s.counts[o.key]);
 	const k = present.filter(isCounted).length;
+	const columns = barColumns(present.map(o => s.counts[o.key]), k);
 	const brackets = [
 		k ? `<div class="bracket counted" style="grid-column:1 / span ${k}"><b>Outcome known</b><span>${s.counted}</span></div>` : '',
-		k < present.length ? `<div class="bracket not-counted" style="grid-column:${k + 1} / span ${present.length - k}"><b>Not counted</b><span>${s.notCounted}</span></div>` : '',
+		k < present.length ? `<div class="bracket not-counted" style="grid-column:${k ? k + 2 : 1} / span ${present.length - k}"><b>Not counted</b><span>${s.notCounted}</span></div>` : '',
 	].join('');
 	// A share of the known outcomes, or a bare count for the rest so denominators don't mix.
 	const details = present.map(o => {
@@ -151,7 +168,7 @@ ${howPanel()}
 <div class="all" style="grid-template-columns:${columns}">
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segments(s)}</div>
-<div class="under" aria-live="polite">${details}</div>
+<div class="under" aria-live="polite">${details}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fitsLabel(o.label, s.counts[o.key], s.total, present.length, k > 0 && k < present.length) })), k)}</div>
 </div>
 </section>`;
 }
@@ -195,7 +212,7 @@ function prRows(own) {
 	const max = Math.max(...sorted.map(([, list]) => list.length));
 	// The first PR_ROWS, then the rest behind "Show all".
 	const rows = sorted.map(([pr, list], i) =>
-		`<div class="grid-row pr"${i >= PR_ROWS ? ' data-more' : ''}><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="pct small">${plural(list.length, 'finding')}</span>${splitBar(list, max, list.some(r => r.outcome === 'pending'))}</div>`).join('\n');
+		`<div class="grid-row pr"${i >= PR_ROWS ? ' data-more' : ''}><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="pct small">${plural(list.length, 'finding')}</span>${splitBar(list, max, prTail(list))}</div>`).join('\n');
 	const more = sorted.length > PR_ROWS ? `<button type="button" class="show-all">Show all ${sorted.length} PRs</button>` : '';
 	const withFix = [...byPr.values()].filter(list => list.some(isFixed)).length;
 	return accordion('pr', 'By PR', `${plural(byPr.size, 'PR')}${SEP}${withFix} with fixes`, `${prLegend(sorted.map(([, list]) => list))}<div class="rows${more ? ' clip' : ''}">${rows}</div>${more}`);
@@ -204,15 +221,10 @@ function prRows(own) {
 /** By PR's key: the counted outcomes its rows show, then the tails they show. */
 function prLegend(lists) {
 	const all = summarize(lists.flat());
-	const items = OUTCOMES.filter(o => isCounted(o) && all.counts[o.key]).map(o => [`o-${o.key}`, o.label]);
-	const tails = lists.filter(list => summarize(list).notCounted);
-	const open = list => list.some(r => r.outcome === 'pending');
-	if (tails.some(open)) {
-		items.push(['tail-open', 'Not counted, PR still open']);
-	}
-	if (tails.some(list => !open(list))) {
-		items.push(['tail-rest', 'Not counted']);
-	}
+	const items = SHOWN.filter(o => isCounted(o) && all.counts[o.key]).map(o => [`o-${o.key}`, o.label]);
+	const tails = new Set(lists.filter(list => summarize(list).notCounted).map(prTail));
+	const names = [['tail-open', 'Not counted, PR still open'], ['tail-closed', 'Not counted, PR closed'], ['tail-mixed', 'Not counted']];
+	items.push(...names.filter(([cls]) => tails.has(cls)));
 	return `<ul class="pr-legend">${items.map(([cls, label]) => `<li><span class="lsw ${cls}" aria-hidden="true"></span>${label}</li>`).join('')}</ul>`;
 }
 
@@ -237,7 +249,7 @@ function findingRow(r, n) {
 	const issue = r.issue && issueUrl ? `<a class="chip" href="${escapeHtml(issueUrl)}">#${Number(r.issue.number)}${SEP}${escapeHtml(r.issue.state)}</a>`
 		: ev.issue ? `<a class="chip" href="${REPO_URL}/issues/${ev.issue}">#${ev.issue}</a>` : '';
 	const dl = [
-		bucketOf(r) === 'on-main' ? ['Outcome', escapeHtml(OUTCOMES.find(o => o.key === r.outcome)?.label ?? r.outcome ?? '')] : null,
+		bucketOf(r) === 'on-main' || bucketOf(r) === 'cant-tell' ? ['Outcome', escapeHtml(OUTCOMES.find(o => o.key === r.outcome)?.label ?? r.outcome ?? '')] : null,
 		['Decided by', DECIDED_BY[r.decidedBy] ? escapeHtml(DECIDED_BY[r.decidedBy]) : '&mdash;'],
 		ev.commits.length ? [ev.where === 'main' ? 'Commits on main' : 'Commits on the PR', ev.commits.map(c => `<a class="chip" href="${REPO_URL}/commit/${c}">${c}</a>`).join(' ')] : null,
 		issue ? ['Issue', issue] : null,
@@ -248,7 +260,7 @@ function findingRow(r, n) {
 	const triage = r.outcome === 'filed-issue' && issueNum ? `<a href="${PAGES.triage.url}?issue=${issueNum}">See its triage</a>` : '';
 	const links = [report ? `<a href="${escapeHtml(report)}${card}">Open report</a>` : '', `<a href="${REPO_URL}/pull/${pr}" data-pr="${pr}">Open PR</a>`, triage].join('');
 	return `<div class="finding" id="f${n}"><button type="button" class="row" aria-expanded="false" aria-controls="d${n}">`
-		+ `<span class="title"><span class="t" title="${escapeHtml(r.title)}">${codeSpans(r.title)}</span>${r.dupMaybe ? '<span class="maybe">Possible duplicate</span>' : ''}${r.origin === 'target' ? '<span class="maybe">Fix didn\'t hold</span>' : ''}${onMainFixedInPr(r) ? '<span class="maybe">Already on main</span>' : ''}${r.outcome === 'didnt-ship' && SHIP_REASON[r.decidedBy] ? `<span class="why">${SHIP_REASON[r.decidedBy]}</span>` : ''}${onMainNote(r, issueNum)}</span>`
+		+ `<span class="title"><span class="t" title="${escapeHtml(r.title)}">${codeSpans(r.title)}</span>${r.dupMaybe ? '<span class="maybe">Possible duplicate</span>' : ''}${r.origin === 'target' ? '<span class="maybe">Fix didn\'t hold</span>' : ''}${onMainFixedInPr(r) ? '<span class="maybe">Already on main</span>' : ''}${r.outcome === 'didnt-ship' && SHIP_REASON[r.decidedBy] ? `<span class="why">${SHIP_REASON[r.decidedBy]}</span>` : ''}${onMainNote(r, issueNum)}${bucketOf(r) === 'cant-tell' ? `<span class="why">${OUTCOMES.find(o => o.key === r.outcome).label}</span>` : ''}</span>`
 		+ `<span class="mono link" data-pr="${pr}">#${pr}</span><span class="sev">${escapeHtml(SEVERITY_LABEL[r.severity] ?? r.severity ?? '')}</span><span class="sign" aria-hidden="true">+</span></button>`
 		+ `<div class="detail" id="d${n}" hidden>${ev.text ? `<p class="ev">${codeSpans(ev.text)}</p>` : ''}<dl>${dl}</dl><div class="links">${links}</div></div></div>`;
 }
@@ -257,14 +269,14 @@ function evidence(own, s) {
 	let n = 0;
 	// Like By PR: the newest run first, then the newest PR, then the report's finding order.
 	const newestFirst = (a, b) => (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || b.pr - a.pr || a.finding - b.finding;
-	const groups = OUTCOMES.map(o => {
+	const groups = SHOWN.map(o => {
 		const items = own.filter(r => bucketOf(r) === o.key).sort(newestFirst);
 		return items.length
 			? `<div class="group" data-group="${o.group}"><div class="group-head"><h3><i class="o-${o.key}"></i>${o.label} <span class="n">${items.length}</span></h3><span class="brief">${escapeHtml(o.brief)}</span></div>`
 			+ `<div class="rows">${items.map(r => findingRow(r, ++n)).join('\n')}</div></div>`
 			: '';
 	}).join('\n');
-	const counts = { fixed: s.fixed, filed: s.counts['filed-issue'], 'wont-fix': s.counts['wont-fix'], not: s.counts['not-fixed'], 'didnt-ship': s.counts['didnt-ship'], 'on-main': s.counts['on-main'], open: s.notCounted - s.counts['didnt-ship'] - s.counts['on-main'] };
+	const counts = { fixed: s.fixed, filed: s.counts['filed-issue'], 'wont-fix': s.counts['wont-fix'], not: s.counts['not-fixed'], 'didnt-ship': s.counts['didnt-ship'], 'on-main': s.counts['on-main'], open: s.counts.pending, 'cant-tell': s.counts['cant-tell'] };
 	const filters = [`<button type="button" class="filter" data-filter="all" aria-pressed="true">All ${s.total}</button>`,
 	...FILTERS.filter(([k]) => counts[k]).map(([k, label]) => `<button type="button" class="filter" data-filter="${k}" aria-pressed="false">${label} ${counts[k]}</button>`)].join('');
 	const controls = `<div class="controls"><div role="group" aria-label="Filter by outcome">${filters}</div><button type="button" class="toggle-all">Expand all</button></div>`;
@@ -297,9 +309,9 @@ export function renderView(rows, { range }) {
 const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, splitBar, header, allBar, howPanel, severityRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, allBar, howPanel, severityRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
-	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
+	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
 ].join('\n');
 
@@ -313,6 +325,8 @@ const CSS = `
 .pr-legend li{display:flex;align-items:center;gap:6px}
 .lsw{width:12px;height:9px;border-radius:2px;box-sizing:border-box}
 .tail-open{background:#F5F4F0;color:#5A5751;border:1.5px dashed #B5B1A7}
+.tail-closed{background:#F5F4F0;color:#7A766F;border:1px solid #C9C5BB}
+.tail-mixed{background:#EFECE6;color:#7A766F}
 .rows.clip [data-more]{display:none}
 .rows.clip>:nth-child(${PR_ROWS}){border-bottom:0}
 .show-all{display:block;margin-top:12px;padding:0;border:0;background:transparent;color:#2F6B55;font:13px 'IBM Plex Sans',sans-serif;text-decoration:underline;cursor:pointer}.show-all:hover{color:#1F4D3D}
@@ -323,7 +337,9 @@ const CSS = `
 .o-pending{background:#F5F4F0;color:#5A5751;border:1.5px dashed #B5B1A7}
 .o-unclear{background:#E6E2D9;color:#5A5751}
 .o-no-paths{background:#E6E2D9;color:#5A5751}
-.o-didnt-ship{background:#F5F4F0;color:#5A5751;border:1.5px solid #B5B1A7}
+.o-cant-tell{background:#E6E2D9;color:#7A766F}
+.o-didnt-ship{background:#F5F4F0;color:#5A5751;border:1px solid #C9C5BB}
+.bar.big .seg.nc{font-weight:500}
 .o-on-main{background:#EFECE6;color:#7A766F}
 .o-wont-fix{background:#A89F91;color:#2B2A27}
 .how-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;border-top:1px solid #2B2A27}
@@ -420,6 +436,7 @@ const apply = (param, write) => {
 	closeCard();
 	$('.head').innerHTML = view.head;
 	$('.view').innerHTML = view.body;
+	fitBar();
 	setHow(howOpen);
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 	if (allPrs) { showAllPrs(); }
