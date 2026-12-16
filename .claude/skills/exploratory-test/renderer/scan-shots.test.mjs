@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
@@ -173,6 +173,17 @@ test('scanShots reports a shot OCR cannot read rather than skipping it', () => w
 		throw new Error('unreadable');
 	});
 	assert.deepEqual(results.map(r => r.status), ['unreadable']);
+}));
+
+// A Linux venv's lib64 links to lib: each image once, or removing it twice fails the scan.
+test('scanShots checks a shot reached through a linked folder once', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {
+	mkdirSync(join(dir, '.venv/lib'), { recursive: true });
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, '.venv/lib/bus.png'));
+	symlinkSync('lib', join(dir, '.venv/lib64'));
+	const results = await scanShots(dir, SECRETS, async () => {
+		throw new Error('unreadable');
+	});
+	assert.deepEqual(results.map(r => r.file), [join(dir, '.venv/lib/bus.png')]);
 }));
 
 test('scanShots calls a shot a leak when painting does not stop the key reading', () => withShots(['leak.png'], async dir => {
