@@ -1455,6 +1455,32 @@ describe('Positron - RuntimeSessionService', () => {
 			expect(session.metadata.workingDirectory, 'Working directory should be set for notebook sessions').toBe(workingDir);
 		});
 
+		it('a console session starts in the folder its caller passes', async () => {
+			const sessionId = await runtimeSessionService.startNewRuntimeSession(
+				runtime.runtimeId, sessionName, LanguageRuntimeSessionMode.Console, undefined,
+				startSource, RuntimeStartMode.Starting, true, { workingDirectory: '/work/b' });
+
+			expect(runtimeSessionService.getSession(sessionId)?.metadata.workingDirectory).toBe('/work/b');
+		});
+
+		it('a restart before the first start keeps the folder and owner the caller passed', async () => {
+			const failStart = runtimeSessionService.onWillStartSession(e => {
+				vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start'));
+			});
+			await expect(runtimeSessionService.startNewRuntimeSession(
+				runtime.runtimeId, sessionName, LanguageRuntimeSessionMode.Console, undefined,
+				startSource, RuntimeStartMode.Starting, true, { workingDirectory: '/work/b', owner: 'agent' })).rejects.toThrow('Session failed to start');
+			failStart.dispose();
+			const session = runtimeSessionService.activeSessions[0];
+			ctx.disposables.add(session);
+
+			await restartSession(session.sessionId);
+			const newSession = runtimeSessionService.activeSessions.find(candidate => candidate !== session);
+			ctx.disposables.add(newSession!);
+
+			expect({ folder: newSession?.metadata.workingDirectory, owner: newSession?.metadata.owner }).toEqual({ folder: '/work/b', owner: 'agent' });
+		});
+
 		it('working directory is default for console sessions even when notebook working directory is configured', async () => {
 			const workingDir = '/custom/working/directory';
 			configService.setUserConfiguration(NotebookSetting.workingDirectory, workingDir);

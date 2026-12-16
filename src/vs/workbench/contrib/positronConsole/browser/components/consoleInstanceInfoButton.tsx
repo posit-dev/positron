@@ -28,6 +28,7 @@ import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage
 import { language } from '../../../../../base/common/platform.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
 import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
+import { sessionStartFolderUri } from '../../../../services/positronNewUI/common/newUISessionList.js';
 
 const positronConsoleInfo = localize('positron.console.info.label', "Console Information");
 const localizeShowKernelOutputChannel = (channelName: string) => localize('positron.console.info.showKernelOutputChannel', "Show {0} Output Channel", channelName);
@@ -162,7 +163,9 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 
 	// A console started before sessions recorded their start folder starts in the first workspace folder.
 	const firstFolder = services.workspaceContextService.getWorkspace().folders.at(0);
-	const startFolder = props.session.metadata.workingDirectory ??
+	const workingDirectory = props.session.metadata.workingDirectory;
+	const startFolder = workingDirectory !== undefined ?
+		services.labelService.getUriLabel(sessionStartFolderUri(workingDirectory, firstFolder?.uri)) :
 		(firstFolder ? services.labelService.getUriLabel(firstFolder.uri) : undefined);
 
 	const startReasonLabel = getSessionStartReasonLabel(props.session, services.extensionService.extensions);

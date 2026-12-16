@@ -25,13 +25,10 @@ import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
-import { buildSessionList, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { buildSessionList, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
-
-/** The command a New Session row runs. */
-export const START_NEW_CONSOLE_SESSION_COMMAND_ID = 'workbench.action.language.runtime.startNewConsoleSession';
 
 /** The command the Add Folder to Workspace row runs. */
 export const ADD_ROOT_FOLDER_COMMAND_ID = 'workbench.action.addRootFolder';
@@ -467,7 +464,11 @@ export class NewUISessionList extends Disposable {
 		if (session.metadata.notebookUri) {
 			return session.metadata.notebookUri;
 		}
-		return session.metadata.workingDirectory ? URI.file(session.metadata.workingDirectory) : undefined;
+		const workingDirectory = session.metadata.workingDirectory;
+		if (!workingDirectory) {
+			return undefined;
+		}
+		return sessionStartFolderUri(workingDirectory, this._workspaceContextService.getWorkspace().folders.at(0)?.uri);
 	}
 
 	private foldedIds(): Set<string> {
@@ -515,7 +516,7 @@ export class NewUISessionList extends Disposable {
 				this.selectSession(node.session.id);
 				break;
 			case 'newSession':
-				this.runCommand(START_NEW_CONSOLE_SESSION_COMMAND_ID);
+				this.runCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, node.folderKey, this.focusedRowElement());
 				break;
 			case 'addFolder':
 				this.runCommand(ADD_ROOT_FOLDER_COMMAND_ID);

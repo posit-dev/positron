@@ -17,12 +17,12 @@ import { createTestContainer } from '../../../../../../../test/vitest/positronTe
 import '../../../../../actions/listCommands.js';
 import { IEditorService } from '../../../../../../services/editor/common/editorService.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { FOLDED_FOLDERS_STORAGE_KEY, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
+import { FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../../services/workspaces/common/workspaceEditing.js';
-import { ADD_ROOT_FOLDER_COMMAND_ID, RowMenuItem, NewUISessionList, START_NEW_CONSOLE_SESSION_COMMAND_ID } from '../../newUISessionList.js';
+import { ADD_ROOT_FOLDER_COMMAND_ID, RowMenuItem, NewUISessionList } from '../../newUISessionList.js';
 
 const FOLDER_A = URI.file('/work/a');
 const FOLDER_B = URI.file('/work/b');
@@ -159,6 +159,18 @@ describe('NewUISessionList', () => {
 		]);
 	});
 
+	it('in a remote window, puts a session under the remote folder that holds its start folder', () => {
+		folders = [URI.parse('vscode-remote://ssh-remote+host/work/a'), URI.parse('vscode-remote://ssh-remote+host/work/b')];
+		sessions = [fakeSession('1', 'Python', { workingDirectory: '/work/b' })];
+		createList();
+
+		expect(treeItemNames()).toEqual([
+			'a', 'Sessions', 'New Session',
+			'b, 1 running', 'Sessions', 'Python, Idle', 'New Session',
+			'Add Folder to Workspace...',
+		]);
+	});
+
 	it('selects the foreground session\'s row, and follows the foreground session as it changes', () => {
 		sessions = [fakeSession('1', 'Python'), fakeSession('2', 'R')];
 		foreground = sessions[0];
@@ -196,7 +208,7 @@ describe('NewUISessionList', () => {
 		expect(openEditor.mock.calls).toEqual([[{ resource: notebookUri }]]);
 	});
 
-	it('Enter on New Session and Space on Add Folder to Workspace run their commands', () => {
+	it('Enter on New Session opens the New Session form for its folder, and Space on Add Folder to Workspace runs its command', () => {
 		const list = createList();
 		const rows = list.tree;
 
@@ -205,7 +217,10 @@ describe('NewUISessionList', () => {
 		rows.focusLast();
 		runListCommand(list, 'list.toggleExpand');
 
-		expect(executeCommand.mock.calls.map(call => (call as unknown[])[0])).toEqual([START_NEW_CONSOLE_SESSION_COMMAND_ID, ADD_ROOT_FOLDER_COMMAND_ID]);
+		expect(executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2))).toEqual([
+			[SHOW_NEW_SESSION_FORM_COMMAND_ID, FOLDER_A.toString()],
+			[ADD_ROOT_FOLDER_COMMAND_ID],
+		]);
 	});
 
 	it('Left folds the focused folder, shows its running count, and keeps the fold for the next list', async () => {

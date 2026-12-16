@@ -1490,7 +1490,7 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 		return ctx.instantiationService.invokeFunction(accessor => new DuplicateActiveConsoleSessionAction().run(accessor));
 	}
 
-	function makeConsoleForegroundSession(): ILanguageRuntimeSession {
+	function makeConsoleForegroundSession(workingDirectory?: string): ILanguageRuntimeSession {
 		return stubInterface<ILanguageRuntimeSession>({
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({
 				runtimeId: 'python-runtime-1',
@@ -1501,6 +1501,7 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 				sessionId: 'console-session-1',
 				sessionMode: LanguageRuntimeSessionMode.Console,
 				notebookUri: undefined,
+				workingDirectory,
 				createdTimestamp: 0,
 				startReason: 'test',
 				owner: 'user',
@@ -1544,8 +1545,15 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 			undefined,
 			{ id: SessionStartReasonId.DuplicatedConsoleSession },
 			RuntimeStartMode.Starting,
-			true
+			true,
+			{ workingDirectory: undefined }
 		);
+	});
+
+	it('starts the copy of a console in the same folder', async () => {
+		foregroundSession = makeConsoleForegroundSession('/work/b');
+		await runAction();
+		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toEqual({ workingDirectory: '/work/b' });
 	});
 
 	it('starts a new Console session using the notebook session runtime info when the foreground session is a notebook session', async () => {

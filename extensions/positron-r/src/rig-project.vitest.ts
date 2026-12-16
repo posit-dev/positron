@@ -123,7 +123,7 @@ describe('isInRigProject', () => {
 	const root = path.join(path.sep, 'work', 'proj');
 	const other = path.join(path.sep, 'work', 'other');
 
-	it('includes a console, and a notebook by its file or else its working folder', () => {
+	it('includes a console with no start folder, and a notebook by its file or else its working folder', () => {
 		expect([
 			isInRigProject(root),
 			isInRigProject(root, { path: path.join(root, 'analysis', 'a.ipynb'), workingDirectory: other }),
@@ -132,6 +132,13 @@ describe('isInRigProject', () => {
 			isInRigProject(root, { workingDirectory: root }),
 			isInRigProject(root, {}),
 		]).toEqual([true, true, false, false, true, false]);
+	});
+
+	it('includes a console with a start folder only when the folder is inside the project', () => {
+		expect([
+			isInRigProject(root, { workingDirectory: path.join(root, 'analysis') }),
+			isInRigProject(root, { workingDirectory: other }),
+		]).toEqual([true, false]);
 	});
 });
 

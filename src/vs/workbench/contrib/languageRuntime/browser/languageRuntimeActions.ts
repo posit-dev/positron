@@ -1237,7 +1237,9 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				undefined,
 				{ id: SessionStartReasonId.DuplicatedConsoleSession },
 				RuntimeStartMode.Starting,
-				true
+				true,
+				// The copy starts in the same folder.
+				{ workingDirectory: currentSession.metadata.workingDirectory }
 			);
 		} else {
 			await runtimeSessionService.startNewRuntimeSession(

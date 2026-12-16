@@ -197,22 +197,23 @@ export function rigSyncArgs(mode: string | undefined): string[] {
 
 /**
  * Whether a session works in the rig project at `root`, so it should get the
- * project's library. A console always does: it starts in the first
- * workspace folder, which is the project root. A notebook does when its file
- * is inside the project, or, for an untitled notebook, when its working
- * folder is.
+ * project's library. A console with no start folder always does: it starts in
+ * the first workspace folder, which is the project root. A console with a
+ * start folder does when that folder is inside the project. A notebook does
+ * when its file is inside the project, or, for an untitled notebook, when its
+ * working folder is.
  *
  * @param root The rig project's root.
- * @param notebook The session's notebook, or undefined for a console.
- * @param notebook.path The notebook's path, if it is a file on this machine.
- * @param notebook.workingDirectory The notebook session's working folder.
+ * @param location Where the session works, or undefined for a console with no start folder.
+ * @param location.path The notebook's path, if it is a file on this machine.
+ * @param location.workingDirectory The session's start folder.
  */
-export function isInRigProject(root: string, notebook?: { path?: string; workingDirectory?: string }): boolean {
-	if (!notebook) {
+export function isInRigProject(root: string, location?: { path?: string; workingDirectory?: string }): boolean {
+	if (!location) {
 		return true;
 	}
-	const location = notebook.path ?? notebook.workingDirectory;
-	return location !== undefined && isParentPath(location, root);
+	const folder = location.path ?? location.workingDirectory;
+	return folder !== undefined && isParentPath(folder, root);
 }
 
 /**

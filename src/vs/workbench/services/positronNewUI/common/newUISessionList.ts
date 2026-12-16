@@ -3,6 +3,8 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Schemas } from '../../../../base/common/network.js';
+import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { RuntimeState } from '../../languageRuntime/common/languageRuntimeService.js';
 import { newUIStorageKey } from './newUIStorageKeys.js';
@@ -19,6 +21,39 @@ export const NO_FOLDER_KEY = '';
  * because the card is part of the Console.
  */
 export const SHOW_SESSION_DETAILS_COMMAND_ID = 'positron.newUI.showSessionDetails';
+
+/**
+ * The command that opens the New Session form. Its arguments are the key of
+ * the folder to start in and the element the form points at. The language
+ * runtime code registers it, because it starts the sessions.
+ */
+export const SHOW_NEW_SESSION_FORM_COMMAND_ID = 'positron.newUI.showNewSessionForm';
+
+/**
+ * The start folder a session started in a folder gets: the local path, or the
+ * remote path in a remote window. A remote Windows path loses the slash a URI
+ * puts before its drive letter (`/c:/Users` becomes `c:/Users`).
+ */
+export function sessionStartPath(folder: URI): string {
+	if (folder.scheme === Schemas.file) {
+		return folder.fsPath;
+	}
+	return /^\/[a-zA-Z]:/.test(folder.path) ? folder.path.slice(1) : folder.path;
+}
+
+/**
+ * A session's start folder as a URI. In a remote window the start folder is a
+ * remote path, so it takes the scheme and host of the first workspace folder.
+ *
+ * @param workingDirectory The session's start folder.
+ * @param firstFolder The first workspace folder, if any.
+ */
+export function sessionStartFolderUri(workingDirectory: string, firstFolder: URI | undefined): URI {
+	if (!firstFolder || firstFolder.scheme === Schemas.file) {
+		return URI.file(workingDirectory);
+	}
+	return firstFolder.with({ path: workingDirectory.startsWith('/') ? workingDirectory : `/${workingDirectory}` });
+}
 
 /** A folder line in the list. */
 export interface SessionListFolder {

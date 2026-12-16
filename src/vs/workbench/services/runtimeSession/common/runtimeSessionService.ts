@@ -264,6 +264,13 @@ export interface IStartNewRuntimeSessionOptions {
 	 * foreground session when there is none. Defaults to true.
 	 */
 	readonly takeForegroundIfEmpty?: boolean;
+
+	/**
+	 * The folder a console session starts in. No effect for notebook
+	 * sessions, whose folder comes from the notebook. Without it, the
+	 * supervisor starts a console in the first workspace folder.
+	 */
+	readonly workingDirectory?: string;
 }
 
 export interface IUpdateNotebookSessionUriOptions {

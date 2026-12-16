@@ -3,8 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { URI } from '../../../../../base/common/uri.js';
 import { RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
-import { buildSessionList, flattenSessionList, focusAfterUpdate, isSessionRunning, NO_FOLDER_KEY, SessionListFolder, SessionListSession, SessionListTopNode, sessionFolderKey, sessionStateKind, sessionStateWord } from '../../common/newUISessionList.js';
+import { buildSessionList, flattenSessionList, focusAfterUpdate, isSessionRunning, NO_FOLDER_KEY, SessionListFolder, SessionListSession, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStartPath, sessionStateKind, sessionStateWord } from '../../common/newUISessionList.js';
 
 const A: SessionListFolder = { key: 'file:///a', name: 'a' };
 const B: SessionListFolder = { key: 'file:///b', name: 'b' };
@@ -129,5 +130,31 @@ describe('focusAfterUpdate', () => {
 	it('moves to the No Folder Open line when the last folder closes', () => {
 		const empty = buildSessionList([], [], new Set());
 		expect(focusAfterUpdate(buildSessionList([A], [], new Set()), empty, 'folder:file:///a')).toBe('folder:');
+	});
+});
+
+describe('session start folders', () => {
+	const remote = (path: string) => URI.from({ scheme: 'vscode-remote', authority: 'ssh-remote+host', path });
+
+	it('a session started in a folder gets the local path, the remote path, or a remote Windows path without the slash before the drive', () => {
+		expect([
+			sessionStartPath(URI.file('/work/a')),
+			sessionStartPath(remote('/home/me/project')),
+			sessionStartPath(remote('/c:/Users/me/project')),
+		]).toEqual([URI.file('/work/a').fsPath, '/home/me/project', 'c:/Users/me/project']);
+	});
+
+	it('a start folder becomes a local URI, or a URI on the remote host of the first folder', () => {
+		expect([
+			sessionStartFolderUri('/work/a', URI.file('/work')).toString(),
+			sessionStartFolderUri('/work/a', undefined).toString(),
+			sessionStartFolderUri('/home/me/project', remote('/home/me')).toString(),
+			sessionStartFolderUri('c:/Users/me/project', remote('/c:/Users/me')).toString(),
+		]).toEqual([
+			URI.file('/work/a').toString(),
+			URI.file('/work/a').toString(),
+			remote('/home/me/project').toString(),
+			remote('/c:/Users/me/project').toString(),
+		]);
 	});
 });

@@ -1433,7 +1433,11 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 				{ id: SessionStartReasonId.RestartUninitializedSession, requestingExtensionId },
 				RuntimeStartMode.Starting,
 				true,
-				{ quartoNotebookUri: session.metadata.quartoNotebookUri }
+				{
+					quartoNotebookUri: session.metadata.quartoNotebookUri,
+					owner: session.metadata.owner,
+					workingDirectory: session.metadata.workingDirectory,
+				}
 			);
 			return true;
 		} else if (
@@ -2323,7 +2327,7 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 			const sessionId = this.generateNewSessionId(runtimeMetadata, sessionMode === LanguageRuntimeSessionMode.Notebook);
 
 			// Resolve the working directory configuration
-			let workingDirectory: string | undefined;
+			let workingDirectory = options?.workingDirectory;
 			if (notebookUri) {
 				workingDirectory = await resolveNotebookWorkingDirectory(
 					notebookUri,

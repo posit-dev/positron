@@ -20,6 +20,7 @@ import { ILanguageRuntimeSession, SessionStartReasonId } from '../../../../servi
 import { ConsoleInstanceInfoModalPopup } from '../../browser/components/consoleInstanceInfoButton.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
 import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
+import { ILabelService } from '../../../../../platform/label/common/label.js';
 
 describe('ConsoleInstanceInfoModalPopup', () => {
 	const openUserSettings = vi.fn(async () => undefined);
@@ -40,6 +41,8 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 				}),
 			],
 		})
+		// Labels a folder by its path, with its host in a remote window.
+		.stub(ILabelService, { getUriLabel: (uri: URI) => uri.authority ? `[${uri.authority}] ${uri.path}` : uri.path })
 		.stub(IResourceUsageHistoryService, {
 			getHistory: async () => [{ cpu_percent: 1, memory_bytes: 512 * 1024 * 1024, thread_count: 1, sampling_period_ms: 1000, timestamp: 1 }],
 		})

@@ -137,6 +137,29 @@ test.describe('New UI: Side Bar', {
 			await rightColumn.expectActiveTab('Files');
 			await expect(sideBar.folderTree).toBeVisible();
 		});
+
+		await test.step('New Session opens the New Session form; Escape returns to the row, and Start Session starts a session in the folder', async () => {
+			await sideBar.focusFolderTree();
+			// The last row is Add Folder to Workspace; New Session is just above it.
+			await page.keyboard.press('End');
+			await page.keyboard.press('ArrowUp');
+			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', 'New Session');
+			await page.keyboard.press('Enter');
+			const form = page.locator('.positron-new-session-form');
+			await expect(form.getByRole('radio', { name: 'Console' })).toBeFocused();
+			await expect(form.getByText('Start In')).toBeVisible();
+			if (process.env.NEW_UI_SHOTS) {
+				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-new-session-form.png') });
+			}
+			await page.keyboard.press('Escape');
+			await expect(form).toHaveCount(0);
+			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', 'New Session');
+
+			await page.keyboard.press('Enter');
+			await form.getByRole('button', { name: 'Start Session' }).click();
+			await expect(form).toHaveCount(0);
+			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(2, { timeout: 60000 });
+		});
 	});
 });
 
