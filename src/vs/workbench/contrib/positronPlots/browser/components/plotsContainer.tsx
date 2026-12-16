@@ -5,6 +5,7 @@
 
 // CSS.
 import './plotsContainer.css';
+import '../../../../browser/positronViewPane/media/positronFocusRing.css';
 import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
@@ -548,7 +549,7 @@ export const PlotsContainer = (props: PlotContainerProps) => {
 	// If there are no plot instances, show a placeholder; otherwise, show the
 	// most recently generated plot.
 	return (
-		<div ref={containerRef} className={'plots-container dark-filter-' + props.darkFilterMode + ' ' + historyEdge} tabIndex={0}>
+		<div ref={containerRef} className={'plots-container positron-focus-ring dark-filter-' + props.darkFilterMode + ' ' + historyEdge} tabIndex={0}>
 			<div className='plot-content'>
 				{positronPlotsContext.positronPlotInstances.length > 0 && renderPlotInfoHeader()}
 				<div className='selected-plot'>

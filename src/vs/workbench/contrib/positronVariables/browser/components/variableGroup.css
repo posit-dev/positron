@@ -31,6 +31,20 @@
 	background: var(--vscode-positronVariables-activeSelectionBackground);
 }
 
+/*
+ * High contrast themes leave the selection backgrounds undefined, so outline the selected row.
+ * contrastActiveBorder is only defined in high contrast themes.
+ */
+.variable-group.selected {
+	outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
+	outline-offset: -1px;
+}
+
+/* Outline the focused row in every theme, as upstream lists do. */
+.variable-group.focused.selected {
+	outline: 1px solid var(--vscode-list-focusOutline, transparent);
+}
+
 .variable-group .expand-collapse-area {
 	width: 26px;
 	height: 26px;

@@ -8,4 +8,6 @@
 	background-color: var(--vscode-tab-inactiveBackground);
 	flex-grow: 1;
 	overflow-y: auto;
+	/* The height set inline is the pane's height, so the border must fit inside it. */
+	box-sizing: border-box;
 }

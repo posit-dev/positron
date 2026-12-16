@@ -30,10 +30,22 @@ export const isSetVariable = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*
 // fileURLToPath, not URL.pathname: on Windows the pathname is /C:/..., which
 // path functions read as C:\C:\..., and it keeps a space as %20 everywhere.
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, '../../../..');
 // The CLI's own script, run with this Node: on Windows execFileSync cannot
 // start node_modules/.bin/playwright-cli, a shell script there (ENOENT).
-const cliScript = join(repo, 'node_modules/@playwright/cli/playwright-cli.js');
+const CLI_SCRIPT = 'node_modules/@playwright/cli/playwright-cli.js';
+/** The nearest folder at or above `from`'s checkout root that holds the CLI: a copy without node_modules (CI's .harness) uses the checkout around it. */
+export function findRepo(from: string): string {
+	for (let dir = resolve(from, '../../../..'); ; dir = dirname(dir)) {
+		if (existsSync(join(dir, CLI_SCRIPT))) {
+			return dir;
+		}
+		if (dirname(dir) === dir) {
+			return resolve(from, '../../../..');
+		}
+	}
+}
+const repo = findRepo(here);
+const cliScript = join(repo, CLI_SCRIPT);
 const [cli, ...cliArgs] = existsSync(cliScript) ? [process.execPath, cliScript] : ['playwright-cli'];
 /** Runs a playwright-cli command the way the helpers do; test/ uses it too. */
 export function playwrightCli(args: string[], options: SpawnSyncOptions = {}): SpawnSyncReturns<string> {

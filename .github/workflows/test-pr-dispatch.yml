@@ -10,7 +10,9 @@ name: "Test: PR (dispatch)"
 # never runs PR code, so a PR cannot edit this file to point the dispatch app key at
 # something else. Fork PRs fail with a message instead of skipping, because a
 # skipped required check would count as passing. A maintainer tests a fork PR
-# through the Full Suite lane in positron-builds and merges with an admin override.
+# through the Full Suite lane in positron-builds, then either merges it with an
+# admin override or copies its commits to a branch here and opens a new PR. The
+# message links contributors to .github/CONTRIBUTING.md, which explains this.
 
 on:
   pull_request_target:
@@ -41,8 +43,13 @@ jobs:
         if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         shell: bash
         run: |
-          echo "::error::This PR comes from a fork, so it is not tested automatically. A maintainer runs it through positron-builds (test-full-suite.yml) and merges with an admin override."
-          echo "Tests do not run for PRs from forks, so there are no test statuses." >> "$GITHUB_STEP_SUMMARY"
+          url="https://github.com/posit-dev/positron/blob/main/.github/CONTRIBUTING.md#pull-requests-from-forks"
+          echo "::error::This PR comes from a fork, so the tests do not run automatically. This is expected, and you do not need to fix it. A maintainer runs the tests after a review. See $url"
+          {
+            echo "Tests do not run automatically for pull requests from forks, so this check fails. This is expected, and you do not need to fix it."
+            echo
+            echo "A maintainer runs the tests after a review. See [Pull requests from forks]($url)."
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
       # The scripts come from the base branch, never the PR.

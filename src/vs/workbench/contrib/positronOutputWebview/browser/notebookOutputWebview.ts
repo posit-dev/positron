@@ -14,7 +14,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { FromWebviewMessage, IClickedDataUrlMessage } from '../../notebook/browser/view/renderers/webviewMessages.js';
+import { FromWebviewMessage, IClickedDataUrlMessage, IPositronRenderMessage } from '../../notebook/browser/view/renderers/webviewMessages.js';
 import { IScopedRendererMessaging } from '../../notebook/common/notebookRendererMessagingService.js';
 import { INotebookOutputWebview } from './notebookOutputWebviewService.js';
 import { IOverlayWebview } from '../../webview/browser/webview.js';
@@ -25,6 +25,11 @@ interface NotebookOutputWebviewOptions {
 	readonly sessionId: string;
 	readonly webview: IOverlayWebview;
 	rendererMessaging?: IScopedRendererMessaging;
+	/**
+	 * Builds the messages that draw the outputs, in order. Called each time
+	 * the page loads, so the encoded data isn't kept between loads.
+	 */
+	getRenderMessages?: () => readonly IPositronRenderMessage[];
 }
 
 
@@ -34,18 +39,11 @@ interface NotebookOutputWebviewOptions {
  */
 export class NotebookOutputWebview extends Disposable implements INotebookOutputWebview {
 
-	private readonly _onDidInitialize = this._register(new Emitter<void>());
 	private readonly _onDidRender = this._register(new Emitter<void>);
 
 	readonly id: string;
 	readonly sessionId: string;
 	readonly webview: IOverlayWebview;
-
-	/**
-	 * Fired when the webviewPreloads script is loaded.
-	 * Note: it will never fire in webviews that do not use the webviewPreloads script.
-	 */
-	onDidInitialize = this._onDidInitialize.event;
 
 	/** Fired when the content completes rendering */
 	onDidRender = this._onDidRender.event;
@@ -66,6 +64,7 @@ export class NotebookOutputWebview extends Disposable implements INotebookOutput
 			sessionId,
 			webview,
 			rendererMessaging,
+			getRenderMessages,
 		}: NotebookOutputWebviewOptions,
 		@IFileDialogService private _fileDialogService: IFileDialogService,
 		@IFileService private _fileService: IFileService,
@@ -106,7 +105,11 @@ export class NotebookOutputWebview extends Disposable implements INotebookOutput
 
 			switch (data.type) {
 				case 'initialized':
-					this._onDidInitialize.fire();
+					// Draw on every load: the page reloads empty when the webview
+					// moves to another window (e.g. the Plots Gallery).
+					for (const message of getRenderMessages?.() ?? []) {
+						this.webview.postMessage(message);
+					}
 					break;
 				case 'customRendererMessage':
 					rendererMessaging?.postMessage(data.rendererId, data.message);
@@ -115,8 +118,8 @@ export class NotebookOutputWebview extends Disposable implements INotebookOutput
 					this._notebookLogService.debug(
 						'NotebookOutputWebview',
 						`${this.sessionId} (${this.id}) - ` +
-							data.message +
-							data.data ? ' ' + JSON.stringify(data.data, null, 4) : ''
+						data.message +
+						(data.data ? ' ' + JSON.stringify(data.data, null, 4) : '')
 					);
 					break;
 				case 'positronRenderComplete':

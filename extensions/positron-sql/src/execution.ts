@@ -33,7 +33,9 @@ import { ConnectionRef } from './schema';
  *
  * Which gives one session per connection: a ggsql console already on the file's database takes the
  * statement; otherwise a new one is started, connected, and confirmed connected before the
- * statement follows.
+ * statement follows. A console started that way whose `@connect` line failed is connected again
+ * on the next run if nothing else has run in it, so retries do not usually leave a trail of
+ * consoles.
  */
 
 /** The language id ggsql registers its runtime under. */
@@ -61,6 +63,15 @@ export interface ExecutionApi {
 	/** The `@connect` line for the database a session is on, or undefined if unknown. */
 	getSessionConnectionCode(sessionId: string): Thenable<string | undefined>;
 	readonly onDidChangeSessionConnectionCode: vscode.Event<positron.SessionConnectionCodeChangeEvent>;
+
+	/**
+	 * The code of a console's most recent finished executions, oldest first, from whatever ran it.
+	 * Rejects when the user has turned console history off for extensions.
+	 */
+	getConsoleInputs(sessionId: string, count: number): Thenable<readonly string[]>;
+
+	/** Whether a session's runtime state is idle. */
+	isIdle(sessionId: string): Thenable<boolean>;
 
 	/** Calls back once a session has exited, or soon after if it has already. */
 	onDidEndSession(sessionId: string, listener: () => void): vscode.Disposable;
@@ -121,6 +132,10 @@ export function positronExecutionApi(): ExecutionApi {
 		},
 		getSessionConnectionCode: sessionId => positron.dataConnections.getSessionConnectionCode(sessionId),
 		onDidChangeSessionConnectionCode: positron.dataConnections.onDidChangeSessionConnectionCode,
+		getConsoleInputs: async (sessionId, count) =>
+			(await positron.runtime.getConsoleHistory(sessionId, count)).map(entry => entry.input),
+		isIdle: async sessionId =>
+			(await positron.runtime.getSession(sessionId))?.getRuntimeState?.() === positron.RuntimeState.Idle,
 		onDidEndSession: (sessionId, listener) => {
 			let subscription: vscode.Disposable | undefined;
 			let disposed = false;
@@ -335,6 +350,13 @@ export class StatementRunner {
 	}
 
 	/**
+	 * Consoles {@link _startOn} started that did not connect: each with the `@connect` line for its
+	 * startup database if Positron has reported one, the runtime it runs, and every `@connect` line
+	 * sent to it, which should be all its console history holds.
+	 */
+	private readonly _unconnected = new Map<string, UnconnectedConsole>();
+
+	/**
 	 * Per session, the latest run that is still sending statements: it settles once that run has
 	 * sent its last one, or stopped, with how it ended. Never rejects.
 	 */
@@ -388,6 +410,11 @@ export class StatementRunner {
 	 * A new session rather than one already open, even when one is: a session on another database,
 	 * or on one Positron cannot see, may be one the user is working in, and connecting it elsewhere
 	 * would take that database away from them -- for good, if it was in memory.
+	 *
+	 * The exception is a console this started whose `@connect` line failed, and that has run
+	 * nothing else since. The user did not start it, so it is connected again rather than left
+	 * running beside a new one. Stopping it instead would lose ggsql's error from the failed line,
+	 * which the failed run's warning sends the user to the console to read.
 	 */
 	private async _startOn(connection: ConnectionRef, connectCode: string): Promise<StartOutcome> {
 		const runtime = await this._api.getPreferredRuntime(GGSQL_LANGUAGE_ID).then(undefined, () => undefined);
@@ -396,15 +423,20 @@ export class StatementRunner {
 			return { kind: 'no-runtime' };
 		}
 
-		let sessionId: string;
-		try {
-			sessionId = await this._api.startSession(runtime);
-		} catch (error) {
-			this._log.warn(`Could not start ${runtime.runtimeName}: ${errorMessage(error)}`);
-			return { kind: 'not-started', reason: errorMessage(error) };
+		const reused = await this._takeUnconnected(runtime.runtimeId);
+		let sessionId = reused?.sessionId;
+		if (sessionId) {
+			this._log.info(`Connecting ggsql session ${sessionId}, which did not connect before, to ${connection.name}.`);
+		} else {
+			try {
+				sessionId = await this._api.startSession(runtime);
+			} catch (error) {
+				this._log.warn(`Could not start ${runtime.runtimeName}: ${errorMessage(error)}`);
+				return { kind: 'not-started', reason: errorMessage(error) };
+			}
+			this._log.info(`Connecting ggsql session ${sessionId} to ${connection.name}.`);
 		}
 
-		this._log.info(`Connecting ggsql session ${sessionId} to ${connection.name}.`);
 		const connected = await this._connect(sessionId, connectCode);
 		switch (connected.kind) {
 			case 'connected':
@@ -414,10 +446,87 @@ export class StatementRunner {
 				return { kind: 'exited' };
 			case 'failed': {
 				this._log.warn(`ggsql session ${sessionId} did not connect to ${connection.name}.`);
+				const failedOn = await Promise.resolve(this._api.getSessionConnectionCode(sessionId)).catch(() => undefined);
+				// On the file's database after all, when Positron's report came after the wait for it.
+				if (failedOn !== connectCode) {
+					this._unconnected.set(sessionId, {
+						failedOn,
+						runtimeId: runtime.runtimeId,
+						sent: [...reused?.sent ?? [], connectCode],
+					});
+				}
 				const lock = duckdbLockConflict(connected.error, connectCode);
 				return lock ? { kind: 'connect-failed', lock } : { kind: 'connect-failed' };
 			}
 		}
+	}
+
+	/**
+	 * Takes a console from {@link _unconnected} to connect again, or undefined if there is none.
+	 *
+	 * Each one looked at is taken off the list, whether it is used or not. It is used only if it
+	 * is still nothing but a console this started, so connecting it does not wipe anyone's work:
+	 *
+	 *   - On the preferred ggsql runtime. The DuckDB driver writes the `@connect` line for the
+	 *     preferred kernel, and another may misread it.
+	 *   - Still on its startup database. Otherwise it has been moved.
+	 *   - Idle, so it has not exited and nothing is running that the `@connect` line would land
+	 *     behind.
+	 *   - Not waiting for statements that a SQL file run holds back until the one before them
+	 *     finishes. These show in neither its state nor its history.
+	 *   - With nothing in its console history but the `@connect` lines sent to it. The history
+	 *     holds whatever ran there: typed, pasted, or sent by an extension, an assistant or a SQL
+	 *     file. It cannot see a silent evaluation, so one that changed the database is lost; that
+	 *     risk is accepted, as nothing else shows such an evaluation ran.
+	 *
+	 * Anything that cannot be read counts against it, such as console history turned off.
+	 *
+	 * @param runtimeId The preferred ggsql runtime, which a new console would be started on.
+	 */
+	private async _takeUnconnected(runtimeId: string): Promise<{ readonly sessionId: string; readonly sent: readonly string[] } | undefined> {
+		for (const [sessionId, recorded] of [...this._unconnected]) {
+			// Already taken by another run while this one checked the one before.
+			if (!this._unconnected.delete(sessionId)) {
+				continue;
+			}
+			const why = await this._whyNotConnectAgain(sessionId, recorded, runtimeId);
+			if (why === undefined) {
+				return { sessionId, sent: recorded.sent };
+			}
+			this._log.info(`Not connecting ggsql session ${sessionId} again: ${why}.`);
+		}
+		return undefined;
+	}
+
+	/** Why {@link _takeUnconnected} cannot use a console, or undefined if it can. */
+	private async _whyNotConnectAgain(sessionId: string, recorded: UnconnectedConsole, runtimeId: string): Promise<string | undefined> {
+		if (recorded.runtimeId !== runtimeId) {
+			return 'it runs another ggsql than the preferred one';
+		}
+		try {
+			const [code, idle, inputs] = await Promise.all([
+				this._api.getSessionConnectionCode(sessionId),
+				this._api.isIdle(sessionId),
+				// One more than was sent, so that anything else shows.
+				this._api.getConsoleInputs(sessionId, recorded.sent.length + 1),
+			]);
+			if (!idle) {
+				return 'it is running something or has exited';
+			}
+			if (code !== recorded.failedOn) {
+				return 'it is on another database';
+			}
+			if (!sameLines(inputs, recorded.sent)) {
+				return 'other code has run in it';
+			}
+		} catch (error) {
+			return errorMessage(error);
+		}
+		// Checked last, as a run can start sending to it while the rest is read.
+		if (this._sending.has(sessionId)) {
+			return 'a SQL file is sending statements to it';
+		}
+		return undefined;
 	}
 
 	/**
@@ -477,6 +586,21 @@ type SendEnd = 'sent' | 'failed' | 'stopped';
  */
 function isInterrupted(error: unknown): boolean {
 	return (error as { readonly name?: unknown } | null | undefined)?.name === 'Interrupted';
+}
+
+/** A console in {@link StatementRunner._unconnected}. */
+interface UnconnectedConsole {
+	readonly failedOn: string | undefined;
+	readonly runtimeId: string;
+	readonly sent: readonly string[];
+}
+
+/**
+ * Whether a console's history is exactly the lines sent to it. Compared trimmed, as a kernel may
+ * echo the code with its trailing newline changed.
+ */
+function sameLines(inputs: readonly string[], sent: readonly string[]): boolean {
+	return inputs.length === sent.length && inputs.every((input, index) => input.trim() === sent[index].trim());
 }
 
 /** How {@link StatementRunner._connect} went, with ggsql's error when the line raised one. */

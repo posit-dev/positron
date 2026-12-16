@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, coldStartAppArgs, relaunchText, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -888,12 +888,48 @@ test('environment describes a Windows run as Windows, and the gate keeps the Lin
 	assert.match(GATE_ENVIRONMENT, /host `postgres`/);
 });
 
+test('every run is told it can start a HiDPI window and a Restricted Mode window', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		const has = text.split('Not available')[0];
+		assert.match(has, /--force-device-scale-factor=2/);
+		assert.match(has, /`--workspace-trust` before the `--`/);
+	}
+	assert.match(environment('linux', { web: true }), /`launch\.sh --web`/);
+	assert.doesNotMatch(environment('linux'), /launch\.sh --web/);
+});
+
+test('every run is told it can start an instance with enforced settings, and the variable is not read as a missing secret', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /POSITRON_ENFORCED_SETTINGS=.*Managed by organization/);
+	}
+	assert.doesNotMatch(missingEnvWarning('linux', {}), /POSITRON_ENFORCED_SETTINGS/);
+});
+
+test('every run is told to install a package a check needs, not skip the check', () => {
+	for (const text of [environment('linux'), environment('win32'), environment('linux', { web: true }), GATE_ENVIRONMENT]) {
+		assert.match(text.split('Not available')[0], /package a check needs .* install it into the run's own venv/);
+	}
+});
+
 test('a web run is told Positron Web is what it has, not what it lacks', () => {
 	const [has, lacks] = environment('linux', { web: true }).split('Not available');
 	assert.match(has, /- Positron Web on Linux/);
 	assert.doesNotMatch(has, /Positron desktop/);
 	assert.match(lacks, /- Positron desktop \(Electron\)/);
 	assert.doesNotMatch(lacks, /Positron Web/);
+});
+
+test('only a Linux desktop run has Remote SSH, through the helper', () => {
+	const [has, lacks] = environment('linux').split('Not available');
+	assert.match(has, /- Remote SSH to this same container, .*remote-ssh\.sh/);
+	assert.match(has, /"version mismatch".*run the helper again/);
+	assert.doesNotMatch(lacks, /Remote SSH/);
+	for (const other of [environment('linux', { web: true }), environment('win32')]) {
+		assert.doesNotMatch(other.split('Not available')[0], /Remote SSH/);
+		assert.match(other.split('Not available')[1], /- Remote SSH, WSL/);
+	}
+	// The gate must not send a Remote SSH change to Windows or web.
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /except Remote SSH, which only the Linux desktop run has/);
 });
 
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {
@@ -1062,4 +1098,21 @@ test('settleWeb never declines: old helpers or a failed check run on Linux, and 
 test('the web helpers this branch ships are new enough for settleWeb', () => {
 	const text = readFileSync(new URL(`../../../${WEB_HELPERS_FILE}`, import.meta.url), 'utf8');
 	assert.ok(text.includes(WEB_HELPERS_MARKER));
+});
+
+test('the cold start text names the arguments the pre-launched instance has, when there are any', () => {
+	assert.match(coldStartAppArgs('--no-sandbox --disable-gpu-compositing'), /`--no-sandbox --disable-gpu-compositing`, and put your own after them/);
+	for (const none of [undefined, '', '  ']) {
+		assert.doesNotMatch(coldStartAppArgs(none), /pre-launched/);
+	}
+});
+
+test('a desktop run is told how to relaunch its own instance on the same profile; a web run is told it cannot', () => {
+	const desktop = relaunchText(false);
+	assert.match(desktop, /'Close Window'/);
+	assert.match(desktop, /stop\.sh --cdp-port <its port>` without `--run-dir`/);
+	assert.match(desktop, /--reuse-profile <its runDir>` before the `--`/);
+	const web = relaunchText(true);
+	assert.match(web, /Not run/);
+	assert.doesNotMatch(web, /Close Window/);
 });

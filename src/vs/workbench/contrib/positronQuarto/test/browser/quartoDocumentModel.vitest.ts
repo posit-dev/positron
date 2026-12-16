@@ -743,6 +743,18 @@ x = 1
 			await expect(waiter).resolves.toBeUndefined();
 			expect(model.isParsed).toBe(true);
 		});
+
+		it('whenParsed resolves when the model is disposed before the pending re-parse runs', async () => {
+			const textModel = createTextModel('Just some markdown.\n', null, undefined, URI.file('/test.qmd'));
+			ctx.disposables.add(textModel);
+			const model = new QuartoDocumentModel(textModel, logService, runtimeStartupService);
+
+			textModel.setValue('```{python}\nx = 1\n```\n');
+			const waiter = model.whenParsed();
+			model.dispose();
+
+			await expect(waiter).resolves.toBeUndefined();
+		});
 	});
 
 	describe('synchronize', () => {

@@ -3,6 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+// CSS.
+import '../../../../browser/positronViewPane/media/positronFocusRing.css';
+
 // React.
 import React, { useEffect, useLayoutEffect } from 'react';
 
@@ -83,10 +86,11 @@ export const WebviewPlotInstance = (props: WebviewPlotInstanceProps) => {
 		height: `${props.height}px`,
 	};
 
-	// The DOM we render is just a single div that the webview will be
-	// positioned over.
+	// The webview is positioned over the inner div, which leaves room for the
+	// focus ring of the pane and the plots container.
 	return (
-		<div ref={webviewRef} className='plot-instance' style={style}>
+		<div className='plot-instance' style={style}>
+			<div ref={webviewRef} className='positron-focus-ring-inset' />
 		</div>
 	);
 };
