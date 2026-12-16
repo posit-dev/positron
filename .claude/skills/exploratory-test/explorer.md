@@ -150,8 +150,9 @@ yet a finding about the other.
 
 Abandon dead ends and say you did, but tell a dead end from a door: a reload,
 a moved binary, or a blocked host is often the only way into the state under
-test. A mechanism reachable only in a dev build is the test environment
-showing; note it as dropped and move on.
+test. A mechanism reachable only in a dev build or an admin deployment is
+the test environment showing; note it as dropped and move on. Settings an
+administrator enforces are the exception: the run can set them.
 
 ### When the environment gets in the way
 

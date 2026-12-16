@@ -186,6 +186,15 @@ test('scanShots checks a shot reached through a linked folder once', { skip: pro
 	assert.deepEqual(results.map(r => r.file), [join(dir, '.venv/lib/bus.png')]);
 }));
 
+test('scanShots keeps the real file over a link to it, so removing it removes the image', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, 'real.png'));
+	symlinkSync('real.png', join(dir, 'a.png'));
+	const results = await scanShots(dir, SECRETS, async () => {
+		throw new Error('unreadable');
+	});
+	assert.deepEqual(results.map(r => r.file), [join(dir, 'real.png')]);
+}));
+
 test('scanShots calls a shot a leak when painting does not stop the key reading', () => withShots(['leak.png'], async dir => {
 	// This reader sees the key wherever it looks, painted or not.
 	const read = async () => ({ text: KEY, lines: [line([{ text: KEY, bbox: box(0, 0, 50, 10) }])] });

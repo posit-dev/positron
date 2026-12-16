@@ -18,7 +18,7 @@
 //
 // Names are printed, values never are.
 
-import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -104,17 +104,20 @@ const SCRATCH = /^tmp(\/|\\|$)/;
 
 function images(dir) {
 	// Once per real file: a linked folder (a Linux venv's lib64) lists it again,
-	// and removing it a second time would fail the scan.
+	// and removing it a second time would fail the scan. A path that is not
+	// itself a link comes first, so removing it removes the image, not a link.
 	const seen = new Set();
+	const isLink = p => lstatSync(p).isSymbolicLink() ? 1 : 0;
 	return readdirSync(dir, { recursive: true })
 		.filter(p => !SCRATCH.test(String(p)))
 		.map(p => join(dir, String(p)))
 		.filter(p => IMAGE.test(p) && statSync(p).isFile())
-		.sort()
+		.sort((a, b) => isLink(a) - isLink(b) || (a < b ? -1 : a > b ? 1 : 0))
 		.filter(p => {
 			const real = realpathSync(p);
 			return !seen.has(real) && !!seen.add(real);
-		});
+		})
+		.sort();
 }
 
 /** Shorter pieces of a key would match ordinary words. */
