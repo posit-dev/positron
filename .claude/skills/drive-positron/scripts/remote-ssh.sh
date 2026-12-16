@@ -20,7 +20,8 @@
 # prints. The remote is this machine, as root, with the same files. Its shell is
 # a login shell, so variables set only in this job's environment are not set
 # there. A second call changes nothing that is set up and keeps a running
-# server.
+# server, even if the checkout was compiled again since. To serve a new compile,
+# stop that server (pkill -f "$HOME/.positron-server/bin/") and run this again.
 #
 # The client reads the daily manifest again at each connection. If a new daily
 # came out since this ran, or its read here failed, the client asks for a folder
