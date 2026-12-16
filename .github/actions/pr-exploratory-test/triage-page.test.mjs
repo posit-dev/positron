@@ -31,8 +31,26 @@ const section = (html, id) => html.slice(html.indexOf(`id="${id}-body"`)).split(
 test('the bar brackets triaged against awaiting and puts segments in outcome order', () => {
 	const { bar } = view();
 	assert.match(text(bar), /Triaged 6 Awaiting 1/);
-	assert.deepEqual([...bar.matchAll(/class="seg o-(\w+)"/g)].map(m => m[1]), ['completed', 'active', 'future', 'closed', 'awaiting']);
+	assert.deepEqual([...bar.matchAll(/class="seg o-(\w+)[ "]/g)].map(m => m[1]), ['completed', 'active', 'future', 'closed', 'awaiting']);
 	assert.match(bar, /style="grid-column:1 \/ span 4"/);
+	// Awaiting sits after a 4px spacer column, 10px from the triaged group, and its bracket starts there too.
+	assert.match(bar, /grid-template-columns:minmax\(0, \d+fr\)( minmax\(0, \d+fr\)){3} 4px minmax\(0, 1fr\)"/);
+	assert.match(bar, /class="seg o-awaiting g2" style="grid-column-start:6"/);
+	assert.match(bar, /class="bracket awaiting" style="grid-column:6 \/ span 1"/);
+});
+
+test('a bar segment shows its label when it fits, and the key names the rest when 2 or more don\'t', () => {
+	const { bar } = view();
+	// 7 issues at 1040px: Release or backlog, Closed without fix and Awaiting triage, 1 each, are too narrow for their names.
+	assert.deepEqual([...bar.matchAll(/class="seg o-(\w+)( fit)?[ "]/g)].map(m => [m[1], !!m[2]]), [['completed', true], ['active', false], ['future', true], ['closed', false], ['awaiting', false]]);
+	assert.match(bar, /<a class="seg o-future fit" href="#issues" data-out="future" data-key="future" [^>]*><span class="cnt">3<\/span><span class="lbl">Future<\/span><\/a>/);
+	const key = bar.match(/<div class="key" aria-hidden="true">([\s\S]*?)<\/div>/)[1];
+	assert.equal(key, '<span class="ks" style="grid-column:1 / span 4"><span class="ki" data-key="completed" hidden><i class="o-completed"></i>Completed</span><span class="ki" data-key="active"><i class="o-active"></i>Release or backlog</span>'
+		+ '<span class="ki" data-key="future" hidden><i class="o-future"></i>Future</span><span class="ki" data-key="closed"><i class="o-closed"></i>Closed without fix</span></span>'
+		+ '<span class="ks r" style="grid-column:6 / -1"><span class="ki" data-key="awaiting"><i class="o-awaiting"></i>Awaiting triage</span></span>');
+	// One unlabeled segment isn't enough for a key.
+	const two = renderView([...Array(30)].map((_, i) => row(i, 'future')).concat(row(99, 'awaiting')), { now: TODAY, range: ALL }).bar;
+	assert.match(two, /<div class="key" aria-hidden="true" hidden>/);
 });
 
 test('the bar detail is the label and what the outcome means, with no counts', () => {
@@ -65,7 +83,9 @@ test('the range filters by the day an issue was filed', () => {
 test('severity and feature rows share one scale, and an issue counts under each of its features', () => {
 	const sev = section(view().body, 'sev');
 	assert.match(sev, /data-sev="none"/);
-	assert.match(sev, /style="width:100%"/);
+	assert.match(sev, /class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ \d+px\)"/);
+	// The one awaiting issue is Major's only one, so that row is just the tail.
+	assert.match(sev, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 0\.3333 \+ 0px\)"><button class="seg rb-tail o-awaiting"/);
 	const feat = text(section(view().body, 'feat'));
 	assert.match(feat, /plots 6 .* ui 1 .* \(no feature label\) 1/);
 });

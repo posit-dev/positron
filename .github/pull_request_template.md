@@ -1,7 +1,14 @@
 <!-- Thank you for submitting a pull request.
 If this is your first pull request you can find information about
 contributing here:
-  * https://github.com/posit-dev/positron/blob/main/CONTRIBUTING.md
+  * https://github.com/posit-dev/positron/blob/main/.github/CONTRIBUTING.md
+
+If you opened this pull request from a fork, the `required-tests` check
+will fail. This is expected, and a maintainer will run the tests after a review. See:
+  * https://github.com/posit-dev/positron/blob/main/.github/CONTRIBUTING.md#pull-requests-from-forks
+
+If you used AI tools to write this change, read our policy first:
+  * https://github.com/posit-dev/positron/blob/main/.github/CONTRIBUTING.md#using-ai-tools
 
 We recommend synchronizing your branch with the latest changes in the
 main branch by either pulling or rebasing.

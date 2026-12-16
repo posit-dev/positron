@@ -5,7 +5,6 @@
 
 import * as DOM from '../../../../base/browser/dom.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
-import { Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
@@ -349,6 +348,23 @@ export class PositronNotebookOutputWebviewService implements IPositronNotebookOu
 				</body>
 					`);
 
+		// The messages that draw the outputs, prerequisites first. The output
+		// webview builds and sends them each time its page loads.
+		const getRenderMessages = () => messagesInfo.map(({ output: message, mimeType, renderer }, i): IPositronRenderMessage => {
+			const data = message.data[mimeType];
+			const valueBytes = typeof (data) === 'string' ? VSBuffer.fromString(data) :
+				VSBuffer.fromString(JSON.stringify(data));
+			return {
+				type: 'positronRender',
+				outputId: message.id,
+				elementId: `positron-container-${i}`,
+				rendererId: renderer.id,
+				mimeType,
+				metadata: message.metadata,
+				valueBytes: valueBytes.buffer,
+			};
+		});
+
 		const scopedRendererMessaging = this._notebookRendererMessagingService.getScoped(id);
 
 		const notebookOutputWebview = this._instantiationService.createInstance(
@@ -357,35 +373,10 @@ export class PositronNotebookOutputWebviewService implements IPositronNotebookOu
 				id,
 				sessionId: runtimeId,
 				webview,
-				rendererMessaging: scopedRendererMessaging
+				rendererMessaging: scopedRendererMessaging,
+				getRenderMessages,
 			},
 		);
-
-		// When the webview is ready to receive messages, send the render requests.
-		// Use Event.once to automatically dispose the subscription after it fires
-		Event.once(notebookOutputWebview.onDidInitialize)(() => {
-			// Loop through all the messages and render them in the webview
-			for (let i = 0; i < messagesInfo.length; i++) {
-				const { output: message, mimeType, renderer } = messagesInfo[i];
-				const data = message.data[mimeType];
-				// Send a message to the webview to render the output.
-				const valueBytes = typeof (data) === 'string' ? VSBuffer.fromString(data) :
-					VSBuffer.fromString(JSON.stringify(data));
-				// TODO: We may need to pass valueBytes.buffer (or some version of it) as the `transfer`
-				//   argument to postMessage.
-				const transfer: ArrayBuffer[] = [];
-				const webviewMessage: IPositronRenderMessage = {
-					type: 'positronRender',
-					outputId: message.id,
-					elementId: `positron-container-${i}`,
-					rendererId: renderer.id,
-					mimeType,
-					metadata: message.metadata,
-					valueBytes: valueBytes.buffer,
-				};
-				webview.postMessage(webviewMessage, transfer);
-			}
-		});
 
 		return notebookOutputWebview;
 	}

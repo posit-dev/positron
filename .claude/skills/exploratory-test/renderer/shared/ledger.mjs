@@ -151,6 +151,9 @@ const LOG_PROCESS = [
 	[/^\d+-console\.log$|-renderer\.log$/i, () => 'Renderer process'],
 	[/-exthost\.log$/i, () => 'Extension host'],
 	[/-code\.log$/i, () => 'Main process'],
+	// Positron Web: the browser's output, and the server's own log and output.
+	[/-browser\.log$/i, () => 'Browser'],
+	[/-server(?:-output)?\.log$/i, () => 'Web server'],
 	[/-supervisor\.log$/i, () => 'Kernel supervisor'],
 ];
 
@@ -250,6 +253,14 @@ export function parseSystemLine(text) {
 		positron: `${version.trim()}${commit ? ` (\`${commit}\`)` : ''}`,
 		os: /^not recorded$/i.test(os) ? 'not recorded' : os,
 	};
+}
+
+/**
+ * Whether the ledger's Environment says the run drove Positron Web: the
+ * pipeline's `- Positron Web: ...` line. A run without it drove the desktop app.
+ */
+export function isWebRun(environment) {
+	return (environment ?? []).some(line => /^Positron Web:/.test(String(line).trim().replace(/^[-*]\s+/, '')));
 }
 
 /**

@@ -61,6 +61,9 @@ mkdir -p "$USER_DATA_DIR"
 # For a nested worktree, symlink positron-license beside the worktrees directory.
 #   ln -s ~/posit/positron-license <worktrees-parent>/positron-license
 ISSUER="$(cd "$REPO/.." && pwd)/positron-license/pdol/target/debug/pdol"
+if [[ -x "$ISSUER.exe" ]]; then
+	ISSUER="$ISSUER.exe"
+fi
 if [[ ! -x "$ISSUER" && -z "$LICENSE_KEY" && -z "$LICENSE_KEY_FILE" ]]; then
 	echo "[start-web] No license key and no license issuer at:" >&2
 	echo "              $ISSUER" >&2
@@ -76,7 +79,29 @@ fi
 LOG_FILE="$USER_DATA_DIR/server.log"
 URL="http://localhost:$PORT/?tkn=$TOKEN"
 
-if lsof -ti ":$PORT" >/dev/null 2>&1; then
+case "$(uname -s)" in
+	MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;;
+	*) IS_WINDOWS=0 ;;
+esac
+
+if [[ ! "$PORT" =~ ^[0-9]+$ ]]; then
+	echo "[start-web] --port must be a number, got: $PORT" >&2
+	exit 2
+fi
+
+# Git Bash has no lsof. Ask Windows for listeners on the port instead of parsing
+# netstat: its state column is translated on a localized Windows, and an IPv6
+# listener (Docker Desktop publishes ports that way) needs a second query there.
+# The server binds 127.0.0.1, so it would start beside an IPv6 listener, and
+# `localhost` in the browser could then reach the other one.
+if [[ "$IS_WINDOWS" == "1" ]]; then
+	PORT_OWNER="$(powershell -NoProfile -NonInteractive -Command \
+		"@(Get-NetTCPConnection -LocalPort $PORT -State Listen -ErrorAction SilentlyContinue).OwningProcess -join ' '" \
+		2>/dev/null | tr -d '\r' || true)"
+else
+	PORT_OWNER="$(lsof -ti ":$PORT" 2>/dev/null || true)"
+fi
+if [[ -n "$PORT_OWNER" ]]; then
 	echo "[start-web] port $PORT is already in use. Pass --port or stop the other server." >&2
 	exit 2
 fi
@@ -139,9 +164,32 @@ if [[ "$READY" != "1" ]]; then
 	exit 1
 fi
 
+# On Windows, $PID is an MSYS PID, which `kill` in a later shell and taskkill
+# cannot use. Report the launcher's Windows PID instead: the server is in its
+# process tree, so `taskkill //PID <pid> //T //F` stops all of it.
+REPORT_PID="$PID"
+if [[ "$IS_WINDOWS" == "1" ]]; then
+	REPORT_PID="$(cat "/proc/$PID/winpid" 2>/dev/null || true)"
+	if [[ ! "$REPORT_PID" =~ ^[0-9]+$ ]]; then
+		# Without it the caller cannot stop the server, so stop it here. The
+		# server outlives `kill "$PID"`, so find it by the address it binds.
+		echo "[start-web] could not read the launcher's Windows PID; stopping the server." >&2
+		SERVER_PID="$(powershell -NoProfile -NonInteractive -Command \
+			"@(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $PORT -State Listen -ErrorAction SilentlyContinue).OwningProcess -join ' '" \
+			2>/dev/null | tr -d '\r' || true)"
+		if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && taskkill //PID "$SERVER_PID" //T //F >/dev/null 2>&1; then
+			echo "[start-web] stopped. Log: $LOG_FILE" >&2
+		else
+			echo "[start-web] could not stop it. It is still serving $URL; log: $LOG_FILE" >&2
+		fi
+		kill "$PID" 2>/dev/null || true
+		exit 1
+	fi
+fi
+
 node -e '
 	console.log(JSON.stringify({
-		pid: '"$PID"',
+		pid: '"$REPORT_PID"',
 		port: '"$PORT"',
 		url: process.argv[1],
 		token: process.argv[2],

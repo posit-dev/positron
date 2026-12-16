@@ -22,7 +22,9 @@ fi
 # One directory prints paths relative to it; several print them in full.
 [ $# -eq 1 ] && PREFIX="${1%/}/" || PREFIX=
 
-NAMES=$(node "$(dirname "$0")/scan-shots.mjs" --names)
+# Longest value first: one secret can hold another (a license holds its
+# connection token), and blanking the short one first hides the long one.
+NAMES=$(for N in $(node "$(dirname "$0")/scan-shots.mjs" --names); do V=${!N:-}; echo "${#V} $N"; done | sort -rn | cut -d' ' -f2)
 for NAME in $NAMES; do
 	VALUE=${!NAME:-}
 	# Short values would redact common words.

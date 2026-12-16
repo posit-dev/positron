@@ -1,0 +1,178 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+// The ids below are exported from contrib files, which this layer cannot
+// import. The tests check them against the real constants.
+
+/** The Session view group. */
+export const SESSION_CONTAINER_ID = 'workbench.panel.positronSession';
+
+/** The History view group. */
+export const HISTORY_CONTAINER_ID = 'workbench.panel.positronHistory';
+
+/** The Help view group. */
+export const HELP_CONTAINER_ID = 'workbench.panel.positronHelp';
+
+/** The Plots view group. */
+export const PLOTS_CONTAINER_ID = 'workbench.panel.positronPlotsContainer';
+
+/** The Viewer view group. */
+export const VIEWER_CONTAINER_ID = 'workbench.panel.positronPreview';
+
+/** The Problems view group. */
+export const PROBLEMS_CONTAINER_ID = 'workbench.panel.markers';
+
+/** The Output view group. */
+export const OUTPUT_CONTAINER_ID = 'workbench.panel.output';
+
+/** The Debug Console view group. */
+export const DEBUG_CONSOLE_CONTAINER_ID = 'workbench.panel.repl';
+
+/** The Ports view group. */
+export const PORTS_CONTAINER_ID = '~remote.forwardedPortsContainer';
+
+/** The id of the command that moves a right column view group to an editor tab. */
+export const MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID = 'positron.newUI.moveViewGroupToEditor';
+
+/** The id of the command that moves a view group from its editor tab back to the right column. */
+export const MOVE_VIEW_GROUP_TO_RIGHT_COLUMN_COMMAND_ID = 'positron.newUI.moveViewGroupToRightColumn';
+
+/** The scheme of the resource that names a view group's editor tab. */
+export const VIEW_GROUP_EDITOR_SCHEME = 'positron-view-group';
+
+/** The type id of a view group's editor tab. */
+export const VIEW_GROUP_EDITOR_TYPE_ID = 'workbench.input.positronViewGroup';
+
+/** Whether an editor is a view group's editor tab. */
+export function isViewGroupEditor(editor: { readonly typeId: string } | undefined | null): boolean {
+	return editor?.typeId === VIEW_GROUP_EDITOR_TYPE_ID;
+}
+
+/**
+ * The editor a view that follows the active editor shows, such as Outline. A
+ * view group's editor tab has no file, so when one is active, the first
+ * visible editor that is not such a tab is used. Undefined when there is none.
+ * @param active The active editor, or its pane.
+ * @param visible The visible editors, or their panes.
+ * @param editorOf Gets the editor of an item.
+ */
+export function editorBesideViewGroupTabs<T>(active: T | undefined, visible: readonly T[], editorOf: (item: T) => { readonly typeId: string } | undefined | null): T | undefined {
+	if (active === undefined || !isViewGroupEditor(editorOf(active))) {
+		return active;
+	}
+	return visible.find(item => !isViewGroupEditor(editorOf(item)));
+}
+
+/** The storage key that remembers which editor groups held only view group tabs. Workspace scope. */
+export const VIEW_ONLY_EDITOR_GROUPS_KEY = 'workbench.positronNewUI.viewOnlyEditorGroups';
+
+/** What is remembered about the editor groups that held only view group tabs. */
+export interface ViewOnlyEditorGroups {
+	/** The ids of the editor groups whose tabs were all view group tabs. */
+	readonly groupIds: readonly number[];
+	/** How many editor groups there were. */
+	readonly groupCount: number;
+}
+
+/** An editor group, as the two functions below need it. */
+export interface EditorGroupSummary {
+	readonly id: number;
+	/** How many tabs the editor group has. */
+	readonly tabCount: number;
+	/** How many of them are view group tabs. */
+	readonly viewGroupTabCount: number;
+}
+
+/** Works out what to remember from the editor groups as they are now. */
+export function viewOnlyEditorGroups(groups: readonly EditorGroupSummary[]): ViewOnlyEditorGroups {
+	return {
+		groupIds: groups.filter(group => group.tabCount > 0 && group.viewGroupTabCount === group.tabCount).map(group => group.id),
+		groupCount: groups.length,
+	};
+}
+
+/** Reads the remembered value. Undefined when there is none or it is not in the expected form. */
+export function parseViewOnlyEditorGroups(raw: string | undefined): ViewOnlyEditorGroups | undefined {
+	if (!raw) {
+		return undefined;
+	}
+	try {
+		const value = JSON.parse(raw);
+		if (Array.isArray(value?.groupIds) && value.groupIds.every((id: unknown) => typeof id === 'number') && typeof value.groupCount === 'number') {
+			return { groupIds: value.groupIds, groupCount: value.groupCount };
+		}
+	} catch {
+		// Not JSON. Treat it as absent.
+	}
+	return undefined;
+}
+
+/**
+ * The editor groups to remove after a restart. A view group tab is not saved
+ * with the editor layout, so an editor group that held only such tabs comes
+ * back empty. It is removed when it is on the remembered list, is empty, and
+ * is not the only editor group. When the number of editor groups changed
+ * since the list was written, the list is stale and nothing is removed.
+ */
+export function editorGroupsToRemove(remembered: ViewOnlyEditorGroups | undefined, restored: readonly EditorGroupSummary[]): number[] {
+	if (!remembered || remembered.groupCount !== restored.length) {
+		return [];
+	}
+	const remove = restored.filter(group => group.tabCount === 0 && remembered.groupIds.includes(group.id)).map(group => group.id);
+	// The last editor group always stays.
+	return remove.length === restored.length ? remove.slice(1) : remove;
+}
+
+/** The storage key that remembers which view groups are in editor tabs. Workspace scope. Used only with the New UI on. */
+export const HOSTED_VIEW_GROUPS_KEY = 'workbench.positronNewUI.hostedViewGroups';
+
+/** Where a view group's editor tab is. */
+export interface HostedViewGroupEntry {
+	/** The view group. */
+	readonly groupId: string;
+	/** The editor group that holds the tab. */
+	readonly editorGroupId: number;
+	/** The tab's position in its editor group. */
+	readonly index: number;
+	/** Whether the tab is the one its editor group shows. */
+	readonly active: boolean;
+}
+
+/** Reads the remembered editor tabs of view groups. Empty when there are none or the value is not in the expected form. */
+export function parseHostedViewGroups(raw: string | undefined): HostedViewGroupEntry[] {
+	if (!raw) {
+		return [];
+	}
+	try {
+		const value = JSON.parse(raw);
+		if (Array.isArray(value)) {
+			return value
+				.filter(entry => typeof entry?.groupId === 'string' && typeof entry.editorGroupId === 'number' && typeof entry.index === 'number' && typeof entry.active === 'boolean')
+				.map(({ groupId, editorGroupId, index, active }) => ({ groupId, editorGroupId, index, active }));
+		}
+	} catch {
+		// Not JSON. Treat it as absent.
+	}
+	return [];
+}
+
+/**
+ * The view group editor tabs to open again after a restart, in the order to
+ * open them. Tabs open from left to right within an editor group, so that
+ * each one lands on its old position. A second entry for one view group is
+ * left out. With the New UI off, nothing opens.
+ */
+export function hostedViewGroupsToRestore(newUI: boolean, remembered: readonly HostedViewGroupEntry[]): HostedViewGroupEntry[] {
+	const seen = new Set<string>();
+	return remembered
+		.filter(entry => {
+			if (!newUI || seen.has(entry.groupId)) {
+				return false;
+			}
+			seen.add(entry.groupId);
+			return true;
+		})
+		.sort((a, b) => a.editorGroupId - b.editorGroupId || a.index - b.index);
+}

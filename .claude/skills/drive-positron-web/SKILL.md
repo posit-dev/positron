@@ -7,6 +7,8 @@ description: "Start Positron Web from source and control it with browser automat
 
 Use this skill only when the web build is relevant to the behavior under test. For ordinary UI verification, use `.claude/skills/drive-positron`: it exercises the Electron application, starts without a web license, and covers native desktop layers.
 
+To use the drive-positron helpers (console, notebooks, editor, plots and the rest) on Positron Web, start it with `.claude/skills/drive-positron/scripts/launch.sh --web` instead of `start-web.sh`, and follow the drive-positron skill: it starts the server and a browser the helpers attach to, and `stop.sh` stops both.
+
 Positron Web cannot validate:
 
 - native file dialogs;
@@ -14,6 +16,10 @@ Positron Web cannot validate:
 - code in the `electron-sandbox` layer.
 
 The web file-dialog service falls back to quick input, which can expose a suggested filename but cannot exercise the native dialog.
+
+## Platforms
+
+macOS, Linux, and Windows from Git Bash (not PowerShell or `cmd`). On Windows the issuer is `pdol.exe`, the server runs as a Windows process, and cleanup uses `taskkill`; see [Clean up](#clean-up).
 
 ## Satisfy the license requirement
 
@@ -158,11 +164,17 @@ Stop the server using the PID reported by `start-web.sh`:
 kill "$PID"
 ```
 
-Before removing the user-data directory, verify that it is the exact generated path reported as `userDataDir`:
+On Windows the reported PID is the Windows PID of the launcher, which `kill` cannot use. The server is in its process tree, so stop all of it with:
+
+```bash
+taskkill //PID "$PID" //T //F
+```
+
+Before removing the user-data directory, verify that it is the exact generated path reported as `userDataDir`. On Windows that path is reported in Windows form, under the user's temporary folder:
 
 ```bash
 case "${USER_DATA_DIR:-}" in
-	/tmp/positron-web/*|/private/tmp/positron-web/*)
+	/tmp/positron-web/*|/private/tmp/positron-web/*|[A-Za-z]:/*/Temp/positron-web/*)
 		rm -rf -- "${USER_DATA_DIR:?}"
 		;;
 	*)

@@ -444,9 +444,9 @@ export function modelProblems(findings, ledger, { repoFileExists } = {}) {
 	}
 	// A Cause that calls the code deliberate is evidence the behavior is intended, not a bug.
 	for (const f of findings) {
-		const said = !f.design && !f.byDesign && (f.text.cause ?? '').match(DELIBERATE);
+		const said = !f.byDesign && (f.text.cause ?? '').match(DELIBERATE);
 		if (said) {
-			problems.push(problem('cause-says-intended', `report: Finding ${f.n} cause says "${said[0]}"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set \`byDesign\` to it; if one only hints at it, set \`design\` to that source; if the code is deliberate but this effect of it is not, reword the Cause to say what the code was added for and what it does here instead`));
+			problems.push(problem('cause-says-intended', `report: Finding ${f.n} cause says "${said[0]}"; check the PR description, tests, docs and the code's comments: if one settles that it is intended, set \`byDesign\` to it; a source that only hints at it leaves the finding a bug; if the code is deliberate but this effect of it is not, reword the Cause to say what the code was added for and what it does here instead`));
 		}
 	}
 	for (const { n, file } of untaggedShots(findings)) {

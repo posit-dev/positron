@@ -17,6 +17,8 @@ import { Workspace } from '../common/workspace';
 import { containerSubstitute } from '../spec/spec-common/variableSubstitution';
 import { envListToObj } from '../spec/spec-node/utils';
 import { readDevContainerConfig } from '../common/devContainerConfig';
+import { parseImageMetadataLabel, resolveCustomizations } from '../common/customizations';
+import { DEV_CONTAINER_LABELS } from '../container/containerLabels';
 
 /**
  * Connection state
@@ -126,10 +128,12 @@ export class ConnectionManager {
 			// Get remote workspace path - but only if Docker is available (not in remote context)
 			// In remote context, Docker won't be available and we don't need to inspect
 			let containerEnv: string[] | undefined;
+			let containerLabels: Record<string, string> | undefined;
 			try {
 				const containerManager = getDevContainerManager();
 				const containerDetails = await containerManager.inspectContainerDetails(containerId);
 				containerEnv = containerDetails.Config.Env;
+				containerLabels = containerDetails.Config.Labels;
 
 				// Find the workspace mount to determine remote path
 				const workspaceMount = containerDetails.Mounts?.find(mount =>
@@ -170,14 +174,27 @@ export class ConnectionManager {
 				this.logger.debug('No remoteWorkspacePath available');
 			}
 
+			// Read the devcontainer.json, if there is one
+			const devContainerConfig = localWorkspacePath
+				? this.readWorkspaceConfig(localWorkspacePath, remoteWorkspacePath)
+				: undefined;
+
 			// Add remoteEnv from devcontainer.json to the extension host environment
-			if (localWorkspacePath) {
-				const remoteEnv = this.readRemoteEnv(localWorkspacePath, remoteWorkspacePath, containerEnv);
+			if (devContainerConfig) {
+				const remoteEnv = this.readRemoteEnv(devContainerConfig.config, devContainerConfig.configFile, containerEnv);
 				if (remoteEnv) {
 					Object.assign(extensionHostEnv, remoteEnv);
 					this.logger.debug(`Merged remoteEnv from devcontainer.json: ${Object.keys(remoteEnv).join(', ')}`);
 				}
 			}
+
+			// Collect the editor customizations (extensions, settings, MCP
+			// servers) from the image metadata and the devcontainer.json; the
+			// devcontainer.json applies last, so it wins
+			const customizations = resolveCustomizations([
+				...parseImageMetadataLabel(containerLabels?.[DEV_CONTAINER_LABELS.METADATA]),
+				...(devContainerConfig ? [devContainerConfig.config] : []),
+			], getConfiguration().getDefaultExtensions());
 
 			// 3. Install Positron server with environment variables
 			this.logger.info('Installing Positron server in container...');
@@ -188,7 +205,8 @@ export class ConnectionManager {
 			const serverInfoPromise = installAndStartServer({
 				containerId,
 				port: 0,  // Use 0 to let the OS pick a random available port
-				extensionHostEnv
+				extensionHostEnv,
+				customizations
 			});
 
 			// Set timeout to show notification after 5 seconds
@@ -509,10 +527,10 @@ export class ConnectionManager {
 	}
 
 	/**
-	 * Read remoteEnv from the devcontainer.json for a workspace folder.
-	 * Returns the remoteEnv record, or undefined if the config cannot be read.
+	 * Read the devcontainer.json for a workspace folder. Returns undefined if
+	 * there is none or it cannot be read.
 	 */
-	private readRemoteEnv(workspacePath: string, remoteWorkspacePath: string | undefined, containerEnv: string[] | undefined): Record<string, string> | undefined {
+	private readWorkspaceConfig(workspacePath: string, remoteWorkspacePath: string | undefined): { config: any; configFile: string } | undefined {
 		try {
 			// Use Workspace helper to find the devcontainer.json path
 			const workspaceFolder: vscode.WorkspaceFolder = {
@@ -522,32 +540,39 @@ export class ConnectionManager {
 			};
 			const paths = Workspace.getDevContainerPaths(workspaceFolder);
 			if (!paths) {
-				this.logger.debug('No devcontainer.json found for remoteEnv');
+				this.logger.debug('No devcontainer.json found for workspace');
 				return undefined;
 			}
-
 			const config = readDevContainerConfig(paths.devContainerJsonPath, workspacePath, remoteWorkspacePath);
-			if (config.remoteEnv && typeof config.remoteEnv === 'object') {
-				// Validate that all values are strings
-				const result: Record<string, string> = {};
-				for (const [key, value] of Object.entries(config.remoteEnv)) {
-					if (typeof value === 'string') {
-						result[key] = value;
-					} else if (value !== null && value !== undefined) {
-						this.logger.debug(`Skipping non-string remoteEnv value for key "${key}"`);
-					}
-				}
-
-				// Expand variable references like ${containerEnv:PATH}
-				return containerEnv
-					? containerSubstitute('linux', URI.file(paths.devContainerJsonPath), envListToObj(containerEnv), result)
-					: result;
-			}
-			return undefined;
+			return { config, configFile: paths.devContainerJsonPath };
 		} catch (error) {
-			this.logger.debug('Failed to read remoteEnv from devcontainer.json', error);
+			this.logger.debug('Failed to read devcontainer.json', error);
 			return undefined;
 		}
+	}
+
+	/**
+	 * Read remoteEnv from a devcontainer.json.
+	 * Returns the remoteEnv record, or undefined if it has none.
+	 */
+	private readRemoteEnv(config: any, configFile: string, containerEnv: string[] | undefined): Record<string, string> | undefined {
+		if (config.remoteEnv && typeof config.remoteEnv === 'object') {
+			// Validate that all values are strings
+			const result: Record<string, string> = {};
+			for (const [key, value] of Object.entries(config.remoteEnv)) {
+				if (typeof value === 'string') {
+					result[key] = value;
+				} else if (value !== null && value !== undefined) {
+					this.logger.debug(`Skipping non-string remoteEnv value for key "${key}"`);
+				}
+			}
+
+			// Expand variable references like ${containerEnv:PATH}
+			return containerEnv
+				? containerSubstitute('linux', URI.file(configFile), envListToObj(containerEnv), result)
+				: result;
+		}
+		return undefined;
 	}
 
 	/**

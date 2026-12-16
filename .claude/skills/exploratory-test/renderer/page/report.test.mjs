@@ -557,23 +557,29 @@ test('issue: parseSystemLine reads the ledger line, and "not recorded" where it 
 	assert.equal(parseSystemLine('- Positron (pre-launched, CDP 44987), workspace /tmp/x.'), null);
 });
 
-test('header: the OS chip shows a short name and the full one on hover, and nothing when the OS is not recorded', () => {
+test('header: the environment chip shows Desktop and a short OS name, the full one on hover, and nothing when the OS is not recorded', () => {
 	const chip = os => {
 		const html = osChip([`- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on ${os}.`, '- Kernels: Ark 0.1.252.']);
 		const m = /^<span class="os-chip" title="([^"]*)"><svg[^>]*>.*<\/svg>(.*)<\/span>$/.exec(html);
 		return m ? { text: m[2], title: m[1] } : html;
 	};
-	assert.deepEqual(chip('Ubuntu 24.04.5 LTS (Linux x86_64)'), { text: 'Ubuntu 24.04', title: 'Ubuntu 24.04.5 LTS, Linux x64' });
-	assert.deepEqual(chip('Debian GNU/Linux 12 (bookworm) (Linux aarch64)'), { text: 'Debian GNU/Linux 12', title: 'Debian GNU/Linux 12 (bookworm), Linux arm64' });
+	assert.deepEqual(chip('Ubuntu 24.04.5 LTS (Linux x86_64)'), { text: 'Desktop \u00b7 Ubuntu 24.04', title: 'Positron Desktop on Ubuntu 24.04.5 LTS, Linux x64' });
+	assert.deepEqual(chip('Debian GNU/Linux 12 (bookworm) (Linux aarch64)'), { text: 'Desktop \u00b7 Debian GNU/Linux 12', title: 'Positron Desktop on Debian GNU/Linux 12 (bookworm), Linux arm64' });
 	// CI's Windows Server 2025 shares this build with Windows 11 24H2, so the chip names neither.
-	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT x86_64)'), { text: 'Windows', title: 'Windows build 26100, x64' });
-	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT ARM64)'), { text: 'Windows', title: 'Windows build 26100, arm64' });
-	assert.deepEqual(chip('macOS 15.2 (Darwin arm64)'), { text: 'macOS 15', title: 'macOS 15.2, arm64' });
-	assert.deepEqual(chip('macOS 10.15.7 (Darwin x86_64)'), { text: 'macOS 10.15', title: 'macOS 10.15.7, x64' });
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT x86_64)'), { text: 'Desktop \u00b7 Windows', title: 'Positron Desktop on Windows build 26100, x64' });
+	assert.deepEqual(chip('Windows_NT 10.0.26100 (Windows_NT ARM64)'), { text: 'Desktop \u00b7 Windows', title: 'Positron Desktop on Windows build 26100, arm64' });
+	assert.deepEqual(chip('macOS 15.2 (Darwin arm64)'), { text: 'Desktop \u00b7 macOS 15', title: 'Positron Desktop on macOS 15.2, arm64' });
+	assert.deepEqual(chip('macOS 10.15.7 (Darwin x86_64)'), { text: 'Desktop \u00b7 macOS 10.15', title: 'Positron Desktop on macOS 10.15.7, x64' });
 	assert.equal(chip('not recorded'), '');
 	assert.equal(chip('Ubuntu not recorded (Linux x86_64)'), '');
 	assert.equal(osChip([]), '');
 	assert.equal(osChip(['- Positron (pre-launched, CDP 44987), workspace /tmp/x.']), '');
+});
+
+test('header: the environment chip says Browser, with a globe, when the Environment names Positron Web', () => {
+	const html = osChip(['- Positron 2026.12.0 build 0, dev build of f1e30e23e1 (Code - OSS 1.143.0), on Ubuntu 24.04.5 LTS (Linux x86_64).', '- Positron Web: the checkout\'s web server on this machine, in a Chromium window (launch.sh --web), not the desktop app.']);
+	assert.match(html, /^<span class="os-chip" title="Positron Web on Ubuntu 24\.04\.5 LTS, Linux x64"><svg[^>]*><circle /);
+	assert.match(html, /<\/svg>Browser \u00b7 Ubuntu 24\.04<\/span>$/);
 });
 
 test('header: the OS chip follows the commit chip with no dot before it', () => {
@@ -581,7 +587,7 @@ test('header: the OS chip follows the commit chip with no dot before it', () => 
 		'## S01 - Opens', 'Status: pass', 'Result: opens', '', 'Steps:', '1. VERIFY it opens -> PASS', ''].join('\n');
 	const html = render(rep(), { ledger });
 	const eyebrow = /<div class="eyebrow">(.*?)<div class="hd-act/.exec(html)[1];
-	assert.match(eyebrow, /<\/code><span class="os-chip" title="Ubuntu 24\.04\.5 LTS, Linux x64">/);
+	assert.match(eyebrow, /<\/code><span class="os-chip" title="Positron Desktop on Ubuntu 24\.04\.5 LTS, Linux x64">/);
 	assert.equal((eyebrow.match(/class="bullet"/g) ?? []).length, 1);
 });
 
@@ -1424,6 +1430,25 @@ const badge = (html, n) => /<span class="f-b ([^"]*)">/.exec(findingRow(html, n)
 const badgeTip = (html, n) => /<span class="f-b[^"]*">\d+<span class="og-tip"[^>]*><b>([^<]*)<\/b><span>([^<]*)<\/span>/.exec(findingRow(html, n))?.slice(1, 3);
 const tabs = html => [...between(html, 'id="findings"', 'ff-card').matchAll(/<span class="cf-l">([^<]*) <span class="cf-cnt">(\d+)<\/span>/g)].map(m => `${m[1]} ${m[2]}`);
 const cardGroup = (html, n) => /<span class="og og-meta" tabindex="0">([^<]*)<span class="og-tip"/.exec(card(html, n))?.[1];
+
+test('an Only in PR finding whose other main tries failed differently says so', () => {
+	const raced = { ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === 1 ? { ...f, main: { steps: [{ step: 2, n: 1, m: 3, saw: 'the old list', same: false }] } } : f) };
+	assert.deepEqual(badgeTip(grouped(raced), 1), ['Only in branch', 'Didn&rsquo;t reproduce in the latest build in 2 of 3 tries; the other try failed differently (the old list).']);
+});
+
+test('a main failure the verifier overruled shows its reason, not the explorer\'s same-sounding description', () => {
+	const overruled = { step: 2, saw: 'the same empty list', same: false };
+	const at = (n, main) => ({ ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === n ? { ...f, main: { steps: [{ ...overruled, ...main }] }, mainDiffers: [{ step: 2, reason: 'main shows a load error, not an empty list.' }] } : f) });
+	const why = '(in review: main shows a load error, not an empty list)';
+	assert.deepEqual(badgeTip(grouped(at(1, { n: 1, m: 3 })), 1), ['Only in branch', `Didn&rsquo;t reproduce in the latest build in 2 of 3 tries; the other try failed differently ${why}.`]);
+	const unknown = { ...at(6, { n: 1, m: 1 }), verification: { ...REPLAYED.verification, origin: { 1: 'introduced', 2: 'inherited', 3: 'introduced' }, originReason: { ...REPLAYED.verification.originReason, 6: { reason: 'fails differently', detail: '' } } } };
+	assert.equal(badgeTip(grouped(unknown), 6)[1], `It also failed on the latest build, but differently ${why}, so this run can&rsquo;t say whether it&rsquo;s the same issue.`);
+});
+
+test('an Also in latest build finding that rests on main changed since the base shows what main did', () => {
+	const drifted = { ...REPLAYED, findings: REPLAYED.findings.map(f => f.n === 2 ? { ...f, main: { steps: [{ step: 2, n: 2, m: 2, saw: 'the same empty list.', same: true }] } } : f), verification: { ...REPLAYED.verification, originRule: { 2: 'same failure despite drift' } } };
+	assert.deepEqual(badgeTip(grouped(drifted), 2), ['Also in latest build', 'Also reproduced in the latest build (2 of 2 tries): the same empty list. Main has changed in this area since this branch&rsquo;s base, so compare that with what happened here.']);
+});
 
 test('findings are grouped by the replay on main, and a finding not confirmed has no group', () => {
 	const html = grouped();

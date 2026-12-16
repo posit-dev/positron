@@ -231,6 +231,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/positronViewGroupEditor",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/positronPlots",
 			"project": "vscode-workbench"
 		},
