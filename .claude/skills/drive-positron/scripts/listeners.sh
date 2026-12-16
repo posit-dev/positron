@@ -63,7 +63,7 @@ if [[ "$MODE" == --diff && -z "$TREE" && "$ALL" == 0 ]]; then
 	# The browser process of the instance the session is attached to is its main process.
 	# The repo's CLI, or npx's: a copy without node_modules (CI's .harness) has none beside it.
 	PW_CLI=("$(cd "$DIR/../../../.." && pwd)/node_modules/.bin/playwright-cli")
-	[[ -x "${PW_CLI[0]}" ]] || PW_CLI=(npx @playwright/cli)
+	[[ -x "${PW_CLI[0]}" ]] || PW_CLI=(npx --no-install @playwright/cli)
 	TREE=$("${PW_CLI[@]}" -s="$SESSION" --raw run-code \
 		'async page => { const s = await page.context().browser().newBrowserCDPSession(); return String((await s.send("SystemInfo.getProcessInfo")).processInfo.find(p => p.type === "browser").id); }' 2>/dev/null | jq -r . 2>/dev/null)
 	[[ "$TREE" =~ ^[0-9]+$ ]] || { echo "listeners.sh: session $SESSION is not attached to a running instance; run --diff before stop.sh, or pass --all" >&2; exit 2; }

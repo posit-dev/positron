@@ -55,7 +55,7 @@ usage_error() { exec node "$DIR/dp.ts" usage-error --text "${0##*/}" "$1" ${ARGV
 # costs about a second per invocation. Located from this script, not from $PWD.
 PW_CLI=("$(cd "$DIR/../../../.." && pwd)/node_modules/.bin/playwright-cli")
 if [[ ! -x "${PW_CLI[0]}" ]]; then
-	PW_CLI=(npx @playwright/cli)
+	PW_CLI=(npx --no-install @playwright/cli)
 fi
 
 MAX=500
