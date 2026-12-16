@@ -102,8 +102,9 @@ const IMAGE = /\.(png|jpe?g|webp)$/i;
 // files, images among them, and none of it is published.
 const SCRATCH = /^tmp(\/|\\|$)/;
 // Hidden entries are never published: CI's upload leaves them out of both
-// folders, and publish.sh drops them. The workspace's `.venv` links to the
-// run's venv, and its packages ship thousands of images.
+// folders (positron-builds explore-pr.yml, "Stage the upload set"; change
+// both together), and publish.sh drops them. The workspace's `.venv` links
+// to the run's venv, and its packages ship thousands of images.
 const HIDDEN = /(^|\/|\\)\./;
 
 function images(dir) {

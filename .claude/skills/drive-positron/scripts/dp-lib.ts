@@ -36,7 +36,8 @@ const CLI_SCRIPT = 'node_modules/@playwright/cli/playwright-cli.js';
 /**
  * `from`'s checkout root, or the folder holding it when only that has the CLI:
  * CI's .harness copy has no node_modules and sits inside the PR's checkout.
- * Nothing further up, so a stray CLI elsewhere on the machine is never used.
+ * Nothing further up: a checkout needs its own node_modules (or CI's layout),
+ * else the helpers fall back to playwright-cli on PATH.
  */
 export function findRepo(from: string): string {
 	const root = resolve(from, '../../../..');
