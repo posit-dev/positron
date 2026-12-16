@@ -110,6 +110,7 @@ test.describe('Release Screenshots - Interpreter Session', () => {
 		await setScreenshotWindowSize(app, { width: 900, height: 700 });
 		const [, rSession] = await sessions.start(['python', 'r']);
 		await sessions.select(rSession.id);
+		await sessions.expectAllSessionsToBeReady();
 
 		writeFileSync(join(app.workspacePathOrFolder, 'basics.R'), BASICS_R);
 		await openFile('basics.R');

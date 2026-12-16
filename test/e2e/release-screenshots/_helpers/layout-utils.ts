@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { expect, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 import { Application } from '../../infra';
 
 interface ViewportDims {
@@ -119,6 +119,30 @@ export async function hideToasts(app: Application): Promise<void> {
  */
 export async function unhoverAll(page: Page): Promise<void> {
 	await page.mouse.move(0, 0);
+}
+
+/**
+ * Keep a hover on screen through a capture. The CDP capture makes the
+ * workbench hide the hover before the frame is taken, so this puts a static
+ * copy of the hover in its place. Call the returned function after the capture.
+ *
+ * @param hoverContents A locator inside the hover, such as `.hover-contents`.
+ */
+export async function keepHoverThroughCapture(hoverContents: Locator): Promise<() => Promise<void>> {
+	const ID = 'release-screenshot-hover-copy';
+	await hoverContents.evaluate((el, id) => {
+		const view = el.closest('.context-view');
+		if (!view?.parentElement) {
+			throw new Error('The hover is not in a context view');
+		}
+		const copy = view.cloneNode(true) as HTMLElement;
+		copy.id = id;
+		// A copied hover starts its fade-in again, and would be captured half faded.
+		copy.querySelectorAll('.fade-in').forEach(faded => faded.classList.remove('fade-in'));
+		view.parentElement.appendChild(copy);
+	}, ID);
+	const page = hoverContents.page();
+	return () => page.evaluate(id => document.getElementById(id)?.remove(), ID);
 }
 
 /**
