@@ -59,43 +59,88 @@
 	overflow: hidden;
 }
 
-/* Right column tabs look like editor tabs, as the tabs of a column without groups do. */
+/* A tab's layout. Its colors and size depend on whether Modern UI is on. */
 .monaco-workbench .part.auxiliarybar .positron-rc-tab {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
 	box-sizing: border-box;
-	height: 35px;
-	padding: 0 4px 0 10px;
 	gap: 6px;
-	border-right: 1px solid var(--vscode-tab-border, transparent);
-	background-color: var(--vscode-tab-inactiveBackground);
-	color: var(--vscode-tab-inactiveForeground);
-	font-size: 13px;
 	white-space: nowrap;
 	cursor: pointer;
 }
 
-.monaco-workbench .part.auxiliarybar .positron-rc-tab:hover:not(.checked) {
+/* With Modern UI off, right column tabs look like editor tabs, as the tabs of a column without groups do. */
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab {
+	height: 35px;
+	padding: 0 4px 0 10px;
+	border-right: 1px solid var(--vscode-tab-border, transparent);
+	background-color: var(--vscode-tab-inactiveBackground);
+	color: var(--vscode-tab-inactiveForeground);
+	font-size: 13px;
+}
+
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab:hover:not(.checked) {
 	background-color: var(--vscode-tab-hoverBackground, var(--vscode-tab-inactiveBackground));
 	color: var(--vscode-tab-hoverForeground, var(--vscode-tab-inactiveForeground));
 }
 
-.monaco-workbench .part.auxiliarybar .positron-rc-tab.checked {
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked {
 	background-color: var(--vscode-tab-activeBackground);
 	color: var(--vscode-tab-activeForeground);
 	box-shadow: inset 0 1px 0 var(--vscode-tab-activeBorderTop, transparent);
 }
 
-.monaco-workbench .part.auxiliarybar .positron-rc-tab:focus-visible {
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
 
-.monaco-workbench.hc-black .part.auxiliarybar .positron-rc-tab.checked,
-.monaco-workbench.hc-light .part.auxiliarybar .positron-rc-tab.checked {
+.monaco-workbench.hc-black:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked,
+.monaco-workbench.hc-light:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked {
 	outline: 1px solid var(--vscode-contrastActiveBorder);
 	outline-offset: -1px;
+}
+
+/*
+ * With Modern UI on, the shared Modern UI tab styles draw the tabs, through the
+ * modern-ui-editor-tab classes. The tab's painted shape sits behind its icon and close button.
+ * The connected style joins the shown tab to the group's content, so both use the column's
+ * background.
+ */
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group {
+	--modern-ui-connected-tab-surface: var(--vscode-sideBar-background);
+}
+
+/* The shared Pill rules paint a shown tab in a group, so connected tabs point their colors at the surface. */
+.monaco-workbench.modern-ui-tabs.modern-ui-connected-editor-tabs .part.auxiliarybar .positron-rc-group-header {
+	--modern-ui-editor-tab-active-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-unfocused-active-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-active-hover-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-unfocused-active-hover-background: var(--modern-ui-connected-tab-surface);
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab {
+	position: relative;
+	gap: 4px;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab > :is(.positron-tab-icon, .positron-tab-close) {
+	position: relative;
+	z-index: 2;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab:focus {
+	outline: none;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header {
+	align-items: flex-end;
+	border-bottom: none;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header > :is(.positron-rc-group-open-view, .positron-rc-group-actions, .positron-rc-group-global-actions) {
+	align-self: center;
 }
 
 .monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-icon {

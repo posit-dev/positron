@@ -59,6 +59,33 @@ test.describe('New UI: Right Column Groups', {
 		await rightColumn.expectGroups([['Help', 'Console']]);
 	});
 
+	test('With Modern UI on, the tabs use the connected Modern UI tab style', async ({ app }) => {
+		const rightColumn = app.workbench.newUIRightColumn;
+
+		await rightColumn.openViewGroup('Plots');
+		await rightColumn.expectGroups([['Help', 'Console'], ['Plots']]);
+		await rightColumn.tab('Console').click();
+
+		await test.step('The shown tab of each group is drawn as active', async () => {
+			await expect(app.code.driver.currentPage.locator('.monaco-workbench.modern-ui-connected-editor-tabs')).toHaveCount(1);
+			await expect(rightColumn.tab('Console')).toHaveClass(/\bactive\b/);
+			await expect(rightColumn.tab('Help')).not.toHaveClass(/\bactive\b/);
+			await expect(rightColumn.tab('Plots')).toHaveClass(/\bactive\b/);
+		});
+
+		await test.step('Only the group used last is the active group', async () => {
+			const activeGroups = app.code.driver.currentPage.locator('.positron-rc-group.modern-ui-editor-tab-group-active');
+			await expect(activeGroups).toHaveCount(1);
+			await expect(activeGroups.locator('.positron-rc-tab[aria-label="Console"]')).toHaveCount(1);
+		});
+
+		await test.step('The tab shape is painted behind the label', async () => {
+			const fill = rightColumn.tab('Console').locator('.modern-ui-editor-tab-fill');
+			await expect(fill).toHaveCount(1);
+			await expect(fill).toHaveCSS('position', 'absolute');
+		});
+	});
+
 	test('Closing the last tab of a group removes the group', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
@@ -70,6 +97,8 @@ test.describe('New UI: Right Column Groups', {
 
 	test('Dragging a tab to the bottom edge of a group makes a new group there', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
+		// A toast over the bottom of the column would take the drop.
+		await app.workbench.toasts.closeAll();
 
 		await rightColumn.dragAndDrop(rightColumn.tab('Help'), rightColumn.groupBodyOf('Console'), { x: 0.5, y: 0.95 });
 		await rightColumn.expectGroups([['Console'], ['Help']]);

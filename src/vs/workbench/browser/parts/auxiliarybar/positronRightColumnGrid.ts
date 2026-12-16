@@ -469,7 +469,10 @@ export class PositronRightColumnGrid extends Disposable {
 				}
 			},
 			closeTab: (viewGroupId, fromKeyboard) => this.close(viewGroupId, fromKeyboard),
-			onDidFocus: id => this.model.setLastFocused(id),
+			onDidFocus: id => {
+				this.model.setLastFocused(id);
+				this.updateActiveGroup();
+			},
 			openViewMenuActions: () => this.delegate.openViewMenuActions(),
 			tabMenuActions: viewGroupId => this.delegate.tabMenuActions(viewGroupId),
 			canDrop: viewGroupId => this.delegate.isRegistered(viewGroupId),
@@ -513,6 +516,14 @@ export class PositronRightColumnGrid extends Disposable {
 		const state = this.model.getGroup(groupId);
 		if (state) {
 			this.views.get(groupId)?.update(state);
+		}
+		this.updateActiveGroup();
+	}
+
+	/** Marks the group the user focused last. */
+	private updateActiveGroup(): void {
+		for (const view of this.views.values()) {
+			view.setActive(view.id === this.model.lastFocusedGroupId);
 		}
 	}
 

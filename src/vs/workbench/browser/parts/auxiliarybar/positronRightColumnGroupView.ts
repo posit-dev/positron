@@ -112,16 +112,18 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super();
-		this.element = $('.positron-rc-group');
-		const header = append(this.element, $('.positron-rc-group-header'));
-		this.tabList = append(header, $('.positron-rc-group-tabs'));
+		// The modern-ui-editor-tab classes give the group the Modern UI tab look, Pill or
+		// Connected, that the editor tab style setting picks. They do nothing with Modern UI off.
+		this.element = $('.positron-rc-group.modern-ui-editor-tab-group');
+		const header = append(this.element, $('.positron-rc-group-header.modern-ui-editor-tab-strip'));
+		this.tabList = append(header, $('.positron-rc-group-tabs.modern-ui-editor-tab-list'));
 		this.tabList.setAttribute('role', 'tablist');
 		this.tabList.setAttribute('aria-label', localize('positron.newUI.rightColumnGroupTabs', "Right Column Tabs"));
 		this.openViewButtonContainer = append(header, $('.positron-rc-group-open-view'));
 		this._register(addPositronOpenViewButton(this.openViewButtonContainer, () => this.delegate.openViewMenuActions(), this.contextMenuService, hoverService));
 		this.actionsContainer = append(header, $('.positron-rc-group-actions'));
 		this.globalActionsContainer = append(header, $('.positron-rc-group-global-actions'));
-		this.body = append(this.element, $('.positron-rc-group-body'));
+		this.body = append(this.element, $('.positron-rc-group-body.modern-ui-editor-tab-content'));
 		this.body.setAttribute('role', 'tabpanel');
 		this.body.id = `positron-rc-group-body-${id}`;
 		this.dropOverlay = append(this.element, $('.positron-rc-drop-overlay'));
@@ -156,6 +158,11 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 			}
 		}
 		this.renderTabs();
+	}
+
+	/** Marks the group as the one the user focused last, which Modern UI tabs draw as active. */
+	setActive(active: boolean): void {
+		this.element.classList.toggle('modern-ui-editor-tab-group-active', active);
 	}
 
 	/** Tells the shown view group whether the right column is on screen. */
@@ -328,7 +335,9 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 		clearNode(this.tabList);
 		for (const viewGroupId of visibleTabs) {
 			const selected = viewGroupId === this.shown?.viewGroupId;
-			const tab = append(this.tabList, $('.positron-rc-tab'));
+			const tab = append(this.tabList, $('.positron-rc-tab.modern-ui-editor-tab'));
+			append(tab, $('span.modern-ui-editor-tab-fill', { 'aria-hidden': 'true' }));
+			append(tab, $('span.tab-connected-edge', { 'aria-hidden': 'true' }));
 			tab.id = `positron-rc-tab-${this.id}-${viewGroupId}`;
 			tab.dataset.viewGroupId = viewGroupId;
 			tab.setAttribute('role', 'tab');
@@ -336,8 +345,9 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 			tab.setAttribute('aria-controls', this.body.id);
 			tab.tabIndex = selected ? 0 : -1;
 			tab.classList.toggle('checked', selected);
+			tab.classList.toggle('active', selected);
 			tab.classList.toggle('icon', !this.delegate.showLabels());
-			const label = append(tab, $('span.positron-rc-tab-label'));
+			const label = append(tab, $('span.positron-rc-tab-label.modern-ui-editor-tab-label'));
 			label.textContent = this.delegate.getName(viewGroupId);
 			// The close button inside the tab would otherwise join the tab's name.
 			tab.setAttribute('aria-label', label.textContent);
