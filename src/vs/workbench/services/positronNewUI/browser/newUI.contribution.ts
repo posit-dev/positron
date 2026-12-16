@@ -27,6 +27,7 @@ import { IWorkbenchLayoutService, Parts } from '../../layout/browser/layoutServi
 import { IPaneCompositePartService } from '../../panecomposite/browser/panecomposite.js';
 import '../common/newUIConfiguration.js';
 import { PositronNewUIEnabledContext, PositronRightColumnTabFocusedContext } from '../common/newUIContextKeys.js';
+import { positronRightColumnGroups } from './newUIRightColumnGroups.js';
 import { isNewUIEnabled } from '../common/newUIStartup.js';
 import { OUTLINE_VIEW_ID, POSITRON_OUTLINE_CONTAINER_ID, POSITRON_TIMELINE_CONTAINER_ID, TIMELINE_VIEW_ID } from '../common/newUIViewGroups.js';
 
@@ -300,7 +301,9 @@ registerAction2(class extends Action2 {
 	}
 
 	run(): void {
-		PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)?.positronCloseFocusedTab();
+		if (!positronRightColumnGroups.host?.closeFocusedTab()) {
+			PaneCompositeBar.compositeBarByPart.get(Parts.AUXILIARYBAR_PART)?.positronCloseFocusedTab();
+		}
 	}
 });
 

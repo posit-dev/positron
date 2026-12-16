@@ -8,7 +8,12 @@ import { Code } from '../infra/code';
 import { QuickAccess } from './quickaccess';
 
 const RIGHT_COLUMN = '[id="workbench.parts.auxiliarybar"]';
-const TAB = '.composite-bar .action-item[role="tab"]';
+const TAB = '.positron-rc-tab[role="tab"]';
+const GROUP = '.positron-rc-group';
+const GROUP_BODY = '.positron-rc-group-body';
+const SPLIT_DOWN_COMMAND = 'positron.newUI.splitRightColumnGroupDown';
+const SPLIT_RIGHT_COMMAND = 'positron.newUI.splitRightColumnGroupRight';
+const JOIN_COMMAND = 'positron.newUI.joinRightColumnGroups';
 const VIEWS_LIST = '.positron-views-list';
 const VIEW_GROUP_IN_EDITOR_TAB = '.positron-view-group-editor';
 const EDITOR_AREA = '[id="workbench.parts.editor"]';
@@ -41,6 +46,19 @@ export class NewUIRightColumn {
 
 	/** The open tabs, in tab row order. */
 	get tabs(): Locator { return this.column.locator(TAB); }
+
+	/** The tab groups, in the order they were made. */
+	get groups(): Locator { return this.column.locator(GROUP); }
+
+	/** The tabs of the group that holds a view group's tab. */
+	groupTabsOf(name: string): Locator {
+		return this.groups.filter({ has: this.code.driver.currentPage.getByRole('tab', { name, exact: true }) }).locator(TAB);
+	}
+
+	/** The content area of the group that holds a view group's tab. */
+	groupBodyOf(name: string): Locator {
+		return this.groups.filter({ has: this.code.driver.currentPage.getByRole('tab', { name, exact: true }) }).locator(GROUP_BODY);
+	}
 
 	/** The list of view groups the column shows when no tab is open. */
 	get viewsList(): Locator { return this.column.locator(VIEWS_LIST); }
@@ -172,6 +190,42 @@ export class NewUIRightColumn {
 	async toggleProblemsFromStatusBar(): Promise<void> {
 		await test.step('Click the Problems entry in the status bar', async () => {
 			await this.code.driver.currentPage.locator(PROBLEMS_STATUS_BAR_ENTRY).click();
+		});
+	}
+
+	/**
+	 * Action: Move the shown tab of the last focused group into a new group.
+	 * @param direction Below the group, or to its right.
+	 */
+	async splitGroup(direction: 'down' | 'right'): Promise<void> {
+		await test.step(`Split the right column group ${direction}`, async () => {
+			await this.quickaccess.runCommand(direction === 'down' ? SPLIT_DOWN_COMMAND : SPLIT_RIGHT_COMMAND);
+		});
+	}
+
+	/**
+	 * Action: Put every tab in one group.
+	 */
+	async joinGroups(): Promise<void> {
+		await test.step('Join all right column groups', async () => {
+			await this.quickaccess.runCommand(JOIN_COMMAND);
+		});
+	}
+
+	/**
+	 * Verify: The column has these groups, each with these tabs in this order. Groups can be in
+	 * any order.
+	 * @param groups The tabs of each group.
+	 */
+	async expectGroups(groups: string[][]): Promise<void> {
+		await test.step(`Expect right column groups: ${groups.map(tabs => `[${tabs.join(', ')}]`).join(' ')}`, async () => {
+			await expect(this.groups).toHaveCount(groups.length);
+			for (const tabs of groups) {
+				await expect(async () => {
+					const names = await this.groupTabsOf(tabs[0]).evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
+					expect(names).toEqual(tabs);
+				}).toPass({ timeout: 10000 });
+			}
 		});
 	}
 

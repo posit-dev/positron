@@ -39,6 +39,7 @@ import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/t
 import { windowStorageKey, getRightColumnStartingOrder } from '../../../services/positronNewUI/common/newUIStorageKeys.js';
 import { MOVE_VIEW_GROUP_TO_EDITOR_COMMAND_ID } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
+import './positronRightColumnGroupActions.js';
 // --- End Positron ---
 
 interface IAuxiliaryBarPartConfiguration {
@@ -107,6 +108,10 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			Parts.AUXILIARYBAR_PART,
 			{
 				hasTitle: true,
+				// --- Start Positron ---
+				// With the New UI on, each tab group draws its own tab row, and the title row is hidden.
+				titleHeight: isNewUIEnabled() ? () => 0 : undefined,
+				// --- End Positron ---
 				trailingSeparator: true,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
 			},

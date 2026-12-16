@@ -249,9 +249,9 @@ test.describe('New UI: Right Column Tabs', {
 			for (const name of ['Help', 'Console']) {
 				// The setting takes a moment to reach the tab row.
 				await expect(rightColumn.tab(name)).toHaveClass(/(^| )icon( |$)/);
-				// The label draws the view group's icon too. It has no width, so it counts
-				// as hidden while its icon still shows over the tab's own icon.
-				await expect(rightColumn.tab(name).locator('.action-label')).toHaveCSS('display', 'none');
+				// The tab's name hides, and its icon shows once.
+				await expect(rightColumn.tab(name).locator('.positron-rc-tab-label')).toHaveCSS('display', 'none');
+				await expect(rightColumn.tab(name).locator('.positron-tab-icon')).toHaveCount(1);
 			}
 		} finally {
 			await settings.remove(['workbench.secondarySideBar.showLabels']);

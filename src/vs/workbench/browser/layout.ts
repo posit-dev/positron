@@ -1465,6 +1465,11 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			}
 			case Parts.AUXILIARYBAR_PART: {
 				// --- Start Positron ---
+				// With the New UI on, the right column's tab groups take focus: the group focused
+				// last, or the views list when no group has a tab.
+				if (isNewUIEnabled() && (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusGroups()) {
+					break;
+				}
 				// With the New UI on, an empty right column shows a views list. Focus goes there.
 				if (isNewUIEnabled() && !this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)) {
 					(this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusViewsList();
@@ -2641,6 +2646,14 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		// If auxiliary bar becomes visible, show last active pane composite or default pane composite
 		else if (!hidden && !this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)) {
 			// --- Start Positron ---
+			// With the New UI on, the tab groups show the tabs they showed before. Opening the last
+			// active tab here would change what a group shows.
+			if (isNewUIEnabled() && (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronShownViewGroupIds() !== undefined) {
+				if (!skipLayout) {
+					(this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusGroups();
+				}
+				return;
+			}
 			// With the New UI on, show only a tab the user left open. With none, the views list shows.
 			if (isNewUIEnabled()) {
 				this.positronRestoreRightColumnTab(this.paneCompositeService.getLastActivePaneCompositeId(ViewContainerLocation.AuxiliaryBar), !skipLayout);
