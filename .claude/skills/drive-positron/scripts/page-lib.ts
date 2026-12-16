@@ -26,9 +26,10 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 	// A menu item's shortcut after its label, with no brackets: "Copy Path Ctrl+Alt+C",
 	// "Copy Path \u2325\u2318C" on macOS (Positron's own menus space the symbols:
 	// "\u2325 \u2318 C"), "F5", or a chord ("Ctrl+K Ctrl+O", "Ctrl+K F"). The first step
-	// needs a modifier (or is a function key), so "Copy" never reaches "Copy Path".
+	// needs a modifier, or is a function key or a macOS key symbol ("Rename... \u21a9",
+	// "Delete \u232b"), so "Copy" never reaches "Copy Path".
 	const key = '(?:F\\d{1,2}|[a-z0-9]|enter|return|escape|esc|tab|space|backspace|delete|del|insert|home|end|pageup|pagedown|up|down|left|right|uparrow|downarrow|leftarrow|rightarrow|numpad_?(?:[0-9]|add|subtract|multiply|divide|decimal|separator)|pausebreak|pause|contextmenu|capslock|[^\\sa-z0-9])';
-	const keyPart = `(?:(?:(?:ctrl|control|alt|option|opt|shift|cmd|command|meta|win|windows|super)\\+)+${key}|(?:[\\u2303\\u2325\\u21e7\\u2318]\\s?)+${key}|F\\d{1,2})`;
+	const keyPart = `(?:(?:(?:ctrl|control|alt|option|opt|shift|cmd|command|meta|win|windows|super)\\+)+${key}|(?:[\\u2303\\u2325\\u21e7\\u2318]\\s?)+${key}|F\\d{1,2}|[\\u21a9\\u23ce\\u232b\\u2326\\u21e5\\u238b])`;
 	const shortcut = `\\s+${keyPart}(?:\\s+(?:${keyPart}|${key}))*`;
 	const lib = {
 		css: ui.css,

@@ -42,6 +42,16 @@ test('byRole matches a menu item whose name ends in a bare shortcut', async () =
 	assert.deepEqual(await find(['Format Document Shift+Alt+F'], 'format document'), ['Format Document Shift+Alt+F']);
 });
 
+test('byRole matches a menu item whose shortcut is one bare macOS key symbol', async () => {
+	assert.deepEqual(await find(['Rename... \u21a9'], 'Rename...'), ['Rename... \u21a9']);
+	assert.deepEqual(await find(['Open \u23ce'], 'Open'), ['Open \u23ce']);
+	assert.deepEqual(await find(['Delete \u232b'], 'Delete'), ['Delete \u232b']);
+	assert.deepEqual(await find(['Delete \u2326'], 'Delete'), ['Delete \u2326']);
+	assert.deepEqual(await find(['Indent \u21e5'], 'Indent'), ['Indent \u21e5']);
+	assert.deepEqual(await find(['Close \u238b'], 'Close'), ['Close \u238b']);
+	assert.deepEqual(await find(['Open \u23ce Recent'], 'Open'), []);
+});
+
 test('byRole: an exact name wins over one with a shortcut', async () => {
 	assert.deepEqual(await find(['Copy Ctrl+C', 'Copy'], 'Copy'), ['Copy']);
 });
