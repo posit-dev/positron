@@ -36,16 +36,16 @@ function readFile(path) {
 
 const REPORT_HOST = 'https://positron-reports.tail00da2.ts.net';
 
-/** The report folder's OS suffix, as the builds run's `os_tag`; any OS but Windows is Linux's. */
-const REPORT_OS_TAGS = { windows: 'windows-x64', linux: 'ubuntu-x64' };
+/** The report folder's OS suffix, as the builds run's `os_tag`; any other OS is Linux's. */
+const REPORT_OS_TAGS = { windows: 'windows-x64', linux: 'ubuntu-x64', web: 'web-ubuntu-x64' };
 
 /**
  * The one report URL the builds run's publish job can write for a model on
- * `os` (`linux` or `windows`), or '' without a run id and attempt.
+ * `os` (`linux`, `windows` or `web`), or '' without a run id and attempt.
  */
 export function expectedReportUrl(runId, runAttempt, model, os = 'linux') {
 	if (!/^\d+$/.test(String(runId ?? '')) || !/^\d+$/.test(String(runAttempt ?? ''))) { return ''; }
-	const osTag = os === 'windows' ? REPORT_OS_TAGS.windows : REPORT_OS_TAGS.linux;
+	const osTag = Object.hasOwn(REPORT_OS_TAGS, os) ? REPORT_OS_TAGS[os] : REPORT_OS_TAGS.linux;
 	return `${REPORT_HOST}/exploratory-report-${runId}-${runAttempt}-${model}-${osTag}/`;
 }
 

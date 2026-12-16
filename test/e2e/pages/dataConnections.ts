@@ -224,6 +224,30 @@ export class DataConnections {
 	}
 
 	/**
+	 * Clicks Save in the "Configure Database" dialog and asserts that the driver rejects a field: the
+	 * dialog stays open and shows the validation message beneath that field.
+	 * @param label The field label, e.g. 'Host'.
+	 * @param message The validation message, or a pattern for it.
+	 */
+	async saveAndExpectFieldError(label: string | RegExp, message: string | RegExp): Promise<void> {
+		await test.step(`Save and expect a validation error on ${label}`, async () => {
+			await this.saveButton.click();
+			const field = this.dialog.locator(PARAMETER_FIELD).filter({
+				has: this.code.driver.currentPage.getByText(label, { exact: true })
+			});
+			await expect(field.getByRole('alert')).toContainText(message, { timeout: this.actionTimeout });
+		});
+	}
+
+	/**
+	 * Closes the new-connection dialog via its Cancel action, without saving.
+	 */
+	async cancel(): Promise<void> {
+		await this.dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(this.dialog).toBeHidden({ timeout: this.actionTimeout });
+	}
+
+	/**
 	 * Asserts that a connection profile is present in the tree.
 	 * @param connectionName The connection name shown in the tree, or a pattern for the entry's text.
 	 */
@@ -261,7 +285,7 @@ export class DataConnections {
 			const menu = this.code.driver.currentPage.locator(CUSTOM_CONTEXT_MENU_ITEMS);
 			await expect(menu).toBeVisible();
 			await menu.locator('.custom-context-menu-item', {
-				has: this.code.driver.currentPage.locator('.title', { hasText: languageName })
+				has: this.code.driver.currentPage.locator('.title', { hasText: new RegExp(`^${languageName}$`) })
 			}).click();
 
 			await expect(this.connectWithDialog).toBeVisible();
@@ -316,6 +340,14 @@ export class DataConnections {
 	 */
 	async expectConnectionCodeVariantSelected(label: string): Promise<void> {
 		await expect(this.connectWithDialog.getByRole('option', { name: label })).toHaveAttribute('aria-selected', 'true');
+	}
+
+	/**
+	 * Copies the code of the open Connect With dialog to the clipboard. Copy also closes the dialog.
+	 */
+	async copyConnectionCode(): Promise<void> {
+		await this.connectWithDialog.getByRole('button', { name: 'Copy' }).click();
+		await expect(this.connectWithDialog).toBeHidden({ timeout: this.actionTimeout });
 	}
 
 	/**

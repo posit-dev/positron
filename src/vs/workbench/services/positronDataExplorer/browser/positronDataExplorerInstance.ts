@@ -11,11 +11,12 @@ import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { TableSummaryCache } from '../common/tableSummaryCache.js';
 import { TableDataDataGridInstance } from './tableDataDataGridInstance.js';
 import { PositronDataExplorerUri } from '../common/positronDataExplorerUri.js';
-import { TableSummaryDataGridInstance } from './tableSummaryDataGridInstance.js';
+import { ColumnSummaryCardFocusMove, TableSummaryDataGridInstance } from './tableSummaryDataGridInstance.js';
 import { Severity } from '../../../../platform/notification/common/notification.js';
 import { PositronDataExplorerLayout } from './interfaces/positronDataExplorerService.js';
 import { PositronReactServices } from '../../../../base/browser/positronReactServices.js';
 import { CodeSyntaxName } from '../../languageRuntime/common/positronDataExplorerComm.js';
+import { DataExplorerWidthClass } from '../common/dataExplorerWidthClass.js';
 import { IDataExplorerViewContext, IPositronDataExplorerInstance } from './interfaces/positronDataExplorerInstance.js';
 import { buildDataImportView } from '../common/positronDataImportView.js';
 import { IDataImportView } from '../common/positronDataImporterRegistry.js';
@@ -117,6 +118,36 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * The onDidChangeColumnSorting event emitter.
 	 */
 	private readonly _onDidChangeColumnSortingEmitter = this._register(new Emitter<boolean>());
+
+	/**
+	 * The onDidChangeWidthClass event emitter.
+	 */
+	private readonly _onDidChangeWidthClassEmitter = this._register(new Emitter<DataExplorerWidthClass>());
+
+	/**
+	 * The onDidChangeNarrowShowsData event emitter.
+	 */
+	private readonly _onDidChangeNarrowShowsDataEmitter = this._register(new Emitter<boolean>());
+
+	/**
+	 * The onDidChangeSummaryCardsFocused event emitter.
+	 */
+	private readonly _onDidChangeSummaryCardsFocusedEmitter = this._register(new Emitter<boolean>());
+
+	/**
+	 * Whether the column summary cards hold focus.
+	 */
+	private _isSummaryCardsFocused = false;
+
+	/**
+	 * The width class of the layout the Data Explorer shows.
+	 */
+	private _widthClass: DataExplorerWidthClass = 'wide';
+
+	/**
+	 * Whether the narrow layout shows the data grid instead of the summary.
+	 */
+	private _narrowShowsData = false;
 
 	/**
 	 * The onDidChangeFileHasHeaderRow event emitter.
@@ -337,6 +368,75 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 */
 	get isColumnSorting() {
 		return this._tableDataDataGridInstance.isColumnSorting;
+	}
+
+	/**
+	 * Gets the width class.
+	 */
+	get widthClass() {
+		return this._widthClass;
+	}
+
+	/**
+	 * Sets the width class.
+	 * @param widthClass The width class.
+	 */
+	setWidthClass(widthClass: DataExplorerWidthClass): void {
+		if (this._widthClass !== widthClass) {
+			this._widthClass = widthClass;
+			this._onDidChangeWidthClassEmitter.fire(widthClass);
+		}
+	}
+
+	/**
+	 * Gets whether the narrow layout shows the data grid instead of the summary.
+	 */
+	get narrowShowsData() {
+		return this._narrowShowsData;
+	}
+
+	/**
+	 * Sets whether the narrow layout shows the data grid instead of the summary.
+	 * @param showsData true to show the data grid; false to show the summary.
+	 */
+	setNarrowShowsData(showsData: boolean): void {
+		if (this._narrowShowsData !== showsData) {
+			this._narrowShowsData = showsData;
+			this._onDidChangeNarrowShowsDataEmitter.fire(showsData);
+		}
+	}
+
+	/**
+	 * Gets whether the data grid is showing.
+	 */
+	get isDataGridShown() {
+		return this._widthClass !== 'narrow' || this._narrowShowsData;
+	}
+
+	/**
+	 * Gets whether the column summary cards hold focus.
+	 */
+	get isSummaryCardsFocused() {
+		return this._isSummaryCardsFocused;
+	}
+
+	/**
+	 * Sets whether the column summary cards hold focus.
+	 * @param focused true if the cards hold focus; otherwise, false.
+	 */
+	setSummaryCardsFocused(focused: boolean): void {
+		if (this._isSummaryCardsFocused !== focused) {
+			this._isSummaryCardsFocused = focused;
+			this._onDidChangeSummaryCardsFocusedEmitter.fire(focused);
+		}
+	}
+
+	/**
+	 * Moves focus between the column summary cards.
+	 * @param move Where to move focus.
+	 */
+	moveSummaryCardFocus(move: ColumnSummaryCardFocusMove): void {
+		this._tableSchemaDataGridInstance.moveCardFocus(move);
 	}
 
 	/**
@@ -714,6 +814,21 @@ export class PositronDataExplorerInstance extends Disposable implements IPositro
 	 * onDidExpandSummary event.
 	 */
 	readonly onDidExpandSummary = this._onDidExpandSummaryEmitter.event;
+
+	/**
+	 * onDidChangeWidthClass event.
+	 */
+	readonly onDidChangeWidthClass = this._onDidChangeWidthClassEmitter.event;
+
+	/**
+	 * onDidChangeNarrowShowsData event.
+	 */
+	readonly onDidChangeNarrowShowsData = this._onDidChangeNarrowShowsDataEmitter.event;
+
+	/**
+	 * onDidChangeSummaryCardsFocused event.
+	 */
+	readonly onDidChangeSummaryCardsFocused = this._onDidChangeSummaryCardsFocusedEmitter.event;
 
 	/**
 	 * The onDidChangeColumnSorting event.

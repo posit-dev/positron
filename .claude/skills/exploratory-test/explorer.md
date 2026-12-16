@@ -465,7 +465,10 @@ line per file with its error count to start `## Logs` from. Cite these names:
 
 `<port>-renderer.log`, `-exthost.log`, `-code.log`, `-console.log` (the
 browser console), `-<language>-console.log` (what each interpreter's console
-printed) and `-<language>-kernel.log` (the kernel's own log). Search both
+printed) and `-<language>-kernel.log` (the kernel's own log). On Positron
+Web there is no `-renderer.log`, since the window's log stays in the browser:
+read `-console.log` for its errors, and `-server.log` for the server's. Its
+`-code.log` is `-browser.log`, the browser's own output. Search both
 renderer copies for an error: `renderer.log` has the errors the workbench
 caught, with stacks, but an uncaught `throw` reaches only `-console.log`. A
 kernel log can show 0 errors while the user saw a traceback, which is in the
@@ -490,20 +493,15 @@ Before you give a finding a severity, check that the behavior is not meant:
 5. The comments on the code the Cause names, and the commit that added it (`git blame`, then `git show`).
 
 Keep the finding either way. A test that asserts the behavior, docs that
-state it, or the PR saying so settles it: set `byDesign`. A weaker hint, such
-as a comment that does not cover the exact case, gets `design`. The hint must
-point toward the behavior being meant: a source that is silent on the case,
-or does not say either way, is no hint, and the finding is a bug. Either is one
-line that names the source and what it says ("The settings doc says the panel
-closes when it loses focus."). The page marks it Intended or Possibly by
-design and does not count it as a bug. A Cause never quotes code as
-deliberate while calling it a bug.
-
-When the PR's title, summary or trade-offs limit the change and the finding
-falls outside that limit, set `design` to that statement. When the PR names
-the gap outright, such as a trade-off that says a case is not covered, set
-`byDesign`. An open linked issue, or "Addresses" instead of "Fixes", is never
-evidence.
+state it, or the PR saying so settles it: set `byDesign` to one line that
+names the source and what it says ("The settings doc says the panel closes
+when it loses focus."). The page marks it Intended and does not count it as a
+bug. Anything weaker, such as a code comment, a commit message or a PR scope
+that does not name the case, settles nothing: the finding is a bug. When the
+PR names the gap outright, such as a trade-off that says a case is not
+covered, set `byDesign`. An open linked issue, or "Addresses" instead of
+"Fixes", is never evidence. A Cause never quotes code as deliberate while
+calling it a bug.
 
 The report lists the findings in `findings`. Each part of a
 finding has one job. The `title` says what is broken, well enough to stand
@@ -651,7 +649,6 @@ field it can have:
 	"feature": "<feature>",
 	"title": "<concise claim>",
 	"impact": "<how the bug affects users, in one or two sentences>",
-	"design": "<only when a hint suggests the behavior is intended but does not settle it: the source and what it says, in one line>",
 	"byDesign": "<only when a source settles that the behavior is intended: the source and what it says, in one line>",
 	"preconditions": [
 		{ "name": "<2 to 4 words, for Coverage, e.g. `slow.py`>", "text": "<the full line the finding shows, e.g. `slow.py`, which builds tables that are slow to summarize; the step that runs it comes first>" }

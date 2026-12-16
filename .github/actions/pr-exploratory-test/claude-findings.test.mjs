@@ -76,6 +76,11 @@ test('latestRun reads a Windows run\'s report link', () => {
 	assert.deepEqual(latestRun([result(win, '2026-11-02T00:00:00Z')]), { run: '38443304195', model: 'opus', report: `${win}/index.html`, sha: '78afc20' });
 });
 
+test('latestRun reads a Positron Web run\'s report link, the model without the web', () => {
+	const web = BASE.replace('ubuntu-x64', 'web-ubuntu-x64');
+	assert.deepEqual(latestRun([result(web, '2026-11-02T00:00:00Z')]), { run: '38443304195', model: 'opus', report: `${web}/index.html`, sha: '78afc20' });
+});
+
 test('findingsPrompt wraps the texts in its tag and says what is missing or why none loaded', () => {
 	const out = findingsPrompt({ asked: [1, 2, 3], texts: new Map([[1, '## Finding 1\nBroken.\n']]), tooLarge: new Set([3]), report: `${BASE}/index.html`, sha: '78afc20', tag: 't1' });
 	assert.match(out, /run on commit 78afc20/);

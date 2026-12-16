@@ -146,22 +146,21 @@ to mark each finding, so nothing else goes in it:
   including a trade-off that names the gap. One line: the source and what it
   says ("the settings doc says the panel closes when it loses focus"). A
   comment that only hints at it does not settle it.
-- `intent`: overturn the report's label when its source does not settle it.
-  **When the PR (title, summary, trade-offs), a test or the docs state the
-  opposite of a `design` or `byDesign` finding's behavior, send `intent` with
-  `to: bug` and quote that statement in `reason`.** A note that says so
-  without `intent` leaves the finding off the bug count.
-  `to` is `possibly by design` (the source only hints; only for a finding the
-  report marks intended) or `bug`. `reason` is one line ("the PR description
-  covers the editor, not the viewer"). Leave it out when you agree, or when
-  you give `byDesign`.
-
-  If the PR's title, summary or trade-offs limit the change, and the finding
-  falls outside that limit and acts the same on main (its `main`), it stays
-  possibly by design, with its `known` matches. It is a bug if it happens
-  only in this change, or if the PR states no narrower scope and the finding
-  is the linked issue's main example. An open linked issue, or "Addresses"
-  instead of "Fixes", is never evidence.
+- `intent`: overturn the report's Intended when its source does not settle
+  it, or when the PR (title, summary, trade-offs), a test or the docs state
+  the opposite of the finding's behavior: send `intent` with `to: bug` and a
+  one-line `reason` that quotes that statement ("the PR description covers
+  the editor, not the viewer"). A note that says so without `intent` leaves
+  the finding off the bug count. Leave it out when you agree. An open linked
+  issue, or "Addresses" instead of "Fixes", is never evidence.
+- `mainDiffers`: the finding's `main` says what its replay on a build of main
+  showed. For each check there that failed on main and is not marked
+  `"same": false`, compare its `saw` and its screenshots with the finding's
+  Observed. When main showed a different failure (another error, another
+  element, or a step that stopped short of the check), send one entry: `step`
+  is the check's step number, and `reason` says in one line what differs.
+  Leave it out when they match. A main failure read as the same puts the
+  finding on main, so judge it as closely as the finding itself.
 - `dupes`: the issues in `known` or `intended` that are the same bug, not
   just a related one: the issue shows the same symptom after the same steps.
   Decide from the issue itself on GitHub, its comments included, not its

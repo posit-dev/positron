@@ -11,6 +11,7 @@ import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey
 import { FocusedViewContext } from '../../../../common/contextkeys.js';
 import { IWebviewService } from '../../../webview/browser/webview.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
+import { positronHostedViewGroups } from '../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { POSITRON_CONSOLE_VIEW_ID } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 
 /**
@@ -68,7 +69,11 @@ export function okToTakeFocus(
 
 	// Sensitive to focus anywhere in the editor part. This covers editors that hold focus without
 	// a text input, e.g. the Settings editor, the Data Explorer, and the welcome page.
-	if (layoutService.hasFocus(Parts.EDITOR_PART)) {
+	// With the New UI on, the Console can be in an editor tab. Focus inside it is then in the
+	// editor part and in the Console at once, which is fine. The Console view group has the
+	// same id as its view.
+	const inHostedConsole = focusedView === POSITRON_CONSOLE_VIEW_ID && positronHostedViewGroups.isHosted(POSITRON_CONSOLE_VIEW_ID);
+	if (layoutService.hasFocus(Parts.EDITOR_PART) && !inHostedConsole) {
 		return false;
 	}
 

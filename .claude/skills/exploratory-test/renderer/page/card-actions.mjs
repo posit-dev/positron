@@ -7,7 +7,7 @@
 // issue, and the team's feedback form, with the evidence and error text they
 // share.
 
-import { parseSystemLine } from '../shared/ledger.mjs';
+import { isWebRun, parseSystemLine } from '../shared/ledger.mjs';
 import { escapeHtml, escapeRegExp } from '../shared/text.mjs';
 import { promptFilesSection, filesNamedIn, fileSource, shownName } from './repro-files.mjs';
 import { absolutePath, capitalize, countText, escapeLoneTildes, ICON, logFile, REPO_URL, safeLinks, SEVERITY_LABEL, statusWord } from './page-common.mjs';
@@ -271,6 +271,7 @@ function systemDetails(report, source = []) {
 		...source,
 		`- **Positron:** ${system?.positron ?? 'not recorded'}`,
 		`- **OS:** ${system?.os ?? 'not recorded'}`,
+		...(system ? [`- **Client:** ${isWebRun(report.environment) ? 'Positron Web (Chromium)' : 'Desktop app'}`] : []),
 		...kernels.map(([, name, version]) => `- **${name}:** ${version}`),
 	].join('\n');
 }

@@ -18,6 +18,10 @@ import { IPaneCompositePartService } from '../../services/panecomposite/browser/
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { IPaneCompositePart } from './paneCompositePart.js';
 import { SINGLE_WINDOW_PARTS } from '../../services/layout/browser/layoutService.js';
+// --- Start Positron ---
+import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { newUILocationToOpenIn } from '../../services/positronNewUI/common/newUIViewGroups.js';
+// --- End Positron ---
 
 export class PaneCompositePartService extends Disposable implements IPaneCompositePartService {
 
@@ -57,7 +61,13 @@ export class PaneCompositePartService extends Disposable implements IPaneComposi
 	}
 
 	openPaneComposite(id: string | undefined, viewContainerLocation: ViewContainerLocation, focus?: boolean): Promise<IPaneComposite | undefined> {
-		return this.getPartByLocation(viewContainerLocation).openPaneComposite(id, focus);
+		// --- Start Positron ---
+		// The New UI shows some side bar view groups in the right column. Code
+		// that opens one by naming the side bar must still find it.
+		// return this.getPartByLocation(viewContainerLocation).openPaneComposite(id, focus);
+		const location = id === undefined ? viewContainerLocation : newUILocationToOpenIn(isNewUIEnabled(), viewContainerLocation, candidate => this.getPartByLocation(candidate).getPaneComposite(id) !== undefined);
+		return this.getPartByLocation(location).openPaneComposite(id, focus);
+		// --- End Positron ---
 	}
 
 	getActivePaneComposite(viewContainerLocation: ViewContainerLocation): IPaneComposite | undefined {
