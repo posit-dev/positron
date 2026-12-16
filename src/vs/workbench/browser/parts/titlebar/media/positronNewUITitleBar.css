@@ -8,7 +8,8 @@
  * the drag region, or they get no clicks.
  */
 .monaco-workbench .part.titlebar .positron-title-bar-navigation,
-.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
+.monaco-workbench .part.titlebar .positron-title-bar-session-picker,
+.monaco-workbench .part.titlebar .positron-title-bar-views {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
@@ -38,15 +39,19 @@
 
 .monaco-workbench .part.titlebar .positron-title-bar-session-picker {
 	margin-left: auto;
+	margin-right: 4px;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-views {
 	margin-right: 8px;
 }
 
-/* On macOS the layout buttons are shifted 8px to the left, which would use up the picker's margin. */
-.monaco-workbench.mac:not(.web) .part.titlebar .positron-title-bar-session-picker {
+/* On macOS the layout buttons are shifted 8px to the left, which would use up the Views button's margin. */
+.monaco-workbench.mac:not(.web) .part.titlebar .positron-title-bar-views {
 	margin-right: 16px;
 }
 
-/* The picker takes the free space on its left, so the layout buttons sit right after it. */
-.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-session-picker + .action-toolbar-container {
+/* The picker takes the free space on its left, so the Views button and the layout buttons sit right after it. */
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-views + .action-toolbar-container {
 	margin-left: 0;
 }

@@ -27,7 +27,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IPositronBuiltViewGroup } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
 import { positronRightColumnGroups } from '../../../services/positronNewUI/browser/newUIRightColumnGroups.js';
 import { addPositronTabCloseButton, setPositronTabIcon } from '../positronTabClose.js';
-import { addPositronOpenViewButton } from '../positronOpenViewButton.js';
 import { CompositeDragAndDropObserver, DraggedCompositeIdentifier } from '../../dnd.js';
 import { LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import { IPositronRightColumnGroupState, positronRightColumnBodyZone, PositronRightColumnDropZone } from './positronRightColumnGroupsModel.js';
@@ -55,8 +54,6 @@ export interface IPositronRightColumnGroupDelegate {
 	closeTab(viewGroupId: string, fromKeyboard: boolean): void;
 	/** Focus moved into the group. */
 	onDidFocus(groupId: number): void;
-	/** The items of the Open View menu. */
-	openViewMenuActions(): IAction[];
 	/** Extra items for a tab's context menu, such as Move to Editor Area. */
 	tabMenuActions(viewGroupId: string): IAction[];
 	/** Whether a dragged tab of this view group can drop on a group. */
@@ -87,7 +84,6 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 	private readonly tabList: HTMLElement;
 	private readonly actionsContainer: HTMLElement;
 	private readonly globalActionsContainer: HTMLElement;
-	private readonly openViewButtonContainer: HTMLElement;
 	private readonly globalActions = this._register(new MutableDisposable<MenuWorkbenchToolBar>());
 	private readonly body: HTMLElement;
 	private readonly dropOverlay: HTMLElement;
@@ -119,8 +115,6 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 		this.tabList = append(header, $('.positron-rc-group-tabs.modern-ui-editor-tab-list'));
 		this.tabList.setAttribute('role', 'tablist');
 		this.tabList.setAttribute('aria-label', localize('positron.newUI.rightColumnGroupTabs', "Right Column Tabs"));
-		this.openViewButtonContainer = append(header, $('.positron-rc-group-open-view'));
-		this._register(addPositronOpenViewButton(this.openViewButtonContainer, () => this.delegate.openViewMenuActions(), this.contextMenuService, hoverService));
 		this.actionsContainer = append(header, $('.positron-rc-group-actions'));
 		this.globalActionsContainer = append(header, $('.positron-rc-group-global-actions'));
 		this.body = append(this.element, $('.positron-rc-group-body.modern-ui-editor-tab-content'));
@@ -205,8 +199,6 @@ export class PositronRightColumnGroupView extends Disposable implements ISeriali
 	 * tab row. The grid shows them in one group only, the top right one.
 	 */
 	setShowsGlobalActions(shows: boolean): void {
-		// The Open View button is one per column too, so it goes with these actions.
-		this.openViewButtonContainer.classList.toggle('shown', shows);
 		if (!shows) {
 			this.globalActions.clear();
 			return;

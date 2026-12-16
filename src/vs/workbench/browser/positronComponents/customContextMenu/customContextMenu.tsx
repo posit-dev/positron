@@ -7,7 +7,7 @@
 import './customContextMenu.css';
 
 // React.
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useId, useRef } from 'react';
 
 // Other dependencies.
 import * as DOM from '../../../../base/browser/dom.js';
@@ -221,7 +221,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 	 *
 	 * @returns The rendered component.
 	 */
-	const MenuSeparator = ({ title }: { title?: string }) => {
+	const MenuSeparator = ({ title, titleId }: { title?: string; titleId?: string }) => {
 		// Render.
 		return (
 			<>
@@ -232,7 +232,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 					onMouseEnter={closeActiveSubmenu}
 				/>
 				{title && (
-					<div className='custom-context-menu-separator-title'>
+					<div className='custom-context-menu-separator-title' id={titleId}>
 						{title}
 					</div>
 				)}
@@ -270,12 +270,14 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 		// Render.
 		return (
 			<Button
+				ariaChecked={options.checked}
 				className={positronClassNames(
 					'custom-context-menu-item',
 					{ 'checkable': options.checked !== undefined },
 					{ 'destructive': options.destructive }
 				)}
 				disabled={options.disabled}
+				role={options.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
 				// When the mouse enters a menu item, close the active submenu.
 				onMouseEnter={closeActiveSubmenu}
 				onPressed={e => {
@@ -290,6 +292,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 			>
 				{options.checked !== undefined && options.checked &&
 					<div
+						aria-hidden='true'
 						className={`check codicon codicon-positron-check-mark`}
 						title={options.label}
 					/>
@@ -297,6 +300,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 
 				{options.icon
 					? <div
+						aria-hidden='true'
 						className={positronClassNames(
 							'icon',
 							'codicon',
@@ -454,6 +458,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 				ariaHaspopup='menu'
 				className='custom-context-menu-item'
 				disabled={options.disabled}
+				role='menuitem'
 				onKeyDown={handleKeyDown}
 				onMouseEnter={startHoverTimer}
 				onMouseLeave={cancelHoverTimer}
@@ -519,6 +524,9 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 		}
 	};
 
+	// An id for this menu, so the titles of its groups have ids no other menu uses.
+	const menuId = useId();
+
 	// Determine whether any entry in this menu has an icon. If none do, the icon column is
 	// collapsed (see the 'no-icons' class in the CSS) so labels aren't pushed right by an
 	// empty icon gutter.
@@ -549,19 +557,53 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 				role='menu'
 				onKeyDown={handleKeyDown}
 			>
-				{props.entries.map((entry, index) => {
-					if (entry instanceof CustomContextMenuItem) {
-						return <MenuItem key={index} {...entry.options} />;
-					} else if (entry instanceof CustomContextMenuSeparator) {
-						return <MenuSeparator key={index} title={entry.title} />;
-					} else if (entry instanceof CustomContextMenuSubmenu) {
-						return <MenuSubmenuItem key={index} {...entry.options} />;
-					} else {
-						// This indicates a bug.
-						return null;
+				{menuSections(props.entries).map(section => {
+					const items = section.entries.map(({ entry, index }) => {
+						if (entry instanceof CustomContextMenuItem) {
+							return <MenuItem key={index} {...entry.options} />;
+						} else if (entry instanceof CustomContextMenuSubmenu) {
+							return <MenuSubmenuItem key={index} {...entry.options} />;
+						} else {
+							// This indicates a bug.
+							return null;
+						}
+					});
+					if (section.separator === undefined) {
+						return <React.Fragment key='start'>{items}</React.Fragment>;
 					}
+					// A separator with a title starts a group that the title names.
+					const titleId = section.separator.entry.title ? `${menuId}-group-${section.separator.index}` : undefined;
+					return (
+						<React.Fragment key={section.separator.index}>
+							<MenuSeparator title={section.separator.entry.title} titleId={titleId} />
+							{titleId ? <div aria-labelledby={titleId} role='group'>{items}</div> : items}
+						</React.Fragment>
+					);
 				})}
 			</div>
 		</PositronModalPopup>
 	);
 };
+
+/** A run of menu entries, and the separator before it, if any. */
+interface MenuSection {
+	readonly separator?: { readonly entry: CustomContextMenuSeparator; readonly index: number };
+	readonly entries: { readonly entry: CustomContextMenuItem | CustomContextMenuSubmenu; readonly index: number }[];
+}
+
+/**
+ * Splits menu entries at their separators.
+ * @param entries The menu entries.
+ * @returns The runs of entries, each with the separator before it.
+ */
+function menuSections(entries: readonly CustomContextMenuEntry[]): MenuSection[] {
+	const sections: MenuSection[] = [{ entries: [] }];
+	entries.forEach((entry, index) => {
+		if (entry instanceof CustomContextMenuSeparator) {
+			sections.push({ separator: { entry, index }, entries: [] });
+		} else {
+			sections[sections.length - 1].entries.push({ entry, index });
+		}
+	});
+	return sections;
+}

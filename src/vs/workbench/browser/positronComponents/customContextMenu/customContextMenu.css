@@ -18,6 +18,11 @@
 	background: var(--vscode-positronContextMenu-separatorBackground);
 }
 
+/* A menu that starts with a titled group needs no line above it. */
+.custom-context-menu-items > .custom-context-menu-separator:first-child {
+	display: none;
+}
+
 .custom-context-menu-separator-title {
 	padding: 2px 8px;
 	font-size: 0.9em;

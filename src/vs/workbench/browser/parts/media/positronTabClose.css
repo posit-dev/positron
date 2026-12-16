@@ -41,11 +41,6 @@
  * styles both rows the same way.
  */
 
-/* The first tab starts at the column's edge, as in the editor area. */
-.monaco-workbench .pane-composite-part > .title:has(> .composite-bar-container.positron-has-open-view-button) {
-	padding-left: 0;
-}
-
 .monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.positron-closable-tab {
 	display: flex;
 	align-items: center;
@@ -82,11 +77,6 @@
  * row is as wide as its tabs until it reaches the width the part gives it, which leaves
  * room for the view's toolbar. No tab gets narrower to make room.
  */
-.monaco-workbench .part.pane-composite-part > .title > .composite-bar-container.positron-has-open-view-button {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
 .monaco-workbench .pane-composite-part > .title > .composite-bar-container > .composite-bar > .monaco-action-bar > .positron-tab-row-scroll {
 	height: 100%;
 }

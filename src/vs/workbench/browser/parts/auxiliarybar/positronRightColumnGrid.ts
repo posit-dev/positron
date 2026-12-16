@@ -38,8 +38,6 @@ export interface IPositronRightColumnGridDelegate {
 	isRegistered(viewGroupId: string): boolean;
 	/** Whether the view group will not come back, as when its extension was uninstalled. */
 	isRemovedPermanently(viewGroupId: string): boolean;
-	/** The items of the Open View menu. */
-	openViewMenuActions(): IAction[];
 	/** Extra items for a tab's context menu, such as Move to Editor Area. */
 	tabMenuActions(viewGroupId: string): IAction[];
 	/** What the column shows when no group has a tab: the views list. */
@@ -473,7 +471,6 @@ export class PositronRightColumnGrid extends Disposable {
 				this.model.setLastFocused(id);
 				this.updateActiveGroup();
 			},
-			openViewMenuActions: () => this.delegate.openViewMenuActions(),
 			tabMenuActions: viewGroupId => this.delegate.tabMenuActions(viewGroupId),
 			canDrop: viewGroupId => this.delegate.isRegistered(viewGroupId),
 			drop: (viewGroupId, groupId, zone) => this.moveTab(viewGroupId, groupId, zone),

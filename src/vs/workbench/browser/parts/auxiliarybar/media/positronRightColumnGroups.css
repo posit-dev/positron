@@ -139,7 +139,7 @@
 	border-bottom: none;
 }
 
-.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header > :is(.positron-rc-group-open-view, .positron-rc-group-actions, .positron-rc-group-global-actions) {
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header > :is(.positron-rc-group-actions, .positron-rc-group-global-actions) {
 	align-self: center;
 }
 
@@ -187,30 +187,6 @@
 }
 
 .monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-close:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
-}
-
-/* The Open View button follows the tabs, as in a column without groups. */
-.monaco-workbench .part.auxiliarybar .positron-rc-group-open-view > .positron-open-view-button {
-	flex-shrink: 0;
-	box-sizing: border-box;
-	width: 22px;
-	height: 22px;
-	margin: 0 4px;
-	padding: 0;
-	border: none;
-	border-radius: 4px;
-	background: none;
-	color: inherit;
-	cursor: pointer;
-}
-
-.monaco-workbench .part.auxiliarybar .positron-rc-group-open-view > .positron-open-view-button:hover {
-	background-color: var(--vscode-toolbar-hoverBackground);
-}
-
-.monaco-workbench .part.auxiliarybar .positron-rc-group-open-view > .positron-open-view-button:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
@@ -284,16 +260,6 @@
 	right: 0;
 	bottom: 0;
 	width: 50%;
-}
-
-/* The Open View button shows in one group only, the top right one. */
-.monaco-workbench .part.auxiliarybar .positron-rc-group-open-view {
-	display: none;
-	flex-shrink: 0;
-}
-
-.monaco-workbench .part.auxiliarybar .positron-rc-group-open-view.shown {
-	display: flex;
 }
 
 /* With labels off, a tab shows its icon only. */

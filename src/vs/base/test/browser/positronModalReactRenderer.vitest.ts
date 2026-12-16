@@ -271,6 +271,22 @@ describe('PositronModalReactRenderer', () => {
 
 			expect(parent).not.toHaveAttribute('aria-expanded');
 		});
+
+		it('sets aria-expanded to false on a parent that opens a popup when disposed', () => {
+			const container = createMockContainer();
+			const parent = document.createElement('button');
+			parent.setAttribute('aria-haspopup', 'menu');
+			container.appendChild(parent);
+
+			const renderer = disposables.add(new PositronModalReactRenderer({ container, parent }));
+
+			renderer.render(createMockReactElement());
+			expect(parent).toHaveAttribute('aria-expanded', 'true');
+
+			renderer.dispose();
+
+			expect(parent).toHaveAttribute('aria-expanded', 'false');
+		});
 	});
 
 	/**

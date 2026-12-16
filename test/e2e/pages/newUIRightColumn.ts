@@ -17,6 +17,7 @@ const JOIN_COMMAND = 'positron.newUI.joinRightColumnGroups';
 const VIEWS_LIST = '.positron-views-list';
 const VIEW_GROUP_IN_EDITOR_TAB = '.positron-view-group-editor';
 const EDITOR_AREA = '[id="workbench.parts.editor"]';
+const TITLE_BAR = '[id="workbench.parts.titlebar"]';
 const SIDE_BAR_VIEW_HEADER = '.part.sidebar .pane-header';
 const EDITOR_AREA_WITH_FOCUS = '.part.editor:focus-within';
 
@@ -66,8 +67,8 @@ export class NewUIRightColumn {
 	/** The rows of the views list, in order. */
 	get viewsListRows(): Locator { return this.viewsList.getByRole('button'); }
 
-	/** The button after the tabs that opens a menu of view groups. */
-	get openViewButton(): Locator { return this.column.getByRole('button', { name: 'Open View', exact: true }); }
+	/** The Views button in the title bar. It opens the Views menu. */
+	get viewsButton(): Locator { return this.code.driver.currentPage.locator(TITLE_BAR).getByRole('button', { name: 'Views', exact: true }); }
 
 	/** The headers of the views in the side bar's open view group. */
 	get sideBarViewHeaders(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR_VIEW_HEADER); }
@@ -82,10 +83,9 @@ export class NewUIRightColumn {
 
 	constructor(private code: Code, private quickaccess: QuickAccess) { }
 
-	/** A view group's item in the open Open View menu. */
-	openViewMenuItem(name: string): Locator {
-		// A checked item's name starts with its check mark.
-		return this.code.driver.currentPage.getByRole('menuitemcheckbox', { name: new RegExp(`^[^A-Za-z]*${name}$`) });
+	/** A view group's item in the open Views menu. */
+	viewsMenuItem(name: string): Locator {
+		return this.code.driver.currentPage.getByRole('menuitemcheckbox', { name, exact: true });
 	}
 
 	/** The tab of a view group. */
@@ -170,16 +170,17 @@ export class NewUIRightColumn {
 	}
 
 	/**
-	 * Action: Pick a view group from the Open View menu.
+	 * Action: Pick a view group from the Views menu.
 	 * @param name The view group to pick.
 	 */
-	async pickFromOpenViewMenu(name: string): Promise<void> {
-		await test.step(`Pick ${name} from the Open View menu`, async () => {
-			await this.openViewButton.click();
-			// A mouse click on a menu item does not reach it reliably, so pick with the keyboard.
-			await this.openViewMenuItem(name).hover();
-			await this.openViewMenuItem(name).press('Enter');
-			await expect(this.openViewMenuItem(name)).toBeHidden();
+	async pickFromViewsMenu(name: string): Promise<void> {
+		await test.step(`Pick ${name} from the Views menu`, async () => {
+			await this.viewsButton.click();
+			// A mouse click on a menu item does not reach it reliably, and a toast can cover the
+			// item, so pick with the keyboard.
+			await this.viewsMenuItem(name).focus();
+			await this.viewsMenuItem(name).press('Enter');
+			await expect(this.viewsMenuItem(name)).toBeHidden();
 		});
 	}
 
