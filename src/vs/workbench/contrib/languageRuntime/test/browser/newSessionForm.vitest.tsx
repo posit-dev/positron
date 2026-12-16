@@ -6,7 +6,6 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
-import { URI } from '../../../../../base/common/uri.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationChangeEvent, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -19,7 +18,6 @@ import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessi
 import { IRuntimeSessionService, RuntimeStartMode, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { AGENT_SESSIONS_ENABLED_KEY, AI_ENABLED_KEY } from '../../../positronAssistant/common/positronAIConfiguration.js';
 import { NewSessionFolder, NewSessionForm } from '../../browser/newSessionForm.js';
-import { NewSessionNotebookActions, NewSessionNotebooks } from '../../browser/newSessionNotebook.js';
 
 const PYTHON = stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'python-1', runtimeName: 'Python 3.12' });
 const R = stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'r-1', runtimeName: 'R 4.4' });
@@ -66,14 +64,13 @@ describe('New Session form', () => {
 		}));
 	}
 
-	function renderForm(options: { folderKey?: string; agentAvailable?: boolean; folders?: NewSessionFolder[]; notebookActions?: NewSessionNotebookActions } = {}) {
+	function renderForm(options: { folderKey?: string; agentAvailable?: boolean; folders?: NewSessionFolder[] } = {}) {
 		setAgentSettings(options.agentAvailable ?? false, options.agentAvailable ?? false);
 		return rtl.render(
 			<NewSessionForm
 				anchorElement={document.createElement('div')}
 				folderKey={options.folderKey}
 				folders={options.folders ?? FOLDERS}
-				notebookActions={options.notebookActions}
 				renderer={renderer}
 			/>
 		);
@@ -188,101 +185,5 @@ describe('New Session form', () => {
 			consoleChecked: (screen.queryByRole('radio', { name: 'Console' }) as HTMLInputElement | null)?.checked,
 			owner: ((startNewRuntimeSession.mock.calls[0] as unknown[] | undefined)?.[7] as { owner?: string } | undefined)?.owner,
 		}).toEqual({ agentOffered: false, consoleChecked: true, owner: 'user' });
-	});
-
-	describe('Notebook choice', () => {
-		const NOTEBOOK = URI.parse('file:///work/a/reports/q1.ipynb');
-
-		function notebookActions(found: Promise<NewSessionNotebooks>, start: NewSessionNotebookActions['start'] = vi.fn(async () => undefined)) {
-			return { find: vi.fn((_folder: URI) => found), start };
-		}
-
-		it('is offered only with a folder open', () => {
-			const actions = notebookActions(new Promise(() => { }));
-			const first = renderForm({ notebookActions: actions, folders: [] });
-			const withoutFolder = screen.getAllByRole('radio').map(radio => radio.getAttribute('value'));
-			first.unmount();
-			renderForm({ notebookActions: actions });
-
-			expect({ withoutFolder, withFolder: screen.getAllByRole('radio').map(radio => radio.getAttribute('value')) }).toEqual({
-				withoutFolder: ['positron-new-session-kind-console'],
-				withFolder: ['positron-new-session-kind-console', 'positron-new-session-kind-notebook'],
-			});
-		});
-
-		it('lists the notebooks in the folder by their path in it, and opens the first with the interpreter', async () => {
-			const start = vi.fn(async (_runtimeId: string, _notebook: URI, closeForm: () => void) => { closeForm(); });
-			const actions = notebookActions(Promise.resolve({ notebooks: [NOTEBOOK], limitHit: false }), start);
-			renderForm({ notebookActions: actions });
-
-			await userEvent.click(screen.getByRole('radio', { name: 'Notebook' }));
-			const listed = (await screen.findByText('reports/q1.ipynb')).textContent;
-			await userEvent.click(screen.getByRole('button', { name: 'Start Session' }));
-
-			expect({
-				searched: actions.find.mock.calls.map(([folder]) => folder.toString()),
-				listed,
-				starts: start.mock.calls.map(([runtimeId, notebook]) => [runtimeId, notebook.toString()]),
-				closed: vi.mocked(renderer.dispose).mock.calls.length,
-				commands: executeCommand.mock.calls,
-			}).toEqual({
-				searched: ['file:///work/a'],
-				listed: 'reports/q1.ipynb',
-				starts: [['python-1', NOTEBOOK.toString()]],
-				closed: 1,
-				commands: [],
-			});
-		});
-
-		it('says it is looking, then that there are none, and cannot start until a notebook is found', async () => {
-			let finish: (found: NewSessionNotebooks) => void = () => { };
-			const actions = notebookActions(new Promise(resolve => { finish = resolve; }));
-			renderForm({ notebookActions: actions });
-
-			await userEvent.click(screen.getByRole('radio', { name: 'Notebook' }));
-			const looking = screen.getByRole('status').textContent;
-			finish({ notebooks: [], limitHit: false });
-			const none = (await screen.findByText('No notebooks in this folder')).textContent;
-			await userEvent.click(screen.getByRole('button', { name: 'Start Session' }));
-
-			expect({ looking, none, starts: vi.mocked(actions.start).mock.calls.length }).toEqual({
-				looking: 'Looking for notebooks...',
-				none: 'No notebooks in this folder',
-				starts: 0,
-			});
-		});
-
-		it('says when the list stops at the limit', async () => {
-			renderForm({ notebookActions: notebookActions(Promise.resolve({ notebooks: [NOTEBOOK], limitHit: true })) });
-
-			await userEvent.click(screen.getByRole('radio', { name: 'Notebook' }));
-
-			expect(await screen.findByText(/^Showing the first/)).toHaveTextContent('Showing the first 200 notebooks.');
-		});
-
-		it('an error before the form closes shows in the form', async () => {
-			const start = vi.fn(async () => { throw new Error('Notebook sessions cannot start until the workspace is trusted.'); });
-			renderForm({ notebookActions: notebookActions(Promise.resolve({ notebooks: [NOTEBOOK], limitHit: false }), start) });
-
-			await userEvent.click(screen.getByRole('radio', { name: 'Notebook' }));
-			expect(await screen.findByText('reports/q1.ipynb')).toBeInTheDocument();
-			await userEvent.click(screen.getByRole('button', { name: 'Start Session' }));
-
-			expect({ alert: (await screen.findByRole('alert')).textContent, closed: vi.mocked(renderer.dispose).mock.calls.length }).toEqual({
-				alert: 'The session did not start: Notebook sessions cannot start until the workspace is trusted.',
-				closed: 0,
-			});
-		});
-
-		it('going back to Console starts a console even while no notebook is found', async () => {
-			renderForm({ notebookActions: notebookActions(Promise.resolve({ notebooks: [], limitHit: false })) });
-
-			await userEvent.click(screen.getByRole('radio', { name: 'Notebook' }));
-			expect(await screen.findByText('No notebooks in this folder')).toBeInTheDocument();
-			await userEvent.click(screen.getByRole('radio', { name: 'Console' }));
-			await userEvent.click(screen.getByRole('button', { name: 'Start Session' }));
-
-			expect(startNewRuntimeSession.mock.calls.length).toBe(1);
-		});
 	});
 });
