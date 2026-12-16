@@ -91,6 +91,16 @@ plant_server() {
 	} > "$1/bin/$4" && chmod +x "$1/bin/$4"
 }
 
+# add_host CONFIG KEY: the Host block, first in CONFIG. ssh takes the first
+# value it finds for each option, so an earlier Host * would win over this
+# block's Port, User or IdentityFile. CONFIG need not exist yet.
+add_host() {
+	{
+		printf '%s\nHost %s\n  HostName 127.0.0.1\n  Port %s\n  User root\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n\n' "$MARKER" "$HOST" "$PORT" "$2"
+		[[ ! -f "$1" ]] || cat "$1"
+	} > "$1.new" && mv "$1.new" "$1" && chmod 600 "$1"
+}
+
 REPO="$PWD"
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -160,11 +170,7 @@ mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || fail "could not make $HOME/.s
 if ! grep -qxF "$MARKER" "$HOME/.ssh/config" 2>/dev/null; then
 	grep -qiE "^[[:space:]]*Host([[:space:]]+[^[:space:]]+)*[[:space:]]+$HOST([[:space:]]|$)" "$HOME/.ssh/config" 2>/dev/null \
 		&& fail "$HOME/.ssh/config already has a Host $HOST that this did not write"
-	# First in the file: ssh takes the first value it finds for each option, so
-	# an earlier Host * would win over this block's Port, User or IdentityFile.
-	{ printf '%s\nHost %s\n  HostName 127.0.0.1\n  Port %s\n  User root\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n\n' \
-		"$MARKER" "$HOST" "$PORT" "$STATE/id_ed25519"; cat "$HOME/.ssh/config" 2>/dev/null; } > "$STATE/ssh_config.new" \
-		&& mv "$STATE/ssh_config.new" "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config" || fail "could not write $HOME/.ssh/config"
+	add_host "$HOME/.ssh/config" "$STATE/id_ed25519" || fail "could not write $HOME/.ssh/config"
 fi
 ssh -F "$HOME/.ssh/config" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" true 2>/dev/null || fail "ssh $HOST could not log in: see $STATE/sshd.log"
 

@@ -114,6 +114,23 @@ test('plant_server runs node as a child with the arguments it was given', () => 
 	assert.match(out[1], new RegExp(wrapper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
+test('add_host puts the Host block first, with or without a config file', () => {
+	const f = fn('add_host');
+	assert.ok(f, 'no add_host() { ... } in remote-ssh.sh');
+	const dir = mkdtempSync(join(tmpdir(), 'remote-ssh-'));
+	const config = join(dir, 'config');
+	const add = () => bash(`HOST=remote PORT=2222\n${f}add_host "$@"`, config, '/k');
+	let r = add();
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(readFileSync(config, 'utf8'), /^# Written by .*\nHost remote\n  HostName 127\.0\.0\.1\n  Port 2222\n  User root\n  IdentityFile \/k\n/);
+	writeFileSync(config, 'Host *\n  User ubuntu\n');
+	r = add();
+	assert.equal(r.status, 0, r.stderr);
+	const text = readFileSync(config, 'utf8');
+	assert.ok(text.indexOf('Host remote') < text.indexOf('Host *'), text);
+	assert.ok(text.endsWith('Host *\n  User ubuntu\n'), 'it dropped what was there');
+});
+
 test('stopping old servers spares a shell that only mentions their folder', () => {
 	const line = source.match(/^\tpkill -f "(.*)" 2>\/dev\/null$/m)?.[1];
 	assert.ok(line, 'no pkill -f "..." in remote-ssh.sh');
