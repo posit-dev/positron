@@ -387,7 +387,8 @@ suite('StatementRunner', () => {
 
 		const [first, second] = [await document(), await document()];
 		await Promise.all([run.run(first, CONNECTION, ['SELECT 1']), run.run(second, CONNECTION, ['SELECT 1'])]);
-		// The first run passes new-1 over and reaches new-2 while the second run is still checking it.
+		// The first run takes new-1 and finds it busy. Meanwhile the second run takes new-2, so the
+		// first must pass new-2 over rather than connect it too.
 		api.busy.add('new-1');
 		api.onConnect = 'connect';
 		const outcomes = await Promise.all([run.run(first, CONNECTION, ['SELECT 1']), run.run(second, CONNECTION, ['SELECT 1'])]);
