@@ -17,7 +17,7 @@ const SECRET = 'sk-test-not-a-real-key-1234';
 // A copy of the logs-run fixture, with a secret in a log, a leftover local page,
 // and the files CI keeps out. A stub aws fails sts when told to, and on s3 cp
 // copies what it was given.
-function fixture({ signedIn = true, page = true, report = true, missingLog = false, leakShot = false, env = {}, write = {} } = {}) {
+function fixture({ signedIn = true, page = true, report = true, missingLog = false, leakShot = false, hiddenShot = false, env = {}, write = {} } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'publish-'));
 	const run = join(dir, 'run');
 	cpSync(fileURLToPath(new URL('./fixtures/logs-run/', import.meta.url)), run, { recursive: true });
@@ -43,6 +43,11 @@ function fixture({ signedIn = true, page = true, report = true, missingLog = fal
 	cpSync(fileURLToPath(new URL('./fixtures/shots/clean.png', import.meta.url)), join(run, 'shots/S01-01.png'));
 	if (leakShot) {
 		cpSync(fileURLToPath(new URL(`./fixtures/shots/${leakShot}`, import.meta.url)), join(run, `shots/S02-01${leakShot.slice(leakShot.lastIndexOf('.'))}`));
+	}
+	if (hiddenShot) {
+		// A shot that cannot be painted: scanned, it would stop the upload.
+		mkdirSync(join(run, '.venv/lib'), { recursive: true });
+		cpSync(fileURLToPath(new URL('./fixtures/shots/leak.jpg', import.meta.url)), join(run, '.venv/lib/leak.jpg'));
 	}
 	const out = join(dir, 'uploaded');
 	const aws = join(dir, 'aws');
@@ -128,6 +133,15 @@ test('paints a credential out of a screenshot and publishes, leaving the local s
 	assert.notDeepEqual(readFileSync(join(out, 'shots/S02-01.png')), readFileSync(join(run, 'shots/S02-01.png')));
 	assert.deepEqual(readFileSync(join(run, 'shots/S02-01.png')), readFileSync(fileURLToPath(new URL('./fixtures/shots/leak.png', import.meta.url))));
 	assert.doesNotMatch(r.stdout + r.stderr, new RegExp(SHOWN));
+});
+
+// The scan skips hidden entries, so publishing must leave them out too.
+test('leaves hidden entries out, as CI does, so a shot the scan skips is never uploaded', () => {
+	const { r, run, out } = fixture({ hiddenShot: true, env: { EXAMPLE_TOKEN: SHOWN } });
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(!existsSync(join(out, '.venv')));
+	assert.ok(existsSync(join(run, '.venv/lib/leak.jpg')));
+	assert.ok(existsSync(join(out, 'shots/S01-01.png')));
 });
 
 test('refuses a run with a screenshot it cannot paint, naming the shot and never the value', () => {

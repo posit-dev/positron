@@ -101,6 +101,10 @@ const IMAGE = /\.(png|jpe?g|webp)$/i;
 // The run's scratch folder: an explorer's venv or build can hold thousands of
 // files, images among them, and none of it is published.
 const SCRATCH = /^tmp(\/|\\|$)/;
+// Hidden entries are never published: CI's upload leaves them out of both
+// folders, and publish.sh drops them. The workspace's `.venv` links to the
+// run's venv, and its packages ship thousands of images.
+const HIDDEN = /(^|\/|\\)\./;
 
 function images(dir) {
 	// Once per real file: a linked folder (a Linux venv's lib64) lists it again,
@@ -109,7 +113,7 @@ function images(dir) {
 	const seen = new Set();
 	const isLink = p => lstatSync(p).isSymbolicLink() ? 1 : 0;
 	return readdirSync(dir, { recursive: true })
-		.filter(p => !SCRATCH.test(String(p)))
+		.filter(p => !SCRATCH.test(String(p)) && !HIDDEN.test(String(p)))
 		.map(p => join(dir, String(p)))
 		.filter(p => IMAGE.test(p) && statSync(p).isFile())
 		.sort((a, b) => isLink(a) - isLink(b) || (a < b ? -1 : a > b ? 1 : 0))
