@@ -59,8 +59,24 @@ export function accordion(id, title, count, body, attrs = '') {
 		+ `\n<div class="acc-body" id="${id}-body" hidden>\n${body}\n</div>\n</section>`;
 }
 
+/**
+ * A breakdown row's bar, on a scale shared with its section: `ratio` is this row's count over the largest row's.
+ * The counted parts sit flush, then one tail for the rest. Each part is { n, cls, title, attrs }; `tag` is span or button.
+ */
+export function rowBar(counted, tail, ratio, tag = 'span') {
+	// A plain span has no name a screen reader reads, and the count can be hidden, so it carries its title as hidden text. Buttons have an aria-label.
+	const said = p => tag === 'span' ? `<span class="c" aria-hidden="true">${p.n}</span><span class="vh">${p.title}</span>` : `<span class="c">${p.n}</span>`;
+	const part = p => `<${tag} class="seg ${p.cls}" style="flex:${p.n} 1 0"${p.attrs ?? ''} title="${p.title}">${said(p)}</${tag}>`;
+	const sum = counted.reduce((s, p) => s + p.n, 0);
+	// The 6px before the tail sits outside the scale, so segment widths stay proportional to counts.
+	const gap = sum && tail ? 6 : 0;
+	return `<span class="rbar" style="width:calc((100% - 6px) * ${Math.round(ratio * 1e4) / 1e4} + ${gap}px)">`
+		+ (sum ? `<span class="rb-counted" style="flex:${sum} 1 0">${counted.map(part).join('')}</span>` : '')
+		+ (tail ? part({ ...tail, cls: `rb-tail ${tail.cls}` }) : '') + '</span>';
+}
+
 /** The view functions the browser needs a copy of, for each page's VIEW_SOURCE. */
-export const SHARED_VIEW = { day, time, minusDays, isDay, resolveRange, rangeText, accordion };
+export const SHARED_VIEW = { day, time, minusDays, isDay, resolveRange, rangeText, accordion, rowBar };
 export const SHARED_CONSTS = { PRESETS, REPO_URL, PAGES };
 
 /** The flat chip that switches between the two pages; plain links, so it works without JavaScript. */
@@ -166,6 +182,13 @@ section{display:flex;flex-direction:column;gap:16px}
 .seg-detail>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .what{font-size:15px;font-weight:600;color:#2B2A27}
 .def{font-size:14px;color:#3A3833}
+.rbar{display:flex;height:24px;max-width:100%;min-width:0}
+.rbar .seg{min-width:0;padding:0;border-radius:0;font:500 12px 'IBM Plex Sans',sans-serif;font-variant-numeric:tabular-nums;container-type:inline-size}
+.rb-counted{display:flex;gap:1px;min-width:0}
+.rb-counted .seg:first-child{border-top-left-radius:3px;border-bottom-left-radius:3px}.rb-counted .seg:last-child{border-top-right-radius:3px;border-bottom-right-radius:3px}
+.rbar .rb-tail{border-radius:3px}.rb-counted+.rb-tail{margin-left:6px}
+@container (width < 22px){.rbar .c{display:none}}
+.rbar .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .foot{margin:12px 0 0;font-size:13px;color:#7A766F}
 .accordion{display:flex;flex-direction:column;border-top:1px solid #E4E1D9}
 .accordion section{gap:0;border-bottom:1px solid #E4E1D9}
