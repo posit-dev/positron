@@ -583,7 +583,7 @@ export interface MainThreadNotebookFeaturesShape extends IDisposable {
 	$scrollToCellIfNeeded(notebookUri: string, cellIndex: number): Promise<void>;
 	$clearCellOutputs(notebookUri: string, cellIndices?: number[]): Promise<void>;
 	$getOutputCache(): Promise<IOutputCacheDTO | undefined>;
-	$loadOutputsFromFile(notebookUri: string, file: UriComponents): Promise<ILoadOutputsResultDTO>;
+	$loadOutputsFromFile(notebookUri: UriComponents, file: UriComponents): Promise<ILoadOutputsResultDTO>;
 }
 
 /**

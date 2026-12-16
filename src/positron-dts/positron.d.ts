@@ -5515,11 +5515,11 @@ declare module 'positron' {
 			/**
 			 * The directory holding one `.ipynb` file (nbformat 4) per document.
 			 *
-			 * For an extension host on the same machine as the workbench, this is a
-			 * `file` URI. For a remote extension host, the directory is on the
-			 * workbench's machine, not the host's, so the scheme is not `file` and
-			 * the directory cannot be read by path. Check `uri.scheme` before using
-			 * `uri.fsPath`.
+			 * For a Node.js extension host on the same machine as the workbench, this
+			 * is a `file` URI. For a remote extension host, the directory is on the
+			 * workbench's machine, not the host's, and a web worker extension host has
+			 * no filesystem, so in both the scheme is not `file` and the directory
+			 * cannot be read by path. Check `uri.scheme` before using `uri.fsPath`.
 			 */
 			readonly uri: vscode.Uri;
 
@@ -5581,7 +5581,16 @@ declare module 'positron' {
 		 * The file is in Positron's output cache format: an `.ipynb` (nbformat 4) file, as described
 		 * by {@link OutputCache}, whose `metadata.quarto_cache_version` equals `schema` (currently 1).
 		 * Each cell carries a `quarto_content_hash` and a `quarto_cell_id` of the form
-		 * `{index}-{first 8 characters of the hash}-{label, or "unlabeled"}`. Each cell in the file
+		 * `{index}-{first 8 characters of the hash}-{label, or "unlabeled"}`.
+		 *
+		 * - The content hash is the first 16 characters of the lowercase hex SHA-1 of the cell's
+		 *   code in UTF-8: the lines between the opening and closing fences, `#|` option lines
+		 *   included, joined with `\n`, with no trailing newline.
+		 * - The index counts the document's executable code cells (fences of the form
+		 *   ```` ```{lang ...} ````) from 0.
+		 * - The label is the first fence option when it has no `=`, as in ```` ```{r setup} ````.
+		 *
+		 * Each cell in the file
 		 * replaces the outputs of the document's cell with the same content hash. Cells that the file
 		 * does not mention keep their outputs, with one exception: cells with identical code share
 		 * one cache entry, so pushing one of them can replace the entry of another that the file
@@ -5602,13 +5611,13 @@ declare module 'positron' {
 		 *
 		 * The output cache file is written before the promise resolves.
 		 *
-		 * @param notebookUri The URI of the document, as a string.
+		 * @param notebookUri The URI of the document.
 		 * @param file The file to read. Any scheme the workbench can read works.
 		 * @returns A Thenable resolving to how many cells were applied and skipped.
 		 * Rejects when the document is not a Quarto or R Markdown document, or when the file cannot
 		 * be read, is not in the output cache format, or has another `quarto_cache_version`.
 		 */
-		export function loadOutputsFromFile(notebookUri: string, file: vscode.Uri): Thenable<LoadOutputsResult>;
+		export function loadOutputsFromFile(notebookUri: vscode.Uri, file: vscode.Uri): Thenable<LoadOutputsResult>;
 	}
 
 	/**

@@ -72,7 +72,8 @@ describe('QuartoOutputContribution -- pushed outputs', () => {
 
 	const ctx = createTestContainer()
 		.withContributionServices()
-		.stub(IQuartoDocumentModelService, { getModel: () => quartoModel })
+		// Like the real service, getModel reads the text model.
+		.stub(IQuartoDocumentModelService, { getModel: (textModel: ITextModel) => textModel.uri && quartoModel })
 		.stub(IQuartoOutputCacheService, {
 			loadCache: async () => {
 				if (holdLoadCache) {
@@ -349,6 +350,20 @@ describe('QuartoOutputContribution -- pushed outputs', () => {
 
 			const pending = contribution.pushCells([pushed(0, 'h0', 'NEW-0')]);
 			showDocument(docB, [cell(0, 'hb')]);
+			releaseLoadCache();
+
+			expect(await pending).toBeUndefined();
+			expect(cacheWrites).toEqual([]);
+		});
+
+		it('reports that the editor left the document if its model went away while waiting', async () => {
+			holdLoadCache = true;
+			const { contribution } = openEditor(docA, [cell(0, 'h0')]);
+			await settle();
+
+			const pending = contribution.pushCells([pushed(0, 'h0', 'NEW-0')]);
+			currentModel = undefined;
+			modelChangeEmitter.fire({ oldModelUrl: docA, newModelUrl: null });
 			releaseLoadCache();
 
 			expect(await pending).toBeUndefined();

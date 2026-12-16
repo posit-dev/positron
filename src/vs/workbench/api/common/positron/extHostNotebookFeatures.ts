@@ -156,11 +156,11 @@ export class ExtHostNotebookFeatures implements extHostProtocol.ExtHostNotebookF
 
 	/**
 	 * Loads cell outputs from a file in Positron's output cache format into a Quarto document.
-	 * @param notebookUri The URI of the document as a string.
+	 * @param notebookUri The URI of the document.
 	 * @param file The file to read.
 	 * @returns How many cells were applied and skipped, and whether an editor redrew.
 	 */
-	async loadOutputsFromFile(notebookUri: string, file: vscode.Uri): Promise<positron.notebooks.LoadOutputsResult> {
+	async loadOutputsFromFile(notebookUri: vscode.Uri, file: vscode.Uri): Promise<positron.notebooks.LoadOutputsResult> {
 		return this._proxy.$loadOutputsFromFile(notebookUri, file);
 	}
 }
