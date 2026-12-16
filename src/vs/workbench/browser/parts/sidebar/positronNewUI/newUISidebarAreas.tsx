@@ -18,6 +18,7 @@ import { isAIEnabled, isDataConnectionsEnabled, REMOTE_CONTAINER_ID, SetupRowDef
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { showCustomContextMenu } from '../../../positronComponents/customContextMenu/customContextMenu.js';
 import { CustomContextMenuItem } from '../../../positronComponents/customContextMenu/customContextMenuItem.js';
+import { CustomContextMenuSeparator } from '../../../positronComponents/customContextMenu/customContextMenuSeparator.js';
 import { FOOTER_ROW_HEIGHT, NewUIFooterRow } from './newUIFooterRow.js';
 import { RowMenuItem, NewUISessionList } from './newUISessionList.js';
 import { showSetupMenu } from './newUISetupMenu.js';
@@ -90,7 +91,10 @@ export class NewUISidebarAreas extends Disposable {
 					anchorPoint: isHTMLElement(anchor) ? undefined : { clientX: anchor.x, clientY: anchor.y },
 					popupPosition: 'auto',
 					popupAlignment: 'auto',
-					entries: items.map(item => new CustomContextMenuItem({ label: item.label, onSelected: () => item.run() })),
+					entries: items.flatMap(item => [
+						...(item.separatorBefore ? [new CustomContextMenuSeparator()] : []),
+						new CustomContextMenuItem({ label: item.label, disabled: item.disabled, destructive: item.destructive, onSelected: () => item.run() }),
+					]),
 					onClose,
 				});
 			},

@@ -37,7 +37,10 @@ interface FakeSession {
 	readonly metadata: { sessionMode: LanguageRuntimeSessionMode; notebookUri?: URI; workingDirectory?: string };
 	state: RuntimeState;
 	getRuntimeState(): RuntimeState;
+	interrupt(): void;
 }
+
+const interruptSession = vi.fn((_id: string) => undefined);
 
 function fakeSession(id: string, name: string, options: { mode?: LanguageRuntimeSessionMode; notebookUri?: URI; workingDirectory?: string; state?: RuntimeState } = {}): FakeSession {
 	const session: FakeSession = {
@@ -46,6 +49,7 @@ function fakeSession(id: string, name: string, options: { mode?: LanguageRuntime
 		metadata: { sessionMode: options.mode ?? LanguageRuntimeSessionMode.Console, notebookUri: options.notebookUri, workingDirectory: options.workingDirectory },
 		state: options.state ?? RuntimeState.Idle,
 		getRuntimeState: () => session.state,
+		interrupt: () => interruptSession(id),
 	};
 	return session;
 }
@@ -72,6 +76,7 @@ describe('NewUISessionList', () => {
 	const restartSession = vi.fn(async (_id: string, _source: string) => true);
 	const shutdownNotebookSession = vi.fn(async (_uri: URI, _reason: RuntimeExitReason, _source: string) => undefined);
 	const showNotebookConsole = vi.fn((_uri: URI, _focus: boolean) => undefined);
+	const deleteConsole = vi.fn(async (_id: string) => true);
 	const onDidUpdateNotebookSessionUri = new Emitter<unknown>();
 	const onDidChangeNotebooks = new Emitter<void>();
 	let openNotebooks: NewUINotebook[];
@@ -98,7 +103,7 @@ describe('NewUISessionList', () => {
 			shutdownNotebookSession,
 		} as Partial<IRuntimeSessionService>)
 		.stub(IPositronNewUINotebooksService, { onDidChange: onDidChangeNotebooks.event, getOpenNotebooks: () => openNotebooks } as Partial<IPositronNewUINotebooksService>)
-		.stub(IPositronConsoleService, { showNotebookConsole } as Partial<IPositronConsoleService>)
+		.stub(IPositronConsoleService, { showNotebookConsole, deleteConsole } as Partial<IPositronConsoleService>)
 		.stub(IWorkspaceContextService, {
 			getWorkspace: () => ({ id: 'test', folders: folders.map((uri, index) => ({ uri, name: uri.path.split('/').pop()!, index, toResource: () => uri } as IWorkspaceFolder)) }),
 			onDidChangeWorkspaceFolders: onDidChangeWorkspaceFolders.event,
@@ -306,68 +311,114 @@ describe('NewUISessionList', () => {
 		return treeItem(row).querySelector<HTMLButtonElement>(`button[title="${title}"]`)!;
 	}
 
-	it('the Restart button on a session row restarts the session and moves focus to the row', async () => {
-		sessions = [fakeSession('1', 'Python'), fakeSession('2', 'R')];
+	/** The items of a menu as text: a separator is '-', and an unavailable or destructive item says so. */
+	function menuText(items: readonly RowMenuItem[]): string[] {
+		return items.flatMap(item => [
+			...(item.separatorBefore ? ['-'] : []),
+			item.label + (item.disabled ? ' (unavailable)' : '') + (item.destructive ? ' (destructive)' : ''),
+		]);
+	}
+
+	/** Opens a row's menu with a right-click and returns it. */
+	async function openMenu(row: string) {
+		await userEvent.pointer({ keys: '[MouseRight]', target: treeItem(row) });
+		return menus.at(-1)!;
+	}
+
+	function menuItem(menu: { items: readonly RowMenuItem[] }, label: string): RowMenuItem {
+		return menu.items.find(item => item.label === label)!;
+	}
+
+	it('a session row has only the Session Actions button', () => {
+		sessions = [fakeSession('1', 'Python')];
 		foreground = sessions[0];
+		createList();
+
+		// eslint-disable-next-line no-restricted-syntax -- the row buttons are aria-hidden mouse shortcuts, so no role query reaches them
+		expect([...treeItem('Python, Idle').querySelectorAll('button')].map(button => button.title)).toEqual(['Session Actions']);
+	});
+
+	it('a session\'s menu lists Session Details, Interrupt, Restart and Delete, and marks what the session cannot do', async () => {
+		sessions = [
+			fakeSession('1', 'Idle'),
+			fakeSession('2', 'Busy', { state: RuntimeState.Busy }),
+			fakeSession('3', 'Starting', { state: RuntimeState.Starting }),
+		];
+		createList();
+
+		const idle = menuText((await openMenu('Idle, Idle')).items);
+		const busy = menuText((await openMenu('Busy, Busy')).items);
+		const starting = menuText((await openMenu('Starting, Starting')).items);
+
+		expect({ idle, busy, starting }).toEqual({
+			idle: ['Session Details', '-', 'Interrupt (unavailable)', 'Restart Session', '-', 'Delete Session (destructive)'],
+			busy: ['Session Details', '-', 'Interrupt', 'Restart Session', '-', 'Delete Session (destructive)'],
+			starting: ['Session Details', '-', 'Interrupt (unavailable)', 'Restart Session (unavailable)', '-', 'Delete Session (destructive)'],
+		});
+	});
+
+	it('Restart Session restarts the session and moves focus to the row', async () => {
+		sessions = [fakeSession('1', 'Python'), fakeSession('2', 'R')];
+		foreground = sessions[1];
 		const list = createList();
 
-		await userEvent.click(rowButton('Python, Idle', 'Restart Session'));
+		await menuItem(await openMenu('Python, Idle'), 'Restart Session').run();
 
 		expect({
 			restarts: restartSession.mock.calls.map(call => call[0]),
 			focus: list.tree.getFocus().map(node => node?.id),
 			listHasFocus: list.tree.getHTMLElement().contains(document.activeElement),
-			foreground: foreground?.sessionId,
-		}).toEqual({ restarts: ['1'], focus: ['session:1'], listHasFocus: true, foreground: '1' });
+		}).toEqual({ restarts: ['1'], focus: ['session:1'], listHasFocus: true });
 	});
 
-	it('the Restart button uses the thin Positron restart icon, which the debug colors leave alone', () => {
+	it('Restart Session does nothing once the session has started to restart', async () => {
 		sessions = [fakeSession('1', 'Python')];
-		foreground = sessions[0];
 		createList();
+		const menu = await openMenu('Python, Idle');
 
-		// eslint-disable-next-line no-restricted-syntax -- the icon is a decorative span with no role or text
-		const icon = rowButton('Python, Idle', 'Restart Session').querySelector('span');
-		expect(icon).toHaveClass('codicon-positron-restart-runtime-thin');
-		expect(icon).not.toHaveClass('codicon-debug-restart');
+		sessions[0].state = RuntimeState.Restarting;
+		await menuItem(menu, 'Restart Session').run();
+
+		expect(restartSession).not.toHaveBeenCalled();
 	});
 
 	it('a failed restart shows an error', async () => {
 		sessions = [fakeSession('1', 'Python')];
-		foreground = sessions[0];
 		const error = vi.spyOn(ctx.get(INotificationService), 'error');
 		restartSession.mockRejectedValueOnce(new Error('Cannot restart'));
 		createList();
 
-		await userEvent.click(rowButton('Python, Idle', 'Restart Session'));
-		await settle();
+		await menuItem(await openMenu('Python, Idle'), 'Restart Session').run();
 
 		expect(error.mock.calls.map(call => String(call[0]))).toEqual(['Error: Cannot restart']);
 	});
 
-	it('the Details button opens the session\'s details card next to the button', async () => {
-		sessions = [fakeSession('1', 'Python')];
-		foreground = sessions[0];
+	it('Interrupt interrupts a busy session', async () => {
+		sessions = [fakeSession('1', 'Python', { state: RuntimeState.Busy })];
 		createList();
-		const button = rowButton('Python, Idle', 'Session Details');
 
-		await userEvent.click(button);
+		await menuItem(await openMenu('Python, Busy'), 'Interrupt').run();
 
-		expect(executeCommand.mock.calls).toEqual([[SHOW_SESSION_DETAILS_COMMAND_ID, '1', button]]);
+		expect(interruptSession.mock.calls).toEqual([['1']]);
 	});
 
-	it('a right-click on a session opens its menu with the same actions as its buttons', async () => {
+	it('Delete Session deletes the session through the Console, as its trash button does', async () => {
+		sessions = [fakeSession('1', 'Python')];
+		const list = createList();
+
+		await menuItem(await openMenu('Python, Idle'), 'Delete Session').run();
+
+		expect({ deletes: deleteConsole.mock.calls, focus: list.tree.getFocus().map(node => node?.id) }).toEqual({ deletes: [['1']], focus: ['session:1'] });
+	});
+
+	it('Session Details opens the session\'s details card next to the row', async () => {
 		sessions = [fakeSession('1', 'Python')];
 		createList();
-		await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
 
-		expect(menus.map(menu => menu.items.map(item => item.label))).toEqual([['Restart Session', 'Session Details']]);
-		await menus[0].items[0].run();
-		await menus[0].items[1].run();
-		expect({
-			restarts: restartSession.mock.calls.map(call => call[0]),
-			commands: executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2)),
-		}).toEqual({ restarts: ['1'], commands: [[SHOW_SESSION_DETAILS_COMMAND_ID, '1']] });
+		await menuItem(await openMenu('Python, Idle'), 'Session Details').run();
+
+		expect(executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2))).toEqual([[SHOW_SESSION_DETAILS_COMMAND_ID, '1']]);
+		expect((executeCommand.mock.calls[0] as unknown[])[2]).toBe(treeItem('Python, Idle'));
 	});
 
 	describe('notebooks', () => {
@@ -432,20 +483,20 @@ describe('NewUISessionList', () => {
 			openNotebooks = [{ uri: NOTEBOOK, status: 'notStarted', kernelName: 'Python' }];
 			const list = createList();
 			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
-			const [changeKernel, shutdown, console] = menus[0].items.slice(2);
+			const [changeKernel, shutdown, console] = ['Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console'].map(label => menuItem(menus[0], label));
 
 			await changeKernel.run();
 			await shutdown.run();
 			await console.run();
 
 			expect({
-				labels: menus[0].items.map(item => item.label),
+				labels: menuText(menus[0].items),
 				commands: executeCommand.mock.calls.map(call => (call as unknown[]).map(arg => String(arg))),
 				shutdowns: shutdownNotebookSession.mock.calls.map(call => [call[0].toString(), call[1]]),
 				focus: list.tree.getFocus().map(node => node?.id),
 				consoles: showNotebookConsole.mock.calls.map(call => [call[0].toString(), call[1]]),
 			}).toEqual({
-				labels: ['Restart Session', 'Session Details', 'Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console'],
+				labels: ['Session Details', '-', 'Interrupt (unavailable)', 'Restart Session', '-', 'Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console', '-', 'Delete Session (destructive)'],
 				commands: [[CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, NOTEBOOK.toString()]],
 				shutdowns: [[NOTEBOOK.toString(), RuntimeExitReason.Shutdown]],
 				focus: ['session:1'],
@@ -461,9 +512,9 @@ describe('NewUISessionList', () => {
 			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
 			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('R, Exited') });
 
-			expect(menus.map(menu => menu.items.map(item => item.label))).toEqual([
-				['Restart Session', 'Session Details', 'Change Kernel...', 'Shutdown Kernel'],
-				['Restart Session', 'Session Details'],
+			expect(menus.map(menu => menuText(menu.items))).toEqual([
+				['Session Details', '-', 'Interrupt (unavailable)', 'Restart Session', '-', 'Change Kernel...', 'Shutdown Kernel', '-', 'Delete Session (destructive)'],
+				['Session Details', '-', 'Interrupt (unavailable)', 'Restart Session', '-', 'Delete Session (destructive)'],
 			]);
 		});
 
@@ -493,7 +544,7 @@ describe('NewUISessionList', () => {
 				menus: menus.map(menu => menu.items.map(item => item.label)),
 				commands: executeCommand.mock.calls.map(call => (call as unknown[]).map(arg => String(arg))),
 			}).toEqual({
-				menus: [['Restart Session', 'Session Details'], ['Change Kernel...']],
+				menus: [['Session Details', 'Interrupt', 'Restart Session', 'Delete Session'], ['Change Kernel...']],
 				commands: [[CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, NOTEBOOK.toString()]],
 			});
 		});

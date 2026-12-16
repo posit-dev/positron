@@ -53,7 +53,7 @@ test.describe('New UI: Side Bar Notebooks', {
 		await test.step('Shutdown Kernel in the session row menu shuts the kernel down, and the notebook row comes back with focus', async () => {
 			await sessionRow('Idle').click({ button: 'right' });
 			// The e2e settings turn on console.showNotebookConsoleActions, which adds Open Notebook Console.
-			await expect(sideBar.menuItems).toHaveText(['Restart Session', 'Session Details', 'Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console']);
+			await expect(sideBar.menuItems).toHaveText(['Session Details', 'Interrupt', 'Restart Session', 'Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console', 'Delete Session']);
 			await sideBar.menuItem('Shutdown Kernel').click();
 			// A shut down notebook session leaves the list, so the notebook's own row comes back.
 			const exitedRow = sideBar.treeRow(new RegExp(`^Untitled-1\\.ipynb, .*${escapeRegExp(pythonVersion)}.*, Kernel Exited$`));

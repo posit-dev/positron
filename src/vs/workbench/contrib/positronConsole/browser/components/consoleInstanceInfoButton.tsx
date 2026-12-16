@@ -108,7 +108,7 @@ interface ConsoleInstanceInfoModalPopupProps {
 	session: ILanguageRuntimeSession;
 	/**
 	 * Whether to show the session details the New UI side bar adds: the start
-	 * folder, memory, start time, and the Interrupt, Restart and Delete actions.
+	 * folder, memory and start time.
 	 */
 	showSessionDetails?: boolean;
 }
@@ -157,10 +157,6 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 	const resourceUsageHistory = useResourceUsageHistory(props.showSessionDetails ? props.session.sessionId : undefined);
 	const memoryBytes = sessionState === RuntimeState.Exited ? undefined : resourceUsageHistory.at(-1)?.memory_bytes;
 
-	// A restart asked for while the session starts waits, then fails.
-	const starting = sessionState === RuntimeState.Uninitialized || sessionState === RuntimeState.Initializing ||
-		sessionState === RuntimeState.Starting || sessionState === RuntimeState.Restarting;
-
 	// A console started before sessions recorded their start folder starts in the first workspace folder.
 	const firstFolder = services.workspaceContextService.getWorkspace().folders.at(0);
 	const workingDirectory = props.session.metadata.workingDirectory;
@@ -176,19 +172,6 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 	const showKernelOutputChannelClickHandler = (channel: LanguageRuntimeSessionChannel) => {
 		props.session.showOutput(channel);
 		props.renderer.dispose();
-	};
-
-	/**
-	 * Closes the card, so focus goes back to where it was, then runs a session
-	 * action. A failed action shows an error.
-	 */
-	const runSessionAction = async (action: () => unknown) => {
-		props.renderer.dispose();
-		try {
-			await action();
-		} catch (error) {
-			services.notificationService.error(error);
-		}
 	};
 
 	const showStartupBehaviorSettingClickHandler = () => {
@@ -283,31 +266,6 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 						</div>
 					}
 				</div>
-				{props.showSessionDetails &&
-					<div className='top-separator actions'>
-						<Button
-							ariaDisabled={sessionState !== RuntimeState.Busy}
-							className='link'
-							onPressed={() => runSessionAction(() => props.session.interrupt())}
-						>
-							{localize('positron.console.info.interrupt', "Interrupt")}
-						</Button>
-						<Button
-							ariaDisabled={starting}
-							className='link'
-							onPressed={() => runSessionAction(() => services.runtimeSessionService.restartSession(
-								props.session.sessionId, 'User clicked Restart in the session details card'))}
-						>
-							{localize('positron.console.info.restart', "Restart")}
-						</Button>
-						<Button
-							className='link'
-							onPressed={() => runSessionAction(() => services.positronConsoleService.deleteConsole(props.session.sessionId))}
-						>
-							{localize('positron.console.info.delete', "Delete")}
-						</Button>
-					</div>
-				}
 				{channels.length > 0 &&
 					<div className='top-separator actions'>
 						{channels.map((channel, index) => (

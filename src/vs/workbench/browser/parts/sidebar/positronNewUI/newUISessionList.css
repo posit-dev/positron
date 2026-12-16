@@ -82,10 +82,7 @@
 	visibility: visible;
 }
 
-/*
- * A session's Restart and Details buttons show only on the selected row. Its "..." button also
- * shows on hover and while the row has keyboard focus.
- */
+/* A session's "..." button shows on the selected row, on hover, and while the row has keyboard focus. */
 .positron-session-list .positron-session-list-session-actions {
 	display: flex;
 	flex-shrink: 0;
@@ -97,7 +94,7 @@
 	display: none;
 }
 
-.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions > .positron-session-list-row-button,
+.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions > .positron-session-list-session-menu,
 .positron-session-list .monaco-list-row:hover .positron-session-list-session-actions > .positron-session-list-session-menu,
 .positron-session-list .monaco-list-row.focused .positron-session-list-session-actions > .positron-session-list-session-menu {
 	display: flex;

@@ -188,8 +188,6 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 		expect(screen.queryByTestId('session-start-reason')).not.toBeInTheDocument();
 	});
 	describe('session details', () => {
-		const interrupt = vi.fn();
-		beforeEach(() => vi.clearAllMocks());
 		afterEach(() => vi.restoreAllMocks());
 
 		/** Renders the card as the New UI side bar opens it. */
@@ -218,7 +216,6 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 				onDidChangeRuntimeState: Event.None,
 				onDidUpdateResourceUsage: Event.None,
 				listOutputChannels: async () => [],
-				interrupt,
 			});
 			return rtl.render(
 				<ConsoleInstanceInfoModalPopup
@@ -255,43 +252,10 @@ describe('ConsoleInstanceInfoModalPopup', () => {
 			expect(screen.queryByTestId('session-memory')).not.toBeInTheDocument();
 		});
 
-		it('Restart and Delete close the card, then restart or delete the session', async () => {
-			const restartSession = vi.spyOn(ctx.reactServices.runtimeSessionService, 'restartSession').mockResolvedValue(true);
-			const deleteConsole = vi.spyOn(ctx.reactServices.positronConsoleService, 'deleteConsole').mockResolvedValue(true);
-			const user = userEvent.setup();
-			renderDetails(RuntimeState.Idle);
-
-			await user.click(screen.getByText('Restart'));
-			await user.click(screen.getByText('Delete'));
-
-			expect({
-				restarts: restartSession.mock.calls.map(call => call[0]),
-				deletes: deleteConsole.mock.calls,
-				closed: vi.mocked(renderer.dispose).mock.calls.length,
-			}).toEqual({ restarts: ['python-1'], deletes: [['python-1']], closed: 2 });
-		});
-
-		it('Interrupt works only while the session is busy', async () => {
-			const user = userEvent.setup();
-			const idle = renderDetails(RuntimeState.Idle);
-			await user.click(screen.getByText('Interrupt'));
-			const callsWhileIdle = interrupt.mock.calls.length;
-			idle.unmount();
+		it('has no session actions: the side bar row menu holds them', () => {
 			renderDetails(RuntimeState.Busy);
-			await user.click(screen.getByText('Interrupt'));
 
-			expect({ callsWhileIdle, callsWhileBusy: interrupt.mock.calls.length }).toEqual({ callsWhileIdle: 0, callsWhileBusy: 1 });
-		});
-
-		it('a failed Restart shows an error', async () => {
-			vi.spyOn(ctx.reactServices.runtimeSessionService, 'restartSession').mockRejectedValue(new Error('Cannot restart'));
-			const error = vi.spyOn(ctx.reactServices.notificationService, 'error');
-			const user = userEvent.setup();
-			renderDetails(RuntimeState.Idle);
-
-			await user.click(screen.getByText('Restart'));
-
-			await vi.waitFor(() => expect(error.mock.calls.map(call => String(call[0]))).toEqual(['Error: Cannot restart']));
+			expect(['Interrupt', 'Restart', 'Delete'].map(name => screen.queryByRole('button', { name }))).toEqual([null, null, null]);
 		});
 	});
 });

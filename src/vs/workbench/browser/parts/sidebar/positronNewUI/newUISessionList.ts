@@ -53,6 +53,12 @@ const ROW_HEIGHT = 22;
 export interface RowMenuItem {
 	readonly label: string;
 	readonly run: () => Promise<void>;
+	/** Whether the item shows but cannot be picked. */
+	readonly disabled?: boolean;
+	/** Whether the item removes something, which the menu shows in its own style. */
+	readonly destructive?: boolean;
+	/** Whether a separator comes before the item. */
+	readonly separatorBefore?: boolean;
 }
 
 /** Shows a row's menu. A function, so tests can see the items without a real menu. */
@@ -143,30 +149,20 @@ interface SessionTemplate {
 	readonly row: HTMLElement;
 	readonly dot: HTMLElement;
 	readonly name: HTMLElement;
-	readonly restartButton: HTMLButtonElement;
-	readonly detailsButton: HTMLButtonElement;
 	readonly menuButton: HTMLButtonElement;
 	readonly disposables: DisposableStore;
 }
 
-/** What the buttons on a session row do. */
-interface SessionRowActions {
-	restart(node: SessionListSessionNode): void;
-	showDetails(node: SessionListSessionNode, anchor: HTMLElement): void;
-	openMenu(node: SessionListSessionNode | SessionListNotebookNode, anchor: HTMLElement): void;
-}
-
 /**
- * Draws a session row: a state dot, the session's name, Restart and Details
- * buttons that show only on the selected row, and a "..." button that also
- * shows on hover and focus. The buttons are mouse shortcuts: the row's menu
- * has the same actions for the keyboard.
+ * Draws a session row: a state dot, the session's name, and a "..." button
+ * that shows on the selected row, on hover and on focus. The button is a
+ * mouse shortcut to the row's menu, which the keyboard opens too.
  */
 class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTemplate> {
 	static readonly TEMPLATE_ID = 'session';
 	readonly templateId = SessionRenderer.TEMPLATE_ID;
 
-	constructor(private readonly _actions: SessionRowActions) { }
+	constructor(private readonly _openMenu: (node: SessionListSessionNode, anchor: HTMLElement) => void) { }
 
 	renderTemplate(container: HTMLElement): SessionTemplate {
 		const row = append(container, $('.positron-session-list-session'));
@@ -174,11 +170,9 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		dot.setAttribute('aria-hidden', 'true');
 		const name = append(row, $('span.positron-session-list-session-name'));
 		const buttons = append(row, $('.positron-session-list-session-actions'));
-		const restartButton = append(buttons, rowButton(Codicon.positronRestartRuntimeThin, restartSessionLabel()));
-		const detailsButton = append(buttons, rowButton(Codicon.info, sessionDetailsLabel()));
 		const menuButton = append(buttons, rowButton(Codicon.ellipsis, sessionActionsLabel()));
 		menuButton.classList.add('positron-session-list-session-menu');
-		return { row, dot, name, restartButton, detailsButton, menuButton, disposables: new DisposableStore() };
+		return { row, dot, name, menuButton, disposables: new DisposableStore() };
 	}
 
 	renderElement(treeNode: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
@@ -188,9 +182,7 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		template.dot.className = `positron-session-list-state ${sessionStateKind(session.state)}`;
 		template.name.textContent = session.name;
 		template.row.title = sessionAriaLabel(session);
-		template.disposables.add(onRowButtonClick(template.restartButton, () => this._actions.restart(node)));
-		template.disposables.add(onRowButtonClick(template.detailsButton, () => this._actions.showDetails(node, template.detailsButton)));
-		template.disposables.add(onRowButtonClick(template.menuButton, () => this._actions.openMenu(node, template.menuButton)));
+		template.disposables.add(onRowButtonClick(template.menuButton, () => this._openMenu(node, template.menuButton)));
 	}
 
 	disposeElement(_node: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
@@ -314,6 +306,11 @@ function runningCountLabel(count: number): string {
 	return localize('positron.newUI.runningCount', "{0} running", count);
 }
 
+/** Whether a session in a state can restart. Other states make the restart fail or wait. */
+function canRestart(state: RuntimeState): boolean {
+	return state === RuntimeState.Idle || state === RuntimeState.Ready || state === RuntimeState.Busy || state === RuntimeState.Exited;
+}
+
 function restartSessionLabel(): string {
 	return localize('positron.newUI.restartSession', "Restart Session");
 }
@@ -411,11 +408,7 @@ export class NewUISessionList extends Disposable {
 			[
 				new FolderRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new GroupRenderer(),
-				new SessionRenderer({
-					restart: node => this.restartSession(node),
-					showDetails: (node, anchor) => this.showSessionDetails(node, anchor),
-					openMenu: (node, anchor) => this.openRowMenu(node, anchor),
-				}),
+				new SessionRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new NotebookRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new ActionRowRenderer(),
 			],
@@ -724,32 +717,48 @@ export class NewUISessionList extends Disposable {
 	}
 
 	/**
-	 * The items of a session row's menu: the same actions as the row's
-	 * buttons, then for a notebook session the kernel badge's actions.
+	 * The items of a session row's menu: Session Details, then Interrupt and
+	 * Restart, then for a notebook session the kernel badge's actions, then
+	 * Delete. Interrupt and Restart show as unavailable in states where the
+	 * session cannot do them.
 	 */
 	sessionMenuItems(node: SessionListSessionNode): RowMenuItem[] {
+		// Read the session live: its state and its notebook can change after the list draws the row.
+		const session = this.liveSession(node);
+		const state = session?.getRuntimeState() ?? node.session.state;
 		const items: RowMenuItem[] = [
-			{ label: restartSessionLabel(), run: () => this.restartSession(node) },
 			{ label: sessionDetailsLabel(), run: async () => this.showSessionDetails(node, this.focusedRowElement()) },
+			{
+				label: localize('positron.newUI.interruptSession', "Interrupt"),
+				run: () => this.interruptSession(node),
+				disabled: state !== RuntimeState.Busy,
+				separatorBefore: true,
+			},
+			{ label: restartSessionLabel(), run: () => this.restartSession(node), disabled: !canRestart(state) },
 		];
-		// Read the notebook from the live session: saving an untitled notebook changes it.
-		const session = this._runtimeSessionService.activeSessions.find(candidate => candidate.sessionId === node.session.id);
 		const uri = session?.metadata.notebookUri;
-		if (!session || !uri) {
-			return items;
-		}
-		if (this.isOpenInNotebookEditor(uri)) {
-			items.push({ label: changeKernelLabel(), run: () => this.runCommand(CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, uri) });
-		}
-		if (this.isRunningNotebookSession(session.sessionId, uri, session.getRuntimeState())) {
-			items.push({ label: localize('positron.newUI.shutdownKernel', "Shutdown Kernel"), run: () => this.shutdownNotebookKernel(node, uri) });
-			if (this._configurationService.getValue<boolean>(SHOW_NOTEBOOK_CONSOLE_ACTIONS_KEY) === true) {
-				items.push({
-					label: localize('positron.newUI.openNotebookConsole', "Open Notebook Console"),
-					run: async () => this._positronConsoleService.showNotebookConsole(uri, true),
-				});
+		if (session && uri) {
+			const kernelItems: RowMenuItem[] = [];
+			if (this.isOpenInNotebookEditor(uri)) {
+				kernelItems.push({ label: changeKernelLabel(), run: () => this.runCommand(CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, uri) });
 			}
+			if (this.isRunningNotebookSession(session.sessionId, uri, session.getRuntimeState())) {
+				kernelItems.push({ label: localize('positron.newUI.shutdownKernel', "Shutdown Kernel"), run: () => this.shutdownNotebookKernel(node, uri) });
+				if (this._configurationService.getValue<boolean>(SHOW_NOTEBOOK_CONSOLE_ACTIONS_KEY) === true) {
+					kernelItems.push({
+						label: localize('positron.newUI.openNotebookConsole', "Open Notebook Console"),
+						run: async () => this._positronConsoleService.showNotebookConsole(uri, true),
+					});
+				}
+			}
+			items.push(...kernelItems.map((item, index) => index === 0 ? { ...item, separatorBefore: true } : item));
 		}
+		items.push({
+			label: localize('positron.newUI.deleteSession', "Delete Session"),
+			run: () => this.deleteSession(node),
+			destructive: true,
+			separatorBefore: true,
+		});
 		return items;
 	}
 
@@ -791,21 +800,53 @@ export class NewUISessionList extends Disposable {
 	}
 
 	/**
-	 * Restarts a session. Focus moves to its row, so it never stays on the
-	 * hidden button. A failed restart shows an error. If the user declines to
-	 * interrupt a busy session, nothing happens. A session that is starting
-	 * is left alone: a restart asked for then waits and fails.
+	 * Restarts a session. Focus moves to its row. A failed restart shows an
+	 * error. If the user declines to interrupt a busy session, nothing
+	 * happens. A session that has moved, since the menu opened, to a state
+	 * that cannot restart is left alone: a restart asked for while it starts
+	 * waits and fails.
 	 */
 	private async restartSession(node: SessionListSessionNode): Promise<void> {
 		this.focusRow(node);
-		if (sessionStateKind(node.session.state) === 'starting') {
+		const session = this.liveSession(node);
+		if (!session || !canRestart(session.getRuntimeState())) {
 			return;
 		}
 		try {
-			await this._runtimeSessionService.restartSession(node.session.id, 'User clicked Restart in the side bar');
+			await this._runtimeSessionService.restartSession(session.sessionId, 'User picked Restart Session in the side bar');
 		} catch (error) {
 			this._notificationService.error(error);
 		}
+	}
+
+	/** Interrupts a busy session. Focus moves to its row. A failure shows an error. */
+	private async interruptSession(node: SessionListSessionNode): Promise<void> {
+		this.focusRow(node);
+		const session = this.liveSession(node);
+		if (session?.getRuntimeState() !== RuntimeState.Busy) {
+			return;
+		}
+		try {
+			await session.interrupt();
+		} catch (error) {
+			this._notificationService.error(error);
+		}
+	}
+
+	/**
+	 * Deletes a session, as the Console's trash button does. Focus moves to
+	 * the row; when the row goes, update() picks the next row. If the user
+	 * declines to interrupt a busy session, the row stays. The Console
+	 * service shows any failure.
+	 */
+	private async deleteSession(node: SessionListSessionNode): Promise<void> {
+		this.focusRow(node);
+		await this._positronConsoleService.deleteConsole(node.session.id);
+	}
+
+	/** The session of a row, if it still exists. */
+	private liveSession(node: SessionListSessionNode): ILanguageRuntimeSession | undefined {
+		return this._runtimeSessionService.activeSessions.find(candidate => candidate.sessionId === node.session.id);
 	}
 
 	/**

@@ -94,22 +94,22 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(folderName)}`));
 		});
 
-		await test.step('The selected session row shows Restart and Details, and its menu opens the details card', async () => {
-			await expect(sessionRow.getByTitle('Restart Session')).toBeVisible();
-			await expect(sessionRow.getByTitle('Session Details')).toBeVisible();
+		await test.step('The selected session row shows only its "..." button, and its menu holds the session actions and opens the details card', async () => {
+			await expect(sessionRow.getByTitle('Session Actions')).toBeVisible();
+			await expect(sessionRow.getByTitle('Restart Session')).toHaveCount(0);
 			// Folder line -> Sessions label -> the session row.
 			await page.keyboard.press('ArrowDown');
 			await page.keyboard.press('ArrowDown');
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(python.name)}, `));
 			await page.keyboard.press('Shift+F10');
-			await expect(sideBar.menuItem('Restart Session')).toBeVisible();
+			await expect(sideBar.menuItems).toHaveText(['Session Details', 'Interrupt', 'Restart Session', 'Delete Session']);
 			// Toasts can cover the menu, so pick the item with the keyboard.
 			await sideBar.menuItem('Session Details').focus();
 			await page.keyboard.press('Enter');
 			const card = page.locator('.console-instance-info');
 			await expect(card.getByTestId('session-name')).toHaveText(python.name);
 			await expect(card.getByTestId('session-started')).toBeVisible();
-			await expect(card.getByText('Restart', { exact: true })).toBeVisible();
+			await expect(card.getByText('Restart', { exact: true })).toHaveCount(0);
 			if (process.env.NEW_UI_SHOTS) {
 				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-session-details.png') });
 			}
@@ -160,6 +160,15 @@ test.describe('New UI: Side Bar', {
 			await form.getByRole('button', { name: 'Start Session' }).click();
 			await expect(form).toHaveCount(0);
 			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(2, { timeout: 60000 });
+		});
+
+		await test.step('Delete Session in the row menu deletes the session, and focus stays in the tree', async () => {
+			const pythonRows = sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}, Idle$`));
+			await expect(pythonRows).toHaveCount(2, { timeout: 60000 });
+			await pythonRows.last().click({ button: 'right' });
+			await sideBar.menuItem('Delete Session').click();
+			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(1, { timeout: 30000 });
+			await expect(sideBar.folderTree).toBeFocused();
 		});
 	});
 });
