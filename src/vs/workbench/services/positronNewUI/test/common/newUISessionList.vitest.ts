@@ -5,13 +5,23 @@
 
 import { URI } from '../../../../../base/common/uri.js';
 import { RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
-import { buildSessionList, flattenSessionList, focusAfterUpdate, isSessionRunning, NO_FOLDER_KEY, SessionListFolder, SessionListSession, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStartPath, sessionStateKind, sessionStateWord } from '../../common/newUISessionList.js';
+import { buildSessionList, flattenSessionList, focusAfterUpdate, isSessionRunning, NO_FOLDER_KEY, notebookStateKind, SessionListFolder, SessionListNotebook, SessionListSession, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStartPath, sessionStateKind, sessionStateWord } from '../../common/newUISessionList.js';
 
 const A: SessionListFolder = { key: 'file:///a', name: 'a' };
 const B: SessionListFolder = { key: 'file:///b', name: 'b' };
 
 function session(id: string, folderKey: string, state = RuntimeState.Idle): SessionListSession {
 	return { id, name: `Session ${id}`, state, notebook: false, folderKey };
+}
+
+const NOTEBOOK_KEY = 'file:///a/q1.ipynb';
+
+function notebook(folderKey: string, status: SessionListNotebook['status'] = 'unselected'): SessionListNotebook {
+	return { key: NOTEBOOK_KEY, name: 'q1.ipynb', status, kernelName: undefined, folderKey };
+}
+
+function notebookSession(id: string, folderKey: string, state = RuntimeState.Idle): SessionListSession {
+	return { ...session(id, folderKey, state), notebook: true, notebookKey: NOTEBOOK_KEY };
 }
 
 /** The rows as "kind id" strings, with folded rows marked, so a whole list reads as one value. */
@@ -88,6 +98,22 @@ describe('buildSessionList', () => {
 		expect(nodes[0].kind === 'folder' && nodes[0].runningCount).toBe(2);
 	});
 
+	it('lists a notebook with no session after the sessions, and does not count it as running', () => {
+		const nodes = buildSessionList([A], [session('1', A.key)], new Set(), [notebook(A.key)]);
+		expect({
+			rows: rows(nodes),
+			running: nodes[0].kind === 'folder' && nodes[0].runningCount,
+		}).toEqual({
+			rows: ['folder:file:///a', 'sessions:file:///a', 'session:1', `notebook:${NOTEBOOK_KEY}`, 'newSession:file:///a', 'addFolder'],
+			running: 1,
+		});
+	});
+
+	it('gives a notebook with no session the dot of its kernel status', () => {
+		expect((['awaitingTrust', 'discovering', 'switching', 'exited', 'notStarted', 'unselected'] as const).map(notebookStateKind))
+			.toEqual(['starting', 'starting', 'starting', 'exited', 'offline', 'offline']);
+	});
+
 	it('with no folder open, shows a No Folder Open line and Open Folder', () => {
 		const nodes = buildSessionList([], [session('1', NO_FOLDER_KEY)], new Set());
 		expect({
@@ -125,6 +151,21 @@ describe('focusAfterUpdate', () => {
 			focusAfterUpdate(before, onlyA, 'folder:file:///b'),
 			focusAfterUpdate(before, onlyA, 'newSession:file:///b'),
 		]).toEqual(['folder:file:///b', 'folder:file:///a', 'folder:file:///a']);
+	});
+
+	it('moves between a notebook\'s session row and its row with no session, both ways', () => {
+		const withSession = buildSessionList([A], [session('1', A.key), notebookSession('2', A.key)], new Set());
+		const withoutSession = buildSessionList([A], [session('1', A.key)], new Set(), [notebook(A.key, 'exited')]);
+		expect([
+			focusAfterUpdate(withSession, withoutSession, 'session:2'),
+			focusAfterUpdate(withoutSession, withSession, `notebook:${NOTEBOOK_KEY}`),
+		]).toEqual([`notebook:${NOTEBOOK_KEY}`, 'session:2']);
+	});
+
+	it('moves from a closed notebook\'s row to the nearest session row', () => {
+		const open = buildSessionList([A], [session('1', A.key)], new Set(), [notebook(A.key)]);
+		const closed = buildSessionList([A], [session('1', A.key)], new Set());
+		expect(focusAfterUpdate(open, closed, `notebook:${NOTEBOOK_KEY}`)).toBe('session:1');
 	});
 
 	it('moves to the No Folder Open line when the last folder closes', () => {

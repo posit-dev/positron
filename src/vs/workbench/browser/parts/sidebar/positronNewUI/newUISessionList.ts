@@ -10,11 +10,13 @@ import { ITreeElement, ITreeNode, ITreeRenderer } from '../../../../../base/brow
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { basename } from '../../../../../base/common/resources.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
 import { MenuId, MenuRegistry, isIMenuItem } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -23,9 +25,11 @@ import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPositronNewUINotebooksService, notebookStatusWord } from '../../../../services/positronNewUI/common/newUINotebooks.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
-import { buildSessionList, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
@@ -38,6 +42,9 @@ export const OPEN_FOLDER_COMMAND_ID = 'workbench.action.files.openFolder';
 
 /** The command that reveals a folder in the operating system's file manager. Desktop only. */
 export const REVEAL_IN_OS_COMMAND_ID = 'revealFileInOS';
+
+/** The setting that shows the actions that open a notebook's console. */
+const SHOW_NOTEBOOK_CONSOLE_ACTIONS_KEY = 'console.showNotebookConsoleActions';
 
 /** The height of a row, in pixels. */
 const ROW_HEIGHT = 22;
@@ -64,6 +71,8 @@ class SessionListDelegate implements IListVirtualDelegate<SessionListNode> {
 				return GroupRenderer.TEMPLATE_ID;
 			case 'session':
 				return SessionRenderer.TEMPLATE_ID;
+			case 'notebook':
+				return NotebookRenderer.TEMPLATE_ID;
 			default:
 				return ActionRowRenderer.TEMPLATE_ID;
 		}
@@ -136,6 +145,7 @@ interface SessionTemplate {
 	readonly name: HTMLElement;
 	readonly restartButton: HTMLButtonElement;
 	readonly detailsButton: HTMLButtonElement;
+	readonly menuButton: HTMLButtonElement;
 	readonly disposables: DisposableStore;
 }
 
@@ -143,12 +153,14 @@ interface SessionTemplate {
 interface SessionRowActions {
 	restart(node: SessionListSessionNode): void;
 	showDetails(node: SessionListSessionNode, anchor: HTMLElement): void;
+	openMenu(node: SessionListSessionNode | SessionListNotebookNode, anchor: HTMLElement): void;
 }
 
 /**
- * Draws a session row: a state dot, the session's name, and Restart and
- * Details buttons that show only on the selected row. The buttons are mouse
- * shortcuts: the row's menu has the same actions for the keyboard.
+ * Draws a session row: a state dot, the session's name, Restart and Details
+ * buttons that show only on the selected row, and a "..." button that also
+ * shows on hover and focus. The buttons are mouse shortcuts: the row's menu
+ * has the same actions for the keyboard.
  */
 class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTemplate> {
 	static readonly TEMPLATE_ID = 'session';
@@ -164,7 +176,9 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		const buttons = append(row, $('.positron-session-list-session-actions'));
 		const restartButton = append(buttons, rowButton(Codicon.positronRestartRuntimeThin, restartSessionLabel()));
 		const detailsButton = append(buttons, rowButton(Codicon.info, sessionDetailsLabel()));
-		return { row, dot, name, restartButton, detailsButton, disposables: new DisposableStore() };
+		const menuButton = append(buttons, rowButton(Codicon.ellipsis, sessionActionsLabel()));
+		menuButton.classList.add('positron-session-list-session-menu');
+		return { row, dot, name, restartButton, detailsButton, menuButton, disposables: new DisposableStore() };
 	}
 
 	renderElement(treeNode: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
@@ -176,6 +190,7 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		template.row.title = sessionAriaLabel(session);
 		template.disposables.add(onRowButtonClick(template.restartButton, () => this._actions.restart(node)));
 		template.disposables.add(onRowButtonClick(template.detailsButton, () => this._actions.showDetails(node, template.detailsButton)));
+		template.disposables.add(onRowButtonClick(template.menuButton, () => this._actions.openMenu(node, template.menuButton)));
 	}
 
 	disposeElement(_node: ITreeNode<SessionListNode, void>, _index: number, template: SessionTemplate): void {
@@ -210,6 +225,57 @@ function onRowButtonClick(button: HTMLButtonElement, action: () => void): Dispos
 		action();
 	}));
 	return disposables;
+}
+
+interface NotebookTemplate {
+	readonly row: HTMLElement;
+	readonly dot: HTMLElement;
+	readonly name: HTMLElement;
+	readonly kernel: HTMLElement;
+	readonly menuButton: HTMLButtonElement;
+	readonly disposables: DisposableStore;
+}
+
+/**
+ * Draws the row of a notebook that is open with no session: a state dot, the
+ * notebook's name, the selected kernel's name, and a "..." button that opens
+ * the row's menu.
+ */
+class NotebookRenderer implements ITreeRenderer<SessionListNode, void, NotebookTemplate> {
+	static readonly TEMPLATE_ID = 'notebook';
+	readonly templateId = NotebookRenderer.TEMPLATE_ID;
+
+	constructor(private readonly _openMenu: (node: SessionListNotebookNode, anchor: HTMLElement) => void) { }
+
+	renderTemplate(container: HTMLElement): NotebookTemplate {
+		const row = append(container, $('.positron-session-list-session'));
+		const dot = append(row, $('span.positron-session-list-state'));
+		dot.setAttribute('aria-hidden', 'true');
+		const name = append(row, $('span.positron-session-list-session-name'));
+		const kernel = append(row, $('span.positron-session-list-notebook-kernel'));
+		const buttons = append(row, $('.positron-session-list-session-actions'));
+		const menuButton = append(buttons, rowButton(Codicon.ellipsis, sessionActionsLabel()));
+		menuButton.classList.add('positron-session-list-session-menu');
+		return { row, dot, name, kernel, menuButton, disposables: new DisposableStore() };
+	}
+
+	renderElement(treeNode: ITreeNode<SessionListNode, void>, _index: number, template: NotebookTemplate): void {
+		const node = treeNode.element as SessionListNotebookNode;
+		template.disposables.clear();
+		template.dot.className = `positron-session-list-state ${notebookStateKind(node.notebook.status)}`;
+		template.name.textContent = node.notebook.name;
+		template.kernel.textContent = node.notebook.kernelName ?? '';
+		template.row.title = notebookAriaLabel(node.notebook);
+		template.disposables.add(onRowButtonClick(template.menuButton, () => this._openMenu(node, template.menuButton)));
+	}
+
+	disposeElement(_node: ITreeNode<SessionListNode, void>, _index: number, template: NotebookTemplate): void {
+		template.disposables.clear();
+	}
+
+	disposeTemplate(template: NotebookTemplate): void {
+		template.disposables.dispose();
+	}
 }
 
 interface ActionRowTemplate {
@@ -256,6 +322,20 @@ function sessionDetailsLabel(): string {
 	return localize('positron.newUI.sessionDetails', "Session Details");
 }
 
+function sessionActionsLabel(): string {
+	return localize('positron.newUI.sessionActions', "Session Actions");
+}
+
+function changeKernelLabel(): string {
+	return localize('positron.newUI.changeKernel', "Change Kernel...");
+}
+
+function notebookAriaLabel(notebook: SessionListNotebook): string {
+	return notebook.kernelName
+		? localize('positron.newUI.notebookRowWithKernel', "{0}, {1}, {2}", notebook.name, notebook.kernelName, notebookStatusWord(notebook.status))
+		: localize('positron.newUI.notebookRow', "{0}, {1}", notebook.name, notebookStatusWord(notebook.status));
+}
+
 function sessionsLabel(): string {
 	return localize('positron.newUI.sessions', "Sessions");
 }
@@ -273,6 +353,8 @@ function rowLabel(node: SessionListNode): string {
 			return sessionsLabel();
 		case 'session':
 			return node.session.name;
+		case 'notebook':
+			return node.notebook.name;
 		case 'newSession':
 			return localize('positron.newUI.newSession', "New Session");
 		case 'addFolder':
@@ -305,9 +387,12 @@ export class NewUISessionList extends Disposable {
 		container: HTMLElement,
 		private readonly _showRowMenu: ShowRowMenu,
 		@ICommandService private readonly _commandService: ICommandService,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@INotificationService private readonly _notificationService: INotificationService,
+		@IPositronConsoleService private readonly _positronConsoleService: IPositronConsoleService,
+		@IPositronNewUINotebooksService private readonly _notebooksService: IPositronNewUINotebooksService,
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
@@ -329,7 +414,9 @@ export class NewUISessionList extends Disposable {
 				new SessionRenderer({
 					restart: node => this.restartSession(node),
 					showDetails: (node, anchor) => this.showSessionDetails(node, anchor),
+					openMenu: (node, anchor) => this.openRowMenu(node, anchor),
 				}),
+				new NotebookRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new ActionRowRenderer(),
 			],
 			{
@@ -339,6 +426,9 @@ export class NewUISessionList extends Disposable {
 					getAriaLabel: (node: SessionListNode) => {
 						if (node.kind === 'session') {
 							return sessionAriaLabel(node.session);
+						}
+						if (node.kind === 'notebook') {
+							return notebookAriaLabel(node.notebook);
 						}
 						if (node.kind === 'folder' && node.runningCount > 0) {
 							return localize('positron.newUI.folderRow', "{0}, {1}", node.folder.name, runningCountLabel(node.runningCount));
@@ -368,7 +458,7 @@ export class NewUISessionList extends Disposable {
 		}));
 		this._register(this._tree.onContextMenu(e => {
 			const node = e.element;
-			if ((node?.kind === 'folder' && node.folder.key !== NO_FOLDER_KEY) || node?.kind === 'session') {
+			if ((node?.kind === 'folder' && node.folder.key !== NO_FOLDER_KEY) || node?.kind === 'session' || node?.kind === 'notebook') {
 				e.browserEvent.preventDefault();
 				const anchor = e.anchor;
 				this.openRowMenu(node, isHTMLElement(anchor) ? anchor : { x: anchor.posx, y: anchor.posy });
@@ -380,6 +470,8 @@ export class NewUISessionList extends Disposable {
 			this._runtimeSessionService.onDidChangeRuntimeState,
 			this._runtimeSessionService.onDidDeleteRuntimeSession,
 			this._runtimeSessionService.onDidUpdateSessionName,
+			this._runtimeSessionService.onDidUpdateNotebookSessionUri,
+			this._notebooksService.onDidChange,
 			this._workspaceContextService.onDidChangeWorkspaceFolders,
 			this._workspaceContextService.onDidChangeWorkbenchState,
 		)(() => this.update()));
@@ -416,7 +508,7 @@ export class NewUISessionList extends Disposable {
 	private update(): void {
 		const before = this._nodes;
 		const focusedId = this._tree.getFocus()[0]?.id;
-		const after = buildSessionList(this.folders(), this.sessions(), this.foldedIds());
+		const after = buildSessionList(this.folders(), this.sessions(), this.foldedIds(), this.notebooks());
 		this._nodes = after;
 		this._nodesById = new Map(flattenSessionList(after).map(node => [node.id, node]));
 		this._tree.setChildren(null, after.map(node => this.treeElement(node)));
@@ -448,18 +540,49 @@ export class NewUISessionList extends Disposable {
 		return this._workspaceContextService.getWorkspace().folders.map(folder => ({ key: folder.uri.toString(), name: folder.name }));
 	}
 
-	/** The sessions to list: every session except background ones. */
+	/**
+	 * The sessions to list: every session except background ones. An exited
+	 * notebook session is left out when its notebook has another session, as
+	 * after a crash and a new start.
+	 */
 	private sessions(): SessionListSession[] {
 		const folderKeys = this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri.toString());
-		const contains = (folderKey: string, path: URI) => this._uriIdentityService.extUri.isEqualOrParent(path, URI.parse(folderKey));
-		return this._runtimeSessionService.activeSessions
-			.filter(session => session.metadata.sessionMode !== LanguageRuntimeSessionMode.Background)
+		const listed = this.listedSessions();
+		return listed
+			.filter(session => !(
+				session.getRuntimeState() === RuntimeState.Exited &&
+				session.metadata.notebookUri &&
+				listed.some(other => other !== session && other.metadata.notebookUri && this._uriIdentityService.extUri.isEqual(other.metadata.notebookUri, session.metadata.notebookUri))
+			))
 			.map(session => ({
 				id: session.sessionId,
 				name: session.dynState.sessionName,
 				state: session.getRuntimeState(),
 				notebook: session.metadata.sessionMode === LanguageRuntimeSessionMode.Notebook,
-				folderKey: sessionFolderKey(folderKeys, this.sessionPath(session), contains),
+				folderKey: sessionFolderKey(folderKeys, this.sessionPath(session), this.folderContains),
+				notebookKey: session.metadata.notebookUri?.toString(),
+			}));
+	}
+
+	/** The sessions the list can show: every session except background ones. */
+	private listedSessions(): ILanguageRuntimeSession[] {
+		return this._runtimeSessionService.activeSessions.filter(session => session.metadata.sessionMode !== LanguageRuntimeSessionMode.Background);
+	}
+
+	private readonly folderContains = (folderKey: string, path: URI) => this._uriIdentityService.extUri.isEqualOrParent(path, URI.parse(folderKey));
+
+	/** The notebooks open in the Positron notebook editor that have no session in the list of sessions. */
+	private notebooks(): SessionListNotebook[] {
+		const folderKeys = this._workspaceContextService.getWorkspace().folders.map(folder => folder.uri.toString());
+		const sessionNotebooks = this.listedSessions().map(session => session.metadata.notebookUri).filter((uri): uri is URI => !!uri);
+		return this._notebooksService.getOpenNotebooks()
+			.filter(notebook => !sessionNotebooks.some(uri => this._uriIdentityService.extUri.isEqual(uri, notebook.uri)))
+			.map(notebook => ({
+				key: notebook.uri.toString(),
+				name: basename(notebook.uri),
+				status: notebook.status,
+				kernelName: notebook.kernelName,
+				folderKey: sessionFolderKey(folderKeys, notebook.uri, this.folderContains),
 			}));
 	}
 
@@ -519,6 +642,9 @@ export class NewUISessionList extends Disposable {
 			case 'session':
 				this.selectSession(node.session.id);
 				break;
+			case 'notebook':
+				this.openNotebook(URI.parse(node.notebook.key));
+				break;
 			case 'newSession':
 				this.runCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, node.folderKey, this.focusedRowElement());
 				break;
@@ -558,6 +684,15 @@ export class NewUISessionList extends Disposable {
 		}
 	}
 
+	/** Opens a notebook, or shows it where it is already open. A failure shows an error. */
+	private async openNotebook(uri: URI): Promise<void> {
+		try {
+			await this._editorService.openEditor({ resource: uri, options: { revealIfOpened: true } });
+		} catch (error) {
+			this._notificationService.error(error);
+		}
+	}
+
 	/** Runs a command. A failed command shows an error. */
 	private async runCommand(commandId: string, ...args: unknown[]): Promise<void> {
 		try {
@@ -588,12 +723,71 @@ export class NewUISessionList extends Disposable {
 		return items;
 	}
 
-	/** The items of a session row's menu: the same actions as the row's buttons. */
+	/**
+	 * The items of a session row's menu: the same actions as the row's
+	 * buttons, then for a notebook session the kernel badge's actions.
+	 */
 	sessionMenuItems(node: SessionListSessionNode): RowMenuItem[] {
-		return [
+		const items: RowMenuItem[] = [
 			{ label: restartSessionLabel(), run: () => this.restartSession(node) },
 			{ label: sessionDetailsLabel(), run: async () => this.showSessionDetails(node, this.focusedRowElement()) },
 		];
+		// Read the notebook from the live session: saving an untitled notebook changes it.
+		const session = this._runtimeSessionService.activeSessions.find(candidate => candidate.sessionId === node.session.id);
+		const uri = session?.metadata.notebookUri;
+		if (!session || !uri) {
+			return items;
+		}
+		if (this.isOpenInNotebookEditor(uri)) {
+			items.push({ label: changeKernelLabel(), run: () => this.runCommand(CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, uri) });
+		}
+		if (this.isRunningNotebookSession(session.sessionId, uri, session.getRuntimeState())) {
+			items.push({ label: localize('positron.newUI.shutdownKernel', "Shutdown Kernel"), run: () => this.shutdownNotebookKernel(node, uri) });
+			if (this._configurationService.getValue<boolean>(SHOW_NOTEBOOK_CONSOLE_ACTIONS_KEY) === true) {
+				items.push({
+					label: localize('positron.newUI.openNotebookConsole', "Open Notebook Console"),
+					run: async () => this._positronConsoleService.showNotebookConsole(uri, true),
+				});
+			}
+		}
+		return items;
+	}
+
+	/** The items of the menu of a notebook that is open with no session. */
+	notebookMenuItems(node: SessionListNotebookNode): RowMenuItem[] {
+		return [{ label: changeKernelLabel(), run: () => this.runCommand(CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, URI.parse(node.notebook.key)) }];
+	}
+
+	/** Whether a notebook is open in the Positron notebook editor, where its kernel picker is. */
+	private isOpenInNotebookEditor(uri: URI): boolean {
+		return this._notebooksService.getOpenNotebooks().some(notebook => this._uriIdentityService.extUri.isEqual(notebook.uri, uri));
+	}
+
+	/**
+	 * Whether a session is its notebook's current session and is running: the
+	 * states in which the kernel badge offers Shutdown and the notebook console.
+	 * An exited row can share its notebook with a newer session, which these
+	 * actions would reach instead, because they look the session up by notebook.
+	 */
+	private isRunningNotebookSession(sessionId: string, uri: URI, state: RuntimeState): boolean {
+		if (this._runtimeSessionService.getNotebookSessionForNotebookUri(uri)?.sessionId !== sessionId) {
+			return false;
+		}
+		return state !== RuntimeState.Exited && state !== RuntimeState.Exiting && state !== RuntimeState.Restarting && state !== RuntimeState.Uninitialized;
+	}
+
+	/**
+	 * Shuts down a notebook's kernel, without asking first, as the kernel badge
+	 * does. Focus moves to the row. When the row goes, update() moves focus to
+	 * the notebook's row with no session. A failure shows an error.
+	 */
+	private async shutdownNotebookKernel(node: SessionListSessionNode, uri: URI): Promise<void> {
+		this.focusRow(node);
+		try {
+			await this._runtimeSessionService.shutdownNotebookSession(uri, RuntimeExitReason.Shutdown, 'User picked Shutdown Kernel in the side bar');
+		} catch (error) {
+			this._notificationService.error(localize('positron.newUI.shutdownKernelFailed', "Shutting down the kernel of {0} failed: {1}", basename(uri), error instanceof Error ? error.message : String(error)));
+		}
 	}
 
 	/**
@@ -638,9 +832,9 @@ export class NewUISessionList extends Disposable {
 	 * Opens a folder's or a session's menu. When it closes, focus comes back
 	 * to the list: to the row, or after Close Folder to the row update() picks.
 	 */
-	private openRowMenu(node: SessionListFolderNode | SessionListSessionNode, anchor: HTMLElement | { x: number; y: number }): void {
+	private openRowMenu(node: SessionListFolderNode | SessionListSessionNode | SessionListNotebookNode, anchor: HTMLElement | { x: number; y: number }): void {
 		this._tree.setFocus([node]);
-		const items = node.kind === 'folder' ? this.folderMenuItems(node) : this.sessionMenuItems(node);
+		const items = node.kind === 'folder' ? this.folderMenuItems(node) : node.kind === 'session' ? this.sessionMenuItems(node) : this.notebookMenuItems(node);
 		this._showRowMenu(anchor, items, () => this._tree.domFocus());
 	}
 }

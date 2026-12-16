@@ -6,6 +6,7 @@
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { NewUINotebookStatus } from './newUINotebooks.js';
 import { RuntimeState } from '../../languageRuntime/common/languageRuntimeService.js';
 import { newUIStorageKey } from './newUIStorageKeys.js';
 
@@ -28,6 +29,13 @@ export const SHOW_SESSION_DETAILS_COMMAND_ID = 'positron.newUI.showSessionDetail
  * runtime code registers it, because it starts the sessions.
  */
 export const SHOW_NEW_SESSION_FORM_COMMAND_ID = 'positron.newUI.showNewSessionForm';
+
+/**
+ * The command that opens a notebook in the Positron notebook editor and shows
+ * its kernel picker. Its argument is the notebook's URI. It is registered by
+ * the Positron notebook code, which the side bar cannot import.
+ */
+export const CHANGE_NOTEBOOK_KERNEL_COMMAND_ID = 'positron.newUI.changeNotebookKernel';
 
 /**
  * The start folder a session started in a folder gets: the local path, or the
@@ -72,6 +80,21 @@ export interface SessionListSession {
 	readonly notebook: boolean;
 	/** The key of the folder the session goes under. */
 	readonly folderKey: string;
+	/** For a notebook session, its notebook's URI as a string. */
+	readonly notebookKey?: string;
+}
+
+/** A notebook open in the notebook editor with no session, as the list needs it. */
+export interface SessionListNotebook {
+	/** The notebook's URI as a string. */
+	readonly key: string;
+	/** The notebook's file name. */
+	readonly name: string;
+	readonly status: NewUINotebookStatus;
+	/** The selected kernel's runtime name, if a kernel is selected. */
+	readonly kernelName: string | undefined;
+	/** The key of the folder the notebook goes under. */
+	readonly folderKey: string;
 }
 
 /** How a session's state dot looks. */
@@ -94,7 +117,7 @@ export interface SessionListGroupNode {
 	readonly id: string;
 	readonly folderKey: string;
 	readonly folded: boolean;
-	readonly children: readonly (SessionListSessionNode | SessionListNewSessionNode)[];
+	readonly children: readonly (SessionListSessionNode | SessionListNotebookNode | SessionListNewSessionNode)[];
 }
 
 /** A session row. */
@@ -102,6 +125,13 @@ export interface SessionListSessionNode {
 	readonly kind: 'session';
 	readonly id: string;
 	readonly session: SessionListSession;
+}
+
+/** A row for a notebook that is open with no session. Its menu has the kernel controls. */
+export interface SessionListNotebookNode {
+	readonly kind: 'notebook';
+	readonly id: string;
+	readonly notebook: SessionListNotebook;
 }
 
 /** The last row of a Sessions group. It starts a new session. */
@@ -118,7 +148,7 @@ export interface SessionListFolderActionNode {
 }
 
 /** Any row of the list. */
-export type SessionListNode = SessionListFolderNode | SessionListGroupNode | SessionListSessionNode | SessionListNewSessionNode | SessionListFolderActionNode;
+export type SessionListNode = SessionListFolderNode | SessionListGroupNode | SessionListSessionNode | SessionListNotebookNode | SessionListNewSessionNode | SessionListFolderActionNode;
 
 /** The rows at the top level of the list. */
 export type SessionListTopNode = SessionListFolderNode | SessionListFolderActionNode;
@@ -145,6 +175,20 @@ export function sessionFolderKey<P>(folderKeys: readonly string[], path: P | und
 		}
 	}
 	return folderKeys[0];
+}
+
+/** How the state dot of a notebook row with no session looks. */
+export function notebookStateKind(status: NewUINotebookStatus): SessionStateKind {
+	switch (status) {
+		case 'awaitingTrust':
+		case 'discovering':
+		case 'switching':
+			return 'starting';
+		case 'exited':
+			return 'exited';
+		default:
+			return 'offline';
+	}
 }
 
 /** How the state dot of a session in a state looks. */
@@ -201,8 +245,9 @@ export function isSessionRunning(state: RuntimeState): boolean {
  * @param folders The workspace folders, in order. Empty when no folder is open.
  * @param sessions The sessions to list, each with its folder already picked.
  * @param foldedIds The ids of the folder lines and Sessions labels the user folded.
+ * @param notebooks The notebooks open with no session, each with its folder already picked.
  */
-export function buildSessionList(folders: readonly SessionListFolder[], sessions: readonly SessionListSession[], foldedIds: ReadonlySet<string>): SessionListTopNode[] {
+export function buildSessionList(folders: readonly SessionListFolder[], sessions: readonly SessionListSession[], foldedIds: ReadonlySet<string>, notebooks: readonly SessionListNotebook[] = []): SessionListTopNode[] {
 	const lines = folders.length > 0
 		? folders
 		: [{ key: NO_FOLDER_KEY, name: localize('positron.newUI.noFolderOpen', "No Folder Open") }];
@@ -223,6 +268,9 @@ export function buildSessionList(folders: readonly SessionListFolder[], sessions
 				folded: foldedIds.has(groupId),
 				children: [
 					...folderSessions.map((session): SessionListSessionNode => ({ kind: 'session', id: `session:${session.id}`, session })),
+					...notebooks
+						.filter(notebook => notebook.folderKey === folder.key)
+						.map((notebook): SessionListNotebookNode => ({ kind: 'notebook', id: notebookRowId(notebook.key), notebook })),
 					{ kind: 'newSession', id: `newSession:${folder.key}`, folderKey: folder.key },
 				],
 			}],
@@ -230,6 +278,22 @@ export function buildSessionList(folders: readonly SessionListFolder[], sessions
 	});
 	nodes.push(folders.length > 0 ? { kind: 'addFolder', id: 'addFolder' } : { kind: 'openFolder', id: 'openFolder' });
 	return nodes;
+}
+
+/** The id of the row of a notebook that is open with no session. */
+export function notebookRowId(notebookKey: string): string {
+	return `notebook:${notebookKey}`;
+}
+
+/** The notebook a session row or a notebook row stands for, as a URI string. */
+function rowNotebookKey(node: SessionListNode | undefined): string | undefined {
+	if (node?.kind === 'notebook') {
+		return node.notebook.key;
+	}
+	if (node?.kind === 'session') {
+		return node.session.notebookKey;
+	}
+	return undefined;
 }
 
 /** Every row of the list, parents before children, in the order the rows show when nothing is folded. */
@@ -247,6 +311,8 @@ export function flattenSessionList(nodes: readonly SessionListNode[]): SessionLi
 
 /**
  * The row to focus when the focused row leaves the list.
+ * - A notebook's session row and its row with no session give way to each
+ *   other, as when its kernel stops or starts.
  * - A session row gives way to the next session row in its group, else the
  *   previous one, else the group's New Session row.
  * - A row in a folder that is still listed gives way to that folder's line.
@@ -262,6 +328,13 @@ export function focusAfterUpdate(before: readonly SessionListTopNode[], after: r
 	if (afterIds.has(focusedId)) {
 		return undefined;
 	}
+	const notebookKey = rowNotebookKey(flattenSessionList(before).find(node => node.id === focusedId));
+	if (notebookKey !== undefined) {
+		const sameNotebook = flattenSessionList(after).find(node => rowNotebookKey(node) === notebookKey);
+		if (sameNotebook) {
+			return sameNotebook.id;
+		}
+	}
 	const topIndex = before.findIndex(node => flattenSessionList([node]).some(row => row.id === focusedId));
 	const top = before[topIndex];
 	if (top?.kind === 'folder') {
@@ -271,7 +344,8 @@ export function focusAfterUpdate(before: readonly SessionListTopNode[], after: r
 				continue;
 			}
 			const nearest = [...group.children.slice(index + 1), ...group.children.slice(0, index).reverse()];
-			const candidates = [...nearest.filter(node => node.kind === 'session'), ...nearest.filter(node => node.kind !== 'session')];
+			const isSessionRow = (node: SessionListNode) => node.kind === 'session' || node.kind === 'notebook';
+			const candidates = [...nearest.filter(isSessionRow), ...nearest.filter(node => !isSessionRow(node))];
 			const next = candidates.find(node => afterIds.has(node.id));
 			if (next) {
 				return next.id;

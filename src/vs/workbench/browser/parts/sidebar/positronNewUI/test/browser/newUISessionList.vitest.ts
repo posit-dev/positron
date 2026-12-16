@@ -8,6 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { Emitter } from '../../../../../../../base/common/event.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IListService, ListService } from '../../../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../../../platform/storage/common/storage.js';
@@ -16,8 +18,10 @@ import { createTestContainer } from '../../../../../../../test/vitest/positronTe
 // Registers the list commands that the keybindings for Enter, Space and Left run.
 import '../../../../../actions/listCommands.js';
 import { IEditorService } from '../../../../../../services/editor/common/editorService.js';
-import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
+import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { IPositronConsoleService } from '../../../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPositronNewUINotebooksService, NewUINotebook } from '../../../../../../services/positronNewUI/common/newUINotebooks.js';
+import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
 import { CONSOLE_CONTAINER_ID } from '../../../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
@@ -66,6 +70,11 @@ describe('NewUISessionList', () => {
 	const openViewContainer = vi.fn(async (_id: string, _focus?: boolean) => null);
 	const removeFolders = vi.fn(async () => undefined);
 	const restartSession = vi.fn(async (_id: string, _source: string) => true);
+	const shutdownNotebookSession = vi.fn(async (_uri: URI, _reason: RuntimeExitReason, _source: string) => undefined);
+	const showNotebookConsole = vi.fn((_uri: URI, _focus: boolean) => undefined);
+	const onDidUpdateNotebookSessionUri = new Emitter<unknown>();
+	const onDidChangeNotebooks = new Emitter<void>();
+	let openNotebooks: NewUINotebook[];
 	let consoleVisible: boolean;
 
 	const ctx = createTestContainer()
@@ -82,8 +91,14 @@ describe('NewUISessionList', () => {
 			onDidDeleteRuntimeSession: onDidDeleteRuntimeSession.event,
 			onDidUpdateSessionName: onDidUpdateSessionName.event,
 			onDidChangeForegroundSession: onDidChangeForegroundSession.event,
+			onDidUpdateNotebookSessionUri: onDidUpdateNotebookSessionUri.event,
+			// The notebook's current session: the last one started for it.
+			getNotebookSessionForNotebookUri: (uri: URI) => sessions.findLast(session => session.metadata.notebookUri?.toString() === uri.toString()) as unknown as ILanguageRuntimeSession | undefined,
 			restartSession,
+			shutdownNotebookSession,
 		} as Partial<IRuntimeSessionService>)
+		.stub(IPositronNewUINotebooksService, { onDidChange: onDidChangeNotebooks.event, getOpenNotebooks: () => openNotebooks } as Partial<IPositronNewUINotebooksService>)
+		.stub(IPositronConsoleService, { showNotebookConsole } as Partial<IPositronConsoleService>)
 		.stub(IWorkspaceContextService, {
 			getWorkspace: () => ({ id: 'test', folders: folders.map((uri, index) => ({ uri, name: uri.path.split('/').pop()!, index, toResource: () => uri } as IWorkspaceFolder)) }),
 			onDidChangeWorkspaceFolders: onDidChangeWorkspaceFolders.event,
@@ -105,6 +120,7 @@ describe('NewUISessionList', () => {
 		foreground = undefined;
 		folders = [FOLDER_A, FOLDER_B];
 		consoleVisible = true;
+		openNotebooks = [];
 		menus = [];
 		vi.clearAllMocks();
 		container = document.createElement('div');
@@ -352,5 +368,134 @@ describe('NewUISessionList', () => {
 			restarts: restartSession.mock.calls.map(call => call[0]),
 			commands: executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2)),
 		}).toEqual({ restarts: ['1'], commands: [[SHOW_SESSION_DETAILS_COMMAND_ID, '1']] });
+	});
+
+	describe('notebooks', () => {
+		const NOTEBOOK = URI.file('/work/a/analysis.ipynb');
+
+		function notebookSession(id: string, state = RuntimeState.Idle) {
+			return fakeSession(id, 'Python', { mode: LanguageRuntimeSessionMode.Notebook, notebookUri: NOTEBOOK, state });
+		}
+
+		function setConsoleActions(enabled: boolean) {
+			(ctx.get(IConfigurationService) as TestConfigurationService).setUserConfiguration('console.showNotebookConsoleActions', enabled);
+		}
+
+		afterEach(() => setConsoleActions(false));
+
+		it('shows a row for an open notebook with no session, and drops it when a session starts or the notebook closes', () => {
+			openNotebooks = [{ uri: NOTEBOOK, status: 'notStarted', kernelName: undefined }];
+			createList();
+			const before = treeItemNames();
+
+			sessions = [notebookSession('1')];
+			onWillStartSession.fire(undefined);
+			const withSession = treeItemNames();
+
+			sessions = [];
+			openNotebooks = [];
+			onDidChangeNotebooks.fire();
+
+			expect({ before, withSession, closed: treeItemNames() }).toEqual({
+				before: ['a', 'Sessions', 'analysis.ipynb, Not Started', 'New Session', 'b', 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+				withSession: ['a, 1 running', 'Sessions', 'Python, Idle', 'New Session', 'b', 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+				closed: ['a', 'Sessions', 'New Session', 'b', 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+			});
+		});
+
+		it('names the selected kernel on a notebook row', () => {
+			openNotebooks = [{ uri: NOTEBOOK, status: 'exited', kernelName: 'Python 3.12' }];
+			createList();
+
+			expect(treeItemNames()[2]).toBe('analysis.ipynb, Python 3.12, Kernel Exited');
+		});
+
+		it('a click on a notebook row with no session opens the notebook', async () => {
+			openNotebooks = [{ uri: NOTEBOOK, status: 'unselected', kernelName: undefined }];
+			createList();
+
+			await userEvent.click(treeItem('analysis.ipynb, No Kernel Selected'));
+
+			expect((openEditor.mock.calls as unknown as [{ resource: URI; options: object }][]).map(([input]) => [input.resource.toString(), input.options])).toEqual([[NOTEBOOK.toString(), { revealIfOpened: true }]]);
+		});
+
+		it('leaves out an exited notebook session when its notebook has another session', () => {
+			sessions = [notebookSession('1', RuntimeState.Exited), notebookSession('2')];
+			createList();
+
+			expect(treeItemNames().slice(0, 4)).toEqual(['a, 1 running', 'Sessions', 'Python, Idle', 'New Session']);
+		});
+
+		it('the menu of a running notebook session has the kernel actions, which act on its notebook', async () => {
+			setConsoleActions(true);
+			sessions = [notebookSession('1')];
+			openNotebooks = [{ uri: NOTEBOOK, status: 'notStarted', kernelName: 'Python' }];
+			const list = createList();
+			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
+			const [changeKernel, shutdown, console] = menus[0].items.slice(2);
+
+			await changeKernel.run();
+			await shutdown.run();
+			await console.run();
+
+			expect({
+				labels: menus[0].items.map(item => item.label),
+				commands: executeCommand.mock.calls.map(call => (call as unknown[]).map(arg => String(arg))),
+				shutdowns: shutdownNotebookSession.mock.calls.map(call => [call[0].toString(), call[1]]),
+				focus: list.tree.getFocus().map(node => node?.id),
+				consoles: showNotebookConsole.mock.calls.map(call => [call[0].toString(), call[1]]),
+			}).toEqual({
+				labels: ['Restart Session', 'Session Details', 'Change Kernel...', 'Shutdown Kernel', 'Open Notebook Console'],
+				commands: [[CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, NOTEBOOK.toString()]],
+				shutdowns: [[NOTEBOOK.toString(), RuntimeExitReason.Shutdown]],
+				focus: ['session:1'],
+				consoles: [[NOTEBOOK.toString(), true]],
+			});
+		});
+
+		it('leaves out Open Notebook Console while its setting is off, and the kernel actions an exited session or closed notebook cannot use', async () => {
+			sessions = [notebookSession('1'), fakeSession('2', 'R', { mode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/work/a/other.ipynb'), state: RuntimeState.Exited })];
+			openNotebooks = [{ uri: NOTEBOOK, status: 'notStarted', kernelName: 'Python' }];
+			createList();
+
+			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
+			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('R, Exited') });
+
+			expect(menus.map(menu => menu.items.map(item => item.label))).toEqual([
+				['Restart Session', 'Session Details', 'Change Kernel...', 'Shutdown Kernel'],
+				['Restart Session', 'Session Details'],
+			]);
+		});
+
+		it('a failed shutdown shows an error that names the notebook', async () => {
+			sessions = [notebookSession('1')];
+			const error = vi.spyOn(ctx.get(INotificationService), 'error');
+			shutdownNotebookSession.mockRejectedValueOnce(new Error('Kernel is busy'));
+			createList();
+			await userEvent.pointer({ keys: '[MouseRight]', target: treeItem('Python, Idle') });
+
+			await menus[0].items.find(item => item.label === 'Shutdown Kernel')!.run();
+
+			expect(error.mock.calls.map(call => String(call[0]))).toEqual(['Shutting down the kernel of analysis.ipynb failed: Kernel is busy']);
+		});
+
+		it('the Session Actions button opens the row menu, on a session row and on a notebook row with no session', async () => {
+			sessions = [fakeSession('1', 'R')];
+			foreground = sessions[0];
+			openNotebooks = [{ uri: NOTEBOOK, status: 'notStarted', kernelName: undefined }];
+			createList();
+
+			await userEvent.click(rowButton('R, Idle', 'Session Actions'));
+			await userEvent.click(rowButton('analysis.ipynb, Not Started', 'Session Actions'));
+			await menus[1].items[0].run();
+
+			expect({
+				menus: menus.map(menu => menu.items.map(item => item.label)),
+				commands: executeCommand.mock.calls.map(call => (call as unknown[]).map(arg => String(arg))),
+			}).toEqual({
+				menus: [['Restart Session', 'Session Details'], ['Change Kernel...']],
+				commands: [[CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, NOTEBOOK.toString()]],
+			});
+		});
 	});
 });

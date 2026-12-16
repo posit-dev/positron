@@ -14,6 +14,7 @@ import './contrib/commands/NotebookCommandsAction.js';
 // Self-registering Action2 contributions
 import './notebookCells/InlineDataExplorerActions.js';
 import './SelectPositronNotebookKernelAction.js';
+import './newUINotebooks.js';
 import './contrib/visualize/VisualizeAction.js';
 import './contrib/cellTags/actions.js';
 import './AssistantPanel/notebookSuggestionsConfig.js';

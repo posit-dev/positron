@@ -82,16 +82,35 @@
 	visibility: visible;
 }
 
-/* A session's Restart and Details buttons show only on the selected row. */
+/*
+ * A session's Restart and Details buttons show only on the selected row. Its "..." button also
+ * shows on hover and while the row has keyboard focus.
+ */
 .positron-session-list .positron-session-list-session-actions {
-	display: none;
+	display: flex;
 	flex-shrink: 0;
 	gap: 2px;
 	margin-left: auto;
 }
 
-.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions {
+.positron-session-list .positron-session-list-session-actions > .positron-session-list-row-button {
+	display: none;
+}
+
+.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions > .positron-session-list-row-button,
+.positron-session-list .monaco-list-row:hover .positron-session-list-session-actions > .positron-session-list-session-menu,
+.positron-session-list .monaco-list-row.focused .positron-session-list-session-actions > .positron-session-list-session-menu {
 	display: flex;
+}
+
+/* The selected kernel of a notebook that is open with no session. */
+.positron-session-list .positron-session-list-notebook-kernel {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
 }
 
 .positron-session-list .positron-session-list-group {
