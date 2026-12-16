@@ -28,7 +28,9 @@ When you push new commits, a maintainer will read the new changes and run the te
 You can use AI tools, such as coding assistants and agents, to help you develop a contribution, but you are responsible for the entire contribution, just the same as if you wrote all of it yourself:
 
 - Read and understand every line before you open the pull request. Be ready to explain any part of it in the review.
-- Test the change yourself. Do not rely on our CI to find problems that you can surface locally.
+- Test the changes by hand, and share with us what you verified yourself. Do not rely on our CI to find problems that you can surface locally.
+- Share at least one screenshot of Positron that shows your changes.
+- Positron is available for macOS, Linux, and Windows. State which platform(s) you have tested your change on.
 - If an AI tool wrote a large part of the code, say so in the pull request description, and tell us which parts.
 - Write the pull request description and your replies to review comments yourself, or check them carefully if they are generated. Keep them short and specific to the change.
 
