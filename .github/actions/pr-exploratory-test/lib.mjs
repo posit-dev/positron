@@ -562,6 +562,13 @@ export function coldStartAppArgs(appArgs) {
 		: 'For `<app args>`, put the app arguments your check needs, or leave it out.';
 }
 
+// Runs used window reloads where the check needed the app quit and started again (#17683, #17809).
+export function relaunchText(web) {
+	return web
+		? 'A window reload is not an app restart. Positron Web cannot be restarted on the same profile (`launch.sh --web` refuses `--reuse-profile`), so a check that needs the app quit and started again goes under Not run.'
+		: 'A window reload is not an app restart: the main process keeps running through a reload. For a check that needs the app quit and started again on the same profile, launch your own instance with the Cold start command and set up the state in it. Then relaunch it: run `palette-run.sh --session <its session> \'Close Window\'`, which saves the window\'s state; close that Playwright session; run `stop.sh --cdp-port <its port>` without `--run-dir`, which keeps its profile; and run the Cold start command again with `--reuse-profile <its runDir>` before the `--`. Attach the new instance under a new session name.';
+}
+
 /**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
