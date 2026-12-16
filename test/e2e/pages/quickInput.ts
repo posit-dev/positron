@@ -195,6 +195,8 @@ export class QuickInput {
 			.nth(index);
 		const input = this.code.driver.currentPage.locator(QuickInput.QUICK_INPUT_INPUT);
 		await row.click();
+		// A pointer left here shows the tooltip of the UI that renders next.
+		await this.code.driver.currentPage.mouse.move(0, 0);
 
 		if (!keepOpen) {
 			// The accept-click occasionally fails to register under parallel-load
@@ -211,6 +213,7 @@ export class QuickInput {
 					await expect(input).not.toBeVisible({ timeout: 2000 });
 				} catch (error) {
 					await row.click({ timeout: 2000 }).catch(() => { });
+					await this.code.driver.currentPage.mouse.move(0, 0);
 					throw error;
 				}
 			}).toPass({ timeout: 15000 });
