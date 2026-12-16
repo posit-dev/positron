@@ -927,6 +927,8 @@ test('only a Linux desktop run has Remote SSH, through the helper', () => {
 		assert.doesNotMatch(other.split('Not available')[0], /Remote SSH/);
 		assert.match(other.split('Not available')[1], /- Remote SSH, WSL/);
 	}
+	// The gate must not send a Remote SSH change to Windows or web.
+	assert.match(GATE_ENVIRONMENT.split('Not available')[0], /except Remote SSH, which only the Linux desktop run has/);
 });
 
 test('the gate can choose Windows, and each explore run still names the OSes it is not', () => {

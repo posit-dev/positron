@@ -22,6 +22,11 @@
 # there. A second call changes nothing that is set up and keeps a running
 # server.
 #
+# The client reads the daily manifest again at each connection. If a new daily
+# came out since this ran, or its read here failed, the client asks for a folder
+# with no server in it and downloads the daily's server, which then refuses the
+# connection with "version mismatch". Run this again and reconnect.
+#
 # Stdout: one JSON line, e.g. {"ok":true,"host":"remote","port":2222,"installed":true,"commit":"a4fe28...","server":"/root/.positron-server/bin/a4fe28...","node":"/usr/local/bin/node","running":false}
 #   installed   true when this call installed openssh-server, false when it was there
 #   commit      the daily commit the server was put under, or null when the daily could not be read
@@ -45,17 +50,24 @@ fail() { jq -cn --arg e "$1" '{ok: false, error: $e}'; exit 1; }
 # make_root REPO ROOT: the checkout's out/ without the web UI page, whose
 # presence makes the server ask for a license, and links to the rest.
 make_root() {
-	rm -rf "$2" && mkdir -p "$2" || return 1
-	# Hard links are fast; a copy covers out/ on another file system.
-	cp -al "$1/out" "$2/out" 2>/dev/null || cp -R "$1/out" "$2/out" || return 1
+	rm -rf "$2" && mkdir -p "$2/.build" || return 1
+	# Hard links are fast; a copy covers out/ on another file system. A failed
+	# cp -al leaves a partial out/ that cp -R would copy into, not over.
+	cp -al "$1/out" "$2/out" 2>/dev/null || { rm -rf "$2/out" && cp -R "$1/out" "$2/out"; } || return 1
 	rm -f "$2/out/vs/code/browser/workbench/workbench.html"
 	local f
 	for f in extensions node_modules remote product.json package.json build; do
 		ln -s "$1/$f" "$2/$f" || return 1
 	done
+	# A dev server reads its built-in and bootstrap extensions (Quarto, Jupyter,
+	# debugpy...) from .build/ beside out/. Not all of .build: ROOT is inside it.
+	for f in builtInExtensions bootstrapExtensions; do
+		[[ ! -e "$1/.build/$f" ]] || ln -s "$1/.build/$f" "$2/.build/$f" || return 1
+	done
 }
 
-# plant_server SERVER_DIR NODE ROOT: the folder the install script looks in.
+# plant_server SERVER_DIR NODE ROOT NAME: the folder the install script looks
+# in, with the wrapper at bin/NAME.
 # The wrapper runs node as a child, not with exec: the install script finds a
 # running server by its wrapper path in `ps`.
 plant_server() {
@@ -69,7 +81,7 @@ plant_server() {
 		echo 'child=$!'
 		echo "trap 'kill \$child 2>/dev/null' TERM INT HUP EXIT"
 		echo 'wait $child'
-	} > "$1/bin/positron-server" && chmod +x "$1/bin/positron-server"
+	} > "$1/bin/$4" && chmod +x "$1/bin/$4"
 }
 
 REPO="$PWD"
@@ -130,7 +142,7 @@ PidFile $STATE/sshd.pid
 AuthorizedKeysFile $STATE/authorized_keys
 PermitRootLogin prohibit-password
 PasswordAuthentication no
-KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
 UsePAM no
 EOF
 if ! { [[ -f "$STATE/sshd.pid" ]] && kill -0 "$(cat "$STATE/sshd.pid")" 2>/dev/null; }; then
@@ -139,17 +151,27 @@ fi
 
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || fail "could not make $HOME/.ssh"
 if ! grep -qxF "$MARKER" "$HOME/.ssh/config" 2>/dev/null; then
-	grep -qiE "^[[:space:]]*Host[[:space:]]+$HOST[[:space:]]*$" "$HOME/.ssh/config" 2>/dev/null \
+	grep -qiE "^[[:space:]]*Host([[:space:]]+[^[:space:]]+)*[[:space:]]+$HOST([[:space:]]|$)" "$HOME/.ssh/config" 2>/dev/null \
 		&& fail "$HOME/.ssh/config already has a Host $HOST that this did not write"
-	printf '\n%s\nHost %s\n  HostName 127.0.0.1\n  Port %s\n  User root\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n' \
-		"$MARKER" "$HOST" "$PORT" "$STATE/id_ed25519" >> "$HOME/.ssh/config" || fail "could not write $HOME/.ssh/config"
+	# First in the file: ssh takes the first value it finds for each option, so
+	# an earlier Host * would win over this block's Port, User or IdentityFile.
+	{ printf '%s\nHost %s\n  HostName 127.0.0.1\n  Port %s\n  User root\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n\n' \
+		"$MARKER" "$HOST" "$PORT" "$STATE/id_ed25519"; cat "$HOME/.ssh/config" 2>/dev/null; } > "$STATE/ssh_config.new" \
+		&& mv "$STATE/ssh_config.new" "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config" || fail "could not write $HOME/.ssh/config"
 fi
 ssh -F "$HOME/.ssh/config" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" true 2>/dev/null || fail "ssh $HOST could not log in: see $STATE/sshd.log"
 
 # The same manifest the client reads, so the folder names match.
 URL=$(sed -n "s/^const DAILY_RELEASES_URL = '\(https:[^']*\)';$/\1/p" "$REPO/extensions/open-remote-ssh/src/serverConfig.ts")
 [[ -n "$URL" ]] || fail "no DAILY_RELEASES_URL in extensions/open-remote-ssh/src/serverConfig.ts: the client may name its server folder another way now"
-COMMIT=$(curl -fsS --max-time 10 "$URL" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null)
+# Retried: a miss here, when the client's own read works, leaves the client
+# asking for a folder with no server in it.
+COMMIT=
+for _ in 1 2 3; do
+	COMMIT=$(curl -fsS --max-time 10 "$URL" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null)
+	[[ -n "$COMMIT" ]] && break
+	sleep 2
+done
 
 RUNNING=false
 WRAPPER="$DATA_DIR/bin/${COMMIT:-undefined}/bin/$SCRIPT_NAME"
@@ -157,10 +179,12 @@ grep -qxF "$MARKER" "$WRAPPER" 2>/dev/null && pgrep -f "$WRAPPER" >/dev/null && 
 if [[ "$RUNNING" == false ]]; then
 	# Any other server, such as a daily one from an earlier connection, would be
 	# found running and used in place of this one.
-	pkill -f "$DATA_DIR/bin/" 2>/dev/null
+	# Only commands that start with a server script or its node, never a shell
+	# whose command line just mentions the folder.
+	pkill -f "^([^ ]*/)?(ba|da)?sh $DATA_DIR/bin/|^$DATA_DIR/bin/" 2>/dev/null
 	make_root "$REPO" "$ROOT" || fail "could not make the server root $ROOT"
 	for name in ${COMMIT:+"$COMMIT"} undefined; do
-		plant_server "$DATA_DIR/bin/$name" "$NODE" "$ROOT" || fail "could not write the server in $DATA_DIR/bin/$name"
+		plant_server "$DATA_DIR/bin/$name" "$NODE" "$ROOT" "$SCRIPT_NAME" || fail "could not write the server in $DATA_DIR/bin/$name"
 	done
 fi
 

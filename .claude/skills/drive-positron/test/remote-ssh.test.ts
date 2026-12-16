@@ -63,12 +63,30 @@ test('make_root links the checkout and leaves out the web UI page', () => {
 	mkdirSync(join(src, 'out/vs/code/browser/workbench'), { recursive: true });
 	writeFileSync(join(src, 'out/vs/code/browser/workbench/workbench.html'), '');
 	writeFileSync(join(src, 'out/server-main.js'), '');
+	mkdirSync(join(src, '.build/builtInExtensions'), { recursive: true });
 	const r = bash(`${f}make_root "$@"`, src, join(dir, 'root'));
 	assert.equal(r.status, 0, r.stderr);
 	assert.ok(existsSync(join(dir, 'root/out/server-main.js')));
 	assert.ok(!existsSync(join(dir, 'root/out/vs/code/browser/workbench/workbench.html')));
 	assert.ok(existsSync(join(src, 'out/vs/code/browser/workbench/workbench.html')), 'it removed the checkout\'s own page');
 	assert.ok(lstatSync(join(dir, 'root/remote')).isSymbolicLink());
+	// A dev server reads its built-in extensions from .build/ beside out/.
+	assert.ok(lstatSync(join(dir, 'root/.build/builtInExtensions')).isSymbolicLink());
+	assert.ok(!existsSync(join(dir, 'root/.build/bootstrapExtensions')), 'it linked a folder the checkout has not got');
+});
+
+test('make_root copies over a partial out/ when hard links fail', () => {
+	const f = fn('make_root');
+	assert.ok(f);
+	const dir = mkdtempSync(join(tmpdir(), 'remote-ssh-'));
+	const src = join(dir, 'repo');
+	mkdirSync(join(src, 'out'), { recursive: true });
+	writeFileSync(join(src, 'out/server-main.js'), '');
+	// A cp whose -al makes out/ and then fails, as link() does across file systems.
+	const r = bash(`cp() { if [[ $1 == -al ]]; then mkdir -p "$3"; return 1; fi; command cp "$@"; }\n${f}make_root "$@"`, src, join(dir, 'root'));
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(existsSync(join(dir, 'root/out/server-main.js')));
+	assert.ok(!existsSync(join(dir, 'root/out/out')));
 });
 
 test('plant_server runs node as a child with the arguments it was given', () => {
@@ -78,15 +96,33 @@ test('plant_server runs node as a child with the arguments it was given', () => 
 	const node = join(dir, 'node');
 	// A stand-in node that says what it was run with, and by whom.
 	writeFileSync(node, '#!/usr/bin/env bash\necho "$VSCODE_DEV $*"\nps -o args= -p $PPID\n', { mode: 0o755 });
-	const r = bash(`${f}plant_server "$@"`, join(dir, 'bin/abc'), node, join(dir, 'root dir'));
+	const r = bash(`${f}plant_server "$@"`, join(dir, 'bin/abc'), node, join(dir, 'root dir'), 'some-server');
 	assert.equal(r.status, 0, r.stderr);
-	const wrapper = join(dir, 'bin/abc/bin/positron-server');
+	const wrapper = join(dir, 'bin/abc/bin/some-server');
 	assert.ok(readFileSync(wrapper, 'utf8').includes(marker!));
 	assert.equal(lstatSync(join(dir, 'bin/abc/product.json')).isSymbolicLink(), true);
 	const out = spawnSync(wrapper, ['--start-server', '--port=0'], { encoding: 'utf8' }).stdout.split('\n');
 	assert.equal(out[0], `1 ${join(dir, 'root dir/out/server-main.js')} --start-server --port=0 --disable-extension=vscode.vscode-api-tests`);
 	// The install script finds a running server by the wrapper's path in `ps`.
 	assert.match(out[1], new RegExp(wrapper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('stopping old servers spares a shell that only mentions their folder', () => {
+	const line = source.match(/^\tpkill -f "(.*)" 2>\/dev\/null$/m)?.[1];
+	assert.ok(line, 'no pkill -f "..." in remote-ssh.sh');
+	const data = '/root/.positron-server';
+	const re = new RegExp(line.replace(/\$DATA_DIR/g, data));
+	for (const server of [
+		`bash ${data}/bin/abc/bin/positron-server --start-server`,
+		`sh ${data}/bin/abc/bin/positron-server --start-server`,
+		`/usr/bin/bash ${data}/bin/abc/bin/positron-server --start-server`,
+		`${data}/bin/abc/node ${data}/bin/abc/out/server-main.js`,
+	]) {
+		assert.match(server, re, server);
+	}
+	for (const shell of [`bash -c ls ${data}/bin/; remote-ssh.sh`, `cat ${data}/bin/abc/bin/positron-server`]) {
+		assert.doesNotMatch(shell, re, shell);
+	}
 });
 
 test('the client still names its server folder from the daily manifest', () => {

@@ -583,7 +583,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
-		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services.'] : []),
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services, except Remote SSH, which only the Linux desktop run has.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
