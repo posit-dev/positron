@@ -229,10 +229,10 @@ describe('WebClientServer', () => {
 class EmptyRequestService extends mock<IRequestService>() { }
 class EmptyProductService extends mock<IProductService>() { }
 
-function createWebClientServer(ownershipCheck: ISocketOwnershipCheck, logService: ILogService = new NullLogService(), args: Partial<ServerParsedArgs> = {}): WebClientServer {
+function createWebClientServer(ownershipCheck: ISocketOwnershipCheck, logService: ILogService = new NullLogService(), args: Partial<ServerParsedArgs> = {}, basePath = '/'): WebClientServer {
 	const webClientServer = new WebClientServer(
 		new NoneServerConnectionToken(),
-		'/',
+		basePath,
 		'',
 		mockObject<IServerEnvironmentService>()({ args: upcastPartial(args) }) as unknown as IServerEnvironmentService,
 		logService,
@@ -250,6 +250,13 @@ function createWebClientServer(ownershipCheck: ISocketOwnershipCheck, logService
 // _verifyProxyPortOwnership), which would make these expectations flake depending on who runs them.
 const ourUid = 1000;
 const foreignUid = ourUid + 1;
+
+function ownedByUs(): ISocketOwnershipCheck {
+	return {
+		getListeningPortUid: vi.fn().mockResolvedValue(ourUid),
+		isProxyPortOwnershipEnforced: vi.fn().mockResolvedValue(true),
+	};
+}
 
 function listen(server: http.Server | net.Server, port: number, host: string): Promise<void> {
 	return new Promise((resolve, reject) => {
@@ -459,6 +466,30 @@ describe('WebClientServer /proxy/ port ownership gate', () => {
 				}
 			});
 		}
+
+		// Non-GET requests reach handle() with the server base path still on the path.
+		it('proxies a request whose path still has the server base path, and keeps it in redirects', async () => {
+			const webClientServer = createWebClientServer(ownedByUs(), new NullLogService(), {}, '/positron/default');
+
+			const backendServer = http.createServer((req, res) => {
+				res.writeHead(302, { location: '/next' });
+				res.end(req.url);
+			});
+			try {
+				await listen(backendServer, 0, '127.0.0.1');
+				const { port: backendPort } = backendServer.address() as net.AddressInfo;
+
+				const response = await requestPath(webClientServer, `/positron/default/proxy/${backendPort}/hello`);
+
+				expect({ status: response.status, location: response.headers.location, body: response.body }).toEqual({
+					status: 302,
+					location: `/positron/default/proxy/${backendPort}/next`,
+					body: '/hello',
+				});
+			} finally {
+				backendServer.close();
+			}
+		});
 	});
 
 	describe('handleUpgrade()', () => {
@@ -534,6 +565,33 @@ describe('WebClientServer /proxy/ port ownership gate', () => {
 				);
 
 				expect(await upgradeUrl).toBe('/ws?session_id=abc123');
+			} finally {
+				socket.destroy();
+				server.close();
+				backendServer.close();
+			}
+		});
+
+		it('proxies a websocket upgrade whose path still has the server base path', async () => {
+			const webClientServer = createWebClientServer(ownedByUs(), new NullLogService(), {}, '/positron/default');
+
+			const backendServer = http.createServer();
+			const upgradeUrl = new Promise<string>(resolve => {
+				backendServer.on('upgrade', (req, backendSocket) => {
+					resolve(req.url!);
+					backendSocket.destroy();
+				});
+			});
+			const { server, socket } = await connectedSocketPair();
+
+			try {
+				await listen(backendServer, 0, '127.0.0.1');
+				const { port: backendPort } = backendServer.address() as net.AddressInfo;
+				const pathname = `/positron/default/proxy/${backendPort}/ws`;
+
+				await webClientServer.handleUpgrade(fakeUpgradeRequest(pathname), socket, Buffer.alloc(0), pathname);
+
+				expect(await upgradeUrl).toBe('/ws');
 			} finally {
 				socket.destroy();
 				server.close();
