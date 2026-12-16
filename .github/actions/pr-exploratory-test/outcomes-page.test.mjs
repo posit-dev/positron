@@ -154,19 +154,59 @@ test('By severity is the first accordion section, listing Major, Moderate and Mi
 	assert.match(sev, /<span class="grow">Outcomes<\/span><\/div>/);
 	assert.doesNotMatch(sev, /class="end|not counted|class="sub"/);
 	const waiting = render([row('pending', { severity: 'major' }), row('unclear', { severity: 'major' })]);
-	assert.match(text(section(waiting, 'sev-h')), /Major - 1 1 Moderate/);
+	assert.match(text(section(waiting, 'sev-h')), /Major - 2 Moderate/);
 	assert.match(section(waiting, 'sev-h'), /<div class="pct none" aria-label="No outcome yet">&ndash;<\/div>/);
 	assert.match(html, /\.foot\{margin:12px 0 0;font-size:13px;color:#7A766F\}/);
 });
 
-test('severity and PR bars show known outcomes, a gap, then the ones with no outcome yet, each group sized by its count', () => {
+test('severity and PR bars: counted outcomes flush, then one tail with the rest, on a scale shared with the section', () => {
 	const sev = section(render(today), 'sev-h');
 	const moderate = sev.slice(sev.indexOf('>Moderate<')).split('sev-row')[0];
-	assert.match(moderate, /<div class="grow bar mid"><span class="part" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed in the PR">4<\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed">1<\/span><\/span><span class="part" style="flex:3 1 0"><span class="seg o-pending" style="flex:3 1 0" title="3 PR still open">3<\/span><\/span><\/div>/);
-	assert.match(section(render([row('fixed-in-pr')]), 'pr-h'), /<div class="grow bar mid"><span class="part" style="flex:1 1 0"><span class="seg o-fixed-in-pr" style="flex:1 1 0" title="1 Fixed in the PR">1<\/span><\/span><\/div>/);
+	assert.match(moderate, /<div class="grow"><span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 6px\)"><span class="rb-counted" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed in the PR"><span class="c">4<\/span><\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed"><span class="c">1<\/span><\/span><\/span><span class="seg rb-tail tail-rest" style="flex:3 1 0" title="3 PR still open"><span class="c">3<\/span><\/span><\/span><\/div>/);
+	// Minor has 1 finding to Moderate's 4.
+	const scaled = section(render([row('fixed-in-pr'), ...[...Array(4)].map(() => row('fixed-in-pr', { severity: 'moderate' }))]), 'sev-h');
+	assert.match(scaled.slice(scaled.indexOf('>Minor<')), /class="rbar" style="width:calc\(\(100% - 6px\) \* 0\.25 \+ 0px\)"/);
 	const html = render(today);
-	assert.match(html, /\.bar\.mid\{height:24px;gap:8px\}/);
-	assert.match(html, /\.part\{display:flex;gap:2px;min-width:0\}\.part \.seg\{min-width:0\}/);
+	assert.match(html, /\.rb-counted\{display:flex;gap:1px;min-width:0\}/);
+	assert.match(html, /\.rb-counted\+\.rb-tail\{margin-left:6px\}/);
+	assert.match(html, /@container \(width < 22px\)\{\.rbar \.c\{display:none\}\}/);
+	assert.match(html, /\.tail-rest\{background:#EFECE6;color:#7A766F\}/);
+	assert.match(html, /\.tail-open\{background:#F5F4F0;color:#5A5751;border:1\.5px dashed #B5B1A7\}/);
+});
+
+test('the tail lists what it holds on hover, and a row with nothing counted is just the tail', () => {
+	const sev = section(render([row('didnt-ship'), row('pending'), row('pending'), row('unclear')]), 'sev-h');
+	assert.match(sev, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 0px\)"><span class="seg rb-tail tail-rest" style="flex:4 1 0" title="1 not merged &middot; 2 PR still open &middot; 1 unclear"><span class="c">4<\/span><\/span><\/span>/);
+	assert.doesNotMatch(sev, /rb-counted/);
+});
+
+test('a PR\'s tail is dashed while the PR is still open', () => {
+	const pr = section(render([row('fixed-in-pr', { pr: 5 }), row('pending', { pr: 5, finding: 2 }), row('fixed-in-pr', { pr: 6 }), row('unclear', { pr: 6, finding: 2 })]), 'pr-h');
+	assert.match(pr, /data-pr="5">[\s\S]*?rb-tail tail-open/);
+	assert.match(pr, /data-pr="6">[\s\S]*?rb-tail tail-rest/);
+});
+
+test('By PR has a legend of the outcomes its rows show; the other row sections have none', () => {
+	const html = render([row('fixed-in-pr', { pr: 5 }), row('pending', { pr: 5, finding: 2 }), row('not-fixed', { pr: 6 }), row('unclear', { pr: 6, finding: 2 })]);
+	const legend = section(html, 'pr-h').match(/<ul class="pr-legend">[\s\S]*?<\/ul>/)[0];
+	assert.deepEqual([...legend.matchAll(/class="lsw ([^"]+)"[^>]*><\/span>([^<]+)/g)].map(m => [m[1], m[2]]), [
+		['o-fixed-in-pr', 'Fixed in the PR'], ['o-not-fixed', 'Not fixed'], ['tail-open', 'Not counted, PR still open'], ['tail-rest', 'Not counted'],
+	]);
+	assert.ok(section(html, 'pr-h').indexOf('class="pr-legend"') < section(html, 'pr-h').indexOf('class="rows'));
+	assert.doesNotMatch(section(html, 'sev-h'), /class="pr-legend"/);
+	const closed = section(render([row('fixed-later', { pr: 7 })]), 'pr-h');
+	assert.doesNotMatch(closed, /tail-open|tail-rest|o-fixed-in-pr/);
+	assert.match(html, /\.pr-legend\{[^}]*font:12px 'IBM Plex Sans',sans-serif;color:#5A5751\}/);
+	assert.match(html, /\.lsw\{width:12px;height:9px;/);
+});
+
+test('By PR shows 20 rows, then a button for the rest', () => {
+	const many = [...Array(23)].map((_, i) => row('fixed-in-pr', { pr: 100 + i }));
+	const pr = section(render(many), 'pr-h');
+	assert.equal([...pr.matchAll(/class="grid-row pr"/g)].length, 23);
+	assert.equal([...pr.matchAll(/class="grid-row pr" data-more/g)].length, 3);
+	assert.match(pr, /<div class="rows clip">[\s\S]*<\/div><button type="button" class="show-all">Show all 23 PRs<\/button>/);
+	assert.doesNotMatch(section(render(many.slice(0, 20)), 'pr-h'), /show-all|clip|data-more/);
 });
 
 test('the severity header has its ink rule under the labels, not above', () => {

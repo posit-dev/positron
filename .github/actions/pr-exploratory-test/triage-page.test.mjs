@@ -65,7 +65,9 @@ test('the range filters by the day an issue was filed', () => {
 test('severity and feature rows share one scale, and an issue counts under each of its features', () => {
 	const sev = section(view().body, 'sev');
 	assert.match(sev, /data-sev="none"/);
-	assert.match(sev, /style="width:100%"/);
+	assert.match(sev, /class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ \d+px\)"/);
+	// The one awaiting issue is Major's only one, so that row is just the tail.
+	assert.match(sev, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 0\.3333 \+ 0px\)"><button class="seg rb-tail o-awaiting"/);
 	const feat = text(section(view().body, 'feat'));
 	assert.match(feat, /plots 6 .* ui 1 .* \(no feature label\) 1/);
 });

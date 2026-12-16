@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { REPO_URL, SEVERITY_LABEL } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { escapeHtml, safeUrl } from '../../../.claude/skills/exploratory-test/renderer/shared/text.mjs';
-import { accordion, day, FONTS, footer, inlineJson, inlineScript, PAGES, rangeText, resolveRange, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
+import { accordion, day, FONTS, footer, inlineJson, inlineScript, PAGES, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
 
 export { resolveRange, runUrl };
 
@@ -60,6 +60,7 @@ const TRIGGER = { auto: 'started automatically', explore: 'started by /explore' 
 const HERO_COLOR = { 'fixed-in-pr': '#3B7D4F', 'not-fixed': '#7D7568' };
 const INK = '#2B2A27';
 const SEP = ' &middot; ';
+const PR_ROWS = 20;
 // The PR card's state pill, and what goes before its date.
 const PR_STATE = { merged: ['Merged', ''], open: ['Open', 'opened '], draft: ['Draft', 'opened '], closed: ['Closed', ''] };
 
@@ -101,15 +102,17 @@ function segments(s) {
 	}).join('');
 }
 
-/** A severity or PR bar: counted outcomes, a gap, then the rest, so the green share of the first part is the % fixed. */
-function splitBar(rows) {
+/** "Not merged" as it reads mid-sentence; "PR still open" keeps its capitals. */
+const lower = label => label.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
+
+/** A severity or PR row's bar, `max` being the section's largest row: counted outcomes flush, then one tail for the rest, dashed while `open`. */
+function splitBar(rows, max, open) {
 	const s = summarize(rows);
-	const part = rest => {
-		const present = OUTCOMES.filter(o => isCounted(o) !== rest && s.counts[o.key]);
-		const n = present.reduce((sum, o) => sum + s.counts[o.key], 0);
-		return n ? `<span class="part" style="flex:${n} 1 0">${present.map(o => `<span class="seg o-${o.key}" style="flex:${s.counts[o.key]} 1 0" title="${s.counts[o.key]} ${o.label}">${s.counts[o.key]}</span>`).join('')}</span>` : '';
-	};
-	return `<div class="grow bar mid">${part(false)}${part(true)}</div>`;
+	const present = OUTCOMES.filter(o => s.counts[o.key]);
+	const counted = present.filter(isCounted).map(o => ({ n: s.counts[o.key], cls: `o-${o.key}`, title: `${s.counts[o.key]} ${o.label}` }));
+	const rest = present.filter(o => !isCounted(o));
+	const tail = rest.length ? { n: s.notCounted, cls: open ? 'tail-open' : 'tail-rest', title: rest.map(o => `${s.counts[o.key]} ${lower(o.label)}`).join(SEP) } : null;
+	return `<div class="grow">${rowBar(counted, tail, s.total / max)}</div>`;
 }
 
 function header(s) {
@@ -166,10 +169,11 @@ function severityRows(own) {
 		const list = own.filter(r => r.severity === key);
 		return { label: SEVERITY_LABEL[key], list, s: summarize(list) };
 	});
+	const max = Math.max(...per.map(p => p.s.total));
 	const rows = per.map(({ label, list, s }) => {
 		const rate = s.counted ? `<div class="pct"><span class="rate">${pct(s.fixed, s.counted)}</span><span class="of">${s.fixed} of ${s.counted}</span></div>`
 			: '<div class="pct none" aria-label="No outcome yet">&ndash;</div>';
-		return `<div class="grid-row sev-row"><div class="name">${label}</div>${rate}${s.total ? splitBar(list) : `<div class="grow empty">No ${label} findings in this period</div>`}</div>`;
+		return `<div class="grid-row sev-row"><div class="name">${label}</div>${rate}${s.total ? splitBar(list, max) : `<div class="grow empty">No ${label} findings in this period</div>`}</div>`;
 	}).join('\n');
 	// Every finding, like the other sections' counts.
 	const summary = per.filter(p => p.s.total).map(p => `${p.s.total} ${p.label.toLowerCase()}`).join(SEP);
@@ -187,10 +191,29 @@ function prRows(own) {
 	}
 	// The PR run most recently first, then the newest PR.
 	const latest = list => list.reduce((m, r) => (r.postedAt ?? '') > m ? r.postedAt : m, '');
-	const rows = [...byPr].sort(([a, x], [b, y]) => latest(y).localeCompare(latest(x)) || b - a).map(([pr, list]) =>
-		`<div class="grid-row pr"><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="pct small">${plural(list.length, 'finding')}</span>${splitBar(list)}</div>`).join('\n');
+	const sorted = [...byPr].sort(([a, x], [b, y]) => latest(y).localeCompare(latest(x)) || b - a);
+	const max = Math.max(...sorted.map(([, list]) => list.length));
+	// The first PR_ROWS, then the rest behind "Show all".
+	const rows = sorted.map(([pr, list], i) =>
+		`<div class="grid-row pr"${i >= PR_ROWS ? ' data-more' : ''}><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="pct small">${plural(list.length, 'finding')}</span>${splitBar(list, max, list.some(r => r.outcome === 'pending'))}</div>`).join('\n');
+	const more = sorted.length > PR_ROWS ? `<button type="button" class="show-all">Show all ${sorted.length} PRs</button>` : '';
 	const withFix = [...byPr.values()].filter(list => list.some(isFixed)).length;
-	return accordion('pr', 'By PR', `${plural(byPr.size, 'PR')}${SEP}${withFix} with fixes`, `<div class="rows">${rows}</div>`);
+	return accordion('pr', 'By PR', `${plural(byPr.size, 'PR')}${SEP}${withFix} with fixes`, `${prLegend(sorted.map(([, list]) => list))}<div class="rows${more ? ' clip' : ''}">${rows}</div>${more}`);
+}
+
+/** By PR's key: the counted outcomes its rows show, then the tails they show. */
+function prLegend(lists) {
+	const all = summarize(lists.flat());
+	const items = OUTCOMES.filter(o => isCounted(o) && all.counts[o.key]).map(o => [`o-${o.key}`, o.label]);
+	const tails = lists.filter(list => summarize(list).notCounted);
+	const open = list => list.some(r => r.outcome === 'pending');
+	if (tails.some(open)) {
+		items.push(['tail-open', 'Not counted, PR still open']);
+	}
+	if (tails.some(list => !open(list))) {
+		items.push(['tail-rest', 'Not counted']);
+	}
+	return `<ul class="pr-legend">${items.map(([cls, label]) => `<li><span class="lsw ${cls}" aria-hidden="true"></span>${label}</li>`).join('')}</ul>`;
 }
 
 /** What became of a finding in the Already on main group, which hides its outcome: plain text, as the row is a button. */
@@ -274,9 +297,9 @@ export function renderView(rows, { range }) {
 const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, splitBar, header, allBar, howPanel, severityRows, prRows, onMainNote, findingRow, evidence, renderView, prCard };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, splitBar, header, allBar, howPanel, severityRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
-	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_STATE }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
+	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
 ].join('\n');
 
@@ -285,8 +308,13 @@ const CSS = `
 .bracket.not-counted{justify-content:flex-end}
 .bracket.counted{border-bottom:1px solid #5A5751}
 .bracket.not-counted{border-bottom:1px solid #C9C5BB}.bracket.not-counted b{color:#5A5751}
-.bar.mid{height:24px;gap:8px}
-.part{display:flex;gap:2px;min-width:0}.part .seg{min-width:0}
+.tail-rest{background:#EFECE6;color:#7A766F}
+.pr-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;padding:0;list-style:none;font:12px 'IBM Plex Sans',sans-serif;color:#5A5751}
+.pr-legend li{display:flex;align-items:center;gap:6px}
+.lsw{width:12px;height:9px;border-radius:2px;box-sizing:border-box}
+.tail-open{background:#F5F4F0;color:#5A5751;border:1.5px dashed #B5B1A7}
+.rows.clip [data-more]{display:none}
+.show-all{display:block;margin-top:12px;padding:0;border:0;background:transparent;color:#2F6B55;font:13px 'IBM Plex Sans',sans-serif;text-decoration:underline;cursor:pointer}.show-all:hover{color:#1F4D3D}
 .o-fixed-in-pr{background:#3B7D4F;color:#FFF}
 .o-fixed-later{background:#9CC7A6;color:#1F3D28}
 .o-filed-issue{background:repeating-linear-gradient(135deg,#CFC8BB 0 8px,#C5BEB0 8px 10px);color:#2B2A27}
@@ -450,6 +478,7 @@ document.addEventListener('click', e => {
 	else if (acc) { toggle(acc, acc.getAttribute('aria-expanded') !== 'true'); }
 	else if (row) { setOpen(row, row.getAttribute('aria-expanded') !== 'true'); sync(); }
 	else if (f) { filter(f.dataset.filter); }
+	else if (t.closest('.show-all')) { $('#pr-body .rows').classList.remove('clip'); $('#pr-body [data-more] a')?.focus(); t.remove(); }
 	else if (t.closest('.toggle-all')) { const open = t.textContent === 'Expand all'; findings().forEach(b => setOpen(b, open)); sync(); }
 });
 `;
@@ -468,7 +497,7 @@ export function renderOutcomesPage(rows, { now = new Date(), runUrl: run = runUr
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>/explore PR outcomes</title>
 ${FONTS}
 <style>${SHELL_CSS}${CSS}</style>
-<noscript><style>.acc-body[hidden]{display:block}#ev-body[hidden]{display:flex;flex-direction:column;gap:32px}.detail[hidden]{display:flex}.how-panel[hidden]{display:flex}.controls,.how,.acc svg{display:none}</style></noscript></head>
+<noscript><style>.acc-body[hidden]{display:block}#ev-body[hidden]{display:flex;flex-direction:column;gap:32px}.detail[hidden]{display:flex}.how-panel[hidden]{display:flex}.rows.clip [data-more]{display:flex}.controls,.how,.show-all,.acc svg{display:none}</style></noscript></head>
 <body><main><div class="page">
 <header>
 ${topRow('impact', range, dates, today)}
