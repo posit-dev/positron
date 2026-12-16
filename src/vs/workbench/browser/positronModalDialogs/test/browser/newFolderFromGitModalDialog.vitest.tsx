@@ -74,6 +74,14 @@ describe('NewFolderFromGitModalDialog', () => {
 	const repoUrl = () => screen.getByLabelText('Git repository URL');
 	const folderName = () => screen.getByLabelText('Folder name');
 
+	it('keeps OK and Cancel inside a short window, such as at high zoom (#15483)', () => {
+		renderDialog();
+
+		// The dynamic dialog caps its height to the window and scrolls its content; a fixed-height
+		// dialog would push the footer below the window's bottom edge.
+		expect(screen.getByRole('dialog')).toHaveStyle({ maxHeight: 'calc(100% - 80px)' });
+	});
+
 	it('fills the folder name in from the repository URL', async () => {
 		const user = userEvent.setup();
 		renderDialog();
@@ -181,6 +189,15 @@ describe('NewFolderFromGitModalDialog', () => {
 			repo: 'https://github.com/posit-dev/positron.git',
 			folderName: 'positron-fork',
 		}));
+	});
+
+	it('creates the folder when the user presses Enter in a field', async () => {
+		const user = userEvent.setup();
+		const { createFolder } = renderDialog();
+
+		await user.type(repoUrl(), 'https://github.com/posit-dev/positron.git{Enter}');
+
+		expect(createFolder).toHaveBeenCalledWith(expect.objectContaining({ folderName: 'positron' }));
 	});
 
 	it('shows a required-field error for an empty name instead of falling back to the one the URL implies', async () => {
