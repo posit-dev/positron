@@ -19,7 +19,7 @@
 }
 
 /* A menu that starts with a titled group needs no line above it. */
-.custom-context-menu-items > .custom-context-menu-separator:first-child {
+.custom-context-menu-items.grouped > .custom-context-menu-separator:first-child {
 	display: none;
 }
 

@@ -3,12 +3,13 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationChangeEvent, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
@@ -17,7 +18,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimeMetadata, ILanguageRuntimeService, LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeSessionService, RuntimeStartMode, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { AGENT_SESSIONS_ENABLED_KEY, AI_ENABLED_KEY } from '../../../positronAssistant/common/positronAIConfiguration.js';
-import { agentSessionsAvailable, NewSessionFolder, NewSessionForm } from '../../browser/newSessionForm.js';
+import { NewSessionFolder, NewSessionForm } from '../../browser/newSessionForm.js';
 import { NewSessionNotebookActions, NewSessionNotebooks } from '../../browser/newSessionNotebook.js';
 
 const PYTHON = stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'python-1', runtimeName: 'Python 3.12' });
@@ -55,10 +56,20 @@ describe('New Session form', () => {
 		vi.clearAllMocks();
 	});
 
+	/** Turns AI features and agent sessions on or off, and tells listeners. */
+	function setAgentSettings(ai: boolean, agents: boolean) {
+		const configuration = ctx.get(IConfigurationService) as TestConfigurationService;
+		configuration.setUserConfiguration(AI_ENABLED_KEY, ai);
+		configuration.setUserConfiguration(AGENT_SESSIONS_ENABLED_KEY, agents);
+		configuration.onDidChangeConfigurationEmitter.fire(stubInterface<IConfigurationChangeEvent>({
+			affectsConfiguration: (key: string) => key === AI_ENABLED_KEY || key === AGENT_SESSIONS_ENABLED_KEY,
+		}));
+	}
+
 	function renderForm(options: { folderKey?: string; agentAvailable?: boolean; folders?: NewSessionFolder[]; notebookActions?: NewSessionNotebookActions } = {}) {
+		setAgentSettings(options.agentAvailable ?? false, options.agentAvailable ?? false);
 		return rtl.render(
 			<NewSessionForm
-				agentAvailable={options.agentAvailable ?? false}
 				anchorElement={document.createElement('div')}
 				folderKey={options.folderKey}
 				folders={options.folders ?? FOLDERS}
@@ -153,16 +164,30 @@ describe('New Session form', () => {
 		expect(screen.getByRole('radio', { name: 'Console' })).toHaveFocus();
 	});
 
-	it('agent sessions are available only while AI features and agent sessions are both on', async () => {
-		const configuration = new TestConfigurationService();
-		const results: boolean[] = [];
+	it('offers Agent only while AI features and agent sessions are both on', () => {
+		const offered: boolean[] = [];
 		for (const [ai, agents] of [[true, true], [true, false], [false, true]]) {
-			await configuration.setUserConfiguration(AI_ENABLED_KEY, ai);
-			await configuration.setUserConfiguration(AGENT_SESSIONS_ENABLED_KEY, agents);
-			results.push(agentSessionsAvailable(configuration));
+			const form = renderForm();
+			act(() => setAgentSettings(ai, agents));
+			offered.push(screen.queryByRole('radio', { name: 'Agent' }) !== null);
+			form.unmount();
 		}
 
-		expect(results).toEqual([true, false, false]);
+		expect(offered).toEqual([true, false, false]);
+	});
+
+	it('drops Agent and goes back to Console when AI features turn off while the form is open', async () => {
+		renderForm({ agentAvailable: true });
+		await userEvent.click(screen.getByRole('radio', { name: 'Agent' }));
+
+		act(() => setAgentSettings(false, true));
+		await userEvent.click(screen.getByRole('button', { name: 'Start Session' }));
+
+		expect({
+			agentOffered: screen.queryByRole('radio', { name: 'Agent' }) !== null,
+			consoleChecked: (screen.queryByRole('radio', { name: 'Console' }) as HTMLInputElement | null)?.checked,
+			owner: ((startNewRuntimeSession.mock.calls[0] as unknown[] | undefined)?.[7] as { owner?: string } | undefined)?.owner,
+		}).toEqual({ agentOffered: false, consoleChecked: true, owner: 'user' });
 	});
 
 	describe('Notebook choice', () => {

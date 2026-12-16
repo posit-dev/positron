@@ -20,6 +20,7 @@ import { CustomContextMenuItem, CustomContextMenuItemOptions } from './customCon
 import { PositronModalReactRenderer } from '../../../../base/browser/positronModalReactRenderer.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { AnchorMode, AnchorPoint, PopupAlignment, PopupPosition, PositronModalPopup } from '../positronModalPopup/positronModalPopup.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 
 // Constants.
 const SUBMENU_HOVER_DELAY = 300;
@@ -161,7 +162,7 @@ export const showCustomContextMenu = ({
 /**
  * CustomContextMenuModalPopupProps interface.
  */
-interface CustomContextMenuModalPopupProps {
+export interface CustomContextMenuModalPopupProps {
 	readonly renderer: PositronModalReactRenderer;
 	readonly anchorElement: HTMLElement;
 	readonly anchorPoint?: AnchorPoint;
@@ -179,9 +180,13 @@ interface CustomContextMenuModalPopupProps {
  * @param props A CustomContextMenuModalPopupProps that contains the component properties.
  * @returns The rendered component.
  */
-const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) => {
+export const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) => {
 	// Services.
 	const services = usePositronReactServicesContext();
+
+	// Menu roles and named groups for screen readers. New UI only for now: the data explorer
+	// sets checked on items that are not toggles, and its e2e tests find items as buttons.
+	const accessibleMenu = isNewUIEnabled();
 
 	// The active submenu renderer.
 	const activeSubmenuRendererRef = useRef<PositronModalReactRenderer | undefined>(undefined);
@@ -270,14 +275,14 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 		// Render.
 		return (
 			<Button
-				ariaChecked={options.checked}
+				ariaChecked={accessibleMenu ? options.checked : undefined}
 				className={positronClassNames(
 					'custom-context-menu-item',
 					{ 'checkable': options.checked !== undefined },
 					{ 'destructive': options.destructive }
 				)}
 				disabled={options.disabled}
-				role={options.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+				role={accessibleMenu ? (options.checked !== undefined ? 'menuitemcheckbox' : 'menuitem') : undefined}
 				// When the mouse enters a menu item, close the active submenu.
 				onMouseEnter={closeActiveSubmenu}
 				onPressed={e => {
@@ -458,7 +463,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 				ariaHaspopup='menu'
 				className='custom-context-menu-item'
 				disabled={options.disabled}
-				role='menuitem'
+				role={accessibleMenu ? 'menuitem' : undefined}
 				onKeyDown={handleKeyDown}
 				onMouseEnter={startHoverTimer}
 				onMouseLeave={cancelHoverTimer}
@@ -552,7 +557,8 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 			<div
 				className={positronClassNames(
 					'custom-context-menu-items',
-					{ 'no-icons': !menuHasIcons }
+					{ 'no-icons': !menuHasIcons },
+					{ 'grouped': accessibleMenu }
 				)}
 				role='menu'
 				onKeyDown={handleKeyDown}
@@ -572,7 +578,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 						return <React.Fragment key='start'>{items}</React.Fragment>;
 					}
 					// A separator with a title starts a group that the title names.
-					const titleId = section.separator.entry.title ? `${menuId}-group-${section.separator.index}` : undefined;
+					const titleId = accessibleMenu && section.separator.entry.title ? `${menuId}-group-${section.separator.index}` : undefined;
 					return (
 						<React.Fragment key={section.separator.index}>
 							<MenuSeparator title={section.separator.entry.title} titleId={titleId} />

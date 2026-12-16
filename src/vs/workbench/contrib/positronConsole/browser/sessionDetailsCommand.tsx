@@ -8,6 +8,7 @@ import { PositronModalReactRenderer } from '../../../../base/browser/positronMod
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../services/positronNewUI/common/newUISessionList.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { IRuntimeSessionService } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ConsoleInstanceInfoModalPopup } from './components/consoleInstanceInfoButton.js';
 
@@ -16,7 +17,7 @@ import { ConsoleInstanceInfoModalPopup } from './components/consoleInstanceInfoB
  * side bar runs it from a session row. Does nothing if the session is gone.
  */
 CommandsRegistry.registerCommand(SHOW_SESSION_DETAILS_COMMAND_ID, (accessor, sessionId: unknown, anchor: unknown) => {
-	if (typeof sessionId !== 'string' || !isHTMLElement(anchor)) {
+	if (!isNewUIEnabled() || typeof sessionId !== 'string' || !isHTMLElement(anchor)) {
 		return;
 	}
 	const session = accessor.get(IRuntimeSessionService).getSession(sessionId);

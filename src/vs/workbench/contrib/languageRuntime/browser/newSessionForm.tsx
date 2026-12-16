@@ -7,6 +7,7 @@ import './newSessionForm.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getWindow, isHTMLElement } from '../../../../base/browser/dom.js';
 import { PositronModalReactRenderer } from '../../../../base/browser/positronModalReactRenderer.js';
+import { usePositronConfiguration } from '../../../../base/browser/positronReactHooks.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { Button } from '../../../../base/browser/ui/positronComponents/button/button.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
@@ -15,7 +16,6 @@ import { relativePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -30,6 +30,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { sessionStartPath, SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../services/positronNewUI/common/newUISessionList.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { IRuntimeSessionService, RuntimeSessionOwner, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { QueryBuilder } from '../../../services/search/common/queryBuilder.js';
 import { ISearchService } from '../../../services/search/common/search.js';
@@ -48,15 +49,6 @@ export interface NewSessionFolder {
 	readonly name: string;
 	/** The folder's path where the session runs: a local path, or the remote path in a remote window. */
 	readonly path: string;
-}
-
-/**
- * Whether the form offers an agent session: only while AI features and agent
- * sessions are both on.
- */
-export function agentSessionsAvailable(configurationService: IConfigurationService): boolean {
-	return configurationService.getValue<boolean>(AI_ENABLED_KEY) === true &&
-		configurationService.getValue<boolean>(AGENT_SESSIONS_ENABLED_KEY) === true;
 }
 
 /**
@@ -91,8 +83,6 @@ interface NewSessionFormProps {
 	readonly folders: readonly NewSessionFolder[];
 	/** The folder the form starts on. */
 	readonly folderKey: string | undefined;
-	/** Whether to offer an agent session. */
-	readonly agentAvailable: boolean;
 	/** Lists and opens notebooks. Without it, or without a folder, there is no Notebook choice. */
 	readonly notebookActions?: NewSessionNotebookActions;
 }
@@ -114,6 +104,15 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 	const initialRuntime = runtimes.find(runtime => runtime.runtimeId === foregroundRuntimeId) ?? runtimes.at(0);
 
 	const [kind, setKind] = useState<NewSessionKind>('console');
+	const aiEnabled = usePositronConfiguration<boolean>(AI_ENABLED_KEY);
+	const agentSessionsEnabled = usePositronConfiguration<boolean>(AGENT_SESSIONS_ENABLED_KEY);
+	// Agent is offered only while AI features and agent sessions are both on, read live.
+	const agentAvailable = aiEnabled === true && agentSessionsEnabled === true;
+	useEffect(() => {
+		if (!agentAvailable) {
+			setKind(current => current === 'agent' ? 'console' : current);
+		}
+	}, [agentAvailable]);
 	const [runtimeId, setRuntimeId] = useState(initialRuntime?.runtimeId);
 	const [folderKey, setFolderKey] = useState(props.folders.find(folder => folder.key === props.folderKey)?.key ?? props.folders.at(0)?.key);
 	const [starting, setStarting] = useState(false);
@@ -199,7 +198,7 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 	const kindEntries = [
 		new RadioButtonItem({ identifier: KIND_CONSOLE_ID, title: localize('positron.newSession.console', "Console") }),
 		...(notebookAvailable ? [new RadioButtonItem({ identifier: KIND_NOTEBOOK_ID, title: localize('positron.newSession.notebook', "Notebook") })] : []),
-		...(props.agentAvailable ? [new RadioButtonItem({ identifier: KIND_AGENT_ID, title: localize('positron.newSession.agent', "Agent") })] : []),
+		...(agentAvailable ? [new RadioButtonItem({ identifier: KIND_AGENT_ID, title: localize('positron.newSession.agent', "Agent") })] : []),
 	];
 
 	return (
@@ -216,6 +215,8 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
 			<div ref={formRef} aria-labelledby={TITLE_ID} className='positron-new-session-form' role='dialog'>
 				<div className='title' id={TITLE_ID}>{localize('positron.newSession.title', "New Session")}</div>
 				<RadioGroup
+					// Remount when Agent comes or goes, so the selection matches the kind.
+					key={agentAvailable ? 'with-agent' : 'without-agent'}
 					entries={kindEntries}
 					initialSelectionId={KIND_CONSOLE_ID}
 					labelledBy={TITLE_ID}
@@ -303,7 +304,7 @@ export const NewSessionForm = (props: NewSessionFormProps) => {
  * side bar runs it from a folder's New Session row.
  */
 CommandsRegistry.registerCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, (accessor, folderKey: unknown, anchor: unknown) => {
-	if (!isHTMLElement(anchor)) {
+	if (!isNewUIEnabled() || !isHTMLElement(anchor)) {
 		return;
 	}
 	const workspaceFolders = accessor.get(IWorkspaceContextService).getWorkspace().folders;
@@ -327,7 +328,6 @@ CommandsRegistry.registerCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, (accessor, fo
 	};
 	renderer.render(
 		<NewSessionForm
-			agentAvailable={agentSessionsAvailable(accessor.get(IConfigurationService))}
 			anchorElement={anchor}
 			folderKey={typeof folderKey === 'string' ? folderKey : undefined}
 			folders={folders}
