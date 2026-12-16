@@ -225,8 +225,6 @@ export async function waitForStableUI(page: Page, ms = 250): Promise<void> {
 	await page.waitForTimeout(ms);
 }
 
-type RuntimeLabelOverrideWindow = Window & { releaseScreenshotLabelObserver?: MutationObserver };
-
 /**
  * Rewrite the Python interpreter label Positron renders in chips and
  * session names (e.g. "Python 3.10.15 (uv: positron)", "Python 3.10.15
@@ -247,12 +245,21 @@ type RuntimeLabelOverrideWindow = Window & { releaseScreenshotLabelObserver?: Mu
  *   - `a.kernel-label`                           (VS Code Jupyter notebook kernel chip)
  *   - `[data-testid="quarto-kernel-status"]`     (Quarto inline output kernel chip)
  *
- * A re-render after this call puts the real label back, so the rewrite is
- * applied again on each DOM change until `stopRuntimeLabelOverride` runs.
- * The capture helpers call that after they capture.
+ * Pass `extraSelectors` to rewrite other surfaces too, such as the rows of
+ * an open session picker menu.
+ *
+ * Call this AFTER `waitForStableUI` so any in-flight re-renders don't undo
+ * the rewrite before the screenshot fires. Some surfaces re-render on their
+ * own (the console session list updates its CPU and memory numbers every
+ * second), so pass `persist: true` to keep rewriting the labels until
+ * `stopRuntimeLabelOverride` is called.
  */
-export async function overrideRuntimeLabel(page: Page, displayVersion: string = '3.13.5'): Promise<void> {
-	await page.evaluate(({ displayVersion }) => {
+export async function overrideRuntimeLabel(
+	page: Page,
+	displayVersion: string = '3.13.5',
+	opts?: { extraSelectors?: string[]; persist?: boolean },
+): Promise<void> {
+	await page.evaluate(({ displayVersion, extraSelectors, persist }) => {
 		const SELECTORS = [
 			'.top-action-bar-session-picker-face',
 			'.plot-session-name',
@@ -260,8 +267,12 @@ export async function overrideRuntimeLabel(page: Page, displayVersion: string = 
 			'.positron-notebook-kernel-status-badge',
 			'a.kernel-label',
 			'[data-testid="quarto-kernel-status"]',
+			...extraSelectors,
 		];
-		const PATTERN = /Python\s+[\d.]+\s+\([^)]+\)/g;
+		// The console session tab cuts a long name short and ends it with an
+		// ellipsis (for example "Python 3.10.22 (uv: positro\u2026"), so the
+		// suffix can end at the ellipsis instead of a closing parenthesis.
+		const PATTERN = /Python\s+[\d.]+\s+\([^)\u2026]*(?:\)|\u2026)/g;
 		const REPLACEMENT = `Python ${displayVersion} (Venv: .venv)`;
 		const rewrite = () => {
 			for (const sel of SELECTORS) {
@@ -270,32 +281,36 @@ export async function overrideRuntimeLabel(page: Page, displayVersion: string = 
 					let node: Node | null;
 					while ((node = walker.nextNode())) {
 						const t = node as Text;
-						const rewritten = t.nodeValue?.replace(PATTERN, REPLACEMENT);
-						// An unconditional write would trigger the observer again.
-						if (rewritten !== undefined && rewritten !== t.nodeValue) {
-							t.nodeValue = rewritten;
+						if (t.nodeValue && t.nodeValue.includes('Python ')) {
+							const next = t.nodeValue.replace(PATTERN, REPLACEMENT);
+							// Only write on a change, so the observer below settles.
+							if (next !== t.nodeValue) {
+								t.nodeValue = next;
+							}
 						}
 					}
 				}
 			}
 		};
 		rewrite();
-		const holder = window as RuntimeLabelOverrideWindow;
-		holder.releaseScreenshotLabelObserver?.disconnect();
-		holder.releaseScreenshotLabelObserver = new MutationObserver(rewrite);
-		holder.releaseScreenshotLabelObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
-	}, { displayVersion });
+		if (persist) {
+			const w = window as Window & { __screenshotLabelObserver?: MutationObserver };
+			w.__screenshotLabelObserver?.disconnect();
+			w.__screenshotLabelObserver = new MutationObserver(rewrite);
+			w.__screenshotLabelObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+		}
+	}, { displayVersion, extraSelectors: opts?.extraSelectors ?? [], persist: opts?.persist ?? false });
 }
 
 /**
- * Stop the rewrite that `overrideRuntimeLabel` keeps applied, so that the
- * next test sees the real runtime labels.
+ * Stop the label rewrite that `overrideRuntimeLabel(..., { persist: true })`
+ * started. Safe to call when no rewrite is running.
  */
 export async function stopRuntimeLabelOverride(page: Page): Promise<void> {
 	await page.evaluate(() => {
-		const holder = window as RuntimeLabelOverrideWindow;
-		holder.releaseScreenshotLabelObserver?.disconnect();
-		holder.releaseScreenshotLabelObserver = undefined;
+		const w = window as Window & { __screenshotLabelObserver?: MutationObserver };
+		w.__screenshotLabelObserver?.disconnect();
+		w.__screenshotLabelObserver = undefined;
 	});
 }
 
@@ -397,5 +412,5 @@ export async function prepareForScreenshot(app: Application, page: Page): Promis
 	await hideApiTestsStatusBar(page);
 	await unhoverAll(page);
 	await waitForStableUI(page);
-	await overrideRuntimeLabel(page);
+	await overrideRuntimeLabel(page, undefined, { persist: true });
 }

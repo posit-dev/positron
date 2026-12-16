@@ -5,6 +5,7 @@
 
 // CSS.
 import './previewContainer.css';
+import '../../../../browser/positronViewPane/media/positronFocusRing.css';
 
 // React.
 import React, { useEffect } from 'react';
@@ -87,10 +88,11 @@ export const PreviewContainer = (props: PreviewContainerProps) => {
 		height: `${props.height}px`,
 	};
 
-	// The DOM we render is just a single div that the webview will be
-	// positioned over.
+	// The webview or native browser view is positioned over the inner div,
+	// which leaves room for the pane's focus ring.
 	return (
-		<div ref={webviewRef} className='preview-container' style={style}>
+		<div className='preview-container' style={style}>
+			<div ref={webviewRef} className='positron-focus-ring-inset' />
 		</div>
 	);
 };

@@ -554,6 +554,21 @@ export function mergeContext({ headSha, prHeadSha, baseSha, baseRef }) {
 	};
 }
 
+// What goes in the Cold start command's `<app args>`. The container runs as root, and the app does not start there without the workflow's arguments.
+export function coldStartAppArgs(appArgs) {
+	const args = (appArgs ?? '').trim();
+	return args
+		? `For \`<app args>\`, start with the arguments the pre-launched instance has, \`${args}\`, and put your own after them; change the folder in them when your check needs another one. Without the rest the new instance may not start on this machine.`
+		: 'For `<app args>`, put the app arguments your check needs, or leave it out.';
+}
+
+// Runs used window reloads where the check needed the app quit and started again (#17683, #17809).
+export function relaunchText(web) {
+	return web
+		? 'A window reload is not an app restart. Positron Web cannot be restarted on the same profile (`launch.sh --web` refuses `--reuse-profile`), so a check that needs the app quit and started again goes under Not run.'
+		: 'A window reload is not an app restart: the main process keeps running through a reload. For a check that needs the app quit and started again on the same profile, launch your own instance with the Cold start command (leave out its `PATH="$COLD_PATH"` unless the check needs a tool hidden) and set up the state in it. Then relaunch it: run `palette-run.sh --session <its session> \'Close Window\'`, which saves the window\'s state; close that Playwright session; run `stop.sh --cdp-port <its port>` without `--run-dir`, which keeps its profile; and run the Cold start command again with `--reuse-profile <its runDir>` before the `--`. Attach the new instance under a new session name.';
+}
+
 /**
  * What the explore job provides, shown to both the gate and the explorer. The
  * e2e lanes reach far more (service containers, Tailscale, Docker hosts,
@@ -568,7 +583,7 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 	const windows = platform === 'win32';
 	return [
 		'Available in this run:',
-		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services.'] : []),
+		...(eitherOs ? ['- The run is on Linux, as below, or on Windows x64 when the change behaves differently on Windows, or on Positron Web (its server and a Chromium window, on Linux) when the change behaves differently there. The Windows machine and the web run have the same languages and services, except Remote SSH, which only the Linux desktop run has.'] : []),
 		...(windows ? [
 			'- Positron desktop (Electron) on Windows x64, compiled from the branch, on a disposable GitHub-hosted runner. Your shell is Git Bash; write paths as `C:/...` or `/c/...`.',
 			'- Python 3.14 with the e2e test packages, Python 3.13 with ipykernel, a venv at `~/.venv` (Python 3.13 with ipykernel), and the Pythons the runner image ships, including a conda base.',
@@ -579,9 +594,15 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 				: '- Positron desktop (Electron) on Linux, compiled from the branch, in a disposable container you run as root.',
 			'- Python and R, several versions of each, including a conda Python and a venv at `/root/.venv`.',
 			'- Environment Modules, on Linux only and once you install it: `.harness/.claude/skills/drive-positron/scripts/env-modules.sh` (the harness copy; the branch may not have it) installs it and writes a modulefile for each interpreter you name. Lmod is not available.',
+			...(web ? [] : ['- Remote SSH to this same container, once you set it up: `.harness/.claude/skills/drive-positron/scripts/remote-ssh.sh` (the harness copy) starts an SSH server and puts the branch\'s own server on the remote side. Then connect to the host it prints. The remote is this machine, as root, with the same files, but its login shell does not have the variables below. If connecting fails with "version mismatch", run the helper again and reconnect.']),
 		]),
 		'- Posit Assistant signed in with Anthropic, with its preview features available to turn on.',
+		`- A second ${web ? 'Positron Web' : 'Positron'} instance that you start with \`launch.sh${web ? ' --web' : ''}\`, for two things the pre-launched one cannot show. Start it with the Cold start command and add to it; that command runs the harness copy of \`launch.sh\`, which has both options. A HiDPI display: \`--force-device-scale-factor=2\` after the \`--\` gives a window at device pixel ratio 2; read \`window.devicePixelRatio\` to confirm it, and expect a smaller window in CSS pixels, where the panel's tabs can fold into Additional Views. Restricted Mode: \`--workspace-trust\` before the \`--\` opens the folder untrusted, and the Trust button in Manage Workspace Trust trusts it.`,
+		// Earlier runs dropped these checks as needing Posit Workbench; the variable alone is enough.
+		'- Settings an administrator enforces, as Posit Workbench does: put `POSITRON_ENFORCED_SETTINGS=\'{"<setting key>": <value>}\'` in the `env` of the Cold start command (leave out its `PATH="$COLD_PATH"` unless the check needs a tool hidden), and the new instance gets those values. The Settings editor shows each one as "Managed by organization", and the user cannot change it. Posit Workbench itself is not needed.',
 		'- Open internet: PyPI and CRAN install normally, and so do extensions from the Extensions view, which installs from Posit Package Manager\'s Open VSX mirror.',
+		// Runs listed HoloViews and Bokeh checks as not run because the venv lacked them.
+		'- A Python package a check needs and the venvs lack is not a reason to skip the check: install it into the run\'s own venv and run the check.',
 		...(windows ? [
 			'- A Postgres server at host `localhost`, port 5432, database `periodic`, as `$E2E_POSTGRES_USER` / `$E2E_POSTGRES_PASSWORD`. That login is a fixed test value, not a secret, so connection code and forms that show it need no hiding.',
 			'- Snowflake as `$SNOWFLAKE_ACCOUNT` / `$SNOWFLAKE_USER` / `$SNOWFLAKE_PASSWORD`, and Databricks as `$DATABRICKS_WORKSPACE` / `$DATABRICKS_PAT` with the SQL warehouse at HTTP path `$DATABRICKS_HTTP_PATH`.',
@@ -607,7 +628,9 @@ export function environment(platform, { fillEnv = true, missing = [], eitherOs =
 				: '- Positron Web or server mode (no license), and any browser other than the Electron app.',
 		windows
 			? '- Remote SSH, WSL, dev containers, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this runner has not got.'
-			: '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
+			: web
+				? '- Remote SSH, WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.'
+				: '- WSL, a Jupyter server, Posit Workbench and Posit Connect: they need a Docker host or a license this container has not got.',
 		windows
 			? '- Redshift and any database not listed above.'
 			: '- Redshift (private network) and any database not listed above.',

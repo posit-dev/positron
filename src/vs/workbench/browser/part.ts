@@ -61,6 +61,10 @@ export abstract class Part<MementoType extends object = object> extends Componen
 	protected contentArea: HTMLElement | undefined;
 	private footerArea: HTMLElement | undefined;
 	private partLayout: PartLayout | undefined;
+	// --- Start Positron ---
+	/** The border width the content was last laid out with. */
+	private positronLayoutBorderWidth: number | undefined;
+	// --- End Positron ---
 
 	constructor(
 		id: string,
@@ -79,6 +83,15 @@ export abstract class Part<MementoType extends object = object> extends Componen
 		// only call if our create() method has been called
 		if (this.parent) {
 			super.onThemeChange(theme);
+
+			// --- Start Positron ---
+			// The content width leaves room for the part's border, and a theme can turn the
+			// border on or off. Lay the part out again so the content does not run under or
+			// past the border until the next resize.
+			if (this.positronLayoutBorderWidth !== undefined && this.options.borderWidth?.() !== this.positronLayoutBorderWidth) {
+				this.relayout();
+			}
+			// --- End Positron ---
 		}
 	}
 
@@ -204,6 +217,9 @@ export abstract class Part<MementoType extends object = object> extends Componen
 	protected layoutContents(width: number, height: number): ILayoutContentResult {
 		const partLayout = assertReturnsDefined(this.partLayout);
 
+		// --- Start Positron ---
+		this.positronLayoutBorderWidth = this.options.borderWidth?.();
+		// --- End Positron ---
 		return partLayout.layout(width, height);
 	}
 

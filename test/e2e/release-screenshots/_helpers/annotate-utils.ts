@@ -34,8 +34,11 @@ export type Annotation = {
 	| 'below-center'
 	| 'right-outside'
 	| 'left-outside';
-	/** Pixels to expand the border outward on all sides. Default 0. */
-	padding?: number;
+	/**
+	 * Pixels to expand the border outward. Pass a number for all sides, or an
+	 * object to pad sides separately (missing sides get 0). Default 0.
+	 */
+	padding?: number | { top?: number; right?: number; bottom?: number; left?: number };
 	/** Border stroke width in pixels. Default 3 (matches the docs styling for full-window shots). */
 	borderWidth?: number;
 };
@@ -130,13 +133,16 @@ export async function annotate(page: Page, items: Annotation[]): Promise<void> {
 			const unionLeft = Math.min(...elRects.map((r) => r.left));
 			const unionRight = Math.max(...elRects.map((r) => r.right));
 			const unionBottom = Math.max(...elRects.map((r) => r.bottom));
+			const pad = typeof padding === 'number'
+				? { top: padding, right: padding, bottom: padding, left: padding }
+				: { top: padding.top ?? 0, right: padding.right ?? 0, bottom: padding.bottom ?? 0, left: padding.left ?? 0 };
 			const rect = {
-				top: unionTop - padding,
-				left: unionLeft - padding,
-				right: unionRight + padding,
-				bottom: unionBottom + padding,
-				width: unionRight - unionLeft + padding * 2,
-				height: unionBottom - unionTop + padding * 2,
+				top: unionTop - pad.top,
+				left: unionLeft - pad.left,
+				right: unionRight + pad.right,
+				bottom: unionBottom + pad.bottom,
+				width: unionRight - unionLeft + pad.left + pad.right,
+				height: unionBottom - unionTop + pad.top + pad.bottom,
 			};
 
 			// Border overlay - fixed position, sized from the rect.

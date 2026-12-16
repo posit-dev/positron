@@ -97,8 +97,9 @@ export const PositronPreview = (props: PropsWithChildren<PositronPreviewProps>) 
 			{/* Key the action bars to the preview; otherwise the URL bar, an
 			uncontrolled component, can get out of sync with the preview. */}
 			<PreviewActionBars key={activePreview?.previewId} preview={activePreview} {...props} />
+			{/* The toolbar is one action bar tall (--vscode-positronActionBar-height). */}
 			<PreviewContainer
-				height={height - 32}
+				height={height - 28}
 				preview={activePreview}
 				visible={visible}
 				width={width}
