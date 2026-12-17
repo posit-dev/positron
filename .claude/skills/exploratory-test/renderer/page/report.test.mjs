@@ -450,6 +450,8 @@ test('skillVersion reads SKILL.md\'s frontmatter, never its body, with no v', ()
 	assert.equal(skillVersion('---\nname: x\nmetadata:\n  version: "2.3"\n---\n'), '2.3');
 	assert.equal(skillVersion('---\nname: x\nmetadata:\n  version: v2.3\n---\n'), '2.3');
 	assert.equal(skillVersion('---\nname: x\n---\n\nversion: 9.9\n'), null);
+	// Windows checkouts have CRLF line endings.
+	assert.equal(skillVersion('---\r\nname: x\r\nmetadata:\r\n  version: "2.3"\r\n---\r\n'), '2.3');
 });
 
 // ---- The merged base and the daily build's gap ------------------------------
