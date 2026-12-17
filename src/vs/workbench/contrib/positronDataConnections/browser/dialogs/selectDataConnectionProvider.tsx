@@ -24,11 +24,12 @@ import { isRuntimeDataConnectionDriverId } from '../../../../services/positronCo
 const MODAL_WIDTH = 600;
 
 /**
- * The height the content area is fixed at: exactly six rows, at 36px a row with a 20px gap
- * (6 * 36 + 5 * 20), plus the list's own 4px top and bottom padding. Set as both the minimum and
- * the maximum so the dialog, which centers once on mount, never grows or shrinks: not as drivers
- * register, not when the transient error takes its line. A seventh row scrolls in the content
- * area's own scrollbar, which the modal already provides.
+ * The height of six rows, at 36px a row with a 20px gap (6 * 36 + 5 * 20), plus the list's own 4px
+ * top and bottom padding. The list is at least this tall and the content area at most this tall,
+ * so the dialog keeps one height whatever registers: not as drivers register, not when the
+ * transient error takes its line. A seventh row scrolls in the content area's own scrollbar. The
+ * minimum is on the list, not the content area, so in a short window, such as at high zoom, the
+ * content area can still shrink and scroll instead of being clipped by the dialog.
  */
 const LIST_CONTENT_HEIGHT = 324;
 
@@ -113,7 +114,7 @@ export const SelectDataConnectionProvider = (props: SelectDataConnectionProvider
 	return (
 		<PositronDynamicModalDialog
 			content={
-				<div className='select-data-connection-provider'>
+				<div className='select-data-connection-provider' data-testid='provider-list' style={{ minHeight: LIST_CONTENT_HEIGHT }}>
 					{/* role='alert' because focus stays on the Connect button, away from this message. */}
 					{showError &&
 						<div className='provider-list-error' role='alert'>
@@ -166,7 +167,6 @@ export const SelectDataConnectionProvider = (props: SelectDataConnectionProvider
 				</div>
 			}
 			contentMaxHeight={LIST_CONTENT_HEIGHT}
-			contentMinHeight={LIST_CONTENT_HEIGHT}
 			renderer={props.renderer}
 			title={localize(
 				'positron.selectDataConnectionProvider.title',

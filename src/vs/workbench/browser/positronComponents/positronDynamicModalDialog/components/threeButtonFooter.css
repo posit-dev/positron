@@ -3,12 +3,15 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+/* The footer wraps, so that in a very narrow dialog (a 320px window, which is 400% zoom on a 1280px
+screen) the right-hand buttons move to a second row and are not cut off. At full width it is one
+row, 48px tall: a 32px button and 16px below it. */
 .positron-dynamic-modal-dialog-box .three-button-footer {
-	height: 48px;
+	gap: 10px;
 	display: flex;
-	padding: 0 16px;
+	flex-wrap: wrap;
+	padding: 0 16px 16px;
 	flex: 0 0 auto;
-	justify-content: space-between;
 	align-items: flex-start;
 }
 
@@ -19,8 +22,12 @@
 	border-top: solid 1px var(--vscode-positronModalDialog-border);
 }
 
+/* The auto margin keeps the right-hand buttons at the right edge, on the first row or the second. */
 .positron-dynamic-modal-dialog-box .three-button-footer .three-button-footer-right {
 	gap: 10px;
 	display: flex;
+	flex-wrap: wrap;
+	margin-left: auto;
+	justify-content: flex-end;
 	align-items: flex-start;
 }
