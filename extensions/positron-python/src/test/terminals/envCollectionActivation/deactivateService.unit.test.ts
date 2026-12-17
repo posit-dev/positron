@@ -22,6 +22,7 @@ suite('Terminal deactivate service', () => {
     const storageDir = path.join('global', 'storage');
     let copyFileStub: sinon.SinonStub;
     let terminalManager: typemoq.IMock<ITerminalManager>;
+    let terminal: typemoq.IMock<Terminal>;
     let interpreterService: typemoq.IMock<IInterpreterService>;
     let service: TerminalDeactivateService;
 
@@ -30,7 +31,7 @@ suite('Terminal deactivate service', () => {
         sinon.stub(fsPaths, 'pathExists').resolves(true);
 
         terminalManager = typemoq.Mock.ofType<ITerminalManager>();
-        const terminal = typemoq.Mock.ofType<Terminal>();
+        terminal = typemoq.Mock.ofType<Terminal>();
         terminalManager.setup((t) => t.createTerminal(typemoq.It.isAny())).returns(() => terminal.object);
 
         interpreterService = typemoq.Mock.ofType<IInterpreterService>();
@@ -81,5 +82,11 @@ suite('Terminal deactivate service', () => {
                 typemoq.Times.once(),
             );
         });
+    });
+
+    test('Sends the command with a leading space so shells can leave it out of history', async () => {
+        await service.initializeScriptParams('/bin/zsh');
+
+        terminal.verify((t) => t.sendText(' command'), typemoq.Times.once());
     });
 });
