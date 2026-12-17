@@ -462,6 +462,15 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				buttons: [...x.querySelectorAll(d.buttons)].map(b => clean(b)).filter(Boolean),
 			}));
 		}, s.dialog),
+		/** Clicks button in the open modal dialog that has it; returns that dialog's message, or '' when none was clicked. */
+		answerDialog: async (button: string) => {
+			const d = (await lib.dialogs()).find(x => x.buttons.includes(button));
+			if (!d) { return ''; }
+			const box = page.locator(s.dialog.box).filter({ visible: true }).filter({ hasText: d.message });
+			// A dialog closing under the click reads as no answer; the caller reports the dialogs.
+			const clicked = await box.locator(s.dialog.anyButton).filter({ hasText: new RegExp('^\\s*' + button.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }).first().click({ timeout: 3000 }).then(() => true, () => false);
+			return clicked ? d.message : '';
+		},
 		/** Names an open modal dialog in a failure, since it swallows the keys and clicks that failed. */
 		explain: async (r: { ok: boolean; error?: unknown; dialogs?: unknown; [key: string]: unknown }) => {
 			if (!r || r.ok !== false || r.dialogs) { return r; }

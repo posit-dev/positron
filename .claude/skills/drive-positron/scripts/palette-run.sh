@@ -9,10 +9,13 @@
 # Usage:
 #   scripts/palette-run.sh --session NAME 'Notebook: Run All Cells'
 #   scripts/palette-run.sh --session NAME --dry-run 'View: Toggle Panel Visibility'
+#   scripts/palette-run.sh --session NAME --id COMMAND_ID 'View: Show Data Connections'
 #
 # Flags:
 #   --session NAME  the @playwright/cli session attached to the instance (or $PW_SESSION)
 #   --dry-run       find the command, but do not run it
+#   --id ID         the command id, for a title that different commands share:
+#                   runs the row shown as "TITLE (ID)"
 #
 # The title is the label the palette shows, category included ("Interpreter:
 # Start New Console Session"). When it is not listed, nothing runs: the script
@@ -29,7 +32,7 @@
 # ("View: Hide Panel (workbench.action.closePanel)"): rows that read the same
 # are one command, so it clicks the first and reports "copies":2. When
 # different commands share the title, it runs none and lists them in "shown"
-# with their ids.
+# with their ids: run it again with --id and the one you mean.
 #
 # A command can answer with a toast or a dialog instead of doing it at once
 # (restarting a busy session asks "The runtime is busy... interrupt it and

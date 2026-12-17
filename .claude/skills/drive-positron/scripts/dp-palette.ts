@@ -17,21 +17,23 @@ import { Exit, inPage, log, mod, parse, pause, usage, type Json, type PageFn } f
  * second ("The runtime is busy... interrupt it?"), which otherwise reads as a
  * command that did nothing.
  */
-export function paletteRun(session: string, title: string, opts: { dry?: boolean; watch?: boolean } = {}): Json {
+export function paletteRun(session: string, title: string, opts: { dry?: boolean; watch?: boolean; id?: string } = {}): Json {
 	// runs in run-code
-	const fn: PageFn<{ title: string; dry: boolean; mod: string; watch: boolean }> = async (page, a, lib) => {
+	const fn: PageFn<{ title: string; id: string; dry: boolean; mod: string; watch: boolean }> = async (page, a, lib) => {
 		await lib.closeQuickInput();
 		await lib.blur();
 		const what = 'the Command Palette';
+		// With an id, the row shown as "title (id)": one of several commands that share the title.
+		const exact = a.id ? `${a.title} (${a.id})` : a.title;
 		let o = await lib.openQuickInput(a.mod + '+Shift+p', '>' + a.title, what);
 		if (!o.ok) { return o; }
-		let p = await lib.pick({ exact: a.title, settle: ['copies'] });
+		let p = await lib.pick({ exact, settle: ['copies'] });
 		// Closed while its rows were read, which would read as "not listed": once more, as openQuickInput does.
 		if (!p.ok && !await lib.quickOpen()) {
 			await lib.blur();
 			o = await lib.openQuickInput(a.mod + '+Shift+p', '>' + a.title, what);
 			if (!o.ok) { return o; }
-			p = await lib.pick({ exact: a.title, settle: ['copies'] });
+			p = await lib.pick({ exact, settle: ['copies'] });
 			if (!p.ok && !await lib.quickOpen()) { return lib.quickClosed(what); }
 		}
 		if (!p.ok) {
@@ -45,10 +47,10 @@ export function paletteRun(session: string, title: string, opts: { dry?: boolean
 			const none = p.error.startsWith('no row');
 			if (!none) {
 				// Several commands share the title; shown has each one's id beside it.
-				return { ...p, error: `${p.error}: different commands share this title; nothing was run`, hint: 'palette-run cannot choose between them: open the palette, type the title with ui.sh type TEXT --in quickpick, and choose the row with ui.sh pick "label (description)" as shown writes it' };
+				return { ...p, error: `${p.error}: different commands share this title; nothing was run`, hint: 'run it again with --id ID, ID being the command id in parentheses after the title in "shown"' };
 			}
 			return {
-				...p, error: `the palette lists no command with the exact title "${a.title}"${similar ? ' (only similar commands)' : ''}; nothing was run`,
+				...p, error: `the palette lists no command with the exact title "${a.title}"${a.id ? ` and the id ${a.id}` : ''}${similar ? ' (only similar commands)' : ''}; nothing was run`,
 				...(similar ? { similar: true } : {}),
 				hint: 'not listed: the command may not exist under that title, or its precondition is false right now (a language\'s commands, such as R: Source R File, are listed only while a file of that language is the active editor)',
 			};
@@ -71,13 +73,13 @@ export function paletteRun(session: string, title: string, opts: { dry?: boolean
 			...(dialogs.length ? { dialogs, note: 'the command opened a dialog: answer it with notifications.sh --click BUTTON' } : {}),
 		};
 	};
-	const r = inPage(session, fn, { title, dry: !!opts.dry, mod, watch: !!opts.watch });
+	const r = inPage(session, fn, { title, id: opts.id ?? '', dry: !!opts.dry, mod, watch: !!opts.watch });
 	// A command such as Developer: Reload Window tears the page down under the click.
 	if (!r.ok && r.cliFailed && /closed|destroyed|navigat/i.test(String(r.error))) {
 		log('palette-run.sh', session, title, 'the page went away');
 		return { ok: true, chosen: title, description: '', note: 'the page went away under the click: the window reloaded or closed (window.sh waits for a reload and lists the windows)' };
 	}
-	if (r.ok && !opts.dry) { log('palette-run.sh', session, title, [r.notification ? `toast ${r.notification}` : '', r.dialogs ? `dialog ${(r.dialogs as { message: string }[]).map(d => d.message).join(' | ')}` : ''].filter(Boolean).join('; ')); }
+	if (r.ok && !opts.dry) { log('palette-run.sh', session, opts.id ? `${title} (${opts.id})` : title, [r.notification ? `toast ${r.notification}` : '', r.dialogs ? `dialog ${(r.dialogs as { message: string }[]).map(d => d.message).join(' | ')}` : ''].filter(Boolean).join('; ')); }
 	return r;
 }
 
@@ -141,11 +143,11 @@ function openFile(session: string, file: string): Json {
 
 export const paletteCommands: Record<string, (argv: string[]) => Json | string> = {
 	'palette-run': argv => {
-		const p = parse(argv, ['session'], 1, ['dry-run']);
+		const p = parse(argv, ['session', 'id'], 1, ['dry-run']);
 		if (p.flags.help) { usage('palette-run.sh'); }
 		const title = p.rest[0];
 		if (!title) { throw new Exit(2, { ok: false, error: 'give the command title' }); }
-		return paletteRun(p.session, title, { dry: !!p.flags['dry-run'], watch: true });
+		return paletteRun(p.session, title, { dry: !!p.flags['dry-run'], watch: true, ...(p.flags.id ? { id: String(p.flags.id) } : {}) });
 	},
 	'open-file': argv => {
 		const p = parse(argv, ['session'], 1);

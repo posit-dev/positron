@@ -13,11 +13,52 @@ import { names } from './selectors.ts';
 
 function startSession(session: string, language: 'python' | 'r', name: string, timeout: number, answer = '', fresh = false): Json {
 	const word = language === 'r' ? 'R' : 'Python';
+	// Ready: a new console of this language is active, its input is there, nothing
+	// is running, and its "started." line shows (Ready moves focus, closing menus).
+	// A dialog (create a virtual environment?) holds start-up.
+	// runs in run-code
+	const wait: PageFn<{ lang: string; before: string[]; timeout: number; answer: string }> = async (page, a, lib) => {
+		const end = Date.now() + a.timeout * 1000;
+		const answered: string[] = [];
+		let id = '';
+		while (Date.now() < end) {
+			const c = await lib.consoles();
+			const fresh = c.tabs.map(t => t.id).filter(t => t.startsWith(a.lang + '-') && !a.before.includes(t));
+			// With one session there are no tabs; the active console is the new one.
+			id = fresh[0] ?? (c.tabs.length === 0 && c.active.startsWith(a.lang + '-') && !a.before.includes(c.active) ? c.active : '');
+			const ready = !!id && await page.evaluate(({ i, c }) => {
+				const inst = document.querySelector(`[data-testid="${c.instanceTestId}${i}"]`);
+				return !!inst?.querySelector(c.inputEditContext) && !document.querySelector(c.busy);
+			}, { i: id, c: lib.css.console }) && !(await lib.starting()).includes(id);
+			// The name as consoles() reads it: the tab's, or with one session (no tabs) its status line.
+			if (ready) { return { ok: true, sessionId: id, session: c.sessions.find(t => t.id === id)?.name || null, ...(answered.length ? { answered } : {}) }; }
+			const d = await lib.dialogs();
+			// With --answer, a dialog that holds start-up (create a virtual
+			// environment?) is answered with that button, and the wait goes on.
+			const answer = a.answer ? await lib.answerDialog(a.answer) : '';
+			if (answer) {
+				answered.push(`${answer} -> ${a.answer}`);
+				await lib.sleep(500);
+				continue;
+			}
+			if (d.length) { return { ok: false, sessionId: id || null, error: 'a dialog is waiting for an answer; run this again with --answer BUTTON (without --new) to answer it and wait for the console, or pass --answer from the start next time', dialogs: d }; }
+			await lib.sleep(500);
+		}
+		return { ok: false, sessionId: id || null, error: `the console was not ready within ${a.timeout} s` };
+	};
 	// A session started while another is still starting waits behind it, so
 	// wait for those first (bounded by --timeout), and say so if they never finish.
 	// runs in run-code
-	const idle: PageFn<{ timeout: number }> = async (_page, a, lib) => {
+	const idle: PageFn<{ timeout: number; answer: string }> = async (_page, a, lib) => {
 		const end = Date.now() + a.timeout * 1000;
+		// Rerun with --answer after a dialog held start-up: the venv prompt comes before its
+		// session exists, so note the sessions open (null when the Console view is hidden), then answer.
+		if (a.answer) {
+			const c = await lib.consoles();
+			const pre = c.inPage ? [...c.tabs.map(t => t.id), c.active].filter(Boolean) : null;
+			const answer = await lib.answerDialog(a.answer);
+			if (answer) { return { ok: true, answered: [`${answer} -> ${a.answer}`], pre }; }
+		}
 		let starting = await lib.starting();
 		while (starting.length && Date.now() < end) { await lib.sleep(500); starting = await lib.starting(); }
 		if (starting.length) { return { ok: false, error: `${starting.join(', ')} was still starting after ${a.timeout} s; a new session waits for it`, dialogs: await lib.dialogs() }; }
@@ -28,16 +69,33 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 		for (let i = 0; !c.inPage && i < 20; i++) { await lib.sleep(500); c = await lib.consoles(); }
 		return c.inPage ? { ok: true, ...c } : { ok: false, noConsoleView: true, error: 'the Console view is not shown, so the open sessions cannot be read' };
 	};
-	const before = withConsoleView(session, idle, { timeout });
+	const words = name.toLowerCase().split(/\s+/).filter(Boolean);
+	// --answer answers early only on a rerun; with --new it waits for the new session's dialog.
+	let before = withConsoleView(session, idle, { timeout, answer: fresh ? '' : answer });
 	if (!before.ok) { return before; }
+	const early = (before.answered ?? []) as string[];
+	if (early.length) {
+		log('start-session.sh', session, `answered ${early.join('; ')}`);
+		if (!before.pre) { return { ok: false, started: false, answered: early, error: 'the dialog was answered, but the Console view was hidden, so the session it held is not known; none other was started. List the sessions with panel.sh sessions' }; }
+		const r = inPage(session, wait, { lang: language, before: before.pre as string[], timeout, answer });
+		const answered = [...early, ...((r.answered ?? []) as string[])];
+		// A --name given as a path is not in the session's name.
+		const asked = /[\\/]/.test(name) || words.every(w => String(r.session ?? '').toLowerCase().includes(w));
+		if (!r.ok || asked) {
+			return { ok: r.ok, started: false, sessionId: r.sessionId ?? null, answered, ...(r.ok ? { session: r.session, note: `the dialog was answered and the ${word} session it held started; none other was started` } : { error: r.error, dialogs: r.dialogs }) };
+		}
+		// It held another session: start the one asked for.
+		before = withConsoleView(session, idle, { timeout, answer: '' });
+		if (!before.ok) { return { ...before, answered }; }
+		before.answered = answered;
+	}
 	// A workspace can have started one already (Python for a venv, R for .R
 	// files): report those rather than start a second, unless --new.
-	const words = name.toLowerCase().split(/\s+/).filter(Boolean);
 	const existing = (before.sessions as { id: string; name: string }[])
 		.filter(t => t.id.startsWith(language + '-') && words.every(w => t.name.toLowerCase().includes(w)));
 	if (existing.length && !fresh) {
 		return {
-			ok: true, started: false, sessionId: existing.length === 1 ? existing[0].id : null, ...(existing.length === 1 ? { session: existing[0].name } : {}),
+			ok: true, started: false, sessionId: existing.length === 1 ? existing[0].id : null, ...(existing.length === 1 ? { session: existing[0].name } : {}), ...(before.answered ? { answered: before.answered } : {}),
 			sessions: existing.map(t => `${t.name} (${t.id})`),
 			note: `${existing.length} ${word} session${existing.length > 1 ? 's are' : ' is'} already open; none was started. Pass --new to start another`,
 		};
@@ -112,45 +170,11 @@ function startSession(session: string, language: 'python' | 'r', name: string, t
 		return listed === false ? { ...r, error: `${r.error}: no ${word} interpreter was listed after waiting 30 s for interpreter discovery` } : r;
 	}
 	log('start-session.sh', session, String(chosen.runtime) + (chosen.picked ? ` (first of: ${[chosen.picked, ...(chosen.others as string[])].join('; ')})` : ''));
-	// Ready: a new console of this language is active, its input is there, nothing
-	// is running, and its "started." line shows (Ready moves focus, closing menus).
-	// A dialog (create a virtual environment?) holds start-up.
-	// runs in run-code
-	const wait: PageFn<{ lang: string; before: string[]; timeout: number; answer: string }> = async (page, a, lib) => {
-		const end = Date.now() + a.timeout * 1000;
-		const answered: string[] = [];
-		let id = '';
-		while (Date.now() < end) {
-			const c = await lib.consoles();
-			const fresh = c.tabs.map(t => t.id).filter(t => t.startsWith(a.lang + '-') && !a.before.includes(t));
-			// With one session there are no tabs; the active console is the new one.
-			id = fresh[0] ?? (c.tabs.length === 0 && c.active.startsWith(a.lang + '-') && !a.before.includes(c.active) ? c.active : '');
-			const ready = !!id && await page.evaluate(({ i, c }) => {
-				const inst = document.querySelector(`[data-testid="${c.instanceTestId}${i}"]`);
-				return !!inst?.querySelector(c.inputEditContext) && !document.querySelector(c.busy);
-			}, { i: id, c: lib.css.console }) && !(await lib.starting()).includes(id);
-			// The name as consoles() reads it: the tab's, or with one session (no tabs) its status line.
-			if (ready) { return { ok: true, sessionId: id, session: c.sessions.find(t => t.id === id)?.name || null, ...(answered.length ? { answered } : {}) }; }
-			const d = await lib.dialogs();
-			// With --answer, a dialog that holds start-up (create a virtual
-			// environment?) is answered with that button, and the wait goes on.
-			const answer = a.answer ? d.find(x => x.buttons.includes(a.answer)) : undefined;
-			if (answer) {
-				const box = page.locator(lib.css.dialog.box).filter({ visible: true }).filter({ hasText: answer.message });
-				await box.locator(lib.css.dialog.anyButton).filter({ hasText: new RegExp('^\\s*' + a.answer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }).first().click({ timeout: 3000 });
-				answered.push(`${answer.message} -> ${a.answer}`);
-				await lib.sleep(500);
-				continue;
-			}
-			if (d.length) { return { ok: false, sessionId: id || null, error: 'a dialog is waiting for an answer; answer it with notifications.sh --click BUTTON and the console goes on starting (run this again, without --new, to wait for it); --answer BUTTON answers it only when passed at the start', dialogs: d }; }
-			await lib.sleep(500);
-		}
-		return { ok: false, sessionId: id || null, error: `the console was not ready within ${a.timeout} s` };
-	};
 	const ids = [...(before.tabs as { id: string }[]).map(t => t.id), String(before.active)].filter(Boolean);
 	const r = inPage(session, wait, { lang: language, before: ids, timeout, answer });
 	if (r.answered) { log('start-session.sh', session, `answered ${(r.answered as string[]).join('; ')}`); }
-	return { ok: r.ok, started: true, runtime: chosen.runtime, ...(chosen.path ? { path: chosen.path } : {}), ...(chosen.picked ? { picked: chosen.picked, others: chosen.others } : {}), sessionId: r.sessionId ?? null, ...(r.ok ? { session: r.session, ...(r.answered ? { answered: r.answered } : {}) } : { error: r.error, dialogs: r.dialogs }) };
+	const answered = [...((before.answered ?? []) as string[]), ...((r.answered ?? []) as string[])];
+	return { ok: r.ok, started: true, runtime: chosen.runtime, ...(chosen.path ? { path: chosen.path } : {}), ...(chosen.picked ? { picked: chosen.picked, others: chosen.others } : {}), sessionId: r.sessionId ?? null, ...(answered.length ? { answered } : {}), ...(r.ok ? { session: r.session } : { error: r.error, dialogs: r.dialogs }) };
 }
 
 /**

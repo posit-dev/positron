@@ -46,7 +46,11 @@
 #                    --name) is open already
 #   --answer BUTTON  answer a dialog that holds start-up with this button, such
 #                    as "Not Now" for "Create a virtual environment for this
-#                    workspace?", and keep waiting for the console
+#                    workspace?", and keep waiting for the console. After a
+#                    run that failed on such a dialog, run it again with
+#                    --answer (without --new): it answers the dialog, waits
+#                    for the session the dialog held, and reports it (when
+#                    that session does not match --name, it goes on as usual)
 #
 # Before it opens the picker, it waits for any session still starting (up to
 # --timeout), since a new one would queue behind it. Right after launch the
