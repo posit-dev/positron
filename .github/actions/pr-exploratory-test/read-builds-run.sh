@@ -6,7 +6,7 @@
 
 # Reads a positron-builds run's latest attempt into a directory:
 #   run.json          the run (conclusion, run_attempt, ...)
-#   jobs.json         its jobs, each with its steps
+#   jobs.json         its jobs
 #   annotations.json  each broken job's failure annotation messages, by job id
 #
 # Usage: read-builds-run.sh <run id> <dir>
@@ -23,7 +23,7 @@ REPO=posit-dev/positron-builds
 mkdir -p "$DIR"
 gh api "repos/$REPO/actions/runs/$RUN_ID" > "$DIR/run.json"
 gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
-	--jq '.jobs[] | {id, name, conclusion, html_url, started_at, completed_at, steps: [.steps[]? | {name, number, status, conclusion}]}' \
+	--jq '.jobs[] | {id, name, conclusion, html_url, started_at, completed_at}' \
 	| jq -s . > "$DIR/jobs.json"
 
 annotations='{}'

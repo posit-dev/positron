@@ -6,25 +6,18 @@
 // Prints, as one JSON line, whether the dispatcher reruns a failed
 // positron-builds explore run once (retryDecision). Reads the files
 // read-builds-run.sh wrote to the directory given as the only argument, and
-// ELAPSED_MINUTES and MAX_ELAPSED_MINUTES from the environment.
+// STARTED (epoch seconds) and MAX_ELAPSED_MINUTES from the environment.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { retryDecision } from './lib.mjs';
 
-const dir = process.argv[2];
-const read = (name, fallback) => {
-	try {
-		return JSON.parse(readFileSync(join(dir, name), 'utf8'));
-	} catch {
-		return fallback;
-	}
-};
+const read = (name: string) => JSON.parse(readFileSync(join(process.argv[2], name), 'utf8'));
 
 console.log(JSON.stringify(retryDecision({
-	conclusion: read('run.json', {})?.conclusion ?? '',
-	jobs: read('jobs.json', []),
-	annotations: read('annotations.json', {}),
-	elapsedMinutes: Number(process.env.ELAPSED_MINUTES),
+	conclusion: read('run.json').conclusion ?? '',
+	jobs: read('jobs.json'),
+	annotations: read('annotations.json'),
+	elapsedMinutes: Math.floor((Date.now() / 1000 - Number(process.env.STARTED)) / 60),
 	maxElapsedMinutes: Number(process.env.MAX_ELAPSED_MINUTES),
 })));

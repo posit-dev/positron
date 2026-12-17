@@ -803,7 +803,7 @@ jobs:
       results: ${{ steps.collect.outputs.results }}
       scan_urls: ${{ steps.collect.outputs.scan_urls }}
       annotations: ${{ steps.run.outputs.annotations }}
-      # runner-lost or setup-timeout: why the builds run was rerun once; empty when it was not.
+      # true when the builds run lost its runner and was rerun once.
       retried: ${{ steps.retry.outputs.retried }}
     env:
       POSITRON_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -985,17 +985,18 @@ jobs:
           [ "$code" -eq 124 ] && echo "::warning::Still running after 165 minutes; cancelling it."
           exit 0
 
-      # The run finished. When its explore job broke for a GitHub reason, not
-      # the PR's (lib.mjs retryReason), its failed jobs are rerun once and
+      # The run finished. When GitHub lost its explore job's runner (lib.mjs
+      # lostRunnerOnly), its failed jobs are rerun once and
       # waited for again. The rerun is a new attempt of the same run, from the
       # same explore-run branch: it is deleted only at the end of this job, and
       # explore-lane.yml's sweep spares it while this run is going. Report
       # links and the handoff cache key carry the attempt, and everything after
       # the wait reads the run's latest attempt.
+      # The annotations say the runner was lost. A failed mint, such as the app
+      # lacking Checks access, only means no retry.
       - name: Mint a token for a retry
         if: steps.wait1.outputs.code == '0' || steps.wait2.outputs.code == '0' || steps.wait3.outputs.code == '0'
         id: retry-token
-        # A failed mint only means no retry.
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
@@ -1004,19 +1005,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: positron-builds
           permission-actions: write
-
-      # As for the read after the wait, allowed to fail: without it a lost
-      # runner is not told apart, and only a setup timeout is retried.
-      - name: Mint a token to read check annotations for a retry
-        if: steps.retry-token.outcome == 'success'
-        id: retry-checks-token
-        continue-on-error: true
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ secrets.POSITRON_BUILDS_DISPATCH_CLIENT_ID }}
-          private-key: ${{ secrets.POSITRON_BUILDS_DISPATCH_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: positron-builds
           permission-checks: read
 
       - name: Retry once if GitHub broke the run
@@ -1025,7 +1013,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.retry-token.outputs.token }}
-          CHECKS_TOKEN: ${{ steps.retry-checks-token.outputs.token }}
+          CHECKS_TOKEN: ${{ steps.retry-token.outputs.token }}
           RUN_ID: ${{ steps.dispatch.outputs.run_id }}
           STARTED: ${{ steps.start.outputs.epoch }}
           # The retry's wait (160 min) and the steps after it must fit in
@@ -1033,10 +1021,14 @@ jobs:
           MAX_ELAPSED_MINUTES: 170
         run: |
           set -euo pipefail
+          # Most runs pass; only a failed one is worth reading in full.
+          if [ "$(gh api "repos/posit-dev/positron-builds/actions/runs/$RUN_ID" --jq .conclusion)" != failure ]; then
+            echo "Not retrying: the run did not fail."
+            exit 0
+          fi
           dir="$RUNNER_TEMP/retry-check"
           bash .harness/.github/actions/pr-exploratory-test/read-builds-run.sh "$RUN_ID" "$dir"
-          decision=$(ELAPSED_MINUTES=$(( ($(date +%s) - STARTED) / 60 )) \
-            node .harness/.github/actions/pr-exploratory-test/retry-check.ts "$dir")
+          decision=$(node .harness/.github/actions/pr-exploratory-test/retry-check.ts "$dir")
           message=$(jq -r .message <<<"$decision")
           if [ "$(jq -r .retry <<<"$decision")" != true ]; then
             echo "$message"
@@ -1044,7 +1036,7 @@ jobs:
           fi
           attempt=$(jq -r .run_attempt "$dir/run.json")
           gh api -X POST "repos/posit-dev/positron-builds/actions/runs/$RUN_ID/rerun-failed-jobs" > /dev/null
-          echo "retried=$(jq -r .reason <<<"$decision")" >> "$GITHUB_OUTPUT"
+          echo "retried=true" >> "$GITHUB_OUTPUT"
           echo "::warning::$message"
           echo "Retried once: $message" >> "$GITHUB_STEP_SUMMARY"
           # Wait for the new attempt to show, so the wait does not see the old one complete.

@@ -136,7 +136,7 @@ inputs:
     required: false
     default: ""
   builds-retried:
-    description: "Comment mode: why the dispatcher already reran the failed builds run once (runner-lost or setup-timeout); empty when it did not"
+    description: "Comment mode: true when the dispatcher already reran the failed builds run once because GitHub lost the test machine"
     required: false
     default: ""
   scan-url:
