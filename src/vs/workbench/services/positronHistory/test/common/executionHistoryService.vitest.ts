@@ -235,6 +235,10 @@ class TestRuntimeSessionService implements IRuntimeSessionService {
 		throw new Error('Method not implemented.');
 	}
 
+	isInterpreterMissing(_runtime: ILanguageRuntimeMetadata): Promise<boolean> {
+		throw new Error('Method not implemented.');
+	}
+
 	pruneSuspendedSessions(): Promise<void> {
 		throw new Error('Method not implemented.');
 	}

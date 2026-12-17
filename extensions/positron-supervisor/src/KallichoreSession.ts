@@ -1100,7 +1100,9 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		const progressListener = this._restoreProgress.event(() => progressReceived = true);
 		let result;
 		try {
-			result = (await this._api.resumeSession(this.metadata.sessionId, { launch, background: true })).data;
+			// The client metadata names the interpreter, which may not be the one it suspended with.
+			result = (await this._api.resumeSession(this.metadata.sessionId,
+				{ launch, background: true, client_metadata: launch.client_metadata })).data;
 		} catch (err) {
 			progressListener.dispose();
 			this.onStateChange(positron.RuntimeState.Suspended, 'resume failed');

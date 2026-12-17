@@ -15,6 +15,7 @@ import { ExtHostRuntimeClientInstance } from './extHostClientInstance.js';
 import { ExtensionIdentifier, IExtensionDescription } from '../../../../platform/extensions/common/extensions.js';
 import { isUriComponents, URI, UriComponents } from '../../../../base/common/uri.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
+import { findLast } from '../../../../base/common/arraysFind.js';
 import { IPackageRepositoryRequest, IPackageRepositoryResponse, IRuntimeSessionMetadata, reviveRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { Dto, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
@@ -1641,8 +1642,9 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 
 		const sessionId = session.metadata.sessionId;
 
-		// Check to see if we already have this session
-		const existing = this._runtimeSessions.find(s => s.metadata.sessionId === sessionId);
+		// Check to see if we already have this session; a session restored
+		// again has a newer object.
+		const existing = findLast(this._runtimeSessions, s => s.metadata.sessionId === sessionId);
 		if (existing) {
 			return existing;
 		}
@@ -2006,7 +2008,7 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 		// The process of starting a session in Positron should have caused the
 		// runtime to be registered with the extension host, so we should be able
 		// to find it now.
-		const session = this._runtimeSessions.find(
+		const session = findLast(this._runtimeSessions,
 			session => session.metadata.sessionId === sessionId);
 		if (!session) {
 			throw new Error(`Session ID '${sessionId}' not found.`);

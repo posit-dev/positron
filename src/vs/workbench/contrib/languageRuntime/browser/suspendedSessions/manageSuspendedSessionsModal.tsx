@@ -33,10 +33,11 @@ import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../..
 import { describeSuspendStoreSpace, formatSize, suspendStoreSpace } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 import { MemoryUsageDropdown } from '../../../positronVariables/browser/components/memoryUsageDropdown.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './resumeMemoryCheck.js';
+import { chooseResumeInterpreter, IMissingInterpreterServices } from './missingInterpreterModal.js';
 import { buildSessionGroups, ISessionGroup, ISessionRow, SessionRowAction } from './suspendedSessionsModel.js';
 
 /** The services the dialog uses. */
-export interface IManageSuspendedSessionsServices extends IResumeMemoryServices {
+export interface IManageSuspendedSessionsServices extends IResumeMemoryServices, IMissingInterpreterServices {
 	readonly commandService: ICommandService;
 	readonly editorService: IEditorService;
 	readonly modalDialogsService: IPositronModalDialogsService;
@@ -291,6 +292,14 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		);
 	};
 
+	const remove = async (row: ISessionRow) => {
+		if (row.session) {
+			await services.commandService.executeCommand(DELETE_SESSION_COMMAND_ID, row.sessionId);
+		} else {
+			await services.suspendStoreService.deleteSuspendedSession(row.sessionId);
+		}
+	};
+
 	const perform = async (row: ISessionRow, action: SessionRowAction) => {
 		setPending(current => new Set(current).add(row.sessionId));
 		try {
@@ -299,33 +308,40 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 					await services.commandService.executeCommand(SUSPEND_SESSION_COMMAND_ID, row.sessionId);
 					break;
 				case 'resume':
-				case 'adopt':
+				case 'adopt': {
+					if (row.session && !row.notebookUri) {
+						await services.commandService.executeCommand(RESUME_SESSION_COMMAND_ID, row.sessionId);
+						break;
+					}
+					const saved = row.session?.runtimeMetadata ??
+						records.find(record => record.sessionId === row.sessionId)?.runtimeMetadata;
+					const runtime = saved && await chooseResumeInterpreter(services, saved, row.name);
+					if (runtime === 'delete') {
+						await remove(row);
+						break;
+					}
+					if ((saved && !runtime) || !await confirmResumeMemory(services, row.sessionId, row.name)) {
+						break;
+					}
 					if (row.notebookUri) {
 						// A notebook's session resumes in its notebook.
-						if (await confirmResumeMemory(services, row.sessionId, row.name)) {
-							await services.editorService.openEditor({ resource: row.notebookUri, options: { pinned: true } });
-							await services.runtimeSessionService.resumeNotebookSession(row.notebookUri, row.runtimeId);
-						}
-					} else if (row.session) {
-						await services.commandService.executeCommand(RESUME_SESSION_COMMAND_ID, row.sessionId);
-					} else if (await confirmResumeMemory(services, row.sessionId, row.name)) {
+						await services.editorService.openEditor({ resource: row.notebookUri, options: { pinned: true } });
+						await services.runtimeSessionService.resumeNotebookSession(row.notebookUri, row.runtimeId, runtime);
+					} else {
 						const record = await services.suspendStoreService.adoptSuspendedSession(row.sessionId);
 						await services.runtimeSessionService.restoreRuntimeSession(
 							record.runtimeMetadata, record.sessionMetadata, record.sessionName, true, true);
-						await services.runtimeSessionService.resumeSession(record.sessionId);
+						await services.runtimeSessionService.resumeSession(record.sessionId, runtime);
 					}
 					break;
+				}
 				case 'open':
 					await services.commandService.executeCommand('vscode.openFolder',
 						URI.parse(row.workspaceUri!), { forceNewWindow: true });
 					break;
 				case 'quit':
 				case 'delete':
-					if (row.session) {
-						await services.commandService.executeCommand(DELETE_SESSION_COMMAND_ID, row.sessionId);
-					} else {
-						await services.suspendStoreService.deleteSuspendedSession(row.sessionId);
-					}
+					await remove(row);
 					break;
 			}
 		} catch (err) {

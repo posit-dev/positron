@@ -3388,16 +3388,20 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * saved was suspended by the user, and stays suspended, unless all the
 	 * restored consoles are and nothing else is running: then the one
 	 * suspended last resumes in place of starting a new session. Empty windows
-	 * resume only the sessions Workbench suspended.
+	 * resume only the sessions Workbench suspended. A console whose
+	 * interpreter is no longer installed stays suspended.
 	 */
 	private async resumeSuspendedSessions() {
 		const emptyWindow = this._workspaceContextService.getWorkbenchState() === WorkbenchState.EMPTY;
 
 		// The restored sessions are sorted with the console in front first, so
 		// it starts resuming first.
-		const suspended = (await this.getRestoredSessions())
+		const restoredConsoles = (await this.getRestoredSessions())
 			.filter(restored => restored.metadata.sessionMode === LanguageRuntimeSessionMode.Console &&
 				this._runtimeSessionService.getSession(restored.metadata.sessionId)?.getRuntimeState() === RuntimeState.Suspended);
+		const missing = await Promise.all(restoredConsoles.map(restored =>
+			this._runtimeSessionService.isInterpreterMissing(restored.runtimeMetadata)));
+		const suspended = restoredConsoles.filter((_, i) => !missing[i]);
 		let sessionIds = suspended
 			.filter(restored => this._hostSuspendedSessionIds.has(restored.metadata.sessionId) ||
 				(!emptyWindow && !isSuspendedState(restored.sessionState)))

@@ -1308,9 +1308,19 @@ export interface IRuntimeSessionService {
 	 * Resume a suspended runtime session.
 	 *
 	 * @param sessionId The identifier of the session to resume.
+	 * @param runtime Another interpreter of the session's language to resume
+	 * it with, in place of the one it was suspended with.
 	 * @returns Resolves when the session is ready.
 	 */
-	resumeSession(sessionId: string): Promise<void>;
+	resumeSession(sessionId: string, runtime?: ILanguageRuntimeMetadata): Promise<void>;
+
+	/**
+	 * Whether a runtime's interpreter is known to be no longer installed.
+	 * False when its file system can't say.
+	 *
+	 * @param runtime The runtime to check.
+	 */
+	isInterpreterMissing(runtime: ILanguageRuntimeMetadata): Promise<boolean>;
 
 	/**
 	 * Resume the suspended session of a notebook: its session in this window,
@@ -1321,10 +1331,12 @@ export interface IRuntimeSessionService {
 	 *
 	 * @param notebookUri The URI of the notebook.
 	 * @param runtimeId The runtime the session must use; any when undefined.
+	 * @param runtime Another interpreter to resume the session with, as in
+	 * `resumeSession`.
 	 * @returns The ID of the resumed session, or undefined if there was none
 	 * to resume.
 	 */
-	resumeNotebookSession(notebookUri: URI, runtimeId?: string): Promise<string | undefined>;
+	resumeNotebookSession(notebookUri: URI, runtimeId?: string, runtime?: ILanguageRuntimeMetadata): Promise<string | undefined>;
 
 	/**
 	 * Delete the suspended notebook sessions that can't be resumed because

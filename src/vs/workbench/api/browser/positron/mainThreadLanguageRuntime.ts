@@ -2787,6 +2787,13 @@ export class MainThreadLanguageRuntime
 		const initialState = await this._proxy.$restoreLanguageRuntimeSession(runtimeMetadata,
 			sessionMetadata, sessionName);
 		const session = this.createSessionAdapter(initialState, runtimeMetadata, sessionMetadata);
+		// A session restored again, as when it resumes with another
+		// interpreter, replaces its adapter.
+		for (const [handle, existing] of this._sessions) {
+			if (existing.sessionId === sessionMetadata.sessionId) {
+				this._sessions.delete(handle);
+			}
+		}
 		this._sessions.set(initialState.handle, session);
 		return session;
 	}

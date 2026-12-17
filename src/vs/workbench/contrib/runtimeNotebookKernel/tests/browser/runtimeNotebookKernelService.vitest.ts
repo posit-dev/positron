@@ -262,6 +262,32 @@ describe('Positron - RuntimeNotebookKernelService', () => {
 		expect(runtimeSessionService.getNotebookSessionForNotebookUri(notebookDocument.uri)).toBe(session);
 	});
 
+	it('kernel follows a suspended session that resumes with another runtime, keeping the session', async () => {
+		notebookKernelService.selectKernelForNotebook(kernel, notebookDocument);
+		const { session } = await Event.toPromise(runtimeSessionService.onWillStartSession);
+		await waitForRuntimeState(session, RuntimeState.Ready);
+		await runtimeSessionService.suspendSession(session.sessionId, false);
+		const shutdown = vi.spyOn(runtimeSessionService, 'shutdownNotebookSession');
+		const startNew = vi.spyOn(runtimeSessionService, 'startNewRuntimeSession');
+
+		await runtimeSessionService.resumeNotebookSession(notebookDocument.uri, undefined, anotherRuntime);
+
+		const resumed = runtimeSessionService.getNotebookSessionForNotebookUri(notebookDocument.uri);
+		expect({
+			selected: notebookKernelService.getMatchingKernel(notebookDocument).selected?.id,
+			sessionId: resumed?.sessionId,
+			runtimeId: resumed?.runtimeMetadata.runtimeId,
+			shutdown: shutdown.mock.calls.length,
+			started: startNew.mock.calls.length,
+		}).toEqual({
+			selected: anotherKernel.id,
+			sessionId: session.sessionId,
+			runtimeId: anotherRuntime.runtimeId,
+			shutdown: 0,
+			started: 0,
+		});
+	});
+
 	it('kernel source action providers are registered', async () => {
 		// Get the kernel source actions for the notebook.
 		const kernelSourceActions = await notebookKernelService.getKernelSourceActions2(notebookDocument);

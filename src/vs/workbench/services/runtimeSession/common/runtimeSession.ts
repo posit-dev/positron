@@ -1499,7 +1499,7 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		return session.suspend(force);
 	}
 
-	async resumeSession(sessionId: string): Promise<void> {
+	async resumeSession(sessionId: string, runtime?: ILanguageRuntimeMetadata): Promise<void> {
 		// Join a resume in progress.
 		const pending = this._resumingSessionsBySessionId.get(sessionId);
 		if (pending) {
@@ -1512,24 +1512,84 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		if (session.getRuntimeState() !== RuntimeState.Suspended) {
 			throw new Error(`Session ${formatLanguageRuntimeSession(session)} is not suspended.`);
 		}
-		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)}`);
-		const resume = session.resume().then(() => { })
+		const resume = (runtime && runtime.runtimeId !== session.runtimeMetadata.runtimeId ?
+			this.resumeWithRuntime(session, runtime) : this.doResumeSession(session))
 			.finally(() => this._resumingSessionsBySessionId.delete(sessionId));
 		this._resumingSessionsBySessionId.set(sessionId, resume);
 		await resume;
 	}
 
-	resumeNotebookSession(notebookUri: URI, runtimeId?: string): Promise<string | undefined> {
+	/**
+	 * Resumes a suspended session with its own interpreter.
+	 */
+	private async doResumeSession(session: ILanguageRuntimeSession): Promise<void> {
+		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)}`);
+		await session.resume!();
+	}
+
+	/**
+	 * Resumes a suspended session with another interpreter of its language.
+	 * The session is restored again for the interpreter, keeping its ID, and
+	 * the new session object resumes.
+	 */
+	private async resumeWithRuntime(session: ILanguageRuntimeSession, runtime: ILanguageRuntimeMetadata): Promise<void> {
+		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)} ` +
+			`with ${formatLanguageRuntimeMetadata(runtime)}`);
+		const { sessionId, metadata } = session;
+		const sessionName = session.dynState.sessionName;
+		const oldRuntimeName = session.runtimeMetadata.runtimeName;
+		const name = sessionName.startsWith(oldRuntimeName) ?
+			runtime.runtimeName + sessionName.slice(oldRuntimeName.length) : sessionName;
+		const hasConsole = !!this._activeSessionsBySessionId.get(sessionId)?.hasConsole;
+
+		// The restore must not find the session as the notebook's session.
+		this.updateSessionMapsAfterExit(session);
+		try {
+			await this.restoreRuntimeSession(runtime, metadata, name, hasConsole,
+				this._foregroundSessionId === sessionId, false);
+		} finally {
+			if (this.getSession(sessionId) === session) {
+				// The restore failed; the session stays as it was.
+				if (isNotebookLanguageRuntimeSession(session)) {
+					this._notebookSessionsByNotebookUri.set(session.metadata.notebookUri, session);
+				} else {
+					this.addSessionToConsoleSessionMap(session);
+				}
+			} else {
+				session.dispose();
+			}
+		}
+		const restored = this.getSession(sessionId);
+		if (restored?.getRuntimeState() === RuntimeState.Suspended) {
+			await restored.resume!();
+		}
+	}
+
+	async isInterpreterMissing(runtime: ILanguageRuntimeMetadata): Promise<boolean> {
+		try {
+			const uri = await this._pathService.fileURI(runtime.runtimePath);
+			if (!this._fileService.hasProvider(uri)) {
+				return false;
+			}
+			await this._fileService.stat(uri);
+			return false;
+		} catch (err) {
+			return toFileOperationResult(err) === FileOperationResult.FILE_NOT_FOUND;
+		}
+	}
+
+	resumeNotebookSession(notebookUri: URI, runtimeId?: string, runtime?: ILanguageRuntimeMetadata): Promise<string | undefined> {
 		let pending = this._resumingNotebooksByNotebookUri.get(notebookUri);
 		if (!pending) {
-			pending = this.doResumeNotebookSession(notebookUri, runtimeId)
+			pending = this.doResumeNotebookSession(notebookUri, runtimeId, runtime)
 				.finally(() => this._resumingNotebooksByNotebookUri.delete(notebookUri));
 			this._resumingNotebooksByNotebookUri.set(notebookUri, pending);
 		}
 		return pending;
 	}
 
-	private async doResumeNotebookSession(notebookUri: URI, runtimeId: string | undefined): Promise<string | undefined> {
+	private async doResumeNotebookSession(notebookUri: URI, runtimeId: string | undefined,
+		runtime: ILanguageRuntimeMetadata | undefined): Promise<string | undefined> {
 		if (!this._notebookSessionsByNotebookUri.has(notebookUri)) {
 			const record = await this.takeStoredNotebookSession(notebookUri, runtimeId);
 			if (!record) {
@@ -1545,7 +1605,7 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		// The session may already be resuming, or have resumed, for a start
 		// that the restore joined.
 		if (session.getRuntimeState() === RuntimeState.Suspended || this._resumingSessionsBySessionId.has(session.sessionId)) {
-			await this.resumeSession(session.sessionId);
+			await this.resumeSession(session.sessionId, runtime);
 		}
 		return session.sessionId;
 	}

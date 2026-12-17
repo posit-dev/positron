@@ -2012,6 +2012,21 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(pruneStorage).toHaveBeenCalledWith([expect.objectContaining({ metadata: expect.objectContaining({ sessionId }) })]);
 		});
 
+		it('leaves a console suspended, and starts runtimes, when its interpreter is no longer installed', async () => {
+			const idle = saveConsole(RuntimeState.Idle, undefined, 'idle');
+			const suspended = saveConsole(RuntimeState.Suspended, undefined, 'suspended');
+			vi.spyOn(ctx.get(IRuntimeSessionService), 'isInterpreterMissing').mockResolvedValue(true);
+
+			const { phases, startRecommended, discovered } = openFolder();
+			await discovered;
+
+			const sessionService = ctx.get(IRuntimeSessionService);
+			expect([idle, suspended].map(id => sessionService.getSession(id)?.getRuntimeState()))
+				.toEqual([RuntimeState.Suspended, RuntimeState.Suspended]);
+			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
+			expect(startRecommended).toHaveBeenCalled();
+		});
+
 		it('resumes only the console suspended last when the user suspended them all', async () => {
 			const earlier = saveConsole(RuntimeState.Suspended, undefined, 'earlier');
 			const later = saveConsole(RuntimeState.Suspended, undefined, 'later');

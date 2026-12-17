@@ -1,0 +1,24 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.missing-interpreter {
+	display: flex;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size120);
+	white-space: normal;
+}
+
+.missing-interpreter p {
+	margin: 0;
+}
+
+.missing-interpreter .missing-interpreter-warning {
+	display: flex;
+	gap: var(--vscode-spacing-size60);
+}
+
+.missing-interpreter .missing-interpreter-warning .codicon {
+	color: var(--vscode-editorWarning-foreground);
+}

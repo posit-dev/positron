@@ -26,9 +26,9 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { ILanguageRuntimeCodeExecutedEvent } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { LANGUAGE_RUNTIME_SELECT_LEGACY_NOTEBOOK_RUNTIME_ID } from '../../languageRuntime/browser/languageRuntimeActions.js';
 import { isEqual } from '../../../../base/common/resources.js';
-import { isNotebookRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSession.js';
+import { isNotebookLanguageRuntimeSession, isNotebookRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSession.js';
 import { IPositronNotebookService } from '../../positronNotebook/browser/positronNotebookService.js';
-import { ResourceMap } from '../../../../base/common/map.js';
+import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
 import { POSITRON_NOTEBOOK_EDITOR_INPUT_ID } from '../../positronNotebook/common/positronNotebookCommon.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -49,6 +49,9 @@ export class RuntimeNotebookKernelService extends Disposable implements IRuntime
 
 	/** Map of pending kernel selections (notebook URI -> kernel ID) to start kernels that are not yet registered. */
 	private readonly _pendingKernelSelections = new ResourceMap<string>();
+
+	/** Notebooks whose kernel is being selected to match their session's runtime. */
+	private readonly _notebooksFollowingSession = new ResourceSet();
 
 	/**
 	 * Map of Positron notebook URIs whose selected kernel hasn't been started yet,
@@ -136,8 +139,31 @@ export class RuntimeNotebookKernelService extends Disposable implements IRuntime
 			}
 		});
 
+		// A notebook's session can start with another runtime, as when it
+		// resumes with another interpreter; select that runtime's kernel.
+		this._register(this._runtimeSessionService.onWillStartSession(({ session }) => {
+			if (!isNotebookLanguageRuntimeSession(session)) {
+				return;
+			}
+			const notebook = this._notebookService.getNotebookTextModel(session.metadata.notebookUri);
+			const selected = notebook && this.getSelectedKernel(notebook);
+			if (notebook && selected && selected.runtime.runtimeId !== session.runtimeMetadata.runtimeId) {
+				this._notebooksFollowingSession.add(notebook.uri);
+				try {
+					this._notebookKernelService.selectKernelForNotebook(this.getOrCreateKernel(session.runtimeMetadata), notebook);
+				} finally {
+					this._notebooksFollowingSession.delete(notebook.uri);
+				}
+			}
+		}));
+
 		// When a kernel is selected for a notebook, handle starting/stopping sessions.
 		this._register(this._notebookKernelService.onDidChangeSelectedNotebooks(async e => {
+			// The session already belongs to the new kernel.
+			if (this._notebooksFollowingSession.has(e.notebook)) {
+				return;
+			}
+
 			// Handle deselection of our kernel
 			if (isRuntimeKernelId(e.oldKernel)) {
 				// Clear any pending selection for this notebook

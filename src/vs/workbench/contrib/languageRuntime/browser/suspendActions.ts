@@ -15,7 +15,7 @@ import { getErrorMessage } from '../../../../base/common/errors.js';
 import { IAction, toAction } from '../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
-import { IRuntimeSuspendBlocker, IRuntimeSuspendCheck, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeService, IRuntimeSuspendBlocker, IRuntimeSuspendCheck, RuntimeRestoreAction, RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionService, MANAGE_SUSPENDED_SESSIONS_COMMAND_ID, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -23,6 +23,7 @@ import { describeSuspendStoreSpace, formatSize, ISuspendStoreSpace, suspendBytes
 import { IPositronMemoryUsageService } from '../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
 import { showManageSuspendedSessionsModal } from './suspendedSessions/manageSuspendedSessionsModal.js';
 import { confirmResumeMemory, IResumeMemoryServices } from './suspendedSessions/resumeMemoryCheck.js';
+import { chooseResumeInterpreter, IMissingInterpreterServices } from './suspendedSessions/missingInterpreterModal.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IPositronModalDialogsService } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -71,7 +72,7 @@ async function describeNoSpace({ suspendStoreService }: ISuspendServices, check:
 }
 
 /** The services the suspend actions use, taken before any await. */
-interface ISuspendServices extends IResumeMemoryServices {
+interface ISuspendServices extends IResumeMemoryServices, IMissingInterpreterServices {
 	readonly sessionService: IRuntimeSessionService;
 	readonly notificationService: INotificationService;
 	readonly quickInputService: IQuickInputService;
@@ -83,6 +84,8 @@ interface ISuspendServices extends IResumeMemoryServices {
 function getServices(accessor: ServicesAccessor): ISuspendServices {
 	return {
 		sessionService: accessor.get(IRuntimeSessionService),
+		runtimeSessionService: accessor.get(IRuntimeSessionService),
+		languageRuntimeService: accessor.get(ILanguageRuntimeService),
 		notificationService: accessor.get(INotificationService),
 		dialogService: accessor.get(IDialogService),
 		quickInputService: accessor.get(IQuickInputService),
@@ -211,11 +214,17 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 async function resumeSession(services: ISuspendServices, session: ILanguageRuntimeSession): Promise<IResumeResult> {
 	const name = session.dynState.sessionName;
 	const sessionId = session.sessionId;
+	const declined = { resumed: false, sessionId, message: localize('positron.suspend.resumeDeclined', "The user chose not to resume {0}.", name) };
 	try {
-		if (!await confirmResumeMemory(services, sessionId, name)) {
-			return { resumed: false, sessionId, message: localize('positron.suspend.resumeDeclined', "The user chose not to resume {0}.", name) };
+		const runtime = await chooseResumeInterpreter(services, session.runtimeMetadata, name);
+		if (runtime === 'delete') {
+			await services.commandService.executeCommand(DELETE_SESSION_COMMAND_ID, sessionId);
+			return { resumed: false, sessionId, message: localize('positron.suspend.resumeDeleted', "The interpreter of {0} is no longer installed, and the user chose to delete it.", name) };
 		}
-		await services.sessionService.resumeSession(sessionId);
+		if (!runtime || !await confirmResumeMemory(services, sessionId, name)) {
+			return declined;
+		}
+		await services.sessionService.resumeSession(sessionId, runtime);
 		return { resumed: true, sessionId };
 	} catch (err) {
 		const message = localize('positron.suspend.resumeFailed', "Could not resume {0}: {1}", name, getErrorMessage(err));
@@ -397,10 +406,10 @@ registerAction2(class extends Action2 {
 			title: localize2('positron.suspend.resumeSession', "Resume Interpreter Session..."),
 			category, f1: true, precondition: SUSPEND_ENABLED,
 			metadata: {
-				description: localize('positron.suspend.resumeSession.description', "Resume a suspended interpreter session: start a new process for it and restore its saved variables. Asks the user to confirm when resuming may not fit in the memory available."),
+				description: localize('positron.suspend.resumeSession.description', "Resume a suspended interpreter session: start a new process for it and restore its saved variables. Asks the user to confirm when resuming may not fit in the memory available, and to choose another interpreter or delete the session when its interpreter is no longer installed."),
 				agentCompatible: true,
 				...agentSessionIdArg('resume'),
-				returns: 'An object with resumed, sessionId, and message. resumed is true once the session is ready to run code; its saved variables may still be loading. When resumed is false, message explains why: the session is not suspended, the user declined, or the resume failed.',
+				returns: 'An object with resumed, sessionId, and message. resumed is true once the session is ready to run code; its saved variables may still be loading. When resumed is false, message explains why: the session is not suspended, the user declined, the user deleted it because its interpreter is no longer installed, or the resume failed.',
 			},
 		});
 	}
@@ -534,6 +543,7 @@ registerAction2(class extends Action2 {
 			commandService: accessor.get(ICommandService),
 			dialogService: accessor.get(IDialogService),
 			editorService: accessor.get(IEditorService),
+			languageRuntimeService: accessor.get(ILanguageRuntimeService),
 			memoryUsageService: accessor.get(IPositronMemoryUsageService),
 			modalDialogsService: accessor.get(IPositronModalDialogsService),
 			notificationService: accessor.get(INotificationService),

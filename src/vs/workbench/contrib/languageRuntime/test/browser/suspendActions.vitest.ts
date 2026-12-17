@@ -23,6 +23,7 @@ describe('Suspend actions', () => {
 	const ctx = createLightTestContainer()
 		.stub(IRuntimeSessionService, {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
 				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
 				checkSuspend: vi.fn(async () => { throw error; }),
@@ -48,6 +49,7 @@ describe('Suspend actions, without space for the session', () => {
 	const ctx = createLightTestContainer()
 		.stub(IRuntimeSessionService, {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
 				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
 				checkSuspend: vi.fn(async () => ({
@@ -78,6 +80,7 @@ describe('Suspend actions, without space in the suspend cache', () => {
 	const ctx = createLightTestContainer()
 		.stub(IRuntimeSessionService, {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
 				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
 				checkSuspend: vi.fn(async () => ({

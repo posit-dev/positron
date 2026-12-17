@@ -2880,6 +2880,65 @@ describe('Positron - RuntimeSessionService', () => {
 				.toEqual({ sessionId: 'stored', notebookSession: 'stored', resumed: true });
 		});
 
+		it('resumes a suspended console with another interpreter in place of its session object', async () => {
+			const session = await startConsole(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+			const onWillStart = vi.fn();
+			ctx.disposables.add(runtimeSessionService.onWillStartSession(onWillStart));
+
+			await runtimeSessionService.resumeSession(session.sessionId, anotherRuntime);
+
+			const resumed = runtimeSessionService.getSession(session.sessionId)!;
+			ctx.disposables.add(resumed);
+			expect({
+				replaced: resumed !== session,
+				runtimeId: resumed.runtimeMetadata.runtimeId,
+				resumed: resumed.getRuntimeState() !== RuntimeState.Suspended,
+				consoleSession: runtimeSessionService.getConsoleSessionForRuntime(anotherRuntime.runtimeId)?.sessionId,
+				oldRuntimeConsole: runtimeSessionService.getConsoleSessionForRuntime(runtime.runtimeId),
+				started: onWillStart.mock.calls.map(([e]) => [e.session === resumed, e.startMode, e.hasConsole]),
+			}).toEqual({
+				replaced: true,
+				runtimeId: anotherRuntime.runtimeId,
+				resumed: true,
+				consoleSession: session.sessionId,
+				oldRuntimeConsole: undefined,
+				started: [[true, RuntimeStartMode.Reconnecting, true], [true, RuntimeStartMode.Resuming, true]],
+			});
+		});
+
+		it('resumes a suspended notebook session with another interpreter', async () => {
+			const session = await startNotebook(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+
+			const sessionId = await runtimeSessionService.resumeNotebookSession(notebookUri, undefined, anotherRuntime);
+
+			const resumed = runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri);
+			expect({
+				sessionId,
+				notebookSession: resumed?.sessionId,
+				runtimeId: resumed?.runtimeMetadata.runtimeId,
+				resumed: resumed?.getRuntimeState() !== RuntimeState.Suspended,
+			}).toEqual({ sessionId: session.sessionId, notebookSession: session.sessionId, runtimeId: anotherRuntime.runtimeId, resumed: true });
+		});
+
+		it('keeps a suspended session as it was when it cannot be restored with another interpreter', async () => {
+			const session = await startConsole(runtime);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+			vi.spyOn(manager, 'restoreSession').mockRejectedValue(new Error('no'));
+
+			await expect(runtimeSessionService.resumeSession(session.sessionId, anotherRuntime)).rejects.toThrow('no');
+
+			expect({
+				session: runtimeSessionService.getSession(session.sessionId) === session,
+				state: session.getRuntimeState(),
+				consoleSession: runtimeSessionService.getConsoleSessionForRuntime(runtime.runtimeId) === session,
+			}).toEqual({ session: true, state: RuntimeState.Suspended, consoleSession: true });
+		});
+
 		it('resumes the suspended session of a notebook it starts', async () => {
 			const session = await startNotebook(runtime);
 			await waitForRuntimeState(session, RuntimeState.Ready);
