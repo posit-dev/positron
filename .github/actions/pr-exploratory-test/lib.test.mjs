@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTaskLine, coldStartAppArgs, relaunchText, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
+import { buildTaskLine, coldStartAppArgs, relaunchText, buildCostRecord, addCost, exploreTurnsUp, wrapUpTurn, renderCostFooter, buildShotsBaseUrl, parsePosIntEnv, parseGate, parseWindows, parseWeb, webHints, addedLinesByPath, webQuestion, renderWebRecord, settleWeb, WEB_HELPERS_FILE, WEB_HELPERS_MARKER, windowsByRule, windowsHelpersDecline, settleWindows, WINDOWS_HELPERS_FILE, cleanNote, windowsQuestion, renderGateSummary, renderStepSummary, renderSummaryTarget, exploreRepo, AUTO_RUN_MARKER, COMMENT_MARKER, runOutcome, turnCapWarning, parseTimeLimit, timeUpHook, WRAP_UP_MINUTES, renderPrComment, resolveDispatchOutcome, OUTDATED_HELPERS_REASON, failedStep, retryReason, retryDecision, SETUP_STEP, isProductPath, renderPrBody, GATE_ENVIRONMENT, parseNumstat, formatDiffStat, describeChange, mergeContext, takeStepSummary, environment, missingEnvWarning } from './lib.mjs';
 import { EXPLORE_TIME_UP } from '../../../.claude/skills/exploratory-test/renderer/pipeline.mjs';
 
 test('addCost sums two passes, keeps the first model, and treats a missing number as zero', () => {
@@ -576,6 +576,77 @@ test('renderPrComment says GitHub lost the test machine and to rerun', () => {
 	assert.match(body, /Only posit-dev org members can open this log\./);
 	assert.match(body, /\[View log \u2192\]\(https:\/\/x\/job\/2#step:19:1\)/);
 	assert.doesNotMatch(body, /Restore the handoff/);
+});
+
+/** A Windows run whose setup step hit its 30-minute limit, so scan and publish failed after it. */
+const SETUP_TIMEOUT_JOBS = LOST_RUNNER_JOBS.map(j => j.id !== 2 ? j : { ...j, steps: [
+	{ name: 'Select package manager', number: 18, status: 'completed', conclusion: 'success' },
+	{ name: SETUP_STEP, number: 19, status: 'completed', conclusion: 'failure' },
+	{ name: 'Compile Positron', number: 22, status: 'completed', conclusion: 'skipped' },
+] });
+const SETUP_TIMED_OUT = { 2: [`The action '${SETUP_STEP}' has timed out after 30 minutes.`] };
+
+test('retryReason retries a run whose explore job lost its runner', () => {
+	assert.equal(retryReason({ conclusion: 'failure', jobs: LOST_RUNNER_JOBS, annotations: LOST }), 'runner-lost');
+});
+
+test('retryReason retries a run whose setup step timed out', () => {
+	assert.equal(retryReason({ conclusion: 'failure', jobs: SETUP_TIMEOUT_JOBS, annotations: SETUP_TIMED_OUT }), 'setup-timeout');
+	// A step stopped at its limit may also show as timed out or cancelled, with no annotation read.
+	for (const conclusion of ['timed_out', 'cancelled']) {
+		const jobs = SETUP_TIMEOUT_JOBS.map(j => j.id !== 2 ? j : { ...j, steps: j.steps.map(s => s.name === SETUP_STEP ? { ...s, conclusion } : s) });
+		assert.equal(retryReason({ conclusion: 'failure', jobs }), 'setup-timeout');
+	}
+});
+
+test('retryReason does not retry a failure the PR can cause', () => {
+	// The setup step failed without timing out.
+	assert.equal(retryReason({ conclusion: 'failure', jobs: SETUP_TIMEOUT_JOBS, annotations: { 2: ['Process completed with exit code 1.'] } }), '');
+	// A timeout at a later step, such as the compile, can be the PR's.
+	const compile = SETUP_TIMEOUT_JOBS.map(j => j.id !== 2 ? j : { ...j, steps: [
+		{ name: SETUP_STEP, number: 19, status: 'completed', conclusion: 'success' },
+		{ name: 'Compile Positron', number: 22, status: 'completed', conclusion: 'failure' },
+	] });
+	assert.equal(retryReason({ conclusion: 'failure', jobs: compile, annotations: { 2: ["The action 'Compile Positron' has timed out after 30 minutes."] } }), '');
+	// No annotations: a lost runner cannot be told from a failure.
+	assert.equal(retryReason({ conclusion: 'failure', jobs: LOST_RUNNER_JOBS }), '');
+});
+
+test('retryReason needs every broken job to be one a GitHub problem explains', () => {
+	// Another job failed on its own.
+	const license = [{ id: 7, name: 'web-license', conclusion: 'failure', html_url: 'https://x/job/7', steps: [] }, ...LOST_RUNNER_JOBS];
+	assert.equal(retryReason({ conclusion: 'failure', jobs: license, annotations: LOST }), '');
+	// With both models, the second explore job failed for a reason of its own.
+	const both = [...LOST_RUNNER_JOBS, { id: 8, name: 'explore-windows (sonnet)', conclusion: 'failure', html_url: 'https://x/job/8', steps: [{ name: 'Compile Positron', number: 22, status: 'completed', conclusion: 'failure' }] }];
+	assert.equal(retryReason({ conclusion: 'failure', jobs: both, annotations: LOST }), '');
+	// Only scan failed: nothing GitHub broke.
+	assert.equal(retryReason({ conclusion: 'failure', jobs: LOST_RUNNER_JOBS.filter(j => j.id !== 2), annotations: LOST }), '');
+});
+
+test('retryReason retries only a failed run', () => {
+	for (const conclusion of ['success', 'cancelled', '', undefined]) {
+		assert.equal(retryReason({ conclusion, jobs: LOST_RUNNER_JOBS, annotations: LOST }), '');
+	}
+});
+
+test('retryDecision retries only while the dispatch job has time to wait again', () => {
+	const run = { conclusion: 'failure', jobs: LOST_RUNNER_JOBS, annotations: LOST, maxElapsedMinutes: 170 };
+	assert.deepEqual(retryDecision({ ...run, elapsedMinutes: 170 }), { retry: true, reason: 'runner-lost', message: 'GitHub lost the test machine, so the run\'s failed jobs are rerun once.' });
+	const late = retryDecision({ ...run, elapsedMinutes: 171 });
+	assert.equal(late.retry, false);
+	assert.equal(late.reason, 'runner-lost');
+	assert.match(late.message, /171 minutes have passed/);
+	assert.equal(retryDecision({ ...run, elapsedMinutes: NaN }).retry, false);
+	assert.deepEqual(retryDecision({ ...run, conclusion: 'success', elapsedMinutes: 10 }), { retry: false, reason: '', message: 'Not retrying: the run did not break for a GitHub reason.' });
+});
+
+test('renderPrComment says a failed run was already retried once', () => {
+	const failure = { ...failedStep(LOST_RUNNER_JOBS, LOST), repo: 'positron-builds' };
+	const body = renderPrComment({ state: '', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, os: 'windows', failure, retried: 'runner-lost' });
+	assert.match(body, /_Retried once automatically because GitHub lost the test machine\. The retry failed too\._\n\[View log/);
+	assert.match(renderPrComment({ state: 'job-timeout', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, os: 'windows', retried: 'setup-timeout' }), /because `Setup build environment` timed out\. The retry failed too/);
+	assert.doesNotMatch(renderPrComment({ state: '', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, failure }), /Retried/);
+	assert.doesNotMatch(renderPrComment({ state: '', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, failure, retried: 'bogus' }), /Retried/);
 });
 
 test('renderPrComment links the job when no step can be named', () => {

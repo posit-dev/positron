@@ -177,6 +177,7 @@ async function main() {
 		osNote: process.env.EXPLORE_OS_NOTE || '',
 		autoRun: process.env.AUTO_RUN === 'true',
 		failure,
+		retried: process.env.BUILDS_RETRIED || '',
 	});
 	const commentId = process.env.COMMENT_ID || '';
 	// A result replaces the running comment; an update while running edits it.

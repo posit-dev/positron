@@ -135,6 +135,10 @@ inputs:
     description: "Comment mode: JSON map of a broken builds job's id to its check-run annotation messages, to tell a lost runner from a real failure"
     required: false
     default: ""
+  builds-retried:
+    description: "Comment mode: why the dispatcher already reran the failed builds run once (runner-lost or setup-timeout); empty when it did not"
+    required: false
+    default: ""
   scan-url:
     description: "Comment mode: link to the scan result, when the run was blocked by it"
     required: false
@@ -262,6 +266,7 @@ runs:
         BUILDS_RUN_ATTEMPT: ${{ inputs.builds-run-attempt }}
         BUILDS_TOKEN: ${{ inputs.builds-token }}
         BUILDS_ANNOTATIONS: ${{ inputs.builds-annotations }}
+        BUILDS_RETRIED: ${{ inputs.builds-retried }}
         SCAN_URL: ${{ inputs.scan-url }}
         AUTO_RUN: ${{ inputs.auto-run }}
         # VERIFY is deliberately absent: it defaults on, a job-level env var still reaches it for

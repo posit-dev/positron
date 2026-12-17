@@ -978,8 +978,10 @@ function whyOs(os, note) {
  * never ran (the build failed first). `failure` is failedStep's answer for that
  * last case, so the comment names the step that broke and links its log; when
  * GitHub lost the test machine it says so, since rerunning is the fix.
+ * `retried` is the retryReason the dispatcher already reran the run for; a
+ * run that still failed says so.
  */
-export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
+export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false, retried = '' }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
 	const title = `**\u{1F50E} Exploratory testing**${headSha ? ` ${headSha.slice(0, 7)}` : ''}${osLabel ? ` \u00b7 ${osLabel}` : ''}`;
 	const run = `[View run \u2192](${runUrl})`;
@@ -1003,13 +1005,14 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 	if (state === 'outdated') {
 		return comment([`Not run: ${reason || OUTDATED_HELPERS_REASON}`, run]);
 	}
+	const retriedLine = Object.hasOwn(RETRY_REASONS, retried) ? [`_Retried once automatically because ${RETRY_REASONS[retried]}. The retry failed too._`] : [];
 	if (state === 'cancelled') {
-		return comment(['Cancelled before the agent produced a report.', run], autoRunNote('Started'));
+		return comment(['Cancelled before the agent produced a report.', ...retriedLine, run], autoRunNote('Started'));
 	}
 	if (state === 'job-timeout') {
 		// Any OS but Windows is the default, Linux.
 		const limit = os === 'windows' ? JOB_LIMIT_MINUTES.windows : JOB_LIMIT_MINUTES.linux;
-		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, run], autoRunNote('Started'));
+		return comment([`Stopped at the ${limit}-minute job limit before the agent produced a report.`, ...retriedLine, run], autoRunNote('Started'));
 	}
 	if (state === 'scan-failed') {
 		return comment(['The secret scan found a secret in the run output, so nothing was published.', scanUrl ? `[View scan job \u2192](${scanUrl})` : run], autoRunNote('Started'));
@@ -1032,7 +1035,7 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 							: failure ? `The run failed in \`${failure.job}\`, before the agent produced a report.`
 								: 'The run failed before the agent produced a report.';
 	const link = failure?.runnerLost ? 'log' : failure?.step ? 'failed step' : 'failed job';
-	return comment([why, failure ? `[View ${link} \u2192](${failure.url})` : run], autoRunNote('Started'));
+	return comment([why, ...retriedLine, failure ? `[View ${link} \u2192](${failure.url})` : run], autoRunNote('Started'));
 }
 
 /** Job conclusions that count as broken. A cancelled job counts only when no job failed or timed out. */
@@ -1056,19 +1059,96 @@ export function failedStep(jobs, annotations = {}) {
 	if (!job) {
 		return null;
 	}
-	const steps = job.steps ?? [];
-	const lastDone = steps.findLastIndex(s => s.conclusion);
-	const step = steps.find(s => s.conclusion === 'failure')
-		?? steps.find(s => s.conclusion === 'timed_out' || s.conclusion === 'cancelled')
-		?? steps.find(s => s.status === 'in_progress')
-		?? steps.slice(lastDone + 1).find(s => !s.conclusion);
+	const step = brokenStep(job);
 	const failure = step
 		? { job: job.name, step: step.name, url: `${job.html_url}#step:${step.number}:1` }
 		: { job: job.name, step: '', url: job.html_url };
-	if ((annotations?.[job.id] ?? []).some(m => RUNNER_LOST.test(String(m)))) {
+	if (saysRunnerLost(job, annotations)) {
 		failure.runnerLost = true;
 	}
 	return failure;
+}
+
+/** The step a broken job stopped at, as failedStep picks it; undefined when none can be named. */
+function brokenStep(job) {
+	const steps = job.steps ?? [];
+	const lastDone = steps.findLastIndex(s => s.conclusion);
+	return steps.find(s => s.conclusion === 'failure')
+		?? steps.find(s => s.conclusion === 'timed_out' || s.conclusion === 'cancelled')
+		?? steps.find(s => s.status === 'in_progress')
+		?? steps.slice(lastDone + 1).find(s => !s.conclusion);
+}
+
+/** Whether a job's annotations (by job id, as failedStep takes them) say GitHub lost its runner. */
+function saysRunnerLost(job, annotations) {
+	return (annotations?.[job.id] ?? []).some(m => RUNNER_LOST.test(String(m)));
+}
+
+/** The explore and explore-windows jobs of positron-builds' explore-pr.yml, one per model. */
+const EXPLORE_JOB = /^explore(-windows)? \(/;
+
+/** The jobs that run after an explore job and break when it does, so they are rerun with it. */
+const AFTER_EXPLORE_JOB = /^(scan|publish) \(/;
+
+/** The Windows explore job's setup step. positron-builds limits it to 30 minutes, and it takes about 15 when the runner is healthy. */
+export const SETUP_STEP = 'Setup build environment';
+
+/** GitHub's annotation when a step ran past its own timeout-minutes. */
+const STEP_TIMED_OUT = /has timed out after \d+ minutes/i;
+
+/** What each retry reason means, for the log and the PR comment. */
+export const RETRY_REASONS = {
+	'runner-lost': 'GitHub lost the test machine',
+	'setup-timeout': `\`${SETUP_STEP}\` timed out`,
+};
+
+/**
+ * Why a positron-builds explore run broke for a GitHub reason and not the PR's,
+ * so it is worth one automatic rerun of its failed jobs: `runner-lost` when an
+ * explore job's annotations say GitHub lost its runner, `setup-timeout` when it
+ * stopped at the time limit of SETUP_STEP. '' otherwise. Every broken explore
+ * job must have broken one of those ways, and any other broken job must be a
+ * scan or publish job, which an explore job takes down with it: a compile or
+ * test failure can be the PR's fault and is never retried. `conclusion` is the
+ * run's; only a failed run is retried. `jobs` and `annotations` are as
+ * failedStep takes them, with each job's steps.
+ */
+export function retryReason({ conclusion, jobs, annotations = {} }) {
+	if (conclusion !== 'failure') {
+		return '';
+	}
+	const broken = (jobs ?? []).filter(j => BROKEN_JOB.includes(j.conclusion));
+	const explore = broken.filter(j => EXPLORE_JOB.test(j.name ?? ''));
+	if (!explore.length || broken.some(j => !EXPLORE_JOB.test(j.name ?? '') && !AFTER_EXPLORE_JOB.test(j.name ?? ''))) {
+		return '';
+	}
+	const reasons = explore.map(job => {
+		if (saysRunnerLost(job, annotations)) {
+			return 'runner-lost';
+		}
+		const step = brokenStep(job);
+		const timedOut = step?.conclusion === 'timed_out' || step?.conclusion === 'cancelled'
+			|| (annotations?.[job.id] ?? []).some(m => STEP_TIMED_OUT.test(String(m)));
+		return step?.name === SETUP_STEP && timedOut ? 'setup-timeout' : '';
+	});
+	return reasons.includes('') ? '' : reasons[0];
+}
+
+/**
+ * Whether the dispatcher reruns a failed explore run once, and the line its log
+ * gives for it. A run with a retryReason is rerun only when at most
+ * `maxElapsedMinutes` of the dispatch job have passed, so the rerun's wait still
+ * fits in the job's own time limit.
+ */
+export function retryDecision({ conclusion, jobs, annotations, elapsedMinutes, maxElapsedMinutes }) {
+	const reason = retryReason({ conclusion, jobs, annotations });
+	if (!reason) {
+		return { retry: false, reason: '', message: 'Not retrying: the run did not break for a GitHub reason.' };
+	}
+	if (!(elapsedMinutes <= maxElapsedMinutes)) {
+		return { retry: false, reason, message: `Not retrying although ${RETRY_REASONS[reason]}: ${elapsedMinutes} minutes have passed, and a retry needs it to be at most ${maxElapsedMinutes}.` };
+	}
+	return { retry: true, reason, message: `${RETRY_REASONS[reason]}, so the run's failed jobs are rerun once.` };
 }
 
 /**
