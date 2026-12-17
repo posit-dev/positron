@@ -23,7 +23,7 @@ import { resolveFiles, linkFiles, linkFilePaths, renderFileViewers, renderTestFi
 import { CARD_FILE, CARD_HEIGHT, CARD_WIDTH, writeCard } from './og-card.mjs';
 import { readKnownIssues } from '../agents/finish.mjs';
 import { findingIssues, fixLabel, issueLink, renderCopyButton, renderFeedbackRow, renderIssueBlock, renderIssueButton, renderLinkButton, renderPromptBlock } from './card-actions.mjs';
-import { bugCounts, capitalize, ICON, logFile, REPO_URL, SEVERITY_LABEL, statusWord } from './page-common.mjs';
+import { bugCounts, capitalize, ICON, issueUrl, logFile, REPO_URL, SEVERITY_LABEL, statusWord } from './page-common.mjs';
 import { BOOT_SCRIPT, CODE_CHIP_SCRIPT, COPY_SCRIPT, FEEDBACK_SCRIPT, FILE_FLASH_SCRIPT, HEADER_ACTIONS, ISSUE_SCRIPT, KI_LIST_SCRIPT, KI_SCRIPT, LINK_SCRIPT, PAGE_SCRIPT } from './page-scripts.mjs';
 
 // The skill that writes these reports. A source link rather than a docs page,
@@ -183,7 +183,7 @@ function renderAgents(report) {
  */
 function kiNum(n, refs) {
 	const issue = refs?.byNumber.get(n);
-	return `<a class="ki-num" href="${REPO_URL}/${issue?.kind === 'pr' ? 'pull' : 'issues'}/${Number(n)}" target="_blank" rel="noopener"${kiData(issue, refs)}>#${Number(n)}</a>`;
+	return `<a class="ki-num" href="${escapeHtml(issueUrl(n, issue))}" target="_blank" rel="noopener"${kiData(issue, refs)}>#${Number(n)}</a>`;
 }
 
 /** What the preview card shows, as escaped data attributes; empty for a number the run did not fetch. */
@@ -691,7 +691,7 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 	const { rowId } = coverageOrder(report.coverage);
 	// Hidden sources the script copies into its panel as they are, so every
 	// title and scenario name is escaped here.
-	const item = (issue, meta) => `<div class="ki-lc-it"><a class="ki-lc-n" href="${REPO_URL}/issues/${Number(issue.number)}" target="_blank" rel="noopener">#${Number(issue.number)}</a>`
+	const item = (issue, meta) => `<div class="ki-lc-it"><a class="ki-lc-n" href="${escapeHtml(issueUrl(issue.number, issue))}" target="_blank" rel="noopener">#${Number(issue.number)}</a>`
 		+ `<span>${escapeHtml(issue.title)}<span class="ki-lc-m">${kiState(issue)} &middot; ${meta}</span></span></div>`;
 	const list = (id, heading, items) => items.length ? `<div class="ki-list" id="${id}" hidden><div class="ki-lc-h">${heading}</div>${items.join('')}</div>` : '';
 	const quote = row => `&ldquo;${row.scenarioHtml}&rdquo;`;
@@ -702,7 +702,7 @@ function renderLinkedIssues(report, ki, noFindings = false, demoted = []) {
 		const sev = severity in SEVERITY_RANK ? `<span class="ki-sev ki-sev-${severity}" aria-hidden="true"></span>${severity[0].toUpperCase()}${severity.slice(1)}` : '';
 		const ev = rows.length && rowId.has(rows[0]) ? `<a class="ki-ev" href="#${rowId.get(rows[0])}">View evidence</a>` : '';
 		const meta = [sev, state, source, ev].filter(Boolean).join(' &middot; ');
-		return `<div class="ki-lc-it"><a class="ki-lc-n" href="${REPO_URL}/issues/${Number(issue.number)}" target="_blank" rel="noopener">#${Number(issue.number)}</a>`
+		return `<div class="ki-lc-it"><a class="ki-lc-n" href="${escapeHtml(issueUrl(issue.number, issue))}" target="_blank" rel="noopener">#${Number(issue.number)}</a>`
 			+ `<span>${escapeHtml(issue.title)}<span class="ki-lc-m">${meta}</span></span></div>`;
 	};
 	const matched = ds => {

@@ -31,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const DEFAULT_REPO = 'posit-dev/positron';
+// Issues the team keeps off the public repo live here; a PR can fix one.
+const SIBLING_REPOS = { 'posit-dev/positron': ['posit-dev/positron-builds'] };
 // Mentions past this many are noise for a brief, and cost the explorer reading time.
 const MAX_MENTIONS = 20;
 const MAX_REFS = 10;
@@ -49,46 +51,82 @@ const SEVERITY_RANK = { major: 0, moderate: 1, minor: 2 };
  * (`Fixes #12`, `closes posit-dev/positron#12`, or a full issue URL), and the
  * ones that do not close it (`Addresses #12`, `Implements #12`). `Part of`
  * and `toward` are left out: they name an umbrella issue, not this PR's work.
- * Refs to other repos are left out: the run cannot check them. With
- * `closingOnly`, only the keywords that close the issue (fix, close, resolve).
+ * Refs to a sibling repo count (see `siblingRefs`); other repos are left out:
+ * the run cannot check them. With `closingOnly`, only the keywords that close
+ * the issue (fix, close, resolve).
  */
 export function closingRefs(body, repo = DEFAULT_REPO, { closingOnly = false } = {}) {
+	return [...closingTargets(body, repo, { closingOnly }).keys()];
+}
+
+/**
+ * The closing and referenced numbers that point at a sibling repo, as number
+ * to repo. A number the body also names in `repo` stays there.
+ */
+export function siblingRefs(body, repo = DEFAULT_REPO) {
+	const all = new Map();
+	for (const targets of [closingTargets(body, repo), referencedTargets(body, repo)]) {
+		for (const [n, r] of targets) {
+			if (!all.has(n) || r === repo) { all.set(n, r); }
+		}
+	}
+	return new Map([...all].filter(([, r]) => r !== repo));
+}
+
+function closingTargets(body, repo, { closingOnly = false } = {}) {
 	const text = String(body ?? '');
-	const out = new Set();
+	const out = new Map();
 	const ref = String.raw`(?:#\d+|[\w.-]+\/[\w.-]+#\d+|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)`;
 	const verbs = String.raw`fix(?:e[sd])?|close[sd]?|resolve[sd]?` + (closingOnly ? '' : String.raw`|address(?:e[sd])?|implement(?:s|ed)?`);
 	const re = new RegExp(String.raw`\b(?:${verbs})\b:?\s+(${ref}(?:(?:\s*,\s*|\s+and\s+)${ref})*)`, 'gi');
 	for (const m of text.matchAll(re)) {
 		for (const r of m[1].matchAll(new RegExp(ref, 'g'))) {
-			const n = sameRepoNumber(r[0], repo);
-			if (n) { out.add(n); }
+			addTarget(out, r[0], repo);
 		}
 	}
-	return [...out];
+	return out;
 }
 
-/** Every same-repo issue or PR number a body names, closing or not. */
+/** Every same-repo or sibling issue or PR number a body names, closing or not. */
 export function referencedNumbers(body, repo = DEFAULT_REPO) {
+	return [...referencedTargets(body, repo).keys()];
+}
+
+function referencedTargets(body, repo) {
 	const text = String(body ?? '').replace(/```[\s\S]*?```/g, '');
-	const out = new Set();
+	const out = new Map();
 	for (const m of text.matchAll(/(?<![\w&/])#(\d+)\b|\b[\w.-]+\/[\w.-]+#\d+\b|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+/g)) {
-		const n = sameRepoNumber(m[0], repo);
-		if (n) { out.add(n); }
+		addTarget(out, m[0], repo);
 	}
-	return [...out];
+	return out;
+}
+
+/** Adds a ref's number and repo; a number already seen in `repo` keeps it. */
+function addTarget(out, ref, repo) {
+	const t = refTarget(ref, repo, SIBLING_REPOS[repo.toLowerCase()] ?? []);
+	if (t && (!out.has(t.n) || t.repo === repo)) { out.set(t.n, t.repo); }
 }
 
 function sameRepoNumber(ref, repo) {
+	return refTarget(ref, repo)?.n ?? null;
+}
+
+/** The ref's number and repo, when it is `repo` or one of `siblings`; else null. */
+function refTarget(ref, repo, siblings = []) {
+	const pick = (owner, n) => {
+		const r = [repo, ...siblings].find(x => x.toLowerCase() === owner.toLowerCase());
+		return r ? { n: Number(n), repo: r } : null;
+	};
 	const url = /github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)/.exec(ref);
 	if (url) {
-		return url[1].toLowerCase() === repo.toLowerCase() ? Number(url[2]) : null;
+		return pick(url[1], url[2]);
 	}
 	const full = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
 	if (full) {
-		return full[1].toLowerCase() === repo.toLowerCase() ? Number(full[2]) : null;
+		return pick(full[1], full[2]);
 	}
 	const bare = /#(\d+)/.exec(ref);
-	return bare ? Number(bare[1]) : null;
+	return bare ? { n: Number(bare[1]), repo } : null;
 }
 
 // Positron's issue template opens on these; they say nothing about the bug.
@@ -416,12 +454,13 @@ export async function fetchKnownIssues(pr, repo = DEFAULT_REPO, { auth = token()
 	const fixes = new Set(closingRefs(pull.body, repo));
 	const closes = new Set(closingRefs(pull.body, repo, { closingOnly: true }));
 	const refs = referencedNumbers(pull.body, repo).filter(n => n !== pr);
+	const siblings = siblingRefs(pull.body, repo);
 	const q = encodeURIComponent(`repo:${repo} is:issue ${pr}`);
 	const search = await github(`/search/issues?q=${q}&per_page=${MAX_MENTIONS}`, auth);
 	const found = new Map((search.items ?? []).filter(i => !i.pull_request).map(i => [i.number, i]));
-	for (const n of [...new Set([...fixes, ...refs])].filter(n => !found.has(n)).slice(0, MAX_REFS)) {
+	for (const n of [...new Set([...fixes, ...refs])].filter(n => !found.has(n) || siblings.has(n)).slice(0, MAX_REFS)) {
 		try {
-			found.set(n, await github(`/repos/${repo}/issues/${n}`, auth));
+			found.set(n, await github(`/repos/${siblings.get(n) ?? repo}/issues/${n}`, auth));
 		} catch (err) {
 			console.warn(`known-issues: skipped #${n}: ${err.message}`);
 		}

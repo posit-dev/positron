@@ -10,7 +10,7 @@
 import { isWebRun, parseSystemLine } from '../shared/ledger.mjs';
 import { escapeHtml, escapeRegExp } from '../shared/text.mjs';
 import { promptFilesSection, filesNamedIn, fileSource, shownName } from './repro-files.mjs';
-import { absolutePath, capitalize, countText, escapeLoneTildes, ICON, logFile, REPO_URL, safeLinks, SEVERITY_LABEL, statusWord } from './page-common.mjs';
+import { absolutePath, capitalize, countText, escapeLoneTildes, ICON, issueUrl, logFile, REPO_URL, safeLinks, SEVERITY_LABEL, statusWord } from './page-common.mjs';
 
 /**
  * A finding's Evidence as list items. `where` places a path beside the report;
@@ -114,13 +114,13 @@ function buildAgentPrompt(f, report, options = {}) {
 	const dupes = new Set((f.dupes ?? []).map(d => d.issue));
 	const issueLine = n => {
 		const issue = options.ki?.byNumber.get(n);
-		return `- ${REPO_URL}/issues/${Number(n)}${issue ? ` (${issue.state === 'closed' ? 'closed' : 'open'}): ${issue.title}` : ''}`;
+		return `- ${issueUrl(n, issue)}${issue ? ` (${issue.state === 'closed' ? 'closed' : 'open'}): ${issue.title}` : ''}`;
 	};
 	const { matches, wontFix } = findingIssues(f, options.ki, options.refs);
 	section('Possible duplicates', matches.filter(n => dupes.has(n)).map(issueLine).join('\n'));
 	section('Related issues', matches.filter(n => !dupes.has(n)).map(issueLine).join('\n'));
 	// A match on a not-planned issue: check it was not judged intended before fixing.
-	section('Closed as not planned', wontFix.map(n => `- ${REPO_URL}/issues/${Number(n)}`).join('\n'));
+	section('Closed as not planned', wontFix.map(n => `- ${issueUrl(n, options.ki?.byNumber.get(n))}`).join('\n'));
 	section('Observed', capitalize(t.observed));
 	section('Expected', capitalize(t.expected));
 	section('Preconditions', t.preconditions.length === 1

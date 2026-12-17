@@ -7,22 +7,29 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildKnownIssuesBrief, closingRefs, duplicateTarget, extractSummary, fetchRefs, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
+import { buildKnownIssuesBrief, closingRefs, siblingRefs, duplicateTarget, extractSummary, fetchRefs, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
 import { parseLedger } from './shared/ledger.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
-test('closingRefs reads the keywords for the work a PR does, for this repo only', () => {
+test('closingRefs reads the keywords for the work a PR does, for this repo and positron-builds only', () => {
 	const body = [
 		'Fixes #12, #13 and #14',
 		'closes posit-dev/positron#20',
 		'Resolved: https://github.com/posit-dev/positron/issues/30',
 		'fixes other/repo#40',
+		'Fixes https://github.com/posit-dev/positron-builds/issues/1614',
 		'Related to #50',
 		'This prefixes #60',
 		'Addresses #70 for R.',
 		'Implements #71, part of #72, towards #73',
 	].join('\n');
-	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [12, 13, 14, 20, 30, 70, 71]);
+	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [12, 13, 14, 20, 30, 70, 71, 1614]);
+});
+
+test('siblingRefs names the refs that point at positron-builds; a number also named in this repo stays here', () => {
+	const body = 'Fixes https://github.com/posit-dev/positron-builds/issues/1614 and posit-dev/positron-builds#7. See #7, other/repo#9.';
+	assert.deepEqual([...siblingRefs(body)], [[1614, 'posit-dev/positron-builds']]);
+	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [7, 1614]);
 });
 
 test('formatSearch lists issues and PRs with their state, quotes titles, and says when nothing matched', () => {

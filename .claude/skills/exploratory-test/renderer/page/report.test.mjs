@@ -20,7 +20,7 @@ import { parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { modelDisplayName, safeUrl } from '../shared/text.mjs';
 import { osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
 import { REPORT_CSS } from './report-css.mjs';
-import { skillVersion } from './page-common.mjs';
+import { issueUrl as issuePageUrl, skillVersion } from './page-common.mjs';
 import { reportFromJson } from './report-json.mjs';
 import { checkScenes } from '../shared/scene-check.mjs';
 import { withLogsRun } from '../shared/tmp-dirs.mjs';
@@ -2413,4 +2413,11 @@ test('an Intended row with only a Dupe? or Similar? match shows the dash on the 
 	assert.doesNotMatch(rowText(html, 1), /13500|Dupe|Similar|Related/);
 	assert.deepEqual(kiCells(card(html, 1)), []);
 	assert.doesNotMatch(card(html, 1), /13500/);
+});
+
+test('issueUrl links an issue to its own repo, and a bare number to positron', () => {
+	assert.equal(issuePageUrl(1614, { url: 'https://github.com/posit-dev/positron-builds/issues/1614' }), 'https://github.com/posit-dev/positron-builds/issues/1614');
+	assert.equal(issuePageUrl(12, undefined), 'https://github.com/posit-dev/positron/issues/12');
+	assert.equal(issuePageUrl(13, { kind: 'pr' }), 'https://github.com/posit-dev/positron/pull/13');
+	assert.equal(issuePageUrl(14, { url: 'javascript:alert(1)' }), 'https://github.com/posit-dev/positron/issues/14');
 });
