@@ -91,6 +91,7 @@ import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
 // --- Start Positron ---
 import './media/positronGettingStarted.css';
 import { PositronReactRenderer } from '../../../../base/browser/positronReactRenderer.js';
+import { mainWindow } from '../../../../base/browser/window.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { createPositronWelcomePage } from './positronWelcomePage/positronWelcomePage.js';
@@ -947,7 +948,8 @@ export class GettingStartedPage extends EditorPane {
 	private updatePanelForWalkthrough() {
 		if (this.isShowingWalkthrough()) {
 			// Before the editor part has its size, the grid would remember a full-height panel.
-			const editorLaidOut = this.layoutService.isVisible(Parts.EDITOR_PART) && this.layoutService.getSize(Parts.EDITOR_PART).height > 0;
+			// The panel is in the main window only, so a walkthrough in another window gains nothing.
+			const editorLaidOut = this.window === mainWindow && this.layoutService.isVisible(Parts.EDITOR_PART, mainWindow) && this.layoutService.getSize(Parts.EDITOR_PART).height > 0;
 			if (this.walkthroughPanel === 'untouched' && editorLaidOut && this.isStackedLayout() && this.layoutService.isVisible(Parts.PANEL_PART)) {
 				this.walkthroughPanel = 'hidden';
 				this.layoutService.setPartHidden(true, Parts.PANEL_PART);
