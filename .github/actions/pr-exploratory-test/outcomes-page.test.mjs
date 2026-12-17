@@ -17,7 +17,7 @@ const NOW = new Date('2026-10-14T12:00:00Z');
 const preview = extra => ({ title: 'Plots: <one> name', author: 'someone', state: 'merged', date: '2026-10-03T09:00:00Z', additions: 38, deletions: 12, files: 3, desc: 'Fixes the thing.', ...extra });
 const render = rows => renderOutcomesPage(rows, { now: NOW });
 // Visible text only (not screen-reader-only text), with tags dropped and the entities used here undone.
-const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<p class="ev-none" hidden>[^<]*<\/p>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
+const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<p class="ev-none" hidden>[^<]*<\/p>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<span class="am off">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
 	.replace(/&middot;/g, '~').replace(/&ndash;/g, '-').replace(/&divide;/g, '/').replace(/&mdash;/g, '--').replace(/&#39;/g, '\'').replace(/\s+/g, ' ');
 // The markup, without the embedded rows and the script's copy of the view.
 const markup = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -572,7 +572,7 @@ const weekly = [
 	...[...Array(3)].map(() => at('fixed-in-pr', '2026-09-29', { severity: 'moderate', run: '4', pr: 4 })), at('not-fixed', '2026-09-30', { run: '4', pr: 4 }),
 	at('fixed-in-pr', '2026-10-06', { run: '5', pr: 5 }), ...[...Array(3)].map(() => at('pending', '2026-10-07', { run: '6', pr: 6, severity: 'moderate' })), at('unclear', '2026-10-08', { run: '6', pr: 6 }),
 ];
-const readout = (html, week) => html.match(new RegExp(`<div class="wr" id="wr-${week}"[\\s\\S]*?</a></div>`))[0];
+const readout = (html, week) => html.match(new RegExp(`<div class="wr" id="wr-${week}"[\\s\\S]*?<div class="rc ex">[\\s\\S]*?</div></div></div>`))[0];
 const weeklyView = key => renderView(weekly, { now: '2026-10-14', range: resolveRange(key, weekly.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 
 test('Effectiveness over time comes first: a week per column with its known findings under the date, and a dot for each week with any', () => {
@@ -583,7 +583,7 @@ test('Effectiveness over time comes first: a week per column with its known find
 	// From the first week with a finding; the week with no runs stays as an empty column.
 	assert.deepEqual([...trend.matchAll(/<span class="wd">([^<]+)<\/span><span class="wn">([^<]+)<\/span>/g)].map(m => `${m[1]}: ${m[2]}`), ['Sep 7: 3 findings', 'Sep 14: 2 findings', 'Sep 21: 0 findings', 'Sep 28: 4 findings', 'Oct 5: 1 finding']);
 	assert.match(trend, /<div class="wk none" style="left:40%;width:20%">/);
-	assert.match(trend, /<button type="button" class="wk" style="left:0%;width:20%" data-week="2026-09-07" aria-label="Week of Sep 7: 67% fixed before merging, 2 of 3\. Show in Evidence" aria-describedby="wr-2026-09-07"><span class="dot" style="top:82\.67px;--r:6\.53px"><\/span><span class="guide" style="top:93\.2px;height:106\.8px"><\/span>/);
+	assert.match(trend, /<button type="button" class="wk" style="left:0%;width:20%" data-week="2026-09-07" aria-label="Week of Sep 7: 67% fixed before merging, 2 of 3\. Show in Evidence" aria-describedby="wr-2026-09-07"><span class="dot" style="top:82\.67px;--r:6\.53px"><\/span><span class="guide" style="top:97\.2px;height:102\.8px"><\/span>/);
 	assert.match(trend, /<div class="gl base" style="top:200px"><\/div>/);
 	assert.doesNotMatch(trend, /trend-note/);
 	// No dated finding, no chart.
@@ -606,23 +606,27 @@ test('the trend joins every week with a % into one line across version changes, 
 	const joined = section(renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, 'trend-h');
 	assert.deepEqual([...joined.matchAll(/<line class="([^"]+)" x1="([\d.]+)"/g)].map(m => `${m[1]} ${m[2]}`), ['ln 0.5', 'ln 1.5', 'ln 2.5', 'ln settle 3.5']);
 	assert.match(joined, /<button type="button" class="wk" style="[^"]+" data-week="2026-10-12" aria-label="Week of Oct 12: no findings with known outcomes yet\. Show in Evidence" aria-describedby="wr-2026-10-12"><span class="wx">/);
-	assert.match(text(readout(joined, '2026-10-12')), /^ ?Week of Oct 12 PRs still open Fixed before merging - Major - Moderate - Minor - Excluded 1 Skill v1\.9 Evidence &rarr; ?$/);
+	assert.match(text(readout(joined, '2026-10-12')), /^ ?Week of Oct 12 fixed before merging ~ v1\.9 PRs still open Evidence &rarr; All severities - Major - Moderate - Minor - Excluded 1 ?$/);
 });
 
 test('a week\'s readout gives its rate, all three severities, the counts, the skill and a link to Evidence; at rest it shows the latest settled week', () => {
 	const trend = section(weeklyView('all').body, 'trend-h');
 	assert.match(trend, /<div class="readout" aria-live="polite"><div class="wr" id="wr-2026-09-07" data-week="2026-09-07" hidden>/);
 	const sep7 = readout(trend, '2026-09-07');
-	assert.match(text(sep7), /^ ?Week of Sep 7 PRs still open Fixed before merging 67% 2 of 3 Major 1 of 2 Moderate - Minor 1 of 1 Excluded 0 Skill v1\.8 Evidence &rarr; ?$/);
+	assert.match(text(sep7), /^ ?Week of Sep 7 fixed before merging ~ v1\.8 PRs still open Evidence &rarr; All severities 67% 2 of 3 Major 1 of 2 Moderate - Minor 1 of 1 Excluded 0 ?$/);
 	assert.match(sep7, /<span class="wchip off">PRs still open<\/span>/);
 	assert.match(sep7, /<span class="mb major"><i style="width:50%"><\/i><\/span>/);
-	assert.match(sep7, /<span class="mb moderate empty"><\/span>/);
+	assert.match(sep7, /<span class="mb moderate off"><\/span>/);
 	assert.match(sep7, /<a href="#evidence" class="wk-ev" data-week="2026-09-07">/);
+	// Sep 14's Fixed later finding shows as an after-merge note; the fixed-before-merging numbers stay 1 of 2.
+	const sep14 = readout(trend, '2026-09-14');
+	assert.match(text(sep14), /All severities 50% 1 of 2 .*\+1 after merge/);
+	assert.match(sep7, /<span class="am off">\+0 after merge<\/span>/);
 	assert.match(sep7, /<span class="rl">Excluded<\/span><span class="rv"><span class="ctx">0<\/span><\/span>/);
 	assert.doesNotMatch(trend, /<span class="rl">Findings</);
 	// Oct 5 is settling, so Sep 28 is the one shown at rest.
 	assert.match(readout(trend, '2026-10-05'), /<span class="wchip">PRs still open<\/span>/);
-	assert.match(text(readout(trend, '2026-10-05')), /Minor 1 of 1 Excluded 4 Skill v1\.9 Evidence/);
+	assert.match(text(readout(trend, '2026-10-05')), /Week of Oct 5 fixed before merging ~ v1\.9 PRs still open .* Minor 1 of 1 Excluded 4 ?$/);
 	assert.match(trend, /data-week="2026-10-05" aria-label="Week of Oct 5: [^"]*, PRs still open\. Show in Evidence"/);
 	assert.doesNotMatch(text(trend), /settl/i);
 	assert.match(trend, /<div class="wr" id="wr-2026-09-28" data-week="2026-09-28" data-default>/);
@@ -663,11 +667,11 @@ test('By skill version puts runs with no recorded version last as Not recorded, 
 	assert.match(section(single.body, 'ver-h'), /v1\.7<\/th><td>Sep 10<\/td>/);
 	// Several versions in one week show as a range, oldest first.
 	const mixed = [...weekly, at('fixed-in-pr', '2026-09-10', { skillVersion: '1.7' })];
-	assert.match(renderView(mixed, { now: '2026-10-14', range: resolveRange('all', mixed.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, /<span class="rl">Skill<\/span><span class="rv"><span class="sk mono">v1\.7&ndash;v1\.8<\/span><\/span>/);
+	assert.match(renderView(mixed, { now: '2026-10-14', range: resolveRange('all', mixed.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, /fixed before merging &middot; <span class="sk mono">v1\.7&ndash;v1\.8<\/span>/);
 	assert.match(text(ver), /v2\.0 Oct 13 - now 1 1 4 1 1 of 1 100% PRs still open v1\.9/);
 	assert.doesNotMatch(ver, /unknown|0 of 0\)/);
 	// The readout names each version that ran, and Not recorded for the rest.
-	assert.match(text(readout(section(view.body, 'trend-h'), '2026-09-07')), /Skill v1\.8, Not recorded /);
+	assert.match(text(readout(section(view.body, 'trend-h'), '2026-09-07')), /fixed before merging ~ v1\.8, Not recorded /);
 	assert.doesNotMatch(view.body, /unknown/);
 });
 

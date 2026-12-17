@@ -195,26 +195,31 @@ function trendWeeks(own, range) {
 	return weeks;
 }
 
-/** A week's readout under the chart: labelled columns on a fixed grid, so nothing moves from week to week. */
+/** A week's readout under the chart: a context line, then one row of outcomes on a fixed grid, so nothing moves from week to week. */
 function weekReadout({ week, rows, s, settling }, shown) {
 	const k = s.counted;
-	const col = (label, value, extra = '') => `<div class="rc"><span class="rl">${label}</span><span class="rv">${value}</span>${extra}</div>`;
+	const cell = (cls, label, value, bar = '') => `<div class="rc ${cls}"><span class="rl">${label}</span><span class="rv">${value}</span>${bar}</div>`;
+	// "After merge" is Fixed later; it never changes the fixed-before-merging numbers.
 	const sev = Object.keys(SEVERITY_LABEL).map(key => {
 		const x = summarize(rows.filter(r => r.severity === key));
+		const later = x.counts['fixed-later'] ?? 0;
+		const note = `<span class="am${later ? '' : ' off'}">+${later} after merge</span>`;
+		const value = x.counted ? `<b>${fixedInPr(x)} of ${x.counted}</b>${note}` : `<span class="none">&ndash;</span>${note}`;
 		const fill = x.counted ? `<i style="width:${Math.round(fixedInPr(x) / x.counted * 100)}%"></i>` : '';
-		return col(SEVERITY_LABEL[key], x.counted ? `<b>${fixedInPr(x)} of ${x.counted}</b>` : '<span class="none">&ndash;</span>', `<span class="mb ${key}${x.counted ? '' : ' empty'}">${fill}</span>`);
+		return cell(`rs ${key}`, SEVERITY_LABEL[key], value, `<span class="mb ${key}${x.counted ? '' : ' off'}">${fill}</span>`);
 	}).join('');
 	// Several versions show as oldest-newest; unrecorded runs add "Not recorded".
 	const vs = [...new Set(rows.map(r => r.skillVersion || null))].sort(cmpVersion);
 	const known = vs.filter(v => v !== null).map(v => escapeHtml(ver(v)));
 	const versions = [known.length ? (known.length > 1 ? `${known.at(-1)}&ndash;${known[0]}` : known[0]) : '', vs.includes(null) ? 'Not recorded' : ''].filter(Boolean).join(', ');
 	return `<div class="wr" id="wr-${week}" data-week="${week}"${shown ? ' data-default' : ' hidden'}>`
-		+ col('Week of', `<b>${day(week)}</b><span class="wchip${settling ? '' : ' off'}">PRs still open</span>`)
-		+ col('Fixed before merging', k ? `<span class="rp">${pct(fixedInPr(s), k)}</span><span class="ro">${fixedInPr(s)} of ${k}</span>` : '<span class="rp none">&ndash;</span>')
-		+ '<span class="sp"></span>' + sev + '<span class="sp"></span>'
-		+ col('Excluded', `<span class="ctx">${s.notCounted}</span>`)
-		+ col('Skill', `<span class="sk mono">${versions}</span>`)
-		+ `<a href="#evidence" class="wk-ev" data-week="${week}">Evidence &rarr;</a></div>`;
+		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><span class="wm">fixed before merging &middot; <span class="sk mono">${versions}</span></span>`
+		+ `<span class="wchip${settling ? '' : ' off'}">PRs still open</span><a href="#evidence" class="wk-ev" data-week="${week}">Evidence &rarr;</a></div>`
+		+ '<div class="wo">'
+		+ cell('all', 'All severities', k ? `<span class="rp">${pct(fixedInPr(s), k)}</span><span class="ro">${fixedInPr(s)} of ${k}</span>` : '<span class="rp none">&ndash;</span>')
+		+ sev
+		+ cell('ex', 'Excluded', `<span class="ctx">${s.notCounted}</span>`)
+		+ '</div></div>';
 }
 
 /** Effectiveness over time: each week's % fixed before merging, joined into one line. */
@@ -250,14 +255,14 @@ function trendSection(weeks, range) {
 	const cols = weeks.map((w, i) => {
 		const k = w.s.counted;
 		const r = Math.round((3.5 + 3.5 * Math.sqrt(k / most)) * 100) / 100;
-		const below = Math.round((y(w.s) + r + 4) * 100) / 100;
+		const below = Math.round((y(w.s) + r + 8) * 100) / 100;
 		const style = `left:${at(i)}%;width:${at(1)}%`;
 		const under = `<span class="wx"><span class="wd">${day(w.week)}</span><span class="wn">${plural(k, 'finding')}</span></span>`;
 		if (!w.rows.length) {
 			return `<div class="wk none" style="${style}">${under}</div>`;
 		}
 		const said = k ? `${pct(fixedInPr(w.s), k)} fixed before merging, ${fixedInPr(w.s)} of ${k}` : 'no findings with known outcomes yet';
-		// The guide starts 3px below the hovered dot, so it doesn't show through a hollow one.
+		// The guide starts 8px below the hovered dot, so it doesn't show through a hollow one.
 		const dot = k ? `<span class="dot${w.settling ? ' open' : ''}" style="top:${y(w.s)}px;--r:${r}px"></span><span class="guide" style="top:${below}px;height:${Math.round((TREND.top + TREND.h - below) * 100) / 100}px"></span>` : '';
 		return `<button type="button" class="wk" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}. Show in Evidence" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
 	}).join('');
@@ -546,25 +551,35 @@ button.wk{cursor:pointer}
 .wk .dot{--d:calc(2 * var(--r));position:absolute;left:50%;width:var(--d);height:var(--d);margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2);border-radius:50%;box-sizing:border-box;background:#3B7D4F;transition:opacity .15s}
 .wk.on .dot{--d:calc(2 * var(--r) + 2px)}
 .wk .dot.open{background:#F5F4F0;border:1.5px solid #3B7D4F;opacity:.6}
-.plot.has-on .wk:not(.on) .dot{opacity:.35}
+.plot.has-on .wk:not(.on) .dot{opacity:.55}.plot.has-on .wk:not(.on) .dot.open{opacity:.33}
 .wx{position:absolute;left:0;right:0;bottom:4px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap}
 .wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}
 .wk.on .wd{font-weight:600;color:#2B2A27}
 .wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide{display:block}
 .readout{margin:4px 0 0 52px;background:#F0EEE8;border-radius:10px}
-.wr{display:grid;grid-template-columns:150px 140px 0 68px 78px 68px 0 64px minmax(0,1fr) auto;column-gap:14px;align-items:start;height:76px;box-sizing:border-box;padding:15px 18px 0;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums;color:#2B2A27}
+.wr{height:112px;box-sizing:border-box;padding:14px 22px 16px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27}
 .wr[hidden]{display:none}
-.rc{display:flex;flex-direction:column;gap:6px;min-width:0}
-.rl{font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:#8A857C}
-.rv{display:flex;align-items:baseline;gap:8px;min-width:0}.rv b{font-weight:600}.ctx{color:#6B6862}
+.wh{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;min-width:0}
+.wt{font-size:14px;font-weight:600}
+.wm{font-size:13px;color:#6B6862;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sk{font-size:12px;color:#7A766F}
 .wchip{font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px}.wchip.off{visibility:hidden}
-.rp{font-family:'Source Serif 4',Georgia,serif;font-size:24px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
+.wr .wk-ev{margin-left:auto;font-size:13px;color:#2F6B55;text-decoration:underline}
+.wo{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;grid-template-rows:auto auto auto;column-gap:32px}
+/* Cells flatten into the row grid so every value shares one baseline. */
+.rc{display:contents}
+.rc.all>*{grid-column:1}.rc.major>*{grid-column:2}.rc.moderate>*{grid-column:3}.rc.minor>*{grid-column:4}.rc.ex>*{grid-column:5}
+.rl{grid-row:1;margin-bottom:4px;font-size:11.5px;color:#7A766F}
+.rv{grid-row:2;display:flex;align-items:baseline;gap:8px;min-width:0;align-self:last baseline}
+.rv b{font-size:16px;font-weight:600}.rv .none{font-size:16px;color:#B5B1A7}
+.rp{font-family:'Source Serif 4',Georgia,serif;font-size:30px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
 .ro{font-size:13px;color:#6B6862}
-.mb{display:block;width:60px;height:4px;border-radius:2px;background:#DCD8CE;overflow:hidden}.mb i{display:block;height:100%}.mb.empty{background:#E6E2D9}
+.am{font-size:12px;color:#6E9479}.am.off{visibility:hidden}
+.ctx{font-size:16px;color:#6B6862}
+.rc.ex .rl{text-align:right}.rc.ex .rv{justify-content:flex-end}
+.mb{grid-row:3;display:block;width:96px;height:4px;margin-top:6px;border-radius:2px;background:#DCD8CE;overflow:hidden}.mb i{display:block;height:100%}.mb.off{visibility:hidden}
 .mb.major i{background:#C0503F}.mb.moderate i{background:#D9913F}.mb.minor i{background:#9AA3AC}
-.sk{font-size:12px;color:#7A766F;overflow:hidden;text-overflow:ellipsis}
-.wr .wk-ev{align-self:center;margin-top:-15px;font-size:13px}
-@media (max-width:760px){.wr{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px;height:auto;padding-bottom:15px;white-space:normal}.wr .sp{display:none}.wr .wk-ev{margin-top:0}}
+@media (max-width:760px){.wr{height:auto;white-space:normal}.wh{flex-wrap:wrap}.wo{display:flex;flex-wrap:wrap;gap:12px 24px}.rc{display:flex;flex-direction:column}.rc.ex .rv{justify-content:flex-start}}
 .sd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;margin-right:8px}
 .sd.major{background:#D1492F}.sd.moderate{background:#D9953A}.sd.minor{background:#A3ABB6}
 .pill.sev-major,.pill.sev-moderate,.pill.sev-minor{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;font-weight:600}.pill .sd{margin:0}
