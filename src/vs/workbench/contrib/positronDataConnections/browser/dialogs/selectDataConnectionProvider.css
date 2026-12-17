@@ -14,7 +14,7 @@
 }
 
 /*
- * Sized by its content. The dialog's fixed height comes from the contentMinHeight and
+ * Sized by its content. The dialog's fixed height comes from the list's minimum height and the
  * contentMaxHeight passed to PositronDynamicModalDialog, and overflow is the content area's own
  * scrollbar. Do not scroll here: a second scroller inside the content area is inset from the
  * dialog edges and stops short of the title bar.
