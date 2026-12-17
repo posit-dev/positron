@@ -166,8 +166,14 @@ passes every run (some known failures are timing races that pass now and then).
 
 ## In CI
 
+`.github/workflows/drive-positron-checks.yml` runs check.ts on a PR that changes
+the skill, the setup it uses, or a product file that remote-ssh.test.ts reads. Its
+drift check reads the product on the PR's merge with main, so a drift failure
+there can come from a rename that is already on main.
+
 `drive-positron-nightly.yml` in posit-dev/positron-builds builds Positron as
 `test-e2e-ubuntu.yml` does, in the same image, adds Quarto, and runs smoke.ts
 every weekday night (03:30 UTC) or on a manual run, then fixes the helper bugs
 it finds (see [../heal/README.md](../heal/README.md)). Drift is not checked on
-PRs; run drift.ts locally after renaming UI that the registry reads.
+product PRs that do not touch the skill; run drift.ts locally after renaming UI
+that the registry reads.

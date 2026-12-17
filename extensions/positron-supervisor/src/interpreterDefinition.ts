@@ -15,6 +15,9 @@ const execFileAsync = promisify(execFile);
 /** A validated entry in the `interpreters.definitions` setting. */
 export type InterpreterDefinition = positron.runtime.InterpreterDefinition;
 
+/** The parts of an interpreter definition that set up its environment. */
+export type InterpreterEnvironmentSetup = Pick<InterpreterDefinition, 'env' | 'modules' | 'startupScript'>;
+
 /** The slice of the environment modules extension's API used here. */
 interface EnvironmentModulesApi {
 	isAvailable(): Promise<boolean>;
@@ -54,7 +57,7 @@ const SHELL_VARIABLES = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'ELECTRON_RUN_AS
  * @param moduleInit The module system's init script, if there is one.
  * @returns The variables to set, by name.
  */
-export async function resolveDefinitionEnv(definition: InterpreterDefinition, baseEnv: Record<string, string>, platform: NodeJS.Platform, moduleInit?: string): Promise<Record<string, string>> {
+export async function resolveDefinitionEnv(definition: InterpreterEnvironmentSetup, baseEnv: Record<string, string>, platform: NodeJS.Platform, moduleInit?: string): Promise<Record<string, string>> {
 	const env = { ...definition.env };
 	const modules = definition.modules ?? [];
 	if ((!definition.startupScript && !modules.length) || platform === 'win32') {

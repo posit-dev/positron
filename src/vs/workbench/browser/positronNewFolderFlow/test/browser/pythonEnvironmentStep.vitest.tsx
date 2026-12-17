@@ -22,6 +22,9 @@ import { PythonEnvironmentStep } from '../../components/steps/pythonEnvironmentS
 import { FlowDialogProvider } from '../../components/flowStep.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
+import { win32 } from '../../../../../base/common/path.js';
+import { ILabelService } from '../../../../../platform/label/common/label.js';
+import { IPathService } from '../../../../services/path/common/pathService.js';
 
 const UV_PROVIDER = { id: 'uv-id', name: 'uv', description: 'Creates a uv environment' };
 const CONDA_PROVIDER = { id: 'conda-id', name: 'Conda', description: 'Creates a Conda environment' };
@@ -368,6 +371,48 @@ describe('PythonEnvironmentStep Conda installed without versions', () => {
 			'No interpreters available since no environment providers were found.'
 		)).toBeInTheDocument();
 		expect(screen.queryByText('Conda is not installed')).not.toBeInTheDocument();
+	});
+});
+
+describe('PythonEnvironmentStep environment location on Windows', () => {
+	const executeCommand = vi.fn(async (commandId: string) => {
+		switch (commandId) {
+			case 'python.getCreateEnvironmentProviders':
+				return [UV_PROVIDER];
+			case 'python.isUvInstalled':
+				return true;
+			case 'python.getUvPythonVersions':
+				return { versions: ['3.13'] };
+			default:
+				return undefined;
+		}
+	});
+	// Set by each test. A getter, so the step sees the same promise on every render.
+	let pathService: Promise<typeof win32>;
+	const ctx = createTestContainer()
+		.withReactServices()
+		.stub(ICommandService, {
+			executeCommand: executeCommand as unknown as ICommandService['executeCommand'],
+		})
+		.stub(ILanguageRuntimeService, RUNTIME_SERVICE_STUB)
+		// A Windows server: the label service gives native paths, and paths join with win32 rules.
+		.stub(ILabelService, { getUriLabel: () => 'C:\\Users\\astrid\\projects' })
+		.stub(IPathService, { get path() { return pathService; } })
+		.build();
+	const rtl = setupRTLRenderer(() => ctx.reactServices);
+
+	it('starts the environment path with the drive letter, not a separator', async () => {
+		// The path service answers after the step renders, as it can in the app. Until it does, the
+		// path shows '...', so the test releases it only once that placeholder is showing.
+		let resolvePath!: (path: typeof win32) => void;
+		pathService = new Promise(resolve => { resolvePath = resolve; });
+		renderStep(rtl, ctx);
+		expect(await screen.findByRole('code')).toHaveTextContent('...');
+
+		await act(async () => resolvePath(win32));
+
+		// The flow here has no folder name, so the environment sits directly in the parent folder.
+		expect(screen.getByRole('code')).toHaveTextContent(/^C:\\Users\\astrid\\projects\\\.venv$/);
 	});
 });
 

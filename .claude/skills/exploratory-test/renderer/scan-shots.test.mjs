@@ -176,14 +176,27 @@ test('scanShots reports a shot OCR cannot read rather than skipping it', () => w
 }));
 
 // A Linux venv's lib64 links to lib: each image once, or removing it twice fails the scan.
+// A venv not named `.venv` is published, so it is scanned.
 test('scanShots checks a shot reached through a linked folder once', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {
-	mkdirSync(join(dir, '.venv/lib'), { recursive: true });
-	copyFileSync(join(SHOTS, 'clean.png'), join(dir, '.venv/lib/bus.png'));
-	symlinkSync('lib', join(dir, '.venv/lib64'));
+	mkdirSync(join(dir, 'venv/lib'), { recursive: true });
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, 'venv/lib/bus.png'));
+	symlinkSync('lib', join(dir, 'venv/lib64'));
 	const results = await scanShots(dir, SECRETS, async () => {
 		throw new Error('unreadable');
 	});
-	assert.deepEqual(results.map(r => r.file), [join(dir, '.venv/lib/bus.png')]);
+	assert.deepEqual(results.map(r => r.file), [join(dir, 'venv/lib/bus.png')]);
+}));
+
+test('scanShots leaves hidden entries out: they are never published', () => withShots(['clean.png'], async dir => {
+	mkdirSync(join(dir, '.venv/lib'), { recursive: true });
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, '.venv/lib/icon.png'));
+	copyFileSync(join(SHOTS, 'clean.png'), join(dir, '.hidden.png'));
+	const seen = [];
+	await scanShots(dir, SECRETS, async file => {
+		seen.push(file.slice(dir.length + 1));
+		return { text: '', lines: [] };
+	});
+	assert.deepEqual(seen, ['clean.png']);
 }));
 
 test('scanShots keeps the real file over a link to it, so removing it removes the image', { skip: process.platform === 'win32' }, () => withTmpDir('scan-shots-', async dir => {

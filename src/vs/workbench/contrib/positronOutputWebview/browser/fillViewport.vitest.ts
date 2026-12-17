@@ -3,11 +3,11 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { FILL_VIEWPORT_CSS } from './fillViewport.js';
+import { FILL_VIEWPORT_HEAD } from './fillViewport.js';
 
 /** The selector of the rule that sets `declaration`, so it can be checked with Element.matches(). */
 function selectorFor(declaration: string): string {
-	const rule = [...FILL_VIEWPORT_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(m => m[2].includes(declaration));
+	const rule = [...FILL_VIEWPORT_HEAD.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(m => m[2].includes(declaration));
 	if (!rule) {
 		throw new Error(`no rule sets ${declaration}`);
 	}
@@ -28,7 +28,7 @@ function filledIds(html: string): string[] {
 	return matchedIds(html, selectorFor('height: 100%'));
 }
 
-describe('FILL_VIEWPORT_CSS', () => {
+describe('FILL_VIEWPORT_HEAD', () => {
 	afterEach(() => {
 		document.body.innerHTML = '';
 	});
@@ -104,6 +104,30 @@ describe('FILL_VIEWPORT_CSS', () => {
 		expect(matchedIds(`
 			<div id="embed" class="vega-embed has-actions">
 				<div id="wrapper" class="chart-wrapper fit-x fit-y"><svg class="marks"></svg><form class="vega-bindings"><input></form></div>
+			</div>`, selector)).toEqual([]);
+	});
+
+	it('stacks the input controls below a chart without the actions menu', () => {
+		// Altair's snippet makes `.vega-embed` a flex row, which put the controls beside the chart.
+		expect(matchedIds(`
+			<div id="embed" class="vega-embed fit-y"><svg class="marks"></svg><form class="vega-bindings"><input></form></div>
+			<div id="actions" class="vega-embed has-actions">
+				<div id="wrapper" class="chart-wrapper fit-y"><svg class="marks"></svg><form class="vega-bindings"><input></form></div>
+			</div>`, selectorFor('display: block !important'))).toEqual(['embed']);
+	});
+
+	it('signals only the input controls of a container-height chart', () => {
+		const selector = selectorFor('animation: positron-vega-bindings');
+		expect(matchedIds(`
+			<div class="vega-embed has-actions">
+				<div class="chart-wrapper fit-x fit-y"><svg class="marks"></svg><form id="wrapperControls" class="vega-bindings"><input></form></div>
+			</div>
+			<div class="vega-embed fit-y"><svg class="marks"></svg><form id="embedControls" class="vega-bindings"><input></form></div>`, selector)).toEqual(['wrapperControls', 'embedControls']);
+		// Vega adds an empty form when there are no controls, and a fixed height leaves room for them.
+		expect(matchedIds(`
+			<div class="vega-embed fit-y"><svg class="marks"></svg><form id="empty" class="vega-bindings"></form></div>
+			<div class="vega-embed">
+				<div class="chart-wrapper"><svg class="marks"></svg><form id="fixed" class="vega-bindings"><input></form></div>
 			</div>`, selector)).toEqual([]);
 	});
 });

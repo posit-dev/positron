@@ -7,7 +7,7 @@ import { join } from 'path';
 import { expect } from '@playwright/test';
 import { test } from '../../tests/_test.setup';
 import { captureRegion } from '../_helpers/screenshot-utils';
-import { hideDataGridCursor, hideNotificationBadges, hideToasts, prepareForScreenshot, setScreenshotWindowSize } from '../_helpers/layout-utils';
+import { hideDataGridCursor, hideNotificationBadges, hideToasts, keepHoverThroughCapture, prepareForScreenshot, setScreenshotWindowSize } from '../_helpers/layout-utils';
 
 type ExecuteCode = (
 	language: 'Python' | 'R',
@@ -265,10 +265,9 @@ test.describe('Release Screenshots - Data Explorer', () => {
 		const timeHourCell = dataExplorer.grid.cellTextValue(18, 0);
 		await timeHourCell.scrollIntoViewIfNeeded();
 		await timeHourCell.hover();
-		// The hover manager has a 500ms delay before showing the tooltip
-		await page.waitForTimeout(700);
 
-		const tooltip = page.locator('.hover-contents');
+		const cellValue = (await timeHourCell.innerText()).trim();
+		const tooltip = page.locator('.hover-contents').filter({ hasText: cellValue });
 		await expect(tooltip).toBeVisible({ timeout: 10000 });
 
 		// Capture a tight region: column headers row + surrounding cells + tooltip
@@ -289,12 +288,14 @@ test.describe('Release Screenshots - Data Explorer', () => {
 			timeHourHeaderBox.x + timeHourHeaderBox.width,
 		) + RIGHT_PADDING;
 		const endY = Math.max(tooltipBox.y + tooltipBox.height, cellBox.y + cellBox.height) + PADDING;
+		const removeTooltipCopy = await keepHoverThroughCapture(tooltip);
 		await captureRegion(page, 'data-explorer-cell-value-tooltip.png', {
 			x: startX,
 			y: startY,
 			width: endX - startX,
 			height: endY - startY,
 		});
+		await removeTooltipCopy();
 	});
 
 	/**

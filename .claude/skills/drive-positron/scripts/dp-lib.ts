@@ -33,16 +33,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 // The CLI's own script, run with this Node: on Windows execFileSync cannot
 // start node_modules/.bin/playwright-cli, a shell script there (ENOENT).
 const CLI_SCRIPT = 'node_modules/@playwright/cli/playwright-cli.js';
-/** The nearest folder at or above `from`'s checkout root that holds the CLI: a copy without node_modules (CI's .harness) uses the checkout around it. */
+/**
+ * `from`'s checkout root, or the folder holding it when only that has the CLI:
+ * CI's .harness copy has no node_modules and sits inside the PR's checkout.
+ * Nothing further up: a checkout needs its own node_modules (or CI's layout),
+ * else the helpers fall back to playwright-cli on PATH.
+ */
 export function findRepo(from: string): string {
-	for (let dir = resolve(from, '../../../..'); ; dir = dirname(dir)) {
-		if (existsSync(join(dir, CLI_SCRIPT))) {
-			return dir;
-		}
-		if (dirname(dir) === dir) {
-			return resolve(from, '../../../..');
-		}
-	}
+	const root = resolve(from, '../../../..');
+	const parent = dirname(root);
+	return !existsSync(join(root, CLI_SCRIPT)) && existsSync(join(parent, CLI_SCRIPT)) ? parent : root;
 }
 const repo = findRepo(here);
 const cliScript = join(repo, CLI_SCRIPT);

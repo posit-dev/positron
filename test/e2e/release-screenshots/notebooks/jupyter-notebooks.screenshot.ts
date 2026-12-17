@@ -34,7 +34,7 @@ test.describe('Release Screenshots - Jupyter Notebooks', () => {
 		// Open a new notebook and select the Python interpreter
 		await notebooksPositron.createNewNotebook();
 		await notebooksPositron.expectToBeVisible();
-		// await notebooksPositron.selectInterpreter('Python');
+		await notebooksPositron.kernel.select('Python');
 		await sessions.expectSessionPickerToBe('Untitled-1.ipynb');
 
 		// customize the layout
@@ -47,7 +47,7 @@ test.describe('Release Screenshots - Jupyter Notebooks', () => {
 		await prepareForScreenshot(app, page);
 		await overrideWorkspaceName(page, 'test-files', 'positron-demos-notebooks');
 		await annotate(page, [
-			{ selector: '.positron-notebook-kernel-status-badge', label: '', color: ANNOTATION_COLOR, padding: 4 },
+			{ selector: 'button[aria-label="Kernel Actions"]', label: '', color: ANNOTATION_COLOR, padding: 6 },
 		]);
 		await captureFullWindow(page, 'jupyter-notebooks-kernel-selector.png');
 	});

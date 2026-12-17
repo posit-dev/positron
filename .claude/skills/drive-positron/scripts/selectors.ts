@@ -322,6 +322,7 @@ export const names = {
 		clearAll: 'Clear All Plots',
 		remove: 'Remove plot', // the button beside a thumbnail, shown on hover
 		save: 'Save Plot',
+		editorSave: 'Save Plot From Active Editor', // only a plot's editor tab has it
 		overflow: 'overflow',
 		zoomPattern: '^(Fit|\\d+%)$', // the zoom menu's button is named after the zoom
 		openMenu: 'Select where to open plot',

@@ -598,12 +598,45 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 		this._rebuildProjection();
 	}
 
+	/**
+	 * Toggles a node between expanded and collapsed. A node whose children failed to load shows
+	 * the error twisty, labeled "Expand", and can still be in the expanded set. Toggling such a
+	 * node retries the fetch, rather than collapsing it, so one click does what the label says.
+	 */
 	async toggle(id: string): Promise<void> {
+		if (this._errors.has(id)) {
+			await this._retryFailedLoad(id);
+			return;
+		}
+
 		if (this._expanded.has(id)) {
 			this.collapse(id);
 		} else {
 			await this.expand(id);
 		}
+	}
+
+	/**
+	 * Fetches the children of a node in the error state again. A reload of the node that is in
+	 * flight is waited for first, since it can clear the error itself. The retry then puts the
+	 * node back to collapsed and unloaded and goes through expand(), so a subclass that overrides
+	 * expand() runs for the retry as it does for a first expand.
+	 */
+	private async _retryFailedLoad(id: string): Promise<void> {
+		await this._pendingReloadAll;
+		await this._pendingReloads.get(id);
+		if (!this._errors.has(id)) {
+			return;
+		}
+
+		const node = this._findNode(id);
+		if (node === undefined || !node.hasChildren) {
+			return;
+		}
+
+		this._expanded.delete(id);
+		this._dropLoadedChildren(id);
+		await this.expand(id);
 	}
 
 	isExpanded(id: string): boolean {
@@ -1077,8 +1110,9 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 	/**
 	 * Tree-semantic right arrow:
 	 * - If the focused row is collapsed and expandable, expand it (fire-and-forget the fetch).
+	 * - If the focused row is in the error state, retry the fetch, as a click on its twisty does.
 	 * - If the focused row is already expanded, move the cursor to its first child.
-	 * - If it's a leaf or in error / loading state, do nothing.
+	 * - If it's a leaf or in the loading state, do nothing.
 	 */
 	override moveCursorRight(): void {
 		const visible = this._visibleNodes[this.cursorRowIndex];
@@ -1086,8 +1120,8 @@ export class PositronTreeInstance<T> extends DataGridInstance {
 			return;
 		}
 
-		if (visible.expandState === 'collapsed') {
-			void this.expand(visible.node.id);
+		if (visible.expandState === 'collapsed' || visible.expandState === 'error') {
+			void this.toggle(visible.node.id);
 			return;
 		}
 

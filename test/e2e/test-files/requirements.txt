@@ -30,6 +30,8 @@ hvplot
 graphviz
 pydot
 vetiver
+# ensure-connect-token.sh runs the rsconnect command
+rsconnect-python
 great-tables
 gradio
 marimo
