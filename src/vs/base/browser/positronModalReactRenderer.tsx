@@ -236,14 +236,9 @@ export class PositronModalReactRenderer extends Disposable {
 
 		// If this renderer was rendered, dispose it.
 		if (this._root !== undefined) {
-			// If there is a parent, mark it collapsed. A button that opens a popup keeps
-			// aria-expanded, set to false, so screen readers know it can open it again.
+			// If there is a parent, remove its aria-expanded property.
 			if (this._options.parent !== undefined) {
-				if (this._options.parent.hasAttribute('aria-haspopup')) {
-					this._options.parent.setAttribute('aria-expanded', 'false');
-				} else {
-					this._options.parent.removeAttribute('aria-expanded');
-				}
+				this._options.parent.removeAttribute('aria-expanded');
 			}
 
 			// Unmount the root.

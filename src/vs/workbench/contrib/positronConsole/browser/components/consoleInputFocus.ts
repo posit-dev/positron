@@ -12,6 +12,7 @@ import { FocusedViewContext } from '../../../../common/contextkeys.js';
 import { IWebviewService } from '../../../webview/browser/webview.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { positronHostedViewGroups } from '../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
+import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 import { POSITRON_CONSOLE_VIEW_ID } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 
 /**
@@ -70,7 +71,7 @@ export function okToTakeFocus(
 	// Sensitive to focus in the primary side bar. With the New UI on, the side bar holds the list
 	// of folders and sessions, which is not a view pane, so the focused view check above misses
 	// it. Picking an action there, such as Delete Session, changes the active console.
-	if (layoutService.hasFocus(Parts.SIDEBAR_PART) && focusedView !== POSITRON_CONSOLE_VIEW_ID) {
+	if (isNewUIEnabled() && layoutService.hasFocus(Parts.SIDEBAR_PART) && focusedView !== POSITRON_CONSOLE_VIEW_ID) {
 		return false;
 	}
 

@@ -36,6 +36,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IPathService } from '../../path/common/pathService.js';
 import { resolveNotebookWorkingDirectory } from '../../../contrib/notebook/common/notebookWorkingDirectoryUtils.js';
 import { isEqual } from '../../../../base/common/resources.js';
+import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
 
 /**
  * Give runtimes time for cleanup such as R's `.Last` and Python's `atexit`
@@ -1435,8 +1436,8 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 				true,
 				{
 					quartoNotebookUri: session.metadata.quartoNotebookUri,
-					owner: session.metadata.owner,
-					workingDirectory: session.metadata.workingDirectory,
+					// The New UI starts sessions in a chosen folder and for an owner, so a restart keeps both.
+					...(isNewUIEnabled() ? { owner: session.metadata.owner, workingDirectory: session.metadata.workingDirectory } : {}),
 				}
 			);
 			return true;

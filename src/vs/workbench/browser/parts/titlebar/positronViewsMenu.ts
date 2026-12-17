@@ -97,6 +97,9 @@ function showPositronViewsMenu(anchor: HTMLButtonElement | undefined): void {
 		popupAlignment: anchor ? 'right' : 'auto',
 		entries: positronViewsMenuEntries(rows, isAIEnabled(services.configurationService), menuServices, () => picked = true),
 		onClose: () => {
+			// The menu removes aria-expanded from the button when it closes. The button can open it
+			// again, so it says it is collapsed.
+			anchor?.setAttribute('aria-expanded', 'false');
 			// In Safari a click does not focus a button, so focus would not come back to it.
 			if (!picked && anchor?.isConnected) {
 				anchor.focus();

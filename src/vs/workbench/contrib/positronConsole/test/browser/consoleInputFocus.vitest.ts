@@ -17,6 +17,7 @@ import { IWebview, IWebviewService } from '../../../webview/browser/webview.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { POSITRON_CONSOLE_VIEW_ID } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronViewGroupHost, positronHostedViewGroups } from '../../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 import { okToTakeFocus } from '../../browser/components/consoleInputFocus.js';
 
 interface Scenario {
@@ -51,7 +52,10 @@ describe('okToTakeFocus', () => {
 		disposables = new DisposableStore();
 	});
 
-	afterEach(() => disposables.dispose());
+	afterEach(() => {
+		disposables.dispose();
+		setNewUIEnabled(false);
+	});
 
 	/**
 	 * Asks the guard about an element that is inside a scoped context, with the
@@ -98,7 +102,6 @@ describe('okToTakeFocus', () => {
 		['the terminal', { widgetKeys: { [TerminalContextKeys.focus.key]: true } }],
 		['another view', { rootKeys: { [FocusedViewContext.key]: 'workbench.view.search' } }],
 		['the editor part', { editorPartHasFocus: true }],
-		['the New UI folder and session list in the side bar, which is not a view', { sidebarPartHasFocus: true }],
 		['a webview, e.g. an extension chat view or the Help pane', { webviewHasFocus: true }],
 	])('refuses focus when %s has it', (_surface, scenario) => {
 		expect(check(scenario)).toBe(false);
@@ -117,10 +120,23 @@ describe('okToTakeFocus', () => {
 		}).toEqual({ unset: true, resetToEmpty: true });
 	});
 
+	// With the New UI on, the side bar holds the folder and session list, which is not a view, so
+	// only the side bar's own focus shows that the user is there.
+	it('refuses focus when the New UI folder and session list in the side bar has it', () => {
+		setNewUIEnabled(true);
+		expect(check({ sidebarPartHasFocus: true })).toBe(false);
+	});
+
+	// With the New UI off, the side bar holds only views, which the focused view check covers.
+	it('setting off: takes focus when the side bar has focus but no view in it does', () => {
+		expect(check({ sidebarPartHasFocus: true })).toBe(true);
+	});
+
 	// Focus already inside the console view is not focus worth protecting; that
 	// is where the console input lives. Refusing here would break switching
 	// between console session tabs.
-	it('takes focus when focus is already in the console view, also when the Console is in the side bar', () => {
+	it('takes focus when focus is already in the console view, also when the Console is in the New UI side bar', () => {
+		setNewUIEnabled(true);
 		expect({
 			inThePanel: check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID } }),
 			inTheSideBar: check({ rootKeys: { [FocusedViewContext.key]: POSITRON_CONSOLE_VIEW_ID }, sidebarPartHasFocus: true }),

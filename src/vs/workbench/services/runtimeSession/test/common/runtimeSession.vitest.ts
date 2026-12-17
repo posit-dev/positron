@@ -26,6 +26,7 @@ import { ILifecycleService } from '../../../lifecycle/common/lifecycle.js';
 import { IConfigurationResolverService } from '../../../configurationResolver/common/configurationResolver.js';
 import { NotebookSetting } from '../../../../contrib/notebook/common/notebookCommon.js';
 import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
+import { setNewUIEnabled } from '../../../positronNewUI/common/newUIStartup.js';
 import { AI_ENABLED_KEY, AGENT_SESSIONS_ENABLED_KEY } from '../../../../contrib/positronAssistant/common/positronAIConfigurationKeys.js';
 
 type IStartSessionTask = (runtime: ILanguageRuntimeMetadata) => Promise<TestLanguageRuntimeSession>;
@@ -1463,7 +1464,8 @@ describe('Positron - RuntimeSessionService', () => {
 			expect(runtimeSessionService.getSession(sessionId)?.metadata.workingDirectory).toBe('/work/b');
 		});
 
-		it('a restart before the first start keeps the folder and owner the caller passed', async () => {
+		/** Starts a console in /work/b for an agent, fails its first start, restarts it, and returns the folder and owner of the new session. */
+		async function restartAfterFailedStart() {
 			const failStart = runtimeSessionService.onWillStartSession(e => {
 				vi.spyOn(e.session, 'start').mockRejectedValue(new Error('Session failed to start'));
 			});
@@ -1477,8 +1479,20 @@ describe('Positron - RuntimeSessionService', () => {
 			await restartSession(session.sessionId);
 			const newSession = runtimeSessionService.activeSessions.find(candidate => candidate !== session);
 			ctx.disposables.add(newSession!);
+			return { folder: newSession?.metadata.workingDirectory, owner: newSession?.metadata.owner };
+		}
 
-			expect({ folder: newSession?.metadata.workingDirectory, owner: newSession?.metadata.owner }).toEqual({ folder: '/work/b', owner: 'agent' });
+		it('a restart before the first start keeps the folder and owner the caller passed, with the New UI on', async () => {
+			setNewUIEnabled(true);
+			try {
+				expect(await restartAfterFailedStart()).toEqual({ folder: '/work/b', owner: 'agent' });
+			} finally {
+				setNewUIEnabled(false);
+			}
+		});
+
+		it('setting off: a restart before the first start uses the default folder and owner', async () => {
+			expect(await restartAfterFailedStart()).toEqual({ folder: undefined, owner: 'user' });
 		});
 
 		it('working directory is default for console sessions even when notebook working directory is configured', async () => {

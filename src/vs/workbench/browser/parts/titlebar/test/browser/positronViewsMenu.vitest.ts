@@ -3,7 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { PositronReactServices } from '../../../../../../base/browser/positronReactServices.js';
 import { Codicon } from '../../../../../../base/common/codicons.js';
 import { CONSOLE_CONTAINER_ID, POSIT_ASSISTANT_CONTAINER_ID } from '../../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { HELP_CONTAINER_ID, PLOTS_CONTAINER_ID, SESSION_CONTAINER_ID } from '../../../../../services/positronNewUI/common/newUIViewGroupEditors.js';
@@ -11,6 +13,10 @@ import { CustomContextMenuEntry } from '../../../../positronComponents/customCon
 import { CustomContextMenuItem } from '../../../../positronComponents/customContextMenu/customContextMenuItem.js';
 import { CustomContextMenuSeparator } from '../../../../positronComponents/customContextMenu/customContextMenuSeparator.js';
 import { PositronViewsListRow } from '../../../positronViewsList.js';
+import { IViewContainerModel, IViewDescriptor, IViewDescriptorService, ViewContainer } from '../../../../../common/views.js';
+import { createTestContainer } from '../../../../../../test/vitest/positronTestContainer.js';
+import { setupRTLRenderer } from '../../../../../../test/vitest/reactTestingLibrary.js';
+import { stubInterface } from '../../../../../../test/vitest/stubInterface.js';
 import { addPositronViewsButton, PositronViewsMenuServices, positronViewsMenuEntries } from '../../positronViewsMenu.js';
 
 const ROWS: PositronViewsListRow[] = [
@@ -102,6 +108,44 @@ describe('addPositronViewsButton', () => {
 			added: { name: 'Views', popup: 'menu', expanded: 'false', type: 'button' },
 			after: 0,
 		});
+		container.remove();
+	});
+});
+
+describe('Views menu', () => {
+	// The right column has a Plots tab, so the menu has one item.
+	const ctx = createTestContainer()
+		.withReactServices()
+		.stub(IViewDescriptorService, {
+			getViewContainersByLocation: () => [stubInterface<ViewContainer>({ id: PLOTS_CONTAINER_ID, extensionId: undefined })],
+			getViewContainerModel: () => stubInterface<IViewContainerModel>({ activeViewDescriptors: [stubInterface<IViewDescriptor>()], title: 'Plots', icon: undefined }),
+		})
+		.build();
+
+	// The menu renders itself through its own PositronModalReactRenderer, which reads the services
+	// singleton to find the container to render into.
+	setupRTLRenderer(() => ctx.reactServices);
+	beforeEach(() => {
+		PositronReactServices.services = ctx.reactServices;
+	});
+	afterEach(() => {
+		PositronReactServices.services = undefined!;
+	});
+
+	it('says the Views button is collapsed again after its menu closes', async () => {
+		const container = document.body.appendChild(document.createElement('div'));
+		const disposable = addPositronViewsButton(container);
+		const button = within(container).getByRole('button', { name: 'Views' });
+
+		await userEvent.click(button);
+		expect(await screen.findByText('Plots')).toBeInTheDocument();
+		expect(button).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.keyboard('{Escape}');
+		expect(screen.queryByText('Plots')).not.toBeInTheDocument();
+		expect(button).toHaveAttribute('aria-expanded', 'false');
+
+		disposable.dispose();
 		container.remove();
 	});
 });
