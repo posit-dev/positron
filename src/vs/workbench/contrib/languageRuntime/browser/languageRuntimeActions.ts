@@ -38,6 +38,7 @@ import { asCSSUrl } from '../../../../base/browser/cssValue.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { PositronConsoleInstanceCountContext, PositronConsoleTabFocused } from '../../../common/contextkeys.js';
 import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -1242,8 +1243,8 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				{ id: SessionStartReasonId.DuplicatedConsoleSession },
 				RuntimeStartMode.Starting,
 				true,
-				// The copy starts in the same folder.
-				{ workingDirectory: currentSession.metadata.workingDirectory }
+				// With the New UI on, the copy starts in the same folder.
+				isNewUIEnabled() ? { workingDirectory: currentSession.metadata.workingDirectory } : undefined
 			);
 		} else {
 			await runtimeSessionService.startNewRuntimeSession(

@@ -135,17 +135,19 @@ describe('Views menu', () => {
 	it('says the Views button is collapsed again after its menu closes', async () => {
 		const container = document.body.appendChild(document.createElement('div'));
 		const disposable = addPositronViewsButton(container);
-		const button = within(container).getByRole('button', { name: 'Views' });
+		try {
+			const button = within(container).getByRole('button', { name: 'Views' });
 
-		await userEvent.click(button);
-		expect(await screen.findByText('Plots')).toBeInTheDocument();
-		expect(button).toHaveAttribute('aria-expanded', 'true');
+			await userEvent.click(button);
+			expect(await screen.findByText('Plots')).toBeInTheDocument();
+			expect(button).toHaveAttribute('aria-expanded', 'true');
 
-		await userEvent.keyboard('{Escape}');
-		expect(screen.queryByText('Plots')).not.toBeInTheDocument();
-		expect(button).toHaveAttribute('aria-expanded', 'false');
-
-		disposable.dispose();
-		container.remove();
+			await userEvent.keyboard('{Escape}');
+			expect(screen.queryByText('Plots')).not.toBeInTheDocument();
+			expect(button).toHaveAttribute('aria-expanded', 'false');
+		} finally {
+			disposable.dispose();
+			container.remove();
+		}
 	});
 });

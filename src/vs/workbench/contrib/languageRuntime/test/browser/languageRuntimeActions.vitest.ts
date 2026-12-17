@@ -31,6 +31,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { LANGUAGE_ORDER_KEY } from '../../../../services/languageRuntime/common/languageOrder.js';
 import { AGENT_SESSIONS_ENABLED_KEY } from '../../../positronAssistant/common/positronAIConfigurationKeys.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 function setLanguageOrder(configurationService: IConfigurationService, order: string[]): void {
 	(configurationService as TestConfigurationService).setUserConfiguration(LANGUAGE_ORDER_KEY, order);
@@ -1567,14 +1568,26 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 			{ id: SessionStartReasonId.DuplicatedConsoleSession },
 			RuntimeStartMode.Starting,
 			true,
-			{ workingDirectory: undefined }
+			// With the New UI off, no folder is passed, so the console starts in the default one.
+			undefined
 		);
 	});
 
-	it('starts the copy of a console in the same folder', async () => {
+	it('starts the copy of a console in the same folder, with the New UI on', async () => {
+		foregroundSession = makeConsoleForegroundSession('/work/b');
+		setNewUIEnabled(true);
+		try {
+			await runAction();
+		} finally {
+			setNewUIEnabled(false);
+		}
+		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toEqual({ workingDirectory: '/work/b' });
+	});
+
+	it('setting off: starts the copy of a console in the default folder', async () => {
 		foregroundSession = makeConsoleForegroundSession('/work/b');
 		await runAction();
-		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toEqual({ workingDirectory: '/work/b' });
+		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toBeUndefined();
 	});
 
 	it('starts a new Console session using the notebook session runtime info when the foreground session is a notebook session', async () => {
