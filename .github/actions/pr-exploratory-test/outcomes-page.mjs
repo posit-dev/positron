@@ -158,11 +158,15 @@ function cmpVersion(a, b) {
 	if ((a ?? null) === null || (b ?? null) === null) {
 		return (a ?? null) === null ? ((b ?? null) === null ? 0 : 1) : -1;
 	}
-	const [x, y] = [a, b].map(v => String(v).replace(/^v/i, '').split('.').map(Number));
+	// A part like 3-beta compares as 3; one with no leading number falls back to text order.
+	const [x, y] = [a, b].map(v => String(v).replace(/^v/i, '').split('.').map(p => parseInt(p, 10)));
 	for (let i = 0; i < Math.max(x.length, y.length); i++) {
 		const d = (y[i] ?? 0) - (x[i] ?? 0);
+		if (isNaN(d)) {
+			return String(b).localeCompare(String(a));
+		}
 		if (d) {
-			return isNaN(d) ? String(b).localeCompare(String(a)) : d;
+			return d;
 		}
 	}
 	return 0;
@@ -335,7 +339,7 @@ function severityRows(own) {
 }
 
 /** By skill version: newest first, each version's fix rate and when it ran. */
-function versionRows(own, range, weeks) {
+function versionRows(own, range, weeks, newest) {
 	const settling = new Set(weeks.filter(w => w.settling).map(w => w.week));
 	const by = new Map();
 	own.forEach(r => by.set(r.skillVersion ?? null, [...(by.get(r.skillVersion ?? null) ?? []), r]));
@@ -344,8 +348,8 @@ function versionRows(own, range, weeks) {
 		const s = summarize(list);
 		const k = s.counted;
 		const dates = list.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
-		// The newest version is still running unless the range was picked by hand.
-		const end = i === 0 && v !== null && range.key !== 'custom' ? 'now' : dates.length ? day(dates.at(-1)) : '';
+		// The newest version of all is still running unless the range was picked by hand.
+		const end = v !== null && v === newest && range.key !== 'custom' ? 'now' : dates.length ? day(dates.at(-1)) : '';
 		const ran = !dates.length ? '&ndash;' : end === day(dates[0]) ? end : `${day(dates[0])} &ndash; ${end}`;
 		const vweeks = new Set(list.filter(r => r.postedAt).map(r => weekOf(r.postedAt)));
 		const open = [...vweeks].filter(w => settling.has(w)).length;
@@ -444,7 +448,7 @@ function evidence(own, s) {
 	const filters = [`<button type="button" class="filter" data-filter="all" aria-pressed="true">All ${s.total}</button>`,
 	...FILTERS.filter(([k]) => counts[k]).map(([k, label]) => `<button type="button" class="filter" data-filter="${k}" aria-pressed="false">${label} ${counts[k]}</button>`)].join('');
 	const controls = `<div class="controls"><div role="group" aria-label="Filter by outcome">${filters}<button type="button" class="week-chip" aria-label="Show every week" hidden><span class="wl"></span><span aria-hidden="true">&times;</span></button></div><button type="button" class="toggle-all">Expand all</button></div>`;
-	return accordion('ev', 'Evidence', plural(s.total, 'finding'), `${controls}\n${groups}`, ' id="evidence"');
+	return accordion('ev', 'Evidence', plural(s.total, 'finding'), `${controls}\n<p class="ev-none" hidden>No findings match.</p>\n${groups}`, ' id="evidence"');
 }
 
 /** The card shown over a PR link: the PR as it was when the page was built. */
@@ -468,7 +472,8 @@ export function renderView(rows, { range }) {
 	const s = summarize(inRange);
 	// The chart can reach back before the range, so it reads every finding up to the range's end.
 	const weeks = trendWeeks(rows.filter(r => !r.dupOf && r.postedAt && r.postedAt.slice(0, 10) <= range.to), range);
-	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks, range) : '', allBar(s), `<div class="accordion">\n${severityRows(own)}\n${versionRows(own, range, weeks)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
+	const newest = rows.map(r => r.skillVersion ?? null).filter(v => v !== null).sort(cmpVersion)[0];
+	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks, range) : '', allBar(s), `<div class="accordion">\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
 	return { label: rangeText(range), head: header(s), body: body.filter(Boolean).join('\n') };
 }
 
@@ -585,6 +590,7 @@ button.wk{cursor:pointer}
 #ev-body:not([hidden]){display:flex;flex-direction:column;gap:32px}
 .controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 .controls [role=group]{display:flex;flex-wrap:wrap;gap:6px}
+.ev-none{margin:0;font-size:14px;color:#5A5751}
 .filter{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #D6D2C8;background:#FBFAF7;color:#3A3833;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer}
 .filter[aria-pressed=true]{border-color:#2B2A27;background:#2B2A27;color:#FFF}
 .toggle-all{min-height:36px;padding:0;border:0;background:transparent;color:#2F6B55;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer;text-decoration:underline}
@@ -645,18 +651,29 @@ const sync = () => { $('.toggle-all').textContent = findings().some(b => b.getAt
 // Evidence shows one outcome group, or all, and optionally one week's findings.
 let shown = 'all';
 let week = null;
+let current;
 const filter = (key = shown, w = week) => {
 	shown = key;
 	week = w;
-	$$('.filter').forEach(b => b.setAttribute('aria-pressed', b.dataset.filter === key));
 	$$('.finding').forEach(f => { f.hidden = !!w && f.dataset.week !== w; });
+	const seen = { all: 0 };
 	$$('.group').forEach(g => {
 		const n = g.querySelectorAll('.finding:not([hidden])').length;
+		seen[g.dataset.group] = (seen[g.dataset.group] ?? 0) + n;
+		seen.all += n;
 		const c = g.querySelector('.n');
 		c.dataset.all ??= c.textContent;
 		c.textContent = w ? n : c.dataset.all;
 		g.hidden = (key !== 'all' && g.dataset.group !== key) || !n;
 	});
+	// With a week picked, the buttons count that week's findings.
+	$$('.filter').forEach(b => {
+		b.setAttribute('aria-pressed', b.dataset.filter === key);
+		b.dataset.all ??= b.textContent;
+		b.textContent = w ? b.dataset.all.replace(/\\d+$/, seen[b.dataset.filter] ?? 0) : b.dataset.all;
+	});
+	const none = $('.ev-none');
+	if (none) { none.hidden = $$('.group').some(g => !g.hidden); }
 	const chip = $('.week-chip');
 	if (chip) { chip.hidden = !w; chip.querySelector('.wl').textContent = w ? 'Week of ' + day(w) : ''; }
 };
@@ -678,6 +695,8 @@ const weekOfEl = t => t?.closest?.('button.wk');
 const inReadout = t => !!t?.closest?.('.readout');
 const showInEvidence = w => {
 	hideWeek();
+	// A week that starts before the range widens it, so Evidence holds the whole week.
+	if (w < current.from) { apply(w + '..' + current.to, true); }
 	toggle($('#ev-h .acc'), true);
 	filter('all', w);
 	$('#evidence').scrollIntoView({ block: 'start' });
@@ -687,6 +706,7 @@ const show = key => { $$('.seg-detail').forEach(d => { d.hidden = d.dataset.for 
 const showAllPrs = () => { $('#pr-body .rows')?.classList.remove('clip'); $('#pr-body .show-all')?.remove(); };
 const apply = (param, write) => {
 	const range = resolveRange(param, dates, data.now);
+	current = range;
 	const view = renderView(data.rows, { range });
 	closeCard();
 	wkOn = null;
@@ -746,7 +766,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.
 document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } else if (inReadout(e.target)) { clearTimeout(wkTimer); } });
 document.addEventListener('mouseout', e => { const t = e.target; const next = e.relatedTarget; if (wkOn && (weekOfEl(t) || inReadout(t)) && !weekOfEl(next) && !inReadout(next) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
 document.addEventListener('focusin', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
-document.addEventListener('focusout', e => { if (weekOfEl(e.target) && !weekOfEl(e.relatedTarget) && !inReadout(e.relatedTarget)) { hideWeek(); } });
+document.addEventListener('focusout', e => { if ((weekOfEl(e.target) || inReadout(e.target)) && !weekOfEl(e.relatedTarget) && !inReadout(e.relatedTarget)) { hideWeek(); } });
 addEventListener('resize', closeCard);
 const seg = e => e.target.closest?.('.bar.big .seg');
 document.addEventListener('mouseover', e => { if (seg(e)) { show(seg(e).dataset.key); } });

@@ -393,7 +393,7 @@ const SKILL_MD = '.claude/skills/exploratory-test/SKILL.md';
 const versions = new Map();
 const versionOnMain = at => {
 	try {
-		const sha = git('rev-list', '-1', `--before=${at}`, 'origin/main', '--', SKILL_MD).trim();
+		const sha = git('rev-list', '-1', '--first-parent', `--before=${at}`, 'origin/main', '--', SKILL_MD).trim();
 		if (sha && !versions.has(sha)) {
 			versions.set(sha, skillVersion(git('show', `${sha}:${SKILL_MD}`)));
 		}

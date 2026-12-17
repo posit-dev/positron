@@ -17,7 +17,7 @@ const NOW = new Date('2026-10-14T12:00:00Z');
 const preview = extra => ({ title: 'Plots: <one> name', author: 'someone', state: 'merged', date: '2026-10-03T09:00:00Z', additions: 38, deletions: 12, files: 3, desc: 'Fixes the thing.', ...extra });
 const render = rows => renderOutcomesPage(rows, { now: NOW });
 // Visible text only (not screen-reader-only text), with tags dropped and the entities used here undone.
-const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
+const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<p class="ev-none" hidden>[^<]*<\/p>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
 	.replace(/&middot;/g, '~').replace(/&ndash;/g, '-').replace(/&divide;/g, '/').replace(/&mdash;/g, '--').replace(/&#39;/g, '\'').replace(/\s+/g, ' ');
 // The markup, without the embedded rows and the script's copy of the view.
 const markup = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -679,6 +679,30 @@ test('clicking a week filters Evidence to it: each finding has its week, and a c
 	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
 	assert.match(script, /\.wk-ev/);
 	assert.match(script, /week-chip/);
+});
+
+test('a week click widens a range that starts after it, and the filters count only that week, with a line when none match', () => {
+	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
+	assert.match(script, /if \(w < current\.from\) \{ apply\(w \+ '\.\.' \+ current\.to, true\); \}/);
+	assert.match(script, /b\.textContent = w \? b\.dataset\.all\.replace\(\/\\d\+\$\/, seen\[b\.dataset\.filter\] \?\? 0\)/);
+	// Fixed in the PR and Fixed later share the Fixed button, so their counts add up.
+	assert.match(script, /seen\[g\.dataset\.group\] = \(seen\[g\.dataset\.group\] \?\? 0\) \+ n;/);
+	assert.match(section(weeklyView('all').body, 'ev-h'), /<p class="ev-none" hidden>No findings match\.<\/p>/);
+	// Tabbing out of the readout to anywhere else lets the week go.
+	assert.match(script, /if \(\(weekOfEl\(e\.target\) \|\| inReadout\(e\.target\)\) && !weekOfEl\(e\.relatedTarget\) && !inReadout\(e\.relatedTarget\)\) \{ hideWeek\(\); \}/);
+});
+
+test('versions sort newest first by number, a part like 3-beta as 3, and no recorded version last', () => {
+	const ctx = vm.createContext({});
+	vm.runInContext(`${VIEW_SOURCE}; globalThis.cmpVersion = cmpVersion;`, ctx);
+	assert.deepEqual(['1.2', null, '1.108', '1.3-beta', '1.97', 'v2.0'].sort(ctx.cmpVersion), ['v2.0', '1.108', '1.97', '1.3-beta', '1.2', null]);
+});
+
+test('By skill version says now only for the newest version of all, not the newest in the range', () => {
+	const rows = [...weekly, at('fixed-in-pr', '2026-08-03', { skillVersion: '2.0', run: '0', pr: 9 })];
+	const view = renderView(rows, { now: '2026-10-14', range: resolveRange('30d', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
+	assert.match(text(section(view.body, 'ver-h')), /v1\.9 Sep 29 - Oct 8 /);
+	assert.match(text(section(weeklyView('30d').body, 'ver-h')), /v1\.9 Sep 29 - now /);
 });
 
 test('the numbers reconcile: every finding is known or excluded, and the weeks, versions and severities add up to the headline', () => {
