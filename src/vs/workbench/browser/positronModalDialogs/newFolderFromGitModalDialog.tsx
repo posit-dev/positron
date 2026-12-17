@@ -8,6 +8,7 @@ import './newFolderFromGitModalDialog.css';
 
 // React.
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 // Other dependencies.
 import { localize } from '../../../nls.js';
@@ -78,6 +79,7 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 	const [folderNameEdited, setFolderNameEdited] = useState(false);
 	// The error from the last press of OK, shown at the bottom of the form.
 	const [errorMsg, setErrorMsg] = useState<string | undefined>(undefined);
+	const errorRef = useRef<HTMLParagraphElement>(null);
 	// Whether Git can clone. Known right away in the common case, so the form shows with no
 	// checking state; otherwise checked once the Git extension has activated.
 	const [gitStatus, setGitStatus] = useState<GitStatus | 'checking'>(
@@ -241,7 +243,11 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 				));
 			}
 		} catch (err) {
-			setErrorMsg(toErrorMessage(err));
+			// In a short window the form scrolls, and the error sits at its end, below what is on
+			// screen. Render it now so it can be scrolled into view on every failed press, including
+			// one that repeats the last error and so changes no state.
+			flushSync(() => setErrorMsg(toErrorMessage(err)));
+			errorRef.current?.scrollIntoView({ block: 'nearest' });
 		}
 	};
 
@@ -290,7 +296,7 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 					</VerticalSpacer>
 					{errorMsg &&
 						<VerticalSpacer>
-							<p className='error-msg'>{errorMsg}</p>
+							<p ref={errorRef} className='error-msg' role='alert'>{errorMsg}</p>
 						</VerticalSpacer>
 					}
 				</>

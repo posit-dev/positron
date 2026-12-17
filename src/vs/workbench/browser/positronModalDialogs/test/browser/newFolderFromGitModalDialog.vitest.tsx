@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { URI } from '../../../../../base/common/uri.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -189,6 +189,21 @@ describe('NewFolderFromGitModalDialog', () => {
 			repo: 'https://github.com/posit-dev/positron.git',
 			folderName: 'positron-fork',
 		}));
+	});
+
+	it('brings the error into view and announces it each time OK fails, since the form can scroll in a short window', async () => {
+		const user = userEvent.setup();
+		const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => { });
+		renderDialog();
+
+		await user.click(screen.getByRole('button', { name: 'OK' }));
+		const error = await screen.findByRole('alert');
+		expect(error).toHaveTextContent('A git repository URL was not provided.');
+		expect(scrollIntoView.mock.contexts).toEqual([error]);
+
+		// The user scrolls back up and presses OK again: the same error has to come back into view.
+		await user.click(screen.getByRole('button', { name: 'OK' }));
+		await waitFor(() => expect(scrollIntoView.mock.contexts).toEqual([error, error]));
 	});
 
 	it('creates the folder when the user presses Enter in a field', async () => {
