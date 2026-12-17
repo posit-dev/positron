@@ -308,6 +308,10 @@ const cases: Case[] = [
 	{ name: 'plots next', run: ['plots.sh', 'next'], check: o => o.json!.plot?.name === o.json!.before?.plot?.name && `still ${o.json!.plot?.name}` },
 	{ name: 'plots open editor', run: ['plots.sh', 'open', 'editor'], check: o => includes(o.json!.opened, 'editor tab "plot') },
 	{ name: 'plots read --editor', run: ['plots.sh', 'read', '--editor'], check: o => includes(o.json!.toolbar, 'Save Plot From Active Editor') },
+	// With the Plots view hidden, read's error points at the plot in the editor tab.
+	{ name: 'palette-run hide the secondary side bar', run: ['palette-run.sh', 'View: Hide Secondary Side Bar'] },
+	{ name: 'plots read with no Plots view names the editor plot', run: ['plots.sh', 'read'], fail: true, check: o => includes(o.json!.error, 'plots.sh read --editor reads it') },
+	{ name: 'palette-run show the secondary side bar', run: ['palette-run.sh', 'View: Focus into Secondary Side Bar'] },
 	{ name: 'plots remove 1 removes the first thumbnail of named plots', run: ['plots.sh', 'remove', '1'] },
 	{ name: 'plots clear', run: ['plots.sh', 'clear'] },
 	{ name: 'plots read after clear', wait: 500, run: ['plots.sh', 'read'], check: o => !o.json!.blank && 'a plot is still shown' },
@@ -498,6 +502,8 @@ const cases: Case[] = [
 	{ name: 'view-read Problems', run: ['view-read.sh', '--view', 'Problems'], check: o => includes(o.text, 'broken.json') },
 	// The palette lists Hide Panel twice (registered twice), same title and id: one command, not an ambiguous title.
 	{ name: 'palette-run dry run Hide Panel (listed twice)', run: ['palette-run.sh', '--dry-run', 'View: Hide Panel'], check: o => o.json?.chosen !== 'View: Hide Panel' && 'wrong row chosen' },
+	{ name: 'palette-run --id picks the row shown with that id', run: ['palette-run.sh', '--dry-run', '--id', 'workbench.action.closePanel', 'View: Hide Panel'], check: o => (o.json?.chosen !== 'View: Hide Panel' && 'wrong row chosen') || (o.json?.description !== 'workbench.action.closePanel' && `description ${o.json?.description}`) },
+	{ name: 'palette-run --id no row shows runs nothing', run: ['palette-run.sh', '--dry-run', '--id', 'smoke.noSuchCommand', 'View: Hide Panel'], fail: true, check: o => includes(o.json!.error, 'and the id smoke.noSuchCommand') },
 	// The editor area hidden: its tabs are still listed, and it says so. Close All Editors (matplotlib plot tab) closed analysis.R in a full run: open it again first.
 	{ name: 'open-file analysis.R again, before the editor area is hidden', run: ['open-file.sh', 'analysis.R'], check: o => o.json!.activeTab !== 'analysis.R' && `active tab ${o.json!.activeTab}` },
 	{ name: 'palette-run Toggle Maximized Panel', run: ['palette-run.sh', 'View: Toggle Maximized Panel'] },
