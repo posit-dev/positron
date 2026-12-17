@@ -172,8 +172,7 @@ export const css = {
 		peekTitle: '.peekview-title',
 	},
 	chat: {
-		input: '.new-chat-input-area .native-edit-context', // monaco-paste.sh's target; the input has no accessible name
-		sessionsInput: '.sessions-chat-editor .native-edit-context',
+		input: '.new-chat-input-container .native-edit-context', // monaco-paste.sh's target; the input has no accessible name
 	},
 
 	// ---- Consoles: one instance per session, all laid out; which is active, and

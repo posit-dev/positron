@@ -26,7 +26,7 @@ exploratory run, and after a merge from main.
   `evaluateHandle` and `waitForFunction`, which run in the browser and cannot
   see the page function's variables either. Each run also checks a planted file
   with known violations, so the check cannot silently stop working.
-- **lint**: the repo's `eslint`, errors only (it has warnings, from VS Code
+- **lint**: the repo's `oxlint`, errors only (it has warnings, from VS Code
   rules such as `code-no-in-operator`, that do not apply to these scripts), and
   ASCII only in `scripts/`, `test/` and the docs: write a product's non-ASCII
   label as an escape (`\u00B7`).
