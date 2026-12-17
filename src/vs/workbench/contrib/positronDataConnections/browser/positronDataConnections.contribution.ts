@@ -123,7 +123,8 @@ class PositronDataConnectionsContribution implements IWorkbenchContribution {
 			},
 			ViewContainerLocation.Sidebar,
 			{
-				doNotRegisterOpenCommand: false,
+				// The view registers its own open command, so the container must not.
+				doNotRegisterOpenCommand: true,
 				isDefault: false
 			}
 		);
