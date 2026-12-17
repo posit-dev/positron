@@ -400,8 +400,11 @@ export class GettingStartedPage extends EditorPane {
 		// --- Start Positron ---
 		// Re-layout when the welcome content has fully loaded
 		// Ensures the scroll height is correct since the initial layout is done before the content is loaded
+		// The size must be the editor's: the window's size gives the wrong width classes.
 		this.lifecycleService.when(LifecyclePhase.Eventually).then(() => {
-			this.layout(new Dimension(this.layoutService.mainContainerDimension.width, this.layoutService.mainContainerDimension.height));
+			if (this.lastLayoutSize) {
+				this.layout(this.lastLayoutSize);
+			}
 		});
 		this._register(this.layoutService.onDidChangePartVisibility(e => {
 			if (e.partId === Parts.PANEL_PART && e.visible && this.walkthroughPanel === 'hidden') {
@@ -933,6 +936,7 @@ export class GettingStartedPage extends EditorPane {
 
 	// 'released' means the panel came back by other means, so it is left alone.
 	private walkthroughPanel: 'untouched' | 'hidden' | 'released' = 'untouched';
+	private lastLayoutSize: Dimension | undefined;
 
 	private isShowingWalkthrough(): boolean {
 		// eslint-disable-next-line no-restricted-syntax
@@ -946,16 +950,20 @@ export class GettingStartedPage extends EditorPane {
 
 	// Gives the stacked layout the height of the bottom panel while a walkthrough shows.
 	private updatePanelForWalkthrough() {
-		if (this.isShowingWalkthrough()) {
+		const showing = this.isShowingWalkthrough();
+		if (showing && this.isStackedLayout()) {
 			// Before the editor part has its size, the grid would remember a full-height panel.
 			// The panel is in the main window only, so a walkthrough in another window gains nothing.
 			const editorLaidOut = this.window === mainWindow && this.layoutService.isVisible(Parts.EDITOR_PART, mainWindow) && this.layoutService.getSize(Parts.EDITOR_PART).height > 0;
-			if (this.walkthroughPanel === 'untouched' && editorLaidOut && this.isStackedLayout() && this.layoutService.isVisible(Parts.PANEL_PART)) {
+			if (this.walkthroughPanel === 'untouched' && editorLaidOut && this.layoutService.isVisible(Parts.PANEL_PART)) {
 				this.walkthroughPanel = 'hidden';
 				this.layoutService.setPartHidden(true, Parts.PANEL_PART);
 				this.detailsPageScrollbar?.setScrollPosition({ scrollTop: 0 });
 				this.revealStackedStep();
 			}
+			return;
+		}
+		if (showing && this.walkthroughPanel !== 'hidden') {
 			return;
 		}
 		const restore = this.walkthroughPanel === 'hidden' && !this.layoutService.isVisible(Parts.PANEL_PART);
@@ -1552,6 +1560,9 @@ export class GettingStartedPage extends EditorPane {
 	// --- End Positron ---
 
 	layout(size: Dimension) {
+		// --- Start Positron ---
+		this.lastLayoutSize = size;
+		// --- End Positron ---
 		this.detailsScrollbar.value?.scanDomNode();
 
 		this.categoriesPageScrollbar?.scanDomNode();
