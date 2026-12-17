@@ -2040,6 +2040,38 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
 		});
 
+		/** Lists a store record of this window that the host suspended, and restores it suspended. */
+		function storeRecords(...records: Partial<IRuntimeSuspendedSessionInfo>[]) {
+			const runtimeMetadata = createTestLanguageRuntimeMetadata(
+				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
+			const listSuspendedSessions = vi.fn(async () => records.map(record => ({
+				sessionName: 'console',
+				state: 'suspended',
+				reason: 'host',
+				inCurrentWorkspace: true,
+				runtimeMetadata,
+				...record,
+				sessionMetadata: {
+					sessionId: record.sessionId,
+					sessionMode: LanguageRuntimeSessionMode.Console,
+					createdTimestamp: 0,
+					startReason: 'test',
+					owner: 'user',
+					...record.sessionMetadata,
+				},
+			}) as IRuntimeSuspendedSessionInfo));
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
+			vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
+				ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
+			return listSuspendedSessions;
+		}
+
+		/** Whether the session is suspended, or undefined if there is none. */
+		function isSuspended(sessionId: string) {
+			const state = ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState();
+			return state && state === RuntimeState.Suspended;
+		}
+
 		describe('on Posit Workbench', () => {
 			beforeEach(() => {
 				platform.web = true;
@@ -2047,38 +2079,6 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			afterEach(() => {
 				platform.web = undefined;
 			});
-
-			/** Lists a store record of this window that the host suspended, and restores it suspended. */
-			function storeRecords(...records: Partial<IRuntimeSuspendedSessionInfo>[]) {
-				const runtimeMetadata = createTestLanguageRuntimeMetadata(
-					ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
-				const listSuspendedSessions = vi.fn(async () => records.map(record => ({
-					sessionName: 'console',
-					state: 'suspended',
-					reason: 'host',
-					inCurrentWorkspace: true,
-					runtimeMetadata,
-					...record,
-					sessionMetadata: {
-						sessionId: record.sessionId,
-						sessionMode: LanguageRuntimeSessionMode.Console,
-						createdTimestamp: 0,
-						startReason: 'test',
-						owner: 'user',
-						...record.sessionMetadata,
-					},
-				}) as IRuntimeSuspendedSessionInfo));
-				ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
-				vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
-					ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
-				return listSuspendedSessions;
-			}
-
-			/** Whether the session is suspended, or undefined if there is none. */
-			function isSuspended(sessionId: string) {
-				const state = ctx.get(IRuntimeSessionService).getSession(sessionId)?.getRuntimeState();
-				return state && state === RuntimeState.Suspended;
-			}
 
 			it('resumes the consoles it suspended before starting other runtimes, once each, and leaves notebooks suspended', async () => {
 				const saved = saveConsole(RuntimeState.Suspended, undefined, 'saved');
@@ -2098,9 +2098,8 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				expect(startRecommended).not.toHaveBeenCalled();
 			});
 
-			it('leaves the records of the user, another window, and another supervisor alone', async () => {
+			it('leaves the records of another window and another supervisor alone', async () => {
 				storeRecords(
-					{ sessionId: 'user', reason: 'user' },
 					{ sessionId: 'elsewhere', inCurrentWorkspace: false },
 					{ sessionId: 'in-use', state: 'resuming' },
 				);
@@ -2108,7 +2107,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				const { phases, startRecommended, discovered } = openFolder();
 				await discovered;
 
-				expect(['user', 'elsewhere', 'in-use'].map(isSuspended)).toEqual([undefined, undefined, undefined]);
+				expect(['elsewhere', 'in-use'].map(isSuspended)).toEqual([undefined, undefined]);
 				expect(phases).not.toContain(RuntimeStartupPhase.Resuming);
 				expect(startRecommended).toHaveBeenCalled();
 			});
@@ -2138,14 +2137,18 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			});
 		});
 
-		it('does not ask the suspend store for sessions on desktop', async () => {
-			const listSuspendedSessions = vi.fn(async () => []);
-			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
+		it('restores the suspended consoles in the store that the saved list lacks, but not notebooks', async () => {
+			const saved = saveConsole(RuntimeState.Idle);
+			storeRecords(
+				{ sessionId: 'user', reason: 'user' },
+				{ sessionId: 'idle', reason: 'idle' },
+				{ sessionId: 'notebook', sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') } as IRuntimeSessionMetadata },
+			);
 
 			const { discovered } = openFolder();
 			await discovered;
 
-			expect(listSuspendedSessions).not.toHaveBeenCalled();
+			expect([saved, 'user', 'idle', 'notebook'].map(isSuspended)).toEqual([false, true, true, undefined]);
 		});
 
 		it('never resumes sessions in an empty window', async () => {

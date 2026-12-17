@@ -3155,7 +3155,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		this._logService.debug(`[Runtime startup] Session restore; workspace: ${this._workspaceContextService.getWorkspace().id}, workbench state: ${this._workspaceContextService.getWorkbenchState()}, startupKind: ${this._lifecycleService.startupKind}`);
 
 		// Wait until we've discovered all the sessions that might need to be restored
-		await this.findHostSuspendedSessions();
+		await this.findSuspendedSessions();
 		const sessions = await this.getRestoredSessions();
 
 		// No sessions to restore?
@@ -3331,17 +3331,13 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * Adds the sessions Posit Workbench suspended in this window to the
-	 * restored sessions. The window's saved list can't name them: in a browser
-	 * it is kept by the browser, and a window that saw the suspend saved them
-	 * as suspended. The supervisor's store records them with the Workbench
-	 * session; desktop never asks it.
+	 * Adds the suspended consoles of this workspace, and the sessions Posit
+	 * Workbench suspended in this window, from the supervisor's store to the
+	 * restored sessions. The window's saved list may not name them: in a
+	 * browser it is kept by the browser, and a session can drop out of it
+	 * while its saved state stays in the store.
 	 */
-	private async findHostSuspendedSessions() {
-		if (!isWeb) {
-			return;
-		}
-
+	private async findSuspendedSessions() {
 		let records: IRuntimeSuspendedSessionInfo[];
 		try {
 			// The store's provider is the supervisor.
@@ -3358,11 +3354,17 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		await this._foundRestoredSessions.wait();
 		const restoredIds = new Set(this._restoredSessions.map(session => session.metadata.sessionId));
 		for (const record of records) {
-			if (!record.inCurrentWorkspace || record.reason === 'user' || record.state !== 'suspended' ||
+			if (!record.inCurrentWorkspace || record.state !== 'suspended' ||
 				!record.runtimeMetadata || !record.sessionMetadata) {
 				continue;
 			}
-			this._hostSuspendedSessionIds.add(record.sessionId);
+			// A notebook's session is restored when its notebook opens.
+			const hostSuspended = isWeb && record.reason !== 'user';
+			if (hostSuspended) {
+				this._hostSuspendedSessionIds.add(record.sessionId);
+			} else if (record.sessionMetadata.sessionMode !== LanguageRuntimeSessionMode.Console) {
+				continue;
+			}
 			if (!restoredIds.has(record.sessionId)) {
 				this._restoredSessions.push({
 					sessionName: record.sessionName,
