@@ -10,6 +10,7 @@ import { URI } from '../../../../../../../base/common/uri.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { IHoverService } from '../../../../../../../platform/hover/browser/hover.js';
 import { IListService, ListService } from '../../../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope } from '../../../../../../../platform/storage/common/storage.js';
@@ -20,10 +21,14 @@ import { createTestContainer } from '../../../../../../../test/vitest/positronTe
 import '../../../../../actions/listCommands.js';
 import { IEditorService } from '../../../../../../services/editor/common/editorService.js';
 import { IHostService } from '../../../../../../services/host/browser/host.js';
+import { IWorkbenchLayoutService, Position } from '../../../../../../services/layout/browser/layoutService.js';
+import { IResourceUsageHistoryService } from '../../../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
+import { HoverPosition } from '../../../../../../../base/browser/ui/hover/hoverWidget.js';
+import { IDelayedHoverOptions, IHoverLifecycleOptions, IHoverOptions } from '../../../../../../../base/browser/ui/hover/hover.js';
 import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronNewUINotebooksService, NewUINotebook } from '../../../../../../services/positronNewUI/common/newUINotebooks.js';
-import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
+import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../../services/workspaces/common/workspaceEditing.js';
@@ -35,7 +40,7 @@ const FOLDER_B = URI.file('/work/b');
 interface FakeSession {
 	readonly sessionId: string;
 	readonly dynState: { sessionName: string };
-	readonly metadata: { sessionMode: LanguageRuntimeSessionMode; notebookUri?: URI; workingDirectory?: string };
+	readonly metadata: { sessionMode: LanguageRuntimeSessionMode; notebookUri?: URI; workingDirectory?: string; createdTimestamp: number };
 	state: RuntimeState;
 	getRuntimeState(): RuntimeState;
 	interrupt(): void;
@@ -47,7 +52,7 @@ function fakeSession(id: string, name: string, options: { mode?: LanguageRuntime
 	const session: FakeSession = {
 		sessionId: id,
 		dynState: { sessionName: name },
-		metadata: { sessionMode: options.mode ?? LanguageRuntimeSessionMode.Console, notebookUri: options.notebookUri, workingDirectory: options.workingDirectory },
+		metadata: { sessionMode: options.mode ?? LanguageRuntimeSessionMode.Console, notebookUri: options.notebookUri, workingDirectory: options.workingDirectory, createdTimestamp: Date.now() },
 		state: options.state ?? RuntimeState.Idle,
 		getRuntimeState: () => session.state,
 		interrupt: () => interruptSession(id),
@@ -74,6 +79,10 @@ describe('NewUISessionList', () => {
 	const openEditor = vi.fn(async () => undefined);
 	const openViewContainer = vi.fn(async (_id: string, _focus?: boolean) => null);
 	const removeFolders = vi.fn(async () => undefined);
+	const showInstantHover = vi.fn((_options: IHoverOptions, _focus?: boolean) => undefined);
+	const hideHover = vi.fn((_force?: boolean) => undefined);
+	const setupDelayedHover = vi.fn((_target: HTMLElement, _options: (() => IDelayedHoverOptions) | IDelayedHoverOptions, _lifecycle?: IHoverLifecycleOptions) => ({ dispose: () => undefined }));
+	let sideBarPosition: Position;
 	const openWindow = vi.fn(async (_toOpen: IWindowOpenable[], _options?: IOpenWindowOptions) => undefined);
 	const restartSession = vi.fn(async (_id: string, _source: string) => true);
 	const shutdownNotebookSession = vi.fn(async (_uri: URI, _reason: RuntimeExitReason, _source: string) => undefined);
@@ -115,6 +124,9 @@ describe('NewUISessionList', () => {
 		.stub(ICommandService, { executeCommand, onWillExecuteCommand: new Emitter<never>().event, onDidExecuteCommand: new Emitter<never>().event } as Partial<ICommandService>)
 		.stub(IEditorService, { openEditor } as Partial<IEditorService>)
 		.stub(IHostService, { openWindow } as Partial<IHostService>)
+		.stub(IHoverService, { showInstantHover, hideHover, setupDelayedHover } as Partial<IHoverService>)
+		.stub(IWorkbenchLayoutService, { getSideBarPosition: () => sideBarPosition } as Partial<IWorkbenchLayoutService>)
+		.stub(IResourceUsageHistoryService, { getHistory: async () => [] } as Partial<IResourceUsageHistoryService>)
 		.stub(IViewsService, { openViewContainer, isViewContainerVisible: () => consoleVisible } as Partial<IViewsService>)
 		.stub(IWorkspaceEditingService, { removeFolders } as Partial<IWorkspaceEditingService>)
 		// The real service, so the list commands find the focused tree.
@@ -129,6 +141,7 @@ describe('NewUISessionList', () => {
 		foreground = undefined;
 		folders = [FOLDER_A, FOLDER_B];
 		consoleVisible = true;
+		sideBarPosition = Position.LEFT;
 		openNotebooks = [];
 		menus = [];
 		vi.clearAllMocks();
@@ -481,14 +494,45 @@ describe('NewUISessionList', () => {
 		expect({ deletes: deleteConsole.mock.calls, focus: list.tree.getFocus().map(node => node?.id) }).toEqual({ deletes: [['1']], focus: ['session:1'] });
 	});
 
-	it('Session Details opens the session\'s details card next to the row', async () => {
+	it('Session Details shows the session\'s card beside the row, takes focus, and gives it back to the list on close', async () => {
 		sessions = [fakeSession('1', 'Python')];
 		createList();
 
 		await menuItem(await openMenu('Python, Idle'), 'Session Details').run();
+		const [options, focus] = showInstantHover.mock.calls[0];
 
-		expect(executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2))).toEqual([[SHOW_SESSION_DETAILS_COMMAND_ID, '1']]);
-		expect((executeCommand.mock.calls[0] as unknown[])[2]).toBe(treeItem('Python, Idle'));
+		expect({
+			hiddenFirst: hideHover.mock.calls,
+			focus,
+			target: options.target === treeItem('Python, Idle'),
+			card: (options.content as HTMLElement).dataset.testid,
+			position: options.position?.hoverPosition,
+			sticky: options.persistence?.sticky,
+			trapFocus: options.trapFocus,
+		}).toEqual({ hiddenFirst: [[true]], focus: true, target: true, card: 'session-card', position: HoverPosition.RIGHT, sticky: true, trapFocus: true });
+	});
+
+	it('each session row shows its card on hover, on the side away from the window edge', () => {
+		sessions = [fakeSession('1', 'Python'), fakeSession('2', 'R')];
+		createList();
+		// The list renders its rows more than once while it starts, so keep the last hover set up for each row.
+		const hovers = () => [...new Map(setupDelayedHover.mock.calls.map(([target, options, lifecycle]) => {
+			const resolved = typeof options === 'function' ? options() : options;
+			return [target, { row: target.textContent, id: resolved.id, card: (resolved.content as HTMLElement).dataset.testid, position: resolved.position?.hoverPosition, group: lifecycle?.groupId }] as const;
+		})).values()].sort((a, b) => (a.id ?? '').localeCompare(b.id ?? ''));
+		const left = hovers();
+
+		setupDelayedHover.mockClear();
+		sideBarPosition = Position.RIGHT;
+		createList();
+
+		expect({ left, rightSideBar: hovers().map(hover => hover.position) }).toEqual({
+			left: [
+				{ row: 'Python', id: 'positron-session-card:1', card: 'session-card', position: HoverPosition.RIGHT, group: 'positron-session-list' },
+				{ row: 'R', id: 'positron-session-card:2', card: 'session-card', position: HoverPosition.RIGHT, group: 'positron-session-list' },
+			],
+			rightSideBar: [HoverPosition.LEFT, HoverPosition.LEFT],
+		});
 	});
 
 	describe('notebooks', () => {

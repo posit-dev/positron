@@ -439,8 +439,12 @@ export const ActionBar = (props: ActionBarProps) => {
 	// Right actions.
 	const rightActions: DynamicActionBarAction[] = [];
 
+	// With the New UI on, the side bar's session rows show the state and hold Restart, Delete
+	// and the session details, so the toolbar leaves them out.
+	const newUI = isNewUIEnabled();
+
 	// State label.
-	if (stateLabel.length) {
+	if (!newUI && stateLabel.length) {
 		rightActions.push({
 			fixedWidth: 4,
 			text: stateLabel,
@@ -480,7 +484,7 @@ export const ActionBar = (props: ActionBarProps) => {
 	// With the New UI on, memory shows in the side bar's session details card
 	// instead, so the monitor and its toggle are left out.
 	const resourceMonitorRelevant =
-		!isNewUIEnabled() &&
+		!newUI &&
 		!positronConsoleContext.consoleTabListVisible &&
 		resourceUsageHistory.length > 0 &&
 		consoleState !== PositronConsoleState.Exited;
@@ -499,31 +503,33 @@ export const ActionBar = (props: ActionBarProps) => {
 	const deleteDisabled = !(canShutdown || canStart);
 
 	// Restart action.
-	rightActions.push({
-		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
-		separator: true,
-		component: (
-			<ActionBarButton
-				align='right'
-				ariaLabel={positronRestartSession}
-				dataTestId='restart-session'
-				disabled={restartDisabled}
-				icon={ThemeIcon.fromId('refresh')}
-				tooltip={(positronRestartSession)}
-				onPressed={restartConsoleHandler}
-			/>
-		),
-		overflowContextMenuItem: {
-			commandId: 'positron.restartRuntime',
-			disabled: restartDisabled,
-			icon: 'refresh',
-			label: positronRestartSession,
-			onSelected: restartConsoleHandler
-		}
-	});
+	if (!newUI) {
+		rightActions.push({
+			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+			separator: true,
+			component: (
+				<ActionBarButton
+					align='right'
+					ariaLabel={positronRestartSession}
+					dataTestId='restart-session'
+					disabled={restartDisabled}
+					icon={ThemeIcon.fromId('refresh')}
+					tooltip={(positronRestartSession)}
+					onPressed={restartConsoleHandler}
+				/>
+			),
+			overflowContextMenuItem: {
+				commandId: 'positron.restartRuntime',
+				disabled: restartDisabled,
+				icon: 'refresh',
+				label: positronRestartSession,
+				onSelected: restartConsoleHandler
+			}
+		});
+	}
 
 	// Delete session action.
-	if (props.showDeleteButton) {
+	if (!newUI && props.showDeleteButton) {
 		rightActions.push({
 			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
 			separator: false,
@@ -549,11 +555,13 @@ export const ActionBar = (props: ActionBarProps) => {
 	}
 
 	// Console info action.
-	rightActions.push({
-		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
-		separator: true,
-		component: <ConsoleInstanceInfoButton />,
-	});
+	if (!newUI) {
+		rightActions.push({
+			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+			separator: true,
+			component: <ConsoleInstanceInfoButton />,
+		});
+	}
 
 
 	// Toggle trace action.

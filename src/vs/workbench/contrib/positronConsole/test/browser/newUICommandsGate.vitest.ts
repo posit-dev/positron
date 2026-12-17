@@ -5,23 +5,20 @@
 
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import '../../browser/sessionDetailsCommand.js';
 import '../../../languageRuntime/browser/newSessionForm.js';
 
-describe('New UI side bar commands', () => {
+describe('New Session form command', () => {
 	afterEach(() => setNewUIEnabled(false));
 
-	it('do nothing while the New UI is off, even when called with an element', () => {
+	it('does nothing while the New UI is off, even when called with an element', () => {
 		setNewUIEnabled(false);
 		const get = vi.fn();
 		const accessor: ServicesAccessor = { get };
 		const anchor = document.createElement('div');
 
-		for (const id of [SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID]) {
-			CommandsRegistry.getCommand(id)?.handler(accessor, 'session-or-folder', anchor);
-		}
+		CommandsRegistry.getCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID)?.handler(accessor, 'folder', anchor);
 
 		expect(get).not.toHaveBeenCalled();
 	});

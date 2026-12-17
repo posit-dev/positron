@@ -116,8 +116,8 @@
 	text-transform: uppercase;
 }
 
-/* The state dot of a session row. The row's accessible name says the state in words. */
-.positron-session-list .positron-session-list-state {
+/* The state dot of a session row and its details card. The row's accessible name says the state in words. */
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state {
 	flex-shrink: 0;
 	box-sizing: border-box;
 	width: 8px;
@@ -126,19 +126,19 @@
 	background-color: var(--vscode-descriptionForeground);
 }
 
-.positron-session-list .positron-session-list-state.idle {
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.idle {
 	background-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
 }
 
-.positron-session-list .positron-session-list-state.busy {
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.busy {
 	background-color: var(--vscode-charts-yellow);
 }
 
-.positron-session-list .positron-session-list-state.offline {
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.offline {
 	background-color: var(--vscode-errorForeground);
 }
 
-.positron-session-list .positron-session-list-state.exited {
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.exited {
 	border: 1px solid var(--vscode-descriptionForeground);
 	background-color: transparent;
 }
@@ -155,4 +155,33 @@
 .positron-session-list .monaco-tl-row:has(> .monaco-tl-contents > .positron-session-list-action.top-level) > .monaco-tl-twistie {
 	width: 0;
 	padding-right: 0;
+}
+
+/* The session details card, shown in a hover beside a session row. */
+.positron-session-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 180px;
+}
+
+.positron-session-card-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.positron-session-card-name {
+	font-weight: 600;
+}
+
+.positron-session-card-state,
+.positron-session-card-line {
+	color: var(--vscode-descriptionForeground);
+}
+
+.positron-session-card-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 }

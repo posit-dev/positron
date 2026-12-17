@@ -274,6 +274,85 @@ describe('ActionBar', () => {
 			}
 		`);
 	});
+	describe('with the New UI on', () => {
+		afterEach(() => setNewUIEnabled(false));
+
+		/**
+		 * Renders one console with Delete shown, and reports the toolbar's buttons
+		 * while a command runs and whether a state label shows while it starts.
+		 */
+		function renderToolbar(sessionId: string) {
+			const sessionMetadata: IRuntimeSessionMetadata = {
+				sessionId,
+				sessionMode: LanguageRuntimeSessionMode.Console,
+				notebookUri: undefined,
+				createdTimestamp: 0,
+				startReason: 'test',
+				owner: 'user',
+			};
+			const runtimeMetadata = stubInterface<ILanguageRuntimeMetadata>({
+				languageName: 'Python',
+				languageId: 'python',
+				base64EncodedIconSvg: undefined,
+			});
+			const instance = new TestPositronConsoleInstance(sessionId, 'Python', sessionMetadata, runtimeMetadata);
+			const runtimeStateEmitter = disposables.add(new Emitter<RuntimeState>());
+			instance.attachRuntimeSession(stubInterface<ILanguageRuntimeSession>({
+				sessionId,
+				getRuntimeState: () => RuntimeState.Busy,
+				onDidChangeRuntimeState: runtimeStateEmitter.event,
+				onDidReceiveRuntimeClientEvent: Event.None,
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ busy: false, currentWorkingDirectory: '/work/a' }),
+			}), SessionAttachMode.Connected);
+			instance.setState(PositronConsoleState.Busy);
+			(ctx.get(IPositronConsoleService) as TestPositronConsoleService).addTestConsoleInstance(instance);
+
+			const { unmount } = rtl.render(
+				<PositronConsoleContextProvider>
+					<ActionBar showDeleteButton reactComponentContainer={container} />
+				</PositronConsoleContextProvider>
+			);
+			act(() => runtimeStateEmitter.fire(RuntimeState.Busy));
+			const buttons = screen.getAllByRole('button').map(button => button.getAttribute('aria-label'));
+			act(() => runtimeStateEmitter.fire(RuntimeState.Starting));
+			const stateLabel = renderedActions.rightActions.some(action => action.text === 'Starting');
+			unmount();
+			return { buttons, stateLabel };
+		}
+
+		it('leaves out the state label, Restart, Delete and the info button, and keeps Interrupt', () => {
+			const off = renderToolbar('toolbar-off');
+			setNewUIEnabled(true);
+			const on = renderToolbar('toolbar-on');
+
+			expect({ off, on }).toMatchInlineSnapshot(`
+				{
+				  "off": {
+				    "buttons": [
+				      "Interrupt Execution",
+				      "Restart Python",
+				      "Delete Session",
+				      "Console Information",
+				      "Toggle Word Wrap",
+				      "Open in Editor",
+				      "Clear Console",
+				    ],
+				    "stateLabel": true,
+				  },
+				  "on": {
+				    "buttons": [
+				      "Interrupt Execution",
+				      "Toggle Word Wrap",
+				      "Open in Editor",
+				      "Clear Console",
+				    ],
+				    "stateLabel": false,
+				  },
+				}
+			`);
+		});
+	});
+
 	describe('resource monitor', () => {
 		afterEach(() => setNewUIEnabled(false));
 

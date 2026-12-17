@@ -17,13 +17,6 @@ export const FOLDED_FOLDERS_STORAGE_KEY = newUIStorageKey('sidebar.foldedFolders
 export const NO_FOLDER_KEY = '';
 
 /**
- * The command that opens a session's details card. Its arguments are the
- * session id and the element the card points at. The Console registers it,
- * because the card is part of the Console.
- */
-export const SHOW_SESSION_DETAILS_COMMAND_ID = 'positron.newUI.showSessionDetails';
-
-/**
  * The command that opens the New Session form. Its arguments are the key of
  * the folder to start in and the element the form points at. The language
  * runtime code registers it, because it starts the sessions.

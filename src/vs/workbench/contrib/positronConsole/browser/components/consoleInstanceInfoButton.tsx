@@ -21,14 +21,9 @@ import { ActionBarButton } from '../../../../../platform/positronActionBar/brows
 import { PositronModalPopup } from '../../../../browser/positronComponents/positronModalPopup/positronModalPopup.js';
 import { PositronModalReactRenderer } from '../../../../../base/browser/positronModalReactRenderer.js';
 import { ILanguageRuntimeSession, LanguageRuntimeSessionChannel, SessionStartReasonId } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { getRuntimeDisplayPath, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { getRuntimeDisplayPath } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { getSessionStartReasonLabel } from '../../../../services/runtimeSession/common/sessionStartReasons.js';
 import { openSettingWhereSet } from '../../../../services/preferences/common/positronSettingsUtils.js';
-import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
-import { language } from '../../../../../base/common/platform.js';
-import { useResourceUsageHistory } from './useResourceUsageHistory.js';
-import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import { sessionStartFolderUri } from '../../../../services/positronNewUI/common/newUISessionList.js';
 
 const positronConsoleInfo = localize('positron.console.info.label', "Console Information");
 const localizeShowKernelOutputChannel = (channelName: string) => localize('positron.console.info.showKernelOutputChannel', "Show {0} Output Channel", channelName);
@@ -83,7 +78,6 @@ export const ConsoleInstanceInfoButton = () => {
 				anchorElement={ref.current}
 				renderer={renderer}
 				session={session}
-				showSessionDetails={isNewUIEnabled()}
 			/>
 		);
 	};
@@ -106,11 +100,6 @@ interface ConsoleInstanceInfoModalPopupProps {
 	anchorElement: HTMLElement;
 	renderer: PositronModalReactRenderer;
 	session: ILanguageRuntimeSession;
-	/**
-	 * Whether to show the session details the New UI side bar adds: the start
-	 * folder, memory and start time.
-	 */
-	showSessionDetails?: boolean;
 }
 
 export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPopupProps) => {
@@ -152,17 +141,6 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 
 		return () => { active = false; };
 	}, [props.session]);
-
-	// The latest memory sample, for the session details. No session id means no tracking.
-	const resourceUsageHistory = useResourceUsageHistory(props.showSessionDetails ? props.session.sessionId : undefined);
-	const memoryBytes = sessionState === RuntimeState.Exited ? undefined : resourceUsageHistory.at(-1)?.memory_bytes;
-
-	// A console started before sessions recorded their start folder starts in the first workspace folder.
-	const firstFolder = services.workspaceContextService.getWorkspace().folders.at(0);
-	const workingDirectory = props.session.metadata.workingDirectory;
-	const startFolder = workingDirectory !== undefined ?
-		services.labelService.getUriLabel(sessionStartFolderUri(workingDirectory, firstFolder?.uri)) :
-		(firstFolder ? services.labelService.getUriLabel(firstFolder.uri) : undefined);
 
 	const startReasonLabel = getSessionStartReasonLabel(props.session, services.extensionService.extensions);
 	const hasStartupBehaviorLink =
@@ -245,26 +223,6 @@ export const ConsoleInstanceInfoModalPopup = (props: ConsoleInstanceInfoModalPop
 							props.session.runtimeMetadata.runtimeSource)}
 						</p>
 					</div>
-					{props.showSessionDetails &&
-						<div className='top-separator'>
-							{startFolder !== undefined &&
-								<p className='line' data-testid='session-start-folder'>{localize(
-									'positron.console.info.startFolder', 'Start Folder: {0}',
-									startFolder)}
-								</p>
-							}
-							<p className='line' data-testid='session-started'>{localize(
-								'positron.console.info.started', 'Started: {0}',
-								new Date(props.session.metadata.createdTimestamp).toLocaleString(language))}
-							</p>
-							{memoryBytes !== undefined &&
-								<p className='line' data-testid='session-memory'>{localize(
-									'positron.console.info.memory', 'Memory: {0}',
-									formatCompactMemory(memoryBytes))}
-								</p>
-							}
-						</div>
-					}
 				</div>
 				{channels.length > 0 &&
 					<div className='top-separator actions'>

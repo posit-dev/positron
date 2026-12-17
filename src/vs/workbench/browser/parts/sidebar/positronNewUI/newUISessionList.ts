@@ -9,7 +9,8 @@ import { IListVirtualDelegate } from '../../../../../base/browser/ui/list/list.j
 import { ITreeElement, ITreeNode, ITreeRenderer } from '../../../../../base/browser/ui/tree/tree.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { Event } from '../../../../../base/common/event.js';
-import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, IDisposable } from '../../../../../base/common/lifecycle.js';
+import { HoverPosition } from '../../../../../base/browser/ui/hover/hoverWidget.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -17,7 +18,9 @@ import { localize } from '../../../../../nls.js';
 import { MenuId, MenuRegistry, isIMenuItem } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
@@ -26,12 +29,15 @@ import { IWorkspaceContextService, WorkbenchState } from '../../../../../platfor
 import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
+import { IWorkbenchLayoutService, Position } from '../../../../services/layout/browser/layoutService.js';
+import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
 import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronNewUINotebooksService, notebookStatusWord } from '../../../../services/positronNewUI/common/newUINotebooks.js';
-import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_FORM_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
+import { buildSessionCard, SessionCardServices } from './newUISessionCard.js';
 
 /** The command the Add Folder to Workspace row runs. */
 export const ADD_ROOT_FOLDER_COMMAND_ID = 'workbench.action.addRootFolder';
@@ -161,7 +167,14 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 	static readonly TEMPLATE_ID = 'session';
 	readonly templateId = SessionRenderer.TEMPLATE_ID;
 
-	constructor(private readonly _openMenu: (node: SessionListSessionNode, anchor: HTMLElement) => void) { }
+	/**
+	 * @param _openMenu Opens the row's menu.
+	 * @param _setupCard Shows the session's details card while the pointer rests on the row.
+	 */
+	constructor(
+		private readonly _openMenu: (node: SessionListSessionNode, anchor: HTMLElement) => void,
+		private readonly _setupCard: (row: HTMLElement, node: SessionListSessionNode) => IDisposable,
+	) { }
 
 	renderTemplate(container: HTMLElement): SessionTemplate {
 		const row = append(container, $('.positron-session-list-session'));
@@ -180,7 +193,8 @@ class SessionRenderer implements ITreeRenderer<SessionListNode, void, SessionTem
 		template.disposables.clear();
 		template.dot.className = `positron-session-list-state ${sessionStateKind(session.state)}`;
 		template.name.textContent = session.name;
-		template.row.title = sessionAriaLabel(session);
+		// The details card names the session and its state, so the row has no title of its own.
+		template.disposables.add(this._setupCard(template.row, node));
 		template.disposables.add(onRowButtonClick(template.menuButton, () => this._openMenu(node, template.menuButton)));
 	}
 
@@ -388,10 +402,14 @@ export class NewUISessionList extends Disposable {
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IEditorService private readonly _editorService: IEditorService,
 		@IHostService private readonly _hostService: IHostService,
+		@IHoverService private readonly _hoverService: IHoverService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@ILabelService private readonly _labelService: ILabelService,
+		@IWorkbenchLayoutService private readonly _layoutService: IWorkbenchLayoutService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IPositronConsoleService private readonly _positronConsoleService: IPositronConsoleService,
 		@IPositronNewUINotebooksService private readonly _notebooksService: IPositronNewUINotebooksService,
+		@IResourceUsageHistoryService private readonly _resourceUsageHistoryService: IResourceUsageHistoryService,
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
@@ -409,7 +427,7 @@ export class NewUISessionList extends Disposable {
 			[
 				new FolderRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new GroupRenderer(),
-				new SessionRenderer((node, anchor) => this.openRowMenu(node, anchor)),
+				new SessionRenderer((node, anchor) => this.openRowMenu(node, anchor), (row, node) => this.setupSessionCard(row, node)),
 				new NotebookRenderer((node, anchor) => this.openRowMenu(node, anchor)),
 				new ActionRowRenderer(),
 			],
@@ -856,12 +874,51 @@ export class NewUISessionList extends Disposable {
 	}
 
 	/**
-	 * Opens a session's details card. Focus moves to the row first, so the
-	 * card gives focus back to the row when it closes.
+	 * Opens a session's details card beside its row and moves focus into it.
+	 * Focus moves to the row first, so the card gives focus back to the list
+	 * when it closes. Does nothing if the session is gone.
 	 */
 	private showSessionDetails(node: SessionListSessionNode, anchor: HTMLElement): void {
 		this.focusRow(node);
-		this.runCommand(SHOW_SESSION_DETAILS_COMMAND_ID, node.session.id, anchor);
+		const session = this.liveSession(node);
+		if (!session) {
+			return;
+		}
+		// A card that stays open for another row would keep this one from showing.
+		this._hoverService.hideHover(true);
+		this._hoverService.showInstantHover({
+			id: `positron-session-details:${session.sessionId}`,
+			content: buildSessionCard(session, this.cardServices()),
+			target: anchor,
+			position: { hoverPosition: this.cardPosition() },
+			appearance: { showPointer: true },
+			persistence: { sticky: true },
+			// Records where focus was, so Escape gives focus back to the list.
+			trapFocus: true,
+		}, true);
+	}
+
+	/** Shows a session's details card while the pointer rests on its row. */
+	private setupSessionCard(row: HTMLElement, node: SessionListSessionNode): IDisposable {
+		return this._hoverService.setupDelayedHover(row, () => {
+			const session = this.liveSession(node);
+			return {
+				// One id per session, so moving within the row does not build the card again.
+				id: `positron-session-card:${node.session.id}`,
+				content: session ? buildSessionCard(session, this.cardServices()) : '',
+				position: { hoverPosition: this.cardPosition() },
+				appearance: { showPointer: true },
+			};
+		}, { groupId: 'positron-session-list' });
+	}
+
+	private cardServices(): SessionCardServices {
+		return { labelService: this._labelService, workspaceContextService: this._workspaceContextService, resourceUsageHistoryService: this._resourceUsageHistoryService };
+	}
+
+	/** The side of a row its details card shows on: away from the window's edge. */
+	private cardPosition(): HoverPosition {
+		return this._layoutService.getSideBarPosition() === Position.LEFT ? HoverPosition.RIGHT : HoverPosition.LEFT;
 	}
 
 	private focusRow(node: SessionListNode): void {

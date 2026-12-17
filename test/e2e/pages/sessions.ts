@@ -825,7 +825,13 @@ export class Sessions {
 			const infoButtonCount = await infoButton.count();
 
 			if (infoButtonCount === 0) {
-				throw new Error('No active session');
+				// With the New UI on, the Console toolbar has no info button. Ask for
+				// the foreground session instead.
+				const foregroundSessionId = await this.getForegroundSessionId();
+				if (!foregroundSessionId) {
+					throw new Error('No active session');
+				}
+				return foregroundSessionId;
 			}
 
 			const testId = await infoButton.getAttribute('data-testid');

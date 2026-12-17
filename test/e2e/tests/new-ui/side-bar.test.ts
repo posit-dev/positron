@@ -106,10 +106,11 @@ test.describe('New UI: Side Bar', {
 			// Toasts can cover the menu, so pick the item with the keyboard.
 			await sideBar.menuItem('Session Details').focus();
 			await page.keyboard.press('Enter');
-			const card = page.locator('.console-instance-info');
-			await expect(card.getByTestId('session-name')).toHaveText(python.name);
-			await expect(card.getByTestId('session-started')).toBeVisible();
-			await expect(card.getByText('Restart', { exact: true })).toHaveCount(0);
+			const card = page.getByTestId('session-card');
+			await expect(card.getByTestId('session-card-name')).toHaveText(python.name);
+			await expect(card.getByTestId('session-card-folder')).toBeVisible();
+			await expect(card.getByTestId('session-card-started')).toBeVisible();
+			await expect(card.getByRole('button')).toHaveCount(0);
 			if (process.env.NEW_UI_SHOTS) {
 				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-session-details.png') });
 			}
@@ -125,8 +126,21 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.folderTree).toBeFocused();
 		});
 
-		await test.step('The Console shows no memory gauge, because the details card shows memory', async () => {
+		await test.step('Hovering a session row shows its details card, and moving away hides it', async () => {
+			// The pointer is still on the row from the click, and a click hides the card until the pointer comes back.
+			await page.locator('.part.editor').hover();
+			await sessionRow.hover();
+			const card = page.getByTestId('session-card');
+			await expect(card.getByTestId('session-card-name')).toHaveText(python.name);
+			await page.locator('.part.editor').hover();
+			await expect(card).toHaveCount(0);
+		});
+
+		await test.step('The Console toolbar shows no memory gauge, Restart, Delete or info button, because the side bar has them', async () => {
 			await expect(page.locator('.console-resource-monitor')).toHaveCount(0);
+			await expect(page.getByTestId('restart-session')).toHaveCount(0);
+			await expect(page.getByTestId('trash-session')).toHaveCount(0);
+			await expect(page.getByTestId(/^info-/)).toHaveCount(0);
 		});
 
 		await test.step('Closing the side bar from the tree moves focus to the editor area, and showing it opens no view', async () => {
