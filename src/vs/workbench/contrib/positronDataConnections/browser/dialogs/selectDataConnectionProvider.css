@@ -5,9 +5,9 @@
 
 /* The provider list. Its row layout mirrors the Configure LLM Providers modal. */
 .select-data-connection-provider {
-	--provider-row-gap: 20px;
-	--provider-row-height: 36px;
-	--provider-list-padding: 4px;
+	--_provider-row-gap: 20px;
+	--_provider-row-height: 36px;
+	--_provider-list-padding: 4px;
 	gap: 8px;
 	display: flex;
 	flex-direction: column;
@@ -22,8 +22,8 @@
 .select-data-connection-provider .provider-rows {
 	display: flex;
 	flex-direction: column;
-	gap: var(--provider-row-gap);
-	padding: var(--provider-list-padding) 0;
+	gap: var(--_provider-row-gap);
+	padding: var(--_provider-list-padding) 0;
 }
 
 /* Both messages take the row's horizontal padding so their text lines up with the row names. */
@@ -47,7 +47,7 @@
 	flex-shrink: 0;
 	text-align: left;
 	align-items: center;
-	height: var(--provider-row-height);
+	height: var(--_provider-row-height);
 }
 
 /* Driver logos are full color and several are dark, so they keep a near-white plate in every theme. */
@@ -59,8 +59,8 @@
 	box-sizing: border-box;
 	justify-content: center;
 	background: #f8f8f8;
-	width: var(--provider-row-height);
-	height: var(--provider-row-height);
+	width: var(--_provider-row-height);
+	height: var(--_provider-row-height);
 	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.2));
 }
 
