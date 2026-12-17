@@ -91,7 +91,7 @@ import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
 // --- Start Positron ---
 import './media/positronGettingStarted.css';
 import { PositronReactRenderer } from '../../../../base/browser/positronReactRenderer.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { createPositronWelcomePage } from './positronWelcomePage/positronWelcomePage.js';
 import { EnvironmentHealthLanguage } from './positronWelcomePage/environmentHealth.js';
@@ -246,7 +246,7 @@ export class GettingStartedPage extends EditorPane {
 		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
 		// --- Start Positron ---
-		@ILayoutService private readonly layoutService: ILayoutService,
+		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@ILifecycleService private readonly lifecycleService: ILifecycleService,
 		// Asking for this here is what decides when the environment checks first
 		// run: nothing else in the window requests the service, so a user who
@@ -402,6 +402,11 @@ export class GettingStartedPage extends EditorPane {
 		this.lifecycleService.when(LifecyclePhase.Eventually).then(() => {
 			this.layout(new Dimension(this.layoutService.mainContainerDimension.width, this.layoutService.mainContainerDimension.height));
 		});
+		this._register(this.layoutService.onDidChangePartVisibility(e => {
+			if (e.partId === Parts.PANEL_PART && e.visible && this.walkthroughPanel === 'hidden') {
+				this.walkthroughPanel = 'released';
+			}
+		}));
 		// --- End Positron ---
 	}
 
@@ -906,15 +911,56 @@ export class GettingStartedPage extends EditorPane {
 		move();
 	}
 
-	// Scrolls the selected step to the top, so that its content below it shows.
+	// Scrolls only as far as needed to show the selected step and its content.
 	private revealStackedStep() {
 		const stepElement = this.selectedStepElement();
 		if (!this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
 			return;
 		}
 		this.detailsPageScrollbar.scanDomNode();
-		const stepTop = stepElement.getBoundingClientRect().top - this.stepsContent.getBoundingClientRect().top + this.stepsContent.scrollTop;
-		this.detailsPageScrollbar.setScrollPosition({ scrollTop: Math.max(0, stepTop - 8) });
+		const contentTop = this.stepsContent.getBoundingClientRect().top - this.stepsContent.scrollTop;
+		const stepTop = stepElement.getBoundingClientRect().top - contentTop - 8;
+		const stepBottom = (stepElement.nextElementSibling === this.stepMediaComponent ? this.stepMediaComponent : stepElement).getBoundingClientRect().bottom - contentTop + 8;
+		const { scrollTop } = this.detailsPageScrollbar.getScrollPosition();
+		const { height } = this.detailsPageScrollbar.getScrollDimensions();
+		if (stepTop < scrollTop) {
+			this.detailsPageScrollbar.setScrollPosition({ scrollTop: Math.max(0, stepTop) });
+		} else if (stepBottom > scrollTop + height) {
+			this.detailsPageScrollbar.setScrollPosition({ scrollTop: Math.max(0, Math.min(stepTop, stepBottom - height)) });
+		}
+	}
+
+	// 'released' means the panel came back by other means, so it is left alone.
+	private walkthroughPanel: 'untouched' | 'hidden' | 'released' = 'untouched';
+
+	private isShowingWalkthrough(): boolean {
+		// eslint-disable-next-line no-restricted-syntax
+		return this.isVisible() && !!this.editorInput && !!this.container.querySelector('.gettingStarted.showDetails');
+	}
+
+	protected override setEditorVisible(visible: boolean): void {
+		super.setEditorVisible(visible);
+		this.updatePanelForWalkthrough();
+	}
+
+	// Gives the stacked layout the height of the bottom panel while a walkthrough shows.
+	private updatePanelForWalkthrough() {
+		if (this.isShowingWalkthrough()) {
+			// Before the editor part has its size, the grid would remember a full-height panel.
+			const editorLaidOut = this.layoutService.isVisible(Parts.EDITOR_PART) && this.layoutService.getSize(Parts.EDITOR_PART).height > 0;
+			if (this.walkthroughPanel === 'untouched' && editorLaidOut && this.isStackedLayout() && this.layoutService.isVisible(Parts.PANEL_PART)) {
+				this.walkthroughPanel = 'hidden';
+				this.layoutService.setPartHidden(true, Parts.PANEL_PART);
+				this.detailsPageScrollbar?.setScrollPosition({ scrollTop: 0 });
+				this.revealStackedStep();
+			}
+			return;
+		}
+		const restore = this.walkthroughPanel === 'hidden' && !this.layoutService.isVisible(Parts.PANEL_PART);
+		this.walkthroughPanel = 'untouched';
+		if (restore) {
+			this.layoutService.setPartHidden(false, Parts.PANEL_PART);
+		}
 	}
 	// --- End Positron ---
 
@@ -1527,8 +1573,9 @@ export class GettingStartedPage extends EditorPane {
 		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
 		if (this.placeStepMedia() && this.editorInput?.selectedStep) {
 			this.buildMediaComponent(this.editorInput.selectedStep, true);
-			this.revealStackedStep();
 		}
+		this.revealStackedStep();
+		this.updatePanelForWalkthrough();
 		// --- End Positron ---
 
 		this.categoriesPageScrollbar?.scanDomNode();
@@ -1755,6 +1802,9 @@ export class GettingStartedPage extends EditorPane {
 		this.positronReactRenderer.clear();
 		// --- End Positron ---
 		super.clearInput();
+		// --- Start Positron ---
+		this.updatePanelForWalkthrough();
+		// --- End Positron ---
 	}
 
 	private buildCategorySlide(categoryID: string, selectedStep?: string, preserveFocus?: boolean) {
@@ -2005,6 +2055,7 @@ export class GettingStartedPage extends EditorPane {
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = false);
 			// --- Start Positron ---
 			this.setSlideInert(false, true);
+			this.updatePanelForWalkthrough();
 			// --- End Positron ---
 		} else {
 			slideManager.classList.add('showDetails');
@@ -2024,6 +2075,7 @@ export class GettingStartedPage extends EditorPane {
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = true);
 			// --- Start Positron ---
 			this.setSlideInert(true, false);
+			this.updatePanelForWalkthrough();
 			// --- End Positron ---
 		}
 	}
