@@ -16,6 +16,7 @@ import { INotificationService } from '../../../../../../../platform/notification
 import { IStorageService, StorageScope } from '../../../../../../../platform/storage/common/storage.js';
 import { IOpenWindowOptions, isFolderToOpen, IWindowOpenable } from '../../../../../../../platform/window/common/window.js';
 import { IWorkspaceContextService, IWorkspaceFolder, WorkbenchState } from '../../../../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceTrustManagementService } from '../../../../../../../platform/workspace/common/workspaceTrust.js';
 import { createTestContainer } from '../../../../../../../test/vitest/positronTestContainer.js';
 // Registers the list commands that the keybindings for Enter, Space and Left run.
 import '../../../../../actions/listCommands.js';
@@ -32,7 +33,7 @@ import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../../services/workspaces/common/workspaceEditing.js';
-import { ADD_ROOT_FOLDER_COMMAND_ID, RowMenuItem, NewUISessionList } from '../../newUISessionList.js';
+import { ADD_ROOT_FOLDER_COMMAND_ID, MANAGE_TRUST_COMMAND_ID, RowMenuItem, NewUISessionList } from '../../newUISessionList.js';
 
 const FOLDER_A = URI.file('/work/a');
 const FOLDER_B = URI.file('/work/b');
@@ -92,6 +93,9 @@ describe('NewUISessionList', () => {
 	const onDidChangeNotebooks = new Emitter<void>();
 	let openNotebooks: NewUINotebook[];
 	let consoleVisible: boolean;
+	let trusted: boolean;
+	let trustInitialized: Promise<void>;
+	const onDidChangeTrust = new Emitter<boolean>();
 
 	const ctx = createTestContainer()
 		.withWorkbenchServices()
@@ -129,6 +133,11 @@ describe('NewUISessionList', () => {
 		.stub(IResourceUsageHistoryService, { getHistory: async () => [] } as Partial<IResourceUsageHistoryService>)
 		.stub(IViewsService, { openViewContainer, isViewContainerVisible: () => consoleVisible } as Partial<IViewsService>)
 		.stub(IWorkspaceEditingService, { removeFolders } as Partial<IWorkspaceEditingService>)
+		.stub(IWorkspaceTrustManagementService, {
+			isWorkspaceTrusted: () => trusted,
+			onDidChangeTrust: onDidChangeTrust.event,
+			get workspaceTrustInitialized() { return trustInitialized; },
+		})
 		// The real service, so the list commands find the focused tree.
 		.stub(IListService, new ListService())
 		.build();
@@ -143,6 +152,8 @@ describe('NewUISessionList', () => {
 		consoleVisible = true;
 		sideBarPosition = Position.LEFT;
 		openNotebooks = [];
+		trusted = true;
+		trustInitialized = Promise.resolve();
 		menus = [];
 		vi.clearAllMocks();
 		container = document.createElement('div');
@@ -532,6 +543,45 @@ describe('NewUISessionList', () => {
 				{ row: 'R', id: 'positron-session-card:2', card: 'session-card', position: HoverPosition.RIGHT, group: 'positron-session-list' },
 			],
 			rightSideBar: [HoverPosition.LEFT, HoverPosition.LEFT],
+		});
+	});
+
+	describe('workspace trust', () => {
+		const TRUST_ROW = 'Trust this folder to run code, Manage Workspace Trust';
+
+		it('in a window that is not trusted, shows a two-line trust row under each folder once trust loads, and drops it when the window is trusted', async () => {
+			trusted = false;
+			let loadTrust!: () => void;
+			trustInitialized = new Promise(resolve => loadTrust = resolve);
+			createList();
+			const beforeLoad = treeItemNames();
+
+			loadTrust();
+			await settle();
+			const untrusted = treeItemNames();
+			const row = within(container).getAllByRole('treeitem', { name: TRUST_ROW })[0];
+			expect(row).toHaveStyle({ height: '36px' });
+			expect(within(row).getByText('Trust this folder to run code')).toBeInTheDocument();
+			expect(within(row).getByText('Manage')).toBeInTheDocument();
+
+			trusted = true;
+			onDidChangeTrust.fire(true);
+			expect({ beforeLoad, untrusted, trusted: treeItemNames() }).toEqual({
+				beforeLoad: ['a', 'Sessions', 'New Session', 'b', 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+				untrusted: ['a', TRUST_ROW, 'Sessions', 'New Session', 'b', TRUST_ROW, 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+				trusted: ['a', 'Sessions', 'New Session', 'b', 'Sessions', 'New Session', 'Add Folder to Workspace...'],
+			});
+		});
+
+		it('Enter on the trust row opens the Manage Workspace Trust editor', async () => {
+			trusted = false;
+			const list = createList();
+			await settle();
+
+			list.tree.setFocus([list.tree.getNode(null).children[0].children[0].element!]);
+			runListCommand(list, 'list.select');
+
+			expect(executeCommand).toHaveBeenCalledWith(MANAGE_TRUST_COMMAND_ID);
 		});
 	});
 

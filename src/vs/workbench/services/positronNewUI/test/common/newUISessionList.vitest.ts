@@ -124,6 +124,16 @@ describe('buildSessionList', () => {
 			name: 'No Folder Open',
 		});
 	});
+
+	it('in a window that is not trusted, puts a trust row first under each folder, but not under No Folder Open', () => {
+		expect([
+			rows(buildSessionList([A, B], [session('1', A.key)], new Set(), [], true)),
+			rows(buildSessionList([], [], new Set(), [], true)),
+		]).toEqual([
+			['folder:file:///a', 'trust:file:///a', 'sessions:file:///a', 'session:1', 'newSession:file:///a', 'folder:file:///b', 'trust:file:///b', 'sessions:file:///b', 'newSession:file:///b', 'addFolder'],
+			['folder:', 'sessions:', 'newSession:', 'openFolder'],
+		]);
+	});
 });
 
 describe('focusAfterUpdate', () => {
@@ -166,6 +176,14 @@ describe('focusAfterUpdate', () => {
 		const open = buildSessionList([A], [session('1', A.key)], new Set(), [notebook(A.key)]);
 		const closed = buildSessionList([A], [session('1', A.key)], new Set());
 		expect(focusAfterUpdate(open, closed, `notebook:${NOTEBOOK_KEY}`)).toBe('session:1');
+	});
+
+	it('moves from a trust row to its folder line once the window is trusted, and past a trust row when a session goes', () => {
+		const untrusted = buildSessionList([A], [session('1', A.key), session('2', A.key)], new Set(), [], true);
+		expect([
+			focusAfterUpdate(untrusted, buildSessionList([A], [session('1', A.key), session('2', A.key)], new Set()), 'trust:file:///a'),
+			focusAfterUpdate(untrusted, buildSessionList([A], [session('2', A.key)], new Set(), [], true), 'session:1'),
+		]).toEqual(['folder:file:///a', 'session:2']);
 	});
 
 	it('moves to the No Folder Open line when the last folder closes', () => {

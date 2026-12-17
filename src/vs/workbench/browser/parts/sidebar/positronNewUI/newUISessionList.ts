@@ -26,6 +26,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
@@ -45,6 +46,9 @@ export const ADD_ROOT_FOLDER_COMMAND_ID = 'workbench.action.addRootFolder';
 /** The command the Open Folder row runs. */
 export const OPEN_FOLDER_COMMAND_ID = 'workbench.action.files.openFolder';
 
+/** The command that opens the Manage Workspace Trust editor. */
+export const MANAGE_TRUST_COMMAND_ID = 'workbench.trust.manage';
+
 /** The command that reveals a folder in the operating system's file manager. Desktop only. */
 export const REVEAL_IN_OS_COMMAND_ID = 'revealFileInOS';
 
@@ -53,6 +57,9 @@ const SHOW_NOTEBOOK_CONSOLE_ACTIONS_KEY = 'console.showNotebookConsoleActions';
 
 /** The height of a row, in pixels. */
 const ROW_HEIGHT = 22;
+
+/** The height of a folder's trust row, which has two lines. */
+const TRUST_ROW_HEIGHT = 36;
 
 /** An item of a row's menu. */
 export interface RowMenuItem {
@@ -70,14 +77,16 @@ export interface RowMenuItem {
 export type ShowRowMenu = (anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => void;
 
 class SessionListDelegate implements IListVirtualDelegate<SessionListNode> {
-	getHeight(): number {
-		return ROW_HEIGHT;
+	getHeight(node: SessionListNode): number {
+		return node.kind === 'trust' ? TRUST_ROW_HEIGHT : ROW_HEIGHT;
 	}
 
 	getTemplateId(node: SessionListNode): string {
 		switch (node.kind) {
 			case 'folder':
 				return FolderRenderer.TEMPLATE_ID;
+			case 'trust':
+				return TrustRenderer.TEMPLATE_ID;
 			case 'sessions':
 				return GroupRenderer.TEMPLATE_ID;
 			case 'session':
@@ -132,6 +141,23 @@ class FolderRenderer implements ITreeRenderer<SessionListNode, void, FolderTempl
 	disposeTemplate(template: FolderTemplate): void {
 		template.disposables.dispose();
 	}
+}
+
+/** Draws a folder's trust row: what is wrong on one line, and "Manage" on the next. The whole row opens the trust editor. */
+class TrustRenderer implements ITreeRenderer<SessionListNode, void, HTMLElement> {
+	static readonly TEMPLATE_ID = 'trust';
+	readonly templateId = TrustRenderer.TEMPLATE_ID;
+
+	renderTemplate(container: HTMLElement): HTMLElement {
+		const row = append(container, $('.positron-session-list-trust'));
+		append(row, $('span.positron-session-list-trust-message')).textContent = trustMessage();
+		append(row, $('span.positron-session-list-trust-manage')).textContent = localize('positron.newUI.manageTrust', "Manage");
+		return row;
+	}
+
+	renderElement(): void { }
+
+	disposeTemplate(): void { }
 }
 
 /** Draws the Sessions label of a folder. */
@@ -346,6 +372,10 @@ function notebookAriaLabel(notebook: SessionListNotebook): string {
 		: localize('positron.newUI.notebookRow', "{0}, {1}", notebook.name, notebookStatusWord(notebook.status));
 }
 
+function trustMessage(): string {
+	return localize('positron.newUI.trustFolder', "Trust this folder to run code");
+}
+
 function sessionsLabel(): string {
 	return localize('positron.newUI.sessions', "Sessions");
 }
@@ -361,6 +391,8 @@ function rowLabel(node: SessionListNode): string {
 	switch (node.kind) {
 		case 'folder':
 			return node.folder.name;
+		case 'trust':
+			return trustMessage();
 		case 'sessions':
 			return sessionsLabel();
 		case 'session':
@@ -391,6 +423,9 @@ export class NewUISessionList extends Disposable {
 	/** The rows by id, from the last update. */
 	private _nodesById = new Map<string, SessionListNode>();
 
+	/** Whether workspace trust has loaded. Until then the window reads as not trusted, which may not be so. */
+	private _trustLoaded = false;
+
 	/**
 	 * @param container The element the list draws in.
 	 * @param _showRowMenu Shows a folder's or a session's menu.
@@ -415,6 +450,7 @@ export class NewUISessionList extends Disposable {
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
 		@IWorkspaceEditingService private readonly _workspaceEditingService: IWorkspaceEditingService,
+		@IWorkspaceTrustManagementService private readonly _workspaceTrustManagementService: IWorkspaceTrustManagementService,
 	) {
 		super();
 
@@ -426,6 +462,7 @@ export class NewUISessionList extends Disposable {
 			new SessionListDelegate(),
 			[
 				new FolderRenderer((node, anchor) => this.openRowMenu(node, anchor)),
+				new TrustRenderer(),
 				new GroupRenderer(),
 				new SessionRenderer((node, anchor) => this.openRowMenu(node, anchor), (row, node) => this.setupSessionCard(row, node)),
 				new NotebookRenderer((node, anchor) => this.openRowMenu(node, anchor)),
@@ -441,6 +478,9 @@ export class NewUISessionList extends Disposable {
 						}
 						if (node.kind === 'notebook') {
 							return notebookAriaLabel(node.notebook);
+						}
+						if (node.kind === 'trust') {
+							return localize('positron.newUI.trustRow', "{0}, {1}", trustMessage(), localize('positron.newUI.manageWorkspaceTrust', "Manage Workspace Trust"));
 						}
 						if (node.kind === 'folder' && node.runningCount > 0) {
 							return localize('positron.newUI.folderRow', "{0}, {1}", node.folder.name, runningCountLabel(node.runningCount));
@@ -486,7 +526,18 @@ export class NewUISessionList extends Disposable {
 			this._notebooksService.onDidChange,
 			this._workspaceContextService.onDidChangeWorkspaceFolders,
 			this._workspaceContextService.onDidChangeWorkbenchState,
+			this._workspaceTrustManagementService.onDidChangeTrust,
 		)(() => this.update()));
+		this._workspaceTrustManagementService.workspaceTrustInitialized.then(() => {
+			if (this._store.isDisposed) {
+				return;
+			}
+			this._trustLoaded = true;
+			// Trust rows show only in a window that is not trusted. Otherwise the list is already right.
+			if (!this._workspaceTrustManagementService.isWorkspaceTrusted()) {
+				this.update();
+			}
+		});
 		this._register(this._runtimeSessionService.onDidChangeForegroundSession(() => this.syncSelection()));
 		this._register(this._storageService.onDidChangeValue(StorageScope.WORKSPACE, FOLDED_FOLDERS_STORAGE_KEY, this._store)(() => this.update()));
 
@@ -520,7 +571,8 @@ export class NewUISessionList extends Disposable {
 	private update(): void {
 		const before = this._nodes;
 		const focusedId = this._tree.getFocus()[0]?.id;
-		const after = buildSessionList(this.folders(), this.sessions(), this.foldedIds(), this.notebooks());
+		const untrusted = this._trustLoaded && !this._workspaceTrustManagementService.isWorkspaceTrusted();
+		const after = buildSessionList(this.folders(), this.sessions(), this.foldedIds(), this.notebooks(), untrusted);
 		this._nodes = after;
 		this._nodesById = new Map(flattenSessionList(after).map(node => [node.id, node]));
 		this._tree.setChildren(null, after.map(node => this.treeElement(node)));
@@ -652,6 +704,9 @@ export class NewUISessionList extends Disposable {
 				if (fromKeyboard) {
 					this._tree.toggleCollapsed(node);
 				}
+				break;
+			case 'trust':
+				this.runCommand(MANAGE_TRUST_COMMAND_ID);
 				break;
 			case 'session':
 				this.selectSession(node.session.id);

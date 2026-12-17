@@ -191,6 +191,26 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.folderTree).toBeFocused();
 		});
 	});
+
+	test('The Sessions label takes the case of view headers, with Modern UI off and on', async ({ app, settings }) => {
+		const label = app.workbench.newUISideBar.treeRow('Sessions').first().locator('.positron-session-list-group');
+
+		await test.step('Modern UI off: uppercase', async () => {
+			await expect(label).toHaveCSS('text-transform', 'uppercase');
+		});
+
+		await test.step('Modern UI on: capitalized, as Modern UI draws view headers', async () => {
+			await settings.set({ 'workbench.experimental.modernUI': true });
+			await expect(label).toHaveCSS('text-transform', 'capitalize');
+		});
+
+		await test.step('Modern UI on with uppercase view headers: uppercase again', async () => {
+			await settings.set({ 'workbench.experimental.modernUIUppercaseViewHeaders': true });
+			await expect(label).toHaveCSS('text-transform', 'uppercase');
+		});
+
+		await settings.set({ 'workbench.experimental.modernUI': false, 'workbench.experimental.modernUIUppercaseViewHeaders': false });
+	});
 });
 
 function escapeRegExp(text: string): string {

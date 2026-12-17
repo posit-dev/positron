@@ -96,7 +96,7 @@ export interface SessionListNotebook {
 /** How a session's state dot looks. */
 export type SessionStateKind = 'starting' | 'idle' | 'busy' | 'offline' | 'exited';
 
-/** A folder line. Folding it hides its groups. */
+/** A folder line. Folding it hides its trust row and its groups. */
 export interface SessionListFolderNode {
 	readonly kind: 'folder';
 	readonly id: string;
@@ -104,7 +104,14 @@ export interface SessionListFolderNode {
 	/** The sessions under the folder that have not exited. */
 	readonly runningCount: number;
 	readonly folded: boolean;
-	readonly children: readonly SessionListGroupNode[];
+	readonly children: readonly (SessionListTrustNode | SessionListGroupNode)[];
+}
+
+/** The row under a folder line while the window is not trusted. It opens the Manage Workspace Trust editor. */
+export interface SessionListTrustNode {
+	readonly kind: 'trust';
+	readonly id: string;
+	readonly folderKey: string;
 }
 
 /** The Sessions label under a folder. It holds the folder's session rows and its New Session row, and folds like a folder. */
@@ -144,7 +151,7 @@ export interface SessionListFolderActionNode {
 }
 
 /** Any row of the list. */
-export type SessionListNode = SessionListFolderNode | SessionListGroupNode | SessionListSessionNode | SessionListNotebookNode | SessionListNewSessionNode | SessionListFolderActionNode;
+export type SessionListNode = SessionListFolderNode | SessionListTrustNode | SessionListGroupNode | SessionListSessionNode | SessionListNotebookNode | SessionListNewSessionNode | SessionListFolderActionNode;
 
 /** The rows at the top level of the list. */
 export type SessionListTopNode = SessionListFolderNode | SessionListFolderActionNode;
@@ -242,8 +249,9 @@ export function isSessionRunning(state: RuntimeState): boolean {
  * @param sessions The sessions to list, each with its folder already picked.
  * @param foldedIds The ids of the folder lines and Sessions labels the user folded.
  * @param notebooks The notebooks open with no session, each with its folder already picked.
+ * @param untrusted Whether the window is not trusted, so no session can start. Each folder then gets a trust row.
  */
-export function buildSessionList(folders: readonly SessionListFolder[], sessions: readonly SessionListSession[], foldedIds: ReadonlySet<string>, notebooks: readonly SessionListNotebook[] = []): SessionListTopNode[] {
+export function buildSessionList(folders: readonly SessionListFolder[], sessions: readonly SessionListSession[], foldedIds: ReadonlySet<string>, notebooks: readonly SessionListNotebook[] = [], untrusted = false): SessionListTopNode[] {
 	const lines = folders.length > 0
 		? folders
 		: [{ key: NO_FOLDER_KEY, name: localize('positron.newUI.noFolderOpen', "No Folder Open") }];
@@ -251,25 +259,27 @@ export function buildSessionList(folders: readonly SessionListFolder[], sessions
 		const folderSessions = sessions.filter(session => session.folderKey === folder.key);
 		const id = `folder:${folder.key}`;
 		const groupId = `sessions:${folder.key}`;
+		const group: SessionListGroupNode = {
+			kind: 'sessions',
+			id: groupId,
+			folderKey: folder.key,
+			folded: foldedIds.has(groupId),
+			children: [
+				...folderSessions.map((session): SessionListSessionNode => ({ kind: 'session', id: `session:${session.id}`, session })),
+				...notebooks
+					.filter(notebook => notebook.folderKey === folder.key)
+					.map((notebook): SessionListNotebookNode => ({ kind: 'notebook', id: notebookRowId(notebook.key), notebook })),
+				{ kind: 'newSession', id: `newSession:${folder.key}`, folderKey: folder.key },
+			],
+		};
+		const trust: SessionListTrustNode[] = untrusted && folder.key !== NO_FOLDER_KEY ? [{ kind: 'trust', id: `trust:${folder.key}`, folderKey: folder.key }] : [];
 		return {
 			kind: 'folder',
 			id,
 			folder,
 			runningCount: folderSessions.filter(session => isSessionRunning(session.state)).length,
 			folded: foldedIds.has(id),
-			children: [{
-				kind: 'sessions',
-				id: groupId,
-				folderKey: folder.key,
-				folded: foldedIds.has(groupId),
-				children: [
-					...folderSessions.map((session): SessionListSessionNode => ({ kind: 'session', id: `session:${session.id}`, session })),
-					...notebooks
-						.filter(notebook => notebook.folderKey === folder.key)
-						.map((notebook): SessionListNotebookNode => ({ kind: 'notebook', id: notebookRowId(notebook.key), notebook })),
-					{ kind: 'newSession', id: `newSession:${folder.key}`, folderKey: folder.key },
-				],
-			}],
+			children: [...trust, group],
 		};
 	});
 	nodes.push(folders.length > 0 ? { kind: 'addFolder', id: 'addFolder' } : { kind: 'openFolder', id: 'openFolder' });
@@ -335,6 +345,9 @@ export function focusAfterUpdate(before: readonly SessionListTopNode[], after: r
 	const top = before[topIndex];
 	if (top?.kind === 'folder') {
 		for (const group of top.children) {
+			if (group.kind !== 'sessions') {
+				continue;
+			}
 			const index = group.children.findIndex(node => node.id === focusedId);
 			if (index < 0) {
 				continue;
