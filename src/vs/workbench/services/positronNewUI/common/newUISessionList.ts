@@ -17,11 +17,12 @@ export const FOLDED_FOLDERS_STORAGE_KEY = newUIStorageKey('sidebar.foldedFolders
 export const NO_FOLDER_KEY = '';
 
 /**
- * The command that opens the New Session form. Its arguments are the key of
- * the folder to start in and the element the form points at. The language
- * runtime code registers it, because it starts the sessions.
+ * The command that opens the interpreter picker for a New Session row. Its
+ * arguments are the key of the folder to start in and the element the picker
+ * opens next to. The language runtime code registers it, because it starts
+ * the sessions.
  */
-export const SHOW_NEW_SESSION_FORM_COMMAND_ID = 'positron.newUI.showNewSessionForm';
+export const SHOW_NEW_SESSION_PICKER_COMMAND_ID = 'positron.newUI.showNewSessionPicker';
 
 /**
  * The command that opens a notebook in the Positron notebook editor and shows

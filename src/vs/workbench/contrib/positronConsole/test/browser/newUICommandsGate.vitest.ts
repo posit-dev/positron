@@ -5,11 +5,11 @@
 
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { SHOW_NEW_SESSION_PICKER_COMMAND_ID } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
-import '../../../languageRuntime/browser/newSessionForm.js';
+import '../../../languageRuntime/browser/newSessionPicker.js';
 
-describe('New Session form command', () => {
+describe('New Session picker command', () => {
 	afterEach(() => setNewUIEnabled(false));
 
 	it('does nothing while the New UI is off, even when called with an element', () => {
@@ -18,7 +18,7 @@ describe('New Session form command', () => {
 		const accessor: ServicesAccessor = { get };
 		const anchor = document.createElement('div');
 
-		CommandsRegistry.getCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID)?.handler(accessor, 'folder', anchor);
+		CommandsRegistry.getCommand(SHOW_NEW_SESSION_PICKER_COMMAND_ID)?.handler(accessor, 'folder', anchor);
 
 		expect(get).not.toHaveBeenCalled();
 	});

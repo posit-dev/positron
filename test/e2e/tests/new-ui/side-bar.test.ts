@@ -158,27 +158,37 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.folderTree).toBeVisible();
 		});
 
-		await test.step('New Session opens the New Session form; Escape returns to the row, and Start Session starts a session in the folder', async () => {
+		await test.step('New Session opens the interpreter picker next to the row; Escape returns to the row, and picking an interpreter starts a session in the folder', async () => {
 			await sideBar.focusFolderTree();
 			// The last row is Add Folder to Workspace; New Session is just above it.
 			await page.keyboard.press('End');
 			await page.keyboard.press('ArrowUp');
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', 'New Session');
 			await page.keyboard.press('Enter');
-			const form = page.locator('.positron-new-session-form');
-			await expect(form.getByRole('radio', { name: 'Console' })).toBeFocused();
-			await expect(form.getByText('Start In')).toBeVisible();
-			await expect(form.getByRole('radio', { name: 'Notebook' })).toHaveCount(0);
+			const picker = page.locator('.quick-input-widget');
+			const search = picker.locator('.quick-input-box input');
+			await expect(search).toBeFocused();
+			await expect(search).toHaveAttribute('placeholder', 'Search interpreters');
+			await expect(picker.locator('.quick-input-titlebar')).toBeHidden();
+			await expect(picker.locator('.quick-input-list').getByText('Suggested')).toBeVisible();
+			// It opens next to the row, not at the top center of the window.
+			const rowBox = await sideBar.focusedTreeRow.boundingBox();
+			const pickerBox = await picker.boundingBox();
+			expect(Math.abs((pickerBox?.x ?? 0) - (rowBox?.x ?? -1000))).toBeLessThan(40);
 			if (process.env.NEW_UI_SHOTS) {
-				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-new-session-form.png') });
+				await page.screenshot({ path: join(process.env.NEW_UI_SHOTS, 'side-bar-new-session-picker.png') });
 			}
 			await page.keyboard.press('Escape');
-			await expect(form).toHaveCount(0);
+			await expect(picker).toBeHidden();
+			await expect(sideBar.folderTree).toBeFocused();
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', 'New Session');
 
 			await page.keyboard.press('Enter');
-			await form.getByRole('button', { name: 'Start Session' }).click();
-			await expect(form).toHaveCount(0);
+			await expect(search).toBeFocused();
+			// The picker matches the label and the environment separately, so type the label: "Python 3.14.7" of "Python 3.14.7 (Global)".
+			await page.keyboard.type(python.name.split(' (')[0]);
+			await page.keyboard.press('Enter');
+			await expect(picker).toBeHidden();
 			await expect(sideBar.treeRow(new RegExp(`^${escapeRegExp(python.name)}`))).toHaveCount(2, { timeout: 60000 });
 		});
 

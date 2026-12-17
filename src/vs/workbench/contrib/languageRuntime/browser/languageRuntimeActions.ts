@@ -865,12 +865,15 @@ class PickerFocus {
  *
  * @param accessor The service accessor.
  * @param options Picker options.
- * @param options.title Title shown in the quickpick header.
+ * @param options.title Title shown in the quickpick header. An empty
+ *   string shows no header.
  * @param options.languageId Restricts the runtimes shown in the picker
  *   to the provided language id. When omitted all languages are shown.
  * @param options.currentRuntimeId Runtime id to focus when the picker
  *   opens initially. Only applied to the initial list so subsequent
  *   rebuilds don't overwrite the user's keyboard navigation.
+ * @param options.placeholder Text in the search box once the list has
+ *   rows. The search box is empty then when omitted.
  * @returns The selected runtime metadata, or undefined if the user
  *   cancelled.
  */
@@ -880,6 +883,7 @@ export const selectNewLanguageRuntime = async (
 		title?: string;
 		languageId?: string;
 		currentRuntimeId?: string;
+		placeholder?: string;
 	}): Promise<ILanguageRuntimeMetadata | undefined> => {
 	// Access services.
 	const quickInputService = accessor.get(IQuickInputService);
@@ -1000,7 +1004,7 @@ export const selectNewLanguageRuntime = async (
 
 	const disposables = new DisposableStore();
 	const quickPick = disposables.add(quickInputService.createQuickPick<IQuickPickItem>({ useSeparators: true }));
-	quickPick.title = options?.title || localize('positron.languageRuntime.startSession', 'Start New Interpreter Session');
+	quickPick.title = options?.title ?? localize('positron.languageRuntime.startSession', 'Start New Interpreter Session');
 	quickPick.canSelectMany = false;
 	// Each row's detail is its interpreter path; make it searchable.
 	quickPick.matchOnDetail = true;
@@ -1022,7 +1026,7 @@ export const selectNewLanguageRuntime = async (
 		} else if (!quickPick.items.some(item => item.type !== 'separator')) {
 			quickPick.placeholder = localize('positron.languageRuntime.noInterpretersFound', "No interpreters found");
 		} else {
-			quickPick.placeholder = undefined;
+			quickPick.placeholder = options?.placeholder;
 		}
 	};
 

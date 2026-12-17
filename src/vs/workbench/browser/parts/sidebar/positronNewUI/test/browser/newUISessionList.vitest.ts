@@ -29,7 +29,7 @@ import { IDelayedHoverOptions, IHoverLifecycleOptions, IHoverOptions } from '../
 import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronNewUINotebooksService, NewUINotebook } from '../../../../../../services/positronNewUI/common/newUINotebooks.js';
-import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_FORM_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
+import { CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, FOLDED_FOLDERS_STORAGE_KEY, SHOW_NEW_SESSION_PICKER_COMMAND_ID } from '../../../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IViewsService } from '../../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../../services/workspaces/common/workspaceEditing.js';
@@ -307,7 +307,7 @@ describe('NewUISessionList', () => {
 		expect({ before, after: treeItemNames()[2] }).toEqual({ before: 'Untitled-1.ipynb, Python, Idle', after: 'sales.ipynb, Python, Idle' });
 	});
 
-	it('Enter on New Session opens the New Session form for its folder, and Space on Add Folder to Workspace runs its command', () => {
+	it('Enter on New Session opens the interpreter picker for its folder, and Space on Add Folder to Workspace runs its command', () => {
 		const list = createList();
 		const rows = list.tree;
 
@@ -317,7 +317,7 @@ describe('NewUISessionList', () => {
 		runListCommand(list, 'list.toggleExpand');
 
 		expect(executeCommand.mock.calls.map(call => (call as unknown[]).slice(0, 2))).toEqual([
-			[SHOW_NEW_SESSION_FORM_COMMAND_ID, FOLDER_A.toString()],
+			[SHOW_NEW_SESSION_PICKER_COMMAND_ID, FOLDER_A.toString()],
 			[ADD_ROOT_FOLDER_COMMAND_ID],
 		]);
 	});

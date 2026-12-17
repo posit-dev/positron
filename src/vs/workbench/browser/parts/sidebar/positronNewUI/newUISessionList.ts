@@ -35,7 +35,7 @@ import { IResourceUsageHistoryService } from '../../../../services/positronConso
 import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronNewUINotebooksService, notebookStatusWord } from '../../../../services/positronNewUI/common/newUINotebooks.js';
-import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_FORM_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
+import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_PICKER_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
 import { buildSessionCard, SessionCardServices } from './newUISessionCard.js';
@@ -715,7 +715,7 @@ export class NewUISessionList extends Disposable {
 				this.openNotebook(URI.parse(node.notebook.key));
 				break;
 			case 'newSession':
-				this.runCommand(SHOW_NEW_SESSION_FORM_COMMAND_ID, node.folderKey, this.focusedRowElement());
+				this.runCommand(SHOW_NEW_SESSION_PICKER_COMMAND_ID, node.folderKey, this.focusedRowElement());
 				break;
 			case 'addFolder':
 				this.runCommand(ADD_ROOT_FOLDER_COMMAND_ID);

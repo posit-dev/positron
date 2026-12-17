@@ -310,6 +310,14 @@ describe('selectNewLanguageRuntime', () => {
 			pick.cancel(QuickInputHideReason.Gesture);
 			await promise2;
 		});
+
+		it('shows no title for an empty options.title', async () => {
+			const promise = runPicker({ title: '' });
+			await waitUntilOpened();
+			expect(pick.title).toBe('');
+			pick.cancel(QuickInputHideReason.Gesture);
+			await promise;
+		});
 	});
 
 	describe('options.languageId', () => {
@@ -974,6 +982,19 @@ describe('selectNewLanguageRuntime', () => {
 				// The Complete handler is async (re-fetches contributions); poll for busy to clear.
 				await vi.waitFor(() => expect(pick.busy).toBe(false));
 				expect(pick.placeholder).toBeUndefined();
+			});
+		});
+
+		it('shows options.placeholder once rows are listed, and the discovering text before', async () => {
+			const runtimeService = ctx.get(ILanguageRuntimeService);
+			runtimeService.setStartupPhase(RuntimeStartupPhase.Discovering);
+			await registerRuntime(makeRuntime({ runtimeId: 'py-1' }));
+
+			await withOpenPicker({ placeholder: 'Search interpreters' }, async () => {
+				const discovering = pick.placeholder;
+				runtimeService.setStartupPhase(RuntimeStartupPhase.Complete);
+				await vi.waitFor(() => expect(pick.busy).toBe(false));
+				expect({ discovering, complete: pick.placeholder }).toEqual({ discovering: 'Discovering interpreters...', complete: 'Search interpreters' });
 			});
 		});
 
