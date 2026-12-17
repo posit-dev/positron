@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { within } from '@testing-library/dom';
+import { fireEvent, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { Emitter } from '../../../../../../../base/common/event.js';
 import { URI } from '../../../../../../../base/common/uri.js';
@@ -143,7 +143,7 @@ describe('NewUISessionList', () => {
 		.build();
 
 	let container: HTMLElement;
-	let menus: { items: readonly RowMenuItem[]; onClose: () => void }[];
+	let menus: { anchor: HTMLElement | { x: number; y: number }; items: readonly RowMenuItem[]; onClose: () => void }[];
 
 	beforeEach(() => {
 		sessions = [];
@@ -170,7 +170,7 @@ describe('NewUISessionList', () => {
 		const list = ctx.disposables.add(ctx.instantiationService.createInstance(
 			NewUISessionList,
 			container,
-			(_anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => menus.push({ items, onClose }),
+			(anchor: HTMLElement | { x: number; y: number }, items: readonly RowMenuItem[], onClose: () => void) => menus.push({ anchor, items, onClose }),
 		));
 		list.layout(600, 300);
 		return list;
@@ -375,6 +375,24 @@ describe('NewUISessionList', () => {
 		expect(menus.map(menu => menu.items.map(item => item.label))).toEqual([['Open in New Window', 'Close Folder']]);
 		await menus[0].items[1].run();
 		expect(removeFolders.mock.calls.map(call => (call as unknown as URI[][])[0].map(uri => uri.toString()))).toEqual([[FOLDER_A.toString()]]);
+	});
+
+	// The menu marks its parent element expanded while it is open, and removes aria-expanded when it
+	// closes. A row as the parent would lose the tree's own expanded state, so the menu opens at a
+	// point on the row instead.
+	it('Shift+F10 on a folder opens its menu at the row, without making the row the menu\'s parent', async () => {
+		const list = createList();
+		list.tree.domFocus();
+		list.tree.focusFirst();
+		const tree = within(container).getByRole('tree');
+		// eslint-disable-next-line testing-library/prefer-user-event -- the list reads keyCode, and user-event key events reach it with keyCode 0.
+		fireEvent.keyDown(tree, { key: 'F10', code: 'F10', keyCode: 121, shiftKey: true });
+		// eslint-disable-next-line testing-library/prefer-user-event -- as above.
+		fireEvent.keyUp(tree, { key: 'F10', code: 'F10', keyCode: 121, shiftKey: true });
+
+		expect(menus.map(menu => ({ items: menu.items.map(item => item.label), anchorIsElement: menu.anchor instanceof HTMLElement }))).toEqual([
+			{ items: ['Open in New Window', 'Close Folder'], anchorIsElement: false },
+		]);
 	});
 
 	it('Open in New Window opens the folder in a new window, and shows only in a window with several folders', async () => {

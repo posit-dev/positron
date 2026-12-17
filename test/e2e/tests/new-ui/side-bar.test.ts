@@ -85,11 +85,16 @@ test.describe('New UI: Side Bar', {
 			await expect(sessionRow).toBeVisible();
 		});
 
-		await test.step('Shift+F10 opens the folder menu, and Escape returns focus to the tree', async () => {
+		await test.step('Shift+F10 opens the folder menu under the row, and Escape returns focus to the tree with the folder still expanded', async () => {
 			await page.keyboard.press('Shift+F10');
 			await expect(sideBar.menuItem('Close Folder')).toBeVisible();
+			const rowBox = await folderRow.boundingBox();
+			const itemBox = await sideBar.menuItem('Open in New Window').or(sideBar.menuItem('Close Folder')).first().boundingBox();
+			expect(itemBox!.y).toBeGreaterThanOrEqual(rowBox!.y + rowBox!.height - 2);
 			await page.keyboard.press('Escape');
 			await expect(sideBar.menuItems).toHaveCount(0);
+			// Read once: a later redraw of the row would put the value back and hide the loss.
+			expect(await folderRow.getAttribute('aria-expanded')).toBe('true');
 			await expect(sideBar.folderTree).toBeFocused();
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(folderName)}`));
 		});

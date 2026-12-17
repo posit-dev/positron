@@ -513,7 +513,17 @@ export class NewUISessionList extends Disposable {
 			if ((node?.kind === 'folder' && node.folder.key !== NO_FOLDER_KEY) || node?.kind === 'session' || node?.kind === 'notebook') {
 				e.browserEvent.preventDefault();
 				const anchor = e.anchor;
-				this.openRowMenu(node, isHTMLElement(anchor) ? anchor : { x: anchor.posx, y: anchor.posy });
+				// From the keyboard, the anchor is the row. The menu would mark its anchor expanded
+				// and then remove aria-expanded, which is the tree's folded state on a folder row,
+				// so the menu opens at the row's lower left corner instead.
+				let point: { x: number; y: number };
+				if (isHTMLElement(anchor)) {
+					const rect = anchor.getBoundingClientRect();
+					point = { x: rect.left, y: rect.bottom };
+				} else {
+					point = { x: anchor.posx, y: anchor.posy };
+				}
+				this.openRowMenu(node, point);
 			}
 		}));
 
