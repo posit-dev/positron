@@ -213,13 +213,14 @@ function weekReadout({ week, rows, s, settling }, shown) {
 	const versions = [known.length ? (known.length > 1 ? `${known.at(-1)}&ndash;${known[0]}` : known[0]) : '', vs.includes(null) ? 'Not recorded' : ''].filter(Boolean).join(', ');
 	return `<div class="wr" id="wr-${week}" data-week="${week}"${shown ? ' data-default' : ' hidden'}>`
 		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><span class="wchip${settling ? '' : ' off'}">PRs still open</span>`
-		+ `<span class="wm">${s.notCounted} excluded${SEP}<span class="sk">${versions}</span></span></div>`
-		+ `<div class="wb"><div class="wa">${k ? `<span class="rp">${pct(fixedInPr(s), k)}</span>` : '<span class="rp none">&ndash;</span>'}<span class="ro">${k ? `${fixedInPr(s)} of ${k} fixed before merge` : 'No known outcomes yet'}</span></div>`
+		+ `<span class="wm mono">${versions}</span></div>`
+		+ `<div class="wb"><div class="wa">${k ? `<span class="rp">${pct(fixedInPr(s), k)}</span>` : '<span class="rp none">&ndash;</span>'}<span class="ro">${k ? `${fixedInPr(s)} of ${k} fixed before merge` : 'No known outcomes yet'}</span>`
+		+ `<span class="rx">${s.notCounted} excluded from fix rate</span></div>`
 		+ `<div class="ws">${sev}</div></div></div>`;
 }
 
 /** Effectiveness over time: each week's % fixed before merging, joined into one line. */
-function trendSection(weeks, range) {
+function trendSection(weeks) {
 	const n = weeks.length;
 	const at = i => Math.round(i / n * 1e5) / 1e3;
 	const y = s => TREND.top + Math.round((1 - fixedInPr(s) / s.counted) * TREND.h * 100) / 100;
@@ -246,6 +247,9 @@ function trendSection(weeks, range) {
 		}
 		return `<line class="${a.settling || w.settling ? 'ln settle' : 'ln'}" x1="${i + 0.5}" y1="${y(a.s) - TREND.top}" x2="${i + 1.5}" y2="${y(w.s) - TREND.top}" vector-effect="non-scaling-stroke"/>`;
 	}).join('');
+	// At rest the readout shows the latest settled week, and the chart marks it.
+	const live = weeks.filter(w => w.rows.length);
+	const rest = live.findLast(w => !w.settling) ?? live.at(-1);
 	// Dots grow subtly with the week's known findings: 3.5px to 7px radius.
 	const most = Math.max(1, ...weeks.map(w => w.s.counted));
 	const cols = weeks.map((w, i) => {
@@ -260,19 +264,14 @@ function trendSection(weeks, range) {
 		const said = k ? `${pct(fixedInPr(w.s), k)} fixed before merging, ${fixedInPr(w.s)} of ${k}` : 'no findings with known outcomes yet';
 		// The guide starts 8px below the hovered dot, so it doesn't show through a hollow one.
 		const dot = k ? `<span class="dot${w.settling ? ' open' : ''}" style="top:${y(w.s)}px;--r:${r}px"></span><span class="guide" style="top:${below}px;height:${Math.round((TREND.top + TREND.h - below) * 100) / 100}px"></span>` : '';
-		return `<button type="button" class="wk" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}. Show in Evidence" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
+		return `<button type="button" class="wk${w === rest ? ' sel' : ''}" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}. Show in Evidence" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
 	}).join('');
-	// At rest the readout shows the latest settled week.
-	const live = weeks.filter(w => w.rows.length);
-	const rest = live.findLast(w => !w.settling) ?? live.at(-1);
 	const readout = rest ? `<div class="readout" aria-live="polite">${live.map(w => weekReadout(w, w === rest)).join('')}</div>` : '';
-	const before = weeks.some(w => w.rows.some(r => r.postedAt.slice(0, 10) < range.from));
-	const note = before && n ? `<p class="foot trend-note">Shows ${day(weeks[0].week)} &ndash; ${day(range.to)}; extends before the selected range.</p>` : '';
 	return `<section aria-labelledby="trend-h">
-<div class="h2-row trend-row"><h2 id="trend-h" class="big">Effectiveness over time</h2><span class="sub">% fixed before merging, by week</span></div>
+<div class="h2-row trend-row"><h2 id="trend-h" class="big">Effectiveness over time</h2><span class="sub">% fixed before merging${SEP}${day(weeks[0].week)} &ndash; ${day(weeks.at(-1).week)}</span></div>
 <div class="trend" style="height:${TREND.top + TREND.h + TREND.under}px"><div class="ty" aria-hidden="true">${axis}</div><div class="plot">${band}${grid}`
 		+ `<svg class="lines" aria-hidden="true" viewBox="0 0 ${n} ${TREND.h}" preserveAspectRatio="none" style="top:${TREND.top}px;height:${TREND.h}px">${lines}</svg>${cols}</div></div>
-${readout}${note}</section>`;
+${readout}</section>`;
 }
 
 /** By outcome: every finding on one bar, known outcomes first, with a label under each segment too narrow to name its own. */
@@ -462,7 +461,7 @@ export function renderView(rows, { range }) {
 	// The chart can reach back before the range, so it reads every finding up to the range's end.
 	const weeks = trendWeeks(rows.filter(r => !r.dupOf && r.postedAt && r.postedAt.slice(0, 10) <= range.to), range);
 	const newest = rows.map(r => r.skillVersion ?? null).filter(v => v !== null).sort(cmpVersion)[0];
-	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks, range) : '', `<div class="accordion">\n${allBar(s)}\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
+	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks) : '', `<div class="accordion">\n${allBar(s)}\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
 	return { label: rangeText(range), head: header(s), body: body.filter(Boolean).join('\n') };
 }
 
@@ -562,24 +561,24 @@ h2.big{font-size:28px}
 button.wk{cursor:pointer}
 .wk:focus-visible{outline:2px solid #2B2A27;outline-offset:-2px;border-radius:4px}
 .wk .dot{--d:calc(2 * var(--r));position:absolute;left:50%;width:var(--d);height:var(--d);margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2);border-radius:50%;box-sizing:border-box;background:#3B7D4F;transition:opacity .15s}
-.wk.on .dot{--d:calc(2 * var(--r) + 2px)}
+.wk.on .dot,.plot:not(.has-on) .wk.sel .dot{--d:calc(2 * var(--r) + 2px)}
 .wk .dot.open{background:#F5F4F0;border:1.5px solid #3B7D4F;opacity:.6}
 .plot.has-on .wk:not(.on) .dot{opacity:.55}.plot.has-on .wk:not(.on) .dot.open{opacity:.33}
 .wx{position:absolute;left:0;right:0;bottom:4px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap}
 .wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}
-.wk.on .wd{font-weight:600;color:#2B2A27}
-.wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide{display:block}
+.wk.on .wd,.plot:not(.has-on) .wk.sel .wd{font-weight:600;color:#2B2A27}
+.wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide,.plot:not(.has-on) .wk.sel .guide{display:block}
 .readout{margin:4px 0 0 52px;background:#F0EEE8;border-radius:10px}
 .wr{height:158px;box-sizing:border-box;padding:16px 24px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27;display:flex;flex-direction:column}
 .wr[hidden]{display:none}
 .wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #E2DED5;min-width:0}
 .wt{font-size:15px;font-weight:600}
 .wchip{display:inline-block;font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px;white-space:nowrap}.wchip.off{visibility:hidden}
-.wm{margin-left:auto;font-size:13px;color:#7A766F;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wm{margin-left:auto;font-size:12px;color:#7A766F;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wb{flex:1;display:grid;grid-template-columns:3fr 7fr;align-items:center;min-height:0}
 .wa{display:flex;flex-direction:column;gap:6px}
 .rp{font-family:'Source Serif 4',Georgia,serif;font-size:44px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
-.ro{font-size:13.5px;color:#6B6862}
+.ro{font-size:13.5px;color:#6B6862}.rx{font-size:12.5px;color:#9A958C}
 .ws{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;column-gap:12px;row-gap:10px;align-items:center;padding-left:28px;border-left:1px solid #E2DED5}
 .wc{font-size:14px;text-align:right}.wc b{font-weight:600}
 .am{font-size:12.5px;color:#6E9479}.am.off{visibility:hidden}
