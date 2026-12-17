@@ -49,12 +49,12 @@ test('summarize counts fixed, counted and not counted yet, after dropping duplic
 	assert.equal(filed.notCounted, 1);
 });
 
-test('the headline gives findings fixed before merging out of those with a known outcome, then how many were fixed in total', () => {
+test('the headline gives findings fixed before merging out of those with a known outcome, then how many more were fixed after merging', () => {
 	const html = render(today);
-	assert.match(text(html), /Does \/explore change what lands on main\? Developers fixed 8 of 12 findings \(67%\) before merging ?, 9 in total\./);
-	assert.match(html, /Developers fixed <span class="metric">8 of 12 findings \(67%\) before merging<\/span>, 9 in total\./);
-	assert.match(render([row('fixed-later'), row('fixed-later'), row('not-fixed')]), /Developers fixed <span class="metric">0 of 3 findings \(0%\) before merging<\/span>, 2 in total\./);
-	assert.match(render([row('fixed-in-pr'), row('pending')]), /Developers fixed <span class="metric">1 of 1 finding \(100%\) before merging<\/span>, 1 in total\./);
+	assert.match(text(html), /Does \/explore change what lands on main\? Developers fixed 8 of 12 findings \(67%\) before merging ?, and another 1 after merging\./);
+	assert.match(html, /Developers fixed <span class="metric">8 of 12 findings \(67%\) before merging<\/span>, and another 1 after merging\./);
+	assert.match(render([row('fixed-later'), row('fixed-later'), row('not-fixed')]), /Developers fixed <span class="metric">0 of 3 findings \(0%\) before merging<\/span>, and another 2 after merging\./);
+	assert.match(render([row('fixed-in-pr'), row('pending')]), /Developers fixed <span class="metric">1 of 1 finding \(100%\) before merging<\/span>, and another 0 after merging\./);
 	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\./);
 });
 
@@ -69,29 +69,29 @@ test('the top row gives the date range, with the year once, and the footer gives
 
 test('the header ends with the headline: no summary cards', () => {
 	const html = render(today);
-	assert.match(text(html), /9 in total\. Findings by outcome/);
+	assert.match(text(html), /and another 1 after merging\. By outcome/);
 	assert.doesNotMatch(html, /class="cards?"|Findings fixed|PRs with fixes/);
-	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\. Findings by outcome/);
+	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\. By outcome/);
 });
 
 test('the header leaves out what the handoff removed', () => {
 	const t = text(render(today));
-	assert.doesNotMatch(t, /Outcome report|findings across|resolved|tracked|pending|acted on|scored|can't check yet|30 days|(?<!not |aren't )counted/i);
-	// The card is gone; the PR still open outcome keeps its label.
+	assert.doesNotMatch(t, /Outcome report|findings across|resolved|tracked|pending|acted on|scored|can't check yet|30 days|(?<!not |aren't |are )counted/i);
+	// The card is gone; the PR open outcome keeps its label.
 	assert.doesNotMatch(t, /Still open/);
-	assert.doesNotMatch(t.slice(0, t.indexOf('Findings by outcome')), /Generated|started by/);
+	assert.doesNotMatch(t.slice(0, t.indexOf('By outcome')), /Generated|started by/);
 });
 
 test('the bar has one linked segment per outcome present, in palette order', () => {
 	const html = render([row('pending'), row('fixed-later'), row('fixed-in-pr'), row('fixed-in-pr')]);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
 	assert.deepEqual([...bar.matchAll(/class="seg o-([a-z-]+)[ "]/g)].map(m => m[1]), ['fixed-in-pr', 'fixed-later', 'pending']);
-	assert.match(bar, /<a class="seg o-fixed-in-pr fit" href="#evidence" data-filter="fixed" data-key="fixed-in-pr"[^>]*><span class="cnt">2<\/span><span class="lbl">Fixed in the PR<\/span><\/a>/);
+	assert.match(bar, /<a class="seg o-fixed-in-pr fit" href="#evidence" data-filter="fixed" data-key="fixed-in-pr"[^>]*><span class="cnt">2<\/span><span class="lbl">Fixed before merge<\/span><\/a>/);
 	assert.doesNotMatch(bar, /width:/);
-	assert.match(bar, /class="seg o-fixed-later fit"[^>]*><span class="cnt">1<\/span><span class="lbl">Fixed later<\/span>/);
+	assert.match(bar, /class="seg o-fixed-later fit"[^>]*><span class="cnt">1<\/span><span class="lbl">Fixed after merge<\/span>/);
 	assert.match(bar, /class="seg o-pending nc fit g2"/);
 	assert.doesNotMatch(bar, /title=/);
-	assert.match(text(section(html, 'all-h')), /Findings by outcome \? Outcome known 3 Excluded from fix rate 1/);
+	assert.match(text(section(html, 'out-h')), /^ ?id="out-h"> By outcome 3 fixed ~ 0 filed as issues ~ 0 not fixed \? How outcomes are counted Known outcomes 3 Excluded from fix rate 1 /);
 });
 
 test('the row under the bar holds the hover details over a key of the segments whose label didn\'t fit', () => {
@@ -117,8 +117,8 @@ test('a segment shows its label when count + label + padding fit, else the key n
 	assert.match(bar, /class="seg o-cant-tell nc"/);
 	const key = html.match(/<div class="key" aria-hidden="true">([\s\S]*?)<\/div>/)[1];
 	// Each side spans its own group's columns, after the 4px spacer for the not-counted one.
-	assert.equal(key, '<span class="ks" style="grid-column:1 / span 2"><span class="ki" data-key="fixed-in-pr" hidden><i class="o-fixed-in-pr"></i>Fixed in the PR</span><span class="ki" data-key="not-fixed"><i class="o-not-fixed"></i>Not fixed</span></span>'
-		+ '<span class="ks r" style="grid-column:4 / -1"><span class="ki" data-key="pending"><i class="o-pending"></i>PR still open</span><span class="ki" data-key="cant-tell"><i class="o-cant-tell"></i>Can\'t tell</span></span>');
+	assert.equal(key, '<span class="ks" style="grid-column:1 / span 2"><span class="ki" data-key="fixed-in-pr" hidden><i class="o-fixed-in-pr"></i>Fixed before merge</span><span class="ki" data-key="not-fixed"><i class="o-not-fixed"></i>Not fixed</span></span>'
+		+ '<span class="ks r" style="grid-column:4 / -1"><span class="ki" data-key="pending"><i class="o-pending"></i>PR open</span><span class="ki" data-key="cant-tell"><i class="o-cant-tell"></i>Undetermined</span></span>');
 	assert.match(html, /const fitBar = /);
 	// Hovering an entry highlights its segment like hovering the segment; clicking it clicks the segment.
 	assert.match(html, /\.bar\.big:has\(\.seg:hover,\.seg:focus-visible,\.seg\.hl\) \.seg:not\(:hover,:focus-visible,\.hl\)\{opacity:\.35\}/);
@@ -153,10 +153,10 @@ test('each bar segment has a detail to show on hover: share of known outcomes, o
 	const html = render([row('pending'), row('fixed-in-pr'), row('fixed-in-pr'), row('fixed-in-pr'), row('not-fixed')]);
 	const detail = html.match(/<div class="seg-detail" data-for="fixed-in-pr" hidden>[\s\S]*?<\/div><\/div>/)[0];
 	assert.match(detail, /<span class="hero" style="color:#3B7D4F">75%<\/span>/);
-	assert.match(text(detail), /75% Fixed in the PR A commit pushed to the PR after the run fixed it\./);
+	assert.match(text(detail), /75% Fixed before merge A commit pushed to the PR after the run fixed it\./);
 	const open = html.match(/<div class="seg-detail" data-for="pending" hidden>[\s\S]*?<\/div><\/div>/)[0];
 	assert.match(open, /<span class="hero" style="color:#2B2A27">1<\/span>/);
-	assert.match(text(open), /1 PR still open The PR hasn't merged or closed yet\./);
+	assert.match(text(open), /1 PR open The PR hasn't merged or closed yet\./);
 	assert.doesNotMatch(text(open), /no outcome yet|known outcome/);
 	assert.match(render([row('not-fixed')]), /<span class="hero" style="color:#7D7568">100%/);
 });
@@ -174,84 +174,80 @@ test('the palette is the warm one from the handoff', () => {
 	assert.match(html, /family=Source\+Serif\+4/);
 });
 
-test('By severity is the first accordion section: fixed before merging out of known outcomes per severity, then how many are excluded', () => {
+test('By severity follows By outcome: fixed before merging out of known outcomes per severity, then fixed after merge and how many are excluded', () => {
 	const html = render(today);
 	const sev = section(html, 'sev-h');
-	assert.ok(html.indexOf('<div class="accordion">') < html.indexOf('id="sev-h"'));
-	assert.ok(html.indexOf('id="sev-h"') < html.indexOf('id="ver-h"') && html.indexOf('id="ver-h"') < html.indexOf('id="pr-h"') && html.indexOf('id="pr-h"') < html.indexOf('id="ev-h"'));
-	assert.match(text(sev), /By severity 8 moderate ~ 8 minor Developers fixed 4 of 5 major and moderate findings \(80%\) before merging\. Severity Fixed before merging % Of findings with known outcomes Major - - 0 excluded Moderate 4 of 5 80% 3 excluded Minor 4 of 7 57% 1 excluded Green: fixed before merging\. Grey: the rest of the findings with known outcomes\. Bars share one scale\./);
-	assert.match(sev, /<th scope="row"><span class="pill sev-moderate"><i class="sd moderate"><\/i>Moderate<\/span><\/th><td class="of15"><b>4 of 5<\/b><\/td><td class="p">80%<\/td>/);
+	assert.ok(html.indexOf('<div class="accordion">') < html.indexOf('id="out-h"'));
+	assert.ok(html.indexOf('id="out-h"') < html.indexOf('id="sev-h"') && html.indexOf('id="sev-h"') < html.indexOf('id="ver-h"') && html.indexOf('id="ver-h"') < html.indexOf('id="pr-h"') && html.indexOf('id="pr-h"') < html.indexOf('id="ev-h"'));
+	assert.match(text(sev), /By severity 8 moderate ~ 8 minor Developers fixed 4 of 5 major and moderate findings \(80%\) before merging\. Severity Fixed before merging Count Rate Fixed after merge Excluded Major - 0 0 Moderate 4 of 5 80% 0 3 Minor 4 of 7 57% 1 1 $/);
+	assert.match(sev, /<div class="tr" role="row"><span role="cell" class="sname"><i class="sdot moderate" aria-hidden="true"><\/i><span class="slb">Moderate<\/span><\/span><span role="cell"><span class="rate"><i style="width:80%"><\/i><\/span><\/span><span role="cell" class="num"><b>4 of 5<\/b><\/span><span role="cell" class="num rt">80%<\/span><span role="cell" class="num rt">0<\/span><span role="cell" class="num exn">3<\/span><\/div>/);
+	// A severity with no known outcomes: a faded dot and a dash.
+	assert.match(sev, /<i class="sdot major none" aria-hidden="true"><\/i>[\s\S]*?<span class="rate off"><\/span><\/span><span role="cell" class="num"><span class="dash">&ndash;<\/span>/);
+	assert.doesNotMatch(sev, /class="foot"/);
 	assert.match(text(section(render([row('pending', { severity: 'major' })]), 'sev-h')), /No major or moderate findings have a known outcome yet\./);
-	assert.match(html, /\.foot\{margin:12px 0 0;font-size:13px;color:#7A766F\}/);
+	assert.match(html, /\.sg \.tr\{grid-template-columns:112px minmax\(160px,1fr\) 84px 60px 160px 92px\}/);
 });
 
-test('severity bars share one scale by known outcomes: green for fixed before merging, grey for the rest', () => {
+test('a fix-rate bar fills to its own rate on an equal-width track, and hides with none known', () => {
 	const sev = section(render(today), 'sev-h');
-	// Minor has the most known outcomes (7), so it is full width; Moderate has 5.
-	assert.match(sev, /<span class="kb grey" style="width:71\.43%"><span class="kf" style="flex:4 1 0"><\/span><span class="kr" style="flex:1 1 0"><\/span><\/span>/);
-	assert.match(sev, /<span class="kb grey" style="width:100%"><span class="kf" style="flex:4 1 0"><\/span><span class="kr" style="flex:3 1 0"><\/span><\/span>/);
-	// Nothing known: an empty bar.
-	assert.match(sev, /<span class="kb grey" style="width:0%"><\/span>/);
-	const html = render(today);
-	assert.match(html, /\.kf\{background:#3B7D4F\}/);
-	assert.match(html, /\.kr\{background:#DCD8CE\}/);
+	assert.match(sev, /<span class="rate"><i style="width:80%"><\/i><\/span>/);
+	assert.match(sev, /<span class="rate"><i style="width:57\.1%"><\/i><\/span>/);
+	assert.match(sev, /<span class="rate off"><\/span>/);
+	assert.match(render(today), /\.rate\{display:block;height:6px;border-radius:3px;background:#DCD8CE;overflow:hidden\}\.rate i\{display:block;height:100%;background:#3B7D4F\}\.rate\.off\{visibility:hidden\}/);
 });
 
 test('a PR bar: counted outcomes flush, then one tail with the rest that lists what it holds on hover', () => {
 	const pr = section(render([...[...Array(4)].map(() => row('fixed-in-pr')), row('not-fixed'), ...[...Array(3)].map(() => row('pending'))]), 'pr-h');
-	assert.match(pr, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 6px\)"><span class="rb-counted" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed in the PR"><span class="c" aria-hidden="true">4<\/span><span class="vh">4 Fixed in the PR<\/span><\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed"><span class="c" aria-hidden="true">1<\/span><span class="vh">1 Not fixed<\/span><\/span><\/span><span class="seg rb-tail tail-open" style="flex:3 1 0" title="3 PR still open">/);
+	assert.match(pr, /<div class="prr"><a class="name mono" href="https:\/\/github.com\/posit-dev\/positron\/pull\/1" data-pr="1">#1<\/a><span class="nf">8 findings<\/span><div class="grow"><span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 6px\)"><span class="rb-counted" style="flex:5 1 0"><span class="seg o-fixed-in-pr" style="flex:4 1 0" title="4 Fixed before merge"><span class="c" aria-hidden="true">4<\/span><span class="vh">4 Fixed before merge<\/span><\/span><span class="seg o-not-fixed" style="flex:1 1 0" title="1 Not fixed">[\s\S]*?<\/span><\/span><span class="seg rb-tail tail-open" style="flex:3 1 0" title="3 PR open">/);
 	const tail = section(render([row('didnt-ship'), row('pending'), row('pending'), row('unclear'), row('no-paths')]), 'pr-h');
-	assert.match(tail, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 0px\)"><span class="seg rb-tail tail-open" style="flex:5 1 0" title="1 not merged &middot; 2 PR still open &middot; 2 can't tell"><span class="c" aria-hidden="true">5<\/span><span class="vh">1 not merged &middot; 2 PR still open &middot; 2 can't tell<\/span><\/span><\/span>/);
+	assert.match(tail, /<span class="rbar" style="width:calc\(\(100% - 6px\) \* 1 \+ 0px\)"><span class="seg rb-tail tail-open" style="flex:5 1 0" title="1 not merged &middot; 2 PR open &middot; 2 undetermined"><span class="c" aria-hidden="true">5<\/span><span class="vh">1 not merged &middot; 2 PR open &middot; 2 undetermined<\/span><\/span><\/span>/);
 	assert.doesNotMatch(tail, /rb-counted/);
 	const html = render(today);
 	assert.match(html, /\.rb-counted\{display:flex;gap:1px;min-width:0\}/);
 	assert.match(html, /\.rb-counted\+\.rb-tail\{margin-left:6px\}/);
 	assert.match(html, /@container \(width < 22px\)\{\.rbar \.c\{display:none\}\}/);
 	assert.match(html, /\.tail-open\{background:#F5F4F0;color:#5A5751;border:1\.5px dashed #B5B1A7\}/);
-	assert.match(html, /\.tail-closed\{background:#F5F4F0;color:#7A766F;border:1px solid #C9C5BB\}/);
-	assert.match(html, /\.tail-mixed\{background:#EFECE6;color:#7A766F\}/);
-	assert.doesNotMatch(html, /tail-rest/);
+	assert.match(html, /\.tail-ex\{background:#E6E2D9;color:#7A766F\}/);
+	assert.doesNotMatch(html, /tail-rest|tail-closed|tail-mixed/);
+	assert.match(html, /\.prr\{/);
 });
 
-test('a PR\'s tail takes the style of what it holds: open, all Not merged, or anything else', () => {
+test('a PR\'s tail is dashed while the PR is open, else plain grey', () => {
 	const pr = section(render([
 		row('fixed-in-pr', { pr: 5 }), row('pending', { pr: 5, finding: 2 }), row('didnt-ship', { pr: 5, finding: 3 }),
 		row('didnt-ship', { pr: 6 }), row('didnt-ship', { pr: 6, finding: 2 }),
 		row('fixed-in-pr', { pr: 7 }), row('unclear', { pr: 7, finding: 2 }),
-		row('didnt-ship', { pr: 8 }), row('unclear', { pr: 8, finding: 2 }),
 		row('pending', { pr: 9, origin: 'inherited' }),
 	]), 'pr-h');
 	assert.match(pr, /data-pr="5">[\s\S]*?rb-tail tail-open/);
-	assert.match(pr, /data-pr="6">[\s\S]*?rb-tail tail-closed/);
-	assert.match(pr, /data-pr="7">[\s\S]*?rb-tail tail-mixed/);
-	assert.match(pr, /data-pr="8">[\s\S]*?rb-tail tail-mixed/);
+	assert.match(pr, /data-pr="6">[\s\S]*?rb-tail tail-ex/);
+	assert.match(pr, /data-pr="7">[\s\S]*?rb-tail tail-ex/);
 	// Also on main, so bucketed as Already on main, but the PR is still open.
 	assert.match(pr, /data-pr="9">[\s\S]*?rb-tail tail-open/);
-	assert.doesNotMatch(pr, /tail-rest/);
 });
 
-test('By PR has a legend of the outcomes its rows show; the other row sections have none', () => {
+test('By PR has one fixed legend above its rows, with Won\'t fix only when a bar shows it; the other sections have none', () => {
+	const legend = html => section(html, 'pr-h').match(/<ul class="pr-legend" aria-hidden="true">[\s\S]*?<\/ul>/)[0];
+	const items = html => [...legend(html).matchAll(/class="lsw ([^"]+)"[^>]*><\/span>([^<]+)/g)].map(m => [m[1], m[2]]);
 	const html = render([row('fixed-in-pr', { pr: 5 }), row('pending', { pr: 5, finding: 2 }), row('not-fixed', { pr: 6 }), row('unclear', { pr: 6, finding: 2 })]);
-	const legend = section(html, 'pr-h').match(/<ul class="pr-legend">[\s\S]*?<\/ul>/)[0];
-	assert.deepEqual([...legend.matchAll(/class="lsw ([^"]+)"[^>]*><\/span>([^<]+)/g)].map(m => [m[1], m[2]]), [
-		['o-fixed-in-pr', 'Fixed in the PR'], ['o-not-fixed', 'Not fixed'], ['tail-open', 'Excluded from fix rate, PR still open'], ['tail-mixed', 'Excluded from fix rate'],
-	]);
-	const shut = section(render([row('didnt-ship', { pr: 5 })]), 'pr-h').match(/<ul class="pr-legend">[\s\S]*?<\/ul>/)[0];
-	assert.match(shut, /class="lsw tail-closed"[^>]*><\/span>Excluded from fix rate, not merged/);
+	const fixed = [['o-fixed-in-pr', 'Fixed before merge'], ['o-fixed-later', 'Fixed after merge'], ['o-filed-issue', 'Filed as issue'], ['o-not-fixed', 'Not fixed'], ['tail-open', 'PR open'], ['tail-ex', 'Excluded']];
+	assert.deepEqual(items(html), fixed);
+	assert.deepEqual(items(render([row('didnt-ship', { pr: 5 })])), fixed);
+	assert.deepEqual(items(render([row('wont-fix')])).map(([, l]) => l), ['Fixed before merge', 'Fixed after merge', 'Filed as issue', 'Won\'t fix', 'Not fixed', 'PR open', 'Excluded']);
 	assert.ok(section(html, 'pr-h').indexOf('class="pr-legend"') < section(html, 'pr-h').indexOf('class="rows'));
 	assert.doesNotMatch(section(html, 'sev-h'), /class="pr-legend"/);
-	const closed = section(render([row('fixed-later', { pr: 7 })]), 'pr-h');
-	assert.doesNotMatch(closed, /tail-|o-fixed-in-pr/);
-	assert.match(html, /\.pr-legend\{[^}]*font:12px 'IBM Plex Sans',sans-serif;color:#5A5751\}/);
-	assert.match(html, /\.lsw\{width:12px;height:9px;/);
+	// No column headers, and a legend that stays in view while the rows scroll.
+	assert.doesNotMatch(section(html, 'pr-h'), /class="tr th"/);
+	assert.match(html, /\.pr-legend\{position:sticky;top:0;[^}]*font:12px 'IBM Plex Sans',sans-serif;color:#6B6862\}/);
+	assert.match(html, /\.lsw\{width:10px;height:10px;/);
 });
 
 test('By PR shows 20 rows, then a button for the rest', () => {
 	const many = [...Array(23)].map((_, i) => row('fixed-in-pr', { pr: 100 + i }));
 	const pr = section(render(many), 'pr-h');
-	assert.equal([...pr.matchAll(/class="grid-row pr"/g)].length, 23);
-	assert.equal([...pr.matchAll(/class="grid-row pr" data-more/g)].length, 3);
-	assert.match(pr, /<div class="rows clip">[\s\S]*<\/div><button type="button" class="show-all">Show all 23 PRs<\/button>/);
+	assert.equal([...pr.matchAll(/<div class="prr"/g)].length, 23);
+	assert.equal([...pr.matchAll(/<div class="prr" data-more/g)].length, 3);
+	assert.match(pr, /<div class="rows prs clip">[\s\S]*<\/div><button type="button" class="show-all">Show all 23 PRs<\/button>/);
 	assert.doesNotMatch(section(render(many.slice(0, 20)), 'pr-h'), /show-all|clip|data-more/);
 	// The 20th row is the last one shown, so it drops its divider.
 	assert.match(render(many), /\.rows\.clip>:nth-child\(20\)\{border-bottom:0\}/);
@@ -269,11 +265,13 @@ test('a row bar segment carries its outcome as hidden text for screen readers', 
 	assert.match(html, /\.rbar \.vh\{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset\(50%\);white-space:nowrap\}/);
 });
 
-test('the severity and version tables have their ink rule under the column labels', () => {
+test('the severity and version tables share one style: uppercase column headers over a light rule, and 46px rows', () => {
 	const html = render(today);
-	assert.match(section(html, 'sev-h'), /<table class="tbl sv">\n<thead><tr class="cols">/);
-	assert.match(section(html, 'ver-h'), /<table class="tbl vt">\n<thead><tr class="cols">/);
-	assert.match(html, /\.tbl thead th\{[^}]*border-bottom:1px solid #2B2A27/);
+	assert.match(section(html, 'sev-h'), /<div class="tg sg" role="table" aria-label="Fixed before merging by severity"><div class="tr th" role="row"><span role="columnheader">Severity<\/span>/);
+	assert.match(section(html, 'ver-h'), /<div class="tg vg" role="table" aria-label="Fixed before merging by skill version"><div class="tr th" role="row"><span role="columnheader">Version<\/span>/);
+	assert.match(html, /\.bracket b,\.tr\.th\{font-size:12\.5px;font-weight:600;letter-spacing:0\.06em;text-transform:uppercase;color:#6B6862\}/);
+	assert.match(html, /\.tr\{display:grid;column-gap:20px;align-items:center;min-height:46px;border-bottom:1px solid #ECE9E2;/);
+	assert.match(html, /\.tr\.th\{min-height:0;padding-bottom:8px;border-bottom-color:#E2DED5\}/);
 });
 
 test('By severity starts collapsed however many findings there are, with the findings at each severity in its heading', () => {
@@ -314,8 +312,8 @@ test('evidence lists each group like By PR: the newest run first, then the newes
 
 test('didn\'t ship is its own group, first of the not counted, left out of the % fixed', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('didnt-ship', { decidedBy: 'dropped' }), row('pending')]);
-	assert.match(text(section(html, 'all-h')), /Findings by outcome \? Outcome known 2 Excluded from fix rate 2/);
-	assert.match(text(section(html, 'ev-h')), /All 4 Fixed 1 Not fixed 1 Not merged 1 PR still open 1 Expand all/);
+	assert.match(text(section(html, 'out-h')), / Known outcomes 2 Excluded from fix rate 2 /);
+	assert.match(text(section(html, 'ev-h')), /All 4 Fixed 1 Not fixed 1 Not merged 1 PR open 1 Expand all/);
 	assert.match(html, /<div class="group" data-group="didnt-ship">/);
 	assert.match(html, /\.o-didnt-ship\{background:#F5F4F0;color:#5A5751;border:1px solid #C9C5BB\}/);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
@@ -325,8 +323,8 @@ test('didn\'t ship is its own group, first of the not counted, left out of the %
 
 test('won\'t fix is its own group, counted in the % fixed but never as a fix', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('wont-fix', { decidedBy: 'issue-not-planned' }), row('didnt-ship', { decidedBy: 'dropped' }), row('pending')]);
-	assert.match(text(section(html, 'all-h')), /Findings by outcome \? Outcome known 3 Excluded from fix rate 2/);
-	assert.match(text(section(html, 'ev-h')), /All 5 Fixed 1 Won't fix 1 Not fixed 1 Not merged 1 PR still open 1 Expand all/);
+	assert.match(text(section(html, 'out-h')), / Known outcomes 3 Excluded from fix rate 2 /);
+	assert.match(text(section(html, 'ev-h')), /All 5 Fixed 1 Won't fix 1 Not fixed 1 Not merged 1 PR open 1 Expand all/);
 	assert.match(html, /<div class="group" data-group="wont-fix">/);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
 	assert.deepEqual([...bar.matchAll(/class="seg o-([a-z-]+)[ "]/g)].map(m => m[1]), ['fixed-in-pr', 'wont-fix', 'not-fixed', 'didnt-ship', 'pending']);
@@ -337,12 +335,12 @@ test('won\'t fix is its own group, counted in the % fixed but never as a fix', (
 test('a finding that also happened on main is its own group, left out of the % fixed unless the PR fixed it', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('not-fixed', { origin: 'inherited', title: 'Also on main' }), row('fixed-later', { origin: 'inherited', title: 'Fixed elsewhere' }), row('not-fixed', { origin: 'introduced' }), row('pending')]);
 	assert.match(text(html), /Developers fixed 1 of 3 findings \(33%\)/);
-	assert.match(text(section(html, 'all-h')), /Findings by outcome \? Outcome known 3 Excluded from fix rate 3/);
-	assert.match(text(section(html, 'ev-h')), /All 6 Fixed 1 Not fixed 2 PR still open 1 Already on main 2 Expand all/);
+	assert.match(text(section(html, 'out-h')), / Known outcomes 3 Excluded from fix rate 3 /);
+	assert.match(text(section(html, 'ev-h')), /All 6 Fixed 1 Not fixed 2 PR open 1 Already on main 2 Expand all/);
 	assert.match(html, /<div class="group" data-group="on-main">/);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
 	assert.deepEqual([...bar.matchAll(/class="seg o-([a-z-]+)[ "]/g)].map(m => m[1]), ['fixed-in-pr', 'not-fixed', 'pending', 'on-main']);
-	assert.match(text(section(html, 'ev-h')), /Already on main 2 The bug was on main before this PR\. .*Outcome Not fixed .*Outcome Fixed later/);
+	assert.match(text(section(html, 'ev-h')), /Already on main 2 The bug was on main before this PR\. .*Outcome Not fixed .*Outcome Fixed after merge/);
 });
 
 test('a finding that reproduces on main is Already on main, not counted, and last in the bar, the filters and the groups', () => {
@@ -377,7 +375,7 @@ test('not counted styles: only PR still open is dashed, Already on main is the l
 test('a 1-finding segment shows only its count with no padding, so the 3px gaps on both sides stay visible', () => {
 	const html = render([...[...Array(9)].map(() => row('fixed-in-pr')), row('unclear'), ...[...Array(9)].map(() => row('not-fixed', { origin: 'inherited' }))]);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
-	assert.match(bar, /<a class="seg o-cant-tell nc g2" [^>]*data-key="cant-tell"[^>]*><span class="cnt">1<\/span><span class="lbl">Can't tell<\/span><\/a>/);
+	assert.match(bar, /<a class="seg o-cant-tell nc g2" [^>]*data-key="cant-tell"[^>]*><span class="cnt">1<\/span><span class="lbl">Undetermined<\/span><\/a>/);
 	assert.match(bar, /<a class="seg o-on-main nc fit" [^>]*data-key="on-main"/);
 	assert.match(html, /\.bar\.big \.seg\{border-radius:0;gap:10px;padding:0;/);
 	assert.match(html, /\.bar\.big \.seg\.fit\{justify-content:flex-start;padding:0 12px\}/);
@@ -400,7 +398,7 @@ test('a finding already on main shows what became of it on its row: its issue, f
 		row('filed-issue', { title: 'Counted' }),
 	]);
 	const notes = [...markup(html).matchAll(/<span class="title"><span class="t" title="[^"]*">([^<]+)<\/span>(?:<span class="why">([^<]+)<\/span>)?/g)].map(m => [m[1], m[2] ?? null]);
-	assert.deepEqual(notes.sort(), [['Counted', null], ['Fixed elsewhere', 'Fixed later'], ['Left alone', 'Won\'t fix'], ['Tracked', 'Issue #17200'], ['Untracked', null]]);
+	assert.deepEqual(notes.sort(), [['Counted', null], ['Fixed elsewhere', 'Fixed after merge'], ['Left alone', 'Won\'t fix'], ['Tracked', 'Issue #17200'], ['Untracked', null]]);
 });
 
 test('a finding\'s title stays on one line with its pills, cut short with ..., and wraps once the row is open', () => {
@@ -414,7 +412,7 @@ test('a finding already on main that the PR fixed counts as fixed in the PR, tag
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('fixed-in-pr', { origin: 'inherited', title: 'Old bug' })]);
 	assert.match(text(html), /Developers fixed 2 of 3 findings \(67%\)/);
 	assert.doesNotMatch(html, /data-group="on-main"/);
-	assert.match(text(section(html, 'ev-h')), /Fixed in the PR 2 .*Old bug Already on main/);
+	assert.match(text(section(html, 'ev-h')), /Fixed before merge 2 .*Old bug Already on main/);
 	assert.doesNotMatch(text(section(html, 'ev-h')), /A finding Already on main/);
 });
 
@@ -427,10 +425,10 @@ test('a fix that didn\'t hold counts like any finding and is tagged on its row',
 
 test('the ? opens how each finding is checked, in decideOutcome\'s order, and is kept across range changes', () => {
 	const html = render(today);
-	assert.match(html, /<h2 id="all-h">Findings by outcome<\/h2><button type="button" class="how" aria-expanded="false" aria-controls="how" aria-label="How outcomes are counted"/);
+	assert.match(html, /<div class="out-how"><button type="button" class="how" aria-expanded="false" aria-controls="how"><span class="how-i" aria-hidden="true">\?<\/span>How outcomes are counted<\/button><\/div>/);
 	const panel = html.match(/<div class="how-panel" id="how" hidden>[\s\S]*?<\/ol><\/div>/)[0];
 	const steps = [...panel.matchAll(/<li><span class="step">(\d)<\/span><span class="outs">(.*?)<\/span><\/span><span>/g)].map(m => `${m[1]} ${m[2].replace(/<[^>]+>/g, ' ').trim().replace(/\s+/g, ' ')}`);
-	assert.deepEqual(steps, ['1 Already on main', '2 PR still open', '3 Fixed in the PR', '4 Fixed later', '5 Filed as issue', '6 Won\'t fix', '7 Not merged', '8 Unclear No files named', '9 Not fixed']);
+	assert.deepEqual(steps, ['1 Already on main', '2 PR open', '3 Fixed before merge', '4 Fixed after merge', '5 Filed as issue', '6 Won\'t fix', '7 Not merged', '8 Unclear No files named', '9 Not fixed']);
 	assert.doesNotMatch(panel, /Outcomes can move later/);
 	assert.match(html, /let howOpen = false;/);
 	assert.match(html, /setHow\(howOpen\);/);
@@ -446,22 +444,22 @@ test('a didn\'t-ship row says why', () => {
 test('the evidence filters leave out empty groups, and findings are grouped in palette order', () => {
 	const html = render(today);
 	const ev = text(section(html, 'ev-h'));
-	assert.match(ev, /All 16 Fixed 9 Not fixed 3 PR still open 4 Expand all/);
-	assert.doesNotMatch(text(section(render([row('fixed-in-pr')]), 'ev-h')), /Not fixed 0|PR still open 0|Can't tell 0/);
-	assert.match(ev, /Fixed in the PR 8 Fixed by a later commit on the PR\. .*Fixed later 1 Fixed on main after merging\. .*Not fixed 3 Merged without a fix\. .*PR still open 4 Waiting for the PR to merge or close\./);
-	// One Can't tell group and filter; each finding still says which it was.
+	assert.match(ev, /All 16 Fixed 9 Not fixed 3 PR open 4 Expand all/);
+	assert.doesNotMatch(text(section(render([row('fixed-in-pr')]), 'ev-h')), /Not fixed 0|PR open 0|Undetermined 0/);
+	assert.match(ev, /Fixed before merge 8 Fixed by a later commit on the PR\. .*Fixed after merge 1 Fixed on main after merging\. .*Not fixed 3 Merged without a fix\. .*PR open 4 Waiting for the PR to merge or close\./);
+	// One Undetermined group and filter; each finding still says which it was.
 	const unsure = render([row('unclear'), row('no-paths', { finding: 2 })]);
-	assert.match(text(section(unsure, 'ev-h')), /All 2 Can't tell 2 Expand all Can't tell 2 Couldn't tell from the diff, or no files named\. /);
+	assert.match(text(section(unsure, 'ev-h')), /All 2 Undetermined 2 Expand all Undetermined 2 Couldn't tell from the diff, or no files named\. /);
 	assert.match(unsure, /<span class="why">Unclear<\/span>/);
 	assert.match(unsure, /<span class="why">No files named<\/span>/);
 	assert.match(unsure, /<dt>Outcome<\/dt><dd>No files named<\/dd>/);
 	assert.match(unsure, /<ol class="how-steps"[\s\S]*?<i class="o-unclear" aria-hidden="true"><\/i>Unclear<\/span><span><i class="o-no-paths" aria-hidden="true"><\/i>No files named/);
 	assert.match(html, /\.brief\{font-size:13px;color:#7A766F\}/);
 	const filed = render([row('fixed-in-pr'), row('filed-issue'), row('not-fixed'), row('pending')]);
-	assert.match(text(section(filed, 'ev-h')), /All 4 Fixed 1 Filed as issue 1 Not fixed 1 PR still open 1 Expand all/);
+	assert.match(text(section(filed, 'ev-h')), /All 4 Fixed 1 Filed as issue 1 Not fixed 1 PR open 1 Expand all/);
 	assert.match(filed, /data-filter="filed" aria-pressed="false">Filed as issue 1</);
 	assert.match(filed, /<div class="group" data-group="filed">/);
-	assert.match(text(section(filed, 'ev-h')), /Fixed in the PR 1 .*Filed as issue 1 Tracked in an issue, not fixed yet\. .*Not fixed 1 Merged without a fix\./);
+	assert.match(text(section(filed, 'ev-h')), /Fixed before merge 1 .*Filed as issue 1 Tracked in an issue, not fixed yet\. .*Not fixed 1 Merged without a fix\./);
 });
 
 test('filed as issue sits between fixed later and not fixed, counted but not fixed, with an ink hero', () => {
@@ -472,8 +470,8 @@ test('filed as issue sits between fixed later and not fixed, counted but not fix
 	const detail = html.match(/<div class="seg-detail" data-for="filed-issue" hidden>[\s\S]*?<\/div><\/div>/)[0];
 	assert.match(detail, /<span class="hero" style="color:#2B2A27">25%<\/span>/);
 	assert.match(text(detail), /25% Filed as issue An issue matching/);
-	assert.match(text(html), /Developers fixed 1 of 4 findings \(25%\) before merging ?, 2 in total\./);
-	assert.match(text(html), /25% Fixed later Fixed on main after the merge, or its issue was closed as completed\./);
+	assert.match(text(html), /Developers fixed 1 of 4 findings \(25%\) before merging ?, and another 1 after merging\./);
+	assert.match(text(html), /25% Fixed after merge Fixed on main after the merge, or its issue was closed as completed\./);
 });
 
 test('a finding with an issue shows it as a linked chip with its state, else the issue from its evidence', () => {
@@ -498,7 +496,7 @@ test('splitEvidence takes the source off the front: commits, issue, or none', ()
 test('an expanded finding shows its evidence, commits as chips, files, run and links', () => {
 	const html = render([row('fixed-in-pr', { pr: 16556, run: '37', finding: 2, paths: ['src/a.ts'], evidence: 'pr abc1234: drops `<b>` now' })]);
 	assert.match(html, /<div class="finding" id="f1"><button type="button" class="row" aria-expanded="false" aria-controls="d1"><span class="title">/);
-	assert.doesNotMatch(html, /class="num"/);
+	assert.doesNotMatch(section(html, 'ev-h'), /class="num"/);
 	assert.match(html, /\.link\{flex:0 0 72px;font-size:12px;color:#6B6862;text-decoration:underline dotted #C9C5BB;text-underline-offset:3px\}/);
 	assert.match(html, /\.sev\{flex:0 0 72px;font-size:12px;color:#7A766F\}/);
 	assert.match(html, /\.detail\{margin:0 0 20px;padding:4px 0 4px 16px;border-left:2px solid #E4E1D9;display:flex;flex-direction:column;gap:12px\}/);
@@ -572,13 +570,13 @@ const weekly = [
 	...[...Array(3)].map(() => at('fixed-in-pr', '2026-09-29', { severity: 'moderate', run: '4', pr: 4 })), at('not-fixed', '2026-09-30', { run: '4', pr: 4 }),
 	at('fixed-in-pr', '2026-10-06', { run: '5', pr: 5 }), ...[...Array(3)].map(() => at('pending', '2026-10-07', { run: '6', pr: 6, severity: 'moderate' })), at('unclear', '2026-10-08', { run: '6', pr: 6 }),
 ];
-const readout = (html, week) => html.match(new RegExp(`<div class="wr" id="wr-${week}"[\\s\\S]*?<div class="rc ex">[\\s\\S]*?</div></div></div>`))[0];
+const readout = (html, week) => html.match(new RegExp(`<div class="wr" id="wr-${week}"[\\s\\S]*?</div></div></div>`))[0];
 const weeklyView = key => renderView(weekly, { now: '2026-10-14', range: resolveRange(key, weekly.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 
 test('Effectiveness over time comes first: a week per column with its known findings under the date, and a dot for each week with any', () => {
 	const { body } = weeklyView('all');
 	const trend = section(body, 'trend-h');
-	assert.ok(body.indexOf('id="trend-h"') < body.indexOf('id="all-h"'));
+	assert.ok(body.indexOf('id="trend-h"') < body.indexOf('id="out-h"'));
 	assert.match(text(trend), /Effectiveness over time % fixed before merging, by week 100% 50% 0%/);
 	// From the first week with a finding; the week with no runs stays as an empty column.
 	assert.deepEqual([...trend.matchAll(/<span class="wd">([^<]+)<\/span><span class="wn">([^<]+)<\/span>/g)].map(m => `${m[1]}: ${m[2]}`), ['Sep 7: 3 findings', 'Sep 14: 2 findings', 'Sep 21: 0 findings', 'Sep 28: 4 findings', 'Oct 5: 1 finding']);
@@ -606,32 +604,32 @@ test('the trend joins every week with a % into one line across version changes, 
 	const joined = section(renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, 'trend-h');
 	assert.deepEqual([...joined.matchAll(/<line class="([^"]+)" x1="([\d.]+)"/g)].map(m => `${m[1]} ${m[2]}`), ['ln 0.5', 'ln 1.5', 'ln 2.5', 'ln settle 3.5']);
 	assert.match(joined, /<button type="button" class="wk" style="[^"]+" data-week="2026-10-12" aria-label="Week of Oct 12: no findings with known outcomes yet\. Show in Evidence" aria-describedby="wr-2026-10-12"><span class="wx">/);
-	assert.match(text(readout(joined, '2026-10-12')), /^ ?Week of Oct 12 fixed before merging ~ v1\.9 PRs still open Evidence &rarr; All severities - Major - Moderate - Minor - Excluded 1 ?$/);
+	assert.match(text(readout(joined, '2026-10-12')), /^ ?Week of Oct 12 PRs still open 1 excluded ~ v1\.9 - No known outcomes yet Major - Moderate - Minor - $/);
 });
 
-test('a week\'s readout gives its rate, all three severities, the counts, the skill and a link to Evidence; at rest it shows the latest settled week', () => {
+test('a week\'s panel gives its rate beside all three severities, the excluded count and the skill; at rest it shows the latest settled week', () => {
 	const trend = section(weeklyView('all').body, 'trend-h');
 	assert.match(trend, /<div class="readout" aria-live="polite"><div class="wr" id="wr-2026-09-07" data-week="2026-09-07" hidden>/);
 	const sep7 = readout(trend, '2026-09-07');
-	assert.match(text(sep7), /^ ?Week of Sep 7 fixed before merging ~ v1\.8 PRs still open Evidence &rarr; All severities 67% 2 of 3 Major 1 of 2 Moderate - Minor 1 of 1 Excluded 0 ?$/);
-	assert.match(sep7, /<span class="wchip off">PRs still open<\/span>/);
-	assert.match(sep7, /<span class="mb major"><i style="width:50%"><\/i><\/span>/);
-	assert.match(sep7, /<span class="mb moderate off"><\/span>/);
-	assert.match(sep7, /<a href="#evidence" class="wk-ev" data-week="2026-09-07">/);
-	// Sep 14's Fixed later finding shows as an after-merge note; the fixed-before-merging numbers stay 1 of 2.
-	const sep14 = readout(trend, '2026-09-14');
-	assert.match(text(sep14), /All severities 50% 1 of 2 .*\+1 after merge/);
-	assert.match(sep7, /<span class="am off">\+0 after merge<\/span>/);
-	assert.match(sep7, /<span class="rl">Excluded<\/span><span class="rv"><span class="ctx">0<\/span><\/span>/);
-	assert.doesNotMatch(trend, /<span class="rl">Findings</);
+	assert.match(text(sep7), /^ ?Week of Sep 7 PRs still open 0 excluded ~ v1\.8 67% 2 of 3 fixed before merge Major 1 of 2 Moderate - Minor 1 of 1 $/);
+	assert.match(sep7, /<div class="wh"><b class="wt">Week of Sep 7<\/b><span class="wchip off">PRs still open<\/span><span class="wm">0 excluded &middot; <span class="sk">v1\.8<\/span><\/span><\/div>/);
+	assert.match(sep7, /<i class="sdot major" aria-hidden="true"><\/i><span class="slb">Major<\/span><span class="rate"><i style="width:50%"><\/i><\/span><span class="wc"><b>1 of 2<\/b><\/span>/);
+	// A severity with none known: a faded dot, no bar, a dash.
+	assert.match(sep7, /<i class="sdot moderate none" aria-hidden="true"><\/i><span class="slb">Moderate<\/span><span class="rate off"><\/span><span class="wc"><span class="dash">&ndash;<\/span><\/span>/);
+	assert.doesNotMatch(sep7, /wk-ev|Evidence/);
+	// Sep 14's Fixed later finding shows as an after-merge note; the fixed-before-merging numbers stay 1 of 2. The note keeps its space when there is none.
+	assert.match(text(readout(trend, '2026-09-14')), /50% 1 of 2 fixed before merge .*Minor 1 of 2 1 fixed after merge $/);
+	assert.match(sep7, /<span class="am off">0 fixed after merge<\/span>/);
 	// Oct 5 is settling, so Sep 28 is the one shown at rest.
 	assert.match(readout(trend, '2026-10-05'), /<span class="wchip">PRs still open<\/span>/);
-	assert.match(text(readout(trend, '2026-10-05')), /Week of Oct 5 fixed before merging ~ v1\.9 PRs still open .* Minor 1 of 1 Excluded 4 ?$/);
+	assert.match(text(readout(trend, '2026-10-05')), /^ ?Week of Oct 5 PRs still open 4 excluded ~ v1\.9 100% 1 of 1 fixed before merge /);
 	assert.match(trend, /data-week="2026-10-05" aria-label="Week of Oct 5: [^"]*, PRs still open\. Show in Evidence"/);
 	assert.doesNotMatch(text(trend), /settl/i);
 	assert.match(trend, /<div class="wr" id="wr-2026-09-28" data-week="2026-09-28" data-default>/);
 	assert.equal([...trend.matchAll(/class="wr"[^>]*data-default/g)].length, 1);
-	assert.doesNotMatch(trend, /wk-card/);
+	const html = render(today);
+	assert.match(html, /\.wr\{height:158px;box-sizing:border-box;padding:16px 24px;/);
+	assert.match(html, /\.ws\{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;/);
 });
 
 test('the trend shows at least the last 8 weeks, and says so when that reaches back before the range', () => {
@@ -644,11 +642,13 @@ test('the trend shows at least the last 8 weeks, and says so when that reaches b
 	assert.match(seven, /<span class="wd">Aug 24<\/span>/);
 });
 
-test('By skill version lists the newest version first with when it ran, its counts and its rate, and the settled-weeks rate', () => {
+test('By skill version lists the newest version first with when it ran, its counts and its rate, and the settled-weeks rate on its chip', () => {
 	const ver = section(weeklyView('all').body, 'ver-h');
 	assert.match(ver, /^id="ver-h"><button type="button" class="acc" aria-expanded="false" aria-controls="ver-body">/);
-	assert.match(text(ver), /By skill version v1\.9 ~ 80% \(4 of 5\) Version Ran Weeks Runs Findings Known outcomes Fixed before merging v1\.9 Sep 29 - now 2 3 9 5 4 of 5 80% 1 week with PRs still open ~ other weeks only: 75% \(3 of 4\) v1\.8 Sep 8 - Sep 16 2 3 6 5 3 of 5 60% Findings are grouped by the skill version that produced them\. Versions ran at different times, so other changes may also affect the difference\./);
-	assert.doesNotMatch(text(ver), /because|improv|caused|led to/i);
+	assert.match(text(ver), /By skill version v1\.9 ~ 80% \(4 of 5\) Version Ran Runs All findings Fixed before merging Count Rate v1\.9 Sep 29 - now PRs still open 3 9 4 of 5 80% v1\.8 Sep 8 - Sep 16 3 6 3 of 5 60% Findings are grouped by the skill version that produced them\. Versions ran at different times, so other changes may also affect the difference\./);
+	assert.match(ver, /<span class="wchip" title="1 week with PRs still open &middot; other weeks only: 75% \(3 of 4\)">PRs still open<span class="vh">: 1 week with PRs still open &middot; other weeks only: 75% \(3 of 4\)<\/span><\/span>/);
+	assert.doesNotMatch(text(ver), /because|improv|caused|led to|Weeks|Known/i);
+	assert.match(render(today), /\.vg \.tr\{grid-template-columns:72px 220px 56px 112px minmax\(140px,1fr\) 84px 60px\}/);
 	// A range picked by hand has an end, so nothing is "now".
 	const custom = renderView(weekly, { now: '2026-10-14', range: resolveRange('2026-09-01..2026-10-10', [], '2026-10-14') });
 	assert.match(text(section(custom.body, 'ver-h')), /v1\.9 Sep 29 - Oct 8 /);
@@ -660,18 +660,20 @@ test('By skill version puts runs with no recorded version last as Not recorded, 
 		...[...Array(3)].map(() => at('pending', '2026-10-13', { skillVersion: '2.0', run: '10', pr: 10 })), at('fixed-in-pr', '2026-10-13', { skillVersion: '2.0', run: '10', pr: 10 })];
 	const view = renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 	const ver = section(view.body, 'ver-h');
-	assert.deepEqual([...ver.matchAll(/<tr><th scope="row"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ['v2.0', 'v1.9', 'v1.8', 'Not recorded']);
-	assert.match(ver, /<th scope="row">Not recorded<\/th><td>Sep 8 &ndash; Oct 6<\/td>/);
-	assert.match(ver, /<th scope="row" class="mono">v2\.0<\/th><td>Oct 13 &ndash; now<\/td>/);
+	assert.deepEqual([...ver.matchAll(/<span role="cell" class="vn[^"]*">([^<]+)<\/span>/g)].map(m => m[1]), ['v2.0', 'v1.9', 'v1.8', 'Not recorded']);
+	assert.match(ver, /<span role="cell" class="vn">Not recorded<\/span><span role="cell" class="ran">Sep 8 &ndash; Oct 6 /);
+	assert.match(ver, /<span role="cell" class="vn mono">v2\.0<\/span><span role="cell" class="ran">Oct 13 &ndash; now /);
 	const single = renderView([...weekly, at('fixed-in-pr', '2026-09-10', { skillVersion: '1.7' })], { now: '2026-10-14', range: resolveRange('all', ['2026-09-08'], '2026-10-14') });
-	assert.match(section(single.body, 'ver-h'), /v1\.7<\/th><td>Sep 10<\/td>/);
+	assert.match(section(single.body, 'ver-h'), /v1\.7<\/span><span role="cell" class="ran">Sep 10<\/span>/);
 	// Several versions in one week show as a range, oldest first.
 	const mixed = [...weekly, at('fixed-in-pr', '2026-09-10', { skillVersion: '1.7' })];
-	assert.match(renderView(mixed, { now: '2026-10-14', range: resolveRange('all', mixed.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, /fixed before merging &middot; <span class="sk mono">v1\.7&ndash;v1\.8<\/span>/);
-	assert.match(text(ver), /v2\.0 Oct 13 - now 1 1 4 1 1 of 1 100% PRs still open v1\.9/);
+	assert.match(renderView(mixed, { now: '2026-10-14', range: resolveRange('all', mixed.map(r => r.postedAt.slice(0, 10)), '2026-10-14') }).body, /excluded &middot; <span class="sk">v1\.7&ndash;v1\.8<\/span>/);
+	// v2.0's only week is still settling, so its chip has no other-weeks rate.
+	assert.match(text(ver), /v2\.0 Oct 13 - now PRs still open 1 4 1 of 1 100% v1\.9/);
+	assert.match(ver, /title="1 week with PRs still open">/);
 	assert.doesNotMatch(ver, /unknown|0 of 0\)/);
-	// The readout names each version that ran, and Not recorded for the rest.
-	assert.match(text(readout(section(view.body, 'trend-h'), '2026-09-07')), /fixed before merging ~ v1\.8, Not recorded /);
+	// The panel names each version that ran, and Not recorded for the rest.
+	assert.match(text(readout(section(view.body, 'trend-h'), '2026-09-07')), /0 excluded ~ v1\.8, Not recorded /);
 	assert.doesNotMatch(view.body, /unknown/);
 });
 
@@ -681,7 +683,8 @@ test('clicking a week filters Evidence to it: each finding has its week, and a c
 	assert.equal([...ev.matchAll(/<div class="finding" id="f\d+" data-week="2026-09-07">/g)].length, 3);
 	assert.match(ev, /<button type="button" class="week-chip" aria-label="Show every week" hidden><span class="wl"><\/span><span aria-hidden="true">&times;<\/span><\/button>/);
 	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
-	assert.match(script, /\.wk-ev/);
+	assert.match(script, /else if \(t\.closest\('button\.wk'\)\) \{ showInEvidence\(t\.closest\('button\.wk'\)\.dataset\.week\); \}/);
+	assert.doesNotMatch(script, /wk-ev/);
 	assert.match(script, /week-chip/);
 });
 
@@ -692,8 +695,8 @@ test('a week click widens a range that starts after it, and the filters count on
 	// Fixed in the PR and Fixed later share the Fixed button, so their counts add up.
 	assert.match(script, /seen\[g\.dataset\.group\] = \(seen\[g\.dataset\.group\] \?\? 0\) \+ n;/);
 	assert.match(section(weeklyView('all').body, 'ev-h'), /<p class="ev-none" hidden>No findings match\.<\/p>/);
-	// Tabbing out of the readout to anywhere else lets the week go.
-	assert.match(script, /if \(\(weekOfEl\(e\.target\) \|\| inReadout\(e\.target\)\) && !weekOfEl\(e\.relatedTarget\) && !inReadout\(e\.relatedTarget\)\) \{ hideWeek\(\); \}/);
+	// Tabbing off the weeks lets the week go.
+	assert.match(script, /if \(weekOfEl\(e\.target\) && !weekOfEl\(e\.relatedTarget\)\) \{ hideWeek\(\); \}/);
 });
 
 test('versions sort newest first by number, a part like 3-beta as 3, and no recorded version last', () => {
@@ -710,23 +713,27 @@ test('By skill version says now only for the newest version of all, not the newe
 });
 
 test('the numbers reconcile: every finding is known or excluded, and the weeks, versions and severities add up to the headline', () => {
+	const sum = xs => xs.reduce((a, b) => a + b, 0);
 	for (const rows of [weekly, [...weekly, at('fixed-in-pr', '2026-10-06', { skillVersion: null, severity: 'major' }), at('pending', '2026-09-29', { dupOf: '4#1' })]]) {
 		const { head, body } = renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 		const [, fixed, known] = head.match(/Developers fixed <span class="metric">(\d+) of (\d+) findings/).map(Number);
-		const all = section(body, 'all-h');
-		const excluded = Number(all.match(/<b>Excluded from fix rate<\/b><span>(\d+)<\/span>/)[1]);
-		assert.equal(Number(all.match(/<b>Outcome known<\/b><span>(\d+)<\/span>/)[1]), known);
+		const out = section(body, 'out-h');
+		const excluded = Number(out.match(/<b>Excluded from fix rate<\/b><span>(\d+)<\/span>/)[1]);
+		assert.equal(Number(out.match(/<b>Known outcomes<\/b><span>(\d+)<\/span>/)[1]), known);
 		assert.equal(known + excluded, rows.filter(r => !r.dupOf).length);
-		const sum = xs => xs.reduce((a, b) => a + b, 0);
+		// All time, so the chart window is the range.
 		const weekKnown = [...section(body, 'trend-h').matchAll(/<span class="wn">(\d+) findings?<\/span>/g)].map(m => Number(m[1]));
 		assert.equal(sum(weekKnown), known);
-		const ver = [...section(body, 'ver-h').matchAll(/<tr><th scope="row"(?: class="mono")?>[^<]+<\/th>(?:<td>[^<]*<\/td>){4}<td>(\d+)<\/td><td><b>(\d+)<\/b> of (\d+)<\/td>/g)];
-		assert.equal(sum(ver.map(m => Number(m[1]))), known);
-		assert.equal(sum(ver.map(m => Number(m[2]))), fixed);
-		ver.forEach(m => assert.equal(m[1], m[3]));
-		const sev = [...section(body, 'sev-h').matchAll(/<td class="of15"><b>(\d+) of (\d+)<\/b><\/td>/g)];
+		const ver = [...section(body, 'ver-h').matchAll(/<span role="cell" class="num"><b>(\d+) of (\d+)<\/b><\/span>/g)];
+		assert.equal(sum(ver.map(m => Number(m[2]))), known);
+		assert.equal(sum(ver.map(m => Number(m[1]))), fixed);
+		const sev = [...section(body, 'sev-h').matchAll(/<span role="cell" class="num"><b>(\d+) of (\d+)<\/b><\/span>/g)];
 		assert.equal(sum(sev.map(m => Number(m[2]))), known);
 		assert.equal(sum(sev.map(m => Number(m[1]))), fixed);
+		// Each week's panel adds up to its known findings under the date.
+		const weekFixed = [...section(body, 'trend-h').matchAll(/<span class="ro">(\d+) of (\d+) fixed before merge<\/span>/g)];
+		assert.equal(sum(weekFixed.map(m => Number(m[1]))), fixed);
+		assert.equal(sum(weekFixed.map(m => Number(m[2]))), known);
 	}
 });
 
@@ -745,9 +752,9 @@ test('resolveRange: presets end on the generated date, all time spans the runs, 
 test('the range filters findings by run date and everything recalculates', () => {
 	const view = renderView(spread, { now: '2026-10-14', range: resolveRange('30d', [], '2026-10-14') });
 	const t = text(view.head + view.body);
-	assert.match(t, /Developers fixed 1 of 2 findings \(50%\) before merging ?, 1 in total\./);
+	assert.match(t, /Developers fixed 1 of 2 findings \(50%\) before merging ?, and another 0 after merging\./);
 	assert.match(t, /All 2 Fixed 1 Not fixed 1 Expand all/);
-	assert.doesNotMatch(t, /PR still open \d|Fixed later \d/);
+	assert.doesNotMatch(t, /PR open \d|Fixed after merge \d/);
 	assert.match(text(view.label), /^ ?Sep 15 - Oct 14, 2026 ?$/);
 	const all = renderView(spread, { now: '2026-10-14', range: resolveRange('all', spread.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 	assert.match(text(all.body), /All 4 /);
@@ -838,9 +845,9 @@ test('PR card pills: tinted in GitHub state colours, with no dot or border', () 
 	assert.ok(!prCard(7, preview()).includes('<i>'));
 });
 
-test('a finding on a draft PR is still PR still open', () => {
+test('a finding on a draft PR is still PR open', () => {
 	const html = render([row('pending', { decidedBy: 'pr-open', prPreview: preview({ state: 'draft' }) })]);
-	assert.match(text(section(html, 'all-h')), /Excluded from fix rate 1/);
+	assert.match(text(section(html, 'out-h')), /Excluded from fix rate 1/);
 	assert.match(html, /data-key="pending"/);
 });
 

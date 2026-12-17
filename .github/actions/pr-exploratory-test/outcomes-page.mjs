@@ -15,26 +15,26 @@ import { accordion, barColumns, barKey, day, fitsLabel, FONTS, footer, inlineJso
 
 export { resolveRange, runUrl };
 
-// In this order everywhere, counted outcomes first and Already on main last. `group` is the evidence filter: fixed, filed, won't fix, not fixed, not merged, PR still open, or can't tell;
+// In this order everywhere, counted outcomes first and Already on main last. `group` is the evidence filter: fixed, filed, won't fix, not fixed, not merged, PR open, or undetermined;
 // `def` explains it under the bar, `brief` under its evidence group.
 export const OUTCOMES = [
-	{ key: 'fixed-in-pr', label: 'Fixed in the PR', group: 'fixed', def: 'A commit pushed to the PR after the run fixed it.', brief: 'Fixed by a later commit on the PR.' },
-	{ key: 'fixed-later', label: 'Fixed later', group: 'fixed', def: 'Fixed on main after the merge, or its issue was closed as completed.', brief: 'Fixed on main after merging.' },
+	{ key: 'fixed-in-pr', label: 'Fixed before merge', group: 'fixed', def: 'A commit pushed to the PR after the run fixed it.', brief: 'Fixed by a later commit on the PR.' },
+	{ key: 'fixed-later', label: 'Fixed after merge', group: 'fixed', def: 'Fixed on main after the merge, or its issue was closed as completed.', brief: 'Fixed on main after merging.' },
 	{ key: 'filed-issue', label: 'Filed as issue', group: 'filed', def: 'An issue matching the finding was opened after the run, and nothing has fixed it yet.', brief: 'Tracked in an issue, not fixed yet.' },
 	{ key: 'wont-fix', label: 'Won\'t fix', group: 'wont-fix', def: 'A matching issue was closed as not planned, so the team chose to leave it.', brief: 'Its issue was closed as not planned.' },
-	{ key: 'not-fixed', label: 'Not fixed', group: 'not', def: 'The PR merged with no fix. Moves to Filed as issue or Fixed later if that happens afterwards.', brief: 'Merged without a fix.' },
+	{ key: 'not-fixed', label: 'Not fixed', group: 'not', def: 'The PR merged with no fix. Moves to Filed as issue or Fixed after merge if that happens afterwards.', brief: 'Merged without a fix.' },
 	{ key: 'didnt-ship', label: 'Not merged', group: 'didnt-ship', def: 'The code this finding was about never reached main: the PR closed, or merged without it.', brief: 'The code it was about never reached main.' },
-	{ key: 'pending', label: 'PR still open', group: 'open', def: 'The PR hasn\'t merged or closed yet.', brief: 'Waiting for the PR to merge or close.' },
+	{ key: 'pending', label: 'PR open', group: 'open', def: 'The PR hasn\'t merged or closed yet.', brief: 'Waiting for the PR to merge or close.' },
 	{ key: 'unclear', label: 'Unclear', group: 'cant-tell', def: 'A check failed or the model couldn\'t say.', brief: 'Couldn\'t tell from the diff.' },
 	{ key: 'no-paths', label: 'No files named', group: 'cant-tell', def: 'The finding names no file, so main couldn\'t be checked.', brief: 'No files named, so main couldn\'t be checked.' },
-	{ key: 'on-main', label: 'Already on main', group: 'on-main', def: 'The bug was already on main before this PR, so the PR didn\'t cause it. If the PR fixed it anyway, it counts as Fixed in the PR.', brief: 'The bug was on main before this PR.' },
+	{ key: 'on-main', label: 'Already on main', group: 'on-main', def: 'The bug was already on main before this PR, so the PR didn\'t cause it. If the PR fixed it anyway, it counts as Fixed before merge.', brief: 'The bug was on main before this PR.' },
 ];
-// What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Can't tell". The ? panel and each finding keep them apart.
+// What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Undetermined". The ? panel and each finding keep them apart.
 const SHOWN_AS = { 'unclear': 'cant-tell', 'no-paths': 'cant-tell' };
 const SHOWN = OUTCOMES.flatMap(o => o.key === 'unclear'
-	? [{ key: 'cant-tell', label: 'Can\'t tell', group: 'cant-tell', def: 'A check failed, the model couldn\'t say, or the finding names no file, so main couldn\'t be checked.', brief: 'Couldn\'t tell from the diff, or no files named.' }]
+	? [{ key: 'cant-tell', label: 'Undetermined', group: 'cant-tell', def: 'A check failed, the model couldn\'t say, or the finding names no file, so main couldn\'t be checked.', brief: 'Couldn\'t tell from the diff, or no files named.' }]
 	: SHOWN_AS[o.key] ? [] : [o]);
-const FILTERS = [['fixed', 'Fixed'], ['filed', 'Filed as issue'], ['wont-fix', 'Won\'t fix'], ['not', 'Not fixed'], ['didnt-ship', 'Not merged'], ['open', 'PR still open'], ['cant-tell', 'Can\'t tell'], ['on-main', 'Already on main']];
+const FILTERS = [['fixed', 'Fixed'], ['filed', 'Filed as issue'], ['wont-fix', 'Won\'t fix'], ['not', 'Not fixed'], ['didnt-ship', 'Not merged'], ['open', 'PR open'], ['cant-tell', 'Undetermined'], ['on-main', 'Already on main']];
 const DECIDED_BY = {
 	'diff+model': 'The diff, read by the model',
 	'issue+model': 'A matching issue, confirmed by the model',
@@ -113,18 +113,13 @@ function segments(s) {
 	}).join('');
 }
 
-/** "Not merged" as it reads mid-sentence; "PR still open" keeps its capitals. */
+/** "Not merged" as it reads mid-sentence; "PR open" keeps its capitals. */
 const lower = label => label.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
 
-/** A By PR tail's style, after what it holds: dashed while the PR is open, outlined when all of it is Not merged, else a plain grey. */
+/** A By PR tail's style: dashed while the PR is open, else plain grey. */
 function prTail(rows) {
 	// Read the raw outcome: a pending finding also on main is bucketed as Already on main, but its PR is still open.
-	if (rows.some(r => r.outcome === 'pending')) {
-		return 'tail-open';
-	}
-	const { counts } = summarize(rows);
-	const rest = SHOWN.filter(o => !isCounted(o) && counts[o.key]).map(o => o.key);
-	return rest.length && rest.every(k => k === 'didnt-ship') ? 'tail-closed' : 'tail-mixed';
+	return rows.some(r => r.outcome === 'pending') ? 'tail-open' : 'tail-ex';
 }
 
 /** A PR row's bar, `max` being the section's largest row: counted outcomes flush, then one tail for the rest, styled `tailCls`. */
@@ -142,7 +137,7 @@ function header(s) {
 	const noun = s.counted === 1 ? 'finding' : 'findings';
 	const headline = !s.total ? 'No /explore findings in this date range.'
 		: !s.counted ? 'No PRs with findings have merged yet.'
-			: `Developers fixed <span class="metric">${inPr} of ${s.counted} ${noun} (${pct(inPr, s.counted)}) before merging</span>, ${s.fixed} in total.`;
+			: `Developers fixed <span class="metric">${inPr} of ${s.counted} ${noun} (${pct(inPr, s.counted)}) before merging</span>, and another ${s.counts['fixed-later']} after merging.`;
 	return `<div class="lede"><h1>Does /explore change what lands on main?</h1><p class="headline">${headline}</p></div>`;
 }
 
@@ -195,31 +190,32 @@ function trendWeeks(own, range) {
 	return weeks;
 }
 
-/** A week's readout under the chart: a context line, then one row of outcomes on a fixed grid, so nothing moves from week to week. */
+/** A severity's dot and label, shared by the week panel and By severity; `none` dims the dot when it has no known outcomes. */
+const sevMark = (key, none) => `<i class="sdot ${key}${none ? ' none' : ''}" aria-hidden="true"></i><span class="slb">${SEVERITY_LABEL[key]}</span>`;
+/** A fix-rate bar: fixed before merging out of the known outcomes, on an equal-width track. With none known it keeps its space but hides. */
+const rateBar = (x, k) => `<span class="rate${k ? '' : ' off'}">${k ? `<i style="width:${Math.round(x / k * 1000) / 10}%"></i>` : ''}</span>`;
+/** "x of y" in bold, or a muted dash with no known outcomes. */
+const countOf = (x, k) => k ? `<b>${x} of ${k}</b>` : '<span class="dash">&ndash;</span>';
+
+/** A week's panel under the chart: a header, then the week's rate beside one row per severity, on a fixed grid so nothing moves from week to week. */
 function weekReadout({ week, rows, s, settling }, shown) {
 	const k = s.counted;
-	const cell = (cls, label, value, bar = '') => `<div class="rc ${cls}"><span class="rl">${label}</span><span class="rv">${value}</span>${bar}</div>`;
-	// "After merge" is Fixed later; it never changes the fixed-before-merging numbers.
+	// "Fixed after merge" is Fixed later; it never changes the fixed-before-merging numbers.
 	const sev = Object.keys(SEVERITY_LABEL).map(key => {
 		const x = summarize(rows.filter(r => r.severity === key));
-		const later = x.counts['fixed-later'] ?? 0;
-		const note = `<span class="am${later ? '' : ' off'}">+${later} after merge</span>`;
-		const value = x.counted ? `<b>${fixedInPr(x)} of ${x.counted}</b>${note}` : `<span class="none">&ndash;</span>${note}`;
-		const fill = x.counted ? `<i style="width:${Math.round(fixedInPr(x) / x.counted * 100)}%"></i>` : '';
-		return cell(`rs ${key}`, SEVERITY_LABEL[key], value, `<span class="mb ${key}${x.counted ? '' : ' off'}">${fill}</span>`);
+		const later = x.counts['fixed-later'];
+		return sevMark(key, !x.counted) + rateBar(fixedInPr(x), x.counted) + `<span class="wc">${countOf(fixedInPr(x), x.counted)}</span>`
+			+ `<span class="am${later ? '' : ' off'}">${later} fixed after merge</span>`;
 	}).join('');
 	// Several versions show as oldest-newest; unrecorded runs add "Not recorded".
 	const vs = [...new Set(rows.map(r => r.skillVersion || null))].sort(cmpVersion);
 	const known = vs.filter(v => v !== null).map(v => escapeHtml(ver(v)));
 	const versions = [known.length ? (known.length > 1 ? `${known.at(-1)}&ndash;${known[0]}` : known[0]) : '', vs.includes(null) ? 'Not recorded' : ''].filter(Boolean).join(', ');
 	return `<div class="wr" id="wr-${week}" data-week="${week}"${shown ? ' data-default' : ' hidden'}>`
-		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><span class="wm">fixed before merging &middot; <span class="sk mono">${versions}</span></span>`
-		+ `<span class="wchip${settling ? '' : ' off'}">PRs still open</span><a href="#evidence" class="wk-ev" data-week="${week}">Evidence &rarr;</a></div>`
-		+ '<div class="wo">'
-		+ cell('all', 'All severities', k ? `<span class="rp">${pct(fixedInPr(s), k)}</span><span class="ro">${fixedInPr(s)} of ${k}</span>` : '<span class="rp none">&ndash;</span>')
-		+ sev
-		+ cell('ex', 'Excluded', `<span class="ctx">${s.notCounted}</span>`)
-		+ '</div></div>';
+		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><span class="wchip${settling ? '' : ' off'}">PRs still open</span>`
+		+ `<span class="wm">${s.notCounted} excluded${SEP}<span class="sk">${versions}</span></span></div>`
+		+ `<div class="wb"><div class="wa">${k ? `<span class="rp">${pct(fixedInPr(s), k)}</span>` : '<span class="rp none">&ndash;</span>'}<span class="ro">${k ? `${fixedInPr(s)} of ${k} fixed before merge` : 'No known outcomes yet'}</span></div>`
+		+ `<div class="ws">${sev}</div></div></div>`;
 }
 
 /** Effectiveness over time: each week's % fixed before merging, joined into one line. */
@@ -279,13 +275,15 @@ function trendSection(weeks, range) {
 ${readout}${note}</section>`;
 }
 
+/** By outcome: every finding on one bar, known outcomes first, with a label under each segment too narrow to name its own. */
 function allBar(s) {
 	// Brackets and segments share the grid's columns, one per segment, so the brackets line up with the bar.
 	const present = SHOWN.filter(o => s.counts[o.key]);
 	const k = present.filter(isCounted).length;
+	const split = k > 0 && k < present.length;
 	const columns = barColumns(present.map(o => s.counts[o.key]), k);
 	const brackets = [
-		k ? `<div class="bracket counted" style="grid-column:1 / span ${k}"><b>Outcome known</b><span>${s.counted}</span></div>` : '',
+		k ? `<div class="bracket counted" style="grid-column:1 / span ${k}"><b>Known outcomes</b><span>${s.counted}</span></div>` : '',
 		k < present.length ? `<div class="bracket not-counted" style="grid-column:${k ? k + 2 : 1} / span ${present.length - k}"><b>Excluded from fix rate</b><span>${s.notCounted}</span></div>` : '',
 	].join('');
 	// A share of the known outcomes, or a bare count for the rest so denominators don't mix.
@@ -295,15 +293,16 @@ function allBar(s) {
 		return `<div class="seg-detail" data-for="${o.key}" hidden><span class="hero" style="color:${HERO_COLOR[o.key] ?? INK}">${counted ? pct(n, s.counted) : n}</span>`
 			+ `<div><div class="what">${o.label}</div><div class="def">${escapeHtml(o.def)}</div></div></div>`;
 	}).join('');
-	return `<section aria-labelledby="all-h">
-<div class="h2-row"><h2 id="all-h">Findings by outcome</h2><button type="button" class="how" aria-expanded="false" aria-controls="how" aria-label="How outcomes are counted" title="How outcomes are counted">?</button></div>
+	// The script places these under their segments; without it the key names them instead.
+	const labels = `<div class="dl" aria-hidden="true" hidden>${present.map(o => `<span class="dll" data-key="${o.key}"><i class="ldr"></i><span class="dlt">${o.label}</span></span>`).join('')}</div>`;
+	const summary = `${s.fixed} fixed${SEP}${s.counts['filed-issue']} filed as issue${s.counts['filed-issue'] === 1 ? '' : 's'}${SEP}${s.counts['not-fixed'] + s.counts['wont-fix']} not fixed`;
+	return accordion('out', 'By outcome', summary, `<div class="out-how"><button type="button" class="how" aria-expanded="false" aria-controls="how"><span class="how-i" aria-hidden="true">?</span>How outcomes are counted</button></div>
 ${howPanel()}
 <div class="all" style="grid-template-columns:${columns}">
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segments(s)}</div>
-<div class="under" aria-live="polite">${details}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fitsLabel(o.label, s.counts[o.key], s.total, present.length, k > 0 && k < present.length) })), k)}</div>
-</div>
-</section>`;
+<div class="under" aria-live="polite">${details}${labels}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fitsLabel(o.label, s.counts[o.key], s.total, present.length, split) })), k)}</div>
+</div>`);
 }
 
 /** How each finding is checked, behind the ? next to the heading. */
@@ -314,33 +313,23 @@ function howPanel() {
 <ol class="how-steps" role="list">${steps}</ol></div>`;
 }
 
-/** Fixed before merging out of `known`, green on the rest; `width` is its share of the cell, or null for the CSS width. */
-function knownBar(fixed, known, width, track) {
-	const parts = known ? [['kf', fixed], ['kr', known - fixed]].filter(([, x]) => x).map(([cls, x]) => `<span class="${cls}" style="flex:${x} 1 0"></span>`).join('') : '';
-	return `<span class="kb ${track}"${width === null ? '' : ` style="width:${Math.round(width * 1e4) / 1e2}%"`}>${parts}</span>`;
-}
+/** A table row on the shared grid; `head` makes it the column headers. */
+const tRow = (cells, head) => `<div class="tr${head ? ' th' : ''}" role="row">${cells.map(([c, cls = '']) => `<span role="${head ? 'columnheader' : 'cell'}"${cls ? ` class="${cls}"` : ''}>${c}</span>`).join('')}</div>`;
 
 function severityRows(own) {
 	const per = Object.keys(SEVERITY_LABEL).map(key => ({ key, label: SEVERITY_LABEL[key], s: summarize(own.filter(r => r.severity === key)) }));
-	const max = Math.max(1, ...per.map(p => p.s.counted));
-	const rows = per.map(({ key, label, s }) => {
+	const rows = per.map(({ key, s }) => {
 		const k = s.counted;
-		return `<tr><th scope="row"><span class="pill sev-${key}"><i class="sd ${key}"></i>${label}</span></th>`
-			+ `<td class="of15">${k ? `<b>${fixedInPr(s)} of ${k}</b>` : '<span class="none">&ndash;</span>'}</td>`
-			+ `<td class="p">${k ? pct(fixedInPr(s), k) : '<span class="none">&ndash;</span>'}</td>`
-			+ `<td>${knownBar(fixedInPr(s), k, k / max, 'grey')}</td><td class="ex">${s.notCounted} excluded</td></tr>`;
+		return tRow([[sevMark(key, !k), 'sname'], [rateBar(fixedInPr(s), k)], [countOf(fixedInPr(s), k), 'num'], [k ? pct(fixedInPr(s), k) : '', 'num rt'], [s.counts['fixed-later'], 'num rt'], [s.notCounted, 'num exn']]);
 	}).join('\n');
 	const mm = per.filter(p => p.key !== 'minor');
 	const [x, y] = [mm.reduce((a, p) => a + fixedInPr(p.s), 0), mm.reduce((a, p) => a + p.s.counted, 0)];
 	const lead = y ? `Developers fixed <b>${x} of ${y} major and moderate findings (${pct(x, y)})</b> before merging.` : 'No major or moderate findings have a known outcome yet.';
 	// Every finding, like the other sections' counts.
 	const summary = per.filter(p => p.s.total).map(p => `${p.s.total} ${p.label.toLowerCase()}`).join(SEP);
+	const head = tRow([['Severity'], ['Fixed before merging'], ['Count', 'num'], ['Rate', 'num'], ['Fixed after merge', 'num'], ['Excluded', 'num']], true);
 	return accordion('sev', 'By severity', summary, `<p class="lead">${lead}</p>
-<table class="tbl sv">
-<thead><tr class="cols"><th scope="col">Severity</th><th scope="col">Fixed before merging</th><th scope="col" class="p">%</th><th scope="col">Of findings with known outcomes</th><th scope="col"><span class="vh">Excluded from fix rate</span></th></tr></thead>
-<tbody>${rows}</tbody>
-</table>
-<p class="foot">Green: fixed before merging. Grey: the rest of the findings with known outcomes. Bars share one scale.</p>`);
+<div class="tg sg" role="table" aria-label="Fixed before merging by severity">${head}\n${rows}</div>`);
 }
 
 /** By skill version: newest first, each version's fix rate and when it ran. */
@@ -349,7 +338,7 @@ function versionRows(own, range, weeks, newest) {
 	const by = new Map();
 	own.forEach(r => by.set(r.skillVersion ?? null, [...(by.get(r.skillVersion ?? null) ?? []), r]));
 	const versions = [...by].sort(([a], [b]) => cmpVersion(a, b));
-	const rows = versions.map(([v, list], i) => {
+	const rows = versions.map(([v, list]) => {
 		const s = summarize(list);
 		const k = s.counted;
 		const dates = list.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
@@ -359,18 +348,16 @@ function versionRows(own, range, weeks, newest) {
 		const vweeks = new Set(list.filter(r => r.postedAt).map(r => weekOf(r.postedAt)));
 		const open = [...vweeks].filter(w => settling.has(w)).length;
 		const settled = summarize(list.filter(r => !r.postedAt || !settling.has(weekOf(r.postedAt))));
-		const note = !open ? '' : open === vweeks.size ? `<span class="vnote">PRs still open</span>`
-			: `<span class="vnote">${plural(open, 'week')} with PRs still open${settled.counted ? `${SEP}other weeks only: ${pct(fixedInPr(settled), settled.counted)} (${fixedInPr(settled)} of ${settled.counted})` : ''}</span>`;
-		return `<tr><th scope="row"${v === null ? '' : ' class="mono"'}>${escapeHtml(ver(v))}</th><td>${ran}</td><td>${vweeks.size}</td><td>${new Set(list.map(r => r.run)).size}</td><td>${s.total}</td><td>${k}</td>`
-			+ `<td><b>${fixedInPr(s)}</b> of ${k}</td><td class="vrate"><span class="vbar"><span class="p">${k ? pct(fixedInPr(s), k) : '&ndash;'}</span>${knownBar(fixedInPr(s), k, null, 'track')}</span>${note}</td></tr>`;
+		const detail = `${plural(open, 'week')} with PRs still open${open < vweeks.size && settled.counted ? `${SEP}other weeks only: ${pct(fixedInPr(settled), settled.counted)} (${fixedInPr(settled)} of ${settled.counted})` : ''}`;
+		const chip = open ? ` <span class="wchip" title="${detail}">PRs still open<span class="vh">: ${detail}</span></span>` : '';
+		return tRow([[escapeHtml(ver(v)), v === null ? 'vn' : 'vn mono'], [`${ran}${chip}`, 'ran'], [new Set(list.map(r => r.run)).size, 'num'], [s.total, 'num'],
+			[rateBar(fixedInPr(s), k)], [countOf(fixedInPr(s), k), 'num'], [k ? pct(fixedInPr(s), k) : '', 'num rt']]);
 	}).join('\n');
 	const [v, list] = versions[0] ?? [];
 	const s = list && summarize(list);
 	const summary = !list ? '' : s.counted ? `${escapeHtml(ver(v))}${SEP}${pct(fixedInPr(s), s.counted)} (${fixedInPr(s)} of ${s.counted})` : `${escapeHtml(ver(v))}${SEP}no known outcomes yet`;
-	return accordion('ver', 'By skill version', summary, `<table class="tbl vt">
-<thead><tr class="cols"><th scope="col">Version</th><th scope="col">Ran</th><th scope="col">Weeks</th><th scope="col">Runs</th><th scope="col">Findings</th><th scope="col">Known outcomes</th><th scope="col">Fixed before merging</th><th scope="col"><span class="vh">% fixed before merging</span></th></tr></thead>
-<tbody>${rows}</tbody>
-</table>
+	const head = tRow([['Version'], ['Ran'], ['Runs', 'num'], ['All findings', 'num'], ['Fixed before merging'], ['Count', 'num'], ['Rate', 'num']], true);
+	return accordion('ver', 'By skill version', summary, `<div class="tg vg" role="table" aria-label="Fixed before merging by skill version">${head}\n${rows}</div>
 <p class="foot">Findings are grouped by the skill version that produced them. Versions ran at different times, so other changes may also affect the difference.</p>`);
 }
 
@@ -385,20 +372,17 @@ function prRows(own) {
 	const max = Math.max(...sorted.map(([, list]) => list.length));
 	// The first PR_ROWS, then the rest behind "Show all".
 	const rows = sorted.map(([pr, list], i) =>
-		`<div class="grid-row pr"${i >= PR_ROWS ? ' data-more' : ''}><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="pct small">${plural(list.length, 'finding')}</span>${splitBar(list, max, prTail(list))}</div>`).join('\n');
+		`<div class="prr"${i >= PR_ROWS ? ' data-more' : ''}><a class="name mono" href="${REPO_URL}/pull/${Number(pr)}" data-pr="${Number(pr)}">#${Number(pr)}</a><span class="nf">${plural(list.length, 'finding')}</span>${splitBar(list, max, prTail(list))}</div>`).join('\n');
 	const more = sorted.length > PR_ROWS ? `<button type="button" class="show-all">Show all ${sorted.length} PRs</button>` : '';
 	const withFix = [...byPr.values()].filter(list => list.some(isFixed)).length;
-	return accordion('pr', 'By PR', `${plural(byPr.size, 'PR')}${SEP}${withFix} with fixes`, `${prLegend(sorted.map(([, list]) => list))}<div class="rows${more ? ' clip' : ''}">${rows}</div>${more}`);
+	return accordion('pr', 'By PR', `${plural(byPr.size, 'PR')}${SEP}${withFix} with fixes`, `${prLegend(own)}<div class="rows prs${more ? ' clip' : ''}">${rows}</div>${more}`);
 }
 
-/** By PR's key: the counted outcomes its rows show, then the tails they show. */
-function prLegend(lists) {
-	const all = summarize(lists.flat());
-	const items = SHOWN.filter(o => isCounted(o) && all.counts[o.key]).map(o => [`o-${o.key}`, o.label]);
-	const tails = new Set(lists.filter(list => summarize(list).notCounted).map(prTail));
-	const names = [['tail-open', 'Excluded from fix rate, PR still open'], ['tail-closed', 'Excluded from fix rate, not merged'], ['tail-mixed', 'Excluded from fix rate']];
-	items.push(...names.filter(([cls]) => tails.has(cls)));
-	return `<ul class="pr-legend">${items.map(([cls, label]) => `<li><span class="lsw ${cls}" aria-hidden="true"></span>${label}</li>`).join('')}</ul>`;
+/** By PR's key, the same for every range; Won't fix only when a bar shows it. */
+function prLegend(own) {
+	const items = [['o-fixed-in-pr', 'Fixed before merge'], ['o-fixed-later', 'Fixed after merge'], ['o-filed-issue', 'Filed as issue'],
+		...summarize(own).counts['wont-fix'] ? [['o-wont-fix', 'Won\'t fix']] : [], ['o-not-fixed', 'Not fixed'], ['tail-open', 'PR open'], ['tail-ex', 'Excluded']];
+	return `<ul class="pr-legend" aria-hidden="true">${items.map(([cls, label]) => `<li><span class="lsw ${cls}"></span>${label}</li>`).join('')}</ul>`;
 }
 
 /** What became of a finding in the Already on main group, which hides its outcome: plain text, as the row is a button. */
@@ -478,30 +462,62 @@ export function renderView(rows, { range }) {
 	// The chart can reach back before the range, so it reads every finding up to the range's end.
 	const weeks = trendWeeks(rows.filter(r => !r.dupOf && r.postedAt && r.postedAt.slice(0, 10) <= range.to), range);
 	const newest = rows.map(r => r.skillVersion ?? null).filter(v => v !== null).sort(cmpVersion)[0];
-	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks, range) : '', allBar(s), `<div class="accordion">\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
+	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks, range) : '', `<div class="accordion">\n${allBar(s)}\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
 	return { label: rangeText(range), head: header(s), body: body.filter(Boolean).join('\n') };
 }
 
 const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, weekReadout, trendSection, allBar, howPanel, knownBar, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, howPanel, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
 	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
 ].join('\n');
 
 const CSS = `
-.small{font-size:13px;color:#5A5751}
 .bracket.not-counted{justify-content:flex-end}
-.bracket.counted{border-bottom:1px solid #5A5751}
-.bracket.not-counted{border-bottom:1px solid #C9C5BB}.bracket.not-counted b{color:#5A5751}
-.pr-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;padding:0;list-style:none;font:12px 'IBM Plex Sans',sans-serif;color:#5A5751}
+/* Structural headers: the By outcome groups and the tables' column headers. */
+.bracket b,.tr.th{font-size:12.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#6B6862}
+.bracket{padding-bottom:8px}.bracket span{font-size:12.5px;font-weight:600;color:#6B6862}
+.bracket.counted{border-bottom:1px solid #B5B1A7}
+.bracket.not-counted{border-bottom:1px solid #E2DED5}
+#out-body{margin-bottom:14px}
+.out-how{display:flex;justify-content:flex-end}
+.how{width:auto;height:auto;gap:8px;border:0;border-radius:4px;padding:2px 0;font:400 13px 'IBM Plex Sans',sans-serif;color:#5A5751}
+.how .how-i{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #C9C5BB;font-weight:600;font-size:11px}
+.how:hover,.how[aria-expanded=true]{background:transparent;color:#2B2A27}.how:hover .how-i,.how[aria-expanded=true] .how-i{border-color:#2B2A27}.how[aria-expanded=true] .how-i{background:#ECE9E2}
+.all .under{min-height:48px}
+/* Direct labels under narrow segments, placed by the script; a leader runs up to the bar. */
+.dl{position:absolute;inset:0;pointer-events:none}.dl[hidden]{display:none}
+.dll{position:absolute;top:0;left:0}.dll[hidden]{display:none}
+.ldr{position:absolute;width:1px;background:#D3CEC4}
+.dlt{position:absolute;font-size:12px;line-height:16px;color:#5A5751;white-space:nowrap}
+.under:has(.seg-detail:not([hidden])) .dl{visibility:hidden}
+.pr-legend{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:10px 0;list-style:none;background:#F5F4F0;border-bottom:1px solid #E2DED5;font:12px 'IBM Plex Sans',sans-serif;color:#6B6862}
 .pr-legend li{display:flex;align-items:center;gap:6px}
-.lsw{width:12px;height:9px;border-radius:2px;box-sizing:border-box}
+.lsw{width:10px;height:10px;border-radius:2px;box-sizing:border-box}.lsw.tail-open{border-width:1px}
 .tail-open{background:#F5F4F0;color:#5A5751;border:1.5px dashed #B5B1A7}
-.tail-closed{background:#F5F4F0;color:#7A766F;border:1px solid #C9C5BB}
-.tail-mixed{background:#EFECE6;color:#7A766F}
+.tail-ex{background:#E6E2D9;color:#7A766F}
+.rows.prs{border-top:0}
+.prr{display:flex;align-items:center;gap:16px;min-height:46px;box-sizing:border-box;padding:11px 0;border-bottom:1px solid #ECE9E2;font-variant-numeric:tabular-nums}
+.prr .name{flex:0 0 76px;font-size:13px}.prr .nf{flex:0 0 76px;font-size:13px;color:#5A5751}.prr .grow{flex:1 1 280px;min-width:0}
+/* The shared table family: By severity and By skill version. */
+.tg{display:flex;flex-direction:column;font-size:14px;font-variant-numeric:tabular-nums;color:#2B2A27}
+.tr{display:grid;column-gap:20px;align-items:center;min-height:46px;border-bottom:1px solid #ECE9E2;white-space:nowrap}
+.tr.th{min-height:0;padding-bottom:8px;border-bottom-color:#E2DED5}
+.tr:last-child{border-bottom:0}
+.tr .num{text-align:right}.tr .rt{color:#5A5751}.tr .exn{font-size:12.5px;color:#9A958C}
+.sg .tr{grid-template-columns:112px minmax(160px,1fr) 84px 60px 160px 92px}
+.vg .tr{grid-template-columns:72px 220px 56px 112px minmax(140px,1fr) 84px 60px}
+.vg .vn.mono{font-size:13px}.vg .ran{overflow:hidden;text-overflow:ellipsis}
+.sname{display:flex;align-items:center;gap:8px}
+/* The severity mark and fix-rate bar, shared by the week panel and By severity. */
+.sdot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}.sdot.none{opacity:.4}
+.sdot.major{background:#C0503F}.sdot.moderate{background:#D9913F}.sdot.minor{background:#9AA3AC}
+.slb{font-size:14px;color:#2B2A27}
+.rate{display:block;height:6px;border-radius:3px;background:#DCD8CE;overflow:hidden}.rate i{display:block;height:100%;background:#3B7D4F}.rate.off{visibility:hidden}
+.dash{color:#B5B1A7;font-weight:400}
 .rows.clip [data-more]{display:none}
 .rows.clip>:nth-child(${PR_ROWS}){border-bottom:0}
 .show-all{display:block;margin-top:12px;padding:0;border:0;background:transparent;color:#2F6B55;font:13px 'IBM Plex Sans',sans-serif;text-decoration:underline;cursor:pointer}.show-all:hover{color:#1F4D3D}
@@ -528,10 +544,7 @@ i[class^=o-]{display:inline-block;width:12px;height:12px;border-radius:2px;box-s
 .n{color:#7A766F;font-weight:400}
 .group[hidden],.detail[hidden],.finding[hidden]{display:none}
 .rows{display:flex;flex-direction:column;border-top:1px solid #2B2A27}
-.grid-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:12px 0;box-sizing:border-box;border-bottom:1px solid #E4E1D9}
-.grid-row .name{flex:0 0 120px}.grid-row .pct{flex:0 0 160px}.grid-row .grow{flex:1 1 280px;min-width:0}
 .rows>:last-child{border-bottom:0}
-.cols{padding:0 0 8px;color:#6B6862;border-bottom:1px solid #2B2A27}
 .trend-row{align-items:baseline;gap:14px}
 h2.big{font-size:28px}
 .sub{font-size:14px;color:#6B6862}
@@ -557,51 +570,25 @@ button.wk{cursor:pointer}
 .wk.on .wd{font-weight:600;color:#2B2A27}
 .wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide{display:block}
 .readout{margin:4px 0 0 52px;background:#F0EEE8;border-radius:10px}
-.wr{height:112px;box-sizing:border-box;padding:14px 22px 16px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27}
+.wr{height:158px;box-sizing:border-box;padding:16px 24px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27;display:flex;flex-direction:column}
 .wr[hidden]{display:none}
-.wh{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;min-width:0}
-.wt{font-size:14px;font-weight:600}
-.wm{font-size:13px;color:#6B6862;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.sk{font-size:12px;color:#7A766F}
-.wchip{font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px}.wchip.off{visibility:hidden}
-.wr .wk-ev{margin-left:auto;font-size:13px;color:#2F6B55;text-decoration:underline}
-.wo{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;grid-template-rows:auto auto auto;column-gap:32px}
-/* Cells flatten into the row grid so every value shares one baseline. */
-.rc{display:contents}
-.rc.all>*{grid-column:1}.rc.major>*{grid-column:2}.rc.moderate>*{grid-column:3}.rc.minor>*{grid-column:4}.rc.ex>*{grid-column:5}
-.rl{grid-row:1;margin-bottom:4px;font-size:11.5px;color:#7A766F}
-.rv{grid-row:2;display:flex;align-items:baseline;gap:8px;min-width:0;align-self:last baseline}
-.rv b{font-size:16px;font-weight:600}.rv .none{font-size:16px;color:#B5B1A7}
-.rp{font-family:'Source Serif 4',Georgia,serif;font-size:30px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
-.ro{font-size:13px;color:#6B6862}
-.am{font-size:12px;color:#6E9479}.am.off{visibility:hidden}
-.ctx{font-size:16px;color:#6B6862}
-.rc.ex .rl{text-align:right}.rc.ex .rv{justify-content:flex-end}
-.mb{grid-row:3;display:block;width:96px;height:4px;margin-top:6px;border-radius:2px;background:#DCD8CE;overflow:hidden}.mb i{display:block;height:100%}.mb.off{visibility:hidden}
-.mb.major i{background:#C0503F}.mb.moderate i{background:#D9913F}.mb.minor i{background:#9AA3AC}
-@media (max-width:760px){.wr{height:auto;white-space:normal}.wh{flex-wrap:wrap}.wo{display:flex;flex-wrap:wrap;gap:12px 24px}.rc{display:flex;flex-direction:column}.rc.ex .rv{justify-content:flex-start}}
-.sd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;margin-right:8px}
-.sd.major{background:#D1492F}.sd.moderate{background:#D9953A}.sd.minor{background:#A3ABB6}
-.pill.sev-major,.pill.sev-moderate,.pill.sev-minor{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;font-weight:600}.pill .sd{margin:0}
-.sev-major{background:#FBECE9;color:#A12C1F}.sev-moderate{background:#FCF1E1;color:#8F530A}.sev-minor{background:#EEF0F3;color:#4A5563}
+.wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #E2DED5;min-width:0}
+.wt{font-size:15px;font-weight:600}
+.wchip{display:inline-block;font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px;white-space:nowrap}.wchip.off{visibility:hidden}
+.wm{margin-left:auto;font-size:13px;color:#7A766F;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wb{flex:1;display:grid;grid-template-columns:3fr 7fr;align-items:center;min-height:0}
+.wa{display:flex;flex-direction:column;gap:6px}
+.rp{font-family:'Source Serif 4',Georgia,serif;font-size:44px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
+.ro{font-size:13.5px;color:#6B6862}
+.ws{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;column-gap:12px;row-gap:10px;align-items:center;padding-left:28px;border-left:1px solid #E2DED5}
+.wc{font-size:14px;text-align:right}.wc b{font-weight:600}
+.am{font-size:12.5px;color:#6E9479}.am.off{visibility:hidden}
+@media (max-width:760px){.wr{height:auto;white-space:normal}.wh{flex-wrap:wrap}.wm{margin-left:0}.wb{grid-template-columns:1fr;gap:12px}.ws{padding-left:0;border-left:0;grid-template-columns:8px 76px 1fr 56px}.am{grid-column:2 / -1}}
 .week-chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #2B2A27;background:#ECE9E2;color:#2B2A27;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer}
 .week-chip[hidden]{display:none}
 .lead{margin:0 0 16px;font-size:18px;line-height:1.4}.lead b{font-weight:600}
-.tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-.tbl th,.tbl td{padding:12px 16px 12px 0;text-align:left;vertical-align:middle;font-weight:400;border-bottom:1px solid #E4E1D9}
-.tbl thead th{padding-top:0;padding-bottom:8px;color:#6B6862;font-weight:600;border-bottom:1px solid #2B2A27;white-space:nowrap}
-.tbl tbody tr:last-child>*{border-bottom:0}
-.tbl .p{font-weight:600;text-align:right;color:#2B2A27}
 .none{color:#B5B1A7;font-weight:400}
-.sv th[scope=row]{width:130px}.sv .of15{width:150px;font-size:15px}.sv td.p{width:56px;font-size:18px}.sv .ex{width:96px;padding-right:0;font-size:12px;color:#9A958C;text-align:right}
-.kb{display:flex;gap:1px;height:12px;border-radius:3px;overflow:hidden}.kb.track{gap:0;background:#E4E1D9;height:8px;flex:none;width:160px}
-.kf{background:#3B7D4F}.kr{background:#DCD8CE}.kb.track .kr{background:transparent}
-.vt th[scope=row]{font-size:13px;font-weight:500}.vt td{white-space:nowrap}
-.vt .vrate{width:220px;padding-right:0;white-space:normal}
-.vbar{display:flex;align-items:center;gap:12px}.vbar .p{flex:none;min-width:44px;font-size:16px;text-align:left}
-.vnote{display:block;margin-top:4px;font-size:12px;line-height:1.4;color:#7A766F}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.pr{min-height:56px}.pr .name{font-size:14px;font-weight:500}
 #ev-body:not([hidden]){display:flex;flex-direction:column;gap:32px}
 .controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 .controls [role=group]{display:flex;flex-wrap:wrap;gap:6px}
@@ -660,7 +647,8 @@ let howOpen = false;
 let anchor = null;
 let openTimer;
 let closeTimer;
-const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; };
+// A section opened after the page drew can only now measure its bar.
+const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; if (open) { fitBar(); placeLabels(); } };
 const toggle = (b, open) => { chosen[b.getAttribute('aria-controls')] = open; setOpen(b, open); };
 const sync = () => { $('.toggle-all').textContent = findings().some(b => b.getAttribute('aria-expanded') === 'true') ? 'Collapse all' : 'Expand all'; };
 // Evidence shows one outcome group, or all, and optionally one week's findings.
@@ -707,7 +695,6 @@ const showWeek = b => {
 	readWeek(b.dataset.week);
 };
 const weekOfEl = t => t?.closest?.('button.wk');
-const inReadout = t => !!t?.closest?.('.readout');
 const showInEvidence = w => {
 	hideWeek();
 	// A week that starts before the range widens it, so Evidence holds the whole week.
@@ -716,6 +703,56 @@ const showInEvidence = w => {
 	filter('all', w);
 	$('#evidence').scrollIntoView({ block: 'start' });
 };
+// Names each By outcome segment too narrow for its label under it, joined by a leader. Each group tries every left/right
+// choice on one row, then on two; labels keep 8px apart, stay in their group and never cover another leader. A group that
+// fits neither shows its key instead.
+const LABEL_ROW = 20;
+const placeLabels = () => {
+	const all = $('.all');
+	const dl = all?.querySelector('.dl');
+	if (!dl || !all.offsetWidth) { return; }
+	dl.hidden = false;
+	const under = all.querySelector('.under').getBoundingClientRect();
+	const lift = under.top - all.querySelector('.bar.big').getBoundingClientRect().bottom;
+	const key = all.querySelector('.key');
+	if (key) { key.hidden = false; }
+	[['.bracket.counted', ':not(.nc)', '.ks:not(.r)'], ['.bracket.not-counted', '.nc', '.ks.r']].forEach(([b, nc, side]) => {
+		const br = all.querySelector(b)?.getBoundingClientRect();
+		const segs = $$('.bar.big .seg' + nc);
+		segs.forEach(x => { dl.querySelector('[data-key="' + x.dataset.key + '"]').hidden = x.classList.contains('fit'); });
+		const items = segs.filter(x => !x.classList.contains('fit')).map(x => {
+			const r = x.getBoundingClientRect();
+			const el = dl.querySelector('[data-key="' + x.dataset.key + '"]');
+			return { el, cx: Math.round(r.left + r.width / 2 - under.left), w: el.querySelector('.dlt').offsetWidth };
+		});
+		const lo = br ? br.left - under.left : 0;
+		const hi = br ? br.right - under.left : 0;
+		let best = null;
+		for (let rows = 1; rows <= 2 && !best && items.length && items.length <= 6; rows++) {
+			const ways = Math.pow(2 * rows, items.length);
+			for (let m = 0; m < ways; m++) {
+				let c = m;
+				const at = items.map(it => { const side = c % 2; const row = Math.floor(c / 2) % rows; c = Math.floor(c / (2 * rows)); const a = side ? it.cx + 6 : it.cx - 6 - it.w; return { a, b: a + it.w, row, cx: it.cx }; });
+				const ok = at.every((p, i) => p.a >= lo && p.b <= hi && at.every((q, j) => i === j
+					|| (q.row !== p.row || q.a >= p.b + 8 || p.a >= q.b + 8) && (q.row < p.row || q.cx < p.a - 2 || q.cx > p.b + 2)));
+				const second = at.filter(p => p.row).length;
+				if (ok && (!best || second < best.second)) { best = { at, second }; }
+			}
+		}
+		items.forEach((it, i) => {
+			it.el.hidden = !best;
+			if (!best) { return; }
+			const p = best.at[i];
+			const top = 4 + p.row * LABEL_ROW;
+			Object.assign(it.el.querySelector('.ldr').style, { left: it.cx + 'px', top: -lift + 'px', height: lift + top + 12 + 'px' });
+			Object.assign(it.el.querySelector('.dlt').style, { left: p.a + 'px', top: top + 'px' });
+		});
+		const ks = key?.querySelector(side);
+		if (ks) { ks.style.visibility = items.length && !best ? 'visible' : 'hidden'; }
+	});
+};
+addEventListener('resize', placeLabels);
+document.fonts?.ready.then(placeLabels);
 const setHow = open => { howOpen = open; const b = $('.how'); if (b) { b.setAttribute('aria-expanded', open); $('#how').hidden = !open; } };
 const show = key => { $$('.seg-detail').forEach(d => { d.hidden = d.dataset.for !== key; }); };
 const showAllPrs = () => { $('#pr-body .rows')?.classList.remove('clip'); $('#pr-body .show-all')?.remove(); };
@@ -730,6 +767,7 @@ const apply = (param, write) => {
 	$('.head').innerHTML = view.head;
 	$('.view').innerHTML = view.body;
 	fitBar();
+	placeLabels();
 	setHow(howOpen);
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 	if (allPrs) { showAllPrs(); }
@@ -777,11 +815,11 @@ if (matchMedia('(hover: hover)').matches) {
 	document.addEventListener('focusout', e => { if (prLink(e.target)) { closeSoon(); } });
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); } });
-// Moving from a week down to the readout keeps it, so its Evidence link can be reached.
-document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } else if (inReadout(e.target)) { clearTimeout(wkTimer); } });
-document.addEventListener('mouseout', e => { const t = e.target; const next = e.relatedTarget; if (wkOn && (weekOfEl(t) || inReadout(t)) && !weekOfEl(next) && !inReadout(next) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
+// Moving between weeks keeps the panel; leaving them returns it to the default week.
+document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
+document.addEventListener('mouseout', e => { if (wkOn && weekOfEl(e.target) && !weekOfEl(e.relatedTarget) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
 document.addEventListener('focusin', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
-document.addEventListener('focusout', e => { if ((weekOfEl(e.target) || inReadout(e.target)) && !weekOfEl(e.relatedTarget) && !inReadout(e.relatedTarget)) { hideWeek(); } });
+document.addEventListener('focusout', e => { if (weekOfEl(e.target) && !weekOfEl(e.relatedTarget)) { hideWeek(); } });
 addEventListener('resize', closeCard);
 const seg = e => e.target.closest?.('.bar.big .seg');
 document.addEventListener('mouseover', e => { if (seg(e)) { show(seg(e).dataset.key); } });
@@ -794,7 +832,6 @@ document.addEventListener('click', e => {
 	const row = t.closest('.finding .row');
 	const f = t.closest('.filter');
 	if (t.closest('.how')) { setHow(!howOpen); }
-	else if (t.closest('.wk-ev')) { e.preventDefault(); showInEvidence(t.closest('.wk-ev').dataset.week); }
 	else if (t.closest('button.wk')) { showInEvidence(t.closest('button.wk').dataset.week); }
 	else if (t.closest('.week-chip')) { filter(shown, null); }
 	else if (seg(e)) { toggle($('#ev-h .acc'), true); filter(seg(e).dataset.filter, null); }
