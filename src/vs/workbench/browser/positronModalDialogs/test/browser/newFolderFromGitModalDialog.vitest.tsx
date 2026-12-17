@@ -201,9 +201,14 @@ describe('NewFolderFromGitModalDialog', () => {
 		expect(error).toHaveTextContent('A git repository URL was not provided.');
 		expect(scrollIntoView.mock.contexts).toEqual([error]);
 
-		// The user scrolls back up and presses OK again: the same error has to come back into view.
+		// The user scrolls back up and presses OK again. The same error has to come back into view,
+		// and in a new alert element: a screen reader does not announce again an alert whose text
+		// did not change.
 		await user.click(screen.getByRole('button', { name: 'OK' }));
-		await waitFor(() => expect(scrollIntoView.mock.contexts).toEqual([error, error]));
+		await waitFor(() => expect(screen.getByRole('alert')).not.toBe(error));
+		const secondError = screen.getByRole('alert');
+		expect(secondError).toHaveTextContent('A git repository URL was not provided.');
+		expect(scrollIntoView.mock.contexts).toEqual([error, secondError]);
 	});
 
 	it('creates the folder when the user presses Enter in a field', async () => {

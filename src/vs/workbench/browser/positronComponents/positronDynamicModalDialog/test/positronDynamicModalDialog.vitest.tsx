@@ -250,8 +250,8 @@ describe('PositronDynamicModalDialog', () => {
 	});
 
 	it('drags a shrunk dialog up and down without moving it past the left edge', async () => {
-		// A 600 wide window caps the dialog at 520, so it sits at left 40, top 250, and only has room
-		// to move vertically.
+		// A 600 wide window caps the dialog at about 520 (its 1px borders add 2), so it sits at
+		// left 40, top 250, and only has room to move vertically.
 		mockLayout(() => 600, () => 520);
 		vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(40);
 		vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(250);

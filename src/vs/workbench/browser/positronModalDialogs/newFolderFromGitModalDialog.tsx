@@ -77,8 +77,9 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 	// Whether the folder name is the user's to maintain. Until they type one, it follows the
 	// repository URL; once they do, their name stands even as the URL keeps changing.
 	const [folderNameEdited, setFolderNameEdited] = useState(false);
-	// The error from the last press of OK, shown at the bottom of the form.
-	const [errorMsg, setErrorMsg] = useState<string | undefined>(undefined);
+	// The error from the last press of OK, shown at the bottom of the form. Each failed press gets a
+	// new id, which mounts a new alert element, so a screen reader announces a repeated error again.
+	const [error, setError] = useState<{ message: string; id: number } | undefined>(undefined);
 	const errorRef = useRef<HTMLParagraphElement>(null);
 	// Whether Git can clone. Known right away in the common case, so the form shows with no
 	// checking state; otherwise checked once the Git extension has activated.
@@ -244,9 +245,8 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 			}
 		} catch (err) {
 			// In a short window the form scrolls, and the error sits at its end, below what is on
-			// screen. Render it now so it can be scrolled into view on every failed press, including
-			// one that repeats the last error and so changes no state.
-			flushSync(() => setErrorMsg(toErrorMessage(err)));
+			// screen. Render it now so it can be scrolled into view on every failed press.
+			flushSync(() => setError(prev => ({ message: toErrorMessage(err), id: (prev?.id ?? 0) + 1 })));
 			errorRef.current?.scrollIntoView({ block: 'nearest' });
 		}
 	};
@@ -294,9 +294,9 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 							)}
 							onChanged={checked => setResult(prevResult => ({ ...prevResult, newWindow: checked }))} />
 					</VerticalSpacer>
-					{errorMsg &&
+					{error &&
 						<VerticalSpacer>
-							<p ref={errorRef} className='error-msg' role='alert'>{errorMsg}</p>
+							<p key={error.id} ref={errorRef} className='error-msg' role='alert'>{error.message}</p>
 						</VerticalSpacer>
 					}
 				</>

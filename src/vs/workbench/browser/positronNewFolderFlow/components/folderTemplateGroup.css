@@ -5,10 +5,10 @@
 
 .folder-template-selection-step .folder-template-group {
 	display: grid;
-	/* Three columns at the dialog's full width: its content area is about 666px (700, less the 1px
-	borders and 16px padding), three columns need 3 x 180 + 2 x 18 = 576px, and four would need
-	774px. The dialog gets narrower than that at high zoom or in a small window, and the templates
-	drop to two columns, then one, rather than squeezing. */
+	/* Three columns at the dialog's full width: its content area is 668px (700, less 16px padding
+	on each side; the 1px borders sit outside the width), three columns need 3 x 180 + 2 x 18 =
+	576px, and four would need 774px. The dialog gets narrower than that at high zoom or in a small
+	window, and the templates drop to two columns, then one, rather than squeezing. */
 	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 	grid-gap: 18px;
 }
