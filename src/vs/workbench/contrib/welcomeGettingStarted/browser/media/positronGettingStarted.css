@@ -13,3 +13,19 @@
 .monaco-workbench .part.editor > .content .gettingStartedContainer .gettingStartedSlideDetails .getting-started-step .shortcut-message {
 	display: none;
 }
+
+/*
+ * Upstream hides the step media in the narrow layout. In a Positron walkthrough
+ * the markdown media is the content of the step, so `placeStepMedia` moves it
+ * below the selected step. The step list takes its full height, so that the
+ * page scrolls as one unit.
+ */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained:not(.width-constrained) .gettingStartedSlideDetails .gettingStartedDetailsContent.markdown {
+	grid-template-rows: 30px max-content max-content auto;
+}
+
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained:not(.width-constrained) .gettingStartedSlideDetails .steps-container .getting-started-media {
+	display: block;
+	height: 320px;
+	margin: 4px 0 12px;
+}

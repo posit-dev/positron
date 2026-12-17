@@ -870,6 +870,54 @@ export class GettingStartedPage extends EditorPane {
 		}
 	}
 
+	// --- Start Positron ---
+	private isStackedLayout(): boolean {
+		return this.container.classList.contains('width-semi-constrained') && !this.container.classList.contains('width-constrained');
+	}
+
+	private selectedStepElement(): HTMLElement | null {
+		// eslint-disable-next-line no-restricted-syntax
+		return this.stepsContent.querySelector<HTMLElement>(`[data-step-id="${this.editorInput?.selectedStep}"]`);
+	}
+
+	// Puts markdown step content below its step in the stacked layout, where the
+	// grid has no room for it. Returns true when the content element moved.
+	private placeStepMedia(): boolean {
+		const stepId = this.editorInput?.selectedStep;
+		const step = this.currentWalkthrough?.steps.find(step => step.id === stepId);
+		const stepElement = this.selectedStepElement();
+		if (this.isStackedLayout() && step?.media.type === 'markdown' && stepElement) {
+			if (stepElement.nextElementSibling === this.stepMediaComponent) {
+				return false;
+			}
+			this.moveStepMedia(() => stepElement.after(this.stepMediaComponent));
+			return true;
+		}
+		if (this.stepMediaComponent.parentElement === this.stepsContent) {
+			return false;
+		}
+		this.moveStepMedia(() => this.stepsContent.insertBefore(this.stepMediaComponent, this.stepsContent.lastElementChild));
+		return true;
+	}
+
+	// A webview does not survive a move in the DOM, so the next build makes a new one.
+	private moveStepMedia(move: () => void) {
+		this.mediaDisposables.clear();
+		move();
+	}
+
+	// Scrolls the selected step to the top, so that its content below it shows.
+	private revealStackedStep() {
+		const stepElement = this.selectedStepElement();
+		if (!this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
+			return;
+		}
+		this.detailsPageScrollbar.scanDomNode();
+		const stepTop = stepElement.getBoundingClientRect().top - this.stepsContent.getBoundingClientRect().top + this.stepsContent.scrollTop;
+		this.detailsPageScrollbar.setScrollPosition({ scrollTop: Math.max(0, stepTop - 8) });
+	}
+	// --- End Positron ---
+
 	private provideScreenReaderUpdate(): string {
 		if (this.configurationService.getValue(AccessibilityVerbositySettingId.Walkthrough)) {
 			const kbLabel = this.keybindingService.lookupKeybinding(AccessibleViewAction.id)?.getAriaLabel();
@@ -915,6 +963,10 @@ export class GettingStartedPage extends EditorPane {
 
 			stepElement.classList.add('expanded');
 			stepElement.setAttribute('aria-expanded', 'true');
+			// --- Start Positron ---
+			// Must run before the media is built: moving a webview reloads it.
+			this.placeStepMedia();
+			// --- End Positron ---
 			this.buildMediaComponent(id, true);
 			// eslint-disable-next-line no-restricted-syntax
 			const codiconElement = stepElement.querySelector('.codicon');
@@ -932,6 +984,9 @@ export class GettingStartedPage extends EditorPane {
 
 		this.detailsPageScrollbar?.scanDomNode();
 		this.detailsScrollbar.value?.scanDomNode();
+		// --- Start Positron ---
+		this.revealStackedStep();
+		// --- End Positron ---
 	}
 
 	private updateMediaSourceForColorMode(element: HTMLImageElement, sources: { hcDark: URI; hcLight: URI; dark: URI; light: URI }) {
@@ -1470,6 +1525,10 @@ export class GettingStartedPage extends EditorPane {
 		// Removed the height-constrained class that hides the header so that product name and logo are always visible
 		this.container.classList.toggle('width-constrained', size.width <= 400);
 		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
+		if (this.placeStepMedia() && this.editorInput?.selectedStep) {
+			this.buildMediaComponent(this.editorInput.selectedStep, true);
+			this.revealStackedStep();
+		}
 		// --- End Positron ---
 
 		this.categoriesPageScrollbar?.scanDomNode();
