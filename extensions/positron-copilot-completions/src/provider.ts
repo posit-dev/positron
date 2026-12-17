@@ -5,8 +5,9 @@
 
 import * as vscode from 'vscode';
 import { CopilotLanguageClient, SuggestItem, SuggestReason } from './client.js';
-import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
+import { AIExclusions, CopilotSuggestionsGate, isEnabledForDocument } from './gate.js';
 import { isInsertionAtCursor } from './ghostText.js';
+import { Snooze } from './snooze.js';
 
 /** How long the cursor must rest before asking for a next edit there. */
 const CARET_MOVE_DELAY_MS = 300;
@@ -42,6 +43,7 @@ export class CopilotInlineCompletionProvider implements vscode.InlineCompletionI
 		private readonly _getClient: () => CopilotLanguageClient | undefined,
 		private readonly _gate: CopilotSuggestionsGate,
 		private readonly _exclusions: AIExclusions,
+		private readonly _snooze: Snooze,
 		private readonly _log: vscode.LogOutputChannel,
 	) {
 		this._disposables.push(
@@ -83,6 +85,10 @@ export class CopilotInlineCompletionProvider implements vscode.InlineCompletionI
 		const copilot = this._getClient();
 		// Only ask about documents the server has open; it knows no others.
 		if (!copilot?.client.isRunning() || !this._gate.allowed || this._exclusions.isExcluded(document.uri) || !copilot.isSynced(document)) {
+			return undefined;
+		}
+		// While snoozed, only a suggestion the user asks for is served.
+		if (!isEnabledForDocument(document) || (this._snooze.active && context.triggerKind !== vscode.InlineCompletionTriggerKind.Invoke)) {
 			return undefined;
 		}
 

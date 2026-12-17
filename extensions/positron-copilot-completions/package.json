@@ -26,6 +26,20 @@
 		"configuration": {
 			"title": "%configuration.title%",
 			"properties": {
+				"copilotCompletions.enabled": {
+					"type": "object",
+					"default": {
+						"*": true,
+						"plaintext": false,
+						"markdown": false,
+						"scminput": false
+					},
+					"additionalProperties": {
+						"type": "boolean"
+					},
+					"markdownDescription": "%configuration.enabled.description%",
+					"order": 0
+				},
 				"copilotCompletions.signInMethod": {
 					"type": "string",
 					"enum": [
@@ -51,6 +65,10 @@
 		},
 		"commands": [
 			{
+				"command": "copilotCompletions.showMenu",
+				"title": "%command.showMenu.title%"
+			},
+			{
 				"command": "copilotCompletions.signIn",
 				"title": "%command.signIn.title%"
 			},
@@ -65,8 +83,48 @@
 			{
 				"command": "copilotCompletions.showLog",
 				"title": "%command.showLog.title%"
+			},
+			{
+				"command": "copilotCompletions.snooze",
+				"title": "%command.snooze.title%"
+			},
+			{
+				"command": "copilotCompletions.cancelSnooze",
+				"title": "%command.cancelSnooze.title%"
 			}
-		]
+		],
+		"menus": {
+			"commandPalette": [
+				{
+					"command": "copilotCompletions.showMenu",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.signIn",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.signOut",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.restart",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.showLog",
+					"when": "config.ai.enabled"
+				},
+				{
+					"command": "copilotCompletions.snooze",
+					"when": "config.ai.enabled && copilotCompletions.allowed"
+				},
+				{
+					"command": "copilotCompletions.cancelSnooze",
+					"when": "config.ai.enabled && copilotCompletions.snoozed"
+				}
+			]
+		}
 	},
 	"scripts": {
 		"compile": "gulp compile-extension:positron-copilot-completions",
