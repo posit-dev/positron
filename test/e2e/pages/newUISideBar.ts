@@ -10,16 +10,13 @@ const SIDE_BAR = '.part.sidebar';
 const MENU_ITEM = '.custom-context-menu-item';
 
 /**
- * The primary side bar of the New UI (`workbench.experimental.newUI`): the Command Palette row,
- * the tree of folders and their sessions, and the footer with Setup, Manage, and Accounts.
+ * The primary side bar of the New UI (`workbench.experimental.newUI`): the tree of folders and
+ * their sessions, and the footer with Setup, Manage, and Accounts.
  */
 export class NewUISideBar {
 
 	/** The side bar. */
 	get sideBar(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR); }
-
-	/** The row that opens the Command Palette. */
-	get commandPaletteRow(): Locator { return this.sideBar.getByRole('button', { name: 'Command Palette' }); }
 
 	/** The tree of folders and their sessions. */
 	get folderTree(): Locator { return this.sideBar.getByRole('tree', { name: 'Folders and Sessions' }); }

@@ -85,7 +85,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 	private readonly primarySideBarSashClassDisposable = this._register(new MutableDisposable());
 	// --- Start Positron ---
-	/** The Command Palette row, the folder list and the footer row, while the New UI is on. */
+	/** The folder list and the footer row, while the New UI is on. */
 	private positronNewUIAreas: NewUISidebarAreas | undefined;
 	// --- End Positron ---
 
@@ -169,7 +169,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		super.create(parent);
 
 		// With the New UI on, the activity bar is hidden, so the header and
-		// footer areas are free. The Command Palette row and the footer row go
+		// footer areas are free. A small gap and the footer row go
 		// there. Every view group shows in the right column, so the content
 		// area shows the folder list instead.
 		if (isNewUIEnabled() && this.contentArea) {

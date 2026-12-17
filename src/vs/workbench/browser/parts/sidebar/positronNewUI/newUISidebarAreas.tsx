@@ -4,13 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './newUISidebar.css';
-import { $, append, isHTMLElement } from '../../../../../base/browser/dom.js';
-import { PositronReactRenderer } from '../../../../../base/browser/positronReactRenderer.js';
+import { $, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IViewDescriptorService } from '../../../../common/views.js';
@@ -22,18 +20,13 @@ import { CustomContextMenuSeparator } from '../../../positronComponents/customCo
 import { FOOTER_ROW_HEIGHT, NewUIFooterRow } from './newUIFooterRow.js';
 import { RowMenuItem, NewUISessionList } from './newUISessionList.js';
 import { showSetupMenu } from './newUISetupMenu.js';
-import { NewUISidebarTop, SIDEBAR_TOP_HEIGHT } from './newUISidebarTop.js';
-
-/** The command the Command Palette button runs. */
-const SHOW_COMMANDS_COMMAND_ID = 'workbench.action.showCommands';
 
 /** The class the side bar gets while the New UI is on. The CSS hangs off it. */
 export const NEW_UI_SIDEBAR_CLASS = 'positron-new-ui';
 
 /**
- * The left column while the New UI is on. The header holds the Command
- * Palette row. The content area holds the folder list, with each folder's
- * sessions. The footer is one row: Setup, the app menu, Manage, and Accounts.
+ * The left column while the New UI is on. The header is a small gap. The
+ * content area holds the folder list, with each folder's sessions. The footer is one row: Setup, the app menu, Manage, and Accounts.
  *
  * Heights are fixed, never measured from the DOM. The side bar reads them on
  * every layout, and a DOM read there would make the browser lay out the
@@ -47,11 +40,10 @@ export class NewUISidebarAreas extends Disposable {
 	/** The element that goes in the side bar's footer area. */
 	readonly footer: HTMLElement = $('.positron-new-ui-footer');
 
-	readonly headerHeight = SIDEBAR_TOP_HEIGHT;
+	/** A small gap above the folder list, so the first folder line does not touch the title bar. */
+	readonly headerHeight = 4;
 
 	readonly footerHeight = FOOTER_ROW_HEIGHT;
-
-	private readonly _topRenderer: PositronReactRenderer;
 
 	/** The folder list in the content area. */
 	readonly sessionList: NewUISessionList;
@@ -67,19 +59,12 @@ export class NewUISidebarAreas extends Disposable {
 		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IInstantiationService instantiationService: IInstantiationService,
-		@IKeybindingService private readonly _keybindingService: IKeybindingService,
 		@ILogService private readonly _logService: ILogService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
 		@IViewsService private readonly _viewsService: IViewsService,
 	) {
 		super();
-
-		// The Command Palette row.
-		const topContainer = append(this.header, $('.positron-new-ui-sidebar-top-container'));
-		this._topRenderer = this._register(new PositronReactRenderer(topContainer));
-		this._register(this._keybindingService.onDidUpdateKeybindings(() => this.renderTop()));
-		this.renderTop();
 
 		// The folder list.
 		this.sessionList = this._register(instantiationService.createInstance(
@@ -119,15 +104,6 @@ export class NewUISidebarAreas extends Disposable {
 	/** Moves keyboard focus into the folder list. */
 	focus(): void {
 		this.sessionList.focus();
-	}
-
-	private renderTop(): void {
-		this._topRenderer.render(
-			<NewUISidebarTop
-				shortcut={this._keybindingService.lookupKeybinding(SHOW_COMMANDS_COMMAND_ID)?.getLabel() ?? undefined}
-				onOpenCommandPalette={() => this.runCommand(SHOW_COMMANDS_COMMAND_ID)}
-			/>
-		);
 	}
 
 	/** Runs a command. A failed command shows an error, and focus stays where it was. */

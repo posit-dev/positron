@@ -27,6 +27,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 // Editor actions are disabled in Positron. They have been moved to the Editor Action Bar.
 import { Parts, IWorkbenchLayoutService, ActivityBarPosition, LayoutSettings, /*EditorActionsLocation, EditorTabsMode*/ } from '../../../services/layout/browser/layoutService.js';
 import { positronCreateTitleBarControls } from './positronNewUITitleBar.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 import { createActionViewItem, fillInActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { Action2, IMenu, IMenuService, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -301,6 +302,10 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 	private activeWindowId: number | undefined;
 
 	private readonly isAuxiliary: boolean;
+	// --- Start Positron ---
+	/** Whether the New UI controls are in this title bar. */
+	private positronHasTitleBarControls = false;
+	// --- End Positron ---
 	private isCompact = false;
 
 	private readonly isCompactContextKey: IContextKey<boolean>;
@@ -536,9 +541,15 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		}
 
 		// --- Start Positron ---
-		// The New UI has no top action bar. Back, Forward, and the Views button
-		// show in the title bar. The Views button goes before the layout buttons.
-		this._register(positronCreateTitleBarControls(this.leftContent, this.rightContent, this.isAuxiliary));
+		// The New UI has no top action bar. The side bar toggle, Back, Forward, the
+		// Command Palette button and the Views button show in the title bar. The Views
+		// button goes before the layout buttons.
+		// this._register(positronCreateTitleBarControls(this.leftContent, this.rightContent, this.isAuxiliary));
+		this.positronHasTitleBarControls = !this.isAuxiliary && isNewUIEnabled();
+		this._register(positronCreateTitleBarControls(this.leftContent, this.centerContent, this.rightContent, this.isAuxiliary, {
+			instantiationService: this.instantiationService,
+			onDidChangeSize: () => this.titleBarToolBarOverflowScheduler.schedule(),
+		}));
 		// --- End Positron ---
 
 		// Create Toolbar Actions
@@ -1001,7 +1012,11 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			this.customMenubar.value.layout(menubarDimension);
 		}
 
-		const hasCenter = this.isCommandCenterVisible || this.title.textContent !== '';
+		// --- Start Positron ---
+		// The New UI's Command Palette button is in the center, so the center shows even with no window title.
+		// const hasCenter = this.isCommandCenterVisible || this.title.textContent !== '';
+		const hasCenter = this.isCommandCenterVisible || this.title.textContent !== '' || this.positronHasTitleBarControls;
+		// --- End Positron ---
 		this.rootContainer.classList.toggle('has-center', hasCenter);
 	}
 
