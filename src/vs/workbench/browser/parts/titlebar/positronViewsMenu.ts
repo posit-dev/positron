@@ -36,9 +36,7 @@ export interface PositronViewsMenuServices {
 	isInRightColumn(id: string): boolean;
 	/** Whether the view group has an editor tab. */
 	isInEditorTab(id: string): boolean;
-	/** Closes the view group's right column tab. */
-	close(id: string): void;
-	/** Opens the view group and focuses it. A view group in an editor tab shows that tab. */
+	/** Opens the view group and focuses it. A view group that is open shows its tab. */
 	open(id: string): Promise<unknown>;
 	/** Shows an error. */
 	showError(error: unknown): void;
@@ -47,7 +45,7 @@ export interface PositronViewsMenuServices {
 /**
  * Builds the Views menu: a titled group for each kind of view, and an item for each view group.
  * An item is checked while its view group is open, in the right column or in an editor tab.
- * Picking a view group that has a right column tab closes that tab. Picking any other opens it.
+ * Picking a view group opens it, or shows its tab if it is open. A tab's close button closes it.
  * @param rows The view groups that have views to show.
  * @param aiEnabled Whether AI features are on.
  * @param services How the menu reaches the rest of the workbench.
@@ -65,10 +63,6 @@ export function positronViewsMenuEntries(rows: readonly PositronViewsListRow[], 
 				checked: services.isInRightColumn(row.id) || services.isInEditorTab(row.id),
 				onSelected: () => {
 					onPicked();
-					if (services.isInRightColumn(row.id)) {
-						services.close(row.id);
-						return;
-					}
 					services.open(row.id).catch(error => services.showError(error));
 				},
 			}));
@@ -91,7 +85,6 @@ function showPositronViewsMenu(anchor: HTMLButtonElement | undefined): void {
 	const menuServices: PositronViewsMenuServices = {
 		isInRightColumn: id => positronRightColumnGroups.isGrouped(id),
 		isInEditorTab: id => positronHostedViewGroups.isHosted(id),
-		close: id => positronRightColumnGroups.host?.close(id),
 		open: id => services.viewsService.openViewContainer(id, true),
 		showError: error => services.notificationService.error(error instanceof Error ? error : String(error)),
 	};

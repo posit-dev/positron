@@ -32,7 +32,6 @@ function fakeServices() {
 	const services: PositronViewsMenuServices = {
 		isInRightColumn: id => id === CONSOLE_CONTAINER_ID,
 		isInEditorTab: id => id === SESSION_CONTAINER_ID,
-		close: id => calls.push(`close ${id}`),
 		open: async id => {
 			calls.push(`open ${id}`);
 			if (id === HELP_CONTAINER_ID) {
@@ -65,7 +64,7 @@ describe('positronViewsMenuEntries', () => {
 		expect(summary(positronViewsMenuEntries(ROWS, false, services, () => { }))).not.toContain('[ ] Posit Assistant');
 	});
 
-	it('closes a right column tab, and opens any other view group, showing an error if opening fails', async () => {
+	it('opens the picked view group, showing the tab of one that is open, and shows an error if opening fails', async () => {
 		const { services, calls } = fakeServices();
 		let picks = 0;
 		const entries = positronViewsMenuEntries(ROWS, true, services, () => picks++);
@@ -79,7 +78,7 @@ describe('positronViewsMenuEntries', () => {
 		expect({ picks, calls }).toEqual({
 			picks: 4,
 			calls: [
-				`close ${CONSOLE_CONTAINER_ID}`,
+				`open ${CONSOLE_CONTAINER_ID}`,
 				`open ${SESSION_CONTAINER_ID}`,
 				`open ${PLOTS_CONTAINER_ID}`,
 				`open ${HELP_CONTAINER_ID}`,

@@ -74,7 +74,10 @@ export interface SessionListFolder {
 /** A session, as the list needs it. */
 export interface SessionListSession {
 	readonly id: string;
+	/** The row's text: the session's name, or for a notebook session its notebook's file name. */
 	readonly name: string;
+	/** For a notebook session, the session's own name, which names its interpreter. */
+	readonly interpreterName?: string;
 	readonly state: RuntimeState;
 	/** True for a notebook session. */
 	readonly notebook: boolean;

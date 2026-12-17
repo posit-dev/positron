@@ -119,6 +119,12 @@ test.describe('New UI: Side Bar', {
 			await expect(sideBar.focusedTreeRow).toHaveAttribute('aria-label', new RegExp(`^${escapeRegExp(python.name)}, `));
 		});
 
+		await test.step('A click on a session row makes it the foreground session, and focus stays in the tree', async () => {
+			await sessionRow.click();
+			await expect(sessionRow).toHaveAttribute('aria-selected', 'true');
+			await expect(sideBar.folderTree).toBeFocused();
+		});
+
 		await test.step('The Console shows no memory gauge, because the details card shows memory', async () => {
 			await expect(page.locator('.console-resource-monitor')).toHaveCount(0);
 		});

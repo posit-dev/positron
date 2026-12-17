@@ -25,7 +25,8 @@ test.describe('New UI: Side Bar Notebooks', {
 		const { notebooksPositron, quickInput } = app.workbench;
 		// The version number alone: the setting can carry a source, such as '3.14.7 (uv)', that the picker rows word differently.
 		const pythonVersion = process.env.POSITRON_PY_VER_SEL!.match(/\d+\.\d+\.\d+/)![0];
-		const notebookRow = sideBar.treeRow(/^Untitled-1\.ipynb, /);
+		// The notebook's own row, shown while it has no session. Its last word is a kernel status, not a session state.
+		const notebookRow = sideBar.treeRow(/^Untitled-1\.ipynb, .*(No Kernel Selected|Kernel Exited)$/);
 		const sessionRow = (state: string) => sideBar.treeRow(new RegExp(`${escapeRegExp(pythonVersion)}.*, ${state}$`));
 
 		await test.step('A new notebook has no kernel badge and shows a row with no session', async () => {
@@ -47,6 +48,8 @@ test.describe('New UI: Side Bar Notebooks', {
 			await quickInput.selectQuickInputElementContaining(`Python ${pythonVersion}`);
 			await quickInput.waitForQuickInputClosed();
 			await expect(sessionRow('Idle')).toBeVisible({ timeout: 60000 });
+			// The session row is named by the notebook's file.
+			await expect(sessionRow('Idle')).toHaveAttribute('aria-label', new RegExp(`^Untitled-1\\.ipynb, `));
 			await expect(notebookRow).toHaveCount(0);
 		});
 

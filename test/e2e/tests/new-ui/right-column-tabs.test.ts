@@ -137,7 +137,7 @@ test.describe('New UI: Right Column Tabs', {
 		await rightColumn.expectViewsListShown();
 	});
 
-	test('Views menu checks the open tabs, opens a view group, and closes an open one', async ({ app, page }) => {
+	test('Views menu checks the open tabs, opens a view group, and shows the tab of an open one', async ({ app, page }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await expect(rightColumn.column.getByRole('button', { name: 'Open View', exact: true })).toHaveCount(0);
@@ -166,9 +166,18 @@ test.describe('New UI: Right Column Tabs', {
 			await rightColumn.expectActiveTab('Plots');
 		});
 
-		await test.step('Picking a checked view group closes its tab', async () => {
+		await test.step('Picking a checked view group shows its tab, and keeps it open', async () => {
+			await rightColumn.pickFromViewsMenu('Help');
+			await rightColumn.expectOpenTabs(['Help', 'Console', 'Plots']);
+			await rightColumn.expectActiveTab('Help');
+		});
+
+		await test.step('Picking a checked view group with the column hidden shows the column and the tab', async () => {
+			await rightColumn.toggleColumn();
+			await expect(rightColumn.column).toBeHidden();
 			await rightColumn.pickFromViewsMenu('Plots');
-			await rightColumn.expectOpenTabs(['Help', 'Console']);
+			await expect(rightColumn.column).toBeVisible();
+			await rightColumn.expectActiveTab('Plots');
 		});
 
 		await test.step('The menu still opens with no tab open, and with the column hidden', async () => {

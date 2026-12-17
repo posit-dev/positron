@@ -22,16 +22,15 @@ import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listSe
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
-import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 import { SIDE_BAR_BACKGROUND } from '../../../../common/theme.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { IHostService } from '../../../../services/host/browser/host.js';
 import { LanguageRuntimeSessionMode, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IPositronNewUINotebooksService, notebookStatusWord } from '../../../../services/positronNewUI/common/newUINotebooks.js';
-import { CONSOLE_CONTAINER_ID } from '../../../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { buildSessionList, CHANGE_NOTEBOOK_KERNEL_COMMAND_ID, flattenSessionList, focusAfterUpdate, FOLDED_FOLDERS_STORAGE_KEY, NO_FOLDER_KEY, notebookStateKind, SHOW_NEW_SESSION_FORM_COMMAND_ID, SHOW_SESSION_DETAILS_COMMAND_ID, SessionListFolderNode, SessionListNode, SessionListNotebook, SessionListNotebookNode, SessionListSession, SessionListSessionNode, SessionListTopNode, sessionFolderKey, sessionStartFolderUri, sessionStateKind, sessionStateWord } from '../../../../services/positronNewUI/common/newUISessionList.js';
 import { ILanguageRuntimeSession, IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../services/workspaces/common/workspaceEditing.js';
 
 /** The command the Add Folder to Workspace row runs. */
@@ -338,7 +337,9 @@ function sessionsLabel(): string {
 }
 
 function sessionAriaLabel(session: SessionListSession): string {
-	return localize('positron.newUI.sessionRow', "{0}, {1}", session.name, sessionStateWord(session.state));
+	return session.interpreterName
+		? localize('positron.newUI.notebookSessionRow', "{0}, {1}, {2}", session.name, session.interpreterName, sessionStateWord(session.state))
+		: localize('positron.newUI.sessionRow', "{0}, {1}", session.name, sessionStateWord(session.state));
 }
 
 /** The text of a row, for type-to-find and for screen readers. */
@@ -386,6 +387,7 @@ export class NewUISessionList extends Disposable {
 		@ICommandService private readonly _commandService: ICommandService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 		@IEditorService private readonly _editorService: IEditorService,
+		@IHostService private readonly _hostService: IHostService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@INotificationService private readonly _notificationService: INotificationService,
 		@IPositronConsoleService private readonly _positronConsoleService: IPositronConsoleService,
@@ -393,7 +395,6 @@ export class NewUISessionList extends Disposable {
 		@IRuntimeSessionService private readonly _runtimeSessionService: IRuntimeSessionService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
-		@IViewsService private readonly _viewsService: IViewsService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
 		@IWorkspaceEditingService private readonly _workspaceEditingService: IWorkspaceEditingService,
 	) {
@@ -549,7 +550,9 @@ export class NewUISessionList extends Disposable {
 			))
 			.map(session => ({
 				id: session.sessionId,
-				name: session.dynState.sessionName,
+				// A notebook session is named by its notebook's file, as the notebook's editor tab is.
+				name: session.metadata.notebookUri ? basename(session.metadata.notebookUri) : session.dynState.sessionName,
+				interpreterName: session.metadata.notebookUri ? session.dynState.sessionName : undefined,
 				state: session.getRuntimeState(),
 				notebook: session.metadata.sessionMode === LanguageRuntimeSessionMode.Notebook,
 				folderKey: sessionFolderKey(folderKeys, this.sessionPath(session), this.folderContains),
@@ -653,28 +656,17 @@ export class NewUISessionList extends Disposable {
 	}
 
 	/**
-	 * Makes a session the foreground session. A console session shows in the
-	 * Console, which opens without taking focus if it is not showing. A
-	 * notebook session opens its notebook, which takes focus.
+	 * Makes a session the foreground session. No view opens and focus stays in
+	 * the list: a notebook session's notebook is not opened, and a hidden
+	 * Console stays hidden.
 	 */
-	private async selectSession(sessionId: string): Promise<void> {
+	private selectSession(sessionId: string): void {
 		const session = this._runtimeSessionService.activeSessions.find(candidate => candidate.sessionId === sessionId);
 		if (!session) {
 			return;
 		}
-		try {
-			if (session.metadata.notebookUri) {
-				await this._editorService.openEditor({ resource: session.metadata.notebookUri });
-				return;
-			}
-			this._runtimeSessionService.foregroundSession = session;
-			this.syncSelection();
-			if (!this._viewsService.isViewContainerVisible(CONSOLE_CONTAINER_ID)) {
-				await this._viewsService.openViewContainer(CONSOLE_CONTAINER_ID, false);
-			}
-		} catch (error) {
-			this._notificationService.error(error);
-		}
+		this._runtimeSessionService.foregroundSession = session;
+		this.syncSelection();
 	}
 
 	/** Opens a notebook, or shows it where it is already open. A failure shows an error. */
@@ -702,6 +694,20 @@ export class NewUISessionList extends Disposable {
 		const revealLabel = revealInOSLabel();
 		if (revealLabel !== undefined && uri.scheme === 'file') {
 			items.push({ label: revealLabel, run: () => this.runCommand(REVEAL_IN_OS_COMMAND_ID, uri) });
+		}
+		// In a window with one folder, that folder is this window's, and opening it again only
+		// brings this window forward. So the item shows only in a window with several folders.
+		if (this._workspaceContextService.getWorkbenchState() === WorkbenchState.WORKSPACE) {
+			items.push({
+				label: localize('positron.newUI.openFolderInNewWindow', "Open in New Window"),
+				run: async () => {
+					try {
+						await this._hostService.openWindow([{ folderUri: uri }], { forceNewWindow: true });
+					} catch (error) {
+						this._notificationService.error(error);
+					}
+				},
+			});
 		}
 		items.push({
 			label: localize('positron.newUI.closeFolder', "Close Folder"),
