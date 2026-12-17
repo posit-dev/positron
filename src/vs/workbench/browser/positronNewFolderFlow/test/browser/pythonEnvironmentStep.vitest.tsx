@@ -387,6 +387,8 @@ describe('PythonEnvironmentStep environment location on Windows', () => {
 				return undefined;
 		}
 	});
+	// Set by each test. A getter, so the step sees the same promise on every render.
+	let pathService: Promise<typeof win32>;
 	const ctx = createTestContainer()
 		.withReactServices()
 		.stub(ICommandService, {
@@ -395,17 +397,22 @@ describe('PythonEnvironmentStep environment location on Windows', () => {
 		.stub(ILanguageRuntimeService, RUNTIME_SERVICE_STUB)
 		// A Windows server: the label service gives native paths, and paths join with win32 rules.
 		.stub(ILabelService, { getUriLabel: () => 'C:\\Users\\astrid\\projects' })
-		.stub(IPathService, { path: Promise.resolve(win32) })
+		.stub(IPathService, { get path() { return pathService; } })
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
 	it('starts the environment path with the drive letter, not a separator', async () => {
+		// The path service answers after the step renders, as it can in the app. Until it does, the
+		// path shows '...', so the test releases it only once that placeholder is showing.
+		let resolvePath!: (path: typeof win32) => void;
+		pathService = new Promise(resolve => { resolvePath = resolve; });
 		renderStep(rtl, ctx);
+		expect(await screen.findByRole('code')).toHaveTextContent('...');
+
+		await act(async () => resolvePath(win32));
 
 		// The flow here has no folder name, so the environment sits directly in the parent folder.
-		expect(await screen.findByRole('code')).toHaveTextContent(
-			/^C:\\Users\\astrid\\projects\\\.venv$/
-		);
+		expect(screen.getByRole('code')).toHaveTextContent(/^C:\\Users\\astrid\\projects\\\.venv$/);
 	});
 });
 
