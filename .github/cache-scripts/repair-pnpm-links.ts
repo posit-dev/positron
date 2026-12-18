@@ -8,12 +8,13 @@
 // pnpm links each package folder with a relative directory symlink. When tar unpacks a
 // link before the folder it points to, it creates a file symlink, which Windows will not
 // open as a folder ("Access is denied"), so the package can't be loaded. This recreates
-// each such link as a directory symlink, and removes links whose target was not restored.
+// each such link as a directory symlink. If any link can't be fixed, it removes the
+// restored node_modules folders so the install starts clean.
 //
 // Usage: node .github/cache-scripts/repair-pnpm-links.ts [node_modules folder ...]
 // With no arguments it checks the node_modules folder of every install root and member
 // in build/npm/dirs.ts. Writes ok=true to $GITHUB_OUTPUT when every link opens,
-// and ok=false when the install has to run to put links back.
+// and ok=false when the install has to run.
 
 import * as fs from 'fs';
 import * as path from 'path';
@@ -25,7 +26,13 @@ const roots = process.argv.length > 2
 	? process.argv.slice(2).map(p => path.resolve(p))
 	: dirs.map(d => path.join(repoRoot, d, 'node_modules'));
 
-const counts = { links: 0, repaired: 0, removed: 0, broken: 0 };
+const counts = { links: 0, repaired: 0, missing: 0, broken: 0 };
+const problems: string[] = [];
+
+function report(kind: 'missing' | 'broken', message: string): void {
+	counts[kind]++;
+	problems.push(message);
+}
 
 function opensAsFolder(link: string): boolean {
 	try {
@@ -38,29 +45,29 @@ function opensAsFolder(link: string): boolean {
 
 function checkLink(link: string): void {
 	counts.links++;
-	const target = fs.readlinkSync(link);
-	let targetIsFolder: boolean;
+	let target = '';
 	try {
-		targetIsFolder = fs.statSync(path.resolve(path.dirname(link), target)).isDirectory();
-	} catch {
-		// The cache that holds the target missed (an extension cache hit, a core miss).
-		// tar made a file link, which pnpm install won't replace, so remove it for the
-		// install to recreate.
+		target = fs.readlinkSync(link);
+		let targetIsFolder: boolean;
+		try {
+			targetIsFolder = fs.statSync(path.resolve(path.dirname(link), target)).isDirectory();
+		} catch {
+			// The cache that holds the target missed (e.g. an extension cache hit, a core miss).
+			report('missing', `No target: ${link} -> ${target}`);
+			return;
+		}
+		if (!targetIsFolder || opensAsFolder(link)) {
+			return;
+		}
 		fs.unlinkSync(link);
-		counts.removed++;
-		return;
-	}
-	if (!targetIsFolder || opensAsFolder(link)) {
-		return;
-	}
-	fs.unlinkSync(link);
-	fs.symlinkSync(target, link, 'dir');
-	if (opensAsFolder(link)) {
-		counts.repaired++;
-	} else {
-		console.log(`Link is still broken after repair, removing it: ${link} -> ${target}`);
-		fs.unlinkSync(link);
-		counts.broken++;
+		fs.symlinkSync(target, link, 'dir');
+		if (opensAsFolder(link)) {
+			counts.repaired++;
+		} else {
+			report('broken', `Still broken after repair: ${link} -> ${target}`);
+		}
+	} catch (error) {
+		report('broken', `Repair failed: ${link} -> ${target}: ${error}`);
 	}
 }
 
@@ -94,13 +101,33 @@ function checkStore(store: string): void {
 }
 
 for (const root of roots) {
-	if (fs.existsSync(root)) {
-		checkFolder(root);
+	try {
+		if (fs.existsSync(root)) {
+			checkFolder(root);
+		}
+	} catch (error) {
+		report('broken', `Could not check ${root}: ${error}`);
 	}
 }
 
-const ok = counts.broken === 0 && counts.removed === 0;
-console.log(`Checked ${counts.links} links: repaired ${counts.repaired}, removed ${counts.removed} with no target, still broken ${counts.broken}.`);
+const ok = counts.missing === 0 && counts.broken === 0;
+console.log(`Checked ${counts.links} links: repaired ${counts.repaired}, no target ${counts.missing}, broken ${counts.broken}.`);
+for (const problem of problems.slice(0, 20)) {
+	console.log(problem);
+}
+if (problems.length > 20) {
+	console.log(`...and ${problems.length - 20} more.`);
+}
+
+// pnpm install doesn't replace links that exist, and may not relink a package it considers
+// installed, so remove the restored node_modules folders and let the install start clean.
+// Files the caches hold outside node_modules (e.g. extension binaries) stay.
+if (!ok) {
+	for (const root of roots) {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+	console.log(`Removed ${roots.length} node_modules folders so the install starts clean.`);
+}
 if (process.env.GITHUB_OUTPUT) {
 	fs.appendFileSync(process.env.GITHUB_OUTPUT, `ok=${ok}\n`);
 }
