@@ -44,7 +44,7 @@ docker login ghcr.io -u <your_github_username>
 
 From the repository root:
 ```bash
-npm run jupyter:start
+pnpm run jupyter:start
 ```
 
 Or from this directory:
@@ -61,7 +61,7 @@ This will:
 
 From the repository root:
 ```bash
-npm run jupyter:connect
+pnpm run jupyter:connect
 ```
 
 Or from this directory:
@@ -78,7 +78,7 @@ This will:
 
 For CI mode (non-interactive):
 ```bash
-npm run jupyter:connect:ci
+pnpm run jupyter:connect:ci
 # Or: ./connect.sh --ci
 ```
 
@@ -99,7 +99,7 @@ Or use the configured user:
 
 From the repository root:
 ```bash
-npm run jupyter:stop
+pnpm run jupyter:stop
 ```
 
 Or from this directory:
@@ -111,10 +111,10 @@ Or from this directory:
 
 ### NPM Scripts (from repository root)
 
-- `npm run jupyter:start` - Start the Docker Compose stack
-- `npm run jupyter:connect` - Connect to container and run installation (interactive)
-- `npm run jupyter:connect:ci` - Connect and install in CI mode (non-interactive)
-- `npm run jupyter:stop` - Stop and remove all containers and volumes
+- `pnpm run jupyter:start` - Start the Docker Compose stack
+- `pnpm run jupyter:connect` - Connect to container and run installation (interactive)
+- `pnpm run jupyter:connect:ci` - Connect and install in CI mode (non-interactive)
+- `pnpm run jupyter:stop` - Stop and remove all containers and volumes
 
 ### Shell Scripts (from this directory)
 
@@ -191,8 +191,8 @@ Unlike the `wb-local` directory which sets up Workbench with Connect and Postgre
 
 ### Container won't start
 ```bash
-npm run jupyter:stop
-npm run jupyter:start
+pnpm run jupyter:stop
+pnpm run jupyter:start
 ```
 
 ### Installation fails with "System has not been booted with systemd"
@@ -205,7 +205,7 @@ This means the container isn't running with systemd as PID 1. This should be han
 If you see `/opt/scripts/install-jupyter-positron.sh: No such file or directory`:
 - The scripts are copied to `/opt/scripts/` (not `/tmp/`) to avoid tmpfs clearing
 - Make sure you're running `connect.sh` from the `docker/environments/jupyter-local` directory
-- The scripts should be automatically copied when you run `npm run jupyter:connect`
+- The scripts should be automatically copied when you run `pnpm run jupyter:connect`
 
 ### Python externally-managed-environment error
 Ubuntu 24.04 uses PEP 668 to prevent system-wide Python package installations. The install script handles this by:

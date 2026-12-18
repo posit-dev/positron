@@ -334,9 +334,9 @@ wb_list_positron_dailies() {
 
 # --- Custom Positron builds (--positron-build, --vsix) -------------------------
 
-# A path the user typed, made usable here. npm runs scripts from the repo root,
+# A path the user typed, made usable here. pnpm runs scripts from the repo root,
 # not from where the command was typed, so a relative path is resolved against
-# INIT_CWD (npm's record of that directory). A leading ~/ is expanded because
+# INIT_CWD (pnpm's record of that directory). A leading ~/ is expanded because
 # neither bash nor zsh expands it after the = in --flag=~/x. Under Git Bash a
 # Windows path (C:\... or C:/...) becomes its /c/... form: the MSYS tar reads
 # "C:" as a remote host, and docker cp gets it converted back on the way out.

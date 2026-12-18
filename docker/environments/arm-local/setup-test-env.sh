@@ -111,22 +111,29 @@ else
 fi
 
 # Install dependencies
+# The CI images ship Node.js without pnpm; this puts the pinned one on PATH.
+# shellcheck source=/dev/null
+source "$REPO_DIR/.devcontainer/ci-arm/ensure-pnpm.sh"
+if ! ensure_pnpm; then
+    log_error "Failed to install pnpm"
+fi
+
 echo "Installing dependencies..."
-if ! npm ci --fetch-timeout 120000; then
-    log_error "Failed to install npm dependencies"
+if ! pnpm install --frozen-lockfile; then
+    log_error "Failed to install dependencies"
 fi
 
 echo "Installing E2E test dependencies..."
-if ! (cd "$REPO_DIR" && npm --prefix test/e2e ci); then
+if ! (cd "$REPO_DIR" && pnpm --dir test/e2e install --frozen-lockfile); then
     log_error "Failed to install E2E test dependencies"
 fi
 
 # Compile and setup electron
 echo "Compiling and setting up Electron..."
-if ! (cd "$REPO_DIR" && npm exec -- npm-run-all --max_old_space_size=4095 -lp compile "electron arm64"); then
+if ! (cd "$REPO_DIR" && pnpm exec npm-run-all --max_old_space_size=4095 -lp compile "electron arm64"); then
     log_error "Failed to compile Positron"
 fi
-if ! (cd "$REPO_DIR" && npm exec -- playwright install); then
+if ! (cd "$REPO_DIR" && pnpm exec playwright install); then
     log_error "Failed to install Playwright"
 fi
 
@@ -140,10 +147,10 @@ stat $ELECTRON_ROOT/chrome-sandbox
 
 # Pre-launch setup
 echo "Running prelaunch..."
-cd "$REPO_DIR" && npm run prelaunch
+cd "$REPO_DIR" && pnpm run prelaunch
 
 echo "Running gulp node..."
-cd "$REPO_DIR" && npm run gulp node
+cd "$REPO_DIR" && pnpm run gulp node
 
 # Set up display server
 echo "Setting up display server..."
@@ -206,7 +213,7 @@ EOF
 # Add helper scripts and aliases
 cat > /usr/local/bin/run-tests <<EOF
 #!/bin/bash
-cd $REPO_DIR && npx playwright test "\$@"
+cd $REPO_DIR && pnpm exec playwright test "\$@"
 EOF
 chmod +x /usr/local/bin/run-tests
 
@@ -239,7 +246,7 @@ chmod +x /usr/local/bin/install-ssh
 cat > /usr/local/bin/show-report <<EOF
 #!/bin/bash
 echo "Opening test report at http://localhost:9323 ..."
-cd $REPO_DIR && npx playwright show-report --host 0.0.0.0
+cd $REPO_DIR && pnpm exec playwright show-report --host 0.0.0.0
 EOF
 chmod +x /usr/local/bin/show-report
 

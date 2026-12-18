@@ -1,4 +1,4 @@
-# Cluster objects for `npm run pwb -- --launcher=k8s`: the namespace of the
+# Cluster objects for `pnpm run pwb --launcher=k8s`: the namespace of the
 # session pods and the service account that the Workbench launcher uses.
 apiVersion: v1
 kind: Namespace
