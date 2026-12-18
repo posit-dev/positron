@@ -31,11 +31,10 @@ export class RPackageManager {
 	 */
 	private _isRenvProject: boolean | undefined;
 
-	private readonly _repositoryIndex: RRepositoryIndex;
-
-	constructor(private readonly _session: RSession) {
-		this._repositoryIndex = new RRepositoryIndex(_session);
-	}
+	constructor(
+		private readonly _session: RSession,
+		private readonly _repositoryIndex: RRepositoryIndex = new RRepositoryIndex(_session),
+	) { }
 
 	/**
 	 * Get list of installed packages from all libpaths.
@@ -56,28 +55,31 @@ export class RPackageManager {
 	}
 
 	/**
-	 * Ask R which packages are outdated and return `latestVersion` for each.
-	 * Ark's `pkg_outdated` (backed by `utils::old.packages()`) queries the
-	 * user's configured repositories, so its `ReposVer` reflects what an
-	 * upgrade would actually fetch. Version comparison happens in R using
-	 * `numeric_version` semantics, since R package versions don't play
-	 * nicely with semver -- see ark PR #625.
+	 * Report which packages are outdated and the `latestVersion` of each.
+	 * A helper R process runs `utils::old.packages()` against the repositories
+	 * the installer uses, so the session never waits on the network and the
+	 * version comparison keeps R's `numeric_version` semantics.
 	 * @param packageNames Names of installed R packages to look up
 	 * @param token Optional cancellation token
+	 * @param options Set `forceRefresh` to read the repositories again
 	 */
 	async getPackageMetadata(
 		packageNames: string[],
 		token?: vscode.CancellationToken,
+		options?: positron.PackageMetadataOptions,
 	): Promise<Map<string, Partial<positron.LanguageRuntimePackage>>> {
-		const outdated = await this._getOutdatedVersions(token);
+		if (token?.isCancellationRequested) {
+			throw new vscode.CancellationError();
+		}
+		const outdated = await this._getOutdatedVersions(options?.forceRefresh === true);
 
 		const metadata = new Map<string, Partial<positron.LanguageRuntimePackage>>();
 		for (const name of packageNames) {
 			const key = name.toLowerCase();
-			const latestFromArk = outdated.get(name);
+			const latestVersion = outdated.get(name);
 			metadata.set(key, {
 				outdated: outdated.has(name),
-				...(latestFromArk ? { latestVersion: latestFromArk } : {}),
+				...(latestVersion ? { latestVersion } : {}),
 			});
 		}
 
@@ -110,28 +112,16 @@ export class RPackageManager {
 	}
 
 	/**
-	 * Call `pkg_outdated` and return a map of package name to latest version
-	 * from the user's configured R repositories. Swallows errors -- the call
-	 * hits the network and can fail transiently; outdated state will
-	 * repopulate on the next refresh, and the package list stays usable.
+	 * Swallows errors: outdated state repopulates on the next refresh, and
+	 * the package list stays usable.
 	 */
-	private async _getOutdatedVersions(token?: vscode.CancellationToken): Promise<Map<string, string>> {
+	private async _getOutdatedVersions(force: boolean): Promise<Map<string, string>> {
 		try {
-			const outdated = await this._getOutdatedPackages(token);
-			return new Map(outdated.map(p => [p.name, p.latestVersion]));
+			return await this._repositoryIndex.outdated(await this._usePak(), force);
 		} catch (err) {
 			LOGGER.warn(`Failed to fetch outdated R package list: ${err}`);
 			return new Map();
 		}
-	}
-
-	private async _getOutdatedPackages(
-		token?: vscode.CancellationToken,
-	): Promise<Array<{ name: string; latestVersion: string }>> {
-		const result = await this._callMethod<Array<{ name: string; latestVersion: string }> | null>(
-			'pkg_outdated', token
-		);
-		return result ?? [];
 	}
 
 	/**
@@ -183,7 +173,7 @@ export class RPackageManager {
 		} else {
 			void this._maybeRecommendPak();
 		}
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -233,7 +223,7 @@ export class RPackageManager {
 		} else {
 			void this._maybeRecommendPak();
 		}
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -257,10 +247,13 @@ export class RPackageManager {
 			const method = await this._resolveMethod(true);
 
 			if (method === 'pak') {
-				// Get outdated packages via RPC, then update with pak
-				const outdated = await this._getOutdatedPackages(token);
-				if (outdated.length > 0) {
-					const pkgVector = this._formatRVector(outdated.map(p => p.name));
+				// It installs, so read the repositories again rather than trust the cached list.
+				const outdated = await this._repositoryIndex.outdated(true, true);
+				if (token?.isCancellationRequested) {
+					throw new vscode.CancellationError();
+				}
+				if (outdated.size > 0) {
+					const pkgVector = this._formatRVector([...outdated.keys()]);
 					await this._execute(`pak::pkg_install(${pkgVector}, ask = FALSE)`, token);
 				} else {
 					// TODO: notify user see https://github.com/posit-dev/positron/issues/11997
@@ -271,7 +264,7 @@ export class RPackageManager {
 			void this._maybeRecommendPak();
 		}
 
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -324,7 +317,7 @@ export class RPackageManager {
 			this._snapshotRenv();
 		}
 
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -349,11 +342,21 @@ export class RPackageManager {
 	 * the installer uses, without making the session wait on the network.
 	 */
 	async filterAvailable(names: string[]): Promise<string[]> {
-		const usePak = !(await this._detectRenv()) && (await this._resolveMethod(false)) === 'pak';
-		return this._repositoryIndex.filterAvailable(names, usePak);
+		return this._repositoryIndex.filterAvailable(names, await this._usePak());
 	}
 
-	/** Forgets cached repository lookups; call when R restarts. */
+	/** Whether the installer is pak, whose repositories add Bioconductor to the configured ones. */
+	private async _usePak(): Promise<boolean> {
+		return !(await this._detectRenv()) && (await this._resolveMethod(false)) === 'pak';
+	}
+
+	/** Installed packages changed: the outdated list was computed against the old ones. */
+	private _invalidateCaches(): void {
+		this._session.invalidatePackageResourceCaches();
+		this._repositoryIndex.reset();
+	}
+
+	/** Forgets cached repository lookups; call when R restarts or installed packages change. */
 	resetRepositoryIndex(): void {
 		this._repositoryIndex.reset();
 	}
@@ -537,7 +540,7 @@ export class RPackageManager {
 
 		if (result === install) {
 			await this._execute('install.packages("pak")');
-			this._session.invalidatePackageResourceCaches();
+			this._invalidateCaches();
 		} else if (result === openSettings) {
 			// Open the installer setting so the user can opt out (e.g. base R)
 			// themselves, rather than changing a consequential setting for them.

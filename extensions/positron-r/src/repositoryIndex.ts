@@ -13,7 +13,7 @@ import { RSession } from './session';
 /** How long to wait for the helper process to download repository indexes. */
 const HELPER_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** How long a successfully fetched package list is used before fetching it again. */
+/** How long a successfully read index is used before reading it again. */
 const REFRESH_MS = 60 * 60 * 1000;
 
 /** How long to wait before retrying after the helper finds no packages. */
@@ -21,7 +21,7 @@ const FAILURE_RETRY_MS = 5 * 60 * 1000;
 
 const HELPER_SCRIPT = path.join(EXTENSION_ROOT_DIR, 'resources', 'scripts', 'list-repo-packages.R');
 
-/** Network-free: reports what the helper needs to list the session's repository packages. */
+/** Network-free: reports what the helper needs to read the session's repositories. */
 const SESSION_CONFIG_CODE = `list(
 	rscript = file.path(R.home("bin"), "Rscript"),
 	env = as.list(Sys.getenv()),
@@ -39,24 +39,73 @@ interface SessionConfig {
 	config: string;
 }
 
+/** Runs the helper R script with the given configuration and resolves with its stdout. */
+export type RepositoryHelperRunner = (rscript: string, env: Record<string, string>, config: string) => Promise<string>;
+
+export interface RepositoryIndex {
+	/** The names of the packages available from the repositories. */
+	packages: Set<string>;
+	/** Installed packages with a newer version in the repositories, and that version. */
+	outdated: Map<string, string>;
+	/** Why `outdated` is not known, when the check failed. */
+	outdatedError?: string;
+}
+
 interface IndexState {
-	usePak: boolean;
 	expires: number;
-	/** Resolves with the names of the packages available from the repositories. */
-	packages: Promise<Set<string>>;
+	settled: boolean;
+	forced: boolean;
+	index: Promise<RepositoryIndex>;
+}
+
+const HEADER = 'positron-repo-index\t1';
+const FOOTER = 'positron-repo-index-end';
+
+/**
+ * Parses the helper's output. Lines before the header are ignored (a site
+ * profile can print to stdout); anything else that is not a complete set of
+ * well-formed records throws.
+ */
+export function parseRepositoryIndex(stdout: string): RepositoryIndex {
+	const lines = stdout.split(/\r?\n/);
+	const start = lines.indexOf(HEADER);
+	const end = lines.indexOf(FOOTER, start + 1);
+	if (start < 0 || end < 0) {
+		throw new Error('The repository index is incomplete');
+	}
+	const index: RepositoryIndex = { packages: new Set(), outdated: new Map() };
+	for (const line of lines.slice(start + 1, end)) {
+		const [kind, ...fields] = line.split('\t');
+		if (kind === 'available' && fields.length === 1 && fields[0]) {
+			index.packages.add(fields[0]);
+		} else if (kind === 'outdated' && fields.length === 2 && fields[0] && fields[1]) {
+			index.outdated.set(fields[0], fields[1]);
+		} else if (kind === 'outdated-error' && fields.length === 1) {
+			index.outdatedError = fields[0];
+		} else {
+			throw new Error(`Unexpected line in the repository index: ${JSON.stringify(line)}`);
+		}
+	}
+	return index;
 }
 
 /**
- * Answers whether packages can be installed from an R session's repositories
- * without making the session wait on the network.
+ * Answers what an R session's repositories offer (which packages can be
+ * installed, which installed packages are outdated) without making the
+ * session wait on the network.
  *
- * A helper R process, configured like the session, lists the packages its
- * repositories offer. The list is kept until it expires, or until `reset()`.
+ * A helper R process, configured like the session, reads the repository index
+ * and compares it with the installed packages. The result is kept, one per
+ * `usePak` value, until it expires or until `reset()`.
  */
 export class RRepositoryIndex {
-	private _state: IndexState | undefined;
+	private readonly _states = new Map<boolean, IndexState>();
 
-	constructor(private readonly _session: RSession) { }
+	constructor(
+		private readonly _session: Pick<RSession, 'evaluate'>,
+		private readonly _runHelper: RepositoryHelperRunner = runHelper,
+		private readonly _now: () => number = Date.now,
+	) { }
 
 	/**
 	 * Returns the subset of `names` available from the repositories the
@@ -64,41 +113,77 @@ export class RRepositoryIndex {
 	 * `getOption("repos")`).
 	 */
 	async filterAvailable(names: string[], usePak: boolean): Promise<string[]> {
-		if (!this._state || this._state.usePak !== usePak || Date.now() >= this._state.expires) {
-			const state: IndexState = { usePak, expires: Infinity, packages: Promise.resolve(new Set()) };
-			state.packages = this._fetch(usePak).then(({ packages, ttlMs }) => {
-				state.expires = Date.now() + ttlMs;
-				return packages;
-			});
-			this._state = state;
-		}
-		const packages = await this._state.packages;
+		const { packages } = await this._index(usePak, false);
 		return names.filter(name => packages.has(name));
 	}
 
-	/** Forgets the package list; call when R restarts, since its repositories may change. */
-	reset(): void {
-		this._state = undefined;
+	/**
+	 * Returns the installed packages that have a newer version in the
+	 * repositories, as R's `old.packages()` reports them, with that version.
+	 * Rejects when the check itself failed.
+	 *
+	 * @param force Read the repositories again. Concurrent forced calls share one read.
+	 */
+	async outdated(usePak: boolean, force: boolean): Promise<Map<string, string>> {
+		const index = await this._index(usePak, force);
+		if (index.outdatedError !== undefined) {
+			throw new Error(index.outdatedError);
+		}
+		return index.outdated;
 	}
 
-	/** Runs the helper and resolves with the packages it found and how long to keep them. */
-	private async _fetch(usePak: boolean): Promise<{ packages: Set<string>; ttlMs: number }> {
+	/**
+	 * Forgets what was read. Call when R restarts, since its repositories may
+	 * change, and when installed packages change, since the outdated list is
+	 * computed against them.
+	 */
+	reset(): void {
+		this._states.clear();
+	}
+
+	private _index(usePak: boolean, force: boolean): Promise<RepositoryIndex> {
+		const current = this._states.get(usePak);
+		// A forced read does not join an unforced one, which can predate what the user changed.
+		if (current && (force ? current.forced && !current.settled : this._now() < current.expires)) {
+			return current.index;
+		}
+		const state: IndexState = {
+			expires: Infinity,
+			settled: false,
+			forced: force,
+			index: this._fetch(usePak).then(({ index, ttlMs }) => {
+				state.expires = this._now() + ttlMs;
+				state.settled = true;
+				return index;
+			}),
+		};
+		this._states.set(usePak, state);
+		return state.index;
+	}
+
+	/** Runs the helper and resolves with what it found and how long to keep it. */
+	private async _fetch(usePak: boolean): Promise<{ index: RepositoryIndex; ttlMs: number }> {
+		const failed = (outdatedError: string) => ({ packages: new Set<string>(), outdated: new Map<string, string>(), outdatedError });
 		let config: SessionConfig;
 		try {
 			config = (await this._session.evaluate(SESSION_CONFIG_CODE)).result as SessionConfig;
 		} catch (err) {
 			// The session can't answer yet (e.g. it is restarting); ask again on the next check.
 			LOGGER.warn(`Failed to read R repository configuration: ${err}`);
-			return { packages: new Set(), ttlMs: 0 };
+			return { index: failed(String(err)), ttlMs: 0 };
 		}
 		try {
-			const stdout = await runHelper(config.rscript, config.env, `c(${config.config}, list(pak = ${usePak ? 'TRUE' : 'FALSE'}))`);
-			const packages = new Set(stdout.split(/\r?\n/).filter(name => name.length > 0));
-			LOGGER.info(`Found ${packages.size} packages in R repositories`);
-			return { packages, ttlMs: packages.size > 0 ? REFRESH_MS : FAILURE_RETRY_MS };
+			const stdout = await this._runHelper(config.rscript, config.env, `c(${config.config}, list(pak = ${usePak ? 'TRUE' : 'FALSE'}))`);
+			const index = parseRepositoryIndex(stdout);
+			LOGGER.info(`Found ${index.packages.size} packages in R repositories, ${index.outdated.size} installed packages outdated`);
+			if (index.outdatedError !== undefined) {
+				LOGGER.warn(`Failed to list outdated R packages: ${index.outdatedError}`);
+			}
+			const ok = index.packages.size > 0 && index.outdatedError === undefined;
+			return { index, ttlMs: ok ? REFRESH_MS : FAILURE_RETRY_MS };
 		} catch (err) {
 			LOGGER.warn(`Failed to list R repository packages: ${err}`);
-			return { packages: new Set(), ttlMs: FAILURE_RETRY_MS };
+			return { index: failed(String(err)), ttlMs: FAILURE_RETRY_MS };
 		}
 	}
 }
