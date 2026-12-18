@@ -90,6 +90,9 @@ export interface SerializedSessionMetadata {
 
 	/// The ID of the window in which the session was last used.
 	localWindowId: string;
+
+	/// Whether the supervisor suspends the session after the window closes.
+	suspendedOnClose?: boolean;
 }
 
 /**

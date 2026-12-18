@@ -895,6 +895,10 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 		// Replay all the execution entries for the session.
 		const entries = this._executionHistoryService.getExecutionEntries(sessionId);
 		console.replayExecutions(entries);
+
+		// A suspended session has no process to reconnect to.
+		console.showRestoring(session.sessionState === RuntimeState.Suspended ||
+			session.sessionState === RuntimeState.Suspending || !!session.suspendedOnClose);
 	}
 
 	/**
@@ -1174,7 +1178,7 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 		sessionName: string,
 		sessionMetadata: IRuntimeSessionMetadata,
 		runtimeMetadata: ILanguageRuntimeMetadata,
-		activate: boolean): IPositronConsoleInstance {
+		activate: boolean): PositronConsoleInstance {
 		// Create the new Positron console instance.
 		const positronConsoleInstance = this._register(this._instantiationService.createInstance(
 			PositronConsoleInstance,
@@ -2810,10 +2814,21 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 
 		// Trim scrollback now that the batch replay is complete.
 		this.trimScrollback();
+	}
 
-		// Enter the reconnecting state.
-		this.emitStartRuntimeItems(SessionAttachMode.Reconnecting);
-		this.setState(PositronConsoleState.Starting);
+	/**
+	 * Shows a restored session until it attaches: suspended, without actions
+	 * until its session can take them, or reconnecting.
+	 *
+	 * @param suspended Whether the session is suspended.
+	 */
+	showRestoring(suspended: boolean) {
+		if (suspended) {
+			this.setSuspendItem(new RuntimeItemSuspend(generateUuid(), this.suspendedMessage(), this.sessionId, []));
+			this.setState(PositronConsoleState.Suspended);
+		} else {
+			this.emitStartRuntimeItems(SessionAttachMode.Reconnecting);
+		}
 	}
 
 	/**
@@ -3440,7 +3455,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 */
 	private async showSuspended(session: ILanguageRuntimeSession) {
 		this.clearStartingItem();
-		const name = session.dynState.sessionName;
 		const show = (message: string) => {
 			const item = new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [
 				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
@@ -3449,7 +3463,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			this.setSuspendItem(item);
 			return item;
 		};
-		const item = show(localize('positronConsole.suspended', "{0} is suspended. Its data is saved on disk.", name));
+		const item = show(this.suspendedMessage());
 
 		// Add the size of the saved state once the store reports it.
 		const records = await this._suspendStoreService.listSuspendedSessions().catch(() => []);
@@ -3458,10 +3472,16 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			!this._runtimeItems.includes(item)) {
 			return;
 		}
+		const name = this.sessionName;
 		const size = formatBytes(record.diskBytes);
 		show(record.objectCount === 1 ?
 			localize('positronConsole.suspendedSizeOne', "{0} is suspended. Its data is saved on disk (1 object, {1}).", name, size) :
 			localize('positronConsole.suspendedSize', "{0} is suspended. Its data is saved on disk ({1} objects, {2}).", name, record.objectCount, size));
+	}
+
+	/** The message shown while the session is suspended. */
+	private suspendedMessage() {
+		return localize('positronConsole.suspended', "{0} is suspended. Its data is saved on disk.", this.sessionName);
 	}
 
 	/**
@@ -3572,8 +3592,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			this.addRuntimeItemTrace(`Restore failure: ${evt.error.toString()}`);
 		}
 
-		// Remove the item indicating that the runtime is starting.
+		// Remove the item indicating that the runtime is starting or suspended.
 		this.clearStartingItem();
+		this.setSuspendItem(undefined);
 
 		// Add a runtime item indicating the failure.
 		this.addRuntimeItem(new RuntimeItemStartupFailure(
@@ -3610,6 +3631,11 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 						if (!isRestoring(this._session?.restoreProgress)) {
 							this.replaceStartingItem();
 						}
+						break;
+
+					// A restored session thought suspended was running.
+					case PositronConsoleState.Suspended:
+						this.setSuspendItem(undefined);
 						break;
 
 					case PositronConsoleState.Offline:

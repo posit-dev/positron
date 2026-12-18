@@ -13,7 +13,7 @@ import { TestViewsService } from '../../../../test/browser/workbenchTestServices
 import { IViewsService } from '../../../views/common/viewsService.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, LanguageStartupBehavior, RuntimeState } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeSessionService } from '../../../runtimeSession/common/runtimeSessionService.js';
-import { IRuntimeStartupService } from '../../../runtimeStartup/common/runtimeStartupService.js';
+import { IRuntimeStartupService, SerializedSessionMetadata } from '../../../runtimeStartup/common/runtimeStartupService.js';
 import { createTestLanguageRuntimeMetadata, startTestLanguageRuntimeSession } from '../../../runtimeSession/test/common/testRuntimeSessionService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
@@ -24,10 +24,11 @@ import { IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance
 
 describe('Positron - console suspend and resume', () => {
 	let suspendRecords: Partial<IRuntimeSuspendedSessionInfo>[] = [];
+	let restoredSessions: SerializedSessionMetadata[] = [];
 	const ctx = createLightTestContainer()
 		.withRuntimeServices()
 		.stub(IRuntimeStartupService, {
-			getRestoredSessions: () => Promise.resolve([]),
+			getRestoredSessions: async () => restoredSessions,
 			onSessionRestoreFailure: Event.None,
 		})
 		.stub(IRuntimeSuspendStoreService, {
@@ -49,6 +50,7 @@ describe('Positron - console suspend and resume', () => {
 
 	beforeEach(() => {
 		suspendRecords = [];
+		restoredSessions = [];
 		const configService = ctx.instantiationService.get(IConfigurationService) as TestConfigurationService;
 		configService.setUserConfiguration('interpreters.startupBehavior', LanguageStartupBehavior.Auto);
 		// Without a scrollback budget the console trims every item but the newest.
@@ -192,5 +194,33 @@ describe('Positron - console suspend and resume', () => {
 			whileLoading: whileLoading.includes(`${runtime.runtimeName} resuming (200/409MB)`),
 			resumed: consoleText(consoleInstance).includes(`${runtime.runtimeName} resumed.`),
 		}).toEqual({ whileLoading: true, resumed: true });
+	});
+
+	it('shows restored consoles as reconnecting only when their sessions are live', async () => {
+		const restored = (sessionId: string, sessionState: RuntimeState, suspendedOnClose?: boolean): SerializedSessionMetadata => ({
+			sessionName: sessionId,
+			metadata: { sessionId, sessionMode: LanguageRuntimeSessionMode.Console, notebookUri: undefined, createdTimestamp: 0, startReason: 'test', owner: 'user' },
+			sessionState,
+			runtimeMetadata: runtime,
+			workingDirectory: '',
+			hasConsole: true,
+			lastUsed: 0,
+			localWindowId: 'window',
+			suspendedOnClose,
+		});
+		restoredSessions = [restored('live', RuntimeState.Idle), restored('suspended', RuntimeState.Suspended), restored('closed', RuntimeState.Idle, true)];
+
+		const service = ctx.disposables.add(ctx.instantiationService.createInstance(PositronConsoleService));
+		await vi.waitFor(() => expect(service.positronConsoleInstances).toHaveLength(3));
+
+		expect(service.positronConsoleInstances.map(instance => ({
+			state: instance.state,
+			text: consoleText(instance),
+			suspend: suspendItems(instance),
+		}))).toEqual([
+			{ state: PositronConsoleState.Starting, text: 'live reconnecting.', suspend: [] },
+			{ state: PositronConsoleState.Suspended, text: 'suspended is suspended. Its data is saved on disk.', suspend: [{ actions: [], inProgress: false }] },
+			{ state: PositronConsoleState.Suspended, text: 'closed is suspended. Its data is saved on disk.', suspend: [{ actions: [], inProgress: false }] },
+		]);
 	});
 });

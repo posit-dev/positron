@@ -3635,6 +3635,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 					lastUsed: session.lastUsed,
 					isLastActiveConsole: session.sessionId === lastActiveConsoleSessionId,
 					localWindowId: this._localWindowId,
+					suspendedOnClose: suspendOnClose && !!session.checkSuspend,
 				};
 
 				return metadata;
