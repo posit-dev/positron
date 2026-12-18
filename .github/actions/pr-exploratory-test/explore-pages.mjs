@@ -52,13 +52,10 @@ export function rangeText({ from, to }, plain) {
 }
 
 /** A section that starts collapsed behind a full-width button in its heading. */
-export function accordion(id, title, count, body, attrs = '', tip = '') {
-	// A tip puts a small "i" after the title, and its text in a tooltip that also describes the button.
-	const info = tip ? '<span class="info" aria-hidden="true">i</span>' : '';
+export function accordion(id, title, count, body, attrs = '') {
 	return `<section aria-labelledby="${id}-h"${attrs}>
-<h2 id="${id}-h"><button type="button" class="acc" aria-expanded="false" aria-controls="${id}-body"${tip ? ` aria-describedby="${id}-tip"` : ''}><span>${title}${info}<span class="count">${count}</span></span>`
-		+ '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#5A5751" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5l5 5 5-5"/></svg></button>'
-		+ (tip ? `<span class="tip" id="${id}-tip" role="tooltip">${tip}</span>` : '') + '</h2>'
+<h2 id="${id}-h"><button type="button" class="acc" aria-expanded="false" aria-controls="${id}-body"><span>${title}<span class="count">${count}</span></span>`
+		+ '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#5A5751" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5l5 5 5-5"/></svg></button></h2>'
 		+ `\n<div class="acc-body" id="${id}-body" hidden>\n${body}\n</div>\n</section>`;
 }
 

@@ -54,8 +54,6 @@ const TRIGGER = { auto: 'started automatically', explore: 'started by /explore' 
 const HERO_COLOR = { 'fixed-in-pr': '#3B7D4F', 'not-fixed': '#7D7568' };
 const INK = '#2B2A27';
 const SEP = ' &middot; ';
-const HOW_TIP = '<b>How outcomes are counted</b><span>Each finding gets one outcome. Only Fixed before merge counts as a fix.</span>'
-	+ '<span>Fix rate = fixed before merge &divide; known outcomes.</span><span>Not merged, PR open, Undetermined and Already on main are excluded.</span>';
 const PR_ROWS = 20;
 // The PR card's state pill, and what goes before its date.
 const PR_STATE = { merged: ['Merged', ''], open: ['Open', 'opened '], draft: ['Draft', 'opened '], closed: ['Closed', ''] };
@@ -290,7 +288,7 @@ function allBar(s) {
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segments(s)}</div>
 <div class="under" aria-live="polite">${details}${labels}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fitsLabel(o.label, s.counts[o.key], s.total, present.length, split) })), k)}</div>
-</div>`, '', HOW_TIP);
+</div>`);
 }
 
 /** A table row on the shared grid; `head` makes it the column headers. */
@@ -451,7 +449,7 @@ const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean)
 // The browser's copy of the view, so it renders the same markup as the server.
 const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
-	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, TRIGGER, HERO_COLOR, INK, SEP, HOW_TIP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
+	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
 ].join('\n');
 
@@ -463,13 +461,6 @@ const CSS = `
 .bracket.counted{border-bottom:1px solid #B5B1A7}
 .bracket.not-counted{border-bottom:1px solid #E2DED5}
 #out-body{margin-bottom:14px}
-/* The "i" after By outcome: its tooltip shows on hover, keyboard focus or a tap, and lingers briefly so the pointer can reach it. */
-.info{align-self:center;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:-4px;border-radius:50%;border:1px solid #C9C5BB;box-sizing:border-box;font:600 10.5px/1 'IBM Plex Sans',sans-serif;color:#8A857C}
-h2:has(.tip){position:relative}
-.tip{position:absolute;z-index:5;top:calc(100% - 14px);left:0;width:360px;display:flex;flex-direction:column;gap:6px;padding:12px 14px;background:#FBFAF7;border:1px solid #E4E1D9;border-radius:8px;box-shadow:0 4px 14px rgba(43,42,39,.08);font:400 13px/1.5 'IBM Plex Sans',sans-serif;letter-spacing:normal;text-transform:none;color:#3A3833;white-space:normal;visibility:hidden;transition:visibility 0s .15s}
-.tip b{font-weight:600;color:#2B2A27}
-h2:has(.info:hover) .tip,.tip:hover,.acc:focus-visible+.tip,.tip.on{visibility:visible;transition-delay:0s}
-.tip.off{visibility:hidden !important}
 .all .under{min-height:48px}
 /* Direct labels under narrow segments, placed by the script; a leader runs up to the bar. */
 .dl{position:absolute;inset:0;pointer-events:none}.dl[hidden]{display:none}
@@ -814,9 +805,7 @@ if (matchMedia('(hover: hover)').matches) {
 	document.addEventListener('focusin', e => { const a = prLink(e.target); if (a && a.matches('a')) { openCard(a); } });
 	document.addEventListener('focusout', e => { if (prLink(e.target)) { closeSoon(); } });
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); $$('.tip').forEach(t => { t.classList.remove('on'); t.classList.add('off'); }); } });
-document.addEventListener('mouseover', e => { if (e.target.closest?.('.info')) { e.target.closest('h2').querySelector('.tip').classList.remove('off'); } });
-document.addEventListener('focusin', e => { e.target.closest?.('h2')?.querySelector('.tip')?.classList.remove('off'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); } });
 // Moving between weeks keeps the panel; leaving them returns it to the default week.
 document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
 document.addEventListener('mouseout', e => { if (wkOn && weekOfEl(e.target) && !weekOfEl(e.relatedTarget) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
@@ -833,9 +822,7 @@ document.addEventListener('click', e => {
 	const acc = t.closest('.acc');
 	const row = t.closest('.finding .row');
 	const f = t.closest('.filter');
-	// A tap on the "i" shows its tooltip and leaves the section as it is.
-	if (t.closest('.info')) { const tip = t.closest('h2').querySelector('.tip'); tip.classList.remove('off'); tip.classList.toggle('on'); }
-	else if (t.closest('button.wk')) { showInEvidence(t.closest('button.wk').dataset.week); }
+	if (t.closest('button.wk')) { showInEvidence(t.closest('button.wk').dataset.week); }
 	else if (t.closest('.week-chip')) { filter(shown, null); }
 	else if (seg(e)) { toggle($('#ev-h .acc'), true); filter(seg(e).dataset.filter, null); }
 	else if (acc) { toggle(acc, acc.getAttribute('aria-expanded') !== 'true'); }
