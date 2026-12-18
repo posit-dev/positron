@@ -289,12 +289,26 @@ suite('RPackageManager outdated packages', () => {
 		);
 	});
 
-	test('reports nothing outdated, not an error, when the helper fails', async () => {
+	test('rejects, and does not report "not outdated", when the helper fails', async () => {
 		helper.error = new Error('Rscript exited with code 1');
 
-		const metadata = await manager.getPackageMetadata(['dplyr']);
+		await assert.rejects(manager.getPackageMetadata(['dplyr']), /Rscript exited with code 1/);
+	});
 
-		assert.deepStrictEqual([...metadata], [['dplyr', { outdated: false }]]);
+	test('rejects right away when cancelled while the helper runs', async () => {
+		const neverAnswers = new RRepositoryIndex(session, () => new Promise<string>(() => { }));
+		const slowManager = new RPackageManager(session as unknown as RSession, neverAnswers);
+		const metadataCts = new vscode.CancellationTokenSource();
+		const updateAllCts = new vscode.CancellationTokenSource();
+		session.pak = { compatible: true };
+
+		const metadata = slowManager.getPackageMetadata(['dplyr'], metadataCts.token);
+		const updateAll = slowManager.updateAllPackages(updateAllCts.token);
+		setTimeout(() => { metadataCts.cancel(); updateAllCts.cancel(); }, 0);
+
+		await assert.rejects(metadata, vscode.CancellationError);
+		await assert.rejects(updateAll, vscode.CancellationError);
+		assert.deepStrictEqual(session.executed, []);
 	});
 
 	test('uses the same repositories as the installer', async () => {
@@ -377,6 +391,23 @@ suite('RPackageManager outdated packages', () => {
 		assert.deepStrictEqual(
 			{ first, unchanged, updated, removed, metadata: [...metadata] },
 			{ first: 1, unchanged: 1, updated: 2, removed: 3, metadata: [['dplyr', { outdated: false }]] },
+		);
+	});
+
+	test('runs the helper again when the index was read before the first package list', async () => {
+		session.installed = { dplyr: '1.0.0' };
+		// The missing-packages check reads the index at startup.
+		await manager.filterAvailable(['dplyr']);
+		// install.packages("dplyr") typed in the console, before the pane lists packages.
+		session.installed = { dplyr: '2.0.0' };
+		helper.outdated = [];
+
+		await manager.getPackages();
+		const metadata = await manager.getPackageMetadata(['dplyr']);
+
+		assert.deepStrictEqual(
+			{ helperRuns: helperRuns.length, metadata: [...metadata] },
+			{ helperRuns: 2, metadata: [['dplyr', { outdated: false }]] },
 		);
 	});
 

@@ -150,6 +150,8 @@ describe('RRepositoryIndex', () => {
 		['the helper fails', (run: Deferred) => run.reject(new Error('Rscript exited with code 1'))],
 		['the output is malformed', (run: Deferred) => run.resolve('positron-repo-index\t1\navailable\tdplyr\n')],
 		['the outdated check fails', (run: Deferred) => run.resolve('positron-repo-index\t1\navailable\tdplyr\noutdated-error\tboom\npositron-repo-index-end\n')],
+		// What unreachable repositories give: R warns and returns an empty index.
+		['the repositories offer no packages', (run: Deferred) => run.resolve('positron-repo-index\t1\npositron-repo-index-end\n')],
 	])('rejects the outdated check when %s, and retries after 5 minutes', async (_name, fail) => {
 		const { index, runs, clock, nextRun } = setup();
 		const first = index.outdated(false, false);
@@ -165,19 +167,6 @@ describe('RRepositoryIndex', () => {
 		(await nextRun(2)).resolve(helperOutput(['dplyr'], [['dplyr', '2.0.0']]));
 
 		expect(await retry).toEqual(new Map([['dplyr', '2.0.0']]));
-	});
-
-	it('reports nothing outdated, not an error, when the repositories offer no packages, and retries after 5 minutes', async () => {
-		const { index, runs, clock, nextRun } = setup();
-		const first = index.outdated(false, false);
-		(await nextRun(1)).resolve(helperOutput([]));
-		expect(await first).toEqual(new Map());
-
-		clock.now = 5 * MINUTE_MS;
-		void index.outdated(false, false);
-		await nextRun(2);
-
-		expect(runs).toHaveLength(2);
 	});
 
 	it('asks again on the next check when the session cannot report its configuration', async () => {

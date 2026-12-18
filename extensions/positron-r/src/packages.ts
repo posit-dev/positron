@@ -6,7 +6,6 @@
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
-import { LOGGER } from './extension';
 import { resolveRRepositoryUrl } from './packageRepository';
 import { RMetadataExtra } from './r-installation';
 import { RRepositoryIndex } from './repositoryIndex';
@@ -57,7 +56,8 @@ export class RPackageManager {
 
 		// The console, renv or a failed install can change packages: the outdated list is then stale.
 		const signature = JSON.stringify(result.map(pkg => [pkg.id, pkg.version, pkg.environmentVersion]));
-		if (this._installedSignature !== undefined && this._installedSignature !== signature) {
+		// The first list counts as a change: the missing-packages check can read the index before it.
+		if (this._installedSignature !== signature) {
 			this._repositoryIndex.reset();
 		}
 		this._installedSignature = signature;
@@ -69,6 +69,8 @@ export class RPackageManager {
 	 * A helper R process runs `utils::old.packages()` against the repositories
 	 * the installer uses, so the session never waits on the network and the
 	 * version comparison keeps R's `numeric_version` semantics.
+	 * Rejects when the check failed, so that "not known" is never reported
+	 * as "not outdated".
 	 * @param packageNames Names of installed R packages to look up
 	 * @param token Optional cancellation token
 	 * @param options Set `forceRefresh` to read the repositories again
@@ -81,7 +83,10 @@ export class RPackageManager {
 		if (token?.isCancellationRequested) {
 			throw new vscode.CancellationError();
 		}
-		const outdated = await this._getOutdatedVersions(options?.forceRefresh === true);
+		const outdated = await raceCancellation(
+			this._repositoryIndex.outdated(await this._usePak(), options?.forceRefresh === true),
+			token,
+		);
 
 		const metadata = new Map<string, Partial<positron.LanguageRuntimePackage>>();
 		for (const name of packageNames) {
@@ -119,19 +124,6 @@ export class RPackageManager {
 		token?: vscode.CancellationToken,
 	): Promise<Partial<positron.LanguageRuntimePackage> | undefined> {
 		return this._callMethod<Partial<positron.LanguageRuntimePackage> | undefined>('pkg_detail', token, name) ?? undefined;
-	}
-
-	/**
-	 * Swallows errors: outdated state repopulates on the next refresh, and
-	 * the package list stays usable.
-	 */
-	private async _getOutdatedVersions(force: boolean): Promise<Map<string, string>> {
-		try {
-			return await this._repositoryIndex.outdated(await this._usePak(), force);
-		} catch (err) {
-			LOGGER.warn(`Failed to fetch outdated R package list: ${err}`);
-			return new Map();
-		}
 	}
 
 	/**
@@ -258,10 +250,7 @@ export class RPackageManager {
 
 			if (method === 'pak') {
 				// It installs, so read the repositories again rather than trust the cached list.
-				const outdated = await this._repositoryIndex.outdated(true, true);
-				if (token?.isCancellationRequested) {
-					throw new vscode.CancellationError();
-				}
+				const outdated = await raceCancellation(this._repositoryIndex.outdated(true, true), token);
 				if (outdated.size > 0) {
 					const pkgVector = this._formatRVector([...outdated.keys()]);
 					await this._execute(`pak::pkg_install(${pkgVector}, ask = FALSE)`, token);
@@ -706,4 +695,15 @@ export class RPackageManager {
 				});
 		});
 	}
+}
+
+/** Rejects with a `CancellationError` as soon as `token` is cancelled; `promise` itself keeps running. */
+function raceCancellation<T>(promise: Promise<T>, token?: vscode.CancellationToken): Promise<T> {
+	if (!token) {
+		return promise;
+	}
+	return new Promise<T>((resolve, reject) => {
+		const listener = token.onCancellationRequested(() => reject(new vscode.CancellationError()));
+		promise.then(resolve, reject).finally(() => listener.dispose());
+	});
 }

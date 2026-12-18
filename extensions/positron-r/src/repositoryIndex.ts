@@ -16,7 +16,7 @@ const HELPER_TIMEOUT_MS = 5 * 60 * 1000;
 /** How long a successfully read index is used before reading it again. */
 const REFRESH_MS = 60 * 60 * 1000;
 
-/** How long to wait before retrying after the helper finds no packages. */
+/** How long to wait before reading again after a read that failed or found no packages. */
 const FAILURE_RETRY_MS = 5 * 60 * 1000;
 
 const HELPER_SCRIPT = path.join(EXTENSION_ROOT_DIR, 'resources', 'scripts', 'list-repo-packages.R');
@@ -175,12 +175,15 @@ export class RRepositoryIndex {
 		try {
 			const stdout = await this._runHelper(config.rscript, config.env, `c(${config.config}, list(pak = ${usePak ? 'TRUE' : 'FALSE'}))`);
 			const index = parseRepositoryIndex(stdout);
+			if (index.packages.size === 0) {
+				// Unreachable repositories give an empty index, not an error.
+				index.outdatedError ??= 'The repositories offered no packages';
+			}
 			LOGGER.info(`Found ${index.packages.size} packages in R repositories, ${index.outdated.size} installed packages outdated`);
 			if (index.outdatedError !== undefined) {
 				LOGGER.warn(`Failed to list outdated R packages: ${index.outdatedError}`);
 			}
-			const ok = index.packages.size > 0 && index.outdatedError === undefined;
-			return { index, ttlMs: ok ? REFRESH_MS : FAILURE_RETRY_MS };
+			return { index, ttlMs: index.outdatedError === undefined ? REFRESH_MS : FAILURE_RETRY_MS };
 		} catch (err) {
 			LOGGER.warn(`Failed to list R repository packages: ${err}`);
 			return { index: failed(String(err)), ttlMs: FAILURE_RETRY_MS };

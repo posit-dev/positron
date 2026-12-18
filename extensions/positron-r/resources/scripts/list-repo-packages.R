@@ -37,18 +37,21 @@ ap <- utils::available.packages(contriburl = utils::contrib.url(repos, type = cf
 
 outdated_error <- NULL
 old <- tryCatch(
-  utils::old.packages(lib.loc = cfg$lib, available = ap),
+  {
+    old <- utils::old.packages(lib.loc = cfg$lib, available = ap)
+    if (!is.null(old)) {
+      # Same filter as Ark's pkg_outdated_result(): R >= 4.6 also reports
+      # rebuilds of the installed version.
+      newer <- package_version(old[, "ReposVer"]) > package_version(old[, "Installed"])
+      old <- old[newer, , drop = FALSE]
+    }
+    old
+  },
   error = function(e) {
     outdated_error <<- conditionMessage(e)
     NULL
   }
 )
-if (!is.null(old)) {
-  # Same filter as Ark's pkg_outdated_result(): R >= 4.6 also reports rebuilds
-  # of the installed version.
-  newer <- package_version(old[, "ReposVer"]) > package_version(old[, "Installed"])
-  old <- old[newer, , drop = FALSE]
-}
 
 writeLines(c(
   "positron-repo-index\t1",

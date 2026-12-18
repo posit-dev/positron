@@ -1217,7 +1217,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 	 */
 	private async _snapshotOutdatedStage(
 		packageManager: {
-			getPackageMetadata?: (packageNames: string[], token?: CancellationToken) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
+			getPackageMetadata?: (packageNames: string[], token?: CancellationToken, options?: IPackageMetadataOptions) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
 		},
 		visiblePackages: readonly ILanguageRuntimePackage[],
 		anchorByName: Map<string, PackageMetadataAnchor>,
@@ -1244,7 +1244,8 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 			let outcome: { map: Map<string, Partial<ILanguageRuntimePackage>> | undefined } | undefined;
 			try {
 				outcome = await raceTimeout(
-					packageManager.getPackageMetadata!(packagesToFetch.map((pkg) => pkg.name), cts.token)
+					// 'fresh' promises a repository query, so the runtime must not answer from its own cache.
+					packageManager.getPackageMetadata!(packagesToFetch.map((pkg) => pkg.name), cts.token, { forceRefresh: fetchAll })
 						.then((map) => ({ map })),
 					deadline - Date.now(),
 					() => cts.cancel(),

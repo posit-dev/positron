@@ -59,7 +59,7 @@ test.describe('Packages Pane: outdated R packages', {
 		await console.waitForConsoleContents('fixture removed');
 	});
 
-	test('R - Shows an update from a local repository and keeps the console free', async function ({ app, r: _r }) {
+	test('R - Shows an update from a local repository after Refresh', async function ({ app, r: _r }) {
 		const { console, packages } = app.workbench;
 
 		await test.step('Use a library and a repository made for this session', async () => {
@@ -67,13 +67,8 @@ test.describe('Packages Pane: outdated R packages', {
 			await console.waitForConsoleContents('fixture ready', { timeout: 60000 });
 		});
 
-		await test.step('Refresh: the console accepts input right away', async () => {
+		await test.step('Refresh shows the update', async () => {
 			await packages.clickRefreshPackagesButton();
-			await console.executeCode('R', 'cat("console", "free")');
-			await console.waitForConsoleContents('console free');
-		});
-
-		await test.step('The pane shows the update', async () => {
 			await packages.searchPackages('pkgoutdated');
 			await packages.expectPackageVersion('pkgoutdated', '1.0.0');
 			await packages.expectUpdateAvailable('pkgoutdated');

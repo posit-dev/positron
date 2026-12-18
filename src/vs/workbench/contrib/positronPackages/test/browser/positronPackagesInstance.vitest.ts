@@ -1051,6 +1051,8 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			});
 			// The caller never has to ask twice: a cold cache is filled here.
 			expect(getVulnerabilities).toHaveBeenCalledTimes(1);
+			// 'fresh' is only true if the runtime did not answer from its own cache.
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: true });
 		});
 
 		it('re-reads the installed list on every call, so a package installed outside Positron appears', async () => {

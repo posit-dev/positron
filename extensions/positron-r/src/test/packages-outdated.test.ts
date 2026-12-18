@@ -186,9 +186,12 @@ suite('Outdated packages', () => {
 			const helperStillWaiting = !settled;
 			release();
 
+			// An unreachable repository is a failed check, not "nothing is outdated".
+			const outcome = await outdated.then(() => 'answered', () => 'failed');
+
 			assert.deepStrictEqual(
-				{ consoleReturned, helperStillWaiting, outdated: await outdated },
-				{ consoleReturned: 2, helperStillWaiting: true, outdated: { pkgnewer: undefined } },
+				{ consoleReturned, helperStillWaiting, outcome },
+				{ consoleReturned: 2, helperStillWaiting: true, outcome: 'failed' },
 			);
 		} finally {
 			release();
