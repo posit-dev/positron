@@ -15,7 +15,7 @@ import { ExtHostRuntimeClientInstance } from './extHostClientInstance.js';
 import { ExtensionIdentifier, IExtensionDescription } from '../../../../platform/extensions/common/extensions.js';
 import { isUriComponents, URI, UriComponents } from '../../../../base/common/uri.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
-import { IPackageRepositoryRequest, IPackageRepositoryResponse, IRuntimeSessionMetadata, reviveRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IPackageMetadataOptions, IPackageRepositoryRequest, IPackageRepositoryResponse, IRuntimeSessionMetadata, reviveRuntimeSessionMetadata } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
@@ -881,6 +881,7 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 	async $getPackageMetadata(
 		handle: number,
 		packageNames: string[],
+		options: IPackageMetadataOptions | undefined,
 		token: CancellationToken,
 	): Promise<Record<string, Partial<positron.LanguageRuntimePackage>> | undefined> {
 		const packageManager = this.getPackageManagerOrThrow(handle, 'get package metadata');
@@ -888,7 +889,7 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 		if (!packageManager.getPackageMetadata) {
 			return undefined;
 		}
-		const result = await packageManager.getPackageMetadata(packageNames, token);
+		const result = await packageManager.getPackageMetadata(packageNames, token, options);
 		if (!result) {
 			return undefined;
 		}

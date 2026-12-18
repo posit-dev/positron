@@ -8,6 +8,7 @@ import * as Sinon from 'sinon';
 import * as vscode from 'vscode';
 import * as positron from 'positron';
 import { RPackageManager } from '../packages';
+import { RRepositoryIndex } from '../repositoryIndex';
 import { RSession } from '../session';
 
 // Button labels. vscode.l10n.t returns the source string when no bundle is
@@ -33,16 +34,35 @@ class FakeRSession {
 	readonly executed: string[] = [];
 	/** R code passed to evaluate(), in order. */
 	readonly evaluated: string[] = [];
+	/** RPC methods passed to callMethod(), in order. */
+	readonly called: string[] = [];
+	/** Installed packages that pkg_list reports, as name -> version. */
+	installed: Record<string, string> = {};
 	invalidateCount = 0;
 
 	async packageVersion(pkgName: string): Promise<{ compatible: boolean } | null> {
 		return pkgName === 'pak' ? this.pak : null;
 	}
 
-	async evaluate(code: string): Promise<{ result: boolean }> {
+	async evaluate(code: string): Promise<positron.EvalResult> {
 		this.evaluated.push(code);
-		return { result: this.isRenv };
+		if (code.includes('renv::project()')) {
+			return { result: this.isRenv, output: '' };
+		}
+		return { result: { rscript: 'Rscript', env: {}, config: 'list()' }, output: '' };
 	}
+
+	async callMethod(method: string): Promise<positron.LanguageRuntimePackage[] | null> {
+		this.called.push(method);
+		if (method !== 'pkg_list') {
+			return null;
+		}
+		return Object.entries(this.installed).map(([name, version]) => (
+			{ id: `${name}-${version}`, name, displayName: name, version }
+		));
+	}
+
+	async executeSilently(): Promise<void> { }
 
 	execute(code: string, id: string): void {
 		this.executed.push(code);
@@ -206,6 +226,235 @@ suite('RPackageManager renv detection', () => {
 		assert.deepStrictEqual(
 			session.executed,
 			['renv::install(c("dplyr"), prompt = FALSE)'],
+		);
+	});
+});
+
+suite('RPackageManager outdated packages', () => {
+	let sandbox: Sinon.SinonSandbox;
+	let session: FakeRSession;
+	let manager: RPackageManager;
+	let installer: 'auto' | 'pak' | 'base';
+	/** What the fake helper prints, or the error it fails with. */
+	let helper: { outdated: Array<[string, string]>; error?: Error };
+	/** The configuration of each helper run, in order. */
+	let helperRuns: string[];
+
+	const DPLYR: Array<[string, string]> = [['dplyr', '2.0.0']];
+
+	function makeManager(sess: FakeRSession): RPackageManager {
+		const index = new RRepositoryIndex(sess, async (_rscript, _env, config) => {
+			helperRuns.push(config);
+			if (helper.error) {
+				throw helper.error;
+			}
+			return [
+				'positron-repo-index\t1',
+				'available\tdplyr',
+				'available\ttidyr',
+				...helper.outdated.map(([name, version]) => `outdated\t${name}\t${version}`),
+				'positron-repo-index-end',
+			].join('\n');
+		});
+		return new RPackageManager(sess as unknown as RSession, index);
+	}
+
+	setup(() => {
+		sandbox = Sinon.createSandbox();
+		session = new FakeRSession();
+		installer = 'auto';
+		helper = { outdated: DPLYR };
+		helperRuns = [];
+		manager = makeManager(session);
+
+		sandbox.stub(vscode.workspace, 'getConfiguration').returns({
+			get: (key: string, def?: unknown) => key === 'installer' ? installer : key === 'renvAutoSnapshot' ? false : def,
+		} as unknown as vscode.WorkspaceConfiguration);
+		sandbox.stub(vscode.window, 'showInformationMessage').resolves(undefined);
+	});
+
+	teardown(() => sandbox.restore());
+
+	test('reports outdated packages from the helper and never calls pkg_outdated', async () => {
+		const metadata = await manager.getPackageMetadata(['dplyr', 'tidyr']);
+
+		assert.deepStrictEqual(
+			{ metadata: [...metadata], rpc: session.called, executed: session.executed, helperRuns: helperRuns.length },
+			{
+				metadata: [['dplyr', { outdated: true, latestVersion: '2.0.0' }], ['tidyr', { outdated: false }]],
+				rpc: [],
+				executed: [],
+				helperRuns: 1,
+			},
+		);
+	});
+
+	test('rejects, and does not report "not outdated", when the helper fails', async () => {
+		helper.error = new Error('Rscript exited with code 1');
+
+		await assert.rejects(manager.getPackageMetadata(['dplyr']), /Rscript exited with code 1/);
+	});
+
+	test('rejects right away when cancelled while the helper runs', async () => {
+		const neverAnswers = new RRepositoryIndex(session, () => new Promise<string>(() => { }));
+		const slowManager = new RPackageManager(session as unknown as RSession, neverAnswers);
+		const metadataCts = new vscode.CancellationTokenSource();
+		const updateAllCts = new vscode.CancellationTokenSource();
+		session.pak = { compatible: true };
+
+		const metadata = slowManager.getPackageMetadata(['dplyr'], metadataCts.token);
+		const updateAll = slowManager.updateAllPackages(updateAllCts.token);
+		setTimeout(() => { metadataCts.cancel(); updateAllCts.cancel(); }, 0);
+
+		await assert.rejects(metadata, vscode.CancellationError);
+		await assert.rejects(updateAll, vscode.CancellationError);
+		assert.deepStrictEqual(session.executed, []);
+	});
+
+	test('uses the same repositories as the installer', async () => {
+		const scenarios: Array<{ installer: 'auto' | 'pak' | 'base'; pak: boolean; isRenv: boolean }> = [
+			{ installer: 'auto', pak: true, isRenv: false },
+			{ installer: 'auto', pak: false, isRenv: false },
+			{ installer: 'base', pak: true, isRenv: false },
+			{ installer: 'auto', pak: true, isRenv: true },
+		];
+
+		for (const scenario of scenarios) {
+			installer = scenario.installer;
+			const sess = new FakeRSession();
+			sess.pak = scenario.pak ? { compatible: true } : null;
+			sess.isRenv = scenario.isRenv;
+			await makeManager(sess).getPackageMetadata(['dplyr']);
+		}
+
+		assert.deepStrictEqual(helperRuns, [
+			'c(list(), list(pak = TRUE))',
+			'c(list(), list(pak = FALSE))',
+			'c(list(), list(pak = FALSE))',
+			'c(list(), list(pak = FALSE))',
+		]);
+	});
+
+	test('uses the cached list for background checks and a new index for Refresh', async () => {
+		await manager.getPackageMetadata(['dplyr']);
+		await manager.getPackageMetadata(['dplyr']);
+		await manager.getPackageMetadata(['dplyr'], undefined, { forceRefresh: false });
+		const cachedRuns = helperRuns.length;
+
+		helper.outdated = [];
+		const refreshed = await manager.getPackageMetadata(['dplyr'], undefined, { forceRefresh: true });
+
+		assert.deepStrictEqual(
+			{ cachedRuns, runs: helperRuns.length, refreshed: [...refreshed] },
+			{ cachedRuns: 1, runs: 2, refreshed: [['dplyr', { outdated: false }]] },
+		);
+	});
+
+	test('clears the outdated list after install, update, update all and uninstall', async () => {
+		const operations: Array<[string, () => Promise<void>]> = [
+			['install', () => manager.installPackages([{ name: 'tidyr' }])],
+			['update', () => manager.updatePackages([{ name: 'dplyr' }])],
+			['updateAll', () => manager.updateAllPackages()],
+			['uninstall', () => manager.uninstallPackages(['tidyr'])],
+		];
+
+		const runsAfter: Array<[string, number]> = [];
+		await manager.getPackageMetadata(['dplyr']);
+		for (const [name, operation] of operations) {
+			const before = helperRuns.length;
+			await operation();
+			await manager.getPackageMetadata(['dplyr']);
+			runsAfter.push([name, helperRuns.length - before]);
+		}
+
+		assert.deepStrictEqual(runsAfter, [['install', 1], ['update', 1], ['updateAll', 1], ['uninstall', 1]]);
+	});
+
+	test('runs the helper again when installed packages changed outside Positron', async () => {
+		const helperRunsAfterRefresh = async () => {
+			await manager.getPackages();
+			await manager.getPackageMetadata(['dplyr']);
+			return helperRuns.length;
+		};
+
+		session.installed = { dplyr: '1.0.0', tidyr: '1.3.0' };
+		const first = await helperRunsAfterRefresh();
+		const unchanged = await helperRunsAfterRefresh();
+		// For example install.packages("dplyr") typed in the console.
+		session.installed = { dplyr: '2.0.0', tidyr: '1.3.0' };
+		helper.outdated = [];
+		const updated = await helperRunsAfterRefresh();
+		const metadata = await manager.getPackageMetadata(['dplyr']);
+		session.installed = { dplyr: '2.0.0' };
+		const removed = await helperRunsAfterRefresh();
+
+		assert.deepStrictEqual(
+			{ first, unchanged, updated, removed, metadata: [...metadata] },
+			{ first: 1, unchanged: 1, updated: 2, removed: 3, metadata: [['dplyr', { outdated: false }]] },
+		);
+	});
+
+	test('runs the helper again when the index was read before the first package list', async () => {
+		session.installed = { dplyr: '1.0.0' };
+		// The missing-packages check reads the index at startup.
+		await manager.filterAvailable(['dplyr']);
+		// install.packages("dplyr") typed in the console, before the pane lists packages.
+		session.installed = { dplyr: '2.0.0' };
+		helper.outdated = [];
+
+		await manager.getPackages();
+		const metadata = await manager.getPackageMetadata(['dplyr']);
+
+		assert.deepStrictEqual(
+			{ helperRuns: helperRuns.length, metadata: [...metadata] },
+			{ helperRuns: 2, metadata: [['dplyr', { outdated: false }]] },
+		);
+	});
+
+	test('Update All with pak installs the outdated packages of a new index and never calls pkg_outdated', async () => {
+		session.pak = { compatible: true };
+		await manager.getPackageMetadata(['dplyr']);
+		helper.outdated = [['dplyr', '2.1.0'], ['tidyr', '1.4.0']];
+
+		await manager.updateAllPackages();
+
+		assert.deepStrictEqual(
+			{ executed: session.executed, rpc: session.called, helperRuns },
+			{
+				executed: ['pak::pkg_install(c("dplyr", "tidyr"), ask = FALSE)'],
+				rpc: [],
+				helperRuns: ['c(list(), list(pak = TRUE))', 'c(list(), list(pak = TRUE))'],
+			},
+		);
+	});
+
+	test('Update All with pak installs nothing when nothing is outdated', async () => {
+		session.pak = { compatible: true };
+		helper.outdated = [];
+
+		await manager.updateAllPackages();
+
+		assert.deepStrictEqual(session.executed, []);
+	});
+
+	test('Update All with pak fails, and installs nothing, when the outdated check fails', async () => {
+		session.pak = { compatible: true };
+		helper.error = new Error('Rscript exited with code 1');
+
+		await assert.rejects(manager.updateAllPackages(), /Rscript exited with code 1/);
+
+		assert.deepStrictEqual(session.executed, []);
+	});
+
+	test('Update All with base R and with renv still updates in the console without the helper', async () => {
+		await manager.updateAllPackages();
+		const renvSession = new FakeRSession();
+		renvSession.isRenv = true;
+		await makeManager(renvSession).updateAllPackages();
+
+		assert.deepStrictEqual(
+			{ base: session.executed, renv: renvSession.executed, rpc: [...session.called, ...renvSession.called], helperRuns },
+			{ base: ['update.packages(ask = FALSE)'], renv: ['renv::update(prompt = FALSE)'], rpc: [], helperRuns: [] },
 		);
 	});
 });
