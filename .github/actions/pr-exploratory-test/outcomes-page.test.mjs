@@ -91,7 +91,7 @@ test('the bar has one linked segment per outcome present, in palette order', () 
 	assert.match(bar, /class="seg o-fixed-later fit"[^>]*><span class="cnt">1<\/span><span class="lbl">Fixed after merge<\/span>/);
 	assert.match(bar, /class="seg o-pending nc fit g2"/);
 	assert.doesNotMatch(bar, /title=/);
-	assert.match(text(section(html, 'out-h')), /^ ?id="out-h"> By outcome 3 fixed ~ 0 filed as issues ~ 0 not fixed \? How outcomes are counted Known outcomes 3 Excluded from fix rate 1 /);
+	assert.match(text(section(html, 'out-h')), /^ ?id="out-h"> By outcome i 3 fixed ~ 0 filed as issues ~ 0 not fixed ~ 1 excluded How outcomes are counted Each finding gets one outcome\. .* are excluded\. Known outcomes 3 Excluded from fix rate 1 /);
 });
 
 test('the row under the bar holds the hover details over a key of the segments whose label didn\'t fit', () => {
@@ -423,15 +423,13 @@ test('a fix that didn\'t hold counts like any finding and is tagged on its row',
 	assert.match(text(section(html, 'ev-h')), /Already on main 1/);
 });
 
-test('the ? opens how each finding is checked, in decideOutcome\'s order, and is kept across range changes', () => {
+test('an i after By outcome explains how outcomes are counted, without toggling the section', () => {
 	const html = render(today);
-	assert.match(html, /<div class="out-how"><button type="button" class="how" aria-expanded="false" aria-controls="how"><span class="how-i" aria-hidden="true">\?<\/span>How outcomes are counted<\/button><\/div>/);
-	const panel = html.match(/<div class="how-panel" id="how" hidden>[\s\S]*?<\/ol><\/div>/)[0];
-	const steps = [...panel.matchAll(/<li><span class="step">(\d)<\/span><span class="outs">(.*?)<\/span><\/span><span>/g)].map(m => `${m[1]} ${m[2].replace(/<[^>]+>/g, ' ').trim().replace(/\s+/g, ' ')}`);
-	assert.deepEqual(steps, ['1 Already on main', '2 PR open', '3 Fixed before merge', '4 Fixed after merge', '5 Filed as issue', '6 Won\'t fix', '7 Not merged', '8 Unclear No files named', '9 Not fixed']);
-	assert.doesNotMatch(panel, /Outcomes can move later/);
-	assert.match(html, /let howOpen = false;/);
-	assert.match(html, /setHow\(howOpen\);/);
+	assert.match(html, /<h2 id="out-h"><button type="button" class="acc" aria-expanded="false" aria-controls="out-body" aria-describedby="out-tip"><span>By outcome<span class="info" aria-hidden="true">i<\/span><span class="count">/);
+	assert.match(html, /<\/button><span class="tip" id="out-tip" role="tooltip"><b>How outcomes are counted<\/b><span>Each finding gets one outcome\. Only Fixed before merge counts as a fix\.<\/span><span>Fix rate = fixed before merge &divide; known outcomes\.<\/span><span>Not merged, PR open, Undetermined and Already on main are excluded\.<\/span><\/span><\/h2>/);
+	assert.match(html, /\.info\{[^}]*width:16px;height:16px;[^}]*border:1px solid #C9C5BB;[^}]*font:600 10\.5px\/1 [^}]*color:#8A857C\}/);
+	assert.match(html, /if \(t\.closest\('\.info'\)\) \{[^}]*tip\.classList\.toggle\('on'\); \}\n\telse if/);
+	assert.doesNotMatch(html, /class="how"|class="how-panel"|how-steps|setHow|aria-describedby="ev-tip"/);
 });
 
 test('a didn\'t-ship row says why', () => {
@@ -453,7 +451,6 @@ test('the evidence filters leave out empty groups, and findings are grouped in p
 	assert.match(unsure, /<span class="why">Unclear<\/span>/);
 	assert.match(unsure, /<span class="why">No files named<\/span>/);
 	assert.match(unsure, /<dt>Outcome<\/dt><dd>No files named<\/dd>/);
-	assert.match(unsure, /<ol class="how-steps"[\s\S]*?<i class="o-unclear" aria-hidden="true"><\/i>Unclear<\/span><span><i class="o-no-paths" aria-hidden="true"><\/i>No files named/);
 	assert.match(html, /\.brief\{font-size:13px;color:#7A766F\}/);
 	const filed = render([row('fixed-in-pr'), row('filed-issue'), row('not-fixed'), row('pending')]);
 	assert.match(text(section(filed, 'ev-h')), /All 4 Fixed 1 Filed as issue 1 Not fixed 1 PR open 1 Expand all/);

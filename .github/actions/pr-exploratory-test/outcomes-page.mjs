@@ -50,21 +50,12 @@ const DECIDED_BY = {
 // Why a finding wasn't merged, on its evidence row.
 const SHIP_REASON = { 'closed-unmerged': 'PR closed', 'dropped': 'Change dropped' };
 // The checks each finding goes through, in decideOutcome's order, behind the ? next to the bar's heading.
-const STEPS = [
-	[['on-main'], 'Does the finding reproduce on main without the PR? Then the PR didn\'t cause it, so it isn\'t counted. Two cases still count: a commit on the PR fixed it (its row says Already on main), or it is the bug the PR was meant to fix (its row says Fix didn\'t hold).'],
-	[['pending'], 'Is the PR still open? Then nothing is decided yet. It\'s checked again on the next build.'],
-	[['fixed-in-pr'], 'Did the PR merge with commits pushed after the /explore run? The model reads that diff against the finding and decides whether it fixes it.'],
-	[['fixed-later'], 'After the PR merged or closed, did a commit on main change the files the finding names, and does the model judge it a fix? Or was the finding\'s issue closed as completed?'],
-	[['filed-issue'], 'Was an issue opened after the run that matches the finding (confirmed by the model) and is still open?'],
-	[['wont-fix'], 'Was the matching issue closed as not planned? Then the team chose not to fix it. It still counts.'],
-	[['didnt-ship'], 'Did the PR close without merging, or merge without the code the finding is about? Then it never reached main, so it isn\'t counted.'],
-	[['unclear', 'no-paths'], 'A check failed or the model couldn\'t decide: Unclear. The finding names no files, so main can\'t be searched: No files named.'],
-	[['not-fixed'], 'None of the above, and the PR has merged: no fix was found.'],
-];
 const TRIGGER = { auto: 'started automatically', explore: 'started by /explore' };
 const HERO_COLOR = { 'fixed-in-pr': '#3B7D4F', 'not-fixed': '#7D7568' };
 const INK = '#2B2A27';
 const SEP = ' &middot; ';
+const HOW_TIP = '<b>How outcomes are counted</b><span>Each finding gets one outcome. Only Fixed before merge counts as a fix.</span>'
+	+ '<span>Fix rate = fixed before merge &divide; known outcomes.</span><span>Not merged, PR open, Undetermined and Already on main are excluded.</span>';
 const PR_ROWS = 20;
 // The PR card's state pill, and what goes before its date.
 const PR_STATE = { merged: ['Merged', ''], open: ['Open', 'opened '], draft: ['Draft', 'opened '], closed: ['Closed', ''] };
@@ -294,22 +285,12 @@ function allBar(s) {
 	}).join('');
 	// The script places these under their segments; without it the key names them instead.
 	const labels = `<div class="dl" aria-hidden="true" hidden>${present.map(o => `<span class="dll" data-key="${o.key}"><i class="ldr"></i><span class="dlt">${o.label}</span></span>`).join('')}</div>`;
-	const summary = `${s.fixed} fixed${SEP}${s.counts['filed-issue']} filed as issue${s.counts['filed-issue'] === 1 ? '' : 's'}${SEP}${s.counts['not-fixed'] + s.counts['wont-fix']} not fixed`;
-	return accordion('out', 'By outcome', summary, `<div class="out-how"><button type="button" class="how" aria-expanded="false" aria-controls="how"><span class="how-i" aria-hidden="true">?</span>How outcomes are counted</button></div>
-${howPanel()}
-<div class="all" style="grid-template-columns:${columns}">
+	const summary = `${s.fixed} fixed${SEP}${s.counts['filed-issue']} filed as issue${s.counts['filed-issue'] === 1 ? '' : 's'}${SEP}${s.counts['not-fixed'] + s.counts['wont-fix']} not fixed${SEP}${s.notCounted} excluded`;
+	return accordion('out', 'By outcome', summary, `<div class="all" style="grid-template-columns:${columns}">
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segments(s)}</div>
 <div class="under" aria-live="polite">${details}${labels}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fitsLabel(o.label, s.counts[o.key], s.total, present.length, split) })), k)}</div>
-</div>`);
-}
-
-/** How each finding is checked, behind the ? next to the heading. */
-function howPanel() {
-	const label = key => OUTCOMES.find(o => o.key === key).label;
-	const steps = STEPS.map(([keys, q], i) => `<li><span class="step">${i + 1}</span><span class="outs">${keys.map(k => `<span><i class="o-${k}" aria-hidden="true"></i>${label(k)}</span>`).join('')}</span><span>${escapeHtml(q)}</span></li>`).join('');
-	return `<div class="how-panel" id="how" hidden><div class="muted-line">Each time the report is built, every finding is checked against GitHub, in this order. The first check that matches decides its outcome.</div>
-<ol class="how-steps" role="list">${steps}</ol></div>`;
+</div>`, '', HOW_TIP);
 }
 
 /** A table row on the shared grid; `head` makes it the column headers. */
@@ -468,9 +449,9 @@ export function renderView(rows, { range }) {
 const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, howPanel, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
-	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, STEPS, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
+	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, TRIGGER, HERO_COLOR, INK, SEP, HOW_TIP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
 ].join('\n');
 
@@ -482,10 +463,13 @@ const CSS = `
 .bracket.counted{border-bottom:1px solid #B5B1A7}
 .bracket.not-counted{border-bottom:1px solid #E2DED5}
 #out-body{margin-bottom:14px}
-.out-how{display:flex;justify-content:flex-end}
-.how{width:auto;height:auto;gap:8px;border:0;border-radius:4px;padding:2px 0;font:400 13px 'IBM Plex Sans',sans-serif;color:#5A5751}
-.how .how-i{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #C9C5BB;font-weight:600;font-size:11px}
-.how:hover,.how[aria-expanded=true]{background:transparent;color:#2B2A27}.how:hover .how-i,.how[aria-expanded=true] .how-i{border-color:#2B2A27}.how[aria-expanded=true] .how-i{background:#ECE9E2}
+/* The "i" after By outcome: its tooltip shows on hover, keyboard focus or a tap, and lingers briefly so the pointer can reach it. */
+.info{align-self:center;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:-4px;border-radius:50%;border:1px solid #C9C5BB;box-sizing:border-box;font:600 10.5px/1 'IBM Plex Sans',sans-serif;color:#8A857C}
+h2:has(.tip){position:relative}
+.tip{position:absolute;z-index:5;top:calc(100% - 14px);left:0;width:360px;display:flex;flex-direction:column;gap:6px;padding:12px 14px;background:#FBFAF7;border:1px solid #E4E1D9;border-radius:8px;box-shadow:0 4px 14px rgba(43,42,39,.08);font:400 13px/1.5 'IBM Plex Sans',sans-serif;letter-spacing:normal;text-transform:none;color:#3A3833;white-space:normal;visibility:hidden;transition:visibility 0s .15s}
+.tip b{font-weight:600;color:#2B2A27}
+h2:has(.info:hover) .tip,.tip:hover,.acc:focus-visible+.tip,.tip.on{visibility:visible;transition-delay:0s}
+.tip.off{visibility:hidden !important}
 .all .under{min-height:48px}
 /* Direct labels under narrow segments, placed by the script; a leader runs up to the bar. */
 .dl{position:absolute;inset:0;pointer-events:none}.dl[hidden]{display:none}
@@ -532,12 +516,6 @@ const CSS = `
 .bar.big .seg.nc{font-weight:500}
 .o-on-main{background:#EFECE6;color:#7A766F}
 .o-wont-fix{background:#A89F91;color:#2B2A27}
-.how-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;border-top:1px solid #2B2A27}
-.how-steps li{display:grid;grid-template-columns:22px minmax(150px,190px) minmax(0,1fr);gap:14px;align-items:baseline;padding:10px 0;border-bottom:1px solid #E4E1D9;line-height:1.5}
-.how-steps li:last-child{border-bottom:0}
-.how-steps .step{font-variant-numeric:tabular-nums;font-weight:600;color:#7A766F}
-.how-steps .outs{display:flex;flex-direction:column;gap:4px}.how-steps .outs span{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:#2B2A27}
-.how-steps i{flex:0 0 auto}
 /* Swatches: outlines drop to 1px at this size. */
 i[class^=o-]{display:inline-block;width:12px;height:12px;border-radius:2px;box-sizing:border-box;border-width:1px}
 .n{color:#7A766F;font-weight:400}
@@ -644,7 +622,6 @@ const card = $('#pr-card');
 const chosen = {};
 // By PR's Show all, kept across range changes too.
 let allPrs = false;
-let howOpen = false;
 let anchor = null;
 let openTimer;
 let closeTimer;
@@ -704,10 +681,37 @@ const showInEvidence = w => {
 	filter('all', w);
 	$('#evidence').scrollIntoView({ block: 'start' });
 };
-// Names each By outcome segment too narrow for its label under it, joined by a leader. Each group tries every left/right
-// choice on one row, then on two; labels keep 8px apart, stay in their group and never cover another leader. A group that
-// fits neither shows its key instead.
+// Names each By outcome segment too narrow for its label under it, joined by a leader. A label sits left of, right of or
+// centred under its leader. Each group tries every choice on one row, then on two: labels keep 8px apart, never cover a
+// leader, and may overhang their group by 40px if they stay 16px from the other group's labels. Fewest rows wins, then the
+// least overhang, then the most room between labels. If either group fits neither, both show the key instead.
 const LABEL_ROW = 20;
+const apart = (p, q, gap) => p.row !== q.row || q.a >= p.b + gap || p.a >= q.b + gap;
+// A leader runs down to its label's row; a centred label's stops at the label's top.
+const covers = (p, q) => (q.row > p.row || q.row === p.row && !q.mid) && q.cx >= p.a - 2 && q.cx <= p.b + 2;
+const fits = (p, q, gap) => apart(p, q, gap) && !covers(p, q) && !covers(q, p);
+const arrangements = (items, lo, hi, left, right) => {
+	for (let rows = 1; rows <= 2 && items.length <= 6; rows++) {
+		const found = [];
+		for (let m = 0; m < Math.pow(3 * rows, items.length); m++) {
+			let c = m;
+			const at = items.map(it => {
+				const side = c % 3;
+				const row = Math.floor(c / 3) % rows;
+				c = Math.floor(c / (3 * rows));
+				const a = side === 0 ? it.cx - 6 - it.w : side === 1 ? Math.round(it.cx - it.w / 2) : it.cx + 6;
+				return { a, b: a + it.w, row, cx: it.cx, mid: side === 1 };
+			});
+			if (at.every((p, i) => p.a >= lo && p.b <= hi && at.every((q, j) => i === j || fits(p, q, 8)))) {
+				const gaps = at.flatMap(p => at.filter(q => q.row === p.row && q.a >= p.b).map(q => q.a - p.b));
+				const over = at.reduce((n, p) => n + Math.max(0, left - p.a) + Math.max(0, p.b - right), 0);
+				found.push({ at, over, room: gaps.length ? Math.min(...gaps) : Infinity });
+			}
+		}
+		if (found.length) { return found.sort((x, y) => x.over - y.over || y.room - x.room); }
+	}
+	return items.length ? null : [{ at: [] }];
+};
 const placeLabels = () => {
 	const all = $('.all');
 	const dl = all?.querySelector('.dl');
@@ -715,9 +719,7 @@ const placeLabels = () => {
 	dl.hidden = false;
 	const under = all.querySelector('.under').getBoundingClientRect();
 	const lift = under.top - all.querySelector('.bar.big').getBoundingClientRect().bottom;
-	const key = all.querySelector('.key');
-	if (key) { key.hidden = false; }
-	[['.bracket.counted', ':not(.nc)', '.ks:not(.r)'], ['.bracket.not-counted', '.nc', '.ks.r']].forEach(([b, nc, side]) => {
+	const groups = [['.bracket.counted', ':not(.nc)'], ['.bracket.not-counted', '.nc']].map(([b, nc]) => {
 		const br = all.querySelector(b)?.getBoundingClientRect();
 		const segs = $$('.bar.big .seg' + nc);
 		segs.forEach(x => { dl.querySelector('[data-key="' + x.dataset.key + '"]').hidden = x.classList.contains('fit'); });
@@ -726,35 +728,33 @@ const placeLabels = () => {
 			const el = dl.querySelector('[data-key="' + x.dataset.key + '"]');
 			return { el, cx: Math.round(r.left + r.width / 2 - under.left), w: el.querySelector('.dlt').offsetWidth };
 		});
-		const lo = br ? br.left - under.left : 0;
-		const hi = br ? br.right - under.left : 0;
-		let best = null;
-		for (let rows = 1; rows <= 2 && !best && items.length && items.length <= 6; rows++) {
-			const ways = Math.pow(2 * rows, items.length);
-			for (let m = 0; m < ways; m++) {
-				let c = m;
-				const at = items.map(it => { const side = c % 2; const row = Math.floor(c / 2) % rows; c = Math.floor(c / (2 * rows)); const a = side ? it.cx + 6 : it.cx - 6 - it.w; return { a, b: a + it.w, row, cx: it.cx }; });
-				const ok = at.every((p, i) => p.a >= lo && p.b <= hi && at.every((q, j) => i === j
-					|| (q.row !== p.row || q.a >= p.b + 8 || p.a >= q.b + 8) && (q.row < p.row || q.cx < p.a - 2 || q.cx > p.b + 2)));
-				const second = at.filter(p => p.row).length;
-				if (ok && (!best || second < best.second)) { best = { at, second }; }
-			}
-		}
-		items.forEach((it, i) => {
-			it.el.hidden = !best;
-			if (!best) { return; }
-			const p = best.at[i];
-			const top = 4 + p.row * LABEL_ROW;
-			Object.assign(it.el.querySelector('.ldr').style, { left: it.cx + 'px', top: -lift + 'px', height: lift + top + 12 + 'px' });
-			Object.assign(it.el.querySelector('.dlt').style, { left: p.a + 'px', top: top + 'px' });
-		});
-		const ks = key?.querySelector(side);
-		if (ks) { ks.style.visibility = items.length && !best ? 'visible' : 'hidden'; }
+		const left = br ? br.left - under.left : 0;
+		const right = br ? br.right - under.left : 0;
+		return { items, ways: arrangements(items, Math.max(0, left - 40), Math.min(under.width, right + 40), left, right) };
 	});
+	// The first pair, best first, whose labels keep 16px from each other's.
+	const [g, h] = groups;
+	let pick = null;
+	for (const x of (g.ways ?? []).slice(0, 300)) {
+		const y = h.ways?.slice(0, 300).find(y => x.at.every(p => y.at.every(q => fits(p, q, 16))));
+		if (y) { pick = [x, y]; break; }
+	}
+	groups.forEach((gr, n) => gr.items.forEach((it, i) => {
+		it.el.hidden = !pick;
+		if (!pick) { return; }
+		const p = pick[n].at[i];
+		const top = 4 + p.row * LABEL_ROW;
+		Object.assign(it.el.querySelector('.ldr').style, { left: it.cx + 'px', top: -lift + 'px', height: lift + top + (p.mid ? 0 : 12) + 'px' });
+		Object.assign(it.el.querySelector('.dlt').style, { left: p.a + 'px', top: top + 'px' });
+	}));
+	const key = all.querySelector('.key');
+	if (key) {
+		key.hidden = false;
+		key.querySelectorAll('.ks').forEach(ks => { ks.style.visibility = pick ? 'hidden' : 'visible'; });
+	}
 };
 addEventListener('resize', placeLabels);
 document.fonts?.ready.then(placeLabels);
-const setHow = open => { howOpen = open; const b = $('.how'); if (b) { b.setAttribute('aria-expanded', open); $('#how').hidden = !open; } };
 const show = key => { $$('.seg-detail').forEach(d => { d.hidden = d.dataset.for !== key; }); };
 const showAllPrs = () => { $('#pr-body .rows')?.classList.remove('clip'); $('#pr-body .show-all')?.remove(); };
 const apply = (param, write) => {
@@ -769,7 +769,6 @@ const apply = (param, write) => {
 	$('.view').innerHTML = view.body;
 	fitBar();
 	placeLabels();
-	setHow(howOpen);
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 	if (allPrs) { showAllPrs(); }
 	syncPicker(range, write);
@@ -815,7 +814,9 @@ if (matchMedia('(hover: hover)').matches) {
 	document.addEventListener('focusin', e => { const a = prLink(e.target); if (a && a.matches('a')) { openCard(a); } });
 	document.addEventListener('focusout', e => { if (prLink(e.target)) { closeSoon(); } });
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); $$('.tip').forEach(t => { t.classList.remove('on'); t.classList.add('off'); }); } });
+document.addEventListener('mouseover', e => { if (e.target.closest?.('.info')) { e.target.closest('h2').querySelector('.tip').classList.remove('off'); } });
+document.addEventListener('focusin', e => { e.target.closest?.('h2')?.querySelector('.tip')?.classList.remove('off'); });
 // Moving between weeks keeps the panel; leaving them returns it to the default week.
 document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
 document.addEventListener('mouseout', e => { if (wkOn && weekOfEl(e.target) && !weekOfEl(e.relatedTarget) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
@@ -832,7 +833,8 @@ document.addEventListener('click', e => {
 	const acc = t.closest('.acc');
 	const row = t.closest('.finding .row');
 	const f = t.closest('.filter');
-	if (t.closest('.how')) { setHow(!howOpen); }
+	// A tap on the "i" shows its tooltip and leaves the section as it is.
+	if (t.closest('.info')) { const tip = t.closest('h2').querySelector('.tip'); tip.classList.remove('off'); tip.classList.toggle('on'); }
 	else if (t.closest('button.wk')) { showInEvidence(t.closest('button.wk').dataset.week); }
 	else if (t.closest('.week-chip')) { filter(shown, null); }
 	else if (seg(e)) { toggle($('#ev-h .acc'), true); filter(seg(e).dataset.filter, null); }
@@ -864,7 +866,7 @@ export function renderOutcomesPage(rows, { now = new Date(), runUrl: run = runUr
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>/explore PR outcomes</title>
 ${FONTS}
 <style>${SHELL_CSS}${CSS}</style>
-<noscript><style>.acc-body[hidden]{display:block}#ev-body[hidden]{display:flex;flex-direction:column;gap:32px}.detail[hidden]{display:flex}.how-panel[hidden]{display:flex}.rows.clip [data-more]{display:flex}.controls,.how,.show-all,.acc svg{display:none}</style></noscript></head>
+<noscript><style>.acc-body[hidden]{display:block}#ev-body[hidden]{display:flex;flex-direction:column;gap:32px}.detail[hidden]{display:flex}.rows.clip [data-more]{display:flex}.controls,.show-all,.acc svg{display:none}</style></noscript></head>
 <body><main><div class="page">
 <header>
 ${topRow('impact', range, dates, today)}
