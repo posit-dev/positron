@@ -72,6 +72,17 @@ export class Welcome {
 		});
 	}
 
+	async selectNextWalkthroughStepWithArrowKey(currentTitle: string, nextTitle: string) {
+		await test.step(`Press Down on walkthrough step "${currentTitle}" to select "${nextTitle}"`, async () => {
+			// Retried, because the walkthrough can move focus back to its first step while it loads.
+			await expect(async () => {
+				await this.walkthroughStep(currentTitle).focus();
+				await this.code.driver.currentPage.keyboard.press('ArrowDown');
+				await expect(this.walkthroughStep(nextTitle)).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
+			}).toPass({ timeout: 15000 });
+		});
+	}
+
 	/**
 	 * Verifies that the content of the selected walkthrough step is on screen:
 	 * its webview is inside the visible area and shows the given text.

@@ -582,9 +582,6 @@ export class GettingStartedPage extends EditorPane {
 			}
 			// Use selectTask over selectStep to keep telemetry consistant:https://github.com/microsoft/vscode/issues/122256
 			case 'selectTask': {
-				// --- Start Positron ---
-				this.userSelectedStep = true;
-				// --- End Positron ---
 				this.selectStep(argument);
 				break;
 			}
@@ -796,6 +793,8 @@ export class GettingStartedPage extends EditorPane {
 			if (mediaBuild !== this.lastMediaBuild) {
 				return;
 			}
+			// Some walkthroughs (Quarto) give their steps an empty markdown file on purpose.
+			this.stepMediaComponent.classList.toggle('empty', /<vertically-centered>\s*<\/vertically-centered>/.test(rawHTML));
 			// --- End Positron ---
 			this.webview.setHtml(rawHTML);
 
@@ -914,9 +913,6 @@ export class GettingStartedPage extends EditorPane {
 		if (!this.editorInput) {
 			return;
 		}
-		// --- Start Positron ---
-		this.userSelectedStep = true;
-		// --- End Positron ---
 		// Allow passing in id with a category appended or with just the id of the step
 		if (id.startsWith(`${this.editorInput.selectedCategory}#`)) {
 			this.selectStep(id);
@@ -942,6 +938,10 @@ export class GettingStartedPage extends EditorPane {
 		const stepId = this.editorInput?.selectedStep;
 		const step = this.currentWalkthrough?.steps.find(step => step.id === stepId);
 		const stepElement = this.selectedStepElement();
+		// layout() can run before a walkthrough is loaded; a move would then start a media build that throws.
+		if (!this.currentWalkthrough) {
+			return false;
+		}
 		if (this.isStackedLayout() && step?.media.type === 'markdown' && stepElement) {
 			if (stepElement.nextElementSibling === this.stepMediaComponent) {
 				return false;
@@ -965,13 +965,16 @@ export class GettingStartedPage extends EditorPane {
 	// Scrolls only as far as needed to show the selected step and its content.
 	private revealStackedStep() {
 		const stepElement = this.selectedStepElement();
-		if (!this.userSelectedStep || !this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
+		if (this.openedAtTitle || !this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
 			return;
 		}
 		this.detailsPageScrollbar.scanDomNode();
+		// Space kept above the revealed step and below its content.
+		const margin = 8;
+		const mediaShows = stepElement.nextElementSibling === this.stepMediaComponent && this.stepMediaComponent.offsetHeight > 0;
 		const contentTop = this.stepsContent.getBoundingClientRect().top - this.stepsContent.scrollTop;
-		const stepTop = stepElement.getBoundingClientRect().top - contentTop - 8;
-		const stepBottom = (stepElement.nextElementSibling === this.stepMediaComponent ? this.stepMediaComponent : stepElement).getBoundingClientRect().bottom - contentTop + 8;
+		const stepTop = stepElement.getBoundingClientRect().top - contentTop - margin;
+		const stepBottom = (mediaShows ? this.stepMediaComponent : stepElement).getBoundingClientRect().bottom - contentTop + margin;
 		const { scrollTop } = this.detailsPageScrollbar.getScrollPosition();
 		const { height } = this.detailsPageScrollbar.getScrollDimensions();
 		if (stepTop < scrollTop) {
@@ -983,8 +986,8 @@ export class GettingStartedPage extends EditorPane {
 
 	private lastLayoutSize: Dimension | undefined;
 	private lastMediaBuild = 0;
-	// False until the user selects a step, so that a walkthrough opens at its title.
-	private userSelectedStep = false;
+	// True while a walkthrough shows as it opened: at its title, not scrolled to a step.
+	private openedAtTitle = false;
 	// --- End Positron ---
 
 	private provideScreenReaderUpdate(): string {
@@ -995,7 +998,12 @@ export class GettingStartedPage extends EditorPane {
 		return '';
 	}
 
-	private async selectStep(id: string | undefined, delayFocus = true, preserveFocus?: boolean) {
+	// --- Start Positron ---
+	// Added openAtTitle: the walkthrough opens with no step asked for, so the page stays at its title.
+	// private async selectStep(id: string | undefined, delayFocus = true, preserveFocus?: boolean) {
+	private async selectStep(id: string | undefined, delayFocus = true, preserveFocus?: boolean, openAtTitle = false) {
+		this.openedAtTitle = openAtTitle;
+		// --- End Positron ---
 		if (!this.editorInput) {
 			return;
 		}
@@ -1028,7 +1036,7 @@ export class GettingStartedPage extends EditorPane {
 				// --- Start Positron ---
 				// On open, focus must not scroll the walkthrough title out of view.
 				// setTimeout(() => (stepElement as HTMLElement).focus(), delayFocus && this.shouldAnimate() ? SLIDE_TRANSITION_TIME_MS : 0);
-				const preventScroll = !this.userSelectedStep;
+				const preventScroll = openAtTitle && this.isStackedLayout();
 				setTimeout(() => (stepElement as HTMLElement).focus({ preventScroll }), delayFocus && this.shouldAnimate() ? SLIDE_TRANSITION_TIME_MS : 0);
 				// --- End Positron ---
 			}
@@ -2057,9 +2065,9 @@ export class GettingStartedPage extends EditorPane {
 
 		const toExpand = category.steps.find(step => this.contextService.contextMatchesRules(step.when) && !step.done) ?? category.steps[0];
 		// --- Start Positron ---
-		this.userSelectedStep = false;
+		// this.selectStep(selectedStep ?? toExpand.id, !selectedStep, preserveFocus);
+		this.selectStep(selectedStep ?? toExpand.id, !selectedStep, preserveFocus, !selectedStep);
 		// --- End Positron ---
-		this.selectStep(selectedStep ?? toExpand.id, !selectedStep, preserveFocus);
 
 		this.detailsScrollbar.value?.scanDomNode();
 		this.detailsPageScrollbar?.scanDomNode();

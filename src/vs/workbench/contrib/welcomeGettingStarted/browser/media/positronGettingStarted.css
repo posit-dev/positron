@@ -25,7 +25,10 @@
 	grid-template-rows: 0 max-content max-content auto;
 }
 
-/* The page scrolls in this layout, so the back button gets its own row above the scroll area. */
+/*
+ * The page scrolls in this layout, so the back button gets its own row above the scroll area.
+ * The 30px is the height of the `back` grid row in upstream's gettingStarted.css; keep them equal.
+ */
 .monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails:has(.gettingStartedDetailsContent.markdown) {
 	padding-top: 30px;
 }
@@ -34,4 +37,9 @@
 	display: block;
 	height: 320px;
 	margin: 4px 0 12px;
+}
+
+/* A step whose markdown file is empty has nothing to show below it. */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails .steps-container .getting-started-media.empty {
+	display: none;
 }

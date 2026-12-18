@@ -13,12 +13,12 @@ const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../br
  * Builds the walkthrough's elements with the given container classes and returns the
  * declarations that the stylesheet gives to the step media below a step.
  */
-function stepMediaStyle(containerClasses: string): Record<string, string> {
+function stepMediaStyle(containerClasses: string, mediaClasses = ''): Record<string, string> {
 	document.body.innerHTML = `
 		<div class="monaco-workbench"><div class="part editor"><div class="content">
 			<div class="gettingStartedContainer ${containerClasses}"><div class="gettingStartedSlideDetails">
 				<div class="gettingStartedDetailsContent markdown"><div class="steps-container">
-					<div class="getting-started-media"></div>
+					<div class="getting-started-media ${mediaClasses}"></div>
 				</div></div>
 			</div></div>
 		</div></div></div>`;
@@ -45,7 +45,7 @@ describe('Walkthrough step media in the narrow layout', () => {
 	});
 
 	// Upstream hides the media at these widths. The 400px class comes with the 950px class.
-	it('shows the media below the step at editor widths of 950px and under, and not in the wide layout', () => {
+	it('gives the moved step media a visible block at editor widths of 950px and under, and not in the wide layout', () => {
 		expect({
 			wide: stepMediaStyle(''),
 			semiConstrained: stepMediaStyle('width-semi-constrained'),
@@ -55,5 +55,9 @@ describe('Walkthrough step media in the narrow layout', () => {
 			semiConstrained: { display: 'block', height: '320px', margin: '4px 0 12px' },
 			constrained: { display: 'block', height: '320px', margin: '4px 0 12px' },
 		});
+	});
+
+	it('hides the moved step media when its markdown is empty', () => {
+		expect(stepMediaStyle('width-semi-constrained', 'empty').display).toBe('none');
 	});
 });

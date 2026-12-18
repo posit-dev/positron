@@ -102,6 +102,9 @@ test.describe('Welcome Page', { tag: [tags.WELCOME, tags.WEB] }, () => {
 			await openWalkthrough(app, runCommand);
 			await welcome.expectWalkthroughTitleInView('Migrating from VSCode to Positron');
 
+			await welcome.selectNextWalkthroughStepWithArrowKey('Get to know the Positron UI', 'Select a Python interpreter');
+			await welcome.expectWalkthroughStepContentInView('Interpreters are the Python runtimes');
+
 			await welcome.selectWalkthroughStep('Search built-in extensions');
 			await welcome.expectWalkthroughStepContentInView('Positron already includes several extensions');
 		} finally {
