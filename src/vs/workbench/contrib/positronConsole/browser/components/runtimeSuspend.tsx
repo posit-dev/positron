@@ -27,13 +27,12 @@ export const RuntimeSuspend = memo((props: RuntimeSuspendProps) => {
 	const inProgress = props.runtimeItemSuspend.inProgress;
 	return (
 		<div className='runtime-suspend'>
-			{inProgress ?
-				<div className='runtime-starting'>
-					<div className='left-bar' />
+			<div className='console-item-starting runtime-starting'>
+				<div className={`left-bar${inProgress ? '' : ' idle'}`} />
+				<div className='starting-message'>
 					<ConsoleOutputLines outputLines={props.runtimeItemSuspend.outputLines} />
-				</div> :
-				<ConsoleOutputLines outputLines={props.runtimeItemSuspend.outputLines} />
-			}
+				</div>
+			</div>
 			<div className='runtime-suspend-actions'>
 				{props.runtimeItemSuspend.actions.map(action =>
 					<button

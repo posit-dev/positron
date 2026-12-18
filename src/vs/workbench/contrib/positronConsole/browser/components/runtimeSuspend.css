@@ -3,6 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+.runtime-suspend .left-bar.idle {
+	visibility: hidden;
+}
+
 .runtime-suspend-actions {
 	display: flex;
 	gap: 8px;
