@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/bump-ai-lib.sh. A local ai-lib repo stands in for
-# posit-dev/ai-lib and a small superproject stands in for positron, with one
-# file: dependency into ai-lib, so this needs no network.
+# posit-dev/ai-lib and a small pnpm workspace stands in for positron, with
+# ai-lib's packages as members, so this needs no network.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$(cd "$HERE/.." && pwd)/bump-ai-lib.sh"
@@ -25,14 +25,23 @@ assert_eq() {
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
-# The ai-lib stand-in: one package with a version and a contract version.
+# Run pnpm at the version positron pins, without asking to download it.
+PNPM_PIN=$(jq -r .packageManager "$HERE/../../package.json")
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+# The ai-lib stand-in: a package with a version and a contract version, which
+# depends on a sibling package at the same version. pnpm locks a workspace
+# package by link, so it's the sibling's version range that makes a version
+# bump show up in the lockfile.
 AILIB="$TMP/ai-lib"
 git init -q -b main "$AILIB"
-mkdir -p "$AILIB/packages/ai-provider-bridge/src"
+mkdir -p "$AILIB/packages/ai-provider-bridge/src" "$AILIB/packages/ai-config"
 
 # ailib_commit <package version> <contract version> <subject>: echoes the new sha.
 ailib_commit() {
-	printf '{ "name": "ai-provider-bridge", "version": "%s" }\n' "$1" \
+	printf '{ "name": "ai-config", "version": "%s" }\n' "$1" \
+		> "$AILIB/packages/ai-config/package.json"
+	printf '{ "name": "ai-provider-bridge", "version": "%s", "dependencies": { "ai-config": "workspace:^%s" } }\n' "$1" "$1" \
 		> "$AILIB/packages/ai-provider-bridge/package.json"
 	printf 'export const HEADLESS_CONTRACT_VERSION = %s;\n' "$2" \
 		> "$AILIB/packages/ai-provider-bridge/src/headless.ts"
@@ -47,12 +56,13 @@ FIRST=$(ailib_commit 1.0.0 1 "Initial")
 POSITRON="$TMP/positron"
 git init -q -b main "$POSITRON"
 git -C "$POSITRON" -c protocol.file.allow=always submodule add -q "$AILIB" ai-lib
-printf '{ "name": "p", "version": "0.0.0", "dependencies": { "ai-provider-bridge": "file:./ai-lib/packages/ai-provider-bridge" } }\n' \
-	> "$POSITRON/package.json"
-(cd "$POSITRON" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null)
+printf '{ "name": "p", "version": "0.0.0", "private": true, "packageManager": "%s", "dependencies": { "ai-provider-bridge": "workspace:*" } }\n' \
+	"$PNPM_PIN" > "$POSITRON/package.json"
+printf 'packages:\n  - ai-lib/packages/*\n' > "$POSITRON/pnpm-workspace.yaml"
+(cd "$POSITRON" && pnpm install --lockfile-only --ignore-scripts --loglevel=error >/dev/null)
 # A lockfile that has nothing to do with ai-lib.
 mkdir -p "$POSITRON/other"
-printf '{ "name": "other", "lockfileVersion": 3 }\n' > "$POSITRON/other/package-lock.json"
+printf "lockfileVersion: '9.0'\n" > "$POSITRON/other/pnpm-lock.yaml"
 printf '{ "name": "other" }\n' > "$POSITRON/other/package.json"
 git -C "$POSITRON" add -A
 git -C "$POSITRON" commit -q -m "Add ai-lib"
@@ -87,8 +97,8 @@ THIRD=$(ailib_commit 1.1.0 2 "Bump the contract (#13)")
 FOURTH=$(ailib_commit 1.1.0 2 "Direct commit without a PR")
 run
 assert_eq "contract bump: pointer staged" "$FOURTH" "$(git -C "$POSITRON" ls-files -s ai-lib | awk '{ print $2 }')"
-assert_eq "contract bump: lockfile staged" "package-lock.json" "$(git -C "$POSITRON" diff --cached --name-only -- package-lock.json)"
-assert_eq "contract bump: lockfile listed" "package-lock.json" "$(summary '.lockfiles | join(",")')"
+assert_eq "contract bump: lockfile staged" "pnpm-lock.yaml" "$(git -C "$POSITRON" diff --cached --name-only -- pnpm-lock.yaml)"
+assert_eq "contract bump: lockfile listed" "pnpm-lock.yaml" "$(summary '.lockfiles | join(",")')"
 assert_eq "contract bump: contract versions" "1 2 true" "$(summary '.contractVersion | "\(.old) \(.new) \(.changed)"')"
 assert_eq "contract bump: commits newest first" "null 13" "$(summary '[.commits[].pr] | map(tostring) | join(" ")')"
 grep -q 'from 1 to 2' "$TMP/body.md"
@@ -101,7 +111,7 @@ git -C "$POSITRON" commit -q -m "Bump ai-lib again"
 run --base HEAD~1
 assert_eq "--base: not changed" "false" "$(summary .changed)"
 assert_eq "--base: lists commits since base" "2" "$(summary '.commits | length')"
-assert_eq "--base: lockfile counted from base" "package-lock.json" "$(summary '.lockfiles | join(",")')"
+assert_eq "--base: lockfile counted from base" "pnpm-lock.yaml" "$(summary '.lockfiles | join(",")')"
 
 # --- --target pins an older commit ---
 run --target "$THIRD"
@@ -119,8 +129,8 @@ git -C "$POSITRON" commit -q -m "Bump ai-lib a third time"
 
 # --- A bump branch behind main only lists its own lockfile changes ---
 git -C "$POSITRON" branch bot
-printf '{ "name": "other", "lockfileVersion": 3, "changed": true }\n' > "$POSITRON/other/package-lock.json"
-jq '.name = "p2"' "$POSITRON/package-lock.json" > "$TMP/lock" && mv "$TMP/lock" "$POSITRON/package-lock.json"
+printf "lockfileVersion: '9.0'\n# changed\n" > "$POSITRON/other/pnpm-lock.yaml"
+printf '# changed on main\n' >> "$POSITRON/pnpm-lock.yaml"
 git -C "$POSITRON" commit -q -am "Unrelated lockfile changes on main"
 git -C "$POSITRON" checkout -q bot
 ailib_commit 1.1.0 "3 as const" "Another change (#15)" >/dev/null

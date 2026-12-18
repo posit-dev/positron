@@ -94,14 +94,12 @@ if [ -n "$(git -C "$SUBMODULE" status --porcelain --untracked-files=no)" ]; then
 	die "$SUBMODULE has uncommitted changes; commit or stash them first"
 fi
 
-# Lockfiles next to a package.json with a file: dependency into ai-lib. They
-# record ai-lib's dependencies, so a bump can change them.
+# pnpm lockfiles whose workspace includes ai-lib's packages. They record
+# ai-lib's dependencies, so a bump can change them.
 LOCKFILES=()
-while IFS= read -r manifest; do
-	lockfile="$(dirname "$manifest")/package-lock.json"
-	lockfile=${lockfile#./}
-	[ -f "$lockfile" ] && LOCKFILES+=("$lockfile")
-done < <(git grep -l -E '"file:[^"]*ai-lib/packages/' -- '*package.json' ':!ai-lib')
+while IFS= read -r lockfile; do
+	LOCKFILES+=("$lockfile")
+done < <(git grep -l -F 'ai-lib/packages/' -- '*pnpm-lock.yaml' ':!ai-lib')
 
 if [ -n "$TARGET" ]; then
 	git -C "$SUBMODULE" fetch --quiet origin "$TARGET"
@@ -124,10 +122,10 @@ else
 	git add "$SUBMODULE"
 	CHANGED=true
 
-	# --package-lock-only resolves without installing anything or running scripts.
+	# --lockfile-only resolves without writing node_modules or running scripts.
 	for lockfile in ${LOCKFILES[@]+"${LOCKFILES[@]}"}; do
 		echo "Refreshing $lockfile" >&2
-		(cd "$(dirname "$lockfile")" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --loglevel=error >&2)
+		(cd "$(dirname "$lockfile")" && pnpm install --lockfile-only --ignore-scripts --loglevel=error >&2)
 		git add "$lockfile"
 	done
 fi
