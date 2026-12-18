@@ -92,7 +92,7 @@ export function verifyExtensionHash(bytes: Buffer, expected: string | undefined,
 	if (!expected) {
 		throw new Error(
 			`Missing positron.duckdbExcelExtensionHashes.${duckdbPlatformName} in package.json. ` +
-			'Run `npm run print-excel-hashes` and paste the result to pin the expected hashes.'
+			'Run `pnpm run print-excel-hashes` and paste the result to pin the expected hashes.'
 		);
 	}
 	const actual = crypto.createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
@@ -100,7 +100,7 @@ export function verifyExtensionHash(bytes: Buffer, expected: string | undefined,
 		throw new Error(
 			`SHA-256 mismatch for the DuckDB Excel extension (${duckdbPlatformName}): expected ` +
 			`${expected}, got ${actual}. The download may be corrupt or tampered with. If the ` +
-			'pinned version changed, regenerate hashes with `npm run print-excel-hashes`.'
+			'pinned version changed, regenerate hashes with `pnpm run print-excel-hashes`.'
 		);
 	}
 }

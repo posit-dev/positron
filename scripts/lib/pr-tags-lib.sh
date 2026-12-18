@@ -16,6 +16,7 @@ is_derivable_source() {
 		*/test/*|*/tests/*) echo false; return 0 ;;
 		*.test.*|*.vitest.*) echo false; return 0 ;;
 		package-lock.json|*/package-lock.json) echo false; return 0 ;;
+		pnpm-lock.yaml|*/pnpm-lock.yaml) echo false; return 0 ;;
 		uv.lock|*/uv.lock) echo false; return 0 ;;
 	esac
 	echo true
@@ -251,6 +252,7 @@ is_infra_only() {
 		case "$file" in
 			.github/*|scripts/*|docs/*|*.md) ;;
 			package-lock.json|*/package-lock.json) ;;
+			pnpm-lock.yaml|*/pnpm-lock.yaml) ;;
 			*) echo false; return 0 ;;
 		esac
 	done <<< "$changed"

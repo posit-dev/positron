@@ -1282,12 +1282,12 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "pnpm run compile",
     "install-kernel": "ts-node scripts/install-kernel.ts",
     "compile-syntax": "ts-node scripts/compile-syntax.ts",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile",
+    "pretest": "pnpm run compile",
     "postinstall": "ts-node scripts/post-install.ts",
     "test": "node ./out/test/runTest.js"
   },

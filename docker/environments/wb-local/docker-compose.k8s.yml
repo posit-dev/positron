@@ -1,4 +1,4 @@
-# Overlay for `npm run pwb -- --launcher=k8s`. The k3d node mounts the same two
+# Overlay for `pnpm run pwb --launcher=k8s`. The k3d node mounts the same two
 # volumes, so a session pod gets the same /home and the same Workbench and
 # Positron files as this container.
 services:

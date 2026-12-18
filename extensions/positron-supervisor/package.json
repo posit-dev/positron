@@ -19,10 +19,10 @@
     "compile": "gulp compile-extension:positron-supervisor",
     "install-kallichore": "ts-node scripts/install-kallichore-server.ts",
     "lint": "eslint src --ext ts",
-    "pretest": "npm run compile && npm run lint",
+    "pretest": "pnpm run compile && pnpm run lint",
     "postinstall": "ts-node scripts/post-install.ts",
     "test": "node ./out/test/runTest.js",
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "pnpm run compile",
     "watch": "gulp watch-extension:positron-supervisor"
   },
   "contributes": {

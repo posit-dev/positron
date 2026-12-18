@@ -167,7 +167,7 @@ export type MemorySnapshot = {
 	 * build shipped no sidecar to read it from.
 	 *
 	 * On the snapshot rather than read at publish time because the report and
-	 * publish step is a separate `npx playwright test` invocation that reads these
+	 * publish step is a separate `pnpm exec playwright test` invocation that reads these
 	 * files back off disk -- the app and its build are long gone by then.
 	 */
 	arkVersion?: string;

@@ -7,27 +7,27 @@ node scripts/deemon-status.mts \
 	--name watch-client \
 	--begins "Starting compilation\.\.\." \
 	--ends "Finished compilation with" \
-	--command "npm run watch-client" &
+	--command "pnpm run watch-client" &
 pid1=$!
 
 node scripts/deemon-status.mts \
 	--name watch-extensions \
 	--begins "Starting compilation" \
 	--ends "Finished compilation" \
-	--command "npm run watch-extensions" &
+	--command "pnpm run watch-extensions" &
 pid2=$!
 
 node scripts/deemon-status.mts \
 	--begins '\[watch-e2e\] \d+:\d+:\d+ [AP]M - (Starting compilation|File change detected\. Starting incremental compilation)' \
 	--ends '\[watch-e2e\] \d+:\d+:\d+ [AP]M - Found [0-9]+ errors?\. Watching for file changes' \
-	--command "npm run watch-e2e" &
+	--command "pnpm run watch-e2e" &
 pid3=$!
 
 node scripts/deemon-status.mts \
 	--name watch-client-transpile \
 	--begins "Starting transpilation\.\.\." \
 	--ends "Finished transpilation with" \
-	--command "npm run watch-client-transpile" &
+	--command "pnpm run watch-client-transpile" &
 pid4=$!
 
 r1=0; r2=0; r3=0; r4=0

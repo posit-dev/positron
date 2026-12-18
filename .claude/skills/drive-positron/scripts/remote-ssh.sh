@@ -117,7 +117,7 @@ done
 [[ "$(id -u)" == 0 ]] || fail "it needs root: the remote user is root"
 REPO="$(cd "$REPO" 2>/dev/null && pwd)" || fail "no folder $REPO"
 [[ -f "$REPO/out/server-main.js" ]] || fail "no out/server-main.js in $REPO: compile the checkout first, or pass --repo"
-[[ -d "$REPO/remote/node_modules" ]] || fail "no remote/node_modules in $REPO: run npm install in the checkout"
+[[ -d "$REPO/remote/node_modules" ]] || fail "no remote/node_modules in $REPO: run pnpm install in the checkout"
 
 # The node the server runs on must match the one remote/node_modules was built for.
 NODE=$(cd "$REPO" && NODE_OPTIONS=--experimental-strip-types node build/lib/node.ts 2>/dev/null)
@@ -125,7 +125,7 @@ if [[ ! -x "$NODE" ]]; then
 	WANT=$(sed -n 's/^target="\([0-9]*\)\..*/\1/p' "$REPO/remote/.npmrc")
 	NODE=$(command -v node)
 	[[ -n "$WANT" && "$(node -p 'process.versions.node.split(".")[0]')" == "$WANT" ]] \
-		|| fail "no node $WANT for the server: run npm run gulp node in $REPO"
+		|| fail "no node $WANT for the server: run pnpm run gulp node in $REPO"
 fi
 
 DATA_DIR="$HOME/$(jq -r .serverDataFolderName "$REPO/product.json")"

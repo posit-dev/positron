@@ -50,7 +50,7 @@ try {
 	}
 	// Detect test files with `.only` in the staged files, without running the tests
 	const result = child_process.execSync(
-		`npx playwright test --list --forbid-only ${files}`,
+		`pnpm exec playwright test --list --forbid-only ${files}`,
 		{
 			encoding: 'utf8',
 			stdio: 'pipe' // pipe the output so we can choose how to print it in the catch block

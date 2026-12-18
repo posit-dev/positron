@@ -344,7 +344,7 @@ for /f "delims=" %%i in ('node -p "const p = require('path').resolve('.vscode-te
 for %%e in (authentication positron-skills positron-code-cells next-edit-suggestions positron-r positron-connections positron-run-app positron-supervisor positron-duckdb positron-data-driver-duckdb positron-data-driver-sqlite positron-data-driver-databricks positron-data-driver-pins positron-data-driver-odbc positron-zed) do (
 	echo.
 	echo ### %%e tests
-	call npm run test-extension -- -l %%e --config "%VSCODE_TEST_CONFIG%"
+	call pnpm run test-extension -l %%e --config "%VSCODE_TEST_CONFIG%"
 	if errorlevel 1 exit /b 1
 )
 :skip_positron

@@ -123,7 +123,7 @@ cmd_start() {
 	echo "  ${TOKEN_FILE}"
 	echo ""
 	echo "Run the tests with:"
-	echo "  npx playwright test --project e2e-connect test/e2e/tests/connect/"
+	echo "  pnpm exec playwright test --project e2e-connect test/e2e/tests/connect/"
 	echo ""
 }
 
@@ -159,7 +159,7 @@ cmd_token() {
 		cat "$TOKEN_FILE"
 		echo ""
 	else
-		echo "ERROR: no token at ${TOKEN_FILE}. Run 'npm run connect:start' first." >&2
+		echo "ERROR: no token at ${TOKEN_FILE}. Run 'pnpm run connect:start' first." >&2
 		exit 1
 	fi
 }

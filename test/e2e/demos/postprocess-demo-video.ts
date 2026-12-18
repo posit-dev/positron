@@ -13,7 +13,7 @@
  * is 1920x1080 while the window is whatever the window is, leaving a gray (not black) bar that
  * ffmpeg's own `cropdetect` will not find.
  *
- *   npm run demo:postprocess -- [--name <demo-name>] [--keep-webm]
+ *   pnpm run demo:postprocess [--name <demo-name>] [--keep-webm]
  */
 
 import { spawnSync } from 'child_process';

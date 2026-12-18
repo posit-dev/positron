@@ -73,17 +73,17 @@ Ensure build daemons are running. See Build System in the root `CLAUDE.md`.
 ### 2. Testing
 ```bash
 # Run all DuckDB extension tests
-npm run test-extension -- -l positron-duckdb
+pnpm run test-extension -l positron-duckdb
 
 # Test specific functionality
-npm run test-extension -- -l positron-duckdb --grep "histogram"
-npm run test-extension -- -l positron-duckdb --grep "csv"
-npm run test-extension -- -l positron-duckdb --grep "filter"
+pnpm run test-extension -l positron-duckdb --grep "histogram"
+pnpm run test-extension -l positron-duckdb --grep "csv"
+pnpm run test-extension -l positron-duckdb --grep "filter"
 ```
 
 ### 3. Development Cycle
 1. Edit code in `extensions/positron-duckdb/src/`
-2. Run `npm run build-check` and fix any compile errors
+2. Run `pnpm run build-check` and fix any compile errors
 3. Run tests to verify changes
 4. Debug using test data in `extensions/positron-duckdb/src/test/data/`
 

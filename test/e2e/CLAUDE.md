@@ -11,19 +11,19 @@ For comprehensive e2e test guidance, use the `author-e2e-tests` skill which prov
 
 ```bash
 # Run specific test
-npx playwright test <test>.test.ts --project e2e-electron
+pnpm exec playwright test <test>.test.ts --project e2e-electron
 
 # Run all tests in a category
-npx playwright test test/e2e/tests/<category>/
+pnpm exec playwright test test/e2e/tests/<category>/
 
 # Run with debugging
-npx playwright test --debug
+pnpm exec playwright test --debug
 
 # Run in headed mode
-npx playwright test --headed
+pnpm exec playwright test --headed
 
 # Show report
-npx playwright show-report
+pnpm exec playwright show-report
 ```
 
 ## Test Projects
@@ -59,7 +59,7 @@ This bites terminals launched from *inside* the IDE, including an agent session,
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE -u ELECTRON_NO_ATTACH_CONSOLE \
-  npx playwright test --project e2e-electron <test>
+  pnpm exec playwright test --project e2e-electron <test>
 ```
 
 To reproduce and debug a CI failure locally using the actual CI image, see [`.devcontainer/ci-arm/README.md`](../../.devcontainer/ci-arm/README.md).

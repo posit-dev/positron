@@ -21,7 +21,7 @@ for i in $(seq 1 30); do
     echo ""
     echo "Databases: periodic, dvdrental"
     echo "Connect:   psql -h localhost -p 5432 -U ${DB_USER} -d dvdrental"
-    echo "Stop:      npm run db:stop"
+    echo "Stop:      pnpm run db:stop"
     exit 0
   fi
   sleep 1

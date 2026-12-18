@@ -123,7 +123,7 @@ describe('secretScan', () => {
 		}
 		Object.assign(env, extraEnv);
 		const cli = resolve(__dirname, '../scripts/scan-for-secrets.ts');
-		const result = spawnSync('npx', ['tsx', cli, target], { env, encoding: 'utf8' });
+		const result = spawnSync('pnpm', ['exec', 'tsx', cli, target], { env, encoding: 'utf8' });
 		return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 	}
 

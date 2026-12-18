@@ -76,10 +76,9 @@ const VERSION_FILE = path.join(RESOURCES_DIR, 'EXCEL_VERSION');
 /**
  * Resolve the DuckDB extension platform name (e.g. `osx_arm64`) for the build
  * target. Respects the build's target arch so cross-builds (e.g. building x64
- * on an arm64 host) fetch the right artifact. npm normalizes the `NPM_CONFIG_ARCH`
- * env var to the lowercase `npm_config_arch` config when it runs lifecycle
- * scripts, but we also read the raw env var so a direct invocation (outside an
- * npm lifecycle) still honors it.
+ * on an arm64 host) fetch the right artifact. The build may set the arch as the
+ * lowercase `npm_config_arch` or as `NPM_CONFIG_ARCH`; pnpm passes either one
+ * through to lifecycle scripts unchanged, so read both.
  */
 function duckdbPlatform(): string {
 	const targetArch = process.env['npm_config_arch'] || process.env['NPM_CONFIG_ARCH'] || arch();
@@ -176,7 +175,7 @@ async function downloadExtension(version: string, duckdbPlatformName: string): P
 /**
  * Download every supported platform's extension and print the SHA-256 map to
  * paste into `positron.duckdbExcelExtensionHashes` in package.json. Run this
- * (via `npm run print-excel-hashes`) whenever the pinned version changes.
+ * (via `pnpm run print-excel-hashes`) whenever the pinned version changes.
  */
 async function printHashes(): Promise<void> {
 	const version = pinnedDuckDBVersion();
@@ -267,13 +266,13 @@ main().catch((error) => {
 		process.exit(1);
 	}
 	// On a developer machine, soft-fail: a transient download problem (offline,
-	// proxy, CDN hiccup) should not block `npm install` for the whole repo. The
+	// proxy, CDN hiccup) should not block `pnpm install` for the whole repo. The
 	// runtime degrades gracefully when the extension is absent -- only .xlsx
 	// support is unavailable, with a clear error -- and re-running install will
 	// fetch it once the network recovers.
 	console.warn(
 		'Continuing without the DuckDB Excel extension. Excel (.xlsx) support in ' +
 		'the data explorer will be unavailable until this download succeeds; ' +
-		're-run `npm install` (or `npm run install-excel-extension`) to retry.'
+		're-run `pnpm install` (or `pnpm run install-excel-extension`) to retry.'
 	);
 });
