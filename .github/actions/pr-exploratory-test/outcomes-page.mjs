@@ -571,14 +571,16 @@ button.wk{cursor:pointer}
 .readout{margin:4px 0 0;background:#F0EEE8;border-radius:10px}
 .wr{height:158px;box-sizing:border-box;padding:16px 24px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27;display:flex;flex-direction:column}
 .wr[hidden]{display:none}
-.wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #E2DED5;min-width:0}
+.wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;border-bottom:1px solid #E2DED5;min-width:0}
 .wt{font-size:15px;font-weight:600}
 .wchip{display:inline-block;font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px;white-space:nowrap}.wchip.off{visibility:hidden}
 .wm{margin-left:auto;font-size:12px;color:#7A766F;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wb{flex:1;display:grid;grid-template-columns:3fr 7fr;align-items:center;min-height:0}
-.wa{display:flex;flex-direction:column;gap:6px}
+.wa{display:flex;flex-direction:column}
 .rp{font-family:'Source Serif 4',Georgia,serif;font-size:44px;font-weight:600;line-height:1;color:#3B7D4F}.rp.none{color:#B5B1A7}
-.ro{font-size:13.5px;color:#6B6862}.rx{font-size:12.5px;color:#9A958C}
+.ro{margin-top:3px;font-size:13.5px;color:#6B6862}.rx{margin-top:1px;font-size:12.5px;color:#9A958C}
+/* The page's 56px gap, less 12px, so the panel sits 44px above the accordion. */
+section[aria-labelledby="trend-h"]+.accordion{margin-top:-12px}
 .ws{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;column-gap:12px;row-gap:10px;align-items:center;padding-left:28px;border-left:1px solid #E2DED5}
 .wc{font-size:14px;text-align:right}.wc b{font-weight:600}
 .am{font-size:12.5px;color:#6E9479}.am.off{visibility:hidden}

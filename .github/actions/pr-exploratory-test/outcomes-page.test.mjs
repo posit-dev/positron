@@ -638,6 +638,12 @@ test('a week\'s panel gives its rate beside all three severities, the excluded c
 	// Full section width, left edge on the heading's, not the plot's.
 	assert.match(html, /\.readout\{margin:4px 0 0;background:#F0EEE8;border-radius:10px\}/);
 	assert.match(html, /\.wr\{height:158px;box-sizing:border-box;padding:16px 24px;/);
+	// The body fills the space under the header rule; the left column's lines sit 3px and 1px apart.
+	assert.match(html, /\.wh\{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;border-bottom:1px solid #E2DED5;min-width:0\}/);
+	assert.match(html, /\.wb\{flex:1;display:grid;grid-template-columns:3fr 7fr;align-items:center;min-height:0\}/);
+	assert.match(html, /\.wa\{display:flex;flex-direction:column\}/);
+	assert.match(html, /\.ro\{margin-top:3px;[^}]*\}\.rx\{margin-top:1px;/);
+	assert.match(html, /section\[aria-labelledby="trend-h"\]\+\.accordion\{margin-top:-12px\}/);
 	assert.match(html, /\.ws\{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;/);
 });
 
