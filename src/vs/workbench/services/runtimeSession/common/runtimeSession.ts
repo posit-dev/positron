@@ -2439,6 +2439,25 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		metadata: ILanguageRuntimeMetadata,
 		startReason: IRuntimeSessionStartReason,
 		activate: boolean): Promise<string> {
+		// A suspended console of the language resumes in place of a new one:
+		// the runtime's own if it has one, else the one used last.
+		const suspended = Array.from(this._consoleSessionsByRuntimeId.values()).flat()
+			.filter(session => session.runtimeMetadata.languageId === metadata.languageId &&
+				session.getRuntimeState() === RuntimeState.Suspended)
+			.sort((a, b) =>
+				Number(b.runtimeMetadata.runtimeId === metadata.runtimeId) -
+				Number(a.runtimeMetadata.runtimeId === metadata.runtimeId) ||
+				b.lastUsed - a.lastUsed)[0];
+		if (suspended) {
+			try {
+				await this.resumeSession(suspended.sessionId);
+				return suspended.sessionId;
+			} catch (err) {
+				this._logService.warn(`Could not resume ${formatLanguageRuntimeSession(suspended)} ` +
+					`in place of starting ${formatLanguageRuntimeMetadata(metadata)}: ${err}`);
+			}
+		}
+
 		// Auto-started runtimes are (currently) always console sessions.
 		const sessionMode = LanguageRuntimeSessionMode.Console;
 		const notebookUri = undefined;

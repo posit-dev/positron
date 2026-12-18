@@ -2777,6 +2777,16 @@ describe('Positron - RuntimeSessionService', () => {
 				.toEqual([[session.sessionId, RuntimeStartMode.Restarting]]);
 		});
 
+		it('resumes a suspended console of the language in place of auto-starting a new one', async () => {
+			const session = await suspendedConsole();
+
+			const sessionId = await runtimeSessionService.autoStartRuntime(runtime, startSource, true);
+			await waitForRuntimeState(session, RuntimeState.Ready);
+
+			expect(sessionId).toBe(session.sessionId);
+			assertActiveSessions([session]);
+		});
+
 		it('refuses to resume a session that is not suspended', async () => {
 			const session = await startConsole(runtime);
 			await waitForRuntimeState(session, RuntimeState.Ready);
