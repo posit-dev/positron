@@ -14,8 +14,8 @@ function restore(state: IRuntimeRestoreProgress['state'], loaded: number, total:
 
 describe('describeSuspendProgress', () => {
 	it('shows objects saved while suspending', () => {
-		expect(describeSuspendProgress(RuntimeState.Suspending, false, { objects_done: 10, objects_total: 40 }, undefined))
-			.toEqual({ label: 'Suspending (10/40 objects)', fraction: 0.25 });
+		expect(describeSuspendProgress(RuntimeState.Suspending, false, { objects_done: 10, objects_total: 40, bytes_done: 120 * MB }, undefined))
+			.toEqual({ label: 'Suspending (10/40 objects, 120MB)', fraction: 0.25 });
 	});
 
 	it('shows the session stopping once every object is saved', () => {

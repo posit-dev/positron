@@ -11,7 +11,8 @@ import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspen
 import { buildSessionGroups, ISessionGroup } from '../../browser/suspendedSessions/suspendedSessionsModel.js';
 import { formatSize } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
 
-function session(sessionId: string, state: RuntimeState, canSuspend = true): ILanguageRuntimeSession {
+function session(sessionId: string, state: RuntimeState, canSuspend = true,
+	progress: Partial<Pick<ILanguageRuntimeSession, 'suspendProgress' | 'restoreProgress'>> = {}): ILanguageRuntimeSession {
 	return stubInterface<ILanguageRuntimeSession>({
 		sessionId,
 		getRuntimeState: () => state,
@@ -20,7 +21,9 @@ function session(sessionId: string, state: RuntimeState, canSuspend = true): ILa
 		metadata: { sessionId, sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
 		checkSuspend: canSuspend ? vi.fn() : undefined,
 		lastUsed: 0,
+		suspendProgress: undefined,
 		restoreProgress: undefined,
+		...progress,
 	});
 }
 
@@ -120,6 +123,18 @@ describe('buildSessionGroups', () => {
 			['/projects/here/analysis.qmd', 'py-1'],
 			['Untitled-1', 'py-1'],
 		]);
+	});
+
+	it('shows the progress of a suspend or resume', () => {
+		const MB = 1024 ** 2;
+		const groups = buildSessionGroups([
+			session('saving', RuntimeState.Suspending, true, { suspendProgress: { objects_done: 1, objects_total: 4, bytes_done: 50 * MB } }),
+			session('loading', RuntimeState.Idle, true, {
+				restoreProgress: { state: 'loading', total_bytes: 300 * MB, loaded_bytes: 30 * MB, total_objects: 3, loaded_objects: 1, failed_objects: 0 },
+			}),
+			session('idle', RuntimeState.Idle),
+		], [], new Map());
+		expect(groups[0].rows.map(row => row.progress)).toEqual(['Suspending (1/4 objects, 50MB)', 'Resuming (30/300MB)', undefined]);
 	});
 
 	it('returns no groups when there are no sessions', () => {

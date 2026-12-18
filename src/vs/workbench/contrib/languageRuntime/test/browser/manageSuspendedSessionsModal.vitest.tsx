@@ -79,7 +79,10 @@ describe('Manage Suspended Sessions dialog', () => {
 			runtimeMetadata: { languageId: 'r' } as ILanguageRuntimeMetadata,
 			checkSuspend: vi.fn(),
 			lastUsed: 0,
+			suspendProgress: undefined,
 			restoreProgress: undefined,
+			onDidChangeSuspendProgress: Event.None,
+			onDidChangeRestoreProgress: Event.None,
 		});
 		const services = {
 			commandService: stubInterface<ICommandService>({ executeCommand: vi.fn(async () => undefined) }),

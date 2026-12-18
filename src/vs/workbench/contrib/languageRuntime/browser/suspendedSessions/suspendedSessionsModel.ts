@@ -9,6 +9,7 @@ import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { describeSuspendProgress } from '../../../../services/runtimeSession/common/runtimeSuspendProgress.js';
 import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 
 /** What a row offers. `resume` and `delete` act on the session object when there is one; `quit` ends a live session. */
@@ -22,6 +23,8 @@ export interface ISessionRow {
 	readonly suspended: boolean;
 	/** The state, or why the session can't be acted on. */
 	readonly status: string;
+	/** The progress of a suspend or resume, if one is underway. */
+	readonly progress?: string;
 	/** Memory in use, or disk used by the saved state. */
 	readonly size?: { readonly memoryBytes?: number; readonly diskBytes?: number };
 	/** Milliseconds since the epoch. */
@@ -64,7 +67,7 @@ function liveStatus(session: ILanguageRuntimeSession): string {
 		return localize('positron.suspendedSessions.busy', "Busy; can't suspend now");
 	}
 	const restore = session.restoreProgress;
-	if (restore?.state === 'loading' || restore?.state === 'paused') {
+	if (restore?.state === 'paused') {
 		return localize('positron.suspendedSessions.restoring', "Restoring {0} of {1} objects",
 			restore.loaded_objects, restore.total_objects);
 	}
@@ -124,6 +127,8 @@ export function buildSessionGroups(
 			languageId: session.runtimeMetadata.languageId,
 			suspended: false,
 			status: liveStatus(session),
+			progress: describeSuspendProgress(session.getRuntimeState(), false,
+				session.suspendProgress, session.restoreProgress)?.label,
 			size: { memoryBytes: memory.get(session.sessionId) },
 			lastUsed: session.lastUsed || undefined,
 			actions: canSuspendNow(session) ? ['suspend', 'quit'] : ['quit'],

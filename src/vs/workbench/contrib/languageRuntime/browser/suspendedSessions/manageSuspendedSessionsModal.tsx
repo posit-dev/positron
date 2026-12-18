@@ -221,6 +221,22 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		return () => disposables.dispose();
 	}, [services, list]);
 
+	// Rebuild the rows as suspends and resumes make progress.
+	const sessionIds = sessions.map(session => session.sessionId).join('\n');
+	useEffect(() => {
+		const disposables = new DisposableStore();
+		const changed = () => setSessions([...services.runtimeSessionService.activeSessions]);
+		for (const session of services.runtimeSessionService.activeSessions) {
+			if (session.onDidChangeSuspendProgress) {
+				disposables.add(session.onDidChangeSuspendProgress(changed));
+			}
+			if (session.onDidChangeRestoreProgress) {
+				disposables.add(session.onDidChangeRestoreProgress(changed));
+			}
+		}
+		return () => disposables.dispose();
+	}, [services, sessionIds]);
+
 	const groups = useMemo(() => {
 		const memory = new Map(snapshot?.kernelSessions.map(s => [s.sessionId, s.memoryBytes]) ?? []);
 		return buildSessionGroups(sessions, records, memory);
@@ -369,7 +385,7 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 	const renderItem = (row: ISessionRow, { selected, cursor, listFocused }: PositronListItemContext) => {
 		const busy = pending.has(row.sessionId);
 		const details = [
-			busy ? localize('positron.suspendedSessions.working', "Working...") : row.status,
+			row.progress ?? (busy ? localize('positron.suspendedSessions.working', "Working...") : row.status),
 			describeSize(row),
 			row.lastUsed !== undefined ?
 				localize('positron.suspendedSessions.used', "Used {0}", fromNow(row.lastUsed, true)) : undefined,

@@ -60,7 +60,8 @@ export function describeSuspendProgress(
 			return { label: localize('positron.suspendProgress.stopping', "Stopping session..."), fraction: 1 };
 		}
 		return {
-			label: localize('positron.suspendProgress.suspendingObjects', "Suspending ({0}/{1} objects)", done, suspend.objects_total),
+			label: localize('positron.suspendProgress.suspendingObjects', "Suspending ({0}/{1} objects, {2})",
+				done, suspend.objects_total, formatBytes(suspend.bytes_done ?? 0)),
 			fraction: done / suspend.objects_total,
 		};
 	}
