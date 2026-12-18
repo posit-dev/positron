@@ -723,7 +723,16 @@ test('Expand all and its label act only on the findings the filters show, and op
 	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
 	assert.match(script, /const findings = \(\) => \$\$\('\.group:not\(\[hidden\]\) \.finding:not\(\[hidden\]\) \.row'\);/);
 	assert.match(script, /chip\.querySelector\('\.wl'\)\.textContent = w \? 'Week of ' \+ day\(w\) : ''; \}\n\tsync\(\);\n\};/);
-	assert.match(script, /if \(open && b\.matches\('\.acc'\)\) \{ fitBar\(\); placeLabels\(\); \}/);
+	assert.match(script, /if \(open && b\.matches\('\.acc'\)\) \{ fitBar\(\); layout\(\); \}/);
+});
+
+test('narrow charts drop the findings line and label every Nth week from the latest, re-laid out once per frame on resize', () => {
+	const html = render([row('fixed-in-pr')]);
+	const script = html.match(/<script>([\s\S]*?)<\/script>/g).join('');
+	assert.match(html, /\.plot\.narrow \.wn\{display:none\}\.plot\.narrow \.band span\{left:auto;right:4px\}\.wk\.thin \.wx\{visibility:hidden\}/);
+	assert.match(script, /w\.classList\.toggle\('thin', \(wks\.length - 1 - i\) % step !== 0\)/);
+	assert.match(script, /addEventListener\('resize', \(\) => \{ cancelAnimationFrame\(frame\); frame = requestAnimationFrame\(layout\); \}\);/);
+	assert.doesNotMatch(script, /addEventListener\('resize', placeLabels\)/);
 });
 
 test('a week click widens a range that starts after it, and the filters count only that week, with a line when none match', () => {

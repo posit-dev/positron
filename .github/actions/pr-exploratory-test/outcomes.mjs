@@ -391,7 +391,9 @@ const rows = (await mapLimit(numbers, PR_CONCURRENCY, async number => {
 // Windows runs before the CRLF fix saved no skill version: use the one on main when the run posted.
 const SKILL_MD = '.claude/skills/exploratory-test/SKILL.md';
 const versions = new Map();
-const versionOnMain = at => {
+const byTime = new Map();
+const versionOnMain = at => byTime.has(at) ? byTime.get(at) : byTime.set(at, lookUpVersion(at)).get(at);
+const lookUpVersion = at => {
 	try {
 		const sha = git('rev-list', '-1', '--first-parent', `--before=${at}`, 'origin/main', '--', SKILL_MD).trim();
 		if (sha && !versions.has(sha)) {

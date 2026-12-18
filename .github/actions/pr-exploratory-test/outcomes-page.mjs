@@ -29,7 +29,7 @@ export const OUTCOMES = [
 	{ key: 'no-paths', label: 'No files named', group: 'cant-tell', def: 'The finding names no file, so main couldn\'t be checked.', brief: 'No files named, so main couldn\'t be checked.' },
 	{ key: 'on-main', label: 'Already on main', group: 'on-main', def: 'The bug was already on main before this PR, so the PR didn\'t cause it. If the PR fixed it anyway, it counts as Fixed before merge.', brief: 'The bug was on main before this PR.' },
 ];
-// What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Undetermined". The ? panel and each finding keep them apart.
+// What the bars, legend, filters and evidence groups show: Unclear and No files named are one "Undetermined". Each finding keeps them apart.
 const SHOWN_AS = { 'unclear': 'cant-tell', 'no-paths': 'cant-tell' };
 const SHOWN = OUTCOMES.flatMap(o => o.key === 'unclear'
 	? [{ key: 'cant-tell', label: 'Undetermined', group: 'cant-tell', def: 'A check failed, the model couldn\'t say, or the finding names no file, so main couldn\'t be checked.', brief: 'Couldn\'t tell from the diff, or no files named.' }]
@@ -49,7 +49,6 @@ const DECIDED_BY = {
 };
 // Why a finding wasn't merged, on its evidence row.
 const SHIP_REASON = { 'closed-unmerged': 'PR closed', 'dropped': 'Change dropped' };
-// The checks each finding goes through, in decideOutcome's order, behind the ? next to the bar's heading.
 const TRIGGER = { auto: 'started automatically', explore: 'started by /explore' };
 const HERO_COLOR = { 'fixed-in-pr': '#3B7D4F', 'not-fixed': '#7D7568' };
 const INK = '#2B2A27';
@@ -537,7 +536,7 @@ button.wk{cursor:pointer}
 .wk .dot.open{background:#F5F4F0;border:1.5px solid #3B7D4F;opacity:.6}
 .plot.has-on .wk:not(.on) .dot{opacity:.55}.plot.has-on .wk:not(.on) .dot.open{opacity:.33}
 .wx{position:absolute;left:0;right:0;bottom:4px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap}
-.wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}
+.wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}.plot.narrow .wn{display:none}.plot.narrow .band span{left:auto;right:4px}.wk.thin .wx{visibility:hidden}
 .plot:not(.pinned) .wk.on .wd,.plot:not(.has-on) .wk.sel .wd{font-weight:600;color:#2B2A27}
 .wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.plot:not(.pinned) .wk.on .guide,.plot:not(.has-on) .wk.sel .guide{display:block}
 .readout{margin:4px 0 0;background:#F0EEE8;border-radius:10px}
@@ -629,7 +628,7 @@ let anchor = null;
 let openTimer;
 let closeTimer;
 // A section opened after the page drew can only now measure its bar; a finding row has no bar.
-const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; if (open && b.matches('.acc')) { fitBar(); placeLabels(); } };
+const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; if (open && b.matches('.acc')) { fitBar(); layout(); } };
 const toggle = (b, open) => { chosen[b.getAttribute('aria-controls')] = open; setOpen(b, open); };
 const sync = () => { const t = $('.toggle-all'); if (t) { t.textContent = findings().some(b => b.getAttribute('aria-expanded') === 'true') ? 'Collapse all' : 'Expand all'; } };
 // Evidence shows one outcome group, or all, and optionally one week's findings.
@@ -773,8 +772,24 @@ const placeLabels = () => {
 		key.querySelectorAll('.ks').forEach(ks => { ks.style.visibility = pick ? 'hidden' : 'visible'; });
 	}
 };
-addEventListener('resize', placeLabels);
-document.fonts?.ready.then(placeLabels);
+// When the columns are too narrow for every week's date, drop the "N findings" line and label every Nth week, counting back from the latest.
+const thinWeeks = () => {
+	const plot = $('.plot');
+	const wks = $$('.plot .wk');
+	const col = wks[0]?.getBoundingClientRect().width;
+	if (!col) { return; }
+	plot.classList.remove('narrow');
+	wks.forEach(w => w.classList.remove('thin'));
+	const widest = x => Math.max(...wks.map(w => w.querySelector(x).getBoundingClientRect().width)) + 8;
+	if (Math.max(widest('.wd'), widest('.wn')) <= col) { return; }
+	plot.classList.add('narrow');
+	const step = Math.ceil(widest('.wd') / col);
+	wks.forEach((w, i) => w.classList.toggle('thin', (wks.length - 1 - i) % step !== 0));
+};
+const layout = () => { placeLabels(); thinWeeks(); };
+let frame = 0;
+addEventListener('resize', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(layout); });
+document.fonts?.ready.then(layout);
 const show = key => { $$('.seg-detail').forEach(d => { d.hidden = d.dataset.for !== key; }); };
 const showAllPrs = () => { $('#pr-body .rows')?.classList.remove('clip'); $('#pr-body .show-all')?.remove(); };
 const apply = (param, write) => {
@@ -790,7 +805,7 @@ const apply = (param, write) => {
 	restWeek = $('button.wk.sel')?.dataset.week ?? null;
 	pin(pinned && $('button.wk[data-week="' + pinned + '"]') ? pinned : null);
 	fitBar();
-	placeLabels();
+	layout();
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 	if (allPrs) { showAllPrs(); }
 	syncPicker(range, write);
