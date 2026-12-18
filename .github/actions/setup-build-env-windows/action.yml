@@ -75,6 +75,8 @@ runs:
         if ! node .github/cache-scripts/repair-pnpm-links.ts; then
           echo "::warning::The pnpm link repair failed, so the restored node_modules folders are removed and the full install runs."
           find . \( -path ./.git -o -path ./.harness \) -prune -o -type d -name node_modules -prune -exec rm -rf {} +
+          # Put back test fixtures that git tracks inside node_modules folders.
+          git ls-files --deleted -z | xargs -0 -r git checkout --
           echo "ok=false" >> "$GITHUB_OUTPUT"
         fi
 
