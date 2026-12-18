@@ -139,6 +139,9 @@ export interface IInputHistoryEntry {
 
 	/** The ID of the session that ran the code */
 	sessionId?: string;
+
+	/** When the session's process that ran the code started, in milliseconds since the Epoch */
+	started?: number;
 }
 
 /**
@@ -158,6 +161,17 @@ export interface IExecutionHistoryService extends IDisposable {
 	 * @param languageId The ID of the language to get input history for
 	 */
 	getInputEntries(languageId: string): IInputHistoryEntry[];
+
+	/**
+	 * Gets when a session's current process started, as recorded in the
+	 * `started` field of the input history entries it runs.
+	 *
+	 * @param languageId The ID of the session's language
+	 * @param sessionId The ID of the session
+	 * @returns The time, in milliseconds since the Epoch, or undefined if input
+	 * history is not being recorded for the session.
+	 */
+	getSessionStart(languageId: string, sessionId: string): number | undefined;
 
 	/**
 	 * Gets the input history for a given session. This returns only the input

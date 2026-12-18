@@ -62,6 +62,9 @@ export interface IHistorySuggestionOptions {
 	/** The ID of the Console's session; inputs it has run are suggested first, unless they are spent */
 	readonly sessionId: string;
 
+	/** When the session's current process started, in milliseconds since the Epoch */
+	readonly sessionStart: number | undefined;
+
 	/** Inputs, without trailing whitespace, never to suggest */
 	readonly hidden: ReadonlySet<string>;
 }
@@ -133,14 +136,14 @@ export function registerHistoryInlineCompletionsProvider(
 				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(input.trimEnd()));
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
-					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionId));
+					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionId, options.sessionStart));
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
 						suggestions = visible(await findFileStatements(prefix, options.maxLines, token));
 					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the
 					// next command, and keep suggesting it as its start is typed.
-					const next = findNextInput(getEntries(), Date.now(), options.maxLines, options.sessionId);
+					const next = findNextInput(getEntries(), Date.now(), options.maxLines, options.sessionId, options.sessionStart);
 					suggestions = next?.startsWith(prefix) ? visible([next]) : [];
 				}
 				if (suggestions.length === 0) {
@@ -183,9 +186,6 @@ export function getLanguageInputEntries(
  * input is empty and the prompt has been ready for the suggestion delay.
  */
 export class ConsoleInlineSuggestions extends Disposable {
-	/** Whether the Console has run code, so it has a command to suggest a follow-up to */
-	private _hasRunCode = false;
-
 	/** Whether the prompt has been ready for the suggestion delay */
 	private _promptIdle = false;
 
@@ -231,7 +231,6 @@ export class ConsoleInlineSuggestions extends Disposable {
 
 		// Suggestions are otherwise requested only as the user types.
 		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
-		this._register(_consoleInstance.onDidExecuteCode(() => this._hasRunCode = true));
 		this._register(_consoleInstance.onDidChangeState(() => this.updatePromptIdle()));
 		this.updatePromptIdle();
 	}
@@ -260,13 +259,13 @@ export class ConsoleInlineSuggestions extends Disposable {
 	getOptions(): IHistorySuggestionOptions {
 		const config = this._configurationService;
 		return {
-			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true &&
-				this._hasRunCode && this._promptIdle,
+			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true && this._promptIdle,
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
 			delayMs: config.getValue<number>(inlineSuggestionsDelaySettingId),
 			sessionId: this._consoleInstance.sessionId,
+			sessionStart: this._executionHistoryService.getSessionStart(this._consoleInstance.runtimeMetadata.languageId, this._consoleInstance.sessionId),
 			hidden: new Set(getHiddenSuggestions(this._storageService, this._consoleInstance.runtimeMetadata.languageId)),
 		};
 	}

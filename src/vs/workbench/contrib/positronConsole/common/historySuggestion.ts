@@ -60,30 +60,49 @@ function recency(entry: IInputHistoryEntry, now: number) {
 }
 
 /**
- * Finds the inputs that are spent in a session: those it has run that most
- * earlier sessions ran only once, such as loading a package.
+ * Identifies a session process: a session from when it starts or restarts.
+ *
+ * @param sessionId The ID of the session.
+ * @param started When the process started, in milliseconds since the Epoch.
+ * @returns The process's key; undefined without a session.
+ */
+function processKey(sessionId: string | undefined, started: number | undefined) {
+	return sessionId === undefined ? undefined : `${sessionId}@${started}`;
+}
+
+/**
+ * Identifies the session process that ran a history entry.
+ */
+function processOf(entry: IInputHistoryEntry) {
+	return processKey(entry.sessionId, entry.started);
+}
+
+/**
+ * Finds the inputs that are spent in a session process: those it has run that
+ * most earlier processes ran only once, such as loading a package.
  *
  * @param entries The input history entries.
- * @param sessionId The session.
+ * @param current The key of the process.
  * @returns The spent inputs, without trailing whitespace.
  */
-function findSpentInputs(entries: readonly IInputHistoryEntry[], sessionId: string | undefined) {
+function findSpentInputs(entries: readonly IInputHistoryEntry[], current: string | undefined) {
 	const counts = new Map<string, Map<string, number>>();
 	for (const entry of entries) {
-		if (entry.sessionId !== undefined) {
+		const process = processOf(entry);
+		if (process !== undefined) {
 			const input = entry.input.trimEnd();
-			const perSession = counts.get(input) ?? new Map<string, number>();
-			perSession.set(entry.sessionId, (perSession.get(entry.sessionId) ?? 0) + 1);
-			counts.set(input, perSession);
+			const perProcess = counts.get(input) ?? new Map<string, number>();
+			perProcess.set(process, (perProcess.get(process) ?? 0) + 1);
+			counts.set(input, perProcess);
 		}
 	}
 	const spent = new Set<string>();
-	for (const [input, perSession] of counts) {
-		if (sessionId === undefined || !perSession.delete(sessionId)) {
+	for (const [input, perProcess] of counts) {
+		if (current === undefined || !perProcess.delete(current)) {
 			continue;
 		}
-		const once = [...perSession.values()].filter(count => count === 1).length;
-		if (perSession.size >= RUN_ONCE_MINIMUM_SESSIONS && once / perSession.size >= RUN_ONCE_MINIMUM_SHARE) {
+		const once = [...perProcess.values()].filter(count => count === 1).length;
+		if (perProcess.size >= RUN_ONCE_MINIMUM_SESSIONS && once / perProcess.size >= RUN_ONCE_MINIMUM_SHARE) {
 			spent.add(input);
 		}
 	}
@@ -92,10 +111,11 @@ function findSpentInputs(entries: readonly IInputHistoryEntry[], sessionId: stri
 
 /**
  * Tells whether one run follows another closely enough for the second to count
- * as following the first: in the same session and within the follow window.
+ * as following the first: in the same session process and within the follow
+ * window.
  */
 function follows(run: IInputHistoryEntry, next: IInputHistoryEntry) {
-	return run.sessionId === next.sessionId && next.when - run.when <= FOLLOW_WINDOW_MS;
+	return processOf(run) === processOf(next) && next.when - run.when <= FOLLOW_WINDOW_MS;
 }
 
 /**
@@ -111,35 +131,38 @@ function collapseReruns(entries: readonly IInputHistoryEntry[]) {
 }
 
 /**
- * Scores the inputs that followed earlier runs of the most recent inputs in
- * sequence. Reruns must already be collapsed.
+ * Scores the inputs that followed earlier runs of a session process's most
+ * recent inputs in sequence. Reruns must already be collapsed.
  *
  * @param runs The runs, oldest first, with reruns collapsed.
  * @param now The current time, in milliseconds since the Epoch.
  * @param length The number of most recent inputs to match.
+ * @param current The key of the process whose most recent inputs to match.
  * @returns For each following input, its recency-weighted score and the number
  * of times it followed; and the recency-weighted number of earlier runs of the
- * sequence. No scores when the most recent inputs do not follow one another.
+ * sequence. No scores when the process has run fewer inputs or its most recent
+ * inputs do not follow one another.
  */
-function scoreNextInputs(runs: readonly IInputHistoryEntry[], now: number, length: number) {
+function scoreNextInputs(runs: readonly IInputHistoryEntry[], now: number, length: number, current: string | undefined) {
 	const scores = new Map<string, { weight: number; count: number }>();
 	let total = 0;
-	const last = runs.length - 1;
+	const recent = current === undefined ? [] : runs.filter(run => processOf(run) === current).slice(-length);
+	const last = current === undefined ? -1 : runs.findLastIndex(run => processOf(run) === current);
 	// Whether the `length` runs ending at index `end` match the most recent
 	// ones and each follows the one before it.
 	const matches = (end: number) => {
 		for (let j = 0; j < length; j++) {
-			if (runs[end - j].input.trimEnd() !== runs[last - j].input.trimEnd() || (j > 0 && !follows(runs[end - j], runs[end - j + 1]))) {
+			if (runs[end - j].input.trimEnd() !== recent[length - 1 - j].input.trimEnd() || (j > 0 && !follows(runs[end - j], runs[end - j + 1]))) {
 				return false;
 			}
 		}
 		return true;
 	};
-	if (last + 1 < length || !matches(last)) {
+	if (recent.length < length || recent.some((run, j) => j > 0 && !follows(recent[j - 1], run))) {
 		return { scores, total };
 	}
-	for (let i = length - 1; i < last; i++) {
-		if (!matches(i)) {
+	for (let i = length - 1; i < runs.length - 1; i++) {
+		if (i === last || !matches(i)) {
 			continue;
 		}
 		const weight = recency(runs[i], now);
@@ -158,18 +181,19 @@ function scoreNextInputs(runs: readonly IInputHistoryEntry[], now: number, lengt
  * the session come last, and of the rest, inputs run in the session come
  * first; within each group, inputs are ranked by frecency: each time an input
  * was entered adds to its score, and older entries add exponentially less than
- * recent ones. Times an input followed the most recent input count extra. Runs
- * that raised an error are ignored.
+ * recent ones. Times an input followed the session process's most recent input
+ * count extra. Runs that raised an error are ignored.
  *
  * @param entries The input history entries, oldest first.
  * @param prefix The text typed so far.
  * @param now The current time, in milliseconds since the Epoch.
  * @param maxLines The most lines an input can have to be suggested.
  * @param sessionId The ID of the current session, if any.
+ * @param started When the session's current process started, in milliseconds since the Epoch.
  * @returns The inputs that complete the prefix, best first; of inputs that
  * score the same, the one first entered most recently comes first.
  */
-export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], prefix: string, now: number, maxLines: number, sessionId?: string): string[] {
+export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], prefix: string, now: number, maxLines: number, sessionId?: string, started?: number): string[] {
 	const succeeded = entries.filter(entry => !entry.failed);
 	const scores = new Map<string, { frecency: number; inSession: boolean }>();
 	for (const entry of succeeded) {
@@ -183,8 +207,9 @@ export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], p
 		}
 	}
 
-	const next = scoreNextInputs(collapseReruns(succeeded), now, 1).scores;
-	const spent = findSpentInputs(succeeded, sessionId);
+	const current = processKey(sessionId, started);
+	const next = scoreNextInputs(collapseReruns(succeeded), now, 1, current).scores;
+	const spent = findSpentInputs(succeeded, current);
 	return [...scores]
 		.map(([input, { frecency, inSession }], order) => ({ input, order, inSession, spent: spent.has(input), score: frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0) }))
 		.sort((a, b) => Number(a.spent) - Number(b.spent) || Number(b.inSession) - Number(a.inSession) || b.score - a.score || b.order - a.order)
@@ -192,32 +217,36 @@ export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], p
 }
 
 /**
- * Finds the input that usually follows the most recent inputs, ignoring runs
- * that raised an error. Up to the last few inputs are matched against earlier
- * runs of them in sequence, longest first, so that an input that recurs in
- * several sequences is followed by what follows it in this one. Nothing
- * follows a run that raised an error.
+ * Finds the input that usually follows the current session process's most
+ * recent inputs, ignoring runs that raised an error. Up to the last few inputs
+ * are matched against earlier runs of them in sequence, longest first, so that
+ * an input that recurs in several sequences is followed by what follows it in
+ * this one. Nothing follows a run that raised an error, or a process that has
+ * run nothing.
  *
  * @param entries The input history entries, oldest first.
  * @param now The current time, in milliseconds since the Epoch.
  * @param maxLines The most lines an input can have to be suggested.
  * @param sessionId The ID of the current session, if any.
+ * @param started When the session's current process started, in milliseconds since the Epoch.
  * @returns The input that followed most earlier runs of the longest sequence
  * of most recent inputs that has a usual follower, if it did so often enough,
  * has at most `maxLines` lines, and is not spent in the session; otherwise,
  * undefined.
  */
-export function findNextInput(entries: readonly IInputHistoryEntry[], now: number, maxLines: number, sessionId?: string): string | undefined {
-	if (entries.at(-1)?.failed) {
+export function findNextInput(entries: readonly IInputHistoryEntry[], now: number, maxLines: number, sessionId?: string, started?: number): string | undefined {
+	const current = processKey(sessionId, started);
+	const latest = current === undefined ? undefined : entries.findLast(entry => processOf(entry) === current);
+	if (!latest || latest.failed) {
 		return undefined;
 	}
 	const succeeded = entries.filter(entry => !entry.failed);
 	const runs = collapseReruns(succeeded);
 	for (let length = NEXT_INPUT_MAXIMUM_SEQUENCE; length > 0; length--) {
-		const { scores, total } = scoreNextInputs(runs, now, length);
+		const { scores, total } = scoreNextInputs(runs, now, length, current);
 		for (const [input, score] of scores) {
 			if (score.count >= NEXT_INPUT_MINIMUM_COUNT && score.weight / total >= NEXT_INPUT_MINIMUM_SHARE) {
-				return lineCount(input) <= maxLines && !findSpentInputs(succeeded, sessionId).has(input) ? input : undefined;
+				return lineCount(input) <= maxLines && !findSpentInputs(succeeded, current).has(input) ? input : undefined;
 			}
 		}
 	}

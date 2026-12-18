@@ -25,7 +25,6 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
-import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
 import { CellUri } from '../../../notebook/common/notebookCommon.js';
 import { ConsoleInlineSuggestions, getHiddenSuggestions, getShownSuggestion, hideShownSuggestion, hideSuggestion, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
@@ -47,8 +46,8 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 	const store = ensureNoLeakedDisposables();
 
 	// summary(mtcars) has followed every earlier run of the last input.
-	const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)' };
-	const summary = { when: Date.now(), input: 'summary(mtcars)' };
+	const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)', sessionId: 's1', started: 0 };
+	const summary = { when: Date.now(), input: 'summary(mtcars)', sessionId: 's1', started: 0 };
 	const entries = [fit, summary, fit, summary, fit, summary, fit];
 
 	function setup(text: string, suggestNextCommand = true, hidden: ReadonlySet<string> = new Set()) {
@@ -58,7 +57,7 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 			languageFeatures,
 			model,
 			() => entries,
-			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionId: 's1', hidden }),
+			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionId: 's1', sessionStart: 0, hidden }),
 			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
 		));
 		return { languageFeatures, model };
@@ -129,13 +128,11 @@ describe('ConsoleInlineSuggestions', () => {
 
 	function setup({ suggesting = true, debugState = 'inactive', openFiles = [] as URI[], models = [] as URI[], state = PositronConsoleState.Ready } = {}) {
 		const languageFeatures = new LanguageFeaturesService();
-		const onDidExecuteCode = store.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
 		const onDidChangeState = store.add(new Emitter<PositronConsoleState>());
 		let currentState = state;
 		const consoleInstance = stubInterface<IPositronConsoleInstance>({
 			get state() { return currentState; },
 			onDidChangeState: onDidChangeState.event,
-			onDidExecuteCode: onDidExecuteCode.event,
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 			sessionId: 's1',
 		});
@@ -166,12 +163,12 @@ describe('ConsoleInlineSuggestions', () => {
 				activeTextEditorControl: undefined,
 				editors: openFiles.map(resource => stubInterface<EditorInput>({ resource })),
 			}),
-			stubInterface<IExecutionHistoryService>({ getInputEntries: () => entries }),
+			stubInterface<IExecutionHistoryService>({ getInputEntries: () => entries, getSessionStart: (languageId, sessionId) => languageId === 'r' && sessionId === 's1' ? 7 : undefined }),
 			languageFeatures,
 			stubInterface<IModelService>({ getModels: () => textModels }),
 			storageService,
 		));
-		return Object.assign(suggestions, { runCode: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>()), setState, storageService });
+		return Object.assign(suggestions, { setState, storageService });
 	}
 
 	it('reads its options from the Console settings', () => {
@@ -182,6 +179,7 @@ describe('ConsoleInlineSuggestions', () => {
 			minPrefixLength: 2,
 			delayMs: 100,
 			sessionId: 's1',
+			sessionStart: 7,
 			hidden: new Set(),
 		});
 	});
@@ -198,15 +196,8 @@ describe('ConsoleInlineSuggestions', () => {
 		beforeEach(() => vi.useFakeTimers());
 		afterEach(() => vi.useRealTimers());
 
-		it('is not suggested in a Console that has not run code', () => {
-			const suggestions = setup();
-			vi.advanceTimersByTime(100);
-			expect(suggestions.getOptions().suggestNextCommand).toBe(false);
-		});
-
 		it('is suggested only once the prompt has been ready for the delay', () => {
 			const suggestions = setup({ state: PositronConsoleState.Busy });
-			suggestions.runCode();
 			vi.advanceTimersByTime(100);
 			const busy = suggestions.getOptions().suggestNextCommand;
 			suggestions.setState(PositronConsoleState.Ready);

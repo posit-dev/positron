@@ -490,7 +490,8 @@ class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeS
 	readonly onDidEndSession = this._onDidEndSession.event;
 
 	// Additional required event handlers
-	readonly onDidChangeRuntimeState = new Emitter<any>().event;
+	private readonly _onDidChangeRuntimeState = new Emitter<RuntimeState>();
+	readonly onDidChangeRuntimeState = this._onDidChangeRuntimeState.event;
 	readonly onDidEncounterStartupFailure = new Emitter<any>().event;
 	readonly onDidCreateClientInstance = new Emitter<any>().event;
 	readonly onDidReceiveRuntimeMessageClearOutput = new Emitter<any>().event;
@@ -619,6 +620,10 @@ class TestLanguageRuntimeSession extends Disposable implements ILanguageRuntimeS
 	// Expose emitters for testing purposes
 	get onDidCompleteStartupEmitter() {
 		return this._onDidCompleteStartup;
+	}
+
+	get onDidChangeRuntimeStateEmitter() {
+		return this._onDidChangeRuntimeState;
 	}
 
 	get onDidReceiveRuntimeMessageInputEmitter() {
@@ -1001,6 +1006,30 @@ describe('ExecutionHistoryService', () => {
 		it('records the session that ran each input', () => {
 			run(startSession(), 'exec-1', 'fit()', false);
 			expect(executionHistoryService.getInputEntries('test').map(entry => entry.sessionId)).toEqual(['test-session-errors']);
+		});
+
+		it('records when the session process that ran each input started, which restarting changes', () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: 1 });
+			try {
+				const session = startSession();
+				run(session, 'exec-1', 'library(dplyr)', false);
+				vi.setSystemTime(2);
+				session.onDidChangeRuntimeStateEmitter.fire(RuntimeState.Restarting);
+				run(session, 'exec-2', 'library(dplyr)', false);
+				expect([
+					executionHistoryService.getInputEntries('test').map(entry => entry.started),
+					executionHistoryService.getSessionStart('test', 'test-session-errors'),
+				]).toEqual([[1, 2], 2]);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('records each input once after the session restarts', () => {
+			const session = startSession();
+			runtimeSessionService.onWillStartSessionEmitter.fire({ session, startMode: RuntimeStartMode.Restarting, hasConsole: true, activate: false });
+			run(session, 'exec-1', 'fit()', false);
+			expect(executionHistoryService.getInputEntries('test').map(entry => entry.input)).toEqual(['fit()']);
 		});
 
 		it('marks the entries whose run raised an error', () => {
