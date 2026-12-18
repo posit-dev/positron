@@ -184,7 +184,7 @@ test.describe('Pane Focus Ring', {
 		await sessions.start(['r', 'r']);
 
 		// Click the empty space below the tabs
-		const tabList = layouts.viewPane('Console').locator('.tabs-container');
+		const tabList = layouts.viewPane('Console').locator('.console-tabs-container');
 		const box = await layouts.boundingBox(tabList);
 		await tabList.click({ position: { x: box.width / 2, y: box.height - 10 } });
 
