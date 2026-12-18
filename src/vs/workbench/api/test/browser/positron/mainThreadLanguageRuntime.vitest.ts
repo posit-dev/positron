@@ -238,6 +238,7 @@ describe('ExtHostLanguageRuntimeSessionAdapter - reconnecting to a new extension
 		return stubInterface<ExtHostLanguageRuntimeShape>({
 			$openResource: vi.fn().mockResolvedValue(true),
 			$getPackages: vi.fn().mockResolvedValue([]),
+			$getPackageMetadata: vi.fn().mockResolvedValue({ dplyr: { outdated: true, latestVersion: '2.0.0' } }),
 			$disposeLanguageRuntime: vi.fn(),
 		});
 	}
@@ -298,6 +299,16 @@ describe('ExtHostLanguageRuntimeSessionAdapter - reconnecting to a new extension
 		expect(oldProxy.$openResource).not.toHaveBeenCalled();
 		expect(newProxy.$openResource).toHaveBeenCalledWith(5, 'x-r-help:utils::sessionInfo');
 		expect(newProxy.$getPackages).toHaveBeenCalledWith(5, CancellationToken.None);
+	});
+
+	it('sends the options of a package metadata fetch to the extension host', async () => {
+		const proxy = createProxy();
+		const packageManager = createAdapter(proxy).getPackageManager();
+
+		const metadata = await packageManager.getPackageMetadata!(['dplyr'], CancellationToken.None, { forceRefresh: true });
+
+		expect(proxy.$getPackageMetadata).toHaveBeenCalledWith(0, ['dplyr'], { forceRefresh: true }, CancellationToken.None);
+		expect(metadata).toEqual(new Map([['dplyr', { outdated: true, latestVersion: '2.0.0' }]]));
 	});
 
 	it('rejects calls while it has no extension host', async () => {
