@@ -119,14 +119,15 @@ describe('Positron - console suspend and resume', () => {
 		});
 	});
 
-	it('shows the number and size of the saved objects once suspended', async () => {
+	it('shows when it was suspended and the number and size of the saved objects', async () => {
 		const { session, consoleInstance } = await startConsoleSession();
-		suspendRecords = [{ sessionId: session.sessionId, objectCount: 5, diskBytes: 409 * 1024 * 1024 }];
+		const suspendedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+		suspendRecords = [{ sessionId: session.sessionId, suspendedAt, objectCount: 5, diskBytes: 409 * 1024 * 1024 }];
 
 		await ctx.instantiationService.get(IRuntimeSessionService).suspendSession(session.sessionId, false);
 
 		await vi.waitFor(() => expect(consoleText(consoleInstance))
-			.toContain(`${runtime.runtimeName} is suspended. Its data is saved on disk (5 objects, 409MB).`));
+			.toContain(`${runtime.runtimeName} was suspended 5 minutes ago. Its data is saved on disk (5 objects, 409MB).`));
 	});
 
 	it('removes the suspend item when a suspend is cancelled', async () => {

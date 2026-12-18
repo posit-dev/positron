@@ -17,6 +17,7 @@ import { IInputBoundary } from '../../../../editor/common/languages.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { disposableTimeout } from '../../../../base/common/async.js';
+import { fromNow } from '../../../../base/common/date.js';
 import { IObservable, ISettableObservable, observableValue } from '../../../../base/common/observable.js';
 import { IViewsService } from '../../views/common/viewsService.js';
 import { IViewDescriptorService } from '../../../common/views.js';
@@ -42,7 +43,7 @@ import { RuntimeItemPendingInput } from './classes/runtimeItemPendingInput.js';
 import { RuntimeItemRestartButton } from './classes/runtimeItemRestartButton.js';
 import { RuntimeItemSuspend } from './classes/runtimeItemSuspend.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
-import { IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { formatBytes, isRestoring } from '../../runtimeSession/common/runtimeSuspendProgress.js';
 import { ActivityItemErrorMessage } from './classes/activityItemErrorMessage.js';
 import { ActivityItemErrorSuggestion } from './classes/activityItemErrorSuggestion.js';
@@ -3465,23 +3466,38 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		};
 		const item = show(this.suspendedMessage());
 
-		// Add the size of the saved state once the store reports it.
+		// Add when it was suspended and the size of its saved state once the store reports them.
 		const records = await this._suspendStoreService.listSuspendedSessions().catch(() => []);
 		const record = records.find(r => r.sessionId === session.sessionId);
-		if (record?.objectCount === undefined || record.diskBytes === undefined ||
-			!this._runtimeItems.includes(item)) {
-			return;
+		if (record && this._runtimeItems.includes(item)) {
+			show(this.suspendedMessage(record));
 		}
-		const name = this.sessionName;
-		const size = formatBytes(record.diskBytes);
-		show(record.objectCount === 1 ?
-			localize('positronConsole.suspendedSizeOne', "{0} is suspended. Its data is saved on disk (1 object, {1}).", name, size) :
-			localize('positronConsole.suspendedSize', "{0} is suspended. Its data is saved on disk ({1} objects, {2}).", name, record.objectCount, size));
 	}
 
 	/** The message shown while the session is suspended. */
-	private suspendedMessage() {
-		return localize('positronConsole.suspended', "{0} is suspended. Its data is saved on disk.", this.sessionName);
+	private suspendedMessage(record?: IRuntimeSuspendedSessionInfo) {
+		const name = this.sessionName;
+		const suspendedAt = Date.parse(record?.suspendedAt ?? '');
+		let status: string;
+		if (isNaN(suspendedAt)) {
+			status = localize('positronConsole.suspended', "{0} is suspended.", name);
+		} else if (Date.now() - suspendedAt < 30 * 1000) {
+			status = localize('positronConsole.suspendedJustNow', "{0} was suspended just now.", name);
+		} else if (Date.now() - suspendedAt < 7 * 24 * 60 * 60 * 1000) {
+			status = localize('positronConsole.suspendedAgo', "{0} was suspended {1}.", name, fromNow(suspendedAt, true, true));
+		} else {
+			status = localize('positronConsole.suspendedOn', "{0} was suspended on {1}.", name, new Date(suspendedAt).toLocaleDateString());
+		}
+
+		let saved: string;
+		if (record?.objectCount === undefined || record.diskBytes === undefined) {
+			saved = localize('positronConsole.suspendedSaved', "Its data is saved on disk.");
+		} else if (record.objectCount === 1) {
+			saved = localize('positronConsole.suspendedSizeOne', "Its data is saved on disk (1 object, {0}).", formatBytes(record.diskBytes));
+		} else {
+			saved = localize('positronConsole.suspendedSize', "Its data is saved on disk ({0} objects, {1}).", record.objectCount, formatBytes(record.diskBytes));
+		}
+		return `${status} ${saved}`;
 	}
 
 	/**
