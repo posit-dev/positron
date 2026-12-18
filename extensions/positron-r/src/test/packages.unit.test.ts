@@ -36,6 +36,8 @@ class FakeRSession {
 	readonly evaluated: string[] = [];
 	/** RPC methods passed to callMethod(), in order. */
 	readonly called: string[] = [];
+	/** Installed packages that pkg_list reports, as name -> version. */
+	installed: Record<string, string> = {};
 	invalidateCount = 0;
 
 	async packageVersion(pkgName: string): Promise<{ compatible: boolean } | null> {
@@ -50,9 +52,14 @@ class FakeRSession {
 		return { result: { rscript: 'Rscript', env: {}, config: 'list()' }, output: '' };
 	}
 
-	async callMethod(method: string): Promise<null> {
+	async callMethod(method: string): Promise<positron.LanguageRuntimePackage[] | null> {
 		this.called.push(method);
-		return null;
+		if (method !== 'pkg_list') {
+			return null;
+		}
+		return Object.entries(this.installed).map(([name, version]) => (
+			{ id: `${name}-${version}`, name, displayName: name, version }
+		));
 	}
 
 	async executeSilently(): Promise<void> { }
@@ -347,6 +354,30 @@ suite('RPackageManager outdated packages', () => {
 		}
 
 		assert.deepStrictEqual(runsAfter, [['install', 1], ['update', 1], ['updateAll', 1], ['uninstall', 1]]);
+	});
+
+	test('runs the helper again when installed packages changed outside Positron', async () => {
+		const helperRunsAfterRefresh = async () => {
+			await manager.getPackages();
+			await manager.getPackageMetadata(['dplyr']);
+			return helperRuns.length;
+		};
+
+		session.installed = { dplyr: '1.0.0', tidyr: '1.3.0' };
+		const first = await helperRunsAfterRefresh();
+		const unchanged = await helperRunsAfterRefresh();
+		// For example install.packages("dplyr") typed in the console.
+		session.installed = { dplyr: '2.0.0', tidyr: '1.3.0' };
+		helper.outdated = [];
+		const updated = await helperRunsAfterRefresh();
+		const metadata = await manager.getPackageMetadata(['dplyr']);
+		session.installed = { dplyr: '2.0.0' };
+		const removed = await helperRunsAfterRefresh();
+
+		assert.deepStrictEqual(
+			{ first, unchanged, updated, removed, metadata: [...metadata] },
+			{ first: 1, unchanged: 1, updated: 2, removed: 3, metadata: [['dplyr', { outdated: false }]] },
+		);
 	});
 
 	test('Update All with pak installs the outdated packages of a new index and never calls pkg_outdated', async () => {

@@ -867,6 +867,19 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			expect(await instance.resolveLatestVersion('numpy', CancellationToken.None)).toBe('2.1.0');
 		});
 
+		it('tells the package manager not to answer from its own cache', async () => {
+			// A fresh, fully-covered entry: only the forced fetch reaches the manager.
+			seed({
+				numpy: { version: '1.26.0', outdated: true, latestVersion: '2.0.0' },
+				pandas: { version: '2.0.0', outdated: false },
+			}, 1 * HOUR_MS);
+			const instance = makeInstance();
+
+			await instance.resolveLatestVersion('numpy', CancellationToken.None);
+
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: true });
+		});
+
 		it('populates the installed list first when nothing has been refreshed yet', async () => {
 			// An agent can reach this before the pane has ever been shown. Without
 			// the installed version there is nothing to anchor a metadata entry to,

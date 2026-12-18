@@ -31,6 +31,9 @@ export class RPackageManager {
 	 */
 	private _isRenvProject: boolean | undefined;
 
+	/** Names and versions from the last `getPackages()`, to notice changes made outside Positron. */
+	private _installedSignature: string | undefined;
+
 	constructor(
 		private readonly _session: RSession,
 		private readonly _repositoryIndex: RRepositoryIndex = new RRepositoryIndex(_session),
@@ -51,6 +54,13 @@ export class RPackageManager {
 		) ?? [];
 		// Result is not sorted, sort packages alphabetically by name (case-insensitive)
 		result.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+
+		// The console, renv or a failed install can change packages: the outdated list is then stale.
+		const signature = JSON.stringify(result.map(pkg => [pkg.id, pkg.version, pkg.environmentVersion]));
+		if (this._installedSignature !== undefined && this._installedSignature !== signature) {
+			this._repositoryIndex.reset();
+		}
+		this._installedSignature = signature;
 		return result;
 	}
 

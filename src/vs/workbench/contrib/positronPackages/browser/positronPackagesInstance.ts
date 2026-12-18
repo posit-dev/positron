@@ -1043,7 +1043,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 		// version" has to be answered against the repositories as they are now,
 		// not as they were when the cache was last written. Awaited, unlike the
 		// background fetch a refresh kicks off, because the answer is the point.
-		await this._fetchAndMergeMetadata(packageManager, effectiveToken, true);
+		await this._fetchAndMergeMetadata(packageManager, effectiveToken, true, true);
 		if (effectiveToken.isCancellationRequested) {
 			return undefined;
 		}
