@@ -568,7 +568,7 @@ button.wk{cursor:pointer}
 .wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}
 .wk.on .wd,.plot:not(.has-on) .wk.sel .wd{font-weight:600;color:#2B2A27}
 .wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide,.plot:not(.has-on) .wk.sel .guide{display:block}
-.readout{margin:4px 0 0 52px;background:#F0EEE8;border-radius:10px}
+.readout{margin:4px 0 0;background:#F0EEE8;border-radius:10px}
 .wr{height:158px;box-sizing:border-box;padding:16px 24px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27;display:flex;flex-direction:column}
 .wr[hidden]{display:none}
 .wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #E2DED5;min-width:0}

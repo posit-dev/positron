@@ -635,6 +635,8 @@ test('a week\'s panel gives its rate beside all three severities, the excluded c
 	assert.match(trend, /<div class="wr" id="wr-2026-09-28" data-week="2026-09-28" data-default>/);
 	assert.equal([...trend.matchAll(/class="wr"[^>]*data-default/g)].length, 1);
 	const html = render(today);
+	// Full section width, left edge on the heading's, not the plot's.
+	assert.match(html, /\.readout\{margin:4px 0 0;background:#F0EEE8;border-radius:10px\}/);
 	assert.match(html, /\.wr\{height:158px;box-sizing:border-box;padding:16px 24px;/);
 	assert.match(html, /\.ws\{display:grid;grid-template-columns:8px 76px 1fr 56px 150px;/);
 });
