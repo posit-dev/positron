@@ -335,8 +335,7 @@ function versionRows(own, range, weeks, newest) {
 	const s = list && summarize(list);
 	const summary = !list ? '' : s.counted ? `${escapeHtml(ver(v))}${SEP}${pct(fixedInPr(s), s.counted)} (${fixedInPr(s)} of ${s.counted})` : `${escapeHtml(ver(v))}${SEP}no known outcomes yet`;
 	const head = tRow([['Version'], ['Ran'], ['Runs', 'num'], ['All findings', 'num'], ['Fixed before merging'], ['Count', 'num'], ['Rate', 'num']], true);
-	return accordion('ver', 'By skill version', summary, `<div class="tg vg" role="table" aria-label="Fixed before merging by skill version">${head}\n${rows}</div>
-<p class="foot">Findings are grouped by the skill version that produced them. Versions ran at different times, so other changes may also affect the difference.</p>`);
+	return accordion('ver', 'By skill version', summary, `<div class="tg vg" role="table" aria-label="Fixed before merging by skill version">${head}\n${rows}</div>`);
 }
 
 function prRows(own) {

@@ -654,7 +654,8 @@ test('the trend shows at least the last 8 weeks, and its subtitle names the week
 test('By skill version lists the newest version first with when it ran, its counts and its rate, and the settled-weeks rate on its chip', () => {
 	const ver = section(weeklyView('all').body, 'ver-h');
 	assert.match(ver, /^id="ver-h"><button type="button" class="acc" aria-expanded="false" aria-controls="ver-body">/);
-	assert.match(text(ver), /By skill version v1\.9 ~ 80% \(4 of 5\) Version Ran Runs All findings Fixed before merging Count Rate v1\.9 Sep 29 - now PRs still open 3 9 4 of 5 80% v1\.8 Sep 8 - Sep 16 3 6 3 of 5 60% Findings are grouped by the skill version that produced them\. Versions ran at different times, so other changes may also affect the difference\./);
+	assert.match(text(ver), /By skill version v1\.9 ~ 80% \(4 of 5\) Version Ran Runs All findings Fixed before merging Count Rate v1\.9 Sep 29 - now PRs still open 3 9 4 of 5 80% v1\.8 Sep 8 - Sep 16 3 6 3 of 5 60% ?$/);
+	assert.doesNotMatch(ver, /class="foot"/);
 	assert.match(ver, /<span class="wchip" title="1 week with PRs still open &middot; other weeks only: 75% \(3 of 4\)">PRs still open<span class="vh">: 1 week with PRs still open &middot; other weeks only: 75% \(3 of 4\)<\/span><\/span>/);
 	assert.doesNotMatch(text(ver), /because|improv|caused|led to|Weeks|Known/i);
 	assert.match(render(today), /\.vg \.tr\{grid-template-columns:72px 220px 56px 112px minmax\(140px,1fr\) 84px 60px\}/);
