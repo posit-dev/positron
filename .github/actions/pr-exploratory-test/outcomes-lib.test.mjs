@@ -248,6 +248,7 @@ test('issueOf names an issue\'s state the way the page shows it', () => {
 test('decideOutcome: no paths unless an issue says yes or the merged PR says no; unclear beats pending', () => {
 	assert.equal(decideOutcome({ ...base, hasPaths: false }).outcome, 'no-paths');
 	assert.deepEqual(decideOutcome({ ...base, hasPaths: false, prCheck: no('pr (whole) abc') }), { outcome: 'not-fixed', decidedBy: 'merged-no-fix', evidence: 'pr (whole) abc: unrelated' });
+	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { ...no('pr (whole) abc'), cut: true } }).outcome, 'no-paths');
 	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { answer: 'unclear', reason: 'cut', source: 'pr (whole) abc' } }).outcome, 'no-paths');
 	assert.equal(decideOutcome({ ...base, prState: 'open', hasPaths: false, prCheck: no('pr abc') }).outcome, 'pending');
 	assert.equal(decideOutcome({ ...base, hasPaths: false, laterChecks: [yes('issue #9')] }).outcome, 'filed-issue');

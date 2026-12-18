@@ -205,8 +205,8 @@ export function decideOutcome({ prState, hasPaths, prCheck, laterChecks, dropped
 	if (dropped.length) {
 		return { outcome: 'didnt-ship', decidedBy: 'dropped', evidence: `the merged PR no longer changes ${dropped.map(p => `\`${p}\``).join(', ')}` };
 	}
-	// With no files to look for on main, only the merged PR's own clear no decides: it says the PR shipped without a fix.
-	if (!hasPaths && prCheck?.answer !== 'no') {
+	// With no files to look for on main, a clear no from the merged PR's whole diff, read uncut, still says it shipped without a fix.
+	if (!hasPaths && (prCheck?.answer !== 'no' || prCheck.cut)) {
 		return { outcome: 'no-paths', decidedBy: 'none', evidence: 'the cause names no file' };
 	}
 	const unclear = [prCheck, ...laterChecks].find(c => c?.answer === 'unclear');

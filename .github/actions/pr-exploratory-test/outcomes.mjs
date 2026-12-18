@@ -341,7 +341,8 @@ async function prRows(number, results) {
 				inPr: saved ?? (tested.sha && prState !== 'open' ? await prCheck(finding, paths, pr, prCommits, tested.sha) : null),
 				later: prState === 'open' && findingOrig !== 'inherited' ? [] : await laterChecks(finding, paths, pr, parsed.postedAt, timeline),
 			}));
-			const dropped = !hand && prState === 'merged' && tested.sha ? droppedPaths({ paths, tested: testedFiles(tested.sha, pr), merged: mergedFiles }) : [];
+			// A shared name taken because the merged PR changes it would always hide a drop, so only the names that are unique count here.
+			const dropped = !hand && prState === 'merged' && tested.sha ? droppedPaths({ paths: finding.paths ?? extractPaths(finding, FILES), tested: testedFiles(tested.sha, pr), merged: mergedFiles }) : [];
 			const intended = hand ? [] : await notPlanned([...(finding.intended ?? []), ...(finding.known ?? [])]);
 			// A closed PR didn't ship whatever was tested, so it needs no tested commit.
 			const decided = hand ?? (tested.sha || prState === 'closed'
