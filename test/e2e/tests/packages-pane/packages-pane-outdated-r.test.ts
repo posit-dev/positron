@@ -54,7 +54,7 @@ const CREATE_FIXTURE = `local({
 const REMOVE_FIXTURE = `{ unlink(".Rprofile"); unlink(${ROOT}, recursive = TRUE); cat("fixture", "removed") }`;
 
 test.describe('Packages Pane: outdated R packages', {
-	tag: [tags.PACKAGES_PANE, tags.ARK]
+	tag: [tags.PACKAGES_PANE, tags.ARK, tags.WIN]
 }, () => {
 
 	test.afterAll(async function ({ app }) {
