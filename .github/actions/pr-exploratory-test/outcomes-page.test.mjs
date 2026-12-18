@@ -582,8 +582,11 @@ test('Effectiveness over time comes first: a week per column with its known find
 	assert.deepEqual([...trend.matchAll(/class="wk sel"[^>]*data-week="([\d-]+)"/g)].map(m => m[1]), ['2026-09-28']);
 	const html = render(today);
 	assert.match(html, /\.wk\.on \.dot,\.plot:not\(\.has-on\) \.wk\.sel \.dot\{--d:calc\(2 \* var\(--r\) \+ 2px\)\}/);
-	assert.match(html, /\.wk\.on \.wd,\.plot:not\(\.has-on\) \.wk\.sel \.wd\{font-weight:600;color:#2B2A27\}/);
-	assert.match(html, /\.wk\.on \.guide,\.plot:not\(\.has-on\) \.wk\.sel \.guide\{display:block\}/);
+	assert.match(html, /\.plot:not\(\.pinned\) \.wk\.on \.wd,\.plot:not\(\.has-on\) \.wk\.sel \.wd\{font-weight:600;color:#2B2A27\}/);
+	assert.match(html, /\.plot:not\(\.pinned\) \.wk\.on \.guide,\.plot:not\(\.has-on\) \.wk\.sel \.guide\{display:block\}/);
+	// Pinned, its dot grows 2px; hovering others neither moves the readout nor fades the dots.
+	assert.match(html, /\.plot\.pinned \.wk\.sel \.dot\{--d:calc\(2 \* var\(--r\) \+ 4px\)\}/);
+	assert.match(html, /plot\?\.classList\.toggle\('has-on', !pinned && !!wkOn\);\n\treadWeek\(pinned \? null : wkOn\?\.dataset\.week \?\? null\);/);
 	// No dated finding, no chart.
 	assert.doesNotMatch(markup(render(today)), /id="trend-h"/);
 });

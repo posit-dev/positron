@@ -529,13 +529,14 @@ h2.big{font-size:28px}
 button.wk{cursor:pointer}
 .wk:focus-visible{outline:2px solid #2B2A27;outline-offset:-2px;border-radius:4px}
 .wk .dot{--d:calc(2 * var(--r));position:absolute;left:50%;width:var(--d);height:var(--d);margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2);border-radius:50%;box-sizing:border-box;background:#3B7D4F;transition:opacity .15s}
-.wk.on .dot,.plot:not(.has-on) .wk.sel .dot{--d:calc(2 * var(--r) + 2px)}
+/* Hovered or at rest a week's dot grows 1px; a pinned week's grows 2px and keeps its date and guide while others are hovered. */
+.wk.on .dot,.plot:not(.has-on) .wk.sel .dot{--d:calc(2 * var(--r) + 2px)}.plot.pinned .wk.sel .dot{--d:calc(2 * var(--r) + 4px)}
 .wk .dot.open{background:#F5F4F0;border:1.5px solid #3B7D4F;opacity:.6}
 .plot.has-on .wk:not(.on) .dot{opacity:.55}.plot.has-on .wk:not(.on) .dot.open{opacity:.33}
 .wx{position:absolute;left:0;right:0;bottom:4px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap}
 .wd{font-size:12px;color:#5A5751}.wn{font-size:11px;color:#9A958C}
-.wk.on .wd,.plot:not(.has-on) .wk.sel .wd{font-weight:600;color:#2B2A27}
-.wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.wk.on .guide,.plot:not(.has-on) .wk.sel .guide{display:block}
+.plot:not(.pinned) .wk.on .wd,.plot:not(.has-on) .wk.sel .wd{font-weight:600;color:#2B2A27}
+.wk .guide{display:none;position:absolute;left:50%;border-left:1px dashed #9A958C;pointer-events:none}.plot:not(.pinned) .wk.on .guide,.plot:not(.has-on) .wk.sel .guide{display:block}
 .readout{margin:4px 0 0;background:#F0EEE8;border-radius:10px}
 .wr{height:158px;box-sizing:border-box;padding:16px 24px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#2B2A27;display:flex;flex-direction:column}
 .wr[hidden]{display:none}
@@ -649,30 +650,36 @@ const filter = (key = shown, w = week) => {
 	const chip = $('.week-chip');
 	if (chip) { chip.hidden = !w; chip.querySelector('.wl').textContent = w ? 'Week of ' + day(w) : ''; }
 };
-// The hovered or focused week fills the readout; at rest it shows the pinned week, else the latest settled week.
+// With nothing pinned, the hovered or focused week fills the readout and the other dots fade; at rest it shows the
+// latest settled week. A pinned week holds the readout, and hovering another week only grows its dot.
 let wkOn = null;
 let wkTimer;
 let pinned = null;
 let restWeek = null;
 const readWeek = w => { $$('.wr').forEach(r => { r.hidden = w ? r.dataset.week !== w : !r.hasAttribute('data-default'); }); };
-const hideWeek = () => { clearTimeout(wkTimer); if (!wkOn) { return; } wkOn.classList.remove('on'); wkOn.closest('.plot')?.classList.remove('has-on'); wkOn = null; readWeek(null); };
+const markWeek = () => {
+	const plot = $('.plot');
+	plot?.classList.toggle('pinned', !!pinned);
+	plot?.classList.toggle('has-on', !pinned && !!wkOn);
+	readWeek(pinned ? null : wkOn?.dataset.week ?? null);
+};
+const hideWeek = () => { clearTimeout(wkTimer); if (!wkOn) { return; } wkOn.classList.remove('on'); wkOn = null; markWeek(); };
 const showWeek = b => {
 	clearTimeout(wkTimer);
 	if (b === wkOn) { return; }
-	hideWeek();
+	wkOn?.classList.remove('on');
 	wkOn = b;
 	b.classList.add('on');
-	b.closest('.plot').classList.add('has-on');
-	readWeek(b.dataset.week);
+	markWeek();
 };
 const weekOfEl = t => t?.closest?.('button.wk');
-// A click pins a week, and a second click lets it go; the chart marks the week the panel rests on.
+// A click pins a week, a click on another moves the pin, and a second click lets it go.
 const pin = w => {
 	pinned = w;
 	const at = w ?? restWeek;
 	$$('button.wk').forEach(b => { b.classList.toggle('sel', b.dataset.week === at); b.setAttribute('aria-pressed', b.dataset.week === w); });
 	$$('.wr').forEach(r => { r.toggleAttribute('data-default', r.dataset.week === at); });
-	if (!wkOn) { readWeek(null); }
+	markWeek();
 };
 const showInEvidence = w => {
 	hideWeek();
