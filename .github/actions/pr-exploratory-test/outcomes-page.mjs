@@ -201,7 +201,7 @@ function weekReadout({ week, rows, s, settling }, shown) {
 	const known = vs.filter(v => v !== null).map(v => escapeHtml(ver(v)));
 	const versions = [known.length ? (known.length > 1 ? `${known.at(-1)}&ndash;${known[0]}` : known[0]) : '', vs.includes(null) ? 'Not recorded' : ''].filter(Boolean).join(', ');
 	return `<div class="wr" id="wr-${week}" data-week="${week}"${shown ? ' data-default' : ' hidden'}>`
-		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><span class="wchip${settling ? '' : ' off'}">PRs still open</span>`
+		+ `<div class="wh"><b class="wt">Week of ${day(week)}</b><a class="wf" href="#evidence" data-week="${week}" aria-label="Findings for the week of ${day(week)}">Findings<span aria-hidden="true"> &rarr;</span></a><span class="wchip${settling ? '' : ' off'}">PRs still open</span>`
 		+ `<span class="wm mono">${versions}</span></div>`
 		+ `<div class="wb"><div class="wa">${k ? `<span class="rp">${pct(fixedInPr(s), k)}</span>` : '<span class="rp none">&ndash;</span>'}<span class="ro">${k ? `${fixedInPr(s)} of ${k} fixed before merge` : 'No known outcomes yet'}</span>`
 		+ `<span class="rx">${s.notCounted} excluded from fix rate</span></div>`
@@ -253,7 +253,7 @@ function trendSection(weeks) {
 		const said = k ? `${pct(fixedInPr(w.s), k)} fixed before merging, ${fixedInPr(w.s)} of ${k}` : 'no findings with known outcomes yet';
 		// The guide starts 8px below the hovered dot, so it doesn't show through a hollow one.
 		const dot = k ? `<span class="dot${w.settling ? ' open' : ''}" style="top:${y(w.s)}px;--r:${r}px"></span><span class="guide" style="top:${below}px;height:${Math.round((TREND.top + TREND.h - below) * 100) / 100}px"></span>` : '';
-		return `<button type="button" class="wk${w === rest ? ' sel' : ''}" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}. Show in Evidence" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
+		return `<button type="button" class="wk${w === rest ? ' sel' : ''}" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}" aria-pressed="false" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
 	}).join('');
 	const readout = rest ? `<div class="readout" aria-live="polite">${live.map(w => weekReadout(w, w === rest)).join('')}</div>` : '';
 	return `<section aria-labelledby="trend-h">
@@ -541,6 +541,7 @@ button.wk{cursor:pointer}
 .wr[hidden]{display:none}
 .wh{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;border-bottom:1px solid #E2DED5;min-width:0}
 .wt{font-size:15px;font-weight:600}
+.wf{font-size:12.5px;color:#8A857C;text-decoration:none}a.wf:hover{color:#2F6B55;text-decoration:underline}
 .wchip{display:inline-block;font-size:10.5px;font-weight:600;color:#6B6862;background:#E2DED5;border-radius:4px;padding:1px 6px;white-space:nowrap}.wchip.off{visibility:hidden}
 .wm{margin-left:auto;font-size:12px;color:#7A766F;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wb{flex:1;display:grid;grid-template-columns:3fr 7fr;align-items:center;min-height:0}
@@ -648,9 +649,11 @@ const filter = (key = shown, w = week) => {
 	const chip = $('.week-chip');
 	if (chip) { chip.hidden = !w; chip.querySelector('.wl').textContent = w ? 'Week of ' + day(w) : ''; }
 };
-// The hovered or focused week fills the readout; at rest it shows the latest settled week.
+// The hovered or focused week fills the readout; at rest it shows the pinned week, else the latest settled week.
 let wkOn = null;
 let wkTimer;
+let pinned = null;
+let restWeek = null;
 const readWeek = w => { $$('.wr').forEach(r => { r.hidden = w ? r.dataset.week !== w : !r.hasAttribute('data-default'); }); };
 const hideWeek = () => { clearTimeout(wkTimer); if (!wkOn) { return; } wkOn.classList.remove('on'); wkOn.closest('.plot')?.classList.remove('has-on'); wkOn = null; readWeek(null); };
 const showWeek = b => {
@@ -663,6 +666,14 @@ const showWeek = b => {
 	readWeek(b.dataset.week);
 };
 const weekOfEl = t => t?.closest?.('button.wk');
+// A click pins a week, and a second click lets it go; the chart marks the week the panel rests on.
+const pin = w => {
+	pinned = w;
+	const at = w ?? restWeek;
+	$$('button.wk').forEach(b => { b.classList.toggle('sel', b.dataset.week === at); b.setAttribute('aria-pressed', b.dataset.week === w); });
+	$$('.wr').forEach(r => { r.toggleAttribute('data-default', r.dataset.week === at); });
+	if (!wkOn) { readWeek(null); }
+};
 const showInEvidence = w => {
 	hideWeek();
 	// A week that starts before the range widens it, so Evidence holds the whole week.
@@ -757,6 +768,8 @@ const apply = (param, write) => {
 	week = null;
 	$('.head').innerHTML = view.head;
 	$('.view').innerHTML = view.body;
+	restWeek = $('button.wk.sel')?.dataset.week ?? null;
+	pin(pinned && $('button.wk[data-week="' + pinned + '"]') ? pinned : null);
 	fitBar();
 	placeLabels();
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
@@ -821,7 +834,8 @@ document.addEventListener('click', e => {
 	const acc = t.closest('.acc');
 	const row = t.closest('.finding .row');
 	const f = t.closest('.filter');
-	if (t.closest('button.wk')) { showInEvidence(t.closest('button.wk').dataset.week); }
+	if (weekOfEl(t)) { const w = weekOfEl(t).dataset.week; pin(w === pinned ? null : w); }
+	else if (t.closest('.wf')) { e.preventDefault(); showInEvidence(t.closest('.wf').dataset.week); }
 	else if (t.closest('.week-chip')) { filter(shown, null); }
 	else if (seg(e)) { toggle($('#ev-h .acc'), true); filter(seg(e).dataset.filter, null); }
 	else if (acc) { toggle(acc, acc.getAttribute('aria-expanded') !== 'true'); }
