@@ -69,7 +69,14 @@ runs:
           steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true'
       continue-on-error: true
       shell: bash
-      run: node .github/cache-scripts/repair-pnpm-links.ts
+      # The install can't replace the broken links, so if the script fails (or is missing, as in
+      # explore runs whose checkout is older than this action), remove what the caches restored.
+      run: |
+        if ! node .github/cache-scripts/repair-pnpm-links.ts; then
+          echo "::warning::The pnpm link repair failed, so the restored node_modules folders are removed and the full install runs."
+          find . \( -path ./.git -o -path ./.harness \) -prune -o -type d -name node_modules -prune -exec rm -rf {} +
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
 
     # The windows-latest runner image (win25-vs2026) ships Visual Studio 2026,
     # whose internal version (18) is not recognized by the node-gyp versions
