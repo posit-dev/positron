@@ -297,6 +297,11 @@ export function markDuplicates(rows) {
 	});
 }
 
+/** Fills a missing skill version with the version on main when the run posted; Windows runs saved none before CRLF was read. */
+export function fillSkillVersions(rows, versionAt) {
+	return rows.map(r => r.skillVersion || !r.postedAt ? r : { ...r, skillVersion: versionAt(r.postedAt) ?? null });
+}
+
 const cell = s => String(s ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
 /** Every row as a markdown table, then counts per outcome without duplicates. */

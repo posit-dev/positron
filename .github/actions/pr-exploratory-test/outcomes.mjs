@@ -19,7 +19,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runClaude, WRAP_UP_MINUTES } from '../../../.claude/skills/exploratory-test/renderer/agents/claude-cli.mjs';
 import { searchIssues } from '../../../.claude/skills/exploratory-test/renderer/known-issues.mjs';
-import { buildCheckPrompt, candidateIssues, capDiff, decideOutcome, diffEvidence, droppedPaths, extractPaths, isCut, fetchReport, findingOrigin, mapLimit, outcomeFindings, guarded, issueOf, markDuplicates, packDiffs, parseCheck, priorRows, pickPrCheck, reportFromRows, handOutcome, withHand, prSettled, prOwnChanges, prOwnMessages, prPreview, renderTable, replyKey, resolveTestedSha, resultsByPr, savedPrChecks, savedReplies, searchTerms, settledRows, shippedVia } from './outcomes-lib.mjs';
+import { skillVersion } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
+import { buildCheckPrompt, candidateIssues, capDiff, decideOutcome, diffEvidence, droppedPaths, extractPaths, fillSkillVersions, isCut, fetchReport, findingOrigin, mapLimit, outcomeFindings, guarded, issueOf, markDuplicates, packDiffs, parseCheck, priorRows, pickPrCheck, reportFromRows, handOutcome, withHand, prSettled, prOwnChanges, prOwnMessages, prPreview, renderTable, replyKey, resolveTestedSha, resultsByPr, savedPrChecks, savedReplies, searchTerms, settledRows, shippedVia } from './outcomes-lib.mjs';
 
 const REPO = 'posit-dev/positron';
 const API = 'https://api.github.com';
@@ -387,7 +388,24 @@ const rows = (await mapLimit(numbers, PR_CONCURRENCY, async number => {
 		return prior;
 	}
 })).flat();
-const marked = markDuplicates(rows);
+// Windows runs before the CRLF fix saved no skill version: use the one on main when the run posted.
+const SKILL_MD = '.claude/skills/exploratory-test/SKILL.md';
+const versions = new Map();
+const byTime = new Map();
+const versionOnMain = at => byTime.has(at) ? byTime.get(at) : byTime.set(at, lookUpVersion(at)).get(at);
+const lookUpVersion = at => {
+	try {
+		const sha = git('rev-list', '-1', '--first-parent', `--before=${at}`, 'origin/main', '--', SKILL_MD).trim();
+		if (sha && !versions.has(sha)) {
+			versions.set(sha, skillVersion(git('show', `${sha}:${SKILL_MD}`)));
+		}
+		return sha ? versions.get(sha) : null;
+	} catch (err) {
+		console.error(`[outcomes] skill version on main at ${at} not found: ${err}`);
+		return null;
+	}
+};
+const marked = markDuplicates(fillSkillVersions(rows, versionOnMain));
 if (args.out) {
 	writeFileSync(args.out, marked.map(r => JSON.stringify(r)).join('\n') + '\n');
 }

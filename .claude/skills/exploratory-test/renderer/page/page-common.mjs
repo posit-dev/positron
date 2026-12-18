@@ -137,7 +137,7 @@ export function escapeLoneTildes(text) {
 export function skillVersion(skillMd) {
 	try {
 		const text = skillMd ?? readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'SKILL.md'), 'utf8');
-		const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '';
+		const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
 		const version = /^\s+version:\s*["']?v?([^"'\s]+)["']?\s*$/m.exec(front)?.[1];
 		return version ?? null;
 	} catch {
