@@ -49,4 +49,17 @@ describe('SelectDataConnectionProvider', () => {
 		expect(screen.queryByRole('button', { name: 'Connect to R Session' })).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Connect to Python Session' })).not.toBeInTheDocument();
 	});
+
+	// The list keeps the dialog at six rows, but the dialog's content area can still shrink with a
+	// short window, such as at high zoom, so the list scrolls inside it rather than being clipped.
+	it('holds six rows of height in the list, not in the content area', () => {
+		rtl.render(<SelectDataConnectionProvider renderer={renderer} onNext={vi.fn()} />);
+
+		const list = screen.getByTestId('provider-list');
+		expect({
+			list: list.style.minHeight,
+			// The content area is the dialog's structural div, with no role, label or test id of its own.
+			contentArea: list.parentElement?.style.minHeight,
+		}).toEqual({ list: '324px', contentArea: '' });
+	});
 });

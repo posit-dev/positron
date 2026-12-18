@@ -120,6 +120,9 @@ GTHWCEHUc5hBIk8fq2aW/28CAwEAAQ==
  * an environment that still injects retired verifier-minted tokens keeps working
  * off its license file.
  *
+ * Removes POSITRON_LICENSE_KEY and POSITRON_LICENSE_KEY_FILE from process.env, so
+ * child processes do not inherit the license token.
+ *
  * @param connectionToken The token to validate the license key against.
  * @param args The parsed command-line arguments.
  * @param verifyLocal Checks for a .lic next to the bundled license-manager binary.
@@ -127,6 +130,14 @@ GTHWCEHUc5hBIk8fq2aW/28CAwEAAQ==
  * @returns A promise that resolves to the license validation result.
  */
 export async function validateLicenseKey(connectionToken: string, args: ServerParsedArgs, verifyLocal: typeof verifyLocalLicense = verifyLocalLicense): Promise<ILicenseValidationResult> {
+
+	// Child processes (extension host, terminals, kernel supervisor, kernels) inherit
+	// process.env, and the license token must not reach them. Read the variables once
+	// and remove them before validation can return on any path.
+	const envLicenseKey = process.env.POSITRON_LICENSE_KEY;
+	const envLicenseKeyFile = process.env.POSITRON_LICENSE_KEY_FILE;
+	delete process.env.POSITRON_LICENSE_KEY;
+	delete process.env.POSITRON_LICENSE_KEY_FILE;
 
 	if (isRemoteLicenseManagerMode()) {
 		console.log('Acquiring a Positron license through the license manager named by POSITRON_LICENSE_MANAGER_PATH.');
@@ -141,12 +152,12 @@ export async function validateLicenseKey(connectionToken: string, args: ServerPa
 	} else if (args['license-key-file']) {
 		console.log('Checking Positron license key from the file in the --license-key-file argument.');
 		provided = await validateLicenseFile(connectionToken, args['license-key-file']);
-	} else if (process.env.POSITRON_LICENSE_KEY) {
+	} else if (envLicenseKey) {
 		console.log('Checking Positron license key from the POSITRON_LICENSE_KEY environment variable.');
-		provided = await validateLicense(connectionToken, process.env.POSITRON_LICENSE_KEY);
-	} else if (process.env.POSITRON_LICENSE_KEY_FILE) {
+		provided = await validateLicense(connectionToken, envLicenseKey);
+	} else if (envLicenseKeyFile) {
 		console.log('Checking Positron license key from the file in the POSITRON_LICENSE_KEY_FILE environment variable.');
-		provided = await validateLicenseFile(connectionToken, process.env.POSITRON_LICENSE_KEY_FILE);
+		provided = await validateLicenseFile(connectionToken, envLicenseKeyFile);
 	} else if (args['user-data-dir']) {
 		// If none of these were specified, check the user data directory for a
 		// license key file. It is expected to live alongside the connection token.

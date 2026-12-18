@@ -152,7 +152,7 @@ export class UserSettings {
 			return;
 		}
 		// The tab renders before the editor is active. Until then Cmd+W closes the window on macOS.
-		await expect(page.locator(`.editor-instance .monaco-editor[data-uri$="${USER_SETTINGS_FILENAME}"] .native-edit-context`)).toBeFocused();
+		await expect(page.locator(`.editor-instance .monaco-editor[data-uri$="${USER_SETTINGS_FILENAME}"] :is(.native-edit-context, .inputarea)`)).toBeFocused();
 		await this.hotKeys.save();
 		if (!keepOpen) {
 			await this.hotKeys.closeTab();

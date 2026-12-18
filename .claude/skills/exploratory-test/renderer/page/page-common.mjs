@@ -52,6 +52,13 @@ export const SEVERITY_LABEL = { major: 'Major', moderate: 'Moderate', minor: 'Mi
 
 export const REPO_URL = 'https://github.com/posit-dev/positron';
 
+/** An issue or PR's GitHub page: its own URL when fetched, as one in positron-builds is not in REPO_URL. */
+export function issueUrl(n, issue) {
+	return /^https:\/\/github\.com\//.test(issue?.url ?? '')
+		? issue.url
+		: `${REPO_URL}/${issue?.kind === 'pr' ? 'pull' : 'issues'}/${Number(n)}`;
+}
+
 export function capitalize(text) {
 	// A name written in lowercase (polars, pandas) keeps its case.
 	return text && !LOWERCASE_NAMES.has(/^[\w.-]+/.exec(text)?.[0]) ? text[0].toUpperCase() + text.slice(1) : text;
@@ -137,7 +144,7 @@ export function escapeLoneTildes(text) {
 export function skillVersion(skillMd) {
 	try {
 		const text = skillMd ?? readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'SKILL.md'), 'utf8');
-		const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '';
+		const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
 		const version = /^\s+version:\s*["']?v?([^"'\s]+)["']?\s*$/m.exec(front)?.[1];
 		return version ?? null;
 	} catch {

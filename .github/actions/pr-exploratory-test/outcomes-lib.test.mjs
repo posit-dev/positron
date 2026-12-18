@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCheckPrompt, outcomeFindings, candidateIssues, decideOutcome, diffEvidence, droppedPaths, extractPaths, findingOrigin, isCut, mapLimit, markDuplicates, packDiffs, parseCheck, guarded, issueOf, parsePageFindings, parseResultComment, priorRows, reportFromRows, handOutcome, withHand, capDiff, pickPrCheck, prSettled, prOwnChanges, prOwnCommits, prOwnMessages, prPreview, renderTable, replyKey, resolveTestedSha, resultsByPr, savedPrChecks, savedReplies, searchTerms, settledRows, shippedVia } from './outcomes-lib.mjs';
+import { buildCheckPrompt, outcomeFindings, candidateIssues, decideOutcome, diffEvidence, droppedPaths, extractPaths, fillSkillVersions, findingOrigin, isCut, mapLimit, markDuplicates, packDiffs, parseCheck, guarded, issueOf, parsePageFindings, parseResultComment, priorRows, reportFromRows, handOutcome, withHand, capDiff, pickPrCheck, prSettled, prOwnChanges, prOwnCommits, prOwnMessages, prPreview, renderTable, replyKey, resolveTestedSha, resultsByPr, savedPrChecks, savedReplies, searchTerms, settledRows, shippedVia } from './outcomes-lib.mjs';
 
 const BASE = 'https://positron-reports.tail00da2.ts.net/exploratory-report-38443304195-1-opus-ubuntu-x64';
 const RESULT = `<!-- exploratory-test -->\n**\u{1F50E} Exploratory testing** 78afc20\n\n1 moderate · 1 minor\n[View report →](${BASE}/index.html)\n`;
@@ -245,8 +245,12 @@ test('issueOf names an issue\'s state the way the page shows it', () => {
 	assert.equal(at('closed', 'duplicate').state, 'closed');
 });
 
-test('decideOutcome: no paths unless an issue says yes; unclear beats pending', () => {
+test('decideOutcome: no paths unless an issue says yes or the merged PR says no; unclear beats pending', () => {
 	assert.equal(decideOutcome({ ...base, hasPaths: false }).outcome, 'no-paths');
+	assert.deepEqual(decideOutcome({ ...base, hasPaths: false, prCheck: no('pr (whole) abc') }), { outcome: 'not-fixed', decidedBy: 'merged-no-fix', evidence: 'pr (whole) abc: unrelated' });
+	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { ...no('pr (whole) abc'), cut: true } }).outcome, 'no-paths');
+	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { answer: 'unclear', reason: 'cut', source: 'pr (whole) abc' } }).outcome, 'no-paths');
+	assert.equal(decideOutcome({ ...base, prState: 'open', hasPaths: false, prCheck: no('pr abc') }).outcome, 'pending');
 	assert.equal(decideOutcome({ ...base, hasPaths: false, laterChecks: [yes('issue #9')] }).outcome, 'filed-issue');
 	assert.equal(decideOutcome({ ...base, prCheck: { answer: 'unclear', reason: 'model failed: x', source: 'commit abc' } }).outcome, 'unclear');
 });
@@ -374,10 +378,11 @@ test('buildCheckPrompt says which files the diff covers, which named ones did no
 	assert.match(buildCheckPrompt({ finding, kind: 'diff', text: 'D', before: 'B\n[diff cut at 1 of 9 characters]' }), /was cut/);
 });
 
-test('extractPaths finds a bare file name in the repo when exactly one file has it', () => {
-	const files = ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/c/dup.ts'];
+test('extractPaths finds a bare file name in the repo when exactly one file has it, or the ones the PR changed when several do', () => {
+	const files = ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/c/dup.ts', 'src/d/dup.ts'];
 	const finding = { cause: 'Throws at `runtimeSession.ts:684`, also in `dup.ts` and `missing.ts`.' };
 	assert.deepEqual(extractPaths(finding, files), ['src/a/runtimeSession.ts']);
+	assert.deepEqual(extractPaths(finding, files, ['src/b/dup.ts', 'src/d/dup.ts', 'README.md']), ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/d/dup.ts']);
 	assert.deepEqual(extractPaths(finding), []);
 });
 
@@ -546,4 +551,12 @@ test('reportFromRows rebuilds a gone report only when its rows were saved while 
 	assert.equal(reportFromRows([{ ...row, prPreview: { state: 'merged' } }], 'merged'), null, 'not again once decided');
 	assert.equal(reportFromRows([{ ...row, paths: [] }], 'merged').findings[0].paths, undefined, 'empty paths are read again');
 	assert.equal(reportFromRows([], 'merged'), null);
+});
+
+test('fillSkillVersions: a row with no skill version gets the version on main when it posted; others are left alone', () => {
+	const asked = [];
+	const versionAt = at => (asked.push(at), at < '2026-10-01' ? '1.8' : null);
+	const rows = [{ run: '1', skillVersion: '1.9', postedAt: '2026-09-02T10:00:00Z' }, { run: '2', skillVersion: null, postedAt: '2026-09-03T10:00:00Z' }, { run: '3', postedAt: '2026-10-05T10:00:00Z' }, { run: '4', skillVersion: null }];
+	assert.deepEqual(fillSkillVersions(rows, versionAt).map(r => r.skillVersion ?? 'none'), ['1.9', '1.8', 'none', 'none']);
+	assert.deepEqual(asked, ['2026-09-03T10:00:00Z', '2026-10-05T10:00:00Z']);
 });
