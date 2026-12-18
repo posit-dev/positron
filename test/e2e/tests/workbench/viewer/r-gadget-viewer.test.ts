@@ -22,12 +22,11 @@ test.describe('R gadget in the Viewer', {
 		await app.workbench.viewer.clearViewer();
 	});
 
-	// Regression test for #17149: on a server reached by a host name that is not localhost,
-	// the localhost URL of a gadget opened in a new browser tab, not in the Viewer.
-
+	// Not a guard for #17149: that needs a host name that is not localhost, and this lane uses localhost.
 	test('R gadget shows in the Viewer and opens no browser tab', async function ({ app, r }) {
 		const { console, viewer } = app.workbench;
 		const context = app.code.driver.currentPage.context();
+		const interruptButton = app.code.driver.currentPage.getByLabel('Interrupt execution');
 		const newPages: Page[] = [];
 		const onPage = (page: Page) => newPages.push(page);
 		context.on('page', onPage);
@@ -44,7 +43,10 @@ test.describe('R gadget in the Viewer', {
 			}
 		} finally {
 			context.off('page', onPage);
-			await console.interruptExecution();
+			// When the gadget did not start, a click here would time out and hide the real error.
+			if (await interruptButton.isVisible()) {
+				await console.interruptExecution();
+			}
 		}
 	});
 });
