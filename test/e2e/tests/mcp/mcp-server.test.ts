@@ -16,7 +16,7 @@ const CODEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-codex-'));
 
 test.use({
 	suiteId: __filename,
-	// The MCP server is off by default while the feature is experimental, and
+	// The MCP server is off by default, and
 	// the setting is read live, so it is written before the app starts.
 	extraSettings: { 'ai.enabled': true, 'ai.mcp.enabled': true },
 	extraEnv: { CODEX_HOME },
