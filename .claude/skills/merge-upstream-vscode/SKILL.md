@@ -219,8 +219,31 @@ conflict by deleting the file in Positron.
 
 ## Github Workflows and Azure Pipelines
 
-Positron doesn't use any Github workflows from upstream. You can ignore or
-delete these changes.
+Positron doesn't use any Github workflows from upstream. Changes to upstream
+workflows that Positron already deleted show up as modify/delete conflicts;
+resolve them by deleting.
+
+New workflows are different: they merge without conflicts and then run on
+`posit-dev/positron` (on push, schedule, or issue events), and Dependabot
+opens PRs to bump their actions. Find the workflows upstream added:
+
+```bash
+git diff --cached --diff-filter=A --name-only HEAD -- .github/workflows
+```
+
+Delete every new workflow (`.yml`, and gh-aw `.lock.yml` with its `.md`
+source), plus the files that only that workflow uses: its `shared/` prompts,
+its `.github/actions/<name>/` action, `.github/aw/`, and its
+`build/lib/test/*.test.ts`. Before deleting a companion file, `git grep` for
+its path. Keep it if a Positron workflow, a kept action, or build code still
+uses it (for example `.github/workflows/workspace_image/`, which
+`build/azure-pipelines/common/workspaceImage.ts` imports). Leave docs and
+`CODEOWNERS` lines that mention the deleted workflows, so they keep merging
+cleanly.
+
+In 1.149 this meant deleting `issue-triage.lock.yml`, `pr-workspace-images.yml`,
+`pr-pnpm-store.yml`, `pr-ripple.yml`, `rulesets.yml` and
+`pwb-dependency-audit.yml`.
 
 Positron doesn't use Azure Pipelines either. Changes under `build/azure-pipelines/` need no attention.
 
@@ -376,7 +399,7 @@ Don't stage the merge log. It's for the user's review and stays untracked.
 
 Review the conflicts in the working tree as a whole to note patterns and any big picture issues.
 
-Also review the non-conflicting files upstream added or renamed outside the source tree; see "Upstream Additions Positron Doesn't Use".
+Also review the non-conflicting files upstream added or renamed outside the source tree; see "Upstream Additions Positron Doesn't Use". Delete new upstream workflows; see "Github Workflows and Azure Pipelines".
 
 ### Step 2: Resolve
 
