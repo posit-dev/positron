@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // CSS.
+import './runtimeStarting.css';
 import './runtimeSuspend.css';
 
 // React.
@@ -23,9 +24,16 @@ export interface RuntimeSuspendProps {
  */
 export const RuntimeSuspend = memo((props: RuntimeSuspendProps) => {
 	const services = usePositronReactServicesContext();
+	const inProgress = props.runtimeItemSuspend.inProgress;
 	return (
 		<div className='runtime-suspend'>
-			<ConsoleOutputLines outputLines={props.runtimeItemSuspend.outputLines} />
+			{inProgress ?
+				<div className='runtime-starting'>
+					<div className='left-bar' />
+					<ConsoleOutputLines outputLines={props.runtimeItemSuspend.outputLines} />
+				</div> :
+				<ConsoleOutputLines outputLines={props.runtimeItemSuspend.outputLines} />
+			}
 			<div className='runtime-suspend-actions'>
 				{props.runtimeItemSuspend.actions.map(action =>
 					<button

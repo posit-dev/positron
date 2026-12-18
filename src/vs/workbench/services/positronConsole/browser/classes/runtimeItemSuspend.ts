@@ -19,7 +19,10 @@ export interface RuntimeItemSuspendAction {
  * with the actions that apply.
  */
 export class RuntimeItemSuspend extends RuntimeItemStandard {
-	constructor(id: string, message: string, readonly sessionId: string, readonly actions: readonly RuntimeItemSuspendAction[]) {
+	/**
+	 * @param inProgress Whether the session is still suspending.
+	 */
+	constructor(id: string, message: string, readonly sessionId: string, readonly actions: readonly RuntimeItemSuspendAction[], readonly inProgress = false) {
 		super(id, message);
 	}
 }

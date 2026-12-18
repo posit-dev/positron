@@ -88,11 +88,11 @@ describe('Positron - console suspend and resume', () => {
 		return { session, consoleInstance };
 	}
 
-	/** Lists the console's suspend items and the labels of their actions. */
+	/** Lists the console's suspend items, with the labels of their actions and whether they are in progress. */
 	function suspendItems(consoleInstance: IPositronConsoleInstance) {
 		return consoleInstance.runtimeItems
 			.filter(item => item instanceof RuntimeItemSuspend)
-			.map(item => item.actions.map(action => action.label));
+			.map(item => ({ actions: item.actions.map(action => action.label), inProgress: item.inProgress }));
 	}
 
 	function consoleText(consoleInstance: IPositronConsoleInstance): string {
@@ -111,8 +111,8 @@ describe('Positron - console suspend and resume', () => {
 		session.setRuntimeState(RuntimeState.Suspended);
 
 		expect({ whileSuspending, suspended: suspendItems(consoleInstance), state: consoleInstance.state }).toEqual({
-			whileSuspending: { items: [['Cancel']], state: PositronConsoleState.Suspending },
-			suspended: [['Resume', 'Delete']],
+			whileSuspending: { items: [{ actions: ['Cancel'], inProgress: true }], state: PositronConsoleState.Suspending },
+			suspended: [{ actions: ['Resume', 'Delete'], inProgress: false }],
 			state: PositronConsoleState.Suspended,
 		});
 	});

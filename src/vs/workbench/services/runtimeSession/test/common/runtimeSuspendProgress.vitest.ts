@@ -18,6 +18,11 @@ describe('describeSuspendProgress', () => {
 			.toEqual({ label: 'Suspending (10/40 objects)', fraction: 0.25 });
 	});
 
+	it('shows the session stopping once every object is saved', () => {
+		expect(describeSuspendProgress(RuntimeState.Suspending, false, { objects_done: 40, objects_total: 40 }, undefined))
+			.toEqual({ label: 'Stopping session...', fraction: 1 });
+	});
+
 	it('shows an empty bar before the first suspend progress', () => {
 		expect(describeSuspendProgress(RuntimeState.Suspending, false, undefined, undefined))
 			.toEqual({ label: 'Suspending...', fraction: 0 });

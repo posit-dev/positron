@@ -3420,7 +3420,11 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 */
 	private showSuspendProgress(session: ILanguageRuntimeSession, progress: IRuntimeSuspendProgress | undefined) {
 		let message = localize('positronConsole.suspending', "Suspending {0}.", session.dynState.sessionName);
-		if (progress?.objects_total) {
+		if (progress?.objects_total && (progress.objects_done ?? 0) >= progress.objects_total) {
+			// The objects are saved; the kernel finishes writing and then exits.
+			message = localize('positronConsole.suspendingStopping', "Suspending {0}: saved {1} objects ({2}). Stopping the session.",
+				session.dynState.sessionName, progress.objects_total, ByteSize.formatSize(progress.bytes_done ?? 0));
+		} else if (progress?.objects_total) {
 			message = localize('positronConsole.suspendingProgress', "Suspending {0}: saved {1} of {2} objects ({3}).",
 				session.dynState.sessionName, progress.objects_done ?? 0, progress.objects_total,
 				ByteSize.formatSize(progress.bytes_done ?? 0));
@@ -3428,7 +3432,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		this.setSuspendItem(new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [{
 			label: localize('positronConsole.cancelSuspend', "Cancel"),
 			commandId: CANCEL_SUSPEND_COMMAND_ID
-		}]));
+		}], true));
 	}
 
 	/**

@@ -55,6 +55,10 @@ export function describeSuspendProgress(
 			return { label: localize('positron.suspendProgress.suspending', "Suspending..."), fraction: 0 };
 		}
 		const done = suspend.objects_done ?? 0;
+		if (done >= suspend.objects_total) {
+			// The objects are saved; the kernel finishes writing and then exits.
+			return { label: localize('positron.suspendProgress.stopping', "Stopping session..."), fraction: 1 };
+		}
 		return {
 			label: localize('positron.suspendProgress.suspendingObjects', "Suspending ({0}/{1} objects)", done, suspend.objects_total),
 			fraction: done / suspend.objects_total,
