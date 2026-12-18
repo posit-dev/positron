@@ -333,7 +333,7 @@ async function prRows(number, results) {
 				console.error(`[outcomes] #${number} ${parsed.run}#${finding.n}: ${kept.outcome} (kept from --previous)`);
 				continue;
 			}
-			const paths = finding.paths ?? extractPaths(finding, FILES);
+			const paths = finding.paths ?? extractPaths(finding, FILES, mergedFiles);
 			// Only the PR's own answer is reused; the checks for a later fix on main or an issue run every time, reusing a saved reply when the prompt is unchanged.
 			const saved = prState === 'merged' ? SAVED_PR_CHECKS.get(`${parsed.run}#${finding.n}`) : undefined;
 			const replies = {};

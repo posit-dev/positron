@@ -41,22 +41,22 @@ export function resultsByPr(comments, since) {
 
 /**
  * Repo paths the finding's cause names, in backticks or not, plus its test case paths. A line number or range after a path
- * is dropped. Given `files`, a name counts when it is one of them or exactly one of them ends with it; without, only paths with a folder count.
+ * is dropped. Given `files`, a name counts when it is one of them or exactly one of them ends with it; when several do, the ones
+ * in `changed` (the PR's files) are taken. Without `files`, only paths with a folder count.
  */
-export function extractPaths(finding, files = []) {
+export function extractPaths(finding, files = [], changed = []) {
 	const resolve = name => {
 		if (!files.length) {
-			return name.includes('/') ? name : null;
+			return name.includes('/') ? [name] : [];
 		}
 		if (files.includes(name)) {
-			return name;
+			return [name];
 		}
 		const found = files.filter(f => f.endsWith(`/${name}`));
-		return found.length === 1 ? found[0] : null;
+		return found.length === 1 ? found : found.filter(f => changed.includes(f));
 	};
 	const fromCause = [...String(finding?.cause ?? '').matchAll(/(?<![\w./@+:-])([\w@+-][\w./@+-]*\.[a-z]{1,5})(?![\w/@+-])/gi)]
-		.map(m => resolve(m[1]))
-		.filter(Boolean);
+		.flatMap(m => resolve(m[1]));
 	const fromTests = (finding?.tests?.cases ?? []).map(c => c.path).filter(Boolean);
 	return [...new Set([...fromCause, ...fromTests])].sort();
 }
@@ -205,7 +205,8 @@ export function decideOutcome({ prState, hasPaths, prCheck, laterChecks, dropped
 	if (dropped.length) {
 		return { outcome: 'didnt-ship', decidedBy: 'dropped', evidence: `the merged PR no longer changes ${dropped.map(p => `\`${p}\``).join(', ')}` };
 	}
-	if (!hasPaths) {
+	// With no files to look for on main, only the merged PR's own clear no decides: it says the PR shipped without a fix.
+	if (!hasPaths && prCheck?.answer !== 'no') {
 		return { outcome: 'no-paths', decidedBy: 'none', evidence: 'the cause names no file' };
 	}
 	const unclear = [prCheck, ...laterChecks].find(c => c?.answer === 'unclear');
