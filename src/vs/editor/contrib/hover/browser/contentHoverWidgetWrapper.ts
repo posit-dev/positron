@@ -31,6 +31,10 @@ export class ContentHoverWidgetWrapper extends Disposable implements IHoverWidge
 
 	private _currentResult: ContentHoverResult | null = null;
 	private readonly _renderedContentHover = this._register(new MutableDisposable<RenderedContentHover>());
+	// --- Start Positron ---
+	/** Checks, once a toolbar dropdown closes, whether the mouse has left the hover */
+	private readonly _dropDownMouseMove = this._register(new MutableDisposable());
+	// --- End Positron ---
 
 	private readonly _contentHoverWidget: ContentHoverWidget;
 	private readonly _participants: IEditorHoverParticipant[];
@@ -315,12 +319,27 @@ export class ContentHoverWidgetWrapper extends Disposable implements IHoverWidge
 		// --- Start Positron ---
 		// Keep the hover while a dropdown in its inline suggestion toolbar is
 		// open; a native menu, or one outside a small editor such as the
-		// Console input, takes the mouse out of the editor.
+		// Console input, takes the mouse out of the editor. Once the dropdown
+		// closes, check again on the next mouse move, so the hover does not
+		// outlive the menu.
 		// if (isMousePositionOutsideOfEditor) {
-		if (isMousePositionOutsideOfEditor && !InlineSuggestionHintsContentWidget.dropDownVisible) {
-			// --- End Positron ---
-			this.hide();
+		// 	this.hide();
+		// }
+		this._dropDownMouseMove.clear();
+		if (!isMousePositionOutsideOfEditor) {
+			return;
 		}
+		if (!InlineSuggestionHintsContentWidget.dropDownVisible) {
+			this.hide();
+			return;
+		}
+		this._dropDownMouseMove.value = dom.addDisposableListener(dom.getWindow(editorDomNode), 'mousemove', (move: MouseEvent) => {
+			if (!InlineSuggestionHintsContentWidget.dropDownVisible &&
+				!isMousePositionWithinElement(this._contentHoverWidget.getDomNode(), move.x, move.y)) {
+				this._onMouseLeave(move);
+			}
+		});
+		// --- End Positron ---
 	}
 
 	public startShowingAtRange(range: Range, mode: HoverStartMode, source: HoverStartSource, focus: boolean): void {

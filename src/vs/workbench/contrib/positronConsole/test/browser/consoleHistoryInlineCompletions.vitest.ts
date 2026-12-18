@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { timeout } from '../../../../../base/common/async.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -11,6 +12,7 @@ import { Position } from '../../../../../editor/common/core/position.js';
 import { InlineCompletionContext, InlineCompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { createTextModel } from '../../../../../editor/test/common/testTextModel.js';
+import { MockInlineCompletionsProvider, withAsyncTestCodeEditorAndInlineCompletionsModel } from '../../../../../editor/contrib/inlineCompletions/test/browser/utils.js';
 import { IModelService } from '../../../../../editor/common/services/model.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -26,7 +28,7 @@ import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../servic
 import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
 import { CellUri } from '../../../notebook/common/notebookCommon.js';
-import { ConsoleInlineSuggestions, hideSuggestion, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
+import { ConsoleInlineSuggestions, getHiddenSuggestions, getShownSuggestion, hideShownSuggestion, hideSuggestion, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
 import { findFileStatements } from '../../browser/consoleFileStatements.js';
 
 vi.mock('../../browser/consoleFileStatements.js', () => ({ findFileStatements: vi.fn(async () => []) }));
@@ -231,5 +233,36 @@ describe('ConsoleInlineSuggestions', () => {
 		await suggestions.findFileStatements('su', 5, CancellationToken.None);
 		const searched = vi.mocked(findFileStatements).mock.lastCall?.[0].map(model => model.uri.toString());
 		expect(searched).toEqual([file.toString(), cell.toString()]);
+	});
+});
+
+describe('hideShownSuggestion', () => {
+	const store = ensureNoLeakedDisposables();
+
+	/**
+	 * Types into an editor that shows the given inline suggestion, if any, then
+	 * hides the shown suggestion.
+	 *
+	 * @returns The inputs hidden, and the suggestion shown afterward.
+	 */
+	async function hideAfterSuggesting(insertText: string | undefined) {
+		const storageService = store.add(new InMemoryStorageService());
+		const provider = new MockInlineCompletionsProvider();
+		provider.setReturnValue(insertText === undefined ? undefined : { insertText });
+		return withAsyncTestCodeEditorAndInlineCompletionsModel('', { fakeClock: true, provider }, async ({ model, context }) => {
+			context.keyboardType('lib');
+			model.triggerExplicitly();
+			await timeout(1000);
+			hideShownSuggestion(storageService, 'r', model);
+			return { hidden: getHiddenSuggestions(storageService, 'r'), shown: getShownSuggestion(model) };
+		});
+	}
+
+	it('hides the input the shown suggestion would produce, and dismisses it', async () => {
+		expect(await hideAfterSuggesting('library(dplyr)')).toEqual({ hidden: ['library(dplyr)'], shown: undefined });
+	});
+
+	it('hides nothing when no suggestion is shown', async () => {
+		expect(await hideAfterSuggesting(undefined)).toEqual({ hidden: [], shown: undefined });
 	});
 });

@@ -6,6 +6,7 @@
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Codicon } from '../../../../base/common/codicons.js';
+import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../base/common/map.js';
 import { isDefined } from '../../../../base/common/types.js';
@@ -17,12 +18,15 @@ import { StringText } from '../../../../editor/common/core/text/abstractText.js'
 import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
+import { InlineCompletionContextKeys } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionContextKeys.js';
 import { InlineCompletionsController } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
+import { InlineCompletionsModel } from '../../../../editor/contrib/inlineCompletions/browser/model/inlineCompletionsModel.js';
 import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from '../../../../editor/contrib/inlineCompletions/browser/model/positronInlineCompletions.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { PositronConsoleInput } from '../../../common/contextkeys.js';
@@ -328,21 +332,36 @@ export class ConsoleInlineSuggestions extends Disposable {
 }
 
 /**
- * Gets the full input that the inline suggestion shown in an editor would
- * produce if accepted.
+ * Gets the full input that the shown inline suggestion would produce if
+ * accepted.
  *
- * @param editor The editor.
+ * @param model The inline completions model.
  * @returns The input, with LF line endings; undefined when no suggestion is shown.
  */
-export function getShownSuggestion(editor: ICodeEditor): string | undefined {
-	const model = editor.getModel();
-	const action = InlineCompletionsController.get(editor)?.model.get()?.state.get()?.inlineSuggestion?.action;
-	if (!model || action?.kind !== 'edit') {
+export function getShownSuggestion(model: InlineCompletionsModel): string | undefined {
+	const action = model.state.get()?.inlineSuggestion?.action;
+	if (action?.kind !== 'edit') {
 		return undefined;
 	}
 	return new TextEdit([action.textReplacement])
-		.apply(new StringText(model.getValue(EndOfLinePreference.LF)))
+		.apply(new StringText(model.textModel.getValue(EndOfLinePreference.LF)))
 		.replace(/\r\n?/g, '\n');
+}
+
+/**
+ * Stops suggesting the input that the shown inline suggestion would produce,
+ * and dismisses the suggestion.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language to stop suggesting the input in.
+ * @param model The inline completions model.
+ */
+export function hideShownSuggestion(storageService: IStorageService, languageId: string, model: InlineCompletionsModel) {
+	const suggestion = getShownSuggestion(model);
+	if (suggestion !== undefined) {
+		hideSuggestion(storageService, languageId, suggestion);
+		model.stop();
+	}
 }
 
 /** The menu opened from the gear in the Console's inline suggestion toolbar */
@@ -360,8 +379,8 @@ MenuRegistry.appendMenuItem(MenuId.InlineSuggestionToolbar, {
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.action.positronConsole.hideHistorySuggestions',
-			title: localize2('positron.console.hideHistorySuggestions', "Hide History Suggestions"),
+			id: 'workbench.action.positronConsole.configureHistorySuggestions',
+			title: localize2('positron.console.configureHistorySuggestions', "Configure History Suggestions"),
 			f1: false,
 			menu: { id: consoleInlineSuggestionMenu, order: 1 },
 		});
@@ -379,19 +398,24 @@ registerAction2(class extends Action2 {
 			title: localize2('positron.console.hideSuggestion', "Don't Suggest This Again"),
 			f1: false,
 			menu: { id: consoleInlineSuggestionMenu, order: 2 },
+			// The palette would take focus from the input, which dismisses the
+			// suggestion, so this is offered by key instead.
+			keybinding: {
+				primary: KeyMod.Shift | KeyCode.Delete,
+				when: ContextKeyExpr.and(PositronConsoleInput, InlineCompletionContextKeys.inlineSuggestionVisible),
+				weight: KeybindingWeight.WorkbenchContrib,
+			},
 		});
 	}
 
 	run(accessor: ServicesAccessor) {
 		const instance = accessor.get(IPositronConsoleService).activePositronConsoleInstance;
 		const editor = instance?.codeEditor;
-		const suggestion = editor && getShownSuggestion(editor);
-		if (!instance || !editor || suggestion === undefined) {
-			return;
+		const model = editor && InlineCompletionsController.get(editor)?.model.get();
+		if (instance && editor && model) {
+			hideShownSuggestion(accessor.get(IStorageService), instance.runtimeMetadata.languageId, model);
+			editor.focus();
 		}
-		hideSuggestion(accessor.get(IStorageService), instance.runtimeMetadata.languageId, suggestion);
-		InlineCompletionsController.get(editor)?.model.get()?.stop();
-		editor.focus();
 	}
 });
 
