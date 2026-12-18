@@ -5,18 +5,28 @@
 
 import * as positron from 'positron';
 import * as vscode from 'vscode';
+import { EnabledConfig, isEnabledForAnyLanguage, isEnabledForLanguage } from './enablement.js';
 import { compileExclusionPatterns, ExclusionMatcher, isPathExcluded } from './exclusionPatterns.js';
 
 /** Positron's AI main switch. */
 const AI_ENABLED_KEY = 'ai.enabled';
+
+/** Which languages get completions. */
+export const ENABLED_KEY = 'copilotCompletions.enabled';
+
+/** Whether `copilotCompletions.enabled` enables completions for `document`'s language. */
+export function isEnabledForDocument(document: vscode.TextDocument): boolean {
+	return isEnabledForLanguage(vscode.workspace.getConfiguration().get<EnabledConfig>(ENABLED_KEY), document.languageId);
+}
 
 /** The provider catalog id for GitHub Copilot. */
 const COPILOT_PROVIDER_ID = 'copilot';
 
 /**
  * Tracks whether Copilot suggestions may be served: true only when Positron's
- * AI main switch (`ai.enabled`) is on and the provider catalog enables the
- * 'copilot' provider.
+ * AI main switch (`ai.enabled`) is on, the provider catalog enables the
+ * 'copilot' provider, and `copilotCompletions.enabled` enables at least one
+ * language.
  *
  * The catalog enablement is read asynchronously and seeded to false, so a
  * Copilot provider disabled in providers.json never serves a suggestion during
@@ -57,7 +67,7 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 				}
 			}),
 			vscode.workspace.onDidChangeConfiguration(e => {
-				if (e.affectsConfiguration(AI_ENABLED_KEY)) {
+				if (e.affectsConfiguration(AI_ENABLED_KEY) || e.affectsConfiguration(ENABLED_KEY)) {
 					this._onDidChange.fire();
 				}
 			}),
@@ -66,7 +76,10 @@ export class CopilotSuggestionsGate implements vscode.Disposable {
 
 	/** Whether suggestions are allowed right now. Read live; never cached. */
 	get allowed(): boolean {
-		return vscode.workspace.getConfiguration().get<boolean>(AI_ENABLED_KEY) === true && this._providerEnabled;
+		const config = vscode.workspace.getConfiguration();
+		return config.get<boolean>(AI_ENABLED_KEY) === true
+			&& this._providerEnabled
+			&& isEnabledForAnyLanguage(config.get<EnabledConfig>(ENABLED_KEY));
 	}
 
 	/**
