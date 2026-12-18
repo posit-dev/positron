@@ -20,7 +20,7 @@ import { parseLedger, parseSystemLine } from '../shared/ledger.mjs';
 import { modelDisplayName, safeUrl } from '../shared/text.mjs';
 import { osChip, renderReportHtml, withoutKnownDuplicates, writeRunPage } from './html.mjs';
 import { REPORT_CSS } from './report-css.mjs';
-import { skillVersion } from './page-common.mjs';
+import { issueUrl as issuePageUrl, skillVersion } from './page-common.mjs';
 import { reportFromJson } from './report-json.mjs';
 import { checkScenes } from '../shared/scene-check.mjs';
 import { withLogsRun } from '../shared/tmp-dirs.mjs';
@@ -1722,6 +1722,13 @@ test('a fix that held in one scenario and failed in another is Partly fixed in t
 	assert.match(issueCopied(html, 1), /The fix for #11 in #100 held only in part\./);
 });
 
+test('a filed issue names a fix in another repo by its repo, as internal', () => {
+	const json = { ...kiWith(1, { verified: 'confirmed' }), verification: { failed: false, text: 'x', originReason: { 1: { reason: 'not replayed', detail: '' } } } };
+	const issues = { ...KI_ISSUES, issues: KI_ISSUES.issues.map(i => (i.number === 11 ? { ...i, url: 'https://github.com/posit-dev/positron-builds/issues/11' } : i)) };
+	const html = render(json, { ledger: PARTLY_LEDGER, knownIssues: issues, changeBase: USABLE, mainBuild: MAIN_BUILD });
+	assert.match(issueCopied(html, 1), /The fix for an internal issue \(posit-dev\/positron-builds#11\) in #100 held only in part\./);
+});
+
 // ---- Screenshots from this PR next to the latest build ----------------------
 
 const CMP_STEPS = [act('Open the file.'), fail('the Min is right', 1, { shots: ['shots/P1.png'] }), pass('the table loads', { shots: ['shots/P3a.png', 'shots/P3b.png'] })];
@@ -2415,4 +2422,11 @@ test('an Intended row with only a Dupe? or Similar? match shows the dash on the 
 	assert.doesNotMatch(rowText(html, 1), /13500|Dupe|Similar|Related/);
 	assert.deepEqual(kiCells(card(html, 1)), []);
 	assert.doesNotMatch(card(html, 1), /13500/);
+});
+
+test('issueUrl links an issue to its own repo, and a bare number to positron', () => {
+	assert.equal(issuePageUrl(1614, { url: 'https://github.com/posit-dev/positron-builds/issues/1614' }), 'https://github.com/posit-dev/positron-builds/issues/1614');
+	assert.equal(issuePageUrl(12, undefined), 'https://github.com/posit-dev/positron/issues/12');
+	assert.equal(issuePageUrl(13, { kind: 'pr' }), 'https://github.com/posit-dev/positron/pull/13');
+	assert.equal(issuePageUrl(14, { url: 'javascript:alert(1)' }), 'https://github.com/posit-dev/positron/issues/14');
 });
