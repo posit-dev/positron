@@ -59,7 +59,7 @@ result says nothing about the others):
    pattern occurred only in a browser environment.
 2. `e2e-chromium` -- browser against a managed server, no extra setup.
 3. `e2e-workbench` -- browser against a container running Positron + Workbench.
-   Requires `npm run pwb` first (add `-- --credentials=<databricks|snowflake|
+   Requires `pnpm run pwb` first (add `--credentials=<databricks|snowflake|
    azure>` only if the test exercises a managed data-source connection); see
    `docker/environments/wb-local/README.md`.
 
@@ -84,7 +84,7 @@ narrowly-tagged workflow mean the project runs for that tag set only -- check
 the test carries the tag before using it.
 
 ```bash
-npx playwright test <spec> --project <project> --grep '<test name>'
+pnpm exec playwright test <spec> --project <project> --grep '<test name>'
 ```
 
 Run it with Bash `run_in_background: true` and tail the log -- foreground is
@@ -109,7 +109,7 @@ worker interleaving you can't force on demand.
      session/focus race, a debounced UI update): a lone spec run on an idle
      machine has none of the contention that surfaces it. Run the failing spec
      alongside a sibling that exercises the same racy path, both with
-     `--repeat-each`: `npx playwright test specA.test.ts specB.test.ts
+     `--repeat-each`: `pnpm exec playwright test specA.test.ts specB.test.ts
      --project e2e-electron --repeat-each=4` -- in the background, like every
      run here. Recreate the contention, not just the repeat count.
 2. **Repeated local runs are weak evidence, not proof.** `--repeat-each=N`

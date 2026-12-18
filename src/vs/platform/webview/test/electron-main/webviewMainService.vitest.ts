@@ -29,6 +29,14 @@ vi.mock('electron', () => {
 	return { ...electron, default: electron };
 });
 
+// On macOS the service also routes menu shortcuts through upstream's WebviewMenuShortcuts, which
+// adds its own listeners to the contents. Test the ownership logic on the other platforms' path, so
+// that the listener counts below are the same on every OS.
+vi.mock('../../../../base/common/platform.js', async importOriginal => ({
+	...await importOriginal<typeof import('../../../../base/common/platform.js')>(),
+	isMacintosh: false,
+}));
+
 function createContents(id: number) {
 	const events = new EventEmitter();
 	let destroyed = false;
@@ -40,6 +48,7 @@ function createContents(id: number) {
 		on: (event: string, listener: Parameters<EventEmitter['on']>[1]) => { events.on(event, listener); return contents; },
 		once: (event: string, listener: Parameters<EventEmitter['once']>[1]) => { events.once(event, listener); return contents; },
 		removeListener: (event: string, listener: Parameters<EventEmitter['removeListener']>[1]) => { events.removeListener(event, listener); return contents; },
+		off: (event: string, listener: Parameters<EventEmitter['off']>[1]) => { events.off(event, listener); return contents; },
 	});
 	return {
 		contents, writes, events,

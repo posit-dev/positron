@@ -118,12 +118,12 @@ describe('EditorActionBarFactory split-button dedup', () => {
 	// unrelated buttons (e.g. the always-present "Move into new window") can't
 	// affect the assertion.
 	const previewButtons = (container: HTMLElement) =>
-		// eslint-disable-next-line no-restricted-syntax -- structural split-vs-plain shape has no role/testid; mirrors the app DevTools projection
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural split-vs-plain shape has no role/testid; mirrors the app DevTools projection
 		[...container.querySelectorAll('.action-bar-button')].map(el => ({
 			kind: el.tagName === 'DIV' ? 'split' : 'plain',
-			// eslint-disable-next-line no-restricted-syntax -- see above
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 			primary: (el.querySelector('.action-bar-button-action-button') ?? el).getAttribute('aria-label'),
-			// eslint-disable-next-line no-restricted-syntax -- see above
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- see above
 			chevron: el.querySelector('.action-bar-button-drop-down-button')?.getAttribute('aria-label') ?? undefined,
 		})).filter(b => /preview/i.test(b.primary ?? '') || /preview/i.test(b.chevron ?? ''));
 

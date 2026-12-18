@@ -120,8 +120,22 @@ suite('positron-duckdb-runtime', () => {
 			assert.throws(() => assertDuckdbVersionsMatch(root), {
 				message: 'The extensions that share DuckDB must install the same version of @duckdb/node-api '
 					+ '(positron-duckdb: 1.0.0, positron-data-driver-duckdb: 1.0.0, positron-data-driver-pins: 2.0.0). '
-					+ 'Pin the same exact version in each package.json and run npm install.'
+					+ 'Pin the same exact version in each package.json and run pnpm install.'
 			});
+		});
+
+		test('resolves the bindings next to the real node-api, as pnpm lays them out', () => {
+			const store = path.join(root, '.pnpm', '@duckdb+node-api@1.0.0', 'node_modules');
+			writeTree(store, {
+				'@duckdb/node-api/package.json': manifest('1.0.0'),
+				'@duckdb/node-bindings/package.json': manifest('1.0.0'),
+			});
+			for (const extensionName of ['positron-duckdb', 'positron-data-driver-duckdb', 'positron-data-driver-pins']) {
+				fs.mkdirSync(path.join(root, extensionName, 'node_modules', '@duckdb'), { recursive: true });
+				fs.symlinkSync(path.join(store, '@duckdb', 'node-api'), path.join(root, extensionName, 'node_modules', '@duckdb', 'node-api'), 'junction');
+			}
+
+			assert.doesNotThrow(() => assertDuckdbVersionsMatch(root));
 		});
 
 		test('fails when an extension has not installed DuckDB', () => {

@@ -111,7 +111,7 @@ describe('CellTextOutput', () => {
 		const output = screen.getByTestId('cell-text-output');
 		// Direct-child divs are the rendered output lines -- no semantic query
 		// fits, and this structural invariant is what's under test.
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const lines = output.querySelectorAll(':scope > div');
 		expect(lines).toHaveLength(3);
 		expect(screen.queryByRole('button', { name: /more lines/ })).not.toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('CellTextOutput', () => {
 		// ANSI renderer -- no role/label available. Read textContent directly
 		// (not toHaveTextContent) to preserve non-breaking-space characters the
 		// renderer emits for leading whitespace; toHaveTextContent normalizes.
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const runs = container.querySelectorAll('span.output-run');
 		expect(runs).toHaveLength(2);
 		// eslint-disable-next-line jest-dom/prefer-to-have-text-content

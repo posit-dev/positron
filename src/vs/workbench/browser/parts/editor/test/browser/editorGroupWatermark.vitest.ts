@@ -48,7 +48,7 @@ describe('EditorGroupWatermark', () => {
 
 		// The watermark is a plain DOM class that renders into a detached container,
 		// so there is no document-scoped `screen` for Testing Library to query.
-		// eslint-disable-next-line no-restricted-syntax -- see comment above
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see comment above
 		const actionButtons = () => Array.from(container.querySelectorAll<HTMLElement>('.watermark-action'));
 
 		const buttonLabels = () => actionButtons().map(button => button.textContent);

@@ -5,7 +5,7 @@
 
 // The bridge reads the DOM of a third-party app in the Viewer, which Positron
 // didn't build and has no element references into, so it has to use selectors.
-/* eslint-disable no-restricted-syntax */
+/* eslint-disable eslint-js/no-restricted-syntax */
 
 import type { IViewerActOutcome, IViewerBridge, IViewerDialog, IViewerDialogPolicy, IViewerDragPoint, IViewerFile, IViewerIdleOptions, IViewerIdleResult, IViewerLocateOptions, IViewerLocation, IViewerSnapshotOptions, IViewerTarget, IViewerViewport, ViewerAction, ViewerBridgeSnapshot } from '../common/positronViewerAgent.js';
 

@@ -20,9 +20,15 @@ test.describe('Sessions: Accessibility',
 			await sessions.deleteDisconnectedSessions();
 		});
 
-		test('Validate session list is scrollable', async function ({ sessions }) {
+		test('Validate session list is scrollable', async function ({ app, sessions }) {
 			// @ts-ignore need a couple sessions for scrolling
 			const [pySession, pySessionAlt] = await sessions.start(['python', 'pythonAlt']);
+
+			// With no editors open, the editor area starts hidden and the panel fills the
+			// window. Since 1.149 the sash above the panel can't be dragged to bring the
+			// editor area back, so show it first.
+			await app.workbench.layouts.enterLayout('stacked');
+			await app.workbench.layouts.expectEditorAreaToBeVisible(true);
 
 			// Resize window to force scrolling
 			// Move the divider to be 100px above the bottom

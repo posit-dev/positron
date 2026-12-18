@@ -56,7 +56,7 @@ describe('UpdateTooltip', () => {
 	}
 
 	function getReleaseNotesButton(tooltip: UpdateTooltip): HTMLButtonElement {
-		// eslint-disable-next-line no-restricted-syntax -- UpdateTooltip is built with dom.$; CSS class names are its only structural contract.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- UpdateTooltip is built with dom.$; CSS class names are its only structural contract.
 		const el = tooltip.domNode.querySelector('button.release-notes-button');
 		if (!(el instanceof HTMLButtonElement)) {
 			throw new Error('release-notes-button not found');
@@ -65,7 +65,7 @@ describe('UpdateTooltip', () => {
 	}
 
 	function getActionButton(tooltip: UpdateTooltip): HTMLButtonElement {
-		// eslint-disable-next-line no-restricted-syntax -- see getReleaseNotesButton.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see getReleaseNotesButton.
 		const el = tooltip.domNode.querySelector('button.action-button');
 		if (!(el instanceof HTMLButtonElement)) {
 			throw new Error('action-button not found');
@@ -74,7 +74,7 @@ describe('UpdateTooltip', () => {
 	}
 
 	function getButtonBar(tooltip: UpdateTooltip): HTMLElement {
-		// eslint-disable-next-line no-restricted-syntax -- see getReleaseNotesButton.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see getReleaseNotesButton.
 		const el = tooltip.domNode.querySelector('.button-bar');
 		if (!(el instanceof HTMLElement)) {
 			throw new Error('button-bar not found');
@@ -83,7 +83,7 @@ describe('UpdateTooltip', () => {
 	}
 
 	function getCurrentVersionText(tooltip: UpdateTooltip): string {
-		// eslint-disable-next-line no-restricted-syntax -- see getReleaseNotesButton.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- see getReleaseNotesButton.
 		const row = tooltip.domNode.querySelector('.product-version');
 		return row?.textContent ?? '';
 	}

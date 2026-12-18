@@ -52,8 +52,8 @@
 		"t": "source.objc meta.preprocessor.include.objc keyword.control.directive.import.objc punctuation.definition.directive.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -64,8 +64,8 @@
 		"t": "source.objc meta.preprocessor.include.objc keyword.control.directive.import.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -124,8 +124,8 @@
 		"t": "source.objc meta.preprocessor.include.objc keyword.control.directive.import.objc punctuation.definition.directive.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -136,8 +136,8 @@
 		"t": "source.objc meta.preprocessor.include.objc keyword.control.directive.import.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -256,8 +256,8 @@
 		"t": "source.objc meta.implementation.objc storage.type.objc punctuation.definition.storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -268,8 +268,8 @@
 		"t": "source.objc meta.implementation.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -328,8 +328,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.return-type.objc storage.type.built-in.primitive.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -508,8 +508,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.return-type.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -568,8 +568,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.argument-type.objc storage.type.id.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -1552,8 +1552,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc meta.bracketed.objc meta.function-call.objc meta.block.objc keyword.control.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1852,8 +1852,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc keyword.control.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -1912,8 +1912,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc storage.type.built-in.primitive.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2008,8 +2008,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc storage.type.built-in.primitive.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2368,8 +2368,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.return-type.objc storage.type.id.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2440,8 +2440,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.argument-type.objc meta.id-with-protocol.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2572,8 +2572,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.function.objc meta.argument-type.objc meta.id-with-protocol.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2908,8 +2908,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc meta.bracketed.objc meta.function-call.objc meta.selector.objc storage.type.objc punctuation.definition.storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -2920,8 +2920,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc meta.bracketed.objc meta.function-call.objc meta.selector.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -3448,8 +3448,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc keyword.control.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3496,8 +3496,8 @@
 		"t": "source.objc meta.implementation.objc meta.scope.implementation.objc meta.function-with-body.objc meta.block.objc keyword.control.objc",
 		"r": {
 			"hc_black": "keyword.control: #C586C0",
-			"2026-light": "keyword.control: #AF00DB",
-			"2026-dark": "keyword.control: #C586C0",
+			"2026-light": "keyword.control: #0550AE",
+			"2026-dark": "keyword.control: #569CD6",
 			"positron_dark": "keyword.control: #C586C0",
 			"positron_light": "keyword.control: #AF00DB",
 			"hc_light": "keyword.control: #B5200D"
@@ -3556,8 +3556,8 @@
 		"t": "source.objc meta.implementation.objc storage.type.objc punctuation.definition.storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"
@@ -3568,8 +3568,8 @@
 		"t": "source.objc meta.implementation.objc storage.type.objc",
 		"r": {
 			"hc_black": "storage.type: #569CD6",
-			"2026-light": "storage.type: #CF222E",
-			"2026-dark": "storage.type: #FF7B72",
+			"2026-light": "storage.type: #0550AE",
+			"2026-dark": "storage.type: #569CD6",
 			"positron_dark": "storage.type: #569CD6",
 			"positron_light": "storage.type: #0000FF",
 			"hc_light": "storage.type: #0F4A85"

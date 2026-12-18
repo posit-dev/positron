@@ -154,7 +154,7 @@ describe('New UI view list', () => {
 	it('draws a line above the first row the user added, and none without such a row', () => {
 		const pinned: NewUIViewRow = { containerId: 'publisher', title: 'Posit Publisher', icon: undefined, temporary: false, pinned: true };
 		const { rerender } = renderList(TOP_ROWS, 'files');
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		const dividers = () => document.querySelectorAll('.positron-new-ui-row-divider');
 		const without = dividers().length;
 

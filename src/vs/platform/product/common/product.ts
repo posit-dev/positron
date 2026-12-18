@@ -76,7 +76,7 @@ else if (globalThis._VSCODE_PRODUCT_JSON && globalThis._VSCODE_PACKAGE_JSON) {
 	// --- End PWB: Custom extensions gallery ---
 
 	if (!product.copilotVersions) {
-		const sdk = getDependencyVersion(packageConfiguration, '@github/copilot-sdk');
+		const sdk = getDependencyVersion(packageConfiguration, '@microsoft/copilot-sdk');
 		if (packageConfiguration.copilotRuntimeVersion && sdk) {
 			Object.assign(product, { copilotVersions: { runtime: packageConfiguration.copilotRuntimeVersion, sdk } });
 		}

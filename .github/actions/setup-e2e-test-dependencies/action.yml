@@ -16,30 +16,71 @@ runs:
       env:
         PLAYWRIGHT_BROWSERS_PATH: .playwright-browsers
       run: |
-        # Pin these to the exact versions in the root package-lock.json, read
-        # while the root files are still here. Hardcoded copies drifted (this
-        # step once pinned @playwright/test ^1.53.1 long after the root moved
-        # to ^1.62.1), and package.json ranges let a fresh upstream release in
-        # before the root adopts it: @playwright/test 1.64.0 changed
-        # tracing.start() typings and broke compile here overnight. Aliases keep
-        # their alias, e.g. typescript -> @typescript/typescript6, whose bin is
-        # `tsc6`; test/e2e's compile script invokes it by that path.
+        # Pin these to the exact versions in the root pnpm-lock.yaml (the
+        # importer of the repository root), read while the root files are still
+        # here. Hardcoded copies drifted (this step once pinned @playwright/test
+        # ^1.53.1 long after the root moved to ^1.62.1), and package.json ranges
+        # let a fresh upstream release in before the root adopts it:
+        # @playwright/test 1.64.0 changed tracing.start() typings and broke
+        # compile here overnight. Aliases keep their alias, e.g. typescript ->
+        # @typescript/typescript6, whose bin is `tsc6`; test/e2e's compile script
+        # invokes it by that path. The lockfile is YAML; this reads only the
+        # `version:` under each dependency of the `.` importer, so no YAML parser
+        # needs to be installed.
         lockedSpecs() {
           node -e '
-            const lock = require("./package-lock.json").packages;
+            const lines = require("fs").readFileSync("pnpm-lock.yaml", "utf8").split(/\r?\n/);
+            // pnpm writes the lockfile as two YAML documents; the importers of the
+            // projects are in the last one.
+            const start = lines.lastIndexOf("  .:");
+            const versions = new Map();
+            if (start !== -1) {
+              let name;
+              for (let i = start + 1; i < lines.length && !/^ {0,2}\S/.test(lines[i]); i++) {
+                const dep = /^ {6}(\S.*):$/.exec(lines[i]);
+                if (dep) {
+                  name = dep[1].replace(/^["\x27]|["\x27]$/g, "");
+                  continue;
+                }
+                const version = /^ {8}version: (.+)$/.exec(lines[i]);
+                if (version && name && !versions.has(name)) {
+                  versions.set(name, version[1].replace(/^["\x27]|["\x27]$/g, "").replace(/\(.*$/, ""));
+                }
+              }
+            }
+            // A package that the root does not depend on directly (e.g. tsx, which
+            // npm hoisted to the root before) is taken from the locked packages:
+            // the highest locked version.
+            const lockedVersion = (n) => {
+              const found = new Set();
+              for (const line of lines) {
+                const m = /^ {2}["\x27]?(.+?)@([0-9][^"\x27(:]*)/.exec(line);
+                if (m && m[1] === n) {
+                  found.add(m[2]);
+                }
+              }
+              const cmp = (a, b) => {
+                const pa = a.split(/[.-]/), pb = b.split(/[.-]/);
+                for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                  const d = (Number(pa[i]) || 0) - (Number(pb[i]) || 0);
+                  if (d) { return d; }
+                }
+                return 0;
+              };
+              return [...found].sort(cmp).pop();
+            };
             const missing = [];
             const specs = process.argv.slice(1).map((n) => {
-              const entry = lock["node_modules/" + n];
-              if (!entry) {
+              const v = versions.get(n) ?? lockedVersion(n);
+              if (!v) {
                 missing.push(n);
                 return "";
               }
-              return entry.name && entry.name !== n
-                ? n + "@npm:" + entry.name + "@" + entry.version
-                : n + "@" + entry.version;
+              // An alias resolves to "<package>@<version>"; a plain version has no "@" after its first character.
+              return v.indexOf("@", 1) !== -1 ? n + "@npm:" + v : n + "@" + v;
             });
             if (missing.length) {
-              console.error("not in the root package-lock.json: " + missing.join(", "));
+              console.error("not in the root importer of pnpm-lock.yaml: " + missing.join(", "));
               process.exit(1);
             }
             console.log(specs.join(" "));
@@ -60,6 +101,10 @@ runs:
           @types/yazl)
         TS_SPEC=$(lockedSpecs typescript)
 
+        # test/e2e is a separate pnpm install root (see build/npm/dirs.ts); read the pinned pnpm
+        # version before the root package.json goes.
+        PNPM_VERSION=$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")
+
         # Must remove root package.json and provide simple stub to use root dir for test run but not build
         rm package.json
         echo '{"scripts":{"compile":"npx tsc"}}' > package.json
@@ -75,5 +120,6 @@ runs:
         npm install fs-extra
         npm install axe-core
 
-        npm --prefix test/e2e install
-        npm --prefix test/e2e run compile
+        command -v pnpm >/dev/null 2>&1 || npm install -g "pnpm@$PNPM_VERSION"
+        pnpm --dir test/e2e install --frozen-lockfile
+        pnpm --dir test/e2e run compile

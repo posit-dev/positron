@@ -33,8 +33,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run build-renderer",
-    "build-renderer": "node ./esbuild-renderer",
-    "postinstall": "cd renderer && npm install"
+    "build-renderer": "node ./esbuild-renderer"
   },
   "dependencies": {},
   "devDependencies": {}

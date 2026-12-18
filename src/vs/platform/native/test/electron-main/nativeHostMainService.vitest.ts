@@ -22,6 +22,7 @@ import { IRequestService } from '../../../request/common/request.js';
 import { IApplicationStorageMainService } from '../../../storage/electron-main/storageMainService.js';
 import { IThemeMainService } from '../../../theme/electron-main/themeMainService.js';
 import { ICodeWindow } from '../../../window/electron-main/window.js';
+import { IFolderLocationsMainService } from '../../../windows/electron-main/folderLocationsMainService.js';
 import { IWindowsMainService } from '../../../windows/electron-main/windows.js';
 import { IWorkspacesManagementMainService } from '../../../workspaces/electron-main/workspacesManagementMainService.js';
 import { IProxyAuthService } from '../../electron-main/auth.js';
@@ -75,6 +76,8 @@ function createCodeWindow(id: number, options?: { visible?: boolean; minimized?:
 		removeListener: (event: string, listener: Function) => { listeners.get(event)?.delete(listener); return win; },
 		hide,
 		show,
+		focus: () => { },
+		restore: () => { },
 	});
 	const window = stubInterface<ICodeWindow>({ id, win });
 	return {
@@ -99,6 +102,7 @@ describe('NativeHostMainService hideWindow/showWindow', () => {
 				onDidMaximizeWindow: Event.None,
 				onDidUnmaximizeWindow: Event.None,
 				onDidChangeFullScreen: Event.None,
+				onDidChangeAlwaysOnTop: Event.None,
 				onDidChangeWindowsCount: Event.None,
 				onDidDestroyWindow: Event.None,
 			}),
@@ -109,9 +113,10 @@ describe('NativeHostMainService hideWindow/showWindow', () => {
 				onDidChangeFullScreen: Event.None,
 				onDidChangeAlwaysOnTop: Event.None,
 			}),
+			stubInterface<IFolderLocationsMainService>({}),
 			stubInterface<IDialogMainService>({}),
 			stubInterface<ILifecycleMainService>({ onWillLoadWindow: Event.None }),
-			stubInterface<IEnvironmentMainService>({}),
+			stubInterface<IEnvironmentMainService>({ args: { _: [] } }),
 			new NullLogService(),
 			stubInterface<IProductService>({}),
 			stubInterface<IThemeMainService>({ onDidChangeColorScheme: Event.None }),
