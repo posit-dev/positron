@@ -1720,6 +1720,13 @@ test('a fix that held in one scenario and failed in another is Partly fixed in t
 	assert.match(issueCopied(html, 1), /The fix for #11 in #100 held only in part\./);
 });
 
+test('a filed issue names a fix in another repo by its repo, as internal', () => {
+	const json = { ...kiWith(1, { verified: 'confirmed' }), verification: { failed: false, text: 'x', originReason: { 1: { reason: 'not replayed', detail: '' } } } };
+	const issues = { ...KI_ISSUES, issues: KI_ISSUES.issues.map(i => (i.number === 11 ? { ...i, url: 'https://github.com/posit-dev/positron-builds/issues/11' } : i)) };
+	const html = render(json, { ledger: PARTLY_LEDGER, knownIssues: issues, changeBase: USABLE, mainBuild: MAIN_BUILD });
+	assert.match(issueCopied(html, 1), /The fix for an internal issue \(posit-dev\/positron-builds#11\) in #100 held only in part\./);
+});
+
 // ---- Screenshots from this PR next to the latest build ----------------------
 
 const CMP_STEPS = [act('Open the file.'), fail('the Min is right', 1, { shots: ['shots/P1.png'] }), pass('the table loads', { shots: ['shots/P3a.png', 'shots/P3b.png'] })];

@@ -10,7 +10,7 @@
 import { isWebRun, parseSystemLine } from '../shared/ledger.mjs';
 import { escapeHtml, escapeRegExp } from '../shared/text.mjs';
 import { promptFilesSection, filesNamedIn, fileSource, shownName } from './repro-files.mjs';
-import { issueRef } from '../known-issues.mjs';
+import { issueRef, otherRepo } from '../known-issues.mjs';
 import { absolutePath, capitalize, countText, escapeLoneTildes, ICON, issueUrl, logFile, REPO_URL, safeLinks, SEVERITY_LABEL, statusWord } from './page-common.mjs';
 
 /**
@@ -340,8 +340,8 @@ function buildIssueBody(f, report, options = {}, { trim = 0 } = {}) {
 	const back = options.ki?.cameBack.get(f.n);
 	const pr = report.pr?.number ?? options.knownIssues?.pr;
 	const inPr = pr ? ` in #${pr}` : '';
-	// Filed in positron, so an issue in another repo names its repo.
-	const refs = issues => issues.map(i => issueRef(i)).join(', ');
+	// Filed in public positron: an issue in another repo names its repo, and says it is internal for readers who can't open it.
+	const refs = issues => issues.map(i => otherRepo(i) ? `an internal issue (${issueRef(i)})` : issueRef(i)).join(', ');
 	if (back) {
 		out.unshift(`${refs(back)} regressed${inPr}.`, '');
 	}

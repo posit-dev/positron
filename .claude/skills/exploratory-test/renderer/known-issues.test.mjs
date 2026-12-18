@@ -34,6 +34,8 @@ test('siblingRefs follows closing refs to positron-builds; a ref that names its 
 	// A markdown link is its URL, not its text.
 	assert.deepEqual([...siblingRefs('Fixes [#1614](https://github.com/posit-dev/positron-builds/issues/1614)')], [[1614, builds]]);
 	assert.deepEqual(referencedNumbers('See [#1614](https://github.com/posit-dev/positron-builds/issues/1614)'), []);
+	// A link to a page that is not an issue or PR keeps the #N in its text.
+	assert.deepEqual(referencedNumbers('Race from [#15172](https://github.com/posit-dev/positron/blob/main/src/x.ts#L10)'), [15172]);
 	// A sibling issue or PR the body only mentions is not followed.
 	assert.deepEqual([...siblingRefs('Pairs with posit-dev/positron-builds#1615 and https://github.com/posit-dev/positron-builds/pull/1616')], []);
 	// Named in both repos: this repo wins.
@@ -310,4 +312,18 @@ test('fetchKnownIssues reads a positron-builds fix from positron-builds, over a 
 	assert.equal(issueRef(issues[0]), 'posit-dev/positron-builds#1614');
 	assert.match(buildKnownIssuesBrief({ issues }), /- #1614 \(open, in posit-dev\/positron-builds\): "envVars.txt"/);
 	assert.equal(issueRef({ number: 12, url: 'https://github.com/posit-dev/positron/issues/12' }), '#12');
+});
+
+test('fetchKnownIssues leaves out a positron-builds fix it cannot read, not a positron issue with its number', async t => {
+	t.mock.method(globalThis, 'fetch', async url => {
+		const path = new URL(url).pathname;
+		const body = path === '/repos/posit-dev/positron/pulls/17905' ? { number: 17905, body: 'Fixes posit-dev/positron-builds#1614' }
+			: path === '/search/issues' ? { items: [{ number: 1614, state: 'open', title: 'An old positron issue', html_url: 'https://github.com/posit-dev/positron/issues/1614' }] }
+				: null;
+		return body ? { ok: true, json: async () => body, text: async () => '' } : { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
+	});
+	t.mock.method(console, 'warn', () => { });
+	const { issues } = await fetchKnownIssues(17905, 'posit-dev/positron', { auth: '' });
+	assert.deepEqual(issues, []);
+	assert.match(console.warn.mock.calls[0].arguments[0], /skipped posit-dev\/positron-builds#1614: GET .*: 404/);
 });

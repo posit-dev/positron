@@ -72,8 +72,8 @@ export function siblingRefs(body, repo = DEFAULT_REPO) {
 	return new Map([...all].filter(([, t]) => t.repo !== repo).map(([n, t]) => [n, t.repo]));
 }
 
-// A markdown link counts as its URL, so `[#12](.../positron-builds/issues/12)` is not positron #12.
-const MD_LINK = /\[[^\]]*\]\((https?:\/\/github\.com\/[^)\s]+)\)/g;
+// A markdown link to an issue or PR counts as its URL, so `[#12](.../positron-builds/issues/12)` is not positron #12.
+const MD_LINK = /\[[^\]]*\]\((https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+[^)\s]*)\)/g;
 
 function closingTargets(body, repo, { closingOnly = false } = {}) {
 	const text = String(body ?? '').replace(MD_LINK, '$1');
@@ -486,7 +486,9 @@ export async function fetchKnownIssues(pr, repo = DEFAULT_REPO, { auth = token()
 		try {
 			found.set(n, await github(`/repos/${siblings.get(n) ?? repo}/issues/${n}`, auth));
 		} catch (err) {
-			console.warn(`known-issues: skipped #${n}: ${err.message}`);
+			console.warn(`known-issues: skipped ${siblings.get(n) ?? repo}#${n}: ${err.message}`);
+			// Else a same-numbered issue here from the search would be taken for the fix.
+			if (siblings.has(n)) { found.delete(n); }
 		}
 	}
 	const issues = [...found.values()]
@@ -632,7 +634,7 @@ async function main() {
 		try {
 			console.log(await viewIssue(n, viewRepo || repo));
 		} catch (err) {
-			console.error(`known-issues: could not read #${n}: ${err.message}`);
+			console.error(`known-issues: could not read ${viewRepo || repo}#${n}: ${err.message}`);
 			process.exit(1);
 		}
 		return;
