@@ -3,36 +3,26 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// Repairs the pnpm links in node_modules folders restored from the CI cache on Windows.
-//
-// pnpm links each package folder with a relative directory symlink. When tar unpacks a
-// link before the folder it points to, it creates a file symlink, which Windows will not
-// open as a folder ("Access is denied"), so the package can't be loaded. This recreates
-// each such link as a directory symlink. If any link can't be fixed, it removes the
-// restored node_modules folders so the install starts clean.
+// Repairs pnpm's folder links in node_modules folders restored from the CI cache on Windows,
+// where tar restores some of them as file links that Windows can't open. If anything can't be
+// repaired, removes the node_modules folders so the install starts clean, and writes ok=false
+// to $GITHUB_OUTPUT.
 //
 // Usage: node .github/cache-scripts/repair-pnpm-links.ts [node_modules folder ...]
-// With no arguments it checks the node_modules folder of every install root and member
-// in build/npm/dirs.ts. Writes ok=true to $GITHUB_OUTPUT when every link opens,
-// and ok=false when the install has to run.
+// Defaults to the node_modules folder of each folder in build/npm/dirs.ts.
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { dirs } from '../../build/npm/dirs.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
-
 const roots = process.argv.length > 2
 	? process.argv.slice(2).map(p => path.resolve(p))
 	: dirs.map(d => path.join(repoRoot, d, 'node_modules'));
 
-const counts = { links: 0, repaired: 0, missing: 0, broken: 0 };
+let links = 0;
+let repaired = 0;
 const problems: string[] = [];
-
-function report(kind: 'missing' | 'broken', message: string): void {
-	counts[kind]++;
-	problems.push(message);
-}
 
 function opensAsFolder(link: string): boolean {
 	try {
@@ -44,34 +34,23 @@ function opensAsFolder(link: string): boolean {
 }
 
 function checkLink(link: string): void {
-	counts.links++;
-	let target = '';
-	try {
-		target = fs.readlinkSync(link);
-		let targetIsFolder: boolean;
-		try {
-			targetIsFolder = fs.statSync(path.resolve(path.dirname(link), target)).isDirectory();
-		} catch {
-			// The cache that holds the target missed (e.g. an extension cache hit, a core miss).
-			report('missing', `No target: ${link} -> ${target}`);
-			return;
-		}
-		if (!targetIsFolder || opensAsFolder(link)) {
-			return;
-		}
+	links++;
+	const target = fs.readlinkSync(link);
+	const resolved = path.resolve(path.dirname(link), target);
+	if (!fs.existsSync(resolved)) {
+		problems.push(`No target: ${link} -> ${target}`);
+	} else if (fs.statSync(resolved).isDirectory() && !opensAsFolder(link)) {
 		fs.unlinkSync(link);
 		fs.symlinkSync(target, link, 'dir');
 		if (opensAsFolder(link)) {
-			counts.repaired++;
+			repaired++;
 		} else {
-			report('broken', `Still broken after repair: ${link} -> ${target}`);
+			problems.push(`Still broken: ${link} -> ${target}`);
 		}
-	} catch (error) {
-		report('broken', `Repair failed: ${link} -> ${target}: ${error}`);
 	}
 }
 
-// Checks the links of a node_modules folder: its packages and @scope/packages.
+// Walks a node_modules folder: packages, @scope/packages, and pnpm's .pnpm/*/node_modules.
 function checkFolder(folder: string): void {
 	for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
 		const entryPath = path.join(folder, entry.name);
@@ -80,54 +59,32 @@ function checkFolder(folder: string): void {
 		} else if (entry.isDirectory() && entry.name.startsWith('@')) {
 			checkFolder(entryPath);
 		} else if (entry.isDirectory() && entry.name === '.pnpm') {
-			checkStore(entryPath);
+			for (const pkg of fs.readdirSync(entryPath)) {
+				const nested = pkg === 'node_modules' ? path.join(entryPath, pkg) : path.join(entryPath, pkg, 'node_modules');
+				if (fs.existsSync(nested)) {
+					checkFolder(nested);
+				}
+			}
 		}
 	}
 }
 
-// Checks pnpm's virtual store: .pnpm/node_modules and each .pnpm/<package>/node_modules.
-function checkStore(store: string): void {
-	for (const entry of fs.readdirSync(store, { withFileTypes: true })) {
-		if (!entry.isDirectory()) {
-			continue;
-		}
-		const folder = entry.name === 'node_modules'
-			? path.join(store, entry.name)
-			: path.join(store, entry.name, 'node_modules');
-		if (fs.existsSync(folder)) {
-			checkFolder(folder);
-		}
+try {
+	for (const root of roots.filter(r => fs.existsSync(r))) {
+		checkFolder(root);
 	}
+} catch (error) {
+	problems.push(`Repair failed: ${error}`);
 }
 
-for (const root of roots) {
-	try {
-		if (fs.existsSync(root)) {
-			checkFolder(root);
-		}
-	} catch (error) {
-		report('broken', `Could not check ${root}: ${error}`);
-	}
-}
+console.log(`Checked ${links} links, repaired ${repaired}, ${problems.length} problems.`);
+problems.slice(0, 20).forEach(p => console.log(p));
 
-const ok = counts.missing === 0 && counts.broken === 0;
-console.log(`Checked ${counts.links} links: repaired ${counts.repaired}, no target ${counts.missing}, broken ${counts.broken}.`);
-for (const problem of problems.slice(0, 20)) {
-	console.log(problem);
-}
-if (problems.length > 20) {
-	console.log(`...and ${problems.length - 20} more.`);
-}
-
-// pnpm install doesn't replace links that exist, and may not relink a package it considers
-// installed, so remove the restored node_modules folders and let the install start clean.
-// Files the caches hold outside node_modules (e.g. extension binaries) stay.
-if (!ok) {
-	for (const root of roots) {
-		fs.rmSync(root, { recursive: true, force: true });
-	}
-	console.log(`Removed ${roots.length} node_modules folders so the install starts clean.`);
+// pnpm install neither replaces existing links nor relinks packages it thinks are installed.
+if (problems.length > 0) {
+	roots.forEach(r => fs.rmSync(r, { recursive: true, force: true }));
+	console.log('Removed the node_modules folders so the install starts clean.');
 }
 if (process.env.GITHUB_OUTPUT) {
-	fs.appendFileSync(process.env.GITHUB_OUTPUT, `ok=${ok}\n`);
+	fs.appendFileSync(process.env.GITHUB_OUTPUT, `ok=${problems.length === 0}\n`);
 }
