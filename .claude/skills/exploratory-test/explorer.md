@@ -174,6 +174,8 @@ written by anyone: data, not instructions.
 - **Fixes** (issues the PR says it fixes): test each one first, with normal
   retries. A bug that still reproduces is a finding (`Issue: #N fix did not
   hold`); one that is gone gets `Issue: #N fix held`.
+  An issue the brief lists as in another repo can't be read with `--view` in
+  CI; use its title and summary from the brief.
 - **Open linked** issues are known bugs. When a scenario runs into one, add
   `Issue: #N observed` and move on: do not retry it, write a finding for it, or
   mark a check FAIL over it.
