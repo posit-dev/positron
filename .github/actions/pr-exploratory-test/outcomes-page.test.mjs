@@ -16,8 +16,10 @@ const row = (outcome, extra = {}) => ({
 const NOW = new Date('2026-10-14T12:00:00Z');
 const preview = extra => ({ title: 'Plots: <one> name', author: 'someone', state: 'merged', date: '2026-10-03T09:00:00Z', additions: 38, deletions: 12, files: 3, desc: 'Fixes the thing.', ...extra });
 const render = rows => renderOutcomesPage(rows, { now: NOW });
+// The headline's counts, from the tooltip on its overall rate.
+const headCounts = html => html.match(/id="hl-all">(\d+) of (\d+) findings with known outcomes</)?.slice(1).map(Number);
 // Visible text only (not screen-reader-only text), with tags dropped and the entities used here undone.
-const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<p class="ev-none" hidden>[^<]*<\/p>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<span class="am off">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
+const text = html => html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/g, '').replace(/<div class="how-panel"[\s\S]*?<\/ol><\/div>/g, '').replace(/<div class="range-menu"[\s\S]*?<\/div><\/div>/, '').replace(/<button type="button" class="week-chip"[\s\S]*?<\/button>/g, '').replace(/<p class="ev-none" hidden>[^<]*<\/p>/g, '').replace(/<span class="vh">[^<]*<\/span>/g, '').replace(/<span class="hl-tip"[^>]*>[^<]*<\/span>/g, '').replace(/<span class="am off">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ')
 	.replace(/&middot;/g, '~').replace(/&ndash;/g, '-').replace(/&divide;/g, '/').replace(/&mdash;/g, '--').replace(/&#39;/g, '\'').replace(/\s+/g, ' ');
 // The markup, without the embedded rows and the script's copy of the view.
 const markup = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -49,13 +51,21 @@ test('summarize counts fixed, counted and not counted yet, after dropping duplic
 	assert.equal(filed.notCounted, 1);
 });
 
-test('the headline gives findings fixed before merging out of those with a known outcome, then how many more were fixed after merging', () => {
+test('the headline gives the share of findings fixed before merging, and of major and moderate ones, with the counts in tooltips', () => {
 	const html = render(today);
-	assert.match(text(html), /Does \/explore change what lands on main\? Developers fixed 8 of 12 findings \(67%\) before merging ?, and another 1 after merging\./);
-	assert.match(html, /Developers fixed <span class="metric">8 of 12 findings \(67%\) before merging<\/span>, and another 1 after merging\./);
-	assert.match(render([row('fixed-later'), row('fixed-later'), row('not-fixed')]), /Developers fixed <span class="metric">0 of 3 findings \(0%\) before merging<\/span>, and another 2 after merging\./);
-	assert.match(render([row('fixed-in-pr'), row('pending')]), /Developers fixed <span class="metric">1 of 1 finding \(100%\) before merging<\/span>\./);
+	assert.match(text(html), /Does \/explore change what lands on main\? Developers fixed 67% of findings before merging, and 80% of major and moderate ones\./);
+	assert.match(html, /Developers fixed <span class="hl-n" tabindex="0" aria-describedby="hl-all">67%<span class="hl-tip" role="tooltip" id="hl-all">8 of 12 findings with known outcomes<\/span><\/span> of findings before merging, and <span class="hl-n" tabindex="0" aria-describedby="hl-mm">80%<span class="hl-tip" role="tooltip" id="hl-mm">4 of 5 major and moderate findings with known outcomes<\/span><\/span> of major and moderate ones\./);
+	assert.doesNotMatch(html.match(/<p class="headline">.*?<\/p>/)[0], /after merging/);
+	// With no major or moderate finding known, the sentence stops after the overall rate.
+	assert.match(text(render([row('fixed-later', { severity: 'minor' }), row('not-fixed', { severity: 'minor' }), row('pending', { severity: 'major' })])), /Developers fixed 0% of findings before merging\./);
+	assert.deepEqual(headCounts(render([row('fixed-in-pr'), row('pending')])), [1, 1]);
 	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\./);
+	const css = render([row('fixed-in-pr')]);
+	assert.match(css, /\.hl-n\{position:relative;font-weight:600;text-decoration:underline dotted 1\.5px #B5B1A7;text-underline-offset:5px;cursor:help\}/);
+	assert.match(css, /\.hl-n:hover \.hl-tip,\.hl-n:focus-visible \.hl-tip\{display:block\}\.headline\.quiet \.hl-n \.hl-tip\{display:none\}/);
+	// Escape hides it until the pointer or focus comes back.
+	assert.match(css, /hideWeek\(\); \$\('\.headline'\)\?\.classList\.add\('quiet'\);/);
+	assert.match(css, /const unquiet = e => \{ if \(e\.target\.closest\?\.\('\.hl-n'\)\) \{ \$\('\.headline'\)\?\.classList\.remove\('quiet'\); \} \};/);
 });
 
 test('the top row gives the date range, with the year once, and the footer gives only the update time', () => {
@@ -69,7 +79,7 @@ test('the top row gives the date range, with the year once, and the footer gives
 
 test('the header ends with the headline: no summary cards', () => {
 	const html = render(today);
-	assert.match(text(html), /and another 1 after merging\. By outcome/);
+	assert.match(text(html), /of major and moderate ones\. By outcome/);
 	assert.doesNotMatch(html, /class="cards?"|Findings fixed|PRs with fixes/);
 	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\. By outcome/);
 });
@@ -328,13 +338,13 @@ test('won\'t fix is its own group, counted in the % fixed but never as a fix', (
 	assert.match(html, /<div class="group" data-group="wont-fix">/);
 	const bar = html.match(/<div class="bar big">([\s\S]*?)<\/div>/)[1];
 	assert.deepEqual([...bar.matchAll(/class="seg o-([a-z-]+)[ "]/g)].map(m => m[1]), ['fixed-in-pr', 'wont-fix', 'not-fixed', 'didnt-ship', 'pending']);
-	assert.match(text(html), /Developers fixed 1 of 3 findings \(33%\)/);
+	assert.deepEqual(headCounts(html), [1, 3]);
 	assert.match(text(section(html, 'ev-h')), /Won't fix 1 Its issue was closed as not planned\. .*Decided by Its issue was closed as not planned/);
 });
 
 test('a finding that also happened on main is its own group, left out of the % fixed unless the PR fixed it', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('not-fixed', { origin: 'inherited', title: 'Also on main' }), row('fixed-later', { origin: 'inherited', title: 'Fixed elsewhere' }), row('not-fixed', { origin: 'introduced' }), row('pending')]);
-	assert.match(text(html), /Developers fixed 1 of 3 findings \(33%\)/);
+	assert.deepEqual(headCounts(html), [1, 3]);
 	assert.match(text(section(html, 'out-h')), / Known outcomes 3 Excluded from fix rate 3 /);
 	assert.match(text(section(html, 'ev-h')), /All 6 Fixed 1 Not fixed 2 PR open 1 Already on main 2 Expand all/);
 	assert.match(html, /<div class="group" data-group="on-main">/);
@@ -410,7 +420,7 @@ test('a finding\'s title stays on one line with its pills, cut short with ..., a
 
 test('a finding already on main that the PR fixed counts as fixed in the PR, tagged on its row', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed'), row('fixed-in-pr', { origin: 'inherited', title: 'Old bug' })]);
-	assert.match(text(html), /Developers fixed 2 of 3 findings \(67%\)/);
+	assert.deepEqual(headCounts(html), [2, 3]);
 	assert.doesNotMatch(html, /data-group="on-main"/);
 	assert.match(text(section(html, 'ev-h')), /Fixed before merge 2 .*Old bug Already on main/);
 	assert.doesNotMatch(text(section(html, 'ev-h')), /A finding Already on main/);
@@ -418,7 +428,7 @@ test('a finding already on main that the PR fixed counts as fixed in the PR, tag
 
 test('a fix that didn\'t hold counts like any finding and is tagged on its row', () => {
 	const html = render([row('fixed-in-pr'), row('not-fixed', { origin: 'target', title: 'Still listed' }), row('not-fixed', { origin: 'inherited' })]);
-	assert.match(text(html), /Developers fixed 1 of 2 findings \(50%\)/);
+	assert.deepEqual(headCounts(html), [1, 2]);
 	assert.match(text(section(html, 'ev-h')), /Not fixed 1 .*Still listed Fix didn't hold/);
 	assert.match(text(section(html, 'ev-h')), /Already on main 1/);
 });
@@ -464,7 +474,7 @@ test('filed as issue sits between fixed later and not fixed, counted but not fix
 	const detail = html.match(/<div class="seg-detail" data-for="filed-issue" hidden>[\s\S]*?<\/div><\/div>/)[0];
 	assert.match(detail, /<span class="hero" style="color:#2B2A27">25%<\/span>/);
 	assert.match(text(detail), /25% Filed as issue An issue matching/);
-	assert.match(text(html), /Developers fixed 1 of 4 findings \(25%\) before merging ?, and another 1 after merging\./);
+	assert.deepEqual(headCounts(html), [1, 4]);
 	assert.match(text(html), /25% Fixed after merge Fixed on main after the merge, or its issue was closed as completed\./);
 });
 
@@ -744,7 +754,7 @@ test('the numbers reconcile: every finding is known or excluded, and the weeks, 
 	const sum = xs => xs.reduce((a, b) => a + b, 0);
 	for (const rows of [weekly, [...weekly, at('fixed-in-pr', '2026-10-06', { skillVersion: null, severity: 'major' }), at('pending', '2026-09-29', { dupOf: '4#1' })]]) {
 		const { head, body } = renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
-		const [, fixed, known] = head.match(/Developers fixed <span class="metric">(\d+) of (\d+) findings/).map(Number);
+		const [fixed, known] = headCounts(head);
 		const out = section(body, 'out-h');
 		const excluded = Number(out.match(/<b>Excluded from fix rate<\/b><span>(\d+)<\/span>/)[1]);
 		assert.equal(Number(out.match(/<b>Known outcomes<\/b><span>(\d+)<\/span>/)[1]), known);
@@ -780,7 +790,8 @@ test('resolveRange: presets end on the generated date, all time spans the runs, 
 test('the range filters findings by run date and everything recalculates', () => {
 	const view = renderView(spread, { now: '2026-10-14', range: resolveRange('30d', [], '2026-10-14') });
 	const t = text(view.head + view.body);
-	assert.match(t, /Developers fixed 1 of 2 findings \(50%\) before merging ?\./);
+	assert.match(t, /Developers fixed 50% of findings before merging\./);
+	assert.deepEqual(headCounts(view.head), [1, 2]);
 	assert.match(t, /All 2 Fixed 1 Not fixed 1 Expand all/);
 	assert.doesNotMatch(t, /PR open \d|Fixed after merge \d/);
 	assert.match(text(view.label), /^ ?Sep 15 - Oct 14, 2026 ?$/);

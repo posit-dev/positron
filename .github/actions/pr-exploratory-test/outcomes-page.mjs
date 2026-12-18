@@ -121,12 +121,15 @@ function splitBar(rows, max, tailCls) {
 	return `<div class="grow">${rowBar(counted, tail, s.total / max)}</div>`;
 }
 
-function header(s) {
-	const inPr = s.counts['fixed-in-pr'];
-	const noun = s.counted === 1 ? 'finding' : 'findings';
+// A rate whose counts show in a tooltip on hover or keyboard focus.
+const hlRate = (id, n, k, what) => `<span class="hl-n" tabindex="0" aria-describedby="${id}">${pct(n, k)}<span class="hl-tip" role="tooltip" id="${id}">${n} of ${k} ${what} with known outcomes</span></span>`;
+
+function header(s, own) {
+	const mm = summarize(own.filter(r => r.severity === 'major' || r.severity === 'moderate'));
+	const mmPart = mm.counted ? `, and ${hlRate('hl-mm', fixedInPr(mm), mm.counted, 'major and moderate findings')} of major and moderate ones` : '';
 	const headline = !s.total ? 'No /explore findings in this date range.'
 		: !s.counted ? 'No PRs with findings have merged yet.'
-			: `Developers fixed <span class="metric">${inPr} of ${s.counted} ${noun} (${pct(inPr, s.counted)}) before merging</span>${s.counts['fixed-later'] ? `, and another ${s.counts['fixed-later']} after merging` : ''}.`;
+			: `Developers fixed ${hlRate('hl-all', fixedInPr(s), s.counted, 'findings')} of findings before merging${mmPart}.`;
 	return `<div class="lede"><h1>Does /explore change what lands on main?</h1><p class="headline">${headline}</p></div>`;
 }
 
@@ -440,13 +443,13 @@ export function renderView(rows, { range }) {
 	const weeks = trendWeeks(rows.filter(r => !r.dupOf && r.postedAt && r.postedAt.slice(0, 10) <= range.to), range);
 	const newest = rows.map(r => r.skillVersion || null).filter(v => v !== null).sort(cmpVersion)[0];
 	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks) : '', `<div class="accordion">\n${allBar(s)}\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
-	return { label: rangeText(range), head: header(s), body: body.filter(Boolean).join('\n') };
+	return { label: rangeText(range), head: header(s, own), body: body.filter(Boolean).join('\n') };
 }
 
 const runDates = rows => rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, pct, codeSpans, plural, isFixed, isCounted, onMainFixedInPr, bucketOf, summarize, splitEvidence, segments, lower, prTail, splitBar, hlRate, header, weekOf, ver, cmpVersion, isSettling, fixedInPr, trendWeeks, sevMark, rateBar, countOf, weekReadout, trendSection, allBar, tRow, severityRows, versionRows, prRows, prLegend, onMainNote, findingRow, evidence, renderView, prCard };
 export const VIEW_SOURCE = [
 	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUTCOMES, SHOWN_AS, SHOWN, FILTERS, DECIDED_BY, SHIP_REASON, TRIGGER, HERO_COLOR, INK, SEP, PR_ROWS, PR_STATE, SETTLING, TREND }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
@@ -557,6 +560,13 @@ section[aria-labelledby="trend-h"]+.accordion{margin-top:-12px}
 @media (max-width:760px){.wr{height:auto;white-space:normal}.wh{flex-wrap:wrap}.wm{margin-left:0}.wb{grid-template-columns:1fr;gap:12px}.ws{padding-left:0;border-left:0;grid-template-columns:8px 76px 1fr 56px}.am{grid-column:2 / -1}}
 .week-chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #2B2A27;background:#ECE9E2;color:#2B2A27;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer}
 .week-chip[hidden]{display:none}
+/* The headline's rates; the tooltip's ::before bridges the gap so the pointer can move onto it. */
+.hl-n{position:relative;font-weight:600;text-decoration:underline dotted 1.5px #B5B1A7;text-underline-offset:5px;cursor:help}
+.hl-tip{display:none;position:absolute;z-index:30;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;padding:8px 12px;background:#FBFAF7;border:1px solid #E4E1D9;border-radius:8px;box-shadow:0 8px 24px rgba(43,42,39,.14);font:400 13px/1.4 'IBM Plex Sans',sans-serif;color:#2B2A27;cursor:auto}
+.hl-tip::before{content:'';position:absolute;left:0;right:0;top:-9px;height:9px}
+.hl-n:hover .hl-tip,.hl-n:focus-visible .hl-tip{display:block}.headline.quiet .hl-n .hl-tip{display:none}
+/* On narrow screens the tooltip sits under the headline's left edge and wraps, so it stays on screen. */
+@media (max-width:600px){.headline{position:relative}.hl-n{position:static}.hl-tip{left:0;transform:none;white-space:normal;max-width:100%;box-sizing:border-box}}
 .lead{margin:0 0 16px;font-size:18px;line-height:1.4}.lead b{font-weight:600}
 .none{color:#B5B1A7;font-weight:400}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -826,7 +836,11 @@ if (matchMedia('(hover: hover)').matches) {
 	document.addEventListener('focusin', e => { const a = prLink(e.target); if (a && a.matches('a')) { openCard(a); } });
 	document.addEventListener('focusout', e => { if (prLink(e.target)) { closeSoon(); } });
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!card.hidden) { closeCard(); } hideWeek(); $('.headline')?.classList.add('quiet'); } });
+// Escape hides the headline's tooltip until the pointer or focus comes back to a rate.
+const unquiet = e => { if (e.target.closest?.('.hl-n')) { $('.headline')?.classList.remove('quiet'); } };
+document.addEventListener('mouseover', unquiet);
+document.addEventListener('focusin', unquiet);
 // Moving between weeks keeps the panel; leaving them returns it to the default week.
 document.addEventListener('mouseover', e => { const b = weekOfEl(e.target); if (b) { showWeek(b); } });
 document.addEventListener('mouseout', e => { if (wkOn && weekOfEl(e.target) && !weekOfEl(e.relatedTarget) && weekOfEl(document.activeElement) !== wkOn) { clearTimeout(wkTimer); wkTimer = setTimeout(hideWeek, 150); } });
