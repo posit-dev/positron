@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { Position } from '../../../../../editor/common/core/position.js';
@@ -19,8 +19,9 @@ import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtil
 import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { IPositronConsoleInstance } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
+import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
 import { CellUri } from '../../../notebook/common/notebookCommon.js';
@@ -113,17 +114,27 @@ describe('ConsoleInlineSuggestions', () => {
 		{ when: 3, input: 'y <- 2' },
 	];
 
-	function setup({ suggesting = true, debugState = 'inactive', openFiles = [] as URI[], models = [] as URI[] } = {}) {
+	function setup({ suggesting = true, debugState = 'inactive', openFiles = [] as URI[], models = [] as URI[], state = PositronConsoleState.Ready } = {}) {
 		const languageFeatures = new LanguageFeaturesService();
+		const onDidExecuteCode = store.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
+		const onDidChangeState = store.add(new Emitter<PositronConsoleState>());
+		let currentState = state;
+		const consoleInstance = stubInterface<IPositronConsoleInstance>({
+			get state() { return currentState; },
+			onDidChangeState: onDidChangeState.event,
+			onDidExecuteCode: onDidExecuteCode.event,
+			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
+			sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ createdTimestamp: 42 }),
+		});
+		const setState = (newState: PositronConsoleState) => {
+			currentState = newState;
+			onDidChangeState.fire(newState);
+		};
 		const inputModel = store.add(createTextModel('', 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
 		const textModels = models.map(uri => store.add(createTextModel('', 'r', undefined, uri)));
-		return store.add(new ConsoleInlineSuggestions(
-			stubInterface<ICodeEditor>({ getModel: () => inputModel, onDidFocusEditorText: Event.None }),
-			stubInterface<IPositronConsoleInstance>({
-				onDidChangeState: Event.None,
-				runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
-				sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ createdTimestamp: 42 }),
-			}),
+		const suggestions = store.add(new ConsoleInlineSuggestions(
+			stubInterface<ICodeEditor>({ getModel: () => inputModel, onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
+			consoleInstance,
 			() => suggesting,
 			new TestConfigurationService({
 				console: {
@@ -145,16 +156,42 @@ describe('ConsoleInlineSuggestions', () => {
 			languageFeatures,
 			stubInterface<IModelService>({ getModels: () => textModels }),
 		));
+		return Object.assign(suggestions, { runCode: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>()), setState });
 	}
 
 	it('reads its options from the Console settings', () => {
 		expect(setup().getOptions()).toEqual({
-			suggestNextCommand: true,
+			suggestNextCommand: false,
 			maxLines: 5,
 			includeFiles: true,
 			minPrefixLength: 2,
 			delayMs: 100,
 			sessionStart: 42,
+		});
+	});
+
+	describe('next command', () => {
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it('is not suggested in a Console that has not run code', () => {
+			const suggestions = setup();
+			vi.advanceTimersByTime(100);
+			expect(suggestions.getOptions().suggestNextCommand).toBe(false);
+		});
+
+		it('is suggested only once the prompt has been ready for the delay', () => {
+			const suggestions = setup({ state: PositronConsoleState.Busy });
+			suggestions.runCode();
+			vi.advanceTimersByTime(100);
+			const busy = suggestions.getOptions().suggestNextCommand;
+			suggestions.setState(PositronConsoleState.Ready);
+			vi.advanceTimersByTime(99);
+			const early = suggestions.getOptions().suggestNextCommand;
+			vi.advanceTimersByTime(1);
+			const idle = suggestions.getOptions().suggestNextCommand;
+			suggestions.setState(PositronConsoleState.Busy);
+			expect([busy, early, idle, suggestions.getOptions().suggestNextCommand]).toEqual([false, false, true, false]);
 		});
 	});
 

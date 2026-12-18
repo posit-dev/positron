@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../base/common/map.js';
@@ -131,9 +132,21 @@ export function getLanguageInputEntries(
 /**
  * Suggests inline completions in a Console input from the Console language's
  * input history and from open files, and suggests the next command when the
- * input is empty and ready.
+ * input is empty and the prompt has been ready for the suggestion delay.
  */
 export class ConsoleInlineSuggestions extends Disposable {
+	/** Whether the Console has run code, so it has a command to suggest a follow-up to */
+	private _hasRunCode = false;
+
+	/** Whether the prompt has been ready for the suggestion delay */
+	private _promptIdle = false;
+
+	/** Marks the prompt idle once it has been ready for the suggestion delay */
+	private readonly _idleScheduler = this._register(new RunOnceScheduler(() => {
+		this._promptIdle = true;
+		this.suggestNextCommand();
+	}, 0));
+
 	/**
 	 * Constructor.
 	 *
@@ -167,7 +180,9 @@ export class ConsoleInlineSuggestions extends Disposable {
 
 		// Suggestions are otherwise requested only as the user types.
 		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
-		this._register(_consoleInstance.onDidChangeState(() => this.suggestNextCommand()));
+		this._register(_consoleInstance.onDidExecuteCode(() => this._hasRunCode = true));
+		this._register(_consoleInstance.onDidChangeState(() => this.updatePromptIdle()));
+		this.updatePromptIdle();
 	}
 
 	/**
@@ -194,7 +209,8 @@ export class ConsoleInlineSuggestions extends Disposable {
 	getOptions(): IHistorySuggestionOptions {
 		const config = this._configurationService;
 		return {
-			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true,
+			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true &&
+				this._hasRunCode && this._promptIdle,
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
@@ -236,15 +252,29 @@ export class ConsoleInlineSuggestions extends Disposable {
 	}
 
 	/**
+	 * Restarts the wait for the prompt to be idle when the Console becomes
+	 * ready, and stops it otherwise.
+	 */
+	private updatePromptIdle() {
+		this._promptIdle = false;
+		if (this._consoleInstance.state === PositronConsoleState.Ready) {
+			this._idleScheduler.schedule(this.getOptions().delayMs);
+		} else {
+			this._idleScheduler.cancel();
+		}
+	}
+
+	/**
 	 * Asks for an inline suggestion of the next command when the focused
-	 * input is empty and the Console is ready.
+	 * input is empty and the prompt is idle.
 	 */
 	private suggestNextCommand() {
-		if (this._consoleInstance.state === PositronConsoleState.Ready &&
+		if (this._promptIdle &&
 			this._editor.hasTextFocus() &&
 			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
 			this._editor.getModel()?.getValueLength() === 0) {
-			InlineCompletionsController.get(this._editor)?.model.get()?.trigger();
+			// noDelay makes the model fetch again even if it is already active.
+			InlineCompletionsController.get(this._editor)?.model.get()?.trigger(undefined, { noDelay: true });
 		}
 	}
 }
