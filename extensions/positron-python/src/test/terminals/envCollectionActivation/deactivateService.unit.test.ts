@@ -21,6 +21,7 @@ import { TerminalDeactivateService } from '../../../client/terminals/envCollecti
 suite('Terminal deactivate service', () => {
     const storageDir = path.join('global', 'storage');
     let copyFileStub: sinon.SinonStub;
+    let removeStub: sinon.SinonStub;
     let terminalManager: typemoq.IMock<ITerminalManager>;
     let terminal: typemoq.IMock<Terminal>;
     let interpreterService: typemoq.IMock<IInterpreterService>;
@@ -29,6 +30,7 @@ suite('Terminal deactivate service', () => {
     setup(() => {
         copyFileStub = sinon.stub(fsPaths, 'copyFile').resolves();
         sinon.stub(fsPaths, 'pathExists').resolves(true);
+        removeStub = sinon.stub(fsPaths, 'remove').resolves();
 
         terminalManager = typemoq.Mock.ofType<ITerminalManager>();
         terminal = typemoq.Mock.ofType<Terminal>();
@@ -88,5 +90,17 @@ suite('Terminal deactivate service', () => {
         await service.initializeScriptParams('/bin/zsh');
 
         terminal.verify((t) => t.sendText(' command'), typemoq.Times.once());
+    });
+
+    test('Removes the saved env vars of every shell once, before running the first script', async () => {
+        await service.initializeScriptParams('/bin/zsh');
+        await service.initializeScriptParams('pwsh');
+
+        const deactivateDir = path.join(Uri.file(storageDir).fsPath, 'deactivate');
+        assert.deepStrictEqual(
+            removeStub.args,
+            ['bash', 'fish', 'powershell', 'zsh'].map((folder) => [path.join(deactivateDir, folder, 'envVars.txt')]),
+        );
+        assert.isTrue(removeStub.calledBefore(copyFileStub));
     });
 });

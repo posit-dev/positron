@@ -18,35 +18,26 @@ def run_script(output_file: pathlib.Path, env: dict) -> None:
     subprocess.run([sys.executable, str(SCRIPT_PATH), str(output_file)], env=env, check=True)
 
 
-def test_saves_only_deactivate_variables(tmp_path: pathlib.Path):
+@pytest.mark.parametrize(
+    ("extra_env", "expected_lines"),
+    [
+        pytest.param(
+            {"PS1": "$ ", "PYTHONHOME": sys.base_prefix, "SOMETHING": "else"},
+            ["PS1=$ ", f"PYTHONHOME={sys.base_prefix}"],
+            id="saves-only-deactivate-variables",
+        ),
+        pytest.param({}, [], id="skips-unset-variables"),
+    ],
+)
+def test_saved_variables(tmp_path: pathlib.Path, extra_env: dict, expected_lines: list):
     output_file = tmp_path / "envVars.txt"
-    env = {
-        "PATH": os.environ["PATH"],
-        "PS1": "$ ",
-        "PYTHONHOME": sys.base_prefix,
-        "SOMETHING": "else",
-    }
+    env = {"PATH": os.environ["PATH"], **extra_env}
     if sys.platform == "win32":
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
 
     run_script(output_file, env)
 
-    assert output_file.read_text().splitlines() == [
-        f"PATH={env['PATH']}",
-        "PS1=$ ",
-        f"PYTHONHOME={sys.base_prefix}",
-    ]
-
-
-def test_skips_unset_variables(tmp_path: pathlib.Path):
-    output_file = tmp_path / "envVars.txt"
-    env = {"PATH": os.environ["PATH"]}
-    if sys.platform == "win32":
-        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
-
-    run_script(output_file, env)
-
-    assert output_file.read_text().splitlines() == [f"PATH={env['PATH']}"]
+    assert output_file.read_text().splitlines() == [f"PATH={env['PATH']}", *expected_lines]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
