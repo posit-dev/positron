@@ -10,12 +10,13 @@ test.use({
 	suiteId: __filename,
 	extraSettings: {
 		'workbench.experimental.newUI': true,
+		'workbench.experimental.modernUI': true,
 		// Keeps a macOS keychain prompt from blocking local runs.
 		'assistant.enabled': false,
 	}
 });
 
-const BUILT_IN_VIEW_GROUPS = ['Session', 'Help', 'Plots', 'Viewer', 'History', 'Outline', 'Timeline', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports', 'Run and Debug', 'Packages', 'Testing'];
+const BUILT_IN_VIEW_GROUPS = ['Files', 'Search', 'Source Control', 'Session', 'Help', 'Plots', 'Viewer', 'Data Connections', 'History', 'Outline', 'Timeline', 'Console', 'Terminal', 'Problems', 'Output', 'Debug Console', 'Ports', 'Run and Debug', 'Packages', 'Testing'];
 
 test.describe('New UI: Right Column Tabs', {
 	tag: [tags.LAYOUTS]
@@ -70,34 +71,37 @@ test.describe('New UI: Right Column Tabs', {
 		await rightColumn.closeAllTabs();
 		await rightColumn.expectViewsListShown();
 
-		await test.step('The list has a row for each built-in view group', async () => {
-			await expect(rightColumn.viewsList.getByRole('heading', { name: 'Built In' })).toBeVisible();
-			// Ports gets its view after startup, so its place among the rows is not fixed.
-			await expect.poll(async () => (await rightColumn.viewsListRows.allTextContents()).sort()).toEqual([...BUILT_IN_VIEW_GROUPS].sort());
+		await test.step('The list has a row for each built-in view group, in the Views menu groups', async () => {
+			for (const heading of ['Project', 'Run Code', 'Data and Results', 'Find and Fix Problems', 'Get Help']) {
+				await expect(rightColumn.viewsList.getByRole('heading', { name: heading })).toBeVisible();
+			}
+			// Ports gets its view after startup, so its place among the rows is not fixed. Extensions
+			// add rows of their own, which differ from one machine to the next.
+			await expect.poll(async () => await rightColumn.viewsListRows.allTextContents()).toEqual(expect.arrayContaining(BUILT_IN_VIEW_GROUPS));
 		});
 
 		await test.step('Arrow keys, Home and End move between rows', async () => {
 			await rightColumn.viewsListRows.first().focus();
+			await expect(rightColumn.viewsListRow('Files')).toBeFocused();
 			await page.keyboard.press('ArrowDown');
-			await expect(rightColumn.viewsListRow('Help')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Search')).toBeFocused();
 			await page.keyboard.press('End');
-			await expect(rightColumn.viewsListRow('Testing')).toBeFocused();
+			await expect(rightColumn.viewsListRows.last()).toBeFocused();
 			await page.keyboard.press('ArrowUp');
-			await expect(rightColumn.viewsListRow('Packages')).toBeFocused();
+			await expect(rightColumn.viewsListRows.nth(-2)).toBeFocused();
 			await page.keyboard.press('Home');
-			await expect(rightColumn.viewsListRow('Session')).toBeFocused();
+			await expect(rightColumn.viewsListRow('Files')).toBeFocused();
 		});
 
 		await test.step('Enter opens the focused row as a tab', async () => {
-			await page.keyboard.press('ArrowDown');
 			await page.keyboard.press('Enter');
-			await rightColumn.expectOpenTabs(['Help']);
-			await rightColumn.expectActiveTab('Help');
+			await rightColumn.expectOpenTabs(['Files']);
+			await rightColumn.expectActiveTab('Files');
 			await expect(rightColumn.viewsList).toBeHidden();
 		});
 
 		await test.step('A click opens a row as a tab', async () => {
-			await rightColumn.closeTab('Help');
+			await rightColumn.closeTab('Files');
 			await rightColumn.openFromViewsList('Console');
 			await rightColumn.expectOpenTabs(['Console']);
 		});
@@ -133,42 +137,63 @@ test.describe('New UI: Right Column Tabs', {
 		await rightColumn.expectViewsListShown();
 	});
 
-	test('Open View menu checks the open tabs and opens a view group', async ({ app, page }) => {
+	test('Views menu checks the open tabs, opens a view group, and shows the tab of an open one', async ({ app, page }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
-		await test.step('The menu checks the view groups with an open tab', async () => {
-			await rightColumn.openViewButton.click();
-			await expect(rightColumn.openViewMenuItem('Help')).toBeChecked();
-			await expect(rightColumn.openViewMenuItem('Console')).toBeChecked();
-			await expect(rightColumn.openViewMenuItem('Plots')).not.toBeChecked();
+		await expect(rightColumn.column.getByRole('button', { name: 'Open View', exact: true })).toHaveCount(0);
+		await rightColumn.joinGroups();
+		await rightColumn.expectGroups([['Help', 'Console']]);
+
+		await test.step('The menu groups the view groups and checks the ones with an open tab', async () => {
+			await rightColumn.viewsButton.click();
+			await expect(rightColumn.viewsButton).toHaveAttribute('aria-expanded', 'true');
+			await expect(page.getByRole('group', { name: 'Data and Results' }).getByRole('menuitemcheckbox', { name: 'Plots' })).toBeVisible();
+			await expect(rightColumn.viewsMenuItem('Help')).toBeChecked();
+			await expect(rightColumn.viewsMenuItem('Console')).toBeChecked();
+			await expect(rightColumn.viewsMenuItem('Plots')).not.toBeChecked();
 			await page.keyboard.press('Escape');
-		});
-
-		await test.step('Picking an unchecked view group opens it', async () => {
-			await rightColumn.pickFromOpenViewMenu('Plots');
-			await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
-			await rightColumn.expectActiveTab('Plots');
-		});
-
-		await test.step('Picking a checked view group shows it and does not close it', async () => {
-			await rightColumn.pickFromOpenViewMenu('Help');
-			await rightColumn.expectOpenTabs(['Help', 'Plots', 'Console']);
-			await rightColumn.expectActiveTab('Help');
 		});
 
 		await test.step('Escape closes the menu and returns focus to the button', async () => {
-			await rightColumn.openViewButton.click();
-			await expect(rightColumn.openViewMenuItem('Help')).toBeVisible();
-			await page.keyboard.press('Escape');
-			await expect(rightColumn.openViewMenuItem('Help')).toBeHidden();
-			await expect(rightColumn.openViewButton).toBeFocused();
+			await expect(rightColumn.viewsMenuItem('Help')).toBeHidden();
+			await expect(rightColumn.viewsButton).toBeFocused();
+			await expect(rightColumn.viewsButton).toHaveAttribute('aria-expanded', 'false');
 		});
 
-		await test.step('The button stays when no tab is open', async () => {
+		await test.step('Picking an unchecked view group opens it as a tab in the same group', async () => {
+			await rightColumn.pickFromViewsMenu('Plots');
+			await rightColumn.expectGroups([['Help', 'Console', 'Plots']]);
+			await rightColumn.expectActiveTab('Plots');
+		});
+
+		await test.step('Picking a checked view group shows its tab, and keeps it open', async () => {
+			await rightColumn.pickFromViewsMenu('Help');
+			await rightColumn.expectOpenTabs(['Help', 'Console', 'Plots']);
+			await rightColumn.expectActiveTab('Help');
+		});
+
+		await test.step('Picking a checked view group with the column hidden shows the column and the tab', async () => {
+			await rightColumn.toggleColumn();
+			await expect(rightColumn.column).toBeHidden();
+			await rightColumn.pickFromViewsMenu('Plots');
+			await expect(rightColumn.column).toBeVisible();
+			await rightColumn.expectActiveTab('Plots');
+		});
+
+		await test.step('The menu still opens with no tab open, and with the column hidden', async () => {
 			await rightColumn.closeAllTabs();
-			await expect(rightColumn.openViewButton).toBeVisible();
-			await rightColumn.pickFromOpenViewMenu('Help');
+			await rightColumn.toggleColumn();
+			await expect(rightColumn.column).toBeHidden();
+			await rightColumn.pickFromViewsMenu('Help');
+			await expect(rightColumn.column).toBeVisible();
 			await rightColumn.expectOpenTabs(['Help']);
+		});
+
+		await test.step('Show Views Menu opens the menu from the Command Palette', async () => {
+			await app.workbench.quickaccess.runCommand('positron.newUI.showViewsMenu');
+			await expect(rightColumn.viewsMenuItem('Help')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(rightColumn.viewsMenuItem('Help')).toBeHidden();
 		});
 	});
 
@@ -205,10 +230,13 @@ test.describe('New UI: Right Column Tabs', {
 	test('Outline and Timeline open in the right column and leave Files', async ({ app, openFile }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
-		await test.step('Files in the side bar holds only the folder tree', async () => {
-			await expect(rightColumn.sideBarViewHeaders).toHaveCount(1);
+		await test.step('Files opens as a tab that holds only the folder tree', async () => {
+			await rightColumn.closeAllTabs();
+			await rightColumn.pickFromViewsMenu('Files');
+			await rightColumn.expectOpenTabs(['Files']);
+			await expect(rightColumn.columnViewHeaders).toHaveCount(1);
 			// The header is hidden while Files holds one view, so read its label, not its accessible name.
-			await expect(rightColumn.sideBarViewHeaders).toHaveAttribute('aria-label', /^Explorer Section/);
+			await expect(rightColumn.columnViewHeaders).toHaveAttribute('aria-label', /^Explorer Section/);
 		});
 
 		await test.step('Outline opens as a tab and shows the outline of the open file', async () => {
@@ -219,7 +247,7 @@ test.describe('New UI: Right Column Tabs', {
 		});
 
 		await test.step('Timeline opens as a tab', async () => {
-			await rightColumn.pickFromOpenViewMenu('Timeline');
+			await rightColumn.pickFromViewsMenu('Timeline');
 			await rightColumn.expectOpenTabs(['Outline', 'Timeline']);
 			await rightColumn.expectActiveTab('Timeline');
 		});
@@ -248,9 +276,9 @@ test.describe('New UI: Right Column Tabs', {
 			for (const name of ['Help', 'Console']) {
 				// The setting takes a moment to reach the tab row.
 				await expect(rightColumn.tab(name)).toHaveClass(/(^| )icon( |$)/);
-				// The label draws the view group's icon too. It has no width, so it counts
-				// as hidden while its icon still shows over the tab's own icon.
-				await expect(rightColumn.tab(name).locator('.action-label')).toHaveCSS('display', 'none');
+				// The tab's name hides, and its icon shows once.
+				await expect(rightColumn.tab(name).locator('.positron-rc-tab-label')).toHaveCSS('display', 'none');
+				await expect(rightColumn.tab(name).locator('.positron-tab-icon')).toHaveCount(1);
 			}
 		} finally {
 			await settings.remove(['workbench.secondarySideBar.showLabels']);

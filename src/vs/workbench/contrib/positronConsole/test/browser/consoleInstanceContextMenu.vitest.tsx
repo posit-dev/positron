@@ -3,10 +3,10 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IAction } from '../../../../../base/common/actions.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -19,6 +19,7 @@ import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ConsoleInstance } from '../../browser/components/consoleInstance.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 /**
  * Whether the mocked console context reports the tab list as visible.
@@ -69,14 +70,14 @@ describe('ConsoleInstance - context menu', () => {
 	});
 
 	/**
-	 * Renders a console, right-clicks it, and returns the labels of the menu it shows.
+	 * Renders a console.
 	 * @param sessionMode The mode of the console's session.
-	 * @returns The menu's actions, by label. Separators are left out.
 	 */
-	async function openContextMenu(sessionMode: LanguageRuntimeSessionMode): Promise<Map<string, IAction>> {
+	function renderConsole(sessionMode: LanguageRuntimeSessionMode): void {
 		const positronConsoleInstance = stubInterface<IPositronConsoleInstance>({
 			sessionId: 'r',
-			sessionMetadata: stubInterface<IPositronConsoleInstance['sessionMetadata']>({ sessionId: 'r', sessionMode }),
+			sessionName: 'R 4.4.1',
+			sessionMetadata: stubInterface<IPositronConsoleInstance['sessionMetadata']>({ sessionId: 'r', sessionMode, notebookUri: undefined }),
 			state: PositronConsoleState.Ready,
 			trace: false,
 			wordWrap: true,
@@ -115,6 +116,15 @@ describe('ConsoleInstance - context menu', () => {
 				width={600}
 			/>
 		);
+	}
+
+	/**
+	 * Renders a console, right-clicks it, and returns the labels of the menu it shows.
+	 * @param sessionMode The mode of the console's session.
+	 * @returns The menu's actions, by label. Separators are left out.
+	 */
+	async function openContextMenu(sessionMode: LanguageRuntimeSessionMode): Promise<Map<string, IAction>> {
+		renderConsole(sessionMode);
 
 		await userEvent.setup().pointer({ keys: '[MouseRight]', target: screen.getByRole('tabpanel') });
 		await vi.waitFor(() => expect(showContextMenu).toHaveBeenCalledOnce());
@@ -168,5 +178,32 @@ describe('ConsoleInstance - context menu', () => {
 		const actions = await openContextMenu(LanguageRuntimeSessionMode.Console);
 
 		expect([...actions.keys()]).toEqual(['Copy', 'Paste', 'Select All', 'Rename Console...']);
+	});
+	it('with the New UI on, there are no console tabs, so the console is a region named for its session', () => {
+		setNewUIEnabled(true);
+		try {
+			renderConsole(LanguageRuntimeSessionMode.Console);
+
+			expect(screen.getByRole('region', { name: 'Console: R 4.4.1' })).toBeInTheDocument();
+		} finally {
+			setNewUIEnabled(false);
+		}
+	});
+	it('with the New UI on, the console\'s name follows a rename', () => {
+		const onDidUpdateSessionName = ctx.disposables.add(new Emitter<ILanguageRuntimeSession>());
+		Object.defineProperty(ctx.reactServices.runtimeSessionService, 'onDidUpdateSessionName', { value: onDidUpdateSessionName.event, configurable: true });
+		setNewUIEnabled(true);
+		try {
+			renderConsole(LanguageRuntimeSessionMode.Console);
+
+			act(() => onDidUpdateSessionName.fire(stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'r',
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'Analysis', currentNotebookUri: undefined }),
+			})));
+
+			expect(screen.getByRole('region', { name: 'Console: Analysis' })).toBeInTheDocument();
+		} finally {
+			setNewUIEnabled(false);
+		}
 	});
 });

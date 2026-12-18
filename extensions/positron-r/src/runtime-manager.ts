@@ -589,12 +589,12 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 	 * The environment variables rig's `.rvenv/bin/R` wrapper sets, if the
 	 * workspace is a rig project, the session works in the project, and the
 	 * session's R is the R the project names. Another R gets none: its minor
-	 * version may not match the project library. A session for a notebook in
-	 * another folder gets none either, so it keeps the site library and
+	 * version may not match the project library. A notebook or console session
+	 * in another folder gets none either, so it keeps the site library and
 	 * doesn't install packages into this project.
 	 *
 	 * @param binpath The session's R binary.
-	 * @param sessionMetadata The session's metadata, for its notebook.
+	 * @param sessionMetadata The session's metadata, for its notebook and start folder.
 	 */
 	private async rigEnvironmentFor(binpath: string | undefined, sessionMetadata: positron.RuntimeSessionMetadata): Promise<Record<string, string> | undefined> {
 		const project = await this.rigProject();
@@ -602,11 +602,12 @@ export class RRuntimeManager implements positron.LanguageRuntimeManager {
 			return undefined;
 		}
 		const notebookUri = sessionMetadata.notebookUri;
-		const notebook = notebookUri && {
+		const workingDirectory = sessionMetadata.workingDirectory;
+		const location = notebookUri ? {
 			path: notebookUri.scheme === 'file' ? notebookUri.fsPath : undefined,
-			workingDirectory: sessionMetadata.workingDirectory,
-		};
-		if (!isInRigProject(project.root, notebook)) {
+			workingDirectory,
+		} : workingDirectory !== undefined ? { workingDirectory } : undefined;
+		if (!isInRigProject(project.root, location)) {
 			LOGGER.info(`[createSession] Not setting rig's project environment: the session is outside the project at ${project.root}`);
 			return undefined;
 		}

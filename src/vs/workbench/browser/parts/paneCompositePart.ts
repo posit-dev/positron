@@ -21,7 +21,10 @@ import { IPaneCompositeBarOptions, PaneCompositeBar } from './paneCompositeBar.j
 import { Dimension, EventHelper, trackFocus, $, addDisposableListener, EventType, prepend, getWindow, scheduleAtNextAnimationFrame, computeScreenAwareSize } from '../../../base/browser/dom.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
-import { IStorageService } from '../../../platform/storage/common/storage.js';
+// --- Start Positron ---
+// import { IStorageService } from '../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope } from '../../../platform/storage/common/storage.js';
+// --- End Positron ---
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
@@ -48,7 +51,8 @@ import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup
 import { positronTabAfterClose } from './positronTabClose.js';
 import { PositronViewsListView } from './positronViewsList.js';
 import { positronHostedViewGroups } from '../../services/positronNewUI/browser/newUIHostedViewGroups.js';
-import { addPositronOpenViewButton, POSITRON_OPEN_VIEW_BUTTON_WIDTH, positronOpenViewMenuActions, positronShowsOpenViewButton } from './positronOpenViewButton.js';
+import { PositronRightColumnGrid } from './auxiliarybar/positronRightColumnGrid.js';
+import { createPositronRightColumnProgress } from './auxiliarybar/positronRightColumnProgress.js';
 // --- End Positron ---
 
 export enum CompositeBarPosition {
@@ -149,19 +153,40 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 	// --- Start Positron ---
 	/** The list the right column shows when no view group is open. Only with the New UI on. */
 	private positronViewsList: PositronViewsListView | undefined;
-	/** The button after the right column's tabs that opens a menu of view groups. Only with the New UI on. */
-	private readonly positronOpenViewButton = this._register(new MutableDisposable<IDisposable>());
 	/**
 	 * Builds a view group's content if needed, without making it the active tab, so an
 	 * editor tab can show it.
 	 */
 	private positronBuildViewGroup(id: string): { composite: PaneComposite; element: HTMLElement } | undefined {
 		const built = this.positronBuildComposite(id);
+		// A view group in a tab group carries its own progress bar at the top of its content.
+		const progressElement = this.positronProgressElements.get(id);
+		if (built && progressElement && progressElement.parentElement !== built.element) {
+			built.element.prepend(progressElement);
+		}
 		return built ? { composite: built.composite as PaneComposite, element: built.element } : undefined;
 	}
 
-	/** The base class keeps its hover service private. */
-	private readonly positronHoverService: IHoverService;
+	/** The progress bar elements of view groups in the right column's tab groups. */
+	private readonly positronProgressElements = new Map<string, HTMLElement>();
+
+	protected override positronCreateProgressIndicator(id: string, disposables: DisposableStore): IProgressIndicator | undefined {
+		if (!isNewUIEnabled() || this.partId !== Parts.AUXILIARYBAR_PART) {
+			return undefined;
+		}
+		const progress = createPositronRightColumnProgress(id, disposables);
+		this.positronProgressElements.set(id, progress.element);
+		disposables.add(toDisposable(() => this.positronProgressElements.delete(id)));
+		return progress.indicator;
+	}
+
+	/**
+	 * The right column's tab groups. Only with the New UI on. While it exists, this part has no
+	 * active view group: the groups show view groups, and opening one goes to them.
+	 */
+	private positronGrid: PositronRightColumnGrid | undefined;
+	/** Keeps the tab groups following the composite bar, which is made again when its options change. */
+	private readonly positronGridBarListener = this._register(new MutableDisposable<IDisposable>());
 	// --- End Positron ---
 
 	private globalToolBar: MenuWorkbenchToolBar | undefined;
@@ -216,13 +241,18 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 			partOptions
 		);
 		// --- Start Positron ---
-		this.positronHoverService = hoverService;
 		// The right column lends its view groups to editor tabs while the New UI is on.
 		if (isNewUIEnabled() && partId === Parts.AUXILIARYBAR_PART) {
 			positronHostedViewGroups.source = {
 				groupIds: () => this.getPaneCompositeIds(),
 				build: groupId => this.positronBuildViewGroup(groupId),
-				closeTab: groupId => { PaneCompositeBar.compositeBarByPart.get(partId)?.positronCloseTab(groupId, 'keep'); },
+				closeTab: groupId => {
+					if (this.positronGrid) {
+						this.positronGrid.close(groupId, false);
+					} else {
+						PaneCompositeBar.compositeBarByPart.get(partId)?.positronCloseTab(groupId, 'keep');
+					}
+				},
 				open: (groupId, focus) => this.openPaneComposite(groupId, focus),
 			};
 			this._register(toDisposable(() => positronHostedViewGroups.source = undefined));
@@ -273,6 +303,8 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 			if (positronHostedViewGroups.isHosted(viewletDescriptor.id)) {
 				positronHostedViewGroups.host?.release(viewletDescriptor.id);
 			}
+			// A view group shown in a right column group leaves the group before it is disposed.
+			this.positronGrid?.release(viewletDescriptor.id);
 			// --- End Positron ---
 			this.removeComposite(viewletDescriptor.id);
 		}));
@@ -321,6 +353,12 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 
 		this.updateCompositeBar();
 
+		// --- Start Positron ---
+		if (isNewUIEnabled() && this.partId === Parts.AUXILIARYBAR_PART && this.contentArea) {
+			this.positronCreateGrid(this.contentArea);
+		}
+		// --- End Positron ---
+
 		const focusTracker = this._register(trackFocus(parent));
 		this._register(focusTracker.onDidFocus(() => this.paneFocusContextKey.set(true)));
 		this._register(focusTracker.onDidBlur(() => this.paneFocusContextKey.set(false)));
@@ -337,7 +375,6 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 				PositronViewsListView,
 				this.emptyPaneMessageElement,
 				this.location,
-				() => this.getPaneCompositeIds(),
 				id => this.openPaneComposite(id, true),
 			));
 			parent.appendChild(this.emptyPaneMessageElement);
@@ -496,9 +533,6 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 				throw new Error('Composite bar containers should exist when removing the previous composite bar');
 			}
 
-			// --- Start Positron ---
-			this.positronOpenViewButton.clear();
-			// --- End Positron ---
 			this.paneCompositeBarContainer.remove();
 			this.paneCompositeBarContainer = undefined;
 			this.paneCompositeBar.value = undefined;
@@ -530,16 +564,8 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 			this.paneCompositeBar.value = this.createCompositeBar();
 			this.paneCompositeBar.value.create(this.paneCompositeBarContainer);
 			// --- Start Positron ---
-			// The right column gets an Open View button after its tabs while the New UI is on.
-			if (positronShowsOpenViewButton(isNewUIEnabled(), this.partId, newPosition === CompositeBarPosition.TITLE)) {
-				this.paneCompositeBarContainer.classList.add('positron-has-open-view-button');
-				this.positronOpenViewButton.value = addPositronOpenViewButton(
-					this.paneCompositeBarContainer,
-					() => positronOpenViewMenuActions(this.positronViewsList?.rows() ?? [], this.getPinnedPaneCompositeIds(), id => this.openPaneComposite(id, true)),
-					this.contextMenuService,
-					this.positronHoverService,
-				);
-			}
+			// The tab groups follow the new composite bar, and draw their tabs again for its options.
+			this.positronWatchCompositeBar();
 			// --- End Positron ---
 
 			if (newPosition === CompositeBarPosition.TOP) {
@@ -669,6 +695,13 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 		if (this.partId === Parts.PANEL_PART && this.layoutService.isRestored() && this.layoutService.isPanelMinimized()) {
 			this.layoutService.restorePanel();
 		}
+
+		// The right column's tab groups show the view group.
+		if (this.positronGrid) {
+			const result = this.positronGrid.open(id, !!focus);
+			blockOpening?.complete(result);
+			return result;
+		}
 		// --- End Positron ---
 
 		try {
@@ -731,9 +764,87 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 
 	/** Moves keyboard focus to the first row of the views list, when the part shows one. */
 	positronFocusViewsList(): void {
-		if (!this.getActiveComposite()) {
+		if (this.positronGrid ? this.positronGrid.isEmpty() : !this.getActiveComposite()) {
 			this.positronViewsList?.focus();
 		}
+	}
+
+	/**
+	 * Moves keyboard focus into the right column's tab groups: the group the user focused
+	 * last, or the views list when no group has a tab.
+	 * @returns False if the part has no tab groups.
+	 */
+	positronFocusGroups(): boolean {
+		if (!this.positronGrid) {
+			return false;
+		}
+		if (this.positronGrid.isEmpty()) {
+			this.positronViewsList?.focus();
+		} else {
+			this.positronGrid.focus();
+		}
+		return true;
+	}
+
+	/** The view groups the right column's tab groups show, one per group. Undefined without groups. */
+	positronShownViewGroupIds(): string[] | undefined {
+		return this.positronGrid?.shownViewGroupIds();
+	}
+
+	/** The view group the last focused tab group shows. Undefined without groups or tabs. */
+	positronLastFocusedShownId(): string | undefined {
+		return this.positronGrid?.lastFocusedShownId();
+	}
+
+	/**
+	 * Moves the shown tab of the last focused group into a new group below it or to its right.
+	 * @returns Whether a new group was made.
+	 */
+	positronSplitGroup(direction: 'down' | 'right'): boolean {
+		return this.positronGrid?.split(direction) ?? false;
+	}
+
+	private positronWatchCompositeBar(): void {
+		const grid = this.positronGrid;
+		const compositeBar = PaneCompositeBar.compositeBarByPart.get(this.partId);
+		if (!grid || !compositeBar) {
+			return;
+		}
+		this.positronGridBarListener.value = compositeBar.onDidChange(() => grid.sync(this.getPinnedPaneCompositeIds()));
+		grid.redrawTabs();
+	}
+
+	private positronCreateGrid(contentArea: HTMLElement): void {
+		const partId = this.partId;
+		const grid = this.positronGrid = this._register(this.instantiationService.createInstance(PositronRightColumnGrid, {
+			build: id => this.positronBuildViewGroup(id),
+			getName: id => this.getPaneComposite(id)?.name ?? id,
+			getIcon: id => {
+				const container = this.viewDescriptorService.getViewContainerById(id);
+				return container ? this.viewDescriptorService.getViewContainerModel(container).icon : undefined;
+			},
+			isPartVisible: () => this.layoutService.isVisible(partId),
+			pin: id => { PaneCompositeBar.compositeBarByPart.get(partId)?.pin(id); },
+			unpin: id => { PaneCompositeBar.compositeBarByPart.get(partId)?.positronCloseTab(id, 'keep'); },
+			isRegistered: id => !!this.getPaneComposite(id),
+			showLabels: () => !this.getCompositeBarOptions().icon,
+			isRemovedPermanently: id => this.viewDescriptorService.isViewContainerRemovedPermanently(id),
+			tabMenuActions: id => this.getCompositeBarOptions().transformContextMenuActionsForComposite?.([], id) ?? [],
+			emptyContent: () => this.emptyPaneMessageElement,
+			focusEmptyContent: () => this.positronViewsList?.focus(),
+		}));
+		this.element.classList.add('positron-has-rc-groups');
+		contentArea.appendChild(grid.element);
+		this._register(grid.onDidChangeEmpty(() => this.layoutEmptyMessage()));
+		this._register(this.onDidVisibilityChange(visible => grid.setVisible(visible)));
+
+		// The groups follow the saved list of open tabs, which changes when a view group goes
+		// away and when another window opens or closes a tab.
+		const sync = () => grid.sync(this.getPinnedPaneCompositeIds());
+		this.positronWatchCompositeBar();
+		this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, this.getCompositeBarOptions().pinnedViewContainersKey, this._store)(() => sync()));
+		this._register(this.extensionService.onDidRegisterExtensions(sync));
+		sync();
 	}
 	// --- End Positron ---
 
@@ -796,6 +907,12 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 
 		// Layout contents
 		super.layout(this.contentDimension.width, this.contentDimension.height, top, left);
+		// --- Start Positron ---
+		if (this.positronGrid) {
+			const contentSize = this.layoutContents(this.contentDimension.width, this.contentDimension.height).contentSize;
+			this.positronGrid.layout(contentSize.width, contentSize.height);
+		}
+		// --- End Positron ---
 
 		// Layout composite bar
 		this.layoutCompositeBar();
@@ -852,24 +969,18 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 			const padding = this.compositeBarPosition === CompositeBarPosition.TITLE ? 16 : 8;
 			const borderWidth = this.partId === Parts.PANEL_PART ? 0 : 1;
 			let availableWidth = this.contentDimension.width - padding - borderWidth;
-			// --- Start Positron ---
-			// The Open View button takes its width from the tab row.
-			// availableWidth = Math.max(AbstractPaneCompositePart.MIN_COMPOSITE_BAR_WIDTH, availableWidth - this.getToolbarWidth());
-			availableWidth = Math.max(AbstractPaneCompositePart.MIN_COMPOSITE_BAR_WIDTH, availableWidth - this.getToolbarWidth() - (this.positronOpenViewButton.value ? POSITRON_OPEN_VIEW_BUTTON_WIDTH : 0));
-			// --- End Positron ---
+			availableWidth = Math.max(AbstractPaneCompositePart.MIN_COMPOSITE_BAR_WIDTH, availableWidth - this.getToolbarWidth());
 			this.paneCompositeBar.value.layout(availableWidth, this.dimension.height);
 		}
 	}
 
 	private layoutEmptyMessage(): void {
-		const visible = !this.getActiveComposite();
-		this.element.classList.toggle('empty', visible);
 		// --- Start Positron ---
-		// The views list follows the tab order, which can change while the list is hidden.
-		if (visible) {
-			this.positronViewsList?.render();
-		}
+		// With tab groups, the views list shows when no group has a tab.
+		// const visible = !this.getActiveComposite();
+		const visible = this.positronGrid ? this.positronGrid.isEmpty() : !this.getActiveComposite();
 		// --- End Positron ---
+		this.element.classList.toggle('empty', visible);
 		if (visible) {
 			this.titleLabel?.updateTitle('', '');
 		}

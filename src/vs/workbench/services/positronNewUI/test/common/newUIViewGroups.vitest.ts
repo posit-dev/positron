@@ -4,28 +4,21 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { ViewContainerLocation } from '../../../../common/views.js';
-import { DEBUG_CONTAINER_ID, newUILocationToOpenIn, newUIViewContainerLocation, PACKAGES_CONTAINER_ID, TESTING_CONTAINER_ID } from '../../common/newUIViewGroups.js';
+import { newUILocationToOpenIn, newUIViewContainerLocation } from '../../common/newUIViewGroups.js';
 
 const Sidebar = ViewContainerLocation.Sidebar;
 const Panel = ViewContainerLocation.Panel;
 const AuxiliaryBar = ViewContainerLocation.AuxiliaryBar;
-const MOVED = [DEBUG_CONTAINER_ID, TESTING_CONTAINER_ID, PACKAGES_CONTAINER_ID];
 
 describe('newUIViewContainerLocation', () => {
+	const locations = [Sidebar, Panel, AuxiliaryBar];
+
 	it('setting off: every view group shows in the area it registered into, as on main', () => {
-		const ids = [...MOVED, 'workbench.view.explorer', 'workbench.panel.positronConsole'];
-		const locations = [Sidebar, Panel, AuxiliaryBar];
-		expect(ids.map(id => locations.map(location => newUIViewContainerLocation(false, id, location))))
-			.toEqual(ids.map(() => locations));
+		expect(locations.map(location => newUIViewContainerLocation(false, location))).toEqual(locations);
 	});
 
-	it('setting on: Run and Debug, Testing, Packages, and the bottom panel groups show in the right column', () => {
-		expect({
-			moved: MOVED.map(id => newUIViewContainerLocation(true, id, Sidebar)),
-			files: newUIViewContainerLocation(true, 'workbench.view.explorer', Sidebar),
-			panel: newUIViewContainerLocation(true, 'workbench.panel.positronConsole', Panel),
-			rightColumn: newUIViewContainerLocation(true, 'workbench.panel.positronSession', AuxiliaryBar),
-		}).toEqual({ moved: [AuxiliaryBar, AuxiliaryBar, AuxiliaryBar], files: Sidebar, panel: AuxiliaryBar, rightColumn: AuxiliaryBar });
+	it('setting on: the side bar and bottom panel groups show in the right column', () => {
+		expect(locations.map(location => newUIViewContainerLocation(true, location))).toEqual([AuxiliaryBar, AuxiliaryBar, AuxiliaryBar]);
 	});
 });
 

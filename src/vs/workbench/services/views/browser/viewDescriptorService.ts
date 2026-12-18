@@ -354,12 +354,12 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 	// --- Start Positron ---
 	/**
-	 * The area a view group shows in. The New UI has no bottom panel, so a
-	 * view group that registers into it shows in the right column. So do a
-	 * few side bar view groups.
+	 * The area a view group shows in. The New UI has no bottom panel, and its
+	 * side bar shows the folder list, so a view group that registers into
+	 * either shows in the right column.
 	 */
 	private positronNewUILocation(viewContainer: ViewContainer, location: ViewContainerLocation): ViewContainerLocation {
-		return newUIViewContainerLocation(this.positronNewUI, viewContainer.id, location);
+		return newUIViewContainerLocation(this.positronNewUI, location);
 	}
 	// --- End Positron ---
 
@@ -396,8 +396,9 @@ export class ViewDescriptorService extends Disposable implements IViewDescriptor
 
 	getDefaultViewContainer(location: ViewContainerLocation): ViewContainer | undefined {
 		// --- Start Positron ---
-		// The New UI has no bottom panel, so it has no default view group.
-		if (this.positronNewUI && location === ViewContainerLocation.Panel) {
+		// The New UI has no bottom panel, and its side bar shows the folder list,
+		// so neither has a default view group.
+		if (this.positronNewUI && (location === ViewContainerLocation.Panel || location === ViewContainerLocation.Sidebar)) {
 			return undefined;
 		}
 		// --- End Positron ---

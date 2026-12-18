@@ -17,6 +17,8 @@ const LOAD_TIMEOUT = 60000;
 const READINESS_LOCATORS = {
 	monacoWorkbench: '.monaco-workbench',
 	explorerFoldersView: '.explorer-folders-view',
+	// With the New UI on, Files opens as a right column tab, and the side bar shows the folder tree.
+	newUIFolderTree: '.positron-session-list',
 	activityBar: '.activitybar',
 	statusBar: '.statusbar',
 	remoteHost: '.monaco-workbench .statusbar-item[id="status.host"]',
@@ -252,7 +254,7 @@ export class Application {
 		);
 		await measureAndLog(() => code.whenWorkbenchRestored(), 'Application#checkPositronReady: wait for workbench restored', this.logger);
 		await measureAndLog(
-			() => expect(code.driver.currentPage.locator(READINESS_LOCATORS.explorerFoldersView)).toBeVisible({ timeout: LOAD_TIMEOUT }),
+			() => expect(code.driver.currentPage.locator(READINESS_LOCATORS.explorerFoldersView).or(code.driver.currentPage.locator(READINESS_LOCATORS.newUIFolderTree)).first()).toBeVisible({ timeout: LOAD_TIMEOUT }),
 			'Application#checkPositronReady: wait for explorer view',
 			this.logger
 		);
@@ -290,7 +292,7 @@ export class Application {
 			this.logger
 		);
 		await measureAndLog(
-			() => expect(code.driver.currentPage.locator(READINESS_LOCATORS.explorerFoldersView)).toBeVisible({ timeout: LOAD_TIMEOUT }),
+			() => expect(code.driver.currentPage.locator(READINESS_LOCATORS.explorerFoldersView).or(code.driver.currentPage.locator(READINESS_LOCATORS.newUIFolderTree)).first()).toBeVisible({ timeout: LOAD_TIMEOUT }),
 			'Application#checkPositronServerReady: wait for explorer view',
 			this.logger
 		);

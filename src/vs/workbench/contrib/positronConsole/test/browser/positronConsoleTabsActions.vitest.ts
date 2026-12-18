@@ -11,7 +11,8 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IContext, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { PositronConsoleActiveHasSessionContext, PositronConsoleActiveSessionModeContext, PositronConsoleFocused, PositronConsoleInstanceCountContext } from '../../../../common/contextkeys.js';
-import { LANGUAGE_RUNTIME_RENAME_ACTIVE_SESSION_ID } from '../../../languageRuntime/browser/languageRuntimeActions.js';
+import { LANGUAGE_RUNTIME_DUPLICATE_ACTIVE_CONSOLE_SESSION_ID, LANGUAGE_RUNTIME_RENAME_ACTIVE_SESSION_ID, StartNewConsoleSessionAction } from '../../../languageRuntime/browser/languageRuntimeActions.js';
+import { PositronNewUIEnabledContext } from '../../../../services/positronNewUI/common/newUIContextKeys.js';
 import { PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 import { HideConsoleTabsAction, ShowConsoleTabsAction, SwitchConsoleAction } from '../../browser/positronConsoleTabsActions.js';
 
@@ -121,5 +122,41 @@ describe('Console tab actions', () => {
 			  "tabs on, 2 consoles": "renameActiveSession",
 			}
 		`);
+	});
+	it('with the New UI on, leaves out Switch Console and the + buttons, because the side bar lists and starts sessions', () => {
+		// Start New Console Session registers only when the workbench starts, so read its menu item from the action.
+		const startNewMenu = new StartNewConsoleSessionAction().desc.menu;
+		const startNewItems = (Array.isArray(startNewMenu) ? startNewMenu : []).map(item => ({ command: { id: 'startNewConsoleSession' }, when: item.when }));
+		const actionIds = [
+			PositronConsoleTabsCommandId.SwitchConsole,
+			LANGUAGE_RUNTIME_DUPLICATE_ACTIVE_CONSOLE_SESSION_ID,
+			'startNewConsoleSession',
+		];
+		const items = [...MenuRegistry.getMenuItems(MenuId.ViewTitle).filter(isIMenuItem), ...startNewItems];
+		const shownActions = (newUI: boolean, count: number) => {
+			const values: Record<string, unknown> = {
+				'view': POSITRON_CONSOLE_VIEW_ID,
+				[`config.${CONSOLE_TABS_ENABLED_SETTING_ID}`]: false,
+				[PositronConsoleInstanceCountContext.key]: count,
+				[PositronNewUIEnabledContext.key]: newUI,
+			};
+			const context: IContext = { getValue: <T>(key: string) => values[key] as T };
+			return actionIds
+				.filter(id => items.some(item => item.command.id === id && (item.when?.evaluate(context) ?? true)))
+				.map(id => id.split('.').pop())
+				.join(', ') || '(none)';
+		};
+
+		expect({
+			'off, 0 consoles': shownActions(false, 0),
+			'off, 2 consoles': shownActions(false, 2),
+			'on, 0 consoles': shownActions(true, 0),
+			'on, 2 consoles': shownActions(true, 2),
+		}).toEqual({
+			'off, 0 consoles': 'startNewConsoleSession',
+			'off, 2 consoles': 'switchConsole, duplicateActiveConsoleSession',
+			'on, 0 consoles': '(none)',
+			'on, 2 consoles': '(none)',
+		});
 	});
 });

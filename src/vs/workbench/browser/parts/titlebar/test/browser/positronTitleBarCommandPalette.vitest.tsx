@@ -5,16 +5,16 @@
 
 import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { setupRTLRenderer } from '../../../../../../../test/vitest/reactTestingLibrary.js';
-import { NewUISidebarTop } from '../../newUISidebarTop.js';
+import { setupRTLRenderer } from '../../../../../../test/vitest/reactTestingLibrary.js';
+import { TitleBarCommandPalette } from '../../positronTitleBarCommandPalette.js';
 
-describe('New UI side bar top', () => {
+describe('Title bar Command Palette button', () => {
 	const rtl = setupRTLRenderer();
 
 	it('the Command Palette button opens the palette', async () => {
 		const user = userEvent.setup();
 		const onOpenCommandPalette = vi.fn();
-		rtl.render(<NewUISidebarTop shortcut='Shift+Cmd+P' onOpenCommandPalette={onOpenCommandPalette} />);
+		rtl.render(<TitleBarCommandPalette shortcut='Shift+Cmd+P' onOpenCommandPalette={onOpenCommandPalette} />);
 
 		const button = screen.getByRole('button', { name: 'Command Palette' });
 		await user.click(button);
@@ -25,10 +25,10 @@ describe('New UI side bar top', () => {
 	});
 
 	it('the shortcut text follows the keybinding', () => {
-		const view = rtl.render(<NewUISidebarTop shortcut='Shift+Cmd+P' onOpenCommandPalette={() => { }} />);
+		const view = rtl.render(<TitleBarCommandPalette shortcut='Shift+Cmd+P' onOpenCommandPalette={() => { }} />);
 		const withShortcut = screen.getByRole('button').title;
 		const shortcutText = screen.getByText('Shift+Cmd+P').getAttribute('aria-hidden');
-		view.rerender(<NewUISidebarTop shortcut={undefined} onOpenCommandPalette={() => { }} />);
+		view.rerender(<TitleBarCommandPalette shortcut={undefined} onOpenCommandPalette={() => { }} />);
 
 		expect({ withShortcut, shortcutText, without: screen.getByRole('button').title, textGone: screen.queryByText('Shift+Cmd+P') }).toEqual({
 			withShortcut: 'Command Palette (Shift+Cmd+P)',

@@ -29,6 +29,7 @@ import { usePositronReactServicesContext } from '../../../../../base/browser/pos
 import { PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { PositronActionBarContextProvider } from '../../../../../platform/positronActionBar/browser/positronActionBarContext.js';
 import { PositronDynamicActionBar, DynamicActionBarAction, DEFAULT_ACTION_BAR_BUTTON_WIDTH } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
+import { isNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 /**
  * Constants.
@@ -135,7 +136,7 @@ export const ActionBar = (props: ActionBarProps) => {
 	// Resource monitor state. We track the active console's resource usage
 	// history, the console state (so we can hide the monitor once exited), and
 	// the showResourceMonitor setting.
-	const resourceUsageHistory = useResourceUsageHistory(activePositronConsoleInstance);
+	const resourceUsageHistory = useResourceUsageHistory(activePositronConsoleInstance?.sessionId);
 	const [consoleState, setConsoleState] = useState(activePositronConsoleInstance?.state);
 	const [showResourceMonitor, setShowResourceMonitor] = useState(() =>
 		services.configurationService.getValue<boolean>('console.showResourceMonitor') ?? true
@@ -438,8 +439,12 @@ export const ActionBar = (props: ActionBarProps) => {
 	// Right actions.
 	const rightActions: DynamicActionBarAction[] = [];
 
+	// With the New UI on, the side bar's session rows show the state and hold Restart, Delete
+	// and the session details, so the toolbar leaves them out.
+	const newUI = isNewUIEnabled();
+
 	// State label.
-	if (stateLabel.length) {
+	if (!newUI && stateLabel.length) {
 		rightActions.push({
 			fixedWidth: 4,
 			text: stateLabel,
@@ -476,7 +481,10 @@ export const ActionBar = (props: ActionBarProps) => {
 	// content as the action bar narrows. When the setting is disabled the
 	// monitor is omitted, but the empty space it would occupy still offers a
 	// right-click menu to bring it back (see onEmptySpaceContextMenu below).
+	// With the New UI on, memory shows in the side bar's session details card
+	// instead, so the monitor and its toggle are left out.
 	const resourceMonitorRelevant =
+		!newUI &&
 		!positronConsoleContext.consoleTabListVisible &&
 		resourceUsageHistory.length > 0 &&
 		consoleState !== PositronConsoleState.Exited;
@@ -495,31 +503,33 @@ export const ActionBar = (props: ActionBarProps) => {
 	const deleteDisabled = !(canShutdown || canStart);
 
 	// Restart action.
-	rightActions.push({
-		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
-		separator: true,
-		component: (
-			<ActionBarButton
-				align='right'
-				ariaLabel={positronRestartSession}
-				dataTestId='restart-session'
-				disabled={restartDisabled}
-				icon={ThemeIcon.fromId('refresh')}
-				tooltip={(positronRestartSession)}
-				onPressed={restartConsoleHandler}
-			/>
-		),
-		overflowContextMenuItem: {
-			commandId: 'positron.restartRuntime',
-			disabled: restartDisabled,
-			icon: 'refresh',
-			label: positronRestartSession,
-			onSelected: restartConsoleHandler
-		}
-	});
+	if (!newUI) {
+		rightActions.push({
+			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+			separator: true,
+			component: (
+				<ActionBarButton
+					align='right'
+					ariaLabel={positronRestartSession}
+					dataTestId='restart-session'
+					disabled={restartDisabled}
+					icon={ThemeIcon.fromId('refresh')}
+					tooltip={(positronRestartSession)}
+					onPressed={restartConsoleHandler}
+				/>
+			),
+			overflowContextMenuItem: {
+				commandId: 'positron.restartRuntime',
+				disabled: restartDisabled,
+				icon: 'refresh',
+				label: positronRestartSession,
+				onSelected: restartConsoleHandler
+			}
+		});
+	}
 
 	// Delete session action.
-	if (props.showDeleteButton) {
+	if (!newUI && props.showDeleteButton) {
 		rightActions.push({
 			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
 			separator: false,
@@ -545,11 +555,13 @@ export const ActionBar = (props: ActionBarProps) => {
 	}
 
 	// Console info action.
-	rightActions.push({
-		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
-		separator: true,
-		component: <ConsoleInstanceInfoButton />,
-	});
+	if (!newUI) {
+		rightActions.push({
+			fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+			separator: true,
+			component: <ConsoleInstanceInfoButton />,
+		});
+	}
 
 
 	// Toggle trace action.

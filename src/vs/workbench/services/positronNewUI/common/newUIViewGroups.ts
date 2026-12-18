@@ -29,25 +29,16 @@ export const POSITRON_OUTLINE_CONTAINER_ID = 'workbench.panel.positronOutlineCon
 /** The right column view group that holds Timeline while the New UI is on. */
 export const POSITRON_TIMELINE_CONTAINER_ID = 'workbench.panel.positronTimelineContainer';
 
-/** The view groups that register into the side bar and show in the right column while the New UI is on. */
-export const RIGHT_COLUMN_SIDE_BAR_CONTAINER_IDS: readonly string[] = [DEBUG_CONTAINER_ID, TESTING_CONTAINER_ID, PACKAGES_CONTAINER_ID];
-
 /**
  * The area a view group shows in. With the New UI off, that is the area it
- * registered into. With it on, the bottom panel's view groups and a few side
- * bar view groups show in the right column.
+ * registered into. With it on, the bottom panel's view groups and the side
+ * bar's view groups show in the right column. The side bar shows the folder
+ * list instead.
  * @param newUI Whether the New UI is on.
- * @param containerId The view group.
  * @param registeredLocation The area the view group registered into.
  */
-export function newUIViewContainerLocation(newUI: boolean, containerId: string, registeredLocation: ViewContainerLocation): ViewContainerLocation {
-	if (!newUI) {
-		return registeredLocation;
-	}
-	if (registeredLocation === ViewContainerLocation.Panel) {
-		return ViewContainerLocation.AuxiliaryBar;
-	}
-	if (registeredLocation === ViewContainerLocation.Sidebar && RIGHT_COLUMN_SIDE_BAR_CONTAINER_IDS.includes(containerId)) {
+export function newUIViewContainerLocation(newUI: boolean, registeredLocation: ViewContainerLocation): ViewContainerLocation {
+	if (newUI && (registeredLocation === ViewContainerLocation.Panel || registeredLocation === ViewContainerLocation.Sidebar)) {
 		return ViewContainerLocation.AuxiliaryBar;
 	}
 	return registeredLocation;

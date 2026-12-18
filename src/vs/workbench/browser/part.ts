@@ -186,13 +186,6 @@ export abstract class Part<MementoType extends object = object> extends Componen
 		}
 	}
 
-	// --- Start Positron ---
-	/** Lays the part out again, for a part whose header or footer height changed. */
-	protected positronRelayout(): void {
-		this.relayout();
-	}
-	// --- End Positron ---
-
 	private relayout() {
 		const dimension = this.getRelayoutDimension();
 		if (dimension && this.contentPosition) {

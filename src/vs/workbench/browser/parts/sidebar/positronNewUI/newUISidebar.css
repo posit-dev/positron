@@ -16,6 +16,15 @@
 	height: auto;
 }
 
+/*
+ * With the New UI on, the side bar holds no view group. It has no title row,
+ * and the folder list replaces the empty-part message.
+ */
+.monaco-workbench .part.sidebar.positron-new-ui > .title,
+.monaco-workbench .part.sidebar.positron-new-ui .empty-pane-message-area {
+	display: none !important;
+}
+
 /* The Setup, Manage and Accounts row. Its height is in newUIFooterRow.ts too. */
 .positron-new-ui-footer .positron-new-ui-footer-row {
 	display: flex;

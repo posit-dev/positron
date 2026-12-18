@@ -8,11 +8,17 @@ import { Code } from '../infra/code';
 import { QuickAccess } from './quickaccess';
 
 const RIGHT_COLUMN = '[id="workbench.parts.auxiliarybar"]';
-const TAB = '.composite-bar .action-item[role="tab"]';
+const TAB = '.positron-rc-tab[role="tab"]';
+const GROUP = '.positron-rc-group';
+const GROUP_BODY = '.positron-rc-group-body';
+const SPLIT_DOWN_COMMAND = 'positron.newUI.splitRightColumnGroupDown';
+const SPLIT_RIGHT_COMMAND = 'positron.newUI.splitRightColumnGroupRight';
+const JOIN_COMMAND = 'positron.newUI.joinRightColumnGroups';
 const VIEWS_LIST = '.positron-views-list';
 const VIEW_GROUP_IN_EDITOR_TAB = '.positron-view-group-editor';
 const EDITOR_AREA = '[id="workbench.parts.editor"]';
-const SIDE_BAR_VIEW_HEADER = '.part.sidebar .pane-header';
+const TITLE_BAR = '[id="workbench.parts.titlebar"]';
+const COLUMN_VIEW_HEADER = '.part.auxiliarybar .pane-header';
 const EDITOR_AREA_WITH_FOCUS = '.part.editor:focus-within';
 
 const PROBLEMS_STATUS_BAR_ENTRY = '[id="status.problems"]';
@@ -42,17 +48,30 @@ export class NewUIRightColumn {
 	/** The open tabs, in tab row order. */
 	get tabs(): Locator { return this.column.locator(TAB); }
 
+	/** The tab groups, in the order they were made. */
+	get groups(): Locator { return this.column.locator(GROUP); }
+
+	/** The tabs of the group that holds a view group's tab. */
+	groupTabsOf(name: string): Locator {
+		return this.groups.filter({ has: this.code.driver.currentPage.getByRole('tab', { name, exact: true }) }).locator(TAB);
+	}
+
+	/** The content area of the group that holds a view group's tab. */
+	groupBodyOf(name: string): Locator {
+		return this.groups.filter({ has: this.code.driver.currentPage.getByRole('tab', { name, exact: true }) }).locator(GROUP_BODY);
+	}
+
 	/** The list of view groups the column shows when no tab is open. */
 	get viewsList(): Locator { return this.column.locator(VIEWS_LIST); }
 
 	/** The rows of the views list, in order. */
 	get viewsListRows(): Locator { return this.viewsList.getByRole('button'); }
 
-	/** The button after the tabs that opens a menu of view groups. */
-	get openViewButton(): Locator { return this.column.getByRole('button', { name: 'Open View', exact: true }); }
+	/** The Views button in the title bar. It opens the Views menu. */
+	get viewsButton(): Locator { return this.code.driver.currentPage.locator(TITLE_BAR).getByRole('button', { name: 'Views', exact: true }); }
 
-	/** The headers of the views in the side bar's open view group. */
-	get sideBarViewHeaders(): Locator { return this.code.driver.currentPage.locator(SIDE_BAR_VIEW_HEADER); }
+	/** The headers of the views in the right column's tab groups. */
+	get columnViewHeaders(): Locator { return this.code.driver.currentPage.locator(COLUMN_VIEW_HEADER); }
 
 	/** The content of a view group that shows in an editor tab. */
 	get viewGroupInEditorTab(): Locator { return this.code.driver.currentPage.locator(VIEW_GROUP_IN_EDITOR_TAB); }
@@ -64,10 +83,9 @@ export class NewUIRightColumn {
 
 	constructor(private code: Code, private quickaccess: QuickAccess) { }
 
-	/** A view group's item in the open Open View menu. */
-	openViewMenuItem(name: string): Locator {
-		// A checked item's name starts with its check mark.
-		return this.code.driver.currentPage.getByRole('menuitemcheckbox', { name: new RegExp(`^[^A-Za-z]*${name}$`) });
+	/** A view group's item in the open Views menu. */
+	viewsMenuItem(name: string): Locator {
+		return this.code.driver.currentPage.getByRole('menuitemcheckbox', { name, exact: true });
 	}
 
 	/** The tab of a view group. */
@@ -152,16 +170,17 @@ export class NewUIRightColumn {
 	}
 
 	/**
-	 * Action: Pick a view group from the Open View menu.
+	 * Action: Pick a view group from the Views menu.
 	 * @param name The view group to pick.
 	 */
-	async pickFromOpenViewMenu(name: string): Promise<void> {
-		await test.step(`Pick ${name} from the Open View menu`, async () => {
-			await this.openViewButton.click();
-			// A mouse click on a menu item does not reach it reliably, so pick with the keyboard.
-			await this.openViewMenuItem(name).hover();
-			await this.openViewMenuItem(name).press('Enter');
-			await expect(this.openViewMenuItem(name)).toBeHidden();
+	async pickFromViewsMenu(name: string): Promise<void> {
+		await test.step(`Pick ${name} from the Views menu`, async () => {
+			await this.viewsButton.click();
+			// A mouse click on a menu item does not reach it reliably, and a toast can cover the
+			// item, so pick with the keyboard.
+			await this.viewsMenuItem(name).focus();
+			await this.viewsMenuItem(name).press('Enter');
+			await expect(this.viewsMenuItem(name)).toBeHidden();
 		});
 	}
 
@@ -172,6 +191,42 @@ export class NewUIRightColumn {
 	async toggleProblemsFromStatusBar(): Promise<void> {
 		await test.step('Click the Problems entry in the status bar', async () => {
 			await this.code.driver.currentPage.locator(PROBLEMS_STATUS_BAR_ENTRY).click();
+		});
+	}
+
+	/**
+	 * Action: Move the shown tab of the last focused group into a new group.
+	 * @param direction Below the group, or to its right.
+	 */
+	async splitGroup(direction: 'down' | 'right'): Promise<void> {
+		await test.step(`Split the right column group ${direction}`, async () => {
+			await this.quickaccess.runCommand(direction === 'down' ? SPLIT_DOWN_COMMAND : SPLIT_RIGHT_COMMAND);
+		});
+	}
+
+	/**
+	 * Action: Put every tab in one group.
+	 */
+	async joinGroups(): Promise<void> {
+		await test.step('Join all right column groups', async () => {
+			await this.quickaccess.runCommand(JOIN_COMMAND);
+		});
+	}
+
+	/**
+	 * Verify: The column has these groups, each with these tabs in this order. Groups can be in
+	 * any order.
+	 * @param groups The tabs of each group.
+	 */
+	async expectGroups(groups: string[][]): Promise<void> {
+		await test.step(`Expect right column groups: ${groups.map(tabs => `[${tabs.join(', ')}]`).join(' ')}`, async () => {
+			await expect(this.groups).toHaveCount(groups.length);
+			for (const tabs of groups) {
+				await expect(async () => {
+					const names = await this.groupTabsOf(tabs[0]).evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
+					expect(names).toEqual(tabs);
+				}).toPass({ timeout: 10000 });
+			}
 		});
 	}
 

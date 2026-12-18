@@ -914,7 +914,12 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		};
 
 		// Sidebar View Container To Restore
-		if (this.isVisible(Parts.SIDEBAR_PART)) {
+		// --- Start Positron ---
+		// With the New UI on, the side bar shows the folder list, never a view
+		// group, so it has nothing to restore and never hides for want of one.
+		// if (this.isVisible(Parts.SIDEBAR_PART)) {
+		if (this.isVisible(Parts.SIDEBAR_PART) && !isNewUIEnabled()) {
+			// --- End Positron ---
 			// --- Start Positron ---
 			// The New UI keeps its own last active tab.
 			// let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
@@ -1371,14 +1376,17 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 	// --- Start Positron ---
 	/**
-	 * Opens a tab in the right column while the New UI is on: the tab that was last active if
-	 * the user left it open, else the first open tab. With no open tab, nothing opens and the
-	 * column shows its views list. Upstream falls back to the default view group, which would
-	 * bring back a tab the user closed.
+	 * Opens a tab in the right column while the New UI is on: the tab the last focused tab group
+	 * showed, else the tab that was last active if the user left it open, else the first open
+	 * tab. With no open tab, nothing opens and the column shows its views list. Upstream falls
+	 * back to the default view group, which would bring back a tab the user closed.
 	 */
 	private async positronRestoreRightColumnTab(lastActiveId: string | undefined, focus?: boolean): Promise<void> {
 		const location = ViewContainerLocation.AuxiliaryBar;
-		for (const id of rightColumnTabsToRestore(lastActiveId, this.paneCompositeService.getPinnedPaneCompositeIds(location))) {
+		// The tab groups saved which tab each one shows. Opening any other tab of the last focused
+		// group would replace the one it showed.
+		const shownId = (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronLastFocusedShownId();
+		for (const id of rightColumnTabsToRestore(shownId ?? lastActiveId, this.paneCompositeService.getPinnedPaneCompositeIds(location))) {
 			if (await this.paneCompositeService.openPaneComposite(id, location, focus)) {
 				return;
 			}
@@ -1460,11 +1468,23 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 				break;
 			}
 			case Parts.SIDEBAR_PART: {
+				// --- Start Positron ---
+				// With the New UI on, the side bar shows the folder list.
+				if (isNewUIEnabled()) {
+					(this.getPart(Parts.SIDEBAR_PART) as SidebarPart).positronFocusFolderList();
+					break;
+				}
+				// --- End Positron ---
 				this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.focus();
 				break;
 			}
 			case Parts.AUXILIARYBAR_PART: {
 				// --- Start Positron ---
+				// With the New UI on, the right column's tab groups take focus: the group focused
+				// last, or the views list when no group has a tab.
+				if (isNewUIEnabled() && (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusGroups()) {
+					break;
+				}
 				// With the New UI on, an empty right column shows a views list. Focus goes there.
 				if (isNewUIEnabled() && !this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)) {
 					(this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusViewsList();
@@ -2175,6 +2195,13 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			return; // return: leaving maximised auxiliary bar made this part visible
 		}
 
+		// --- Start Positron ---
+		// With the New UI on, the side bar holds the folder list, not a view group.
+		// If the list has focus as the side bar hides, move focus out of it, as
+		// upstream does for a view group below.
+		const positronFolderListHadFocus = isNewUIEnabled() && hidden && this.hasFocus(Parts.SIDEBAR_PART);
+		// --- End Positron ---
+
 		this.stateModel.setRuntimeValue(LayoutStateKeys.SIDEBAR_HIDDEN, hidden);
 
 		// Adjust CSS
@@ -2186,6 +2213,17 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Propagate to grid
 		this.workbenchGrid.setViewVisible(this.sideBarPartView, !hidden);
+
+		// --- Start Positron ---
+		if (isNewUIEnabled()) {
+			// The side bar never opens a view group with the New UI on. The saved
+			// one would open in the right column and bring back a closed tab.
+			if (positronFolderListHadFocus && !this.isAuxiliaryBarMaximized()) {
+				this.focusPanelOrEditor();
+			}
+			return;
+		}
+		// --- End Positron ---
 
 		// If sidebar becomes hidden, also hide the current active Viewlet if any
 		if (hidden && this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)) {
@@ -2641,6 +2679,14 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		// If auxiliary bar becomes visible, show last active pane composite or default pane composite
 		else if (!hidden && !this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)) {
 			// --- Start Positron ---
+			// With the New UI on, the tab groups show the tabs they showed before. Opening the last
+			// active tab here would change what a group shows.
+			if (isNewUIEnabled() && (this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronShownViewGroupIds() !== undefined) {
+				if (!skipLayout) {
+					(this.getPart(Parts.AUXILIARYBAR_PART) as AuxiliaryBarPart).positronFocusGroups();
+				}
+				return;
+			}
 			// With the New UI on, show only a tab the user left open. With none, the views list shows.
 			if (isNewUIEnabled()) {
 				this.positronRestoreRightColumnTab(this.paneCompositeService.getLastActivePaneCompositeId(ViewContainerLocation.AuxiliaryBar), !skipLayout);

@@ -189,7 +189,11 @@ export abstract class CompositePart<T extends Composite, MementoType extends obj
 		if (compositeDescriptor) {
 			const disposable = new DisposableStore();
 			const that = this;
-			const compositeProgressIndicator = disposable.add(new ScopedProgressIndicator(assertReturnsDefined(this.progressBar), disposable.add(new class extends AbstractProgressScope {
+			// --- Start Positron ---
+			// A subclass can give a composite a progress bar of its own.
+			// const compositeProgressIndicator = disposable.add(new ScopedProgressIndicator(assertReturnsDefined(this.progressBar), disposable.add(new class extends AbstractProgressScope {
+			const compositeProgressIndicator = this.positronCreateProgressIndicator(compositeDescriptor.id, disposable) ?? disposable.add(new ScopedProgressIndicator(assertReturnsDefined(this.progressBar), disposable.add(new class extends AbstractProgressScope {
+				// --- End Positron ---
 				constructor() {
 					super(compositeDescriptor!.id, !!isActive);
 					this._register(that.onDidCompositeOpen.event(e => this.onScopeOpened(e.composite.getId())));
@@ -215,6 +219,15 @@ export abstract class CompositePart<T extends Composite, MementoType extends obj
 	}
 
 	// --- Start Positron ---
+	/**
+	 * Makes the progress indicator of a composite, when it does not use the part's
+	 * one progress bar. Undefined to use the part's bar.
+	 * @param disposables Disposed with the composite.
+	 */
+	protected positronCreateProgressIndicator(_id: string, _disposables: DisposableStore): IProgressIndicator | undefined {
+		return undefined;
+	}
+
 	/**
 	 * Builds a composite and its element if they are not built yet, without
 	 * making it the active composite. The element is not attached to this

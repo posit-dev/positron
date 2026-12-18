@@ -41,6 +41,8 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { ActionBar } from '../../browser/components/actionBar.js';
+import { RESOURCE_MONITOR_MAX_WIDTH } from '../../browser/components/consoleResourceMonitor.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 import { PositronConsoleContextProvider } from '../../browser/positronConsoleContext.js';
 
 describe('ActionBar', () => {
@@ -271,5 +273,117 @@ describe('ActionBar', () => {
 			  },
 			}
 		`);
+	});
+	describe('with the New UI on', () => {
+		afterEach(() => setNewUIEnabled(false));
+
+		/**
+		 * Renders one console with Delete shown, and reports the toolbar's buttons
+		 * while a command runs and whether a state label shows while it starts.
+		 */
+		function renderToolbar(sessionId: string) {
+			const sessionMetadata: IRuntimeSessionMetadata = {
+				sessionId,
+				sessionMode: LanguageRuntimeSessionMode.Console,
+				notebookUri: undefined,
+				createdTimestamp: 0,
+				startReason: 'test',
+				owner: 'user',
+			};
+			const runtimeMetadata = stubInterface<ILanguageRuntimeMetadata>({
+				languageName: 'Python',
+				languageId: 'python',
+				base64EncodedIconSvg: undefined,
+			});
+			const instance = new TestPositronConsoleInstance(sessionId, 'Python', sessionMetadata, runtimeMetadata);
+			const runtimeStateEmitter = disposables.add(new Emitter<RuntimeState>());
+			instance.attachRuntimeSession(stubInterface<ILanguageRuntimeSession>({
+				sessionId,
+				getRuntimeState: () => RuntimeState.Busy,
+				onDidChangeRuntimeState: runtimeStateEmitter.event,
+				onDidReceiveRuntimeClientEvent: Event.None,
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ busy: false, currentWorkingDirectory: '/work/a' }),
+			}), SessionAttachMode.Connected);
+			instance.setState(PositronConsoleState.Busy);
+			(ctx.get(IPositronConsoleService) as TestPositronConsoleService).addTestConsoleInstance(instance);
+
+			const { unmount } = rtl.render(
+				<PositronConsoleContextProvider>
+					<ActionBar showDeleteButton reactComponentContainer={container} />
+				</PositronConsoleContextProvider>
+			);
+			act(() => runtimeStateEmitter.fire(RuntimeState.Busy));
+			const buttons = screen.getAllByRole('button').map(button => button.getAttribute('aria-label'));
+			act(() => runtimeStateEmitter.fire(RuntimeState.Starting));
+			const stateLabel = renderedActions.rightActions.some(action => action.text === 'Starting');
+			unmount();
+			return { buttons, stateLabel };
+		}
+
+		it('leaves out the state label, Restart, Delete and the info button, and keeps Interrupt', () => {
+			const off = renderToolbar('toolbar-off');
+			setNewUIEnabled(true);
+			const on = renderToolbar('toolbar-on');
+
+			expect({ off, on }).toMatchInlineSnapshot(`
+				{
+				  "off": {
+				    "buttons": [
+				      "Interrupt Execution",
+				      "Restart Python",
+				      "Delete Session",
+				      "Console Information",
+				      "Toggle Word Wrap",
+				      "Open in Editor",
+				      "Clear Console",
+				    ],
+				    "stateLabel": true,
+				  },
+				  "on": {
+				    "buttons": [
+				      "Interrupt Execution",
+				      "Toggle Word Wrap",
+				      "Open in Editor",
+				      "Clear Console",
+				    ],
+				    "stateLabel": false,
+				  },
+				}
+			`);
+		});
+	});
+
+	describe('resource monitor', () => {
+		afterEach(() => setNewUIEnabled(false));
+
+		/**
+		 * Renders one console that has a memory sample, and reports whether the
+		 * action bar holds the resource monitor.
+		 */
+		async function renderMonitor(sessionId: string): Promise<boolean> {
+			vi.spyOn(ctx.get(IResourceUsageHistoryService), 'getHistory').mockResolvedValue([
+				{ cpu_percent: 1, memory_bytes: 1024, thread_count: 1, sampling_period_ms: 1000, timestamp: 1 },
+			]);
+			const history = vi.mocked(ctx.get(IResourceUsageHistoryService).getHistory);
+			addIdleConsoleInstance(sessionId);
+			rtl.render(
+				<PositronConsoleContextProvider>
+					<ActionBar reactComponentContainer={container} />
+				</PositronConsoleContextProvider>
+			);
+			await waitFor(() => expect(history).toHaveBeenCalledWith(sessionId));
+			// Let the loaded history render.
+			await act(async () => { await Promise.resolve(); });
+			return renderedActions.rightActions.some(action => action.maxWidth === RESOURCE_MONITOR_MAX_WIDTH);
+		}
+
+		it('shows with the New UI off', async () => {
+			expect(await renderMonitor('monitor-off')).toBe(true);
+		});
+
+		it('is left out with the New UI on, because the side bar details card shows memory', async () => {
+			setNewUIEnabled(true);
+			expect(await renderMonitor('monitor-on')).toBe(false);
+		});
 	});
 });

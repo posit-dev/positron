@@ -19,6 +19,7 @@ import { IDisposable } from '../../../../base/common/lifecycle.js';
 // --- Start Positron ---
 import { PartViewInfo } from '../../positronLayout/browser/interfaces/positronLayoutService.js';
 import { CustomPositronLayoutDescription, KnownPositronLayoutParts } from '../../positronLayout/common/positronCustomViews.js';
+import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
 
 export const IWorkbenchLayoutService = refineServiceDecorator<ILayoutService, IWorkbenchLayoutService>(ILayoutService);
@@ -849,6 +850,13 @@ export function shouldShowCustomTitleBar(configurationService: IConfigurationSer
 }
 
 function isTitleBarEmpty(configurationService: IConfigurationService): boolean {
+
+	// --- Start Positron ---
+	// The New UI title bar holds the Command Palette button and Back and Forward, so it always has content.
+	if (isNewUIEnabled()) {
+		return false;
+	}
+	// --- End Positron ---
 
 	// with the command center enabled, we should always show
 	if (configurationService.getValue<boolean>(LayoutSettings.COMMAND_CENTER)) {

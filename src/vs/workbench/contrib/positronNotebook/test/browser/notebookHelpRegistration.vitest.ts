@@ -5,6 +5,11 @@
 
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IMenuItem, isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { PositronActionBarWidgetRegistry } from '../../../../../platform/positronActionBar/browser/positronActionBarWidgetRegistry.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
+import { PositronNewUIEnabledContext } from '../../../../services/positronNewUI/common/newUIContextKeys.js';
+import { POSITRON_NOTEBOOK_EDITOR_ID } from '../../common/positronNotebookCommon.js';
 
 // Importing the contribution barrel runs its side-effect imports, which is what
 // registers the notebook actions. The keyboard-shortcuts help action lives in
@@ -15,6 +20,19 @@ import { IMenuItem, isIMenuItem, MenuId, MenuRegistry } from '../../../../../pla
 import '../../browser/positronNotebook.contribution.js';
 
 describe('Positron notebook contribution registration', () => {
+	it('shows the kernel badge in a notebook toolbar only while the New UI is off', () => {
+		const badgeShows = (newUI: boolean) => {
+			const values = new Map<string, unknown>([['activeEditor', POSITRON_NOTEBOOK_EDITOR_ID], [PositronNewUIEnabledContext.key, newUI]]);
+			const contextKeyService = stubInterface<IContextKeyService>({
+				contextMatchesRules: rules => !!rules?.evaluate({ getValue: <T>(key: string) => values.get(key) as T }),
+			});
+			return PositronActionBarWidgetRegistry.getWidgets(MenuId.EditorActionsRight, contextKeyService)
+				.some(widget => widget.id === 'positronNotebook.kernelStatus');
+		};
+
+		expect({ off: badgeShows(false), on: badgeShows(true) }).toEqual({ off: true, on: false });
+	});
+
 	it('registers the keyboard shortcuts help action', () => {
 		expect(CommandsRegistry.getCommand('positronNotebook.showKeyboardShortcuts')).toBeDefined();
 	});

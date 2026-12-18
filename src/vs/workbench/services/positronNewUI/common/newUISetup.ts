@@ -9,13 +9,15 @@ import { ILocalizedString, localize2 } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { POSITRON_DATA_CONNECTIONS_OPEN_PAGE_COMMAND_ID, POSITRON_DATA_CONNECTIONS_PAGE_TYPE_ID } from '../../positronDataConnections/common/interfaces/positronDataConnectionsService.js';
 import { POSITRON_DATA_CONNECTIONS_ENABLED_KEY } from '../../positronDataConnections/common/positronDataConnectionsConfiguration.js';
-import { REMOTE_CONTAINER_ID } from './newUIViewRows.js';
 
 // The keys and ids below are exported from contrib files, which this layer
 // cannot import. The tests check them against the real constants.
 
 /** The main switch for Positron's AI features. */
 export const AI_ENABLED_KEY = 'ai.enabled';
+
+/** The Remote Explorer view group. */
+export const REMOTE_CONTAINER_ID = 'workbench.view.remote';
 
 /** Opens the existing Configure Providers dialog. */
 const CONFIGURE_PROVIDERS_ACTION_ID = 'workbench.action.positronAssistant.configureProvidersFromAccounts';

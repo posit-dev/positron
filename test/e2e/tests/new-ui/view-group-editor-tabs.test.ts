@@ -10,6 +10,7 @@ test.use({
 	suiteId: __filename,
 	extraSettings: {
 		'workbench.experimental.newUI': true,
+		'workbench.experimental.modernUI': true,
 		// Keeps a macOS keychain prompt from blocking local runs.
 		'assistant.enabled': false,
 	}
@@ -36,7 +37,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		await app.workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
 		await rightColumn.closeAllTabs();
 		await rightColumn.openFromViewsList('Console');
-		await rightColumn.pickFromOpenViewMenu('Session');
+		await rightColumn.pickFromViewsMenu('Session');
 		await rightColumn.expectOpenTabs(['Console', 'Session']);
 	});
 
@@ -60,6 +61,11 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await expect(rightColumn.viewGroupInEditorTab.locator(':focus')).toHaveCount(1);
 		});
 
+		await test.step('With Modern UI on, the view group draws no card of its own inside the editor', async () => {
+			await expect(rightColumn.viewGroupInEditorTab).toHaveCSS('border-top-width', '0px');
+			await expect(rightColumn.viewGroupInEditorTab).toHaveCSS('margin-left', '0px');
+		});
+
 		await test.step('Move View to Right Column closes the editor tab and opens the right column tab', async () => {
 			await app.workbench.contextMenu.triggerAndClick({
 				menuTrigger: rightColumn.editorTab('Session'),
@@ -74,14 +80,14 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		});
 	});
 
-	test('Closing the editor tab closes Session, and the Open View menu shows its editor tab again', async ({ app, page }) => {
+	test('Closing the editor tab closes Session, and the Views menu shows its editor tab again', async ({ app, page }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 
 		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, SESSION_GROUP_ID);
 		await expect(rightColumn.editorTab('Session')).toBeVisible();
 
-		await test.step('Picking Session from the Open View menu shows its editor tab and adds no right column tab', async () => {
-			await rightColumn.pickFromOpenViewMenu('Session');
+		await test.step('Picking Session from the Views menu shows its editor tab and adds no right column tab', async () => {
+			await rightColumn.pickFromViewsMenu('Session');
 			await expect(rightColumn.editorTab('Session')).toHaveAttribute('aria-selected', 'true');
 			await rightColumn.expectOpenTabs(['Console']);
 		});
@@ -90,8 +96,8 @@ test.describe('New UI: View Groups in Editor Tabs', {
 			await app.workbench.quickaccess.runCommand('workbench.action.closeActiveEditor');
 			await expect(rightColumn.editorTab('Session')).toHaveCount(0);
 			await rightColumn.expectOpenTabs(['Console']);
-			await rightColumn.openViewButton.click();
-			await expect(rightColumn.openViewMenuItem('Session')).not.toBeChecked();
+			await rightColumn.viewsButton.click();
+			await expect(rightColumn.viewsMenuItem('Session')).not.toBeChecked();
 			await page.keyboard.press('Escape');
 		});
 	});
@@ -165,7 +171,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 	test('Terminal shows its terminal in an editor tab', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
-		await rightColumn.pickFromOpenViewMenu('Terminal');
+		await rightColumn.pickFromViewsMenu('Terminal');
 
 		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, TERMINAL_GROUP_ID);
 
@@ -175,7 +181,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 	test('Focus Terminal shows the Terminal editor tab that is behind a file', async ({ app, openFile }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
-		await rightColumn.pickFromOpenViewMenu('Terminal');
+		await rightColumn.pickFromViewsMenu('Terminal');
 		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, TERMINAL_GROUP_ID);
 		await expect(rightColumn.viewGroupInEditorTab.locator('.xterm').first()).toBeVisible();
 		await openFile('README.md');
@@ -222,7 +228,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 	test('Outline in an editor tab shows the outline of the file beside it', async ({ app, openFile }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
 		await openFile('README.md');
-		await rightColumn.pickFromOpenViewMenu('Outline');
+		await rightColumn.pickFromViewsMenu('Outline');
 
 		await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, OUTLINE_GROUP_ID);
 		await app.workbench.quickaccess.runCommand('workbench.action.moveEditorToNextGroup');
@@ -248,7 +254,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 
 	test('Problems moves to an editor tab and back', async ({ app }) => {
 		const rightColumn = app.workbench.newUIRightColumn;
-		await rightColumn.pickFromOpenViewMenu('Problems');
+		await rightColumn.pickFromViewsMenu('Problems');
 
 		await test.step('Problems shows in an editor tab with its filter box', async () => {
 			await app.code.driver.executeCommand(MOVE_TO_EDITOR_COMMAND, PROBLEMS_GROUP_ID);
@@ -338,7 +344,7 @@ test.describe('New UI: View Groups in Editor Tabs', {
 		await test.step('Closing the separate window closes Session, and it opens again with its content', async () => {
 			await separateWindow.close();
 			await rightColumn.expectOpenTabs(['Console']);
-			await rightColumn.pickFromOpenViewMenu('Session');
+			await rightColumn.pickFromViewsMenu('Session');
 			await rightColumn.expectActiveTab('Session');
 			await expect(rightColumn.column.locator(VARIABLES_EMPTY_MESSAGE)).toBeVisible();
 		});

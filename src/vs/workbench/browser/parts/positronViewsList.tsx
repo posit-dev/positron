@@ -6,61 +6,71 @@
 import './media/positronViewsList.css';
 
 // React.
-import { MutableRefObject } from 'react';
+import { CSSProperties, MutableRefObject } from 'react';
 
 // Other dependencies.
+import { asCSSUrl } from '../../../base/browser/cssValue.js';
 import { PositronReactRenderer } from '../../../base/browser/positronReactRenderer.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../base/common/themables.js';
 import { URI } from '../../../base/common/uri.js';
 import { localize } from '../../../nls.js';
+import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../common/views.js';
+import { AI_ENABLED_KEY, isAIEnabled } from '../../services/positronNewUI/common/newUISetup.js';
+import { groupViewsMenuItems, ViewsMenuItem } from '../../services/positronNewUI/common/newUIViewsMenuGroups.js';
 import { keepWheelFromWorkbench } from '../positronWorkbenchWheel.js';
-import { RowIcon } from './sidebar/positronNewUI/newUIViewList.js';
 import { useListArrowKeys } from './sidebar/positronNewUI/useListArrowKeys.js';
 
+/** Draws a view group's icon. Extensions give a URI, drawn as a mask in the text color. */
+const RowIcon = ({ icon }: { icon: ThemeIcon | URI | undefined }) => {
+	if (ThemeIcon.isThemeIcon(icon)) {
+		return <span aria-hidden='true' className={`positron-new-ui-row-icon ${ThemeIcon.asClassName(icon)}`} />;
+	}
+	if (URI.isUri(icon)) {
+		const url = asCSSUrl(icon);
+		const style: CSSProperties = { maskImage: url, WebkitMaskImage: url };
+		return <span aria-hidden='true' className='positron-new-ui-row-icon uri-icon' style={style} />;
+	}
+	return <span aria-hidden='true' className='positron-new-ui-row-icon' />;
+};
+
 /** A row for one view group. */
-export interface PositronViewsListRow {
-	readonly id: string;
-	readonly title: string;
+export interface PositronViewsListRow extends ViewsMenuItem {
 	readonly icon: ThemeIcon | URI | undefined;
-	/** Whether Positron ships the view group, as opposed to an extension the user installed. */
-	readonly builtIn: boolean;
 }
 
 interface PositronViewsListProps {
 	readonly rows: readonly PositronViewsListRow[];
+	/** Whether AI features are on. Posit Assistant's row shows only while they are. */
+	readonly aiEnabled: boolean;
 	/** Opens a row's view group. */
 	readonly onOpenRow: (id: string) => void;
 	/** Receives the row that is the Tab stop, so the part can focus the list. */
 	readonly tabStopRef?: MutableRefObject<HTMLButtonElement | null>;
 }
 
-const BUILT_IN_HEADING_ID = 'positron-views-list-built-in';
-const EXTENSIONS_HEADING_ID = 'positron-views-list-extensions';
-
 /**
  * The list a part shows when none of its view groups is open. It has one row for each view group
- * the part can show, with Positron's own view groups first and the ones from extensions after.
- * A click, Enter, or Space on a row opens its view group.
+ * the part can show, in the same groups as the Views menu. A click, Enter, or Space on a row opens
+ * its view group.
  *
  * The list is one Tab stop: Tab lands on the first row, and Up, Down, Home, and End move between
- * rows, across both sections.
+ * rows, across all groups.
  */
-export const PositronViewsList = ({ rows, onOpenRow, tabStopRef }: PositronViewsListProps) => {
-	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(rows.length);
+export const PositronViewsList = ({ rows, aiEnabled, onOpenRow, tabStopRef }: PositronViewsListProps) => {
+	const groups = groupViewsMenuItems(rows, aiEnabled);
+	let firstIndex = 0;
+	const sections = groups.map(group => {
+		const section = { headingId: `positron-views-list-${group.id}`, heading: group.label, rows: group.items, firstIndex };
+		firstIndex += group.items.length;
+		return section;
+	});
+	const { rowRef, onKeyDown } = useListArrowKeys<HTMLButtonElement>(firstIndex);
 
-	if (rows.length === 0) {
+	if (firstIndex === 0) {
 		return <div className='empty-pane-message'>{localize('positron.newUI.emptyPane', "No views to show")}</div>;
 	}
-
-	// Sections keep the rows' order, so a row's place in `rows` is also its place among the
-	// buttons on the page.
-	const builtIn = rows.filter(row => row.builtIn);
-	const sections = [
-		{ headingId: BUILT_IN_HEADING_ID, heading: localize('positron.newUI.viewsList.builtIn', "Built In"), rows: builtIn, firstIndex: 0 },
-		{ headingId: EXTENSIONS_HEADING_ID, heading: localize('positron.newUI.viewsList.fromExtensions', "From Extensions"), rows: rows.filter(row => !row.builtIn), firstIndex: builtIn.length },
-	].filter(section => section.rows.length > 0);
 
 	return (
 		// The wrapper is not a control. It passes arrow keys on to the focused row, and keeps
@@ -102,15 +112,20 @@ export const PositronViewsList = ({ rows, onOpenRow, tabStopRef }: PositronViews
 };
 
 /**
- * Orders view group rows as a tab row orders its tabs. A view group the tab row does not list
- * goes last.
+ * The view groups a part can show that have views to show.
+ * @param viewDescriptorService The view descriptor service.
+ * @param location The part's location.
  */
-export function orderViewsListRows(rows: readonly PositronViewsListRow[], tabOrder: readonly string[]): PositronViewsListRow[] {
-	const place = (row: PositronViewsListRow) => {
-		const index = tabOrder.indexOf(row.id);
-		return index === -1 ? tabOrder.length : index;
-	};
-	return [...rows].sort((a, b) => place(a) - place(b));
+export function positronViewsListRows(viewDescriptorService: IViewDescriptorService, location: ViewContainerLocation): PositronViewsListRow[] {
+	const rows: PositronViewsListRow[] = [];
+	for (const container of viewDescriptorService.getViewContainersByLocation(location)) {
+		const model = viewDescriptorService.getViewContainerModel(container);
+		// A view group with no views to show has no tab either.
+		if (model.activeViewDescriptors.length > 0) {
+			rows.push({ id: container.id, title: model.title, icon: model.icon, fromExtension: !!container.extensionId });
+		}
+	}
+	return rows;
 }
 
 /**
@@ -124,20 +139,24 @@ export class PositronViewsListView extends Disposable {
 	/**
 	 * @param container The element to draw the list in.
 	 * @param _location The part's location. Its view groups get the rows.
-	 * @param _getTabOrder Gets the ids of the part's view groups in tab row order.
 	 * @param _openGroup Opens a view group and focuses it.
 	 */
 	constructor(
 		container: HTMLElement,
 		private readonly _location: ViewContainerLocation,
-		private readonly _getTabOrder: () => readonly string[],
 		private readonly _openGroup: (id: string) => void,
 		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
 	) {
 		super();
 		this._renderer = this._register(new PositronReactRenderer(container));
 		this._register(this._viewDescriptorService.onDidChangeViewContainers(() => this.render()));
 		this._register(this._viewDescriptorService.onDidChangeContainerLocation(() => this.render()));
+		this._register(this._configurationService.onDidChangeConfiguration(e => {
+			if (e.affectsConfiguration(AI_ENABLED_KEY)) {
+				this.render();
+			}
+		}));
 		this.render();
 	}
 
@@ -146,20 +165,7 @@ export class PositronViewsListView extends Disposable {
 		this._tabStopRef.current?.focus();
 	}
 
-	/** The part's view groups that have views to show, in tab row order. */
-	rows(): PositronViewsListRow[] {
-		const rows: PositronViewsListRow[] = [];
-		for (const container of this._viewDescriptorService.getViewContainersByLocation(this._location)) {
-			const model = this._viewDescriptorService.getViewContainerModel(container);
-			// A view group with no views to show has no tab either.
-			if (model.activeViewDescriptors.length > 0) {
-				rows.push({ id: container.id, title: model.title, icon: model.icon, builtIn: !container.extensionId });
-			}
-		}
-		return orderViewsListRows(rows, this._getTabOrder());
-	}
-
-	/** Draws the list again. The part calls this when its tab order changes. */
+	/** Draws the list again. */
 	render(): void {
 		this._modelListeners.clear();
 		for (const container of this._viewDescriptorService.getViewContainersByLocation(this._location)) {
@@ -169,7 +175,8 @@ export class PositronViewsListView extends Disposable {
 		}
 		this._renderer.render(
 			<PositronViewsList
-				rows={this.rows()}
+				aiEnabled={isAIEnabled(this._configurationService)}
+				rows={positronViewsListRows(this._viewDescriptorService, this._location)}
 				tabStopRef={this._tabStopRef}
 				onOpenRow={this._openGroup}
 			/>

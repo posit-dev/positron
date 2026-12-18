@@ -35,6 +35,7 @@ import { IPaneCompositePartService } from '../../panecomposite/browser/panecompo
 import { PaneCompositeBar } from '../../../browser/parts/paneCompositeBar.js';
 import { isNewUIEnabled } from '../../positronNewUI/common/newUIStartup.js';
 import { positronHostedViewGroups } from '../../positronNewUI/browser/newUIHostedViewGroups.js';
+import { positronRightColumnGroups } from '../../positronNewUI/browser/newUIRightColumnGroups.js';
 // --- End Positron ---
 import { ICommandActionTitle, ILocalizedString } from '../../../../platform/action/common/action.js';
 import { IEditorService } from '../../editor/common/editorService.js';
@@ -91,6 +92,8 @@ export class ViewsService extends Disposable implements IViewsService {
 		// --- Start Positron ---
 		// A view group in an editor tab shows and hides with that tab, not with a part.
 		this._register(positronHostedViewGroups.onDidChangeVisibility(e => this._onDidChangeViewContainerVisibility.fire({ id: e.groupId, visible: e.visible, location: ViewContainerLocation.AuxiliaryBar })));
+		// A view group in a right column tab group shows and hides with its group.
+		this._register(positronRightColumnGroups.onDidChangeVisibility(e => this._onDidChangeViewContainerVisibility.fire({ id: e.groupId, visible: e.visible, location: ViewContainerLocation.AuxiliaryBar })));
 		// --- End Positron ---
 
 		this.focusedViewContextKey = FocusedViewContext.bindTo(contextKeyService);
@@ -221,6 +224,10 @@ export class ViewsService extends Disposable implements IViewsService {
 		if (positronHostedViewGroups.isHosted(id)) {
 			return positronHostedViewGroups.isVisible(id);
 		}
+		// Several right column tab groups can be on screen at once.
+		if (positronRightColumnGroups.isGrouped(id)) {
+			return positronRightColumnGroups.isVisible(id);
+		}
 		// --- End Positron ---
 
 		const viewContainerLocation = this.viewDescriptorService.getViewContainerLocation(viewContainer);
@@ -272,7 +279,11 @@ export class ViewsService extends Disposable implements IViewsService {
 		const viewContainer = this.viewDescriptorService.getViewContainerById(id);
 		if (viewContainer) {
 			const viewContainerLocation = this.viewDescriptorService.getViewContainerLocation(viewContainer);
-			const isActive = viewContainerLocation !== null && this.paneCompositeService.getActivePaneComposite(viewContainerLocation);
+			// --- Start Positron ---
+			// A view group in a right column tab group is active while it is on screen.
+			// const isActive = viewContainerLocation !== null && this.paneCompositeService.getActivePaneComposite(viewContainerLocation);
+			const isActive = viewContainerLocation !== null && (positronRightColumnGroups.isGrouped(id) ? positronRightColumnGroups.isVisible(id) : this.paneCompositeService.getActivePaneComposite(viewContainerLocation));
+			// --- End Positron ---
 			if (viewContainerLocation !== null) {
 				return isActive ? this.layoutService.setPartHidden(true, this.paneCompositeService.getPartId(viewContainerLocation)) : undefined;
 			}
@@ -362,6 +373,9 @@ export class ViewsService extends Disposable implements IViewsService {
 						// if (location === ViewContainerLocation.Sidebar) {
 						if (positronHostedViewGroups.isHosted(viewContainer.id)) {
 							positronHostedViewGroups.host?.close(viewContainer.id);
+						} else if (positronRightColumnGroups.isGrouped(viewContainer.id)) {
+							// In a right column tab group, closing a view group's only view closes its tab.
+							positronRightColumnGroups.host?.close(viewContainer.id);
 						} else if (location === ViewContainerLocation.Sidebar) {
 							// --- End Positron ---
 							this.layoutService.setPartHidden(true, Parts.SIDEBAR_PART);
@@ -404,6 +418,10 @@ export class ViewsService extends Disposable implements IViewsService {
 		// while its tab is visible.
 		if (positronHostedViewGroups.isHosted(viewContainer.id)) {
 			return positronHostedViewGroups.isVisible(viewContainer.id) ? this.viewPaneContainers.get(viewContainer.id) ?? null : null;
+		}
+		// A view group in a right column tab group is active while it is on screen.
+		if (positronRightColumnGroups.isGrouped(viewContainer.id)) {
+			return positronRightColumnGroups.isVisible(viewContainer.id) ? this.viewPaneContainers.get(viewContainer.id) ?? null : null;
 		}
 		// --- End Positron ---
 

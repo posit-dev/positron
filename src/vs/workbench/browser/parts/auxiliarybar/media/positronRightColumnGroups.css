@@ -1,0 +1,324 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * The right column's tab groups, with the New UI on. Each group draws its own tab row, so the
+ * part's title row, which holds the one tab row of a column without groups, is hidden. The part
+ * still creates it, because the part's composite bar keeps the saved list of open tabs.
+ */
+.monaco-workbench .part.auxiliarybar.positron-has-rc-groups > .title {
+	display: none;
+}
+
+.monaco-workbench .part.auxiliarybar.positron-has-rc-groups > .content > .composite {
+	display: none;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+}
+
+/* The tab row, and the shown view group's own actions after it. Matches HEADER_HEIGHT. */
+.monaco-workbench .part.auxiliarybar .positron-rc-group-header {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	box-sizing: border-box;
+	height: 35px;
+	background-color: var(--vscode-editorGroupHeader-tabsBackground);
+	border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder, transparent);
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-tabs {
+	display: flex;
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions {
+	display: flex;
+	flex: 1 0 auto;
+	justify-content: flex-end;
+	padding: 0 4px 0 8px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-body {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+/* A tab's layout. Its colors and size depend on whether Modern UI is on. */
+.monaco-workbench .part.auxiliarybar .positron-rc-tab {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	box-sizing: border-box;
+	gap: 6px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+/* With Modern UI off, right column tabs look like editor tabs, as the tabs of a column without groups do. */
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab {
+	height: 35px;
+	padding: 0 4px 0 10px;
+	border-right: 1px solid var(--vscode-tab-border, transparent);
+	background-color: var(--vscode-tab-inactiveBackground);
+	color: var(--vscode-tab-inactiveForeground);
+	font-size: 13px;
+}
+
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab:hover:not(.checked) {
+	background-color: var(--vscode-tab-hoverBackground, var(--vscode-tab-inactiveBackground));
+	color: var(--vscode-tab-hoverForeground, var(--vscode-tab-inactiveForeground));
+}
+
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked {
+	background-color: var(--vscode-tab-activeBackground);
+	color: var(--vscode-tab-activeForeground);
+	box-shadow: inset 0 1px 0 var(--vscode-tab-activeBorderTop, transparent);
+}
+
+.monaco-workbench:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.monaco-workbench.hc-black:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked,
+.monaco-workbench.hc-light:not(.modern-ui-tabs) .part.auxiliarybar .positron-rc-tab.checked {
+	outline: 1px solid var(--vscode-contrastActiveBorder);
+	outline-offset: -1px;
+}
+
+/*
+ * With Modern UI on, the shared Modern UI tab styles draw the tabs, through the
+ * modern-ui-editor-tab classes. The tab's painted shape sits behind its icon and close button.
+ * The connected style joins the shown tab to the group's content, so both use the column's
+ * background.
+ */
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group {
+	--modern-ui-connected-tab-surface: var(--vscode-sideBar-background);
+}
+
+/* The shared Pill rules paint a shown tab in a group, so connected tabs point their colors at the surface. */
+.monaco-workbench.modern-ui-tabs.modern-ui-connected-editor-tabs .part.auxiliarybar .positron-rc-group-header {
+	--modern-ui-editor-tab-active-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-unfocused-active-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-active-hover-background: var(--modern-ui-connected-tab-surface);
+	--modern-ui-editor-tab-unfocused-active-hover-background: var(--modern-ui-connected-tab-surface);
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab {
+	position: relative;
+	gap: 4px;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab > :is(.positron-tab-icon, .positron-tab-close) {
+	position: relative;
+	z-index: 2;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-tab:focus {
+	outline: none;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header {
+	align-items: flex-end;
+	border-bottom: none;
+}
+
+.monaco-workbench.modern-ui-tabs .part.auxiliarybar .positron-rc-group-header > :is(.positron-rc-group-actions, .positron-rc-group-global-actions) {
+	align-self: center;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-icon {
+	flex-shrink: 0;
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+	color: inherit;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-icon.uri-icon {
+	background-color: currentColor;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	mask-position: center;
+	-webkit-mask-size: 16px;
+	mask-size: 16px;
+}
+
+/* The close button always takes up its space, so a tab keeps its width when it shows and hides. */
+.monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-close {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 4px;
+	font-size: 16px;
+	color: inherit;
+	cursor: pointer;
+	visibility: hidden;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab.checked > .positron-tab-close,
+.monaco-workbench .part.auxiliarybar .positron-rc-tab:hover > .positron-tab-close,
+.monaco-workbench .part.auxiliarybar .positron-rc-tab:focus-within > .positron-tab-close {
+	visibility: visible;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-close:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab > .positron-tab-close:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-global-actions {
+	display: flex;
+	flex-shrink: 0;
+	padding-right: 4px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-global-actions:empty {
+	display: none;
+}
+
+/* Where a dragged tab will land: the tab row, the middle of the group, or one of its edges. */
+.monaco-workbench .part.auxiliarybar .positron-rc-group {
+	position: relative;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay {
+	position: absolute;
+	display: none;
+	z-index: 10;
+	pointer-events: none;
+	background-color: var(--vscode-editorGroup-dropBackground);
+	outline: 1px dashed var(--vscode-editorGroup-dropIntoPromptBorder, transparent);
+	outline-offset: -1px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.shown {
+	display: block;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.tabs {
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 35px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.center {
+	top: 35px;
+	left: 0;
+	right: 0;
+	bottom: 0;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.edge-up {
+	top: 35px;
+	left: 0;
+	right: 0;
+	height: calc((100% - 35px) / 2);
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.edge-down {
+	bottom: 0;
+	left: 0;
+	right: 0;
+	height: calc((100% - 35px) / 2);
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.edge-left {
+	top: 35px;
+	left: 0;
+	bottom: 0;
+	width: 50%;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-drop-overlay.edge-right {
+	top: 35px;
+	right: 0;
+	bottom: 0;
+	width: 50%;
+}
+
+/* With labels off, a tab shows its icon only. */
+.monaco-workbench .part.auxiliarybar .positron-rc-tab.icon > .positron-rc-tab-label {
+	display: none;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-tab.icon {
+	padding: 0 2px 0 8px;
+	gap: 2px;
+}
+
+/*
+ * A view group fills its group's body. The part's own rule for this matches only a composite in
+ * the part's content element.
+ */
+.monaco-workbench .part.auxiliarybar .positron-rc-group-body > .composite {
+	position: absolute;
+	inset: 0;
+}
+
+/* A view group's own progress bar, over the top edge of its content. */
+
+.monaco-workbench .part.auxiliarybar .composite > .positron-rc-progress {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 2px;
+	z-index: 5;
+	pointer-events: none;
+}
+
+/*
+ * Run and Debug's start button and configuration picker, on one line. Upstream lays them out only
+ * in a part's title (debugViewlet.css), and a group's actions are not in one.
+ */
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item {
+	display: flex;
+	align-items: center;
+	line-height: 20px;
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.monaco-workbench.mac .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item {
+	border-radius: 5px;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item .codicon {
+	line-height: inherit;
+	flex-shrink: 0;
+}
+
+.monaco-workbench .part.auxiliarybar .positron-rc-group-actions .start-debug-action-item .codicon-debug-start {
+	width: 18px;
+	height: 22px;
+	padding-left: 2px;
+	padding-right: 1px;
+	margin-left: 1px;
+	border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
+}

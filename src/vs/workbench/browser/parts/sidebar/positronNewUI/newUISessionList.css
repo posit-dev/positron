@@ -1,0 +1,229 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.positron-session-list {
+	width: 100%;
+	height: 100%;
+}
+
+.positron-session-list .positron-session-list-folder,
+.positron-session-list .positron-session-list-group,
+.positron-session-list .positron-session-list-session,
+.positron-session-list .positron-session-list-action {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 100%;
+	min-width: 0;
+	padding-right: 4px;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.positron-session-list .positron-session-list-folder-name,
+.positron-session-list .positron-session-list-session-name,
+.positron-session-list .positron-session-list-action-label {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.positron-session-list .positron-session-list-folder-name {
+	font-weight: 600;
+}
+
+/* The running count shows only while the folder is folded. */
+.positron-session-list .positron-session-list-folder-count {
+	display: none;
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+}
+
+.positron-session-list .monaco-list-row[aria-expanded='false'] .positron-session-list-folder-count:not(:empty) {
+	display: inline;
+}
+
+/* A button on a row: the folder's "..." button, and a session's Restart and Details buttons. */
+.positron-session-list .positron-session-list-row-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+}
+
+.positron-session-list .positron-session-list-row-button:hover {
+	background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+/* The "..." button shows on hover and while the folder line has keyboard focus. */
+.positron-session-list .positron-session-list-folder-menu {
+	margin: 0 0 0 auto;
+	visibility: hidden;
+}
+
+.positron-session-list .positron-session-list-folder-menu[hidden] {
+	display: none;
+}
+
+.positron-session-list .monaco-list-row:hover .positron-session-list-folder-menu,
+.positron-session-list .monaco-list-row.focused .positron-session-list-folder-menu {
+	visibility: visible;
+}
+
+/* A session's "..." button shows on the selected row, on hover, and while the row has keyboard focus. */
+.positron-session-list .positron-session-list-session-actions {
+	display: flex;
+	flex-shrink: 0;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.positron-session-list .positron-session-list-session-actions > .positron-session-list-row-button {
+	display: none;
+}
+
+.positron-session-list .monaco-list-row.selected .positron-session-list-session-actions > .positron-session-list-session-menu,
+.positron-session-list .monaco-list-row:hover .positron-session-list-session-actions > .positron-session-list-session-menu,
+.positron-session-list .monaco-list-row.focused .positron-session-list-session-actions > .positron-session-list-session-menu {
+	display: flex;
+}
+
+/* The selected kernel of a notebook that is open with no session. */
+.positron-session-list .positron-session-list-notebook-kernel {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+}
+
+.positron-session-list .positron-session-list-group {
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+/* With Modern UI on, the label takes the case and size Modern UI gives view headers. */
+.modern-ui .positron-session-list .positron-session-list-group {
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-fontSize-label1);
+	text-transform: capitalize;
+}
+
+.modern-ui.modern-ui-uppercase-view-headers .positron-session-list .positron-session-list-group {
+	text-transform: uppercase;
+}
+
+/* A folder's trust row: the message, then "Manage". The list sets each row's line height to its height, so each line sets its own. */
+.positron-session-list .positron-session-list-trust {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	height: 100%;
+	min-width: 0;
+	padding-right: 4px;
+	overflow: hidden;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.positron-session-list .positron-session-list-trust > span {
+	overflow: hidden;
+	line-height: 16px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.positron-session-list .positron-session-list-trust-message {
+	color: var(--vscode-descriptionForeground);
+}
+
+/* Underlined text, not the link color: the link color is under 4.5:1 on the side bar in Positron Light. */
+.positron-session-list .positron-session-list-trust-manage {
+	color: var(--vscode-foreground);
+	text-decoration: underline;
+}
+
+/* The state dot of a session row and its details card. The row's accessible name says the state in words. */
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state {
+	flex-shrink: 0;
+	box-sizing: border-box;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background-color: var(--vscode-descriptionForeground);
+}
+
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.idle {
+	background-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+}
+
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.busy {
+	background-color: var(--vscode-charts-yellow);
+}
+
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.offline {
+	background-color: var(--vscode-errorForeground);
+}
+
+:is(.positron-session-list, .positron-session-card) .positron-session-list-state.exited {
+	border: 1px solid var(--vscode-descriptionForeground);
+	background-color: transparent;
+}
+
+.positron-session-list .positron-session-list-action {
+	color: var(--vscode-descriptionForeground);
+}
+
+.positron-session-list .positron-session-list-action-icon {
+	flex-shrink: 0;
+}
+
+/* Add Folder and Open Folder have no arrow space, so their icon lines up with a folder's arrow. */
+.positron-session-list .monaco-tl-row:has(> .monaco-tl-contents > .positron-session-list-action.top-level) > .monaco-tl-twistie {
+	width: 0;
+	padding-right: 0;
+}
+
+/* The session details card, shown in a hover beside a session row. */
+.positron-session-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 180px;
+}
+
+.positron-session-card-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.positron-session-card-name {
+	font-weight: 600;
+}
+
+.positron-session-card-state,
+.positron-session-card-line {
+	color: var(--vscode-descriptionForeground);
+}
+
+.positron-session-card-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}

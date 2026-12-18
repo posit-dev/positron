@@ -7,8 +7,9 @@
  * The title bar drags the window. Controls in it must opt out, and sit above
  * the drag region, or they get no clicks.
  */
-.monaco-workbench .part.titlebar .positron-title-bar-navigation,
-.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
+.monaco-workbench .part.titlebar .positron-title-bar-left,
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette-container,
+.monaco-workbench .part.titlebar .positron-title-bar-views {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
@@ -17,36 +18,101 @@
 	-webkit-app-region: no-drag;
 }
 
-/* After the window buttons, the app icon, and the menu, which are added to the left element later. */
-.monaco-workbench .part.titlebar .positron-title-bar-navigation {
+/* After the window buttons and the app icon, and before the menu bar. */
+.monaco-workbench .part.titlebar .positron-title-bar-left {
 	order: 1;
+	gap: 4px;
 	margin-left: 8px;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-navigation {
+	display: flex;
+	align-items: center;
 }
 
 /*
  * macOS draws its window buttons over the left end of the title bar, and the title bar
  * leaves no room for them. In full screen there are no window buttons.
  */
-.monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar .positron-title-bar-navigation {
+.monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar .positron-title-bar-left {
 	margin-left: 78px;
 }
 
-/* The left column shows the folder name. The element stays, so the title bar lays out as before. */
+/* The left column shows the folder name, and the Command Palette button takes the middle. */
 .monaco-workbench .part.titlebar > .positron-new-ui-title-bar > .titlebar-center > .window-title {
-	visibility: hidden;
+	display: none;
 }
 
-.monaco-workbench .part.titlebar .positron-title-bar-session-picker {
+/* The middle can shrink, so the button's label is cut short in a narrow window. */
+.monaco-workbench .part.titlebar > .positron-new-ui-title-bar > .titlebar-center {
+	overflow: hidden;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette-container {
+	min-width: 0;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	box-sizing: border-box;
+	width: 240px;
+	max-width: 100%;
+	min-width: 0;
+	height: 22px;
+	margin: 0;
+	padding: 0 8px;
+	border: 1px solid var(--vscode-commandCenter-border);
+	border-radius: 6px;
+	background-color: var(--vscode-commandCenter-background);
+	color: var(--vscode-commandCenter-foreground);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette:hover {
+	background-color: var(--vscode-commandCenter-activeBackground);
+	color: var(--vscode-commandCenter-activeForeground);
+	border-color: var(--vscode-commandCenter-activeBorder);
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette-icon {
+	flex-shrink: 0;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-command-palette-shortcut {
+	flex-shrink: 0;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+}
+
+.monaco-workbench .part.titlebar .positron-title-bar-views {
 	margin-left: auto;
 	margin-right: 8px;
 }
 
-/* On macOS the layout buttons are shifted 8px to the left, which would use up the picker's margin. */
-.monaco-workbench.mac:not(.web) .part.titlebar .positron-title-bar-session-picker {
+/* On macOS the layout buttons are shifted 8px to the left, which would use up the Views button's margin. */
+.monaco-workbench.mac:not(.web) .part.titlebar .positron-title-bar-views {
 	margin-right: 16px;
 }
 
-/* The picker takes the free space on its left, so the layout buttons sit right after it. */
-.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-session-picker + .action-toolbar-container {
+/* The Views button takes the free space on its left, so the layout buttons sit right after it. */
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-right > .positron-title-bar-views + .action-toolbar-container {
 	margin-left: 0;
 }

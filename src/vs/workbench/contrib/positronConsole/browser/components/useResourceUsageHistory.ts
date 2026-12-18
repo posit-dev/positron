@@ -11,22 +11,21 @@ import { DisposableStore, IDisposable, MutableDisposable } from '../../../../../
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { ILanguageRuntimeResourceUsage } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { IPositronConsoleInstance } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { MAX_RESOURCE_USAGE_HISTORY } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
 
 /**
- * A hook that tracks the CPU/memory resource usage history for a console
- * instance's session. It loads any persisted history from the resource usage
+ * A hook that tracks the CPU/memory resource usage history for a session. It
+ * loads any persisted history from the resource usage
  * history service and then appends live updates as they arrive from the
  * session, capping the buffer at {@link MAX_RESOURCE_USAGE_HISTORY} points.
  *
- * The history resets whenever the instance changes.
+ * The history resets whenever the session id changes.
  *
- * @param instance The console instance to track, or undefined for none.
+ * @param sessionId The id of the session to track, or undefined for none.
  * @returns The resource usage history, oldest first.
  */
 export function useResourceUsageHistory(
-	instance: IPositronConsoleInstance | undefined
+	sessionId: string | undefined
 ): ILanguageRuntimeResourceUsage[] {
 	// Context hooks.
 	const services = usePositronReactServicesContext();
@@ -35,11 +34,11 @@ export function useResourceUsageHistory(
 	const [resourceUsageHistory, setResourceUsageHistory] = useState<ILanguageRuntimeResourceUsage[]>([]);
 
 	useEffect(() => {
-		// Reset history when the tracked instance changes.
+		// Reset history when the tracked session changes.
 		setResourceUsageHistory([]);
 
-		// Nothing to track without an instance.
-		if (!instance) {
+		// Nothing to track without a session.
+		if (!sessionId) {
 			return;
 		}
 
@@ -64,7 +63,7 @@ export function useResourceUsageHistory(
 		};
 
 		// Load historical resource usage data from the service.
-		services.resourceUsageHistoryService.getHistory(instance.sessionId).then(history => {
+		services.resourceUsageHistoryService.getHistory(sessionId).then(history => {
 			if (!cancelled && history.length > 0) {
 				setResourceUsageHistory(history);
 			}
@@ -72,7 +71,7 @@ export function useResourceUsageHistory(
 
 		// Add the resource usage listener to the session if it exists; otherwise
 		// wait for the session to start.
-		const session = services.runtimeSessionService.getSession(instance.sessionId);
+		const session = services.runtimeSessionService.getSession(sessionId);
 		if (session) {
 			disposableStore.add(addResourceUsageListener(session));
 		} else {
@@ -80,7 +79,7 @@ export function useResourceUsageHistory(
 			const usageListener = disposableStore.add(new MutableDisposable());
 			disposableStore.add(
 				services.runtimeSessionService.onDidStartRuntime(e => {
-					if (e.sessionId === instance.sessionId) {
+					if (e.sessionId === sessionId) {
 						usageListener.value = addResourceUsageListener(e);
 					}
 				})
@@ -92,7 +91,7 @@ export function useResourceUsageHistory(
 			cancelled = true;
 			disposableStore.dispose();
 		};
-	}, [services.resourceUsageHistoryService, services.runtimeSessionService, instance]);
+	}, [services.resourceUsageHistoryService, services.runtimeSessionService, sessionId]);
 
 	return resourceUsageHistory;
 }

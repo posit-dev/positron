@@ -10,6 +10,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { PositronConsoleActiveHasSessionContext, PositronConsoleActiveSessionModeContext, PositronConsoleFocused, PositronConsoleInstanceCountContext } from '../../../common/contextkeys.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 import { LanguageRuntimeSessionMode } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { CONSOLE_TABS_ENABLED_SETTING_ID, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { LANGUAGE_RUNTIME_RENAME_ACTIVE_SESSION_ID } from '../../languageRuntime/browser/languageRuntimeActions.js';
@@ -54,11 +55,13 @@ export class SwitchConsoleAction extends Action2 {
 				group: 'navigation',
 				order: 0,
 				// Shown while two or more consoles are open and the tab list is off. The tab list
-				// repeats this rule in consoleTabListVisible in positronConsoleState.tsx.
+				// repeats this rule in consoleTabListVisible in positronConsoleState.tsx. With the
+				// New UI on, the side bar's session list switches consoles instead.
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
 					consoleTabsEnabled.negate(),
-					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 1)
+					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 1),
+					PositronNewUIDisabledContext
 				),
 			}],
 			metadata: {

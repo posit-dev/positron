@@ -43,6 +43,7 @@ import { PositronToggleTopActionBarVisibilityAction } from '../parts/positronTop
 import { PositronTopActionBarVisibleContext } from '../../common/contextkeys.js';  // eslint-disable-line no-duplicate-imports
 import { positronCustomLayoutOptions } from '../../services/positronLayout/browser/positronCustomViews.js';
 import { PositronNewUIDisabledContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
+import { PositronTitleBarSideBarToggleMenu } from '../../services/positronNewUI/common/newUIMenus.js';
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
 import { filterActivityBarToggle } from '../../services/positronNewUI/common/newUIActivityBar.js';
 // --- End Positron ---
@@ -376,16 +377,50 @@ MenuRegistry.appendMenuItems([
 				icon: panelLeftOffIcon,
 				toggled: { condition: SideBarVisibleContext, icon: panelLeftIcon }
 			},
+			// --- Start Positron ---
+			// With the New UI on, this button shows at the left end of the title bar instead, next to the side bar.
+			// when: ContextKeyExpr.and(
+			// 	IsAuxiliaryWindowContext.negate(),
+			// 	ContextKeyExpr.or(
+			// 		ContextKeyExpr.equals('config.workbench.layoutControl.type', 'toggles'),
+			// 		ContextKeyExpr.equals('config.workbench.layoutControl.type', 'both')),
+			// 	ContextKeyExpr.equals('config.workbench.sideBar.location', 'left')
+			// ),
 			when: ContextKeyExpr.and(
 				IsAuxiliaryWindowContext.negate(),
 				ContextKeyExpr.or(
 					ContextKeyExpr.equals('config.workbench.layoutControl.type', 'toggles'),
 					ContextKeyExpr.equals('config.workbench.layoutControl.type', 'both')),
-				ContextKeyExpr.equals('config.workbench.sideBar.location', 'left')
+				ContextKeyExpr.equals('config.workbench.sideBar.location', 'left'),
+				PositronNewUIDisabledContext
 			),
+			// --- End Positron ---
 			order: 0
 		}
 	}, {
+		// --- Start Positron ---
+		// The same button at the left end of the New UI title bar. The right toolbar
+		// skips all of its items when layout controls are off, so this one checks that itself.
+		id: PositronTitleBarSideBarToggleMenu,
+		item: {
+			group: 'navigation',
+			command: {
+				id: ToggleSidebarVisibilityAction.ID,
+				title: localize('toggleSideBar', "Toggle Primary Side Bar"),
+				icon: panelLeftOffIcon,
+				toggled: { condition: SideBarVisibleContext, icon: panelLeftIcon }
+			},
+			when: ContextKeyExpr.and(
+				IsAuxiliaryWindowContext.negate(),
+				ContextKeyExpr.equals('config.workbench.layoutControl.enabled', true),
+				ContextKeyExpr.or(
+					ContextKeyExpr.equals('config.workbench.layoutControl.type', 'toggles'),
+					ContextKeyExpr.equals('config.workbench.layoutControl.type', 'both')),
+				ContextKeyExpr.equals('config.workbench.sideBar.location', 'left')
+			),
+		}
+	}, {
+		// --- End Positron ---
 		id: MenuId.LayoutControlMenu,
 		item: {
 			group: 'navigation',

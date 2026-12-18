@@ -31,6 +31,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { LANGUAGE_ORDER_KEY } from '../../../../services/languageRuntime/common/languageOrder.js';
 import { AGENT_SESSIONS_ENABLED_KEY } from '../../../positronAssistant/common/positronAIConfigurationKeys.js';
+import { setNewUIEnabled } from '../../../../services/positronNewUI/common/newUIStartup.js';
 
 function setLanguageOrder(configurationService: IConfigurationService, order: string[]): void {
 	(configurationService as TestConfigurationService).setUserConfiguration(LANGUAGE_ORDER_KEY, order);
@@ -309,6 +310,14 @@ describe('selectNewLanguageRuntime', () => {
 			expect(pick.title).toBe('Start New Interpreter Session');
 			pick.cancel(QuickInputHideReason.Gesture);
 			await promise2;
+		});
+
+		it('shows no title for an empty options.title', async () => {
+			const promise = runPicker({ title: '' });
+			await waitUntilOpened();
+			expect(pick.title).toBe('');
+			pick.cancel(QuickInputHideReason.Gesture);
+			await promise;
 		});
 	});
 
@@ -977,6 +986,19 @@ describe('selectNewLanguageRuntime', () => {
 			});
 		});
 
+		it('shows options.placeholder once rows are listed, and the discovering text before', async () => {
+			const runtimeService = ctx.get(ILanguageRuntimeService);
+			runtimeService.setStartupPhase(RuntimeStartupPhase.Discovering);
+			await registerRuntime(makeRuntime({ runtimeId: 'py-1' }));
+
+			await withOpenPicker({ placeholder: 'Search interpreters' }, async () => {
+				const discovering = pick.placeholder;
+				runtimeService.setStartupPhase(RuntimeStartupPhase.Complete);
+				await vi.waitFor(() => expect(pick.busy).toBe(false));
+				expect({ discovering, complete: pick.placeholder }).toEqual({ discovering: 'Discovering interpreters...', complete: 'Search interpreters' });
+			});
+		});
+
 		it('shows "No interpreters found" when discovery completes with no runtimes', async () => {
 			// beforeEach leaves the phase at Complete; register nothing.
 			await withOpenPicker(async () => {
@@ -1490,7 +1512,7 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 		return ctx.instantiationService.invokeFunction(accessor => new DuplicateActiveConsoleSessionAction().run(accessor));
 	}
 
-	function makeConsoleForegroundSession(): ILanguageRuntimeSession {
+	function makeConsoleForegroundSession(workingDirectory?: string): ILanguageRuntimeSession {
 		return stubInterface<ILanguageRuntimeSession>({
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({
 				runtimeId: 'python-runtime-1',
@@ -1501,6 +1523,7 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 				sessionId: 'console-session-1',
 				sessionMode: LanguageRuntimeSessionMode.Console,
 				notebookUri: undefined,
+				workingDirectory,
 				createdTimestamp: 0,
 				startReason: 'test',
 				owner: 'user',
@@ -1544,8 +1567,27 @@ describe('DuplicateActiveConsoleSessionAction', () => {
 			undefined,
 			{ id: SessionStartReasonId.DuplicatedConsoleSession },
 			RuntimeStartMode.Starting,
-			true
+			true,
+			// With the New UI off, no folder is passed, so the console starts in the default one.
+			undefined
 		);
+	});
+
+	it('starts the copy of a console in the same folder, with the New UI on', async () => {
+		foregroundSession = makeConsoleForegroundSession('/work/b');
+		setNewUIEnabled(true);
+		try {
+			await runAction();
+		} finally {
+			setNewUIEnabled(false);
+		}
+		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toEqual({ workingDirectory: '/work/b' });
+	});
+
+	it('setting off: starts the copy of a console in the default folder', async () => {
+		foregroundSession = makeConsoleForegroundSession('/work/b');
+		await runAction();
+		expect((startNewRuntimeSession.mock.lastCall as unknown[] | undefined)?.[7]).toBeUndefined();
 	});
 
 	it('starts a new Console session using the notebook session runtime info when the foreground session is a notebook session', async () => {

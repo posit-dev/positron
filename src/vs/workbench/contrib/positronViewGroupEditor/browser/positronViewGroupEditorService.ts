@@ -17,6 +17,7 @@ import { IExtensionService } from '../../../services/extensions/common/extension
 import { IEditorsChangeEvent, IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { IPositronViewGroupHost, IPositronViewGroupTabPlacement, positronHostedViewGroups } from '../../../services/positronNewUI/browser/newUIHostedViewGroups.js';
+import { IPositronRightColumnDropTarget, positronRightColumnGroups } from '../../../services/positronNewUI/browser/newUIRightColumnGroups.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { EditorGroupSummary, HOSTED_VIEW_GROUPS_KEY, HostedViewGroupEntry, hostedViewGroupsToRestore, parseHostedViewGroups, VIEW_ONLY_EDITOR_GROUPS_KEY, viewOnlyEditorGroups } from '../../../services/positronNewUI/common/newUIViewGroupEditors.js';
 import { PositronViewGroupEditorInput } from './positronViewGroupEditorInput.js';
@@ -50,9 +51,10 @@ export interface IPositronViewGroupEditorService {
 	/**
 	 * Moves a view group from its editor tab back to the right column and
 	 * focuses it there.
+	 * @param target The tab group and zone it was dropped on. A new group below the last focused one by default.
 	 * @returns Whether the view group is in the right column afterward.
 	 */
-	moveToRightColumn(groupId: string): Promise<boolean>;
+	moveToRightColumn(groupId: string, target?: IPositronRightColumnDropTarget): Promise<boolean>;
 
 	/**
 	 * Writes down which editor groups hold only view group tabs, for the cleanup at the
@@ -177,7 +179,7 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		return true;
 	}
 
-	async moveToRightColumn(groupId: string): Promise<boolean> {
+	async moveToRightColumn(groupId: string, target?: IPositronRightColumnDropTarget): Promise<boolean> {
 		const entry = this.hosted.get(groupId);
 		const source = positronHostedViewGroups.source;
 		if (!entry || !source) {
@@ -193,6 +195,10 @@ export class PositronViewGroupEditorService extends Disposable implements IPosit
 		// held the tab, end it here.
 		if (this.hosted.get(groupId)?.input === entry.input) {
 			entry.input.dispose();
+		}
+		// A drop on a tab group puts the tab where it was dropped.
+		if (target && positronRightColumnGroups.host?.openAt(groupId, target)) {
+			return true;
 		}
 		return !!await source.open(groupId, true);
 	}

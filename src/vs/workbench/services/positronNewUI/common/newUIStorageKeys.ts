@@ -106,15 +106,14 @@ export function buildRightColumnStartingOrder(entries: readonly StartingOrderEnt
 /**
  * The right column's starting tab order, built from the view groups
  * registered now. With the New UI on, every view group that registers into
- * the bottom panel shows in the right column, and so do a few side bar view
- * groups.
+ * the bottom panel or the side bar shows in the right column.
  */
 export function getRightColumnStartingOrder(): string[] {
 	const registry = Registry.as<IViewContainersRegistry>(ViewContainerExtensions.ViewContainersRegistry);
 	const entries: StartingOrderEntry[] = [];
 	for (const container of registry.all) {
 		const location = registry.getViewContainerLocation(container);
-		if (location !== undefined && newUIViewContainerLocation(true, container.id, location) === ViewContainerLocation.AuxiliaryBar) {
+		if (location !== undefined && newUIViewContainerLocation(true, location) === ViewContainerLocation.AuxiliaryBar) {
 			entries.push({ id: container.id, fromPanel: location === ViewContainerLocation.Panel, fromSideBar: location === ViewContainerLocation.Sidebar, order: container.order });
 		}
 	}

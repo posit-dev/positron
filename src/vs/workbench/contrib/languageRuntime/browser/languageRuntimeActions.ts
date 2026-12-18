@@ -37,6 +37,8 @@ import { createCSSRule } from '../../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../../base/browser/cssValue.js';
 import { CodeAttributionSource, IConsoleCodeAttribution } from '../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { PositronConsoleInstanceCountContext, PositronConsoleTabFocused } from '../../../common/contextkeys.js';
+import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -864,12 +866,15 @@ class PickerFocus {
  *
  * @param accessor The service accessor.
  * @param options Picker options.
- * @param options.title Title shown in the quickpick header.
+ * @param options.title Title shown in the quickpick header. An empty
+ *   string shows no header.
  * @param options.languageId Restricts the runtimes shown in the picker
  *   to the provided language id. When omitted all languages are shown.
  * @param options.currentRuntimeId Runtime id to focus when the picker
  *   opens initially. Only applied to the initial list so subsequent
  *   rebuilds don't overwrite the user's keyboard navigation.
+ * @param options.placeholder Text in the search box once the list has
+ *   rows. The search box is empty then when omitted.
  * @returns The selected runtime metadata, or undefined if the user
  *   cancelled.
  */
@@ -879,6 +884,7 @@ export const selectNewLanguageRuntime = async (
 		title?: string;
 		languageId?: string;
 		currentRuntimeId?: string;
+		placeholder?: string;
 	}): Promise<ILanguageRuntimeMetadata | undefined> => {
 	// Access services.
 	const quickInputService = accessor.get(IQuickInputService);
@@ -999,7 +1005,7 @@ export const selectNewLanguageRuntime = async (
 
 	const disposables = new DisposableStore();
 	const quickPick = disposables.add(quickInputService.createQuickPick<IQuickPickItem>({ useSeparators: true }));
-	quickPick.title = options?.title || localize('positron.languageRuntime.startSession', 'Start New Interpreter Session');
+	quickPick.title = options?.title ?? localize('positron.languageRuntime.startSession', 'Start New Interpreter Session');
 	quickPick.canSelectMany = false;
 	// Each row's detail is its interpreter path; make it searchable.
 	quickPick.matchOnDetail = true;
@@ -1021,7 +1027,7 @@ export const selectNewLanguageRuntime = async (
 		} else if (!quickPick.items.some(item => item.type !== 'separator')) {
 			quickPick.placeholder = localize('positron.languageRuntime.noInterpretersFound', "No interpreters found");
 		} else {
-			quickPick.placeholder = undefined;
+			quickPick.placeholder = options?.placeholder;
 		}
 	};
 
@@ -1194,9 +1200,11 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				group: 'navigation',
 				id: MenuId.ViewTitle,
 				order: 1,
+				// With the New UI on, the side bar's New Session row starts sessions.
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0)
+					ContextKeyExpr.greater(PositronConsoleInstanceCountContext.key, 0),
+					PositronNewUIDisabledContext
 				),
 			}],
 		});
@@ -1234,7 +1242,9 @@ export class DuplicateActiveConsoleSessionAction extends Action2 {
 				undefined,
 				{ id: SessionStartReasonId.DuplicatedConsoleSession },
 				RuntimeStartMode.Starting,
-				true
+				true,
+				// With the New UI on, the copy starts in the same folder.
+				isNewUIEnabled() ? { workingDirectory: currentSession.metadata.workingDirectory } : undefined
 			);
 		} else {
 			await runtimeSessionService.startNewRuntimeSession(
@@ -1268,9 +1278,11 @@ export class StartNewConsoleSessionAction extends Action2 {
 				group: 'navigation',
 				id: MenuId.ViewTitle,
 				order: 1,
+				// With the New UI on, the side bar's New Session row starts sessions.
 				when: ContextKeyExpr.and(
 					ContextKeyExpr.equals('view', POSITRON_CONSOLE_VIEW_ID),
-					ContextKeyExpr.equals(PositronConsoleInstanceCountContext.key, 0)
+					ContextKeyExpr.equals(PositronConsoleInstanceCountContext.key, 0),
+					PositronNewUIDisabledContext
 				),
 			}],
 			keybinding: {

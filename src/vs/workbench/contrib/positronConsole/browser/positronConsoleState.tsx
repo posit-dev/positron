@@ -11,6 +11,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { usePositronReactServicesContext } from '../../../../base/browser/positronReactRendererContext.js';
 import { usePositronConfiguration } from '../../../../base/browser/positronReactHooks.js';
 import { CONSOLE_TABS_ENABLED_SETTING_ID, IPositronConsoleInstance } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 
 /**
  * The Positron console state.
@@ -80,7 +81,8 @@ export const usePositronConsoleState = (): PositronConsoleState => {
 	// Return the Positron console state.
 	return {
 		// The Switch Console menu item in positronConsoleTabsActions.ts repeats this rule.
-		consoleTabListVisible: consoleTabsEnabled && positronConsoleInstances.length > 1,
+		// With the New UI on, the side bar's session list switches consoles instead.
+		consoleTabListVisible: !isNewUIEnabled() && consoleTabsEnabled && positronConsoleInstances.length > 1,
 		positronConsoleInstances,
 		activePositronConsoleInstance: activePositronConsoleInstance,
 	};
