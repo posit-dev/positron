@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { postOrEditComment, replaceComment, findFailure, buildRunUrl, removeDeclinedNote } from './comment.mjs';
+import { postOrEditComment, replaceComment, findFailure, buildRunUrl, removeDeclinedNote, parseAnnotations } from './comment.mjs';
 import { DECLINED_MARKER } from './lib.mjs';
 
 /** A fake GitHub that records every call and answers writes with id 99. */
@@ -133,6 +133,21 @@ test('findFailure falls back to the positron step when the builds run has none, 
 	const failure = await findFailure({ ...env, BUILDS_RUN_ID: '2' }, gh.fetchImpl);
 	assert.deepEqual(failure, { job: 'dispatch', step: 'Report the explore run', url: `${failedJob.html_url}#step:9:1` });
 	assert.equal(gh.urls.length, 2);
+});
+
+test('findFailure passes the builds annotations through to flag a lost runner', async () => {
+	const lost = { ...failedJob, id: 9, steps: [{ name: 'Build', number: 4, status: 'in_progress', conclusion: null }] };
+	const gh = fakeJobs({ 2: [lost] });
+	const failure = await findFailure({ ...env, BUILDS_RUN_ID: '2', BUILDS_ANNOTATIONS: '{"9":["The hosted runner lost communication with the server."]}' }, gh.fetchImpl);
+	assert.equal(failure.runnerLost, true);
+	assert.equal(failure.step, 'Build');
+});
+
+test('parseAnnotations reads a map and ignores anything else', () => {
+	assert.deepEqual(parseAnnotations('{"1":["x"]}'), { 1: ['x'] });
+	assert.deepEqual(parseAnnotations(''), {});
+	assert.deepEqual(parseAnnotations('not json'), {});
+	assert.deepEqual(parseAnnotations('[1]'), {});
 });
 
 test('findFailure without BUILDS_RUN_ID only reads the positron run', async () => {
