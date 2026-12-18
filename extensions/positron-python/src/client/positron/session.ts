@@ -35,7 +35,6 @@ import { ILanguageServerOutputChannel } from '../activation/types';
 import { IWorkspaceService } from '../common/application/types';
 import { IInterpreterService } from '../interpreter/contracts';
 import { showErrorMessage } from '../common/vscodeApis/windowApis';
-import { Console } from '../common/utils/localize';
 import { Architecture } from '../common/utils/platform';
 import { getIpykernelBundle, IpykernelBundle } from './ipykernel';
 import { getActiveInterpreterConfigTarget, resolveInterpreterWithRetry, whenTimeout } from './util';
@@ -1116,7 +1115,10 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
                       kernel.runtimeMetadata.runtimeName,
                       logFileContent,
                   )
-                : Console.consoleExitGeneric;
+                : vscode.l10n.t(
+                      '{0} exited unexpectedly. View logs for more info.',
+                      kernel.runtimeMetadata.runtimeName,
+                  );
 
             const res = await showErrorMessage(errortext, vscode.l10n.t('Open Logs'));
             if (res) {

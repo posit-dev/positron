@@ -391,6 +391,8 @@ suite('Python Runtime Session', () => {
                 return { dispose() {} };
             });
             (kernel as { getKernelLogFile: () => string }).getKernelLogFile = () => '/path/to/kernel.log';
+            (kernel as { runtimeMetadata: positron.LanguageRuntimeMetadata }).runtimeMetadata =
+                mock<positron.LanguageRuntimeMetadata>({ runtimeName: 'Python 3.12.0' });
             sinon.stub(fs, 'existsSync').returns(true);
             sinon.stub(fs, 'readFileSync').returns('line 1\nline 2\nline 3\nline 4\n');
             showErrorMessageStub = sinon.stub(windowApis, 'showErrorMessage').resolves(undefined);
@@ -413,7 +415,11 @@ suite('Python Runtime Session', () => {
             test(`Shows a notification for a nonzero exit with reason '${reason}'`, async () => {
                 await exitWith(1, reason);
 
-                sinon.assert.calledOnce(showErrorMessageStub);
+                sinon.assert.calledOnceWithExactly(
+                    showErrorMessageStub,
+                    'Python 3.12.0 exited unexpectedly. View logs for more info.',
+                    'Open Logs',
+                );
             });
         });
 
