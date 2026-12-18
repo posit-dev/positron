@@ -120,7 +120,6 @@ JS=$(node -e '
 	console.log(`(async () => {
 		const S = ${S};
 		const root = document.querySelector(S.chat.input)
-				  || document.querySelector(S.chat.sessionsInput)
 				  || document.querySelector(S.monaco.editContext);
 		if (!root) return JSON.stringify({ ok: false, error: "no native-edit-context found on page" });
 		root.focus();

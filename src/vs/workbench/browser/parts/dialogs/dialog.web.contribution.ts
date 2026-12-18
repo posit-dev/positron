@@ -6,17 +6,14 @@
 import { IDialogHandler, IDialogResult, IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProductService } from '../../../../platform/product/common/productService.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
-import { IDialogsModel, IDialogViewItem } from '../../../common/dialogs.js';
+import { IDialogsModel, IDialogViewItem, showAboutDialog } from '../../../common/dialogs.js';
 import { BrowserDialogHandler } from './dialogHandler.js';
 import { DialogService } from '../../../services/dialogs/common/dialogService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { createBrowserAboutDialogDetails } from './dialog.js';
-
-// --- Start Positron ---
 import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
-// --- End Positron ---
 
 export class DialogHandlerContribution extends Disposable implements IWorkbenchContribution {
 
@@ -31,9 +28,7 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
 		@IDialogService private dialogService: IDialogService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IProductService private productService: IProductService,
-		// --- Start Positron ---
-		@IRemoteAgentService private remoteAgentService: IRemoteAgentService,
-		// --- End Positron ---
+		@IRemoteAgentService private readonly remoteAgentService: IRemoteAgentService,
 	) {
 		super();
 
@@ -67,11 +62,12 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
 				} else {
 					// --- Start Positron ---
 					// Fetch licensee info for the About dialog
+					// const aboutDialogDetails = createBrowserAboutDialogDetails(this.productService);
 					const environment = await this.remoteAgentService.getEnvironment();
 					const licenseeInfo = environment?.positronLicenseeInfo;
 					const aboutDialogDetails = createBrowserAboutDialogDetails(this.productService, licenseeInfo);
 					// --- End Positron ---
-					await this.impl.value.about(aboutDialogDetails.title, aboutDialogDetails.details, aboutDialogDetails.detailsToCopy);
+					await showAboutDialog(this.impl.value, aboutDialogDetails, this.remoteAgentService);
 				}
 			} catch (error) {
 				result = error;

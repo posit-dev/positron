@@ -78,7 +78,7 @@ describe('New UI footer row element', () => {
 		const row = createRow(() => { });
 
 		// The app menu's holder has no role or text of its own until the menu bar is drawn.
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		expect(row.element.querySelector('.positron-new-ui-menubar')).toHaveClass('menubar');
 	});
 

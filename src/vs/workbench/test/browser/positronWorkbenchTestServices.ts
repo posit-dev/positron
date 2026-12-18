@@ -63,6 +63,8 @@ import { QuartoExecutionManager } from '../../contrib/positronQuarto/browser/qua
 import { IErrorActionHandlerService } from '../../contrib/positronAssistant/common/errorAction.js';
 import { ErrorActionHandlerService } from '../../contrib/positronAssistant/browser/errorActionHandlerService.js';
 import { SyncDescriptor } from '../../../platform/instantiation/common/descriptors.js';
+import { ISizeService } from '../../../platform/theme/common/sizeService.js';
+import { Event } from '../../../base/common/event.js';
 
 export function positronWorkbenchInstantiationService(
 	disposables: Pick<DisposableStore, 'add'> = new DisposableStore(),
@@ -77,6 +79,8 @@ export function positronWorkbenchInstantiationService(
 	// Additional workbench services.
 	instantiationService.stub(IStatusbarService, disposables.add(instantiationService.createInstance(StatusbarService)));
 	instantiationService.stub(IWorkbenchThemeService, new TestThemeService() as any);
+	// The webview theme data provider listens for size changes (ISizeService was added upstream in 1.149).
+	instantiationService.stub(ISizeService, { _serviceBrand: undefined, onDidChangeSizes: Event.None, getSize: () => undefined });
 	instantiationService.stub(IWebviewService, disposables.add(new WebviewService(instantiationService)));
 	instantiationService.stub(IViewsService, new TestViewsService());
 

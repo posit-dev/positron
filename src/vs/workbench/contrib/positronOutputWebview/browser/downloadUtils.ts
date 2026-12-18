@@ -26,14 +26,14 @@ declare function acquireVsCodeApi(): {
 function handleWebviewClicks() {
 	const vscode = acquireVsCodeApi();
 
-	// eslint-disable-next-line no-restricted-syntax
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	document.addEventListener('click', (event) => {
 		const suppressEvent = () => {
 			event.preventDefault();
 			event.stopPropagation();
 		};
 		for (const node of event.composedPath()) {
-			// eslint-disable-next-line no-restricted-syntax
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
 			if (node instanceof HTMLAnchorElement && node.href) {
 				if (node.href.startsWith('blob:')) {
 					handleBlobUrlClick(node.href, node.download);

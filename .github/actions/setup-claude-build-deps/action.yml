@@ -1,5 +1,5 @@
 name: "Setup Claude Build Dependencies"
-description: "Restore or install only the root and build/ node dependencies, so Claude can run Vitest, eslint, and precommit"
+description: "Restore or install the node dependencies, so Claude can run Vitest, oxlint, and precommit"
 
 # Never saves a cache: @claude runs on comment events use the cache scope of main, so a saved
 # entry would be readable by every branch.
@@ -12,7 +12,7 @@ outputs:
 runs:
   using: "composite"
   steps:
-    # The root package.json has file: dependencies into ai-lib.
+    # The ai-lib packages are members of the pnpm workspace (see build/npm/dirs.ts).
     - name: Init ai-lib submodule
       shell: bash
       run: git submodule update --init --depth 1 ai-lib
@@ -32,19 +32,28 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends libkrb5-dev libxkbfile-dev pkg-config
 
-    # npm ci installs build/ through postinstall, so no separate `npm --prefix build ci`.
-    - name: Install core node dependencies
+    # pnpm installs the whole workspace (its postinstall installs build/ and remote/ too), and the
+    # script then installs test/e2e: there is no core-only install anymore
+    # (POSITRON_EXTENSIONS_FILTER=core is gone).
+    - name: Install node dependencies
       if: steps.restore.outputs.cache-npm-core-hit != 'true'
       shell: bash
       env:
-        POSITRON_EXTENSIONS_FILTER: core
         ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-        NPM_CONFIG_AUDIT: "false"
-        NPM_CONFIG_FUND: "false"
-      run: npm ci
+        POSITRON_GITHUB_RO_PAT: ${{ github.token }}
+      run: bash scripts/install-npm-parallel.sh
 
-    # NPM_CONFIG_CACHE is relative, so each `npm ci` dir grows a .npm-cache/ that .gitignore misses.
+    # On a cache hit the install is skipped; make sure pnpm is on PATH for Claude's commands.
+    - name: Set up pnpm
+      shell: bash
+      run: |
+        if ! command -v pnpm >/dev/null 2>&1; then
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable pnpm || sudo npm install -g "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")"
+        fi
+        pnpm --version
+
+    # NPM_CONFIG_CACHE is relative, so a dir where npm runs grows a .npm-cache/ that .gitignore misses.
     - name: Exclude npm caches from git status
       shell: bash
       run: |

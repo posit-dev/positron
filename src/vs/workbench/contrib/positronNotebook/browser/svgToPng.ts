@@ -55,7 +55,7 @@ export function parseSvgDimensions(svgText: string): SvgDimensions | undefined {
 	const trustedSvgText = (ttPolicy?.createHTML(svgText) ?? svgText) as string;
 	const doc = new DOMParser().parseFromString(trustedSvgText, 'image/svg+xml');
 	const root = doc.documentElement;
-	// eslint-disable-next-line no-restricted-syntax -- inspecting a freshly parsed XML document for DOMParser's standard parsererror element, not traversing workbench DOM
+	// eslint-disable-next-line eslint-js/no-restricted-syntax -- inspecting a freshly parsed XML document for DOMParser's standard parsererror element, not traversing workbench DOM
 	if (doc.getElementsByTagName('parsererror').length > 0 || root.tagName.toLowerCase() !== 'svg') {
 		return undefined;
 	}

@@ -59,7 +59,7 @@ suite('PositronRunApp', () => {
 	setup(async () => {
 		// Reroute log messages to the console.
 		for (const level of ['trace', 'debug', 'info', 'warn', 'error']) {
-			sinon.stub(log, level as keyof typeof log).callsFake((...args) => {
+			(sinon.stub(log, level as keyof typeof log) as sinon.SinonStub).callsFake((...args) => {
 				console.info('[PositronRunApp]', ...args);
 			});
 		}

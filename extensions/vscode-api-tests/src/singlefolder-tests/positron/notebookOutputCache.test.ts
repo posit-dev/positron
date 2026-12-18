@@ -55,9 +55,11 @@ suite('positron API - notebook output cache', () => {
 		const cache = await positron.notebooks.getOutputCache();
 
 		assert.ok(cache, 'The output cache should be defined');
-		// Only a local desktop extension host can read the directory by path.
+		// A local desktop extension host reads the directory by path. Elsewhere the scheme depends on
+		// where the client keeps user data.
 		const local = vscode.env.uiKind === vscode.UIKind.Desktop && vscode.env.remoteName === undefined;
-		assert.strictEqual(cache.uri.scheme, local ? 'file' : 'vscode-userdata');
+		const schemes = local ? ['file'] : ['file', 'vscode-userdata'];
+		assert.ok(schemes.includes(cache.uri.scheme), `Unexpected cache scheme: ${cache.uri.scheme}`);
 		assert.ok(cache.uri.path.endsWith('/quarto-inline-outputs'), `Unexpected cache directory: ${cache.uri.toString()}`);
 		assert.strictEqual(cache.schema, 1);
 	});

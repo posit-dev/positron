@@ -458,7 +458,7 @@ export const PositronModalPopup = (props: PropsWithChildren<PositronModalPopupPr
 			 */
 			const navigateFocusableElements = (direction: 'next' | 'previous', wrap: boolean) => {
 				// Get the focusable elements.
-				// eslint-disable-next-line no-restricted-syntax
+				// eslint-disable-next-line eslint-js/no-restricted-syntax
 				const focusableElements = popupContainerRef.current.querySelectorAll<HTMLElement>(
 					props.focusableElementSelectors ?? focusableElementSelectors
 				);

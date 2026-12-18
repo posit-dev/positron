@@ -37,7 +37,7 @@ export async function copyImageToClipboard(
 	notificationService: INotificationService,
 ): Promise<void> {
 	try {
-		await clipboardService.writeImage(toBase64ImageDataUrl(dataUrl));
+		await clipboardService.writeImageDataUri(toBase64ImageDataUrl(dataUrl));
 	} catch (err) {
 		logService.error('Failed to copy image to clipboard:', err);
 		notificationService.error(localize('copyImageFailed', "Failed to copy image to clipboard"));

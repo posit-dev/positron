@@ -16,12 +16,12 @@ Creates polished demo videos of Positron features through a collaborative script
 
 ## Prerequisites
 
-- Positron must be built (`npm run build-ps` to check)
+- Positron must be built (`pnpm run build-ps` to check)
 - ffmpeg installed -- required, not optional. macOS: `brew install ffmpeg`. Windows:
   `scoop install ffmpeg` or `winget install Gyan.FFmpeg`. It must be on `PATH` as a real
   executable; the scripts spawn it without a shell.
 - Playwright's own ffmpeg build, which it uses for the capture itself. `demo:record` installs it
-  when missing (`npx playwright install ffmpeg`). Without it the app fixture hangs for its full
+  when missing (`pnpm exec playwright install ffmpeg`). Without it the app fixture hangs for its full
   timeout and `demo-videos/` is never created, with no error pointing at ffmpeg.
 
 ### Windows
@@ -30,7 +30,7 @@ The recording scripts work the same from Git Bash or PowerShell. Two things diff
 
 - **Recording from an agent session needs `--detached`.** Ark's libzmq aborts when Positron is a
   descendant of a Claude Code process, so an R console never starts (Python is unaffected).
-  `npm run demo:record -- <name> --detached` re-runs the recording through WMI, outside that
+  `pnpm run demo:record <name> --detached` re-runs the recording through WMI, outside that
   process tree, and streams the output back, so pass it for every recording an agent starts on
   Windows rather than working out whether the demo touches R. Ctrl+C stops the detached run. The
   child gets the caller's environment (passed in memory, never written to disk) minus the agent
@@ -120,9 +120,9 @@ Once the script is approved:
    - See `references/demo-patterns.md` for code patterns and the failure modes behind each rule.
 2. **Record and post-process in one step:**
    ```bash
-   npm run demo:record
+   pnpm run demo:record
    ```
-   Naming the demo (`npm run demo:record -- <name>`) is only needed when `test/e2e/demos/` holds
+   Naming the demo (`pnpm run demo:record <name>`) is only needed when `test/e2e/demos/` holds
    more than one.
    This records with `DEMO_RECORD_VIDEO=1`, trims the startup, crops the letterbox, converts to
    MP4, and prints the path, duration, size, and a caption timeline. Add `--keep-webm` to keep the
@@ -130,7 +130,7 @@ Once the script is approved:
 
    The trim points are not guessed: `startDemo()` (called automatically by the first caption)
    holds a black sentinel frame that ffmpeg locates, and the caption manifest gives the end time.
-   Reach for `npm run demo:postprocess` alone only to re-cut an existing capture.
+   Reach for `pnpm run demo:postprocess` alone only to re-cut an existing capture.
 
 **MP4 is required, not preferred.** GitHub rejects `.webm` uploads as attachments. Size limits are
 10 MB on free accounts, 100 MB on paid.

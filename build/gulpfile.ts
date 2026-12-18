@@ -13,6 +13,9 @@ import * as compilation from './lib/compilation.ts';
 import * as task from './lib/gulp/task.ts';
 import * as util from './lib/util.ts';
 import { runEsbuildTranspile } from './lib/esbuild.ts';
+import { agentHostCryptoOutDir, bundleAgentHostCrypto } from './next/agentHostCrypto.ts';
+
+const bundleAgentHostCryptoTask = task.define('bundle-agent-host-crypto', () => bundleAgentHostCrypto({ outDir: `out/${agentHostCryptoOutDir}` }));
 
 // --- Start Positron ---
 import { getESMPackageDependencies } from './lib/esm-package-dependencies.ts';
@@ -43,16 +46,19 @@ task.task(task.define('transpile-client-esbuild', task.series(
 )));
 
 // Transpile only
-const transpileClientTask = task.define('transpile-client', task.series(util.rimraf('out'), copyESMPackageDependenciesTask, compilation.transpileTask('src', 'out')));
+// --- Start Positron ---
+// Copy Positron's ESM package dependencies (React, etc.) into out/. Skip copying codicons: Positron
+// keeps a custom codicon.ttf in the repo with Positron-specific icons, and the npm package's font
+// would overwrite it.
+const transpileClientTask = task.define('transpile-client', task.series(util.rimraf('out'), copyESMPackageDependenciesTask, compilation.transpileTask('src', 'out'), bundleAgentHostCryptoTask));
 task.task(transpileClientTask);
 
 // Fast compile for development time
-// Remove copy codicons since we maintain a custom codicon.ttf in the repo that includes Positron-specific icons. Copying from the npm package would overwrite these with the standard font that lacks Positron icons.
-const compileClientTask = task.define('compile-client', task.series(util.rimraf('out'), copyESMPackageDependenciesTask, compilation.compileApiProposalNamesTask, compilation.compileExtensionPointNamesTask, compilation.compileTask('src', 'out')));
+const compileClientTask = task.define('compile-client', task.series(util.rimraf('out'), copyESMPackageDependenciesTask, compilation.compileApiProposalNamesTask, compilation.compileExtensionPointNamesTask, compilation.compileTask('src', 'out'), bundleAgentHostCryptoTask));
 task.task(compileClientTask);
 
-// Remove watch codicons since we maintain a custom codicon.ttf in the repo that includes Positron-specific icons. Copying from the npm package would overwrite these with the standard font that lacks Positron icons.
-const watchClientTask = task.define('watch-client', task.parallel(compilation.watchTypeCheckTask('src'), compilation.watchApiProposalNamesTask, compilation.watchExtensionPointNamesTask /*, compilation.watchCodiconsTask */));
+const watchClientTask = task.define('watch-client', task.parallel(compilation.watchTypeCheckTask('src'), compilation.watchApiProposalNamesTask, compilation.watchExtensionPointNamesTask, /* compilation.watchCodiconsTask, */ bundleAgentHostCryptoTask));
+// --- End Positron ---
 task.task(watchClientTask);
 
 // --- End Positron ---

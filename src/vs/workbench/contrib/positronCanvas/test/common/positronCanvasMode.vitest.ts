@@ -26,6 +26,7 @@ function signals(overrides: Partial<ICanvasStartSignals>): ICanvasStartSignals {
 function workspaceOf(...uris: URI[]): IWorkspace {
 	return {
 		id: 'test-workspace',
+		uri: uris.length === 1 ? uris[0] : undefined,
 		folders: uris.map((uri, index) => new WorkspaceFolder({ uri, name: `folder-${index}`, index }))
 	};
 }

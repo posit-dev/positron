@@ -43,6 +43,7 @@ import { Event } from '../../../../base/common/event.js';
 import { IDefaultAccountService } from '../../../../platform/defaultAccount/common/defaultAccount.js';
 import { getInternalOrg } from '../../../../platform/assignment/common/assignment.js';
 import { UpdateGlobalActivityBadgeVisibleContext } from '../common/update.js';
+import { ReleaseNotesSource } from './releaseNotesTelemetry.js';
 
 // --- Start Positron ---
 // Upstream's IVersion / tryParseVersion are unused — Positron uses calver parsing below.
@@ -69,12 +70,12 @@ export const UPDATE_NOTIFICATION_SOURCE: INotificationSource = {
 
 let releaseNotesManager: ReleaseNotesManager | undefined = undefined;
 
-export function showReleaseNotesInEditor(instantiationService: IInstantiationService, version: string, useCurrentFile: boolean) {
+export function showReleaseNotesInEditor(instantiationService: IInstantiationService, version: string, useCurrentFile: boolean, source: ReleaseNotesSource = 'other') {
 	if (!releaseNotesManager) {
 		releaseNotesManager = instantiationService.createInstance(ReleaseNotesManager);
 	}
 
-	return releaseNotesManager.show(version, useCurrentFile);
+	return releaseNotesManager.show(version, useCurrentFile, source);
 }
 
 async function openLatestReleaseNotesInBrowser(accessor: ServicesAccessor) {
@@ -92,7 +93,7 @@ async function openLatestReleaseNotesInBrowser(accessor: ServicesAccessor) {
 async function showReleaseNotes(accessor: ServicesAccessor, version: string) {
 	const instantiationService = accessor.get(IInstantiationService);
 	try {
-		await showReleaseNotesInEditor(instantiationService, version, false);
+		await showReleaseNotesInEditor(instantiationService, version, false, 'updateMenu');
 	} catch (err) {
 		try {
 			await instantiationService.invokeFunction(openLatestReleaseNotesInBrowser);
@@ -246,7 +247,7 @@ export class ProductContribution implements IWorkbenchContribution {
 				&& isMajorMinorUpdate(lastVersion, currentVersion)
 				&& channel === 'releases'
 			) {
-				showReleaseNotesInEditor(instantiationService, productService.positronVersion, false)
+				showReleaseNotesInEditor(instantiationService, productService.positronVersion, false, 'automaticUpdate')
 					// --- End Positron ---
 					.then(undefined, () => {
 						notificationService.prompt(

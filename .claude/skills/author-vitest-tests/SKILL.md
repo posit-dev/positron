@@ -146,15 +146,15 @@ For each approved item:
    - If setup exceeds ~20 lines of stubs, extract a helper function.
    - Minimize imports: if you're importing 5+ service identifiers just for `.stub()` calls, extract a helper.
 
-2. **If the test lives under `extensions/`, exclude it from that extension's build** before moving on. Add `"src/**/*.vitest.ts"` and `"src/**/*.vitest.tsx"` to `exclude` in `extensions/<name>/tsconfig.json`, then confirm with `npx tsc -p extensions/<name> --listFilesOnly | grep vitest` (expect no output). Skipping this ships the test file inside the extension with an unresolvable `vitest` import, and no other check catches it. See "Tests inside `extensions/`" in [`vitest-tests.md`](../../rules/vitest-tests.md) for why, plus the `vscode`-import and `__dirname` constraints that apply there.
+2. **If the test lives under `extensions/`, exclude it from that extension's build** before moving on. Add `"src/**/*.vitest.ts"` and `"src/**/*.vitest.tsx"` to `exclude` in `extensions/<name>/tsconfig.json`, then confirm with `pnpm exec tsc -p extensions/<name> --listFilesOnly | grep vitest` (expect no output). Skipping this ships the test file inside the extension with an unresolvable `vitest` import, and no other check catches it. See "Tests inside `extensions/`" in [`vitest-tests.md`](../../rules/vitest-tests.md) for why, plus the `vscode`-import and `__dirname` constraints that apply there.
 
-3. **Run the test:** `npx vitest run <path-to-test-file>`. Iterate on missing stubs per the "start low, let errors guide you up" pattern in the rules file's Builder section.
+3. **Run the test:** `pnpm exec vitest run <path-to-test-file>`. Iterate on missing stubs per the "start low, let errors guide you up" pattern in the rules file's Builder section.
 
-4. **Type-check the file:** `npm run test:positron:check-ts 2>&1 | grep '<test-file-name>.vitest.ts'`. This surfaces strict TypeScript errors (overload compatibility, missing properties on stubs, etc.) that `npx vitest run` does NOT catch — the output matches what the VS Code Problems pane shows. The file must be clean before considering it done.
+4. **Type-check the file:** `pnpm run test:positron:check-ts 2>&1 | grep '<test-file-name>.vitest.ts'`. This surfaces strict TypeScript errors (overload compatibility, missing properties on stubs, etc.) that `pnpm exec vitest run` does NOT catch — the output matches what the VS Code Problems pane shows. The file must be clean before considering it done.
 
-5. **Check coverage** for React component tests: `npx vitest run --coverage --coverage.include='**/sourceFile.tsx' <path-to-test-file>`
+5. **Check coverage** for React component tests: `pnpm exec vitest run --coverage --coverage.include='**/sourceFile.tsx' <path-to-test-file>`
 
-6. **For React tests**, run `npx eslint <file>` before considering it done -- `eslint-plugin-testing-library` enforces most of the RTL conventions.
+6. **For React tests**, run `pnpm run oxlint <file>` before considering it done -- `eslint-plugin-testing-library` enforces most of the RTL conventions.
 
 7. Move to the next file. Do NOT ask the dev after each file.
 
@@ -185,9 +185,9 @@ Agent({
 
 For each issue:
 1. Apply the fix
-2. Re-run the affected test: `npx vitest run <path-to-test-file>`
+2. Re-run the affected test: `pnpm exec vitest run <path-to-test-file>`
 
-After all fixes are applied, run the full suite exactly once: `npm run test:positron` (equivalent to `npx vitest run` -- pick one, don't run both). This is the only full-suite run in the whole workflow; preceding steps only ever run targeted files.
+After all fixes are applied, run the full suite exactly once: `pnpm run test:positron` (equivalent to `pnpm exec vitest run` -- pick one, don't run both). This is the only full-suite run in the whole workflow; preceding steps only ever run targeted files.
 
 Present the dev with a summary:
 - How many issues the review caught

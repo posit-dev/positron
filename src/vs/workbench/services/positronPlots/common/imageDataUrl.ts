@@ -169,7 +169,7 @@ export function getImageExtensionForMimeType(mimeType: string): string {
  *
  * SVG data URLs are URL-encoded rather than base64 (`data:image/svg+xml,...`
  * from notebook and Quarto outputs, `data:image/svg+xml;utf8,...` from
- * `StaticPlotClient.uri`), but `IClipboardService.writeImage` only accepts
+ * `StaticPlotClient.uri`), but `IClipboardService.writeImageDataUri` only accepts
  * base64. A data URL that cannot be parsed is returned unchanged, so callers
  * fail in the clipboard rather than here.
  */

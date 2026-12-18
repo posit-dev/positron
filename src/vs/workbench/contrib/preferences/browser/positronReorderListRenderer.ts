@@ -64,7 +64,7 @@ class PositronReorderListRenderer extends AbstractSettingRenderer implements ITr
 		template.listWidget.setValue(reorderRows(reorderListChoices(dataElement.setting.key), saved).map(row => ({
 			value: { type: 'string', data: row.value },
 			label: row.label,
-		})), { isReadOnly: dataElement.hasPolicyValue || dataElement.isAgentsWindowReadOnly });
+		})), { isReadOnly: dataElement.hasPolicyValue || dataElement.isAgentsReadOnly });
 		template.context = dataElement;
 		template.onChange = onChange;
 	}
