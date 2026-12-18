@@ -13,6 +13,7 @@ import * as positron from 'positron';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import * as fs from '../../client/common/platform/fs-paths';
+import * as windowApis from '../../client/common/vscodeApis/windowApis';
 import { ILanguageServerOutputChannel } from '../../client/activation/types';
 import { IApplicationShell, IWorkspaceService } from '../../client/common/application/types';
 import {
@@ -378,5 +379,63 @@ suite('Python Runtime Session', () => {
             ),
             (err: Error) => err.name === 'CodeIncompleteError',
         );
+    });
+
+    suite('Exit notification', () => {
+        let endSession: (exit: positron.LanguageRuntimeExit) => Promise<void>;
+        let showErrorMessageStub: sinon.SinonStub;
+
+        setup(async () => {
+            sinon.stub(kernel, 'onDidEndSession').callsFake((listener) => {
+                endSession = listener as typeof endSession;
+                return { dispose() {} };
+            });
+            (kernel as { getKernelLogFile: () => string }).getKernelLogFile = () => '/path/to/kernel.log';
+            sinon.stub(fs, 'existsSync').returns(true);
+            sinon.stub(fs, 'readFileSync').returns('line 1\nline 2\nline 3\nline 4\n');
+            showErrorMessageStub = sinon.stub(windowApis, 'showErrorMessage').resolves(undefined);
+
+            const session = createSession(positron.LanguageRuntimeSessionMode.Console);
+            await session.start();
+        });
+
+        function exitWith(exitCode: number, reason: positron.RuntimeExitReason): Promise<void> {
+            return endSession({
+                runtime_name: 'Python',
+                session_name: 'Python',
+                exit_code: exitCode,
+                reason,
+                message: '',
+            });
+        }
+
+        [positron.RuntimeExitReason.Error, positron.RuntimeExitReason.Unknown].forEach((reason) => {
+            test(`Shows a notification for a nonzero exit with reason '${reason}'`, async () => {
+                await exitWith(1, reason);
+
+                sinon.assert.calledOnce(showErrorMessageStub);
+            });
+        });
+
+        // These exits are not crashes. The user asked for them, or core already reports them
+        // (a forced quit during a restart, a failed start).
+        [
+            positron.RuntimeExitReason.Restart,
+            positron.RuntimeExitReason.ForcedQuit,
+            positron.RuntimeExitReason.StartupFailed,
+            positron.RuntimeExitReason.Shutdown,
+        ].forEach((reason) => {
+            test(`Does not show a notification for a nonzero exit with reason '${reason}'`, async () => {
+                await exitWith(137, reason);
+
+                sinon.assert.notCalled(showErrorMessageStub);
+            });
+        });
+
+        test('Does not show a notification for a zero exit', async () => {
+            await exitWith(0, positron.RuntimeExitReason.Unknown);
+
+            sinon.assert.notCalled(showErrorMessageStub);
+        });
     });
 });

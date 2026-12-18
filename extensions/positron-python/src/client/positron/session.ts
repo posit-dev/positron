@@ -1019,7 +1019,13 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         });
         kernel.onDidEndSession(async (exit) => {
             this._exitEmitter.fire(exit);
-            if (exit.exit_code !== 0) {
+            // Show this only for crashes. The user asked for the other exits
+            // (restart, shutdown), or core already reports them (forced
+            // quits, failed starts).
+            if (
+                exit.exit_code !== 0 &&
+                (exit.reason === positron.RuntimeExitReason.Error || exit.reason === positron.RuntimeExitReason.Unknown)
+            ) {
                 await this.showExitMessageWithLogs(kernel);
             }
         });
