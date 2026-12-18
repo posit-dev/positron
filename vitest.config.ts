@@ -23,7 +23,7 @@ export default defineConfig({
 		restoreMocks: true,
 		// Clear vi.fn() call history between tests so shared mocks don't accumulate calls.
 		clearMocks: true,
-		// Vitest strips types without checking them. `npm run test:positron:check-ts`
+		// Vitest strips types without checking them. `pnpm run test:positron:check-ts`
 		// type-checks these files, and the vitest CI job runs it.
 	},
 	// The `electron` package is not installed (its typings are downloaded instead), so give the

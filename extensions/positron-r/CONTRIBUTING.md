@@ -5,7 +5,7 @@
 Run this at the repository root to launch extension tests:
 
 ```sh
-npm run test-extension -- -l positron-r
+pnpm run test-extension -l positron-r
 ```
 
 

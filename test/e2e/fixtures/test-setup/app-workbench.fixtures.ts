@@ -18,10 +18,10 @@ export { RunResult };
 
 const CONTAINER_NAME = 'test';
 const OPENID_USER = WORKBENCH_OPENID_USER;
-// Written by the build swap in setup-workbench-docker and `npm run pwb -- --positron-build`.
+// Written by the build swap in setup-workbench-docker and `pnpm run pwb --positron-build`.
 const SWAPPED_BUILD_COMMIT_FILE = '/var/lib/positron-swapped-build-commit';
 const WORKBENCH_EXTENSION_ID = 'rstudio.rstudio-workbench';
-// Written by `npm run pwb -- --launcher=k8s`, which also creates this cluster node and namespace.
+// Written by `pnpm run pwb --launcher=k8s`, which also creates this cluster node and namespace.
 const LAUNCHER_MODE_FILE = '/var/lib/wb-local-launcher';
 const K8S_NODE_CONTAINER = 'k3d-wb-k8s-server-0';
 const K8S_SESSION_NAMESPACE = 'positron-sessions';

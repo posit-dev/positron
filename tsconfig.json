@@ -1,6 +1,6 @@
 {
 	// Lists the Vitest type-check configs. Editors use it to check each Vitest file
-	// with its config, and `npm run test:positron:check-ts` checks every entry.
+	// with its config, and `pnpm run test:positron:check-ts` checks every entry.
 	// The main build does not use this file.
 	"files": [],
 	"references": [
