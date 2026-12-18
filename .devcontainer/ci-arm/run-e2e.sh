@@ -16,7 +16,7 @@
 # Usage (inside the container, or via `docker compose exec test bash -lc`):
 #   ./.devcontainer/ci-arm/run-e2e.sh test/e2e/tests/plots/plots.test.ts --workers=1
 #   ./.devcontainer/ci-arm/run-e2e.sh test/e2e/tests/search/search.test.ts --grep @:search
-# Every argument passes straight through to `npx playwright test`.
+# Every argument passes straight through to `pnpm exec playwright test`.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,7 +53,7 @@ if ! $has_project; then
 fi
 
 echo "run-e2e: PY=$POSITRON_PY_VER_SEL R=$POSITRON_R_VER_SEL PY_ALT=$POSITRON_PY_ALT_VER_SEL R_ALT=$POSITRON_R_ALT_VER_SEL DISPLAY=$DISPLAY GITHUB_ACTIONS=$GITHUB_ACTIONS"
-echo "run-e2e: npx playwright test ${args[*]}"
+echo "run-e2e: pnpm exec playwright test ${args[*]}"
 
 cd "$REPO_ROOT"
-exec npx playwright test "${args[@]}"
+exec pnpm exec playwright test "${args[@]}"

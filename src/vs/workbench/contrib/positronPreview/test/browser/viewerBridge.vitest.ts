@@ -72,7 +72,7 @@ describe('createViewerBridge', () => {
 		const ionRangeSlider = { result: { from: 30, min: 1, max: 50 } };
 		Object.assign(win, { jQuery: () => ({ data: () => ionRangeSlider }) });
 		// The bridge reads plain fixture markup in another frame, not a React tree, so there's no RTL query for it.
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		Object.assign(win.document.getElementById('color')!, {
 			selectize: {
 				options: {
@@ -404,7 +404,7 @@ describe('act', () => {
 	}
 
 	// The fixtures are plain markup in another frame, not a React tree, so there's no RTL query for them.
-	// eslint-disable-next-line no-restricted-syntax
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	const byId = (id: string) => win.document.getElementById(id)!;
 
 	/** Records the events of the given types that reach an element. */

@@ -8,6 +8,7 @@ import './newFolderFromGitModalDialog.css';
 
 // React.
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 // Other dependencies.
 import { localize } from '../../../nls.js';
@@ -28,7 +29,6 @@ import { VerticalSpacer } from '../positronComponents/positronModalDialog/compon
 import { checkIfPathValid, isInputEmpty } from '../positronComponents/positronModalDialog/components/fileInputValidators.js';
 import { useDebouncedValidator } from '../positronComponents/positronModalDialog/components/useDebouncedValidator.js';
 import { LabeledTextInput } from '../positronComponents/positronModalDialog/components/labeledTextInput.js';
-import { OKCancelModalDialog } from '../positronComponents/positronModalDialog/positronOKCancelModalDialog.js';
 import { PositronDynamicModalDialog } from '../positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
 import { OneButtonFooter } from '../positronComponents/positronDynamicModalDialog/components/oneButtonFooter.js';
 import { TwoButtonFooter } from '../positronComponents/positronDynamicModalDialog/components/twoButtonFooter.js';
@@ -77,6 +77,10 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 	// Whether the folder name is the user's to maintain. Until they type one, it follows the
 	// repository URL; once they do, their name stands even as the URL keeps changing.
 	const [folderNameEdited, setFolderNameEdited] = useState(false);
+	// The error from the last press of OK, shown at the bottom of the form. Each failed press gets a
+	// new id, which mounts a new alert element, so a screen reader announces a repeated error again.
+	const [error, setError] = useState<{ message: string; id: number } | undefined>(undefined);
+	const errorRef = useRef<HTMLParagraphElement>(null);
 	// Whether Git can clone. Known right away in the common case, so the form shows with no
 	// checking state; otherwise checked once the Git extension has activated.
 	const [gitStatus, setGitStatus] = useState<GitStatus | 'checking'>(
@@ -203,91 +207,117 @@ export const NewFolderFromGitModalDialog = (props: NewFolderFromGitModalDialogPr
 		return <GitStatusModalDialog gitStatus={gitStatus} renderer={props.renderer} />;
 	}
 
+	/**
+	 * Validates the form, then closes the dialog and starts the clone. A validation error is shown
+	 * at the bottom of the form, and the dialog stays open.
+	 */
+	const acceptHandler = async () => {
+		try {
+			if (isInputEmpty(result.repo)) {
+				throw new Error(localize('positron.gitRepoNotProvided', "A git repository URL was not provided."));
+			}
+			// The folder name is validated on submission, rather than as the user types
+			// so an empty field, a collision, or a bad name is reported with all other
+			// errors in the dialog instead of as an error under the field.
+			const error = await validateFolderName(result.folderName);
+			if (error) {
+				throw new Error(error);
+			}
+			// OK can be pressed before the debounced location check finishes. Without this, Git
+			// would report the failure after the dialog is gone.
+			const currentLocationError = await checkLocation(result.parentFolder);
+			if (currentLocationError) {
+				throw new Error(currentLocationError);
+			}
+			// Dispose dialog immediately, then start cloning
+			props.renderer.dispose();
+			try {
+				await props.createFolder(result);
+			} catch (err) {
+				// The Git extension reports clone failures itself, so this sees only a clone
+				// that never started. The dialog is gone, so notify instead, without the URL,
+				// which can contain credentials.
+				services.notificationService.error(localize(
+					'positron.gitCloneFailed',
+					"Could not clone the repository: {0}",
+					toErrorMessage(err)
+				));
+			}
+		} catch (err) {
+			// In a short window the form scrolls, and the error sits at its end, below what is on
+			// screen. Render it now so it can be scrolled into view on every failed press.
+			flushSync(() => setError(prev => ({ message: toErrorMessage(err), id: (prev?.id ?? 0) + 1 })));
+			errorRef.current?.scrollIntoView({ block: 'nearest' });
+		}
+	};
+
 	// Render.
 	return (
-		<OKCancelModalDialog
-			catchErrors
-			height={360}
-			okDisabled={locationError !== undefined}
+		<PositronDynamicModalDialog
+			content={
+				<>
+					<VerticalStack>
+						<LabeledTextInput
+							ref={repoUrlRef}
+							autoFocus
+							label={localize(
+								'positron.GitRepositoryURL',
+								"Git repository URL"
+							)}
+							value={result.repo}
+							onChange={e => onChangeRepo(e.target.value)}
+						/>
+						<LabeledTextInput
+							label={localize(
+								'positron.folderName',
+								"Folder name"
+							)}
+							value={result.folderName}
+							onChange={e => onChangeFolderName(e.target.value)}
+						/>
+						<LabeledFolderInput
+							errorMsg={locationError}
+							label={localize(
+								'positron.createFolderAsSubfolderOf',
+								"Create folder as subfolder of"
+							)}
+							value={parentFolderLabel}
+							onBrowse={browseHandler}
+							onChange={e => onChangeParentFolder(e.target.value)}
+						/>
+					</VerticalStack>
+					<VerticalSpacer>
+						<Checkbox
+							label={localize(
+								'positron.openInNewWindow',
+								"Open in a new window"
+							)}
+							onChanged={checked => setResult(prevResult => ({ ...prevResult, newWindow: checked }))} />
+					</VerticalSpacer>
+					{error &&
+						<VerticalSpacer>
+							<p key={error.id} ref={errorRef} className='error-msg' role='alert'>{error.message}</p>
+						</VerticalSpacer>
+					}
+				</>
+			}
+			footer={
+				<TwoButtonFooter
+					primaryButtonDisabled={locationError !== undefined}
+					primaryButtonTitle={localize('positronOK', "OK")}
+					secondaryButtonTitle={localize('positronCancel', "Cancel")}
+					onPrimaryButton={acceptHandler}
+					onSecondaryButton={() => props.renderer.dispose()}
+				/>
+			}
 			renderer={props.renderer}
 			title={localize(
 				'positronNewFolderFromGitModalDialogTitle',
 				"New Folder from Git"
 			)}
 			width={400}
-			onAccept={async () => {
-				if (isInputEmpty(result.repo)) {
-					throw new Error(localize('positron.gitRepoNotProvided', "A git repository URL was not provided."));
-				}
-				// The folder name is validated on submission, rather than as the user types
-				// so an empty field, a collision, or a bad name is reported with all other
-				// errors in the dialog instead of as an error under the field.
-				const error = await validateFolderName(result.folderName);
-				if (error) {
-					throw new Error(error);
-				}
-				// OK can be pressed before the debounced location check finishes. Without this, Git
-				// would report the failure after the dialog is gone.
-				const currentLocationError = await checkLocation(result.parentFolder);
-				if (currentLocationError) {
-					throw new Error(currentLocationError);
-				}
-				// Dispose dialog immediately, then start cloning
-				props.renderer.dispose();
-				try {
-					await props.createFolder(result);
-				} catch (err) {
-					// The Git extension reports clone failures itself, so this sees only a clone
-					// that never started. The dialog is gone, so notify instead, without the URL,
-					// which can contain credentials.
-					services.notificationService.error(localize(
-						'positron.gitCloneFailed',
-						"Could not clone the repository: {0}",
-						toErrorMessage(err)
-					));
-				}
-			}}
 			onCancel={() => props.renderer.dispose()}
-		>
-			<VerticalStack>
-				<LabeledTextInput
-					ref={repoUrlRef}
-					autoFocus
-					label={localize(
-						'positron.GitRepositoryURL',
-						"Git repository URL"
-					)}
-					value={result.repo}
-					onChange={e => onChangeRepo(e.target.value)}
-				/>
-				<LabeledTextInput
-					label={localize(
-						'positron.folderName',
-						"Folder name"
-					)}
-					value={result.folderName}
-					onChange={e => onChangeFolderName(e.target.value)}
-				/>
-				<LabeledFolderInput
-					errorMsg={locationError}
-					label={localize(
-						'positron.createFolderAsSubfolderOf',
-						"Create folder as subfolder of"
-					)}
-					value={parentFolderLabel}
-					onBrowse={browseHandler}
-					onChange={e => onChangeParentFolder(e.target.value)}
-				/>
-			</VerticalStack>
-			<VerticalSpacer>
-				<Checkbox
-					label={localize(
-						'positron.openInNewWindow',
-						"Open in a new window"
-					)}
-					onChanged={checked => setResult(prevResult => ({ ...prevResult, newWindow: checked }))} />
-			</VerticalSpacer>
-		</OKCancelModalDialog>
+		/>
 	);
 };
 

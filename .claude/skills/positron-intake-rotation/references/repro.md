@@ -49,12 +49,12 @@ crux of the question. It is slow and rarely changes the triage outcome.
 
 Read its own preamble. It runs `build/lib/preLaunch.ts` against the real checkout and
 can delete or re-download `.build/builtInExtensions`, `.build/electron`, and run
-`npm run compile` into `out/` -- which competes with the build daemons. An interrupted
+`pnpm run compile` into `out/` -- which competes with the build daemons. An interrupted
 pre-launch leaves the normal dev build unable to start. Repair with:
 
 ```bash
-npm run download-builtin-extensions
-npm run electron
+pnpm run download-builtin-extensions
+pnpm run electron
 ```
 
 Do not interrupt it while it reports that pre-launch is running. If the checkout is

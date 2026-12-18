@@ -17,7 +17,7 @@ function selectorFor(declaration: string): string {
 /** Renders `html` into the body and returns the ids of elements matching `selector`. */
 function matchedIds(html: string, selector: string): string[] {
 	document.body.innerHTML = html;
-	// eslint-disable-next-line no-restricted-syntax -- checks CSS selector matching on raw markup, not a rendered component
+	// eslint-disable-next-line eslint-js/no-restricted-syntax -- checks CSS selector matching on raw markup, not a rendered component
 	return Array.from(document.querySelectorAll('[id]'))
 		.filter(el => el.matches(selector))
 		.map(el => el.id);

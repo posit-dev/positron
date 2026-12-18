@@ -8,15 +8,21 @@
 # All cache paths are configured HERE and loaded dynamically by workflows.
 #
 # CACHING STRATEGY (Directory-Level Caching):
-# • npm-core: Root dependencies, build tools, npm/node-gyp caches
-# • npm-extensions-volatile: Frequently-changing extensions (python, assistant, r)
+# • npm-core: The node_modules of the pnpm install (including pnpm's virtual
+#   store in the root node_modules/.pnpm, which holds the files of every
+#   installed package, the extensions' included), postinstall artifacts, and the
+#   node-gyp cache. (The name predates the move to pnpm.)
+# • npm-extensions-volatile: Frequently-changing extensions (python, r)
 # • npm-extensions-stable: All other extensions (change rarely)
+#   The extension caches hold whole extension folders: what the extensions' own
+#   install scripts generate there (e.g. the Ark and Kallichore binaries), and
+#   their node_modules, which pnpm fills with links into node_modules/.pnpm.
 # • builtins: Pre-built VS Code extensions from marketplace
 # • playwright: Browser binaries for E2E testing
 #
 # ADDING/MODIFYING CACHES:
 # 1. For core/build paths: Edit NPM_CORE_PATHS below
-# 2. For volatile extensions: Edit build/npm/dirs.ts (volatileExtensions array)
+# 2. For volatile extensions: Edit .github/cache-scripts/volatile-extensions.sh
 # 3. For stable extensions: Automatic (all non-volatile extensions)
 # 4. Run: .github/cache-scripts/verify-cache-paths.sh to validate changes
 #
@@ -47,12 +53,19 @@
 # • .github/actions/save-build-caches/action.yml
 # • .github/cache-scripts/check-uncached-artifacts.sh
 #
+# A single `pnpm install --frozen-lockfile` installs everything, so CI runs it
+# when ANY of the npm caches misses (see scripts/install-npm-parallel.sh).
+#
 # ============================================================================
 
 set -euo pipefail
 
 # Find repository root (needed for Node.js require() to find build/npm/dirs.ts)
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# The extensions in the volatile cache (VOLATILE_EXTENSIONS_LIST)
+# shellcheck source=volatile-extensions.sh
+source "$REPO_ROOT/.github/cache-scripts/volatile-extensions.sh"
 
 # ============================================================================
 # SECTION 1: Platform Detection
@@ -84,31 +97,33 @@ fi
 # Define what gets cached. Paths are relative to repo root unless absolute.
 
 # ----------------------------------------------------------------------------
-# npm-core: Core build dependencies (~500MB-1GB)
+# npm-core: Core build dependencies (several GB)
 # ----------------------------------------------------------------------------
-# What: Root node_modules, build tools, test dependencies, npm/node-gyp caches,
-#       and artifacts generated during postinstall (e.g., ESM dependencies)
-# Invalidates: When any core package-lock.json changes OR Node.js major version changes
-#              OR postinstall scripts change OR the ai-lib submodule is bumped
-#              (see generate-package-locks-hash.sh)
+# What: The node_modules folders of the pnpm install roots and their members
+#       (except the extensions, whose folders the extension caches hold), the
+#       node-gyp cache, and artifacts generated during postinstall (e.g., ESM
+#       dependencies)
+# Invalidates: When a pnpm lockfile, workspace file or pnpmfile changes OR
+#              Node.js major version changes OR postinstall scripts change OR the
+#              ai-lib submodule is bumped (see generate-package-locks-hash.sh)
+# node_modules: generated from build/npm/dirs.ts (generate_npm_core_node_modules_paths
+#       below), so a new workspace member is cached without editing this file. The root
+#       node_modules holds pnpm's virtual store (node_modules/.pnpm): the files of every
+#       package that the workspace installs, the extensions' dependencies included. The
+#       node_modules of the other members only hold links into it.
 # Why cache node-gyp: Avoids downloading Node.js headers (saves 10-30s, more reliable)
 # Node.js version: Major version included in cache key (ABI is stable within major versions)
 # ai-lib/packages/*/dist: Built from source by the root postinstall's buildAiLib
-#       (npm run build:ai-lib -> ai-config, ai-credentials, ai-provider-bridge). They live
+#       (pnpm run build:ai-lib -> ai-config, ai-credentials, ai-provider-bridge). They live
 #       outside node_modules and outside extensions/, so neither the extension caches nor
 #       node_modules cover them; without these they go missing on a cache hit and compilation
 #       fails ("Cannot find module 'ai-config/node'" / '.../credential-shaping'). The ai-lib
 #       submodule gitlink is folded into this cache's key so a bump rebuilds them
-#       (see generate-package-locks-hash.sh).
-# ai-lib/packages/*/node_modules: the ai-lib packages are workspace members of the ROOT
-#       package.json (file: deps), so the root npm install manages their deps -- shared ones
-#       hoist into the root node_modules, while version-pinned ones (e.g. the bridge's
-#       copilot-sdk 0.2.2) are placed in each package's own node_modules. Those per-package
-#       dirs live outside the root node_modules cache path, so they're listed here; without
-#       them a cached dist loads and then fails with ERR_MODULE_NOT_FOUND. Same gitlink key.
+#       (see generate-package-locks-hash.sh). The ai-lib packages are workspace members
+#       (see dirs.ts), so their node_modules are in the generated list.
 #       ai-lib/node_modules must NOT exist (let alone be cached): it belongs to ai-lib's own
 #       standalone lockfile, sits on the require() walk-up path between the packages and the
-#       root, and shadows the root lockfile's placements with conflicting versions.
+#       root, and shadows the workspace's placements with conflicting versions.
 # ai-lib/packages/ai-provider-bridge/.bridge-watch: the bridge's build coordinator records
 #       the completed generation here as it emits dist (ai-lib's clean script removes the two
 #       together). Cached with dist so a restored dist doesn't read as an unfinished build.
@@ -118,29 +133,37 @@ fi
 #       (extensions/positron-sql/scripts/fetch-analyzer.mts) because the checkout leaves a pointer.
 #       Kept by SHA-256, so download-binaries restores it from here on a cache hit rather than
 #       spending LFS bandwidth. A module newer than the cache is fetched, and cached at the next key.
+# The better-sqlite3 server binding that postinstall builds (buildSqliteServerBinding) is
+#       written into the package's folder in node_modules/.pnpm, so the root node_modules covers it.
 #       NOTE: entries are read line-by-line, so no inline comments inside the heredoc.
-read -r -d '' NPM_CORE_PATHS << EOF || true
-.npm-cache
+read -r -d '' NPM_CORE_ARTIFACT_PATHS << EOF || true
 $NODE_GYP_CACHE
 .build/esm-package-dependencies
 .build/typings
 .build/sql-analyzer
-node_modules
-build/node_modules
-remote/node_modules
-remote/web/node_modules
-remote/reh-web/node_modules
-test/integration/browser/node_modules
-test/monaco/node_modules
-test/mcp/node_modules
-ai-lib/packages/ai-config/node_modules
-ai-lib/packages/ai-credentials/node_modules
-ai-lib/packages/ai-provider-bridge/node_modules
 ai-lib/packages/ai-config/dist
 ai-lib/packages/ai-credentials/dist
 ai-lib/packages/ai-provider-bridge/dist
 ai-lib/packages/ai-provider-bridge/.bridge-watch
 EOF
+
+# The node_modules folders of the pnpm install roots (the repository root, build/,
+# remote/, test/e2e) and of their members, from build/npm/dirs.ts, without the extensions
+# (`extensions` itself and extensions/*), whose folders the extension caches hold,
+# and without the distro folders. Each path is listed even when the folder doesn't
+# exist yet, so that the list (and so the cache version) is the same before and
+# after the install.
+generate_npm_core_node_modules_paths() {
+	(cd "$REPO_ROOT" && node -e "
+const { workspaceMembers, separateRoots, separateRootMembers } = require('./build/npm/dirs.ts');
+const dirs = [...workspaceMembers, ...separateRoots.flatMap(root => [root, ...(separateRootMembers[root] ?? [])])];
+const core = dirs.filter(d => d !== 'extensions' && !d.startsWith('extensions/') && !d.startsWith('.vscode/'));
+console.log(core.map(d => d === '' ? 'node_modules' : d + '/node_modules').join('\\n'));
+")
+}
+
+NPM_CORE_PATHS="$(generate_npm_core_node_modules_paths)
+$NPM_CORE_ARTIFACT_PATHS"
 
 # ----------------------------------------------------------------------------
 # builtins: Pre-built VS Code extensions (~50-100MB)
@@ -171,12 +194,11 @@ PLAYWRIGHT_PATHS="$PLAYWRIGHT_CACHE"
 # ----------------------------------------------------------------------------
 # What: Entire directories for python, assistant, r extensions
 # Why: These change in 71% of PRs, so cache them separately
-# Includes: node_modules, source code, resources (python_files, copilot, etc.)
-# Invalidates: When ANY file in these extensions changes
-# SSOT: build/npm/dirs.ts (volatileExtensions array)
+# Includes: node_modules (links into node_modules/.pnpm), source code, resources (python_files, etc.)
+# Invalidates: When ANY file in these extensions changes, or the root pnpm lockfile changes
+# SSOT: .github/cache-scripts/volatile-extensions.sh
 generate_npm_extensions_volatile_paths() {
-	local volatile_exts
-	volatile_exts=$(cd "$REPO_ROOT" && node -e "const {volatileExtensions} = require('./build/npm/dirs.ts'); console.log(volatileExtensions.join('\n'))")
+	local volatile_exts="$VOLATILE_EXTENSIONS_LIST"
 
 	local paths=""
 	while IFS= read -r ext; do
@@ -193,12 +215,11 @@ generate_npm_extensions_volatile_paths() {
 # ----------------------------------------------------------------------------
 # What: Entire directories for all non-volatile extensions
 # Why: These change in only 29% of PRs, big cache but worth it
-# Includes: All extensions not in volatileExtensions array
-# Invalidates: When ANY file in non-volatile extensions changes
+# Includes: All extensions not in volatile-extensions.sh
+# Invalidates: When ANY file in non-volatile extensions changes, or the root pnpm lockfile changes
 # Note: Automatically discovers extensions (no manual list needed)
 generate_npm_extensions_stable_paths() {
-	local volatile_exts
-	volatile_exts=$(cd "$REPO_ROOT" && node -e "const {volatileExtensions} = require('./build/npm/dirs.ts'); console.log(volatileExtensions.join('\n'))")
+	local volatile_exts="$VOLATILE_EXTENSIONS_LIST"
 
 	# Build exclusion pattern from volatile extensions
 	local volatile_pattern=""
@@ -229,8 +250,8 @@ generate_npm_extensions_stable_paths() {
 		fi
 	done
 
-	# Include shared extensions/node_modules (contains shared deps like esbuild)
-	# Always include this path, even if it doesn't exist yet (will be created during npm install)
+	# Include shared extensions/node_modules (the links to the dependencies of extensions/package.json)
+	# Always include this path, even if it doesn't exist yet (will be created during pnpm install)
 	paths="${paths}extensions/node_modules"$'\n'
 
 	# Include .vscode extensions

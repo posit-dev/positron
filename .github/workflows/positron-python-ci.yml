@@ -48,7 +48,6 @@ jobs:
       - name: Install Node ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v7.1.0
         with:
-          cache: 'npm'
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install uv and Python
@@ -61,22 +60,34 @@ jobs:
       - name: Add pip to uv venv
         run: uv pip install pip
 
+      # The extension is a member of the root pnpm workspace (see build/npm/dirs.ts) and has no
+      # lockfile of its own. Install only its dependencies, without the root install scripts (which
+      # install the whole repository), build its native dependencies for Node.js rather than for
+      # Electron (--ignore-pnpmfile skips the root .pnpmfile.mjs), then run its own postinstall.
+      - name: Install pnpm
+        shell: bash
+        run: npm install -g "pnpm@$(node -p "require('../../package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")"
+
       - name: Install Node dependencies
-        run: npm ci --fetch-timeout 120000
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter python
+          pnpm --ignore-pnpmfile --filter python rebuild
+          pnpm run postinstall
         env:
           POSITRON_GITHUB_RO_PAT: ${{ github.token }}
 
       - name: Run `gulp prePublishNonBundle`
-        run: npm run prePublish
+        run: pnpm run prePublish
 
       - name: Check dependencies
-        run: npm run checkDependencies
+        run: pnpm run checkDependencies
 
       - name: Lint TypeScript code
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Check TypeScript format
-        run: npm run format-check
+        run: pnpm run format-check
 
       - name: Lint and Check Formatting with Ruff
         run: |
@@ -292,8 +303,6 @@ jobs:
         uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: ${{ env.special-working-directory-relative }}/${{ env.PROJECT_DIR }}/package-lock.json
 
       - name: Use Python ${{ matrix.python }}
         uses: actions/setup-python@v6
@@ -301,13 +310,25 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: 'pip'
 
+      # The extension is a member of the root pnpm workspace (see build/npm/dirs.ts) and has no
+      # lockfile of its own. Install only its dependencies, without the root install scripts (which
+      # install the whole repository), build its native dependencies for Node.js rather than for
+      # Electron (--ignore-pnpmfile skips the root .pnpmfile.mjs), then run its own postinstall.
+      - name: Install pnpm
+        shell: bash
+        run: npm install -g "pnpm@$(node -p "require('../../package.json').packageManager.replace(/^pnpm@/, '').replace(/\\+.*$/, '')")"
+
       - name: Install Node dependencies
-        run: npm ci --fetch-timeout 120000
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter python
+          pnpm --ignore-pnpmfile --filter python rebuild
+          pnpm run postinstall
         env:
           POSITRON_GITHUB_RO_PAT: ${{ github.token }}
 
       - name: Run `gulp prePublishNonBundle`
-        run: npm run prePublish
+        run: pnpm run prePublish
 
       - name: Localization
         run: npx @vscode/l10n-dev@latest export ./src
@@ -416,7 +437,7 @@ jobs:
 
       # Run TypeScript unit tests only for Python 3.X.
       - name: Run TypeScript unit tests
-        run: npm run test:unittests
+        run: pnpm run test:unittests
         if: matrix.test-suite == 'ts-unit' && startsWith(matrix.python, 3.)
 
       # The virtual environment based tests use the `testSingleWorkspace` set of tests
@@ -432,7 +453,7 @@ jobs:
           POSITRON_GITHUB_RO_PAT: ${{ github.token }}
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
         with:
-          run: npm run testSingleWorkspace
+          run: pnpm run testSingleWorkspace
           working-directory: ${{ env.special-working-directory }}/${{ env.PROJECT_DIR }}
         if: matrix.test-suite == 'venv'
 
@@ -442,7 +463,7 @@ jobs:
           POSITRON_GITHUB_RO_PAT: ${{ github.token }}
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
         with:
-          run: npm run testSingleWorkspace
+          run: pnpm run testSingleWorkspace
           working-directory: ${{ env.special-working-directory }}/${{ env.PROJECT_DIR }}
         if: matrix.test-suite == 'single-workspace'
 
@@ -452,10 +473,10 @@ jobs:
           POSITRON_GITHUB_RO_PAT: ${{ github.token }}
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
         with:
-          run: npm run testDebugger
+          run: pnpm run testDebugger
           working-directory: ${{ env.special-working-directory }}/${{ env.PROJECT_DIR }}
         if: matrix.test-suite == 'debugger'
 
       - name: Run TypeScript functional tests
-        run: npm run test:functional
+        run: pnpm run test:functional
         if: matrix.test-suite == 'functional'

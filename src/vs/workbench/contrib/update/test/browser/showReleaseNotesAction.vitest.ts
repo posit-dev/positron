@@ -12,7 +12,7 @@ import { ShowReleaseNotesAction } from '../../browser/update.contribution.js';
 describe('ShowReleaseNotesAction', () => {
 	// update.ts caches the release notes manager in a module-level variable, so
 	// every test must share this one `show` mock.
-	const show = vi.fn<(version: string, useCurrentFile: boolean) => Promise<boolean>>();
+	const show = vi.fn<(version: string, useCurrentFile: boolean, source: string) => Promise<boolean>>();
 
 	function createAccessor(): ServicesAccessor {
 		const productService: IProductService = {
@@ -46,12 +46,12 @@ describe('ShowReleaseNotesAction', () => {
 		const menuArgument: unknown = { from: 'menu' };
 		await new ShowReleaseNotesAction().run(createAccessor(), menuArgument as string);
 
-		expect(show).toHaveBeenCalledWith('2026.12.0', false);
+		expect(show).toHaveBeenCalledWith('2026.12.0', false, 'command');
 	});
 
 	it('shows the version passed by a caller', async () => {
 		await new ShowReleaseNotesAction().run(createAccessor(), '2026.11.1');
 
-		expect(show).toHaveBeenCalledWith('2026.11.1', false);
+		expect(show).toHaveBeenCalledWith('2026.11.1', false, 'command');
 	});
 });

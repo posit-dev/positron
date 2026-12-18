@@ -18,11 +18,13 @@ import {
 } from './auth.js';
 import { AuthStatus, COPILOT_DOCUMENT_SELECTOR, CopilotLanguageClient, CopilotQuota, CopilotServerAuth, DidChangeStatusParams, StatusKind } from './client.js';
 import { errorMessage, isCancellation } from './errors.js';
-import { AIExclusions, CopilotSuggestionsGate } from './gate.js';
+import { formatTimeLeft } from './formatTimeLeft.js';
+import { AIExclusions, CopilotSuggestionsGate, ENABLED_KEY, isEnabledForDocument } from './gate.js';
 import { CopilotInlineCompletionProvider } from './provider.js';
 import { createStatusLabel, createStatusTooltip, mergeQuota } from './quota.js';
+import { DEFAULT_SNOOZE_MS, Snooze } from './snooze.js';
 
-/** Internal: opens the status bar item's menu. */
+/** Opens the status bar item's menu. */
 const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
 
 /**
@@ -31,6 +33,9 @@ const SHOW_MENU_COMMAND = 'copilotCompletions.showMenu';
  * who haven't chosen Copilot completions aren't shown a sign-in warning.
  */
 const HAS_SIGNED_IN_KEY = 'copilotCompletions.hasSignedIn';
+
+/** Context key that is true while suggestions are allowed; shows the commands in the Command Palette. */
+const ALLOWED_CONTEXT_KEY = 'copilotCompletions.allowed';
 
 /** Opens the Accounts menu's account list, where the user signs out of GitHub. */
 const MANAGE_ACCOUNTS_COMMAND = 'workbench.action.manageAccounts';
@@ -64,6 +69,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 	private readonly _disposables: vscode.Disposable[] = [];
 	private readonly _gate: CopilotSuggestionsGate;
 	private readonly _exclusions: AIExclusions;
+	private readonly _snooze: Snooze;
 	private readonly _statusItem: vscode.StatusBarItem;
 
 	/** The running client; set only once it has started successfully. */
@@ -108,12 +114,18 @@ class CopilotCompletionsController implements vscode.Disposable {
 	) {
 		this._gate = new CopilotSuggestionsGate(_log);
 		this._exclusions = new AIExclusions(_log);
+		this._snooze = new Snooze(_context);
 		this._statusItem = vscode.window.createStatusBarItem('copilotCompletions.status', vscode.StatusBarAlignment.Right, 100);
 		this._statusItem.name = vscode.l10n.t('GitHub Copilot Completions');
-		this._disposables.push(this._gate, this._exclusions, this._statusItem);
+		this._disposables.push(this._gate, this._exclusions, this._snooze, this._statusItem);
 
 		this._disposables.push(
-			this._gate.onDidChange(() => this.update()),
+			this._gate.onDidChange(() => {
+				void vscode.commands.executeCommand('setContext', ALLOWED_CONTEXT_KEY, this._gate.allowed);
+				this.update();
+			}),
+			this._snooze.onDidChange(() => this.renderStatus()),
+			vscode.window.onDidChangeActiveTextEditor(() => this.renderStatus()),
 			vscode.authentication.onDidChangeSessions(e => {
 				if (isGitHubProvider(e.provider.id)) {
 					this.update();
@@ -123,11 +135,16 @@ class CopilotCompletionsController implements vscode.Disposable {
 				if (e.affectsConfiguration(SIGN_IN_METHOD_KEY) || e.affectsConfiguration(CONFIG_DIRECTORY_KEY)) {
 					this.update();
 				}
+				if (e.affectsConfiguration(ENABLED_KEY)) {
+					this.renderStatus();
+				}
 			}),
 			vscode.commands.registerCommand('copilotCompletions.signIn', () => this.signIn()),
 			vscode.commands.registerCommand('copilotCompletions.signOut', () => this.signOut()),
 			vscode.commands.registerCommand('copilotCompletions.restart', () => this.update(true)),
 			vscode.commands.registerCommand('copilotCompletions.showLog', () => this._log.show()),
+			vscode.commands.registerCommand('copilotCompletions.snooze', (minutes?: unknown) => this._snooze.pickAndSnooze(minutes)),
+			vscode.commands.registerCommand('copilotCompletions.cancelSnooze', () => this._snooze.cancel()),
 			vscode.commands.registerCommand(SHOW_MENU_COMMAND, () => this.showMenu()),
 			vscode.window.onDidChangeWindowState(state => {
 				if (!state.focused) {
@@ -141,7 +158,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			}),
 		);
 
-		const provider = new CopilotInlineCompletionProvider(() => this._client, this._gate, this._exclusions, this._log);
+		const provider = new CopilotInlineCompletionProvider(() => this._client, this._gate, this._exclusions, this._snooze, this._log);
 		this._disposables.push(
 			provider,
 			vscode.languages.registerInlineCompletionItemProvider(
@@ -245,12 +262,63 @@ class CopilotCompletionsController implements vscode.Disposable {
 	}
 
 	/**
-	 * Show what the status bar item can do in the current state: sign in or
-	 * out, run the server's suggested action, restart, or show the log.
+	 * Show what the status bar item can do in the current state: snooze or
+	 * cancel a snooze, sign in or out, run the server's suggested action,
+	 * restart, or show the log. While snoozed, the time left counts down.
 	 */
 	private async showMenu(): Promise<void> {
+		const quickPick = vscode.window.createQuickPick<MenuItem>();
+		quickPick.title = vscode.l10n.t('GitHub Copilot Completions');
+		quickPick.placeholder = this.describeState();
+		const render = () => {
+			// Keep the focused entry in place as the countdown redraws the items.
+			const active = quickPick.activeItems[0]?.label;
+			quickPick.items = this.menuItems();
+			if (active !== undefined) {
+				quickPick.activeItems = quickPick.items.filter(item => item.label === active);
+			}
+		};
+		render();
+		const timer = setInterval(() => {
+			if (this._snooze.active) {
+				render();
+			}
+		}, 1000);
+		const snoozeListener = this._snooze.onDidChange(render);
+		const picked = await new Promise<MenuItem | undefined>(resolve => {
+			quickPick.onDidAccept(() => resolve(quickPick.selectedItems[0]));
+			quickPick.onDidHide(() => resolve(undefined));
+			quickPick.show();
+		});
+		clearInterval(timer);
+		snoozeListener.dispose();
+		quickPick.dispose();
+		await picked?.run?.();
+	}
+
+	private menuItems(): MenuItem[] {
 		const items: MenuItem[] = [];
+		if (this._snooze.active) {
+			items.push(
+				{
+					label: `$(bell) ${vscode.l10n.t('Cancel Snooze')}`,
+					description: vscode.l10n.t('{0} left', formatTimeLeft(this._snooze.timeLeft)),
+					run: () => this._snooze.cancel(),
+				},
+				{ label: `$(add) ${vscode.l10n.t('Snooze 5 More Minutes')}`, run: () => this._snooze.snooze(this._snooze.timeLeft + DEFAULT_SNOOZE_MS) },
+			);
+		} else if (this._client) {
+			items.push({
+				label: `$(bell-slash) ${vscode.l10n.t('Snooze')}`,
+				description: vscode.l10n.t('Hide suggestions for 5 minutes'),
+				run: () => this._snooze.snooze(DEFAULT_SNOOZE_MS),
+			});
+		}
+		if (items.length > 0) {
+			items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
+		}
 		const status = this._status;
+		const accountSectionStart = items.length;
 		if (this._signInPrompt || this._authStatusUnknown) {
 			items.push({ label: `$(sign-in) ${vscode.l10n.t('Sign In')}`, run: () => this.signIn() });
 		} else if (status?.command) {
@@ -269,19 +337,14 @@ class CopilotCompletionsController implements vscode.Disposable {
 				items.push({ label: `$(sign-out) ${vscode.l10n.t('Sign Out')}`, run: () => this.signOut() });
 			}
 		}
-		if (items.length > 0) {
+		if (items.length > accountSectionStart) {
 			items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
 		}
 		items.push(
 			{ label: `$(debug-restart) ${vscode.l10n.t('Restart Language Server')}`, run: () => this.update(true) },
 			{ label: `$(output) ${vscode.l10n.t('Show Log')}`, run: () => this._log.show() },
 		);
-
-		const picked = await vscode.window.showQuickPick(items, {
-			title: vscode.l10n.t('GitHub Copilot Completions'),
-			placeHolder: this.describeState(),
-		});
-		await picked?.run?.();
+		return items;
 	}
 
 	/** One line on the current state, for the menu's placeholder. */
@@ -338,7 +401,7 @@ class CopilotCompletionsController implements vscode.Disposable {
 			// Before the gate's first read finishes it says "not allowed" even
 			// when everything is on; it fires again once it knows.
 			if (this._gate.ready) {
-				this._log.info('Copilot suggestions are not allowed (ai.enabled off or Copilot provider disabled).');
+				this._log.info('Copilot suggestions are not allowed (ai.enabled off, Copilot provider disabled, or copilotCompletions.enabled off for every language).');
 			}
 			await this.stop();
 			this._statusItem.hide();
@@ -558,11 +621,24 @@ class CopilotCompletionsController implements vscode.Disposable {
 			label = this._signInPrompt;
 		} else {
 			const name = vscode.l10n.t('GitHub Copilot Completions');
-			this._statusItem.text = status.busy ? '$(loading~spin)' : status.kind === StatusKind.Normal ? '$(copilot-dot)' : '$(copilot-warning)';
-			this._statusItem.tooltip = createStatusTooltip(status.message || name, this._quota);
+			let message = status.message;
+			let icon = status.kind === StatusKind.Normal ? '$(copilot)' : '$(copilot-warning)';
+			// A server warning matters more than a snooze or a disabled file.
+			if (status.kind === StatusKind.Normal) {
+				const document = vscode.window.activeTextEditor?.document;
+				if (this._snooze.active) {
+					icon = '$(copilot-snooze)';
+					message = vscode.l10n.t('Snoozed. Select to cancel the snooze.');
+				} else if (document && !isEnabledForDocument(document)) {
+					icon = '$(copilot-unavailable)';
+					message = vscode.l10n.t('Turned off for {0} files', document.languageId);
+				}
+			}
+			this._statusItem.text = status.busy ? '$(loading~spin)' : icon;
+			this._statusItem.tooltip = createStatusTooltip(message || name, this._quota);
 			// A server message may not say what it is about, so the label
 			// names the item first.
-			label = createStatusLabel(status.message ? vscode.l10n.t('{0}: {1}', name, status.message) : name, this._quota);
+			label = createStatusLabel(message ? vscode.l10n.t('{0}: {1}', name, message) : name, this._quota);
 		}
 		// The icons carry the busy and warning states, so say them in words.
 		if (status.busy) {

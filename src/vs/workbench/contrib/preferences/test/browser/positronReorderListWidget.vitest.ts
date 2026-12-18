@@ -26,7 +26,7 @@ describe('PositronReorderListWidget', () => {
 		return { widget, container, events, rows, list: widget.domNode };
 	}
 
-	// eslint-disable-next-line no-restricted-syntax -- the row's accessible name wraps the label in "List item"
+	// eslint-disable-next-line eslint-js/no-restricted-syntax -- the row's accessible name wraps the label in "List item"
 	const rowLabels = (rows: () => HTMLElement[]) => rows().map(r => r.querySelector('.setting-list-value')?.textContent);
 
 	function findAction(row: HTMLElement, label: 'Move Up' | 'Move Down') {
@@ -227,7 +227,7 @@ describe('PositronReorderListWidget', () => {
 
 	it('shows a drag handle and the label on each row, and hides the Add button', () => {
 		const { container, rows } = createWidget(['r']);
-		// eslint-disable-next-line no-restricted-syntax -- decorative handle has no role or test id
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- decorative handle has no role or test id
 		expect(rows()[0].querySelector('.setting-list-drag-handle')).not.toBeNull();
 		expect(rows()[0]).toHaveAttribute('aria-label', 'List item `R`');
 		expect(rowLabels(rows)).toEqual(['R']);
@@ -237,7 +237,7 @@ describe('PositronReorderListWidget', () => {
 	it('does not edit on double-click', () => {
 		const { rows, container } = createWidget(['a', 'b']);
 		rows()[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-		// eslint-disable-next-line no-restricted-syntax -- upstream widget has no roles or test ids
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- upstream widget has no roles or test ids
 		expect(container.querySelector('.setting-list-edit-row')).toBeNull();
 	});
 });

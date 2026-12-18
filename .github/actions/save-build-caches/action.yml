@@ -113,7 +113,7 @@ runs:
       uses: actions/cache/save@v5
       with:
         path: ${{ steps.cache-paths.outputs.npm-core-paths }}
-        key: npm-core-v7-node${{ inputs.node-version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.package-locks-hash }}
+        key: npm-core-v8-node${{ inputs.node-version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.package-locks-hash }}
 
     - name: Save npm volatile extensions cache
       if: ${{ inputs.cache-npm-extensions-volatile-hit == 'false' }}
@@ -121,7 +121,7 @@ runs:
       uses: actions/cache/save@v5
       with:
         path: ${{ steps.cache-paths.outputs.npm-extensions-volatile-paths }}
-        key: npm-extensions-volatile-v1-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.extensions-volatile-hash }}
+        key: npm-extensions-volatile-v2-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.extensions-volatile-hash }}
 
     - name: Save npm stable extensions cache
       if: ${{ inputs.cache-npm-extensions-stable-hit == 'false' }}
@@ -129,7 +129,7 @@ runs:
       uses: actions/cache/save@v5
       with:
         path: ${{ steps.cache-paths.outputs.npm-extensions-stable-paths }}
-        key: npm-extensions-stable-v7-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.extensions-stable-hash }}
+        key: npm-extensions-stable-v8-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ inputs.extensions-stable-hash }}
 
     - name: Save built-in extensions cache
       if: ${{ inputs.cache-builtins-hit == 'false' }}

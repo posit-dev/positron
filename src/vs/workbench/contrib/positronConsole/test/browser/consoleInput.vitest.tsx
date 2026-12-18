@@ -294,7 +294,7 @@ describe('ConsoleInput parameter hints', () => {
 
 		await user.keyboard('f(');
 		const widget = await vi.waitFor(() => {
-			// eslint-disable-next-line no-restricted-syntax -- the hints widget is upstream editor DOM with no role or test id
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- the hints widget is upstream editor DOM with no role or test id
 			const element = document.querySelector('.parameter-hints-widget');
 			expect(element).toHaveClass('visible');
 			return element;

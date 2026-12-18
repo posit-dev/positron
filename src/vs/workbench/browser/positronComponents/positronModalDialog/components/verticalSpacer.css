@@ -1,8 +1,9 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2022 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2022-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.positron-modal-dialog-box .vertical-spacer {
+.positron-modal-dialog-box .vertical-spacer,
+.positron-dynamic-modal-dialog-box .vertical-spacer {
 	margin-top: 8px;
 }

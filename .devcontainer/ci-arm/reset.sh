@@ -11,7 +11,7 @@
 # All node_modules that could go stale (root, test/e2e, remote) live on the volumes above, so
 # removing the volumes clears them. We deliberately do NOT sweep the bind-mounted node_modules
 # (.vscode/extensions/*, extensions/*, …): deleting ~80 dirs makes the cold build recreate them in a
-# parallel mkdir storm that races VirtioFS and fails with ENOTDIR. npm ci recreates them anyway.
+# parallel mkdir storm that races VirtioFS and fails with ENOTDIR. pnpm install recreates them anyway.
 # Leaves your source, .env, and license.txt alone. Pass -y/--yes to skip the prompt.
 set -euo pipefail
 

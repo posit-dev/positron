@@ -6,10 +6,11 @@
 import { localize } from '../../../../nls.js';
 import { ServicesAccessor } from '../../../../editor/browser/editorExtensions.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
-import { PositronTopActionBarVisibleContext } from '../../../common/contextkeys.js';
+import { IsSessionsWindowContext, PositronTopActionBarVisibleContext } from '../../../common/contextkeys.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IWorkbenchLayoutService, LayoutSettings, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { PositronNewUIDisabledContext } from '../../../services/positronNewUI/common/newUIContextKeys.js';
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
@@ -41,9 +42,10 @@ export class PositronToggleTopActionBarVisibilityAction extends Action2 {
 			toggled: PositronTopActionBarVisibleContext,
 			menu: [{
 				id: MenuId.MenubarAppearanceMenu,
-				when: PositronNewUIDisabledContext,
 				group: '1_workbench_layout',
-				order: 0
+				order: 0,
+				// The New UI and the Agents window have no Positron top action bar.
+				when: ContextKeyExpr.and(PositronNewUIDisabledContext, IsSessionsWindowContext.negate())
 			}]
 		});
 	}

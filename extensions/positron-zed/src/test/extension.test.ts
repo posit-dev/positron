@@ -15,12 +15,25 @@ suite('Zed Interpreter Extension Test Suite', () => {
 
 	test('should display and execute `Move To New Window` for zed file', async () => {
 		await activateZedExtension();
-		await openZedFile();
+		const editor = await openZedFile();
+		const uri = editor.document.uri.toString();
+		const originalGroup = vscode.window.tabGroups.activeTabGroup;
+		const hasZedTab = (group: vscode.TabGroup) =>
+			group.tabs.some(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri);
+		assert.ok(hasZedTab(originalGroup), 'The .zed document is not in the active tab group');
+
 		await checkAndExecuteCommand('workbench.action.moveEditorToNewWindow', 'Move into New Window');
 
-		// verify that the active editor has changed or been closed in the current window
-		const activeEditor = vscode.window.activeTextEditor;
-		assert.ok(!activeEditor, 'Editor was not moved to a new window as expected');
+		// Verify that the editor left its tab group in this window. Don't check
+		// `activeTextEditor`: the new window becomes the active window, so the
+		// moved editor is still the active editor there.
+		await waitFor(() => !hasZedTab(originalGroup));
+		assert.ok(!hasZedTab(originalGroup), 'Editor was not moved to a new window as expected');
+		// The new window's tab group holds the moved editor, so it was moved rather than closed
+		assert.ok(
+			vscode.window.tabGroups.all.some(group => group.viewColumn !== originalGroup.viewColumn && hasZedTab(group)),
+			'The moved editor is not in the new window'
+		);
 		console.log('Editor successfully moved to a new window');
 
 		// clean up by closing the opened .zed document
@@ -44,6 +57,13 @@ async function openZedFile() {
 	assert.ok(editor, 'Failed to open .zed document in the editor');
 	console.log('Opened .zed document in editor');
 	return editor;
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 5000) {
+	const deadline = Date.now() + timeoutMs;
+	while (!condition() && Date.now() < deadline) {
+		await new Promise(resolve => setTimeout(resolve, 100));
+	}
 }
 
 async function checkAndExecuteCommand(commandId: string, description: string) {

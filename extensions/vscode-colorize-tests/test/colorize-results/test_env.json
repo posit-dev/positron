@@ -37,14 +37,14 @@
 	},
 	{
 		"c": "123",
-		"t": "source.dotenv property.value.dotenv",
+		"t": "source.dotenv constant.numeric.dotenv",
 		"r": {
-			"hc_black": "default: #FFFFFF",
-			"2026-light": "default: #202020",
-			"2026-dark": "default: #BBBEBF",
-			"positron_dark": "default: #CCCCCC",
-			"positron_light": "default: #3B3B3B",
-			"hc_light": "default: #292929"
+			"hc_black": "constant.numeric: #B5CEA8",
+			"2026-light": "constant.numeric: #098658",
+			"2026-dark": "constant.numeric: #B5CEA8",
+			"positron_dark": "constant.numeric: #B5CEA8",
+			"positron_light": "constant.numeric: #098658",
+			"hc_light": "constant.numeric: #096D48"
 		}
 	},
 	{
@@ -73,14 +73,14 @@
 	},
 	{
 		"c": "456",
-		"t": "source.dotenv property.value.dotenv",
+		"t": "source.dotenv constant.numeric.dotenv",
 		"r": {
-			"hc_black": "default: #FFFFFF",
-			"2026-light": "default: #202020",
-			"2026-dark": "default: #BBBEBF",
-			"positron_dark": "default: #CCCCCC",
-			"positron_light": "default: #3B3B3B",
-			"hc_light": "default: #292929"
+			"hc_black": "constant.numeric: #B5CEA8",
+			"2026-light": "constant.numeric: #098658",
+			"2026-dark": "constant.numeric: #B5CEA8",
+			"positron_dark": "constant.numeric: #B5CEA8",
+			"positron_light": "constant.numeric: #098658",
+			"hc_light": "constant.numeric: #096D48"
 		}
 	}
 ]

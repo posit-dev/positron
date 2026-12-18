@@ -79,7 +79,6 @@ const aiConfigurationNode: IConfigurationNode = {
 				"Let external coding agents run code in this window's Python and R sessions, and run Positron commands, through a Positron MCP server."
 			),
 			scope: ConfigurationScope.WINDOW,
-			tags: ['experimental'],
 			order: 1,
 		},
 		[MCP_STATUS_BAR_KEY]: {
@@ -90,7 +89,6 @@ const aiConfigurationNode: IConfigurationNode = {
 				"Show the coding agents connected to this window's sessions in the status bar."
 			),
 			scope: ConfigurationScope.WINDOW,
-			tags: ['experimental'],
 			order: 2,
 		},
 		[AGENT_SESSIONS_ENABLED_KEY]: {
