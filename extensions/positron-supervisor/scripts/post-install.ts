@@ -6,6 +6,6 @@
 import { execSync } from 'child_process';
 
 // Install or update the Kallichore server binary
-execSync('npm run install-kallichore', {
+execSync('pnpm run install-kallichore', {
 	stdio: 'inherit'
 });

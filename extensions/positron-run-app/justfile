@@ -1,3 +1,8 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+# Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+# ---------------------------------------------------------------------------------------------
+
 d-ts:
-  cp src/positron-run-app.d.ts ../positron-python/src/client/positron-run-app.d.ts
-  npx prettier --config ../positron-python/.prettierrc.js --write ../positron-python/src/client/positron-run-app.d.ts
+	cp src/positron-run-app.d.ts ../positron-python/src/client/positron-run-app.d.ts
+	pnpm --dir ../positron-python exec prettier --write src/client/positron-run-app.d.ts
