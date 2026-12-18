@@ -26,7 +26,6 @@ test.describe('R gadget in the Viewer', {
 	test('R gadget shows in the Viewer and opens no browser tab', async function ({ app, r }) {
 		const { console, viewer } = app.workbench;
 		const context = app.code.driver.currentPage.context();
-		const interruptButton = app.code.driver.currentPage.getByLabel('Interrupt execution');
 		const newPages: Page[] = [];
 		const onPage = (page: Page) => newPages.push(page);
 		context.on('page', onPage);
@@ -37,16 +36,13 @@ test.describe('R gadget in the Viewer', {
 			await console.sendEnterKey();
 			await viewer.expectViewerPanelVisible();
 			await viewer.expectContentVisible(content => content.getByText(GADGET_TEXT));
-			// The integrated browser on Desktop is itself a page, so the check is for the webview Viewer.
-			if (!await viewer.usesIntegratedBrowser()) {
-				expect(newPages.map(page => page.url())).toEqual([]);
-			}
+			// A tab can open a moment after the Viewer shows the gadget.
+			await expect(context.waitForEvent('page', { timeout: 3000 })).rejects.toThrow();
+			expect(newPages.map(page => page.url())).toEqual([]);
 		} finally {
 			context.off('page', onPage);
-			// When the gadget did not start, a click here would time out and hide the real error.
-			if (await interruptButton.isVisible()) {
-				await console.interruptExecution();
-			}
+			// When the gadget did not start, an unconditional click would time out and hide the real error.
+			await console.interruptIfBusy();
 		}
 	});
 });
