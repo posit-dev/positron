@@ -87,7 +87,7 @@ on_interrupt() {
 trap on_interrupt HUP INT TERM
 
 # Kill any running deemons.
-npm run build-stop
+pnpm run build-stop
 
 # Remove any existing node_modules folders.
 #
@@ -97,7 +97,7 @@ npm run build-stop
 # serial unlink() at a time, making it far and away the slowest step here.
 # Renaming a directory within the same volume is O(1) no matter how much is
 # inside it, though, so move every tree into one staging directory (instant),
-# then delete that directory in parallel in the background while 'npm install'
+# then delete that directory in parallel in the background while 'pnpm install'
 # runs. The deletion is metadata-bound rather than bandwidth-bound, so it
 # parallelizes well and overlaps happily with the install.
 #
@@ -135,12 +135,12 @@ rm -rf extensions/positron-r/ark/target/release
 rm -rf extensions/positron-r/resources/ark
 rm -rf extensions/positron-supervisor/resources/kallichore
 
-# Run npm install to rebuild 'node_modules'.
-npm install
+# Run pnpm install to rebuild 'node_modules'.
+pnpm install
 
-# Run 'npm install' for e2e tests.
+# Install the e2e tests' dependencies, a separate pnpm install root.
 echo "Installing e2e test dependencies..."
-npm --prefix test/e2e install
+pnpm --dir test/e2e install
 
 # Everything that had to happen has happened, so stop treating an interrupt as
 # an abort. Only the background deletion is still outstanding, and it cleans up

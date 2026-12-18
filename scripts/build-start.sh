@@ -12,13 +12,13 @@ run() {
 	echo "[$name] started"
 }
 
-run watch-client-transpile npx deemon -- --detach npm run watch-client-transpile &
+run watch-client-transpile pnpm exec deemon --detach -- pnpm run watch-client-transpile &
 pid1=$!
-run watch-client npx deemon -- --detach npm run watch-client &
+run watch-client pnpm exec deemon --detach -- pnpm run watch-client &
 pid2=$!
-run watch-extensions npx deemon -- --detach npm run watch-extensions &
+run watch-extensions pnpm exec deemon --detach -- pnpm run watch-extensions &
 pid3=$!
-run watch-e2e npx deemon -- --detach npm run watch-e2e &
+run watch-e2e pnpm exec deemon --detach -- pnpm run watch-e2e &
 pid4=$!
 
 failed=0
