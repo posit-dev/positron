@@ -59,6 +59,18 @@ runs:
       id: restore-caches
       uses: ./.github/actions/restore-build-caches
 
+    # tar restores some of pnpm's folder links as file links, which Windows can't open, so
+    # packages fail to load ("Cannot find module"). Recreate them; if any stay broken or the
+    # script fails, the install below runs.
+    - name: Repair pnpm links in the restored caches
+      id: repair-links
+      if: steps.restore-caches.outputs.cache-npm-core-hit == 'true' ||
+          steps.restore-caches.outputs.cache-npm-extensions-volatile-hit == 'true' ||
+          steps.restore-caches.outputs.cache-npm-extensions-stable-hit == 'true'
+      continue-on-error: true
+      shell: bash
+      run: node .github/cache-scripts/repair-pnpm-links.ts
+
     # The windows-latest runner image (win25-vs2026) ships Visual Studio 2026,
     # whose internal version (18) is not recognized by the node-gyp versions
     # pinned across our dependency tree (build/npm/gyp, per-extension copies
@@ -101,7 +113,8 @@ runs:
     - name: Install node dependencies
       if: steps.restore-caches.outputs.cache-npm-core-hit != 'true' ||
           steps.restore-caches.outputs.cache-npm-extensions-volatile-hit != 'true' ||
-          steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true'
+          steps.restore-caches.outputs.cache-npm-extensions-stable-hit != 'true' ||
+          steps.repair-links.outputs.ok != 'true'
       uses: nick-fields/retry@v4
       env:
         npm_config_arch: x64
