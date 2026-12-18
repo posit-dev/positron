@@ -82,6 +82,7 @@ problems.slice(0, 20).forEach(p => console.log(p));
 
 // pnpm install neither replaces existing links nor relinks packages it thinks are installed.
 if (problems.length > 0) {
+	console.log(`::warning::Could not repair the pnpm links restored from the cache (${problems.length} problems), so the full install runs.`);
 	roots.forEach(r => fs.rmSync(r, { recursive: true, force: true }));
 	console.log('Removed the node_modules folders so the install starts clean.');
 }
