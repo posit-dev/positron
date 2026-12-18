@@ -20,11 +20,16 @@
  * below the selected step. The step list takes its full height, so that the
  * page scrolls as one unit.
  */
-.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained:not(.width-constrained) .gettingStartedSlideDetails .gettingStartedDetailsContent.markdown {
-	grid-template-rows: 30px max-content max-content auto;
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails .gettingStartedDetailsContent.markdown {
+	grid-template-rows: 0 max-content max-content auto;
 }
 
-.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained:not(.width-constrained) .gettingStartedSlideDetails .steps-container .getting-started-media {
+/* The page scrolls in this layout, so the back button gets its own row above the scroll area. */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails:has(.gettingStartedDetailsContent.markdown) {
+	padding-top: 30px;
+}
+
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails .steps-container .getting-started-media {
 	display: block;
 	height: 320px;
 	margin: 4px 0 12px;

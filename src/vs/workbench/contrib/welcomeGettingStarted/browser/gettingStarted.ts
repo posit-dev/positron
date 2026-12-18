@@ -881,7 +881,7 @@ export class GettingStartedPage extends EditorPane {
 
 	// --- Start Positron ---
 	private isStackedLayout(): boolean {
-		return this.container.classList.contains('width-semi-constrained') && !this.container.classList.contains('width-constrained');
+		return this.container.classList.contains('width-semi-constrained');
 	}
 
 	private selectedStepElement(): HTMLElement | null {
