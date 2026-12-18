@@ -126,6 +126,11 @@ runs:
         max_attempts: 3
         retry_wait_seconds: 5
         shell: bash
+        # A stopped try leaves npm's node processes running, and the next npm ci fails
+        # on their files (ENOTEMPTY). Stop them (not the runner's own node under
+        # externals) and delete the half-made folders. Runs in cmd, so one line.
+        on_retry_command: >-
+          powershell -NoProfile -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -notlike '*\externals\*' } | Stop-Process -Force; Start-Sleep 5; 'node_modules','build\node_modules','remote\node_modules' | Where-Object { Test-Path $_ } | ForEach-Object { cmd /c rmdir /s /q $_ }"
         # Install strategy:
         # 0. Core cache hit: install only the missed extensions (install-npm-parallel.sh) and stop
         # 1. Run root npm ci. Its preinstall installs build/ (needed by postinstall for
