@@ -36,7 +36,7 @@ suite('RSession.checkInstalled', () => {
 		const installed = { packageName: 'dplyr', packageVersion: '1.0.0', minimumVersion: '0.0.0', compatible: true };
 		sandbox.stub(session, 'packageVersion').onFirstCall().resolves(null).resolves(installed);
 		sandbox.stub(positron.window, 'showSimpleModalDialogPrompt').resolves(acceptInstall);
-		const execute = sandbox.stub(session, 'execute').callsFake((_code, id) => {
+		const execute = sandbox.stub(session, 'execute').callsFake(async (_code, id) => {
 			internals._messageEmitter.fire({
 				parent_id: id,
 				type: positron.LanguageRuntimeMessageType.State,
