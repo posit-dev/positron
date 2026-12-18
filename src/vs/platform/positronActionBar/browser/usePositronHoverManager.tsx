@@ -43,8 +43,8 @@ class LazyHoverManager implements IHoverManager, IDisposable {
 		this._hoverManager.showHover(target, content);
 	}
 
-	hideHover(): void {
-		this._hoverManager?.hideHover();
+	hideHover(target?: HTMLElement): void {
+		this._hoverManager?.hideHover(target);
 	}
 
 	dispose(): void {
