@@ -91,24 +91,21 @@ test.describe('Welcome Page', { tag: [tags.WELCOME, tags.WEB] }, () => {
 		await welcome.expectHiddenSlideToBeInert('welcome');
 	});
 
-	test('Verify a walkthrough in a narrow editor shows the step content and hides the bottom panel', async function ({ app, hotKeys, runCommand }) {
-		const { welcome, layouts } = app.workbench;
+	test('Verify a walkthrough in a narrow editor opens at its title and shows the content of a selected step', async function ({ app, hotKeys, runCommand }) {
+		const { welcome } = app.workbench;
 		const previousSize = await app.code.driver.resizeWindow({ width: 1200, height: 800 });
 
 		try {
 			await welcome.expectPageToBeVisible();
-			await expect(layouts.panelContent).toBeVisible();
+			// With the panel open, the editor in this window is too short to hold a step and its content.
+			await hotKeys.minimizeBottomPanel();
 			await openWalkthrough(app, runCommand);
-
-			await welcome.expectWalkthroughStepContentInView('Positron has multiple panes');
-			await expect(layouts.panelContent).not.toBeVisible();
+			await welcome.expectWalkthroughTitleInView('Migrating from VSCode to Positron');
 
 			await welcome.selectWalkthroughStep('Search built-in extensions');
 			await welcome.expectWalkthroughStepContentInView('Positron already includes several extensions');
-
-			await hotKeys.closeAllEditors();
-			await expect(layouts.panelContent).toBeVisible();
 		} finally {
+			await hotKeys.restoreBottomPanel();
 			await app.code.driver.resizeWindow(previousSize);
 		}
 	});

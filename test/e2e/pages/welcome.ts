@@ -66,6 +66,12 @@ export class Welcome {
 		});
 	}
 
+	async expectWalkthroughTitleInView(title: string) {
+		await test.step(`Verify walkthrough title is in view: ${title}`, async () => {
+			await expect(this.code.driver.currentPage.locator(DETAILS_SLIDE).getByRole(HEADING_ROLE, { name: title })).toBeInViewport({ ratio: 1 });
+		});
+	}
+
 	/**
 	 * Verifies that the content of the selected walkthrough step is on screen:
 	 * its webview is inside the visible area and shows the given text.

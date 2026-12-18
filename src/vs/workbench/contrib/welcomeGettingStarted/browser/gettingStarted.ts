@@ -91,9 +91,6 @@ import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
 // --- Start Positron ---
 import './media/positronGettingStarted.css';
 import { PositronReactRenderer } from '../../../../base/browser/positronReactRenderer.js';
-import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
-import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
-import { WalkthroughPanel } from './positronWalkthroughPanel.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { createPositronWelcomePage } from './positronWelcomePage/positronWelcomePage.js';
 import { EnvironmentHealthLanguage } from './positronWelcomePage/environmentHealth.js';
@@ -248,8 +245,6 @@ export class GettingStartedPage extends EditorPane {
 		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
 		// --- Start Positron ---
-		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
-		@IPaneCompositePartService private readonly paneCompositeService: IPaneCompositePartService,
 		@ILifecycleService private readonly lifecycleService: ILifecycleService,
 		// Asking for this here is what decides when the environment checks first
 		// run: nothing else in the window requests the service, so a user who
@@ -408,8 +403,6 @@ export class GettingStartedPage extends EditorPane {
 				this.layout(this.lastLayoutSize);
 			}
 		});
-		this.walkthroughPanel = this._register(new WalkthroughPanel(this.layoutService, this.paneCompositeService));
-		this._register(this.lifecycleService.onBeforeShutdown(() => this.walkthroughPanel.showBeforeShutdown()));
 		// --- End Positron ---
 	}
 
@@ -554,6 +547,9 @@ export class GettingStartedPage extends EditorPane {
 			}
 			// Use selectTask over selectStep to keep telemetry consistant:https://github.com/microsoft/vscode/issues/122256
 			case 'selectTask': {
+				// --- Start Positron ---
+				this.userSelectedStep = true;
+				// --- End Positron ---
 				this.selectStep(argument);
 				break;
 			}
@@ -652,6 +648,9 @@ export class GettingStartedPage extends EditorPane {
 
 		if (!forceRebuild && this.currentMediaComponent === stepId) { return; }
 		this.currentMediaComponent = stepId;
+		// --- Start Positron ---
+		const mediaBuild = ++this.lastMediaBuild;
+		// --- End Positron ---
 
 		this.stepDisposables.clear();
 
@@ -757,6 +756,12 @@ export class GettingStartedPage extends EditorPane {
 			const media = stepToExpand.media;
 
 			const rawHTML = await this.detailsRenderer.renderMarkdown(media.path, media.base);
+			// --- Start Positron ---
+			// A newer build owns the webview; a second set of listeners handles each link twice.
+			if (mediaBuild !== this.lastMediaBuild) {
+				return;
+			}
+			// --- End Positron ---
 			this.webview.setHtml(rawHTML);
 
 			const serializedContextKeyExprs = rawHTML.match(/checked-on=\"([^'][^"]*)\"/g)?.map(attr => attr.slice('checked-on="'.length, -1)
@@ -846,6 +851,11 @@ export class GettingStartedPage extends EditorPane {
 			const videoPoster = media.poster ? media.poster[themeType] : undefined;
 			const altText = media.altText ? media.altText : localize('videoAltText', "Video for {0}", stepToExpand.title);
 			const rawHTML = await this.detailsRenderer.renderVideo(videoPath, videoPoster, altText);
+			// --- Start Positron ---
+			if (mediaBuild !== this.lastMediaBuild) {
+				return;
+			}
+			// --- End Positron ---
 			this.webview.setHtml(rawHTML);
 
 			let isDisposed = false;
@@ -869,6 +879,9 @@ export class GettingStartedPage extends EditorPane {
 		if (!this.editorInput) {
 			return;
 		}
+		// --- Start Positron ---
+		this.userSelectedStep = true;
+		// --- End Positron ---
 		// Allow passing in id with a category appended or with just the id of the step
 		if (id.startsWith(`${this.editorInput.selectedCategory}#`)) {
 			this.selectStep(id);
@@ -917,7 +930,7 @@ export class GettingStartedPage extends EditorPane {
 	// Scrolls only as far as needed to show the selected step and its content.
 	private revealStackedStep() {
 		const stepElement = this.selectedStepElement();
-		if (!this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
+		if (!this.userSelectedStep || !this.isStackedLayout() || !stepElement || !this.detailsPageScrollbar) {
 			return;
 		}
 		this.detailsPageScrollbar.scanDomNode();
@@ -933,26 +946,10 @@ export class GettingStartedPage extends EditorPane {
 		}
 	}
 
-	private readonly walkthroughPanel: WalkthroughPanel;
 	private lastLayoutSize: Dimension | undefined;
-
-	private isShowingWalkthrough(): boolean {
-		// eslint-disable-next-line no-restricted-syntax
-		return this.isVisible() && !!this.editorInput && !!this.container.querySelector('.gettingStarted.showDetails');
-	}
-
-	protected override setEditorVisible(visible: boolean): void {
-		super.setEditorVisible(visible);
-		this.updatePanelForWalkthrough();
-	}
-
-	// Gives the stacked layout the height of the bottom panel while a walkthrough shows.
-	private updatePanelForWalkthrough() {
-		if (this.walkthroughPanel.update(this.isShowingWalkthrough(), this.isStackedLayout(), this.window)) {
-			this.detailsPageScrollbar?.setScrollPosition({ scrollTop: 0 });
-			this.revealStackedStep();
-		}
-	}
+	private lastMediaBuild = 0;
+	// False until the user selects a step, so that a walkthrough opens at its title.
+	private userSelectedStep = false;
 	// --- End Positron ---
 
 	private provideScreenReaderUpdate(): string {
@@ -993,7 +990,12 @@ export class GettingStartedPage extends EditorPane {
 				}
 			});
 			if (!preserveFocus) {
-				setTimeout(() => (stepElement as HTMLElement).focus(), delayFocus && this.shouldAnimate() ? SLIDE_TRANSITION_TIME_MS : 0);
+				// --- Start Positron ---
+				// On open, focus must not scroll the walkthrough title out of view.
+				// setTimeout(() => (stepElement as HTMLElement).focus(), delayFocus && this.shouldAnimate() ? SLIDE_TRANSITION_TIME_MS : 0);
+				const preventScroll = !this.userSelectedStep;
+				setTimeout(() => (stepElement as HTMLElement).focus({ preventScroll }), delayFocus && this.shouldAnimate() ? SLIDE_TRANSITION_TIME_MS : 0);
+				// --- End Positron ---
 			}
 
 			this.editorInput.selectedStep = id;
@@ -1564,6 +1566,7 @@ export class GettingStartedPage extends EditorPane {
 		// --- Start Positron ---
 		// Removed the height-constrained class that hides the header so that product name and logo are always visible
 		this.container.classList.toggle('width-constrained', size.width <= 400);
+		const wasStacked = this.isStackedLayout();
 		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
 		// A move disposes the media, so the upstream build below is skipped and the media is built once, after it.
 		const mediaMoved = this.placeStepMedia();
@@ -1581,8 +1584,9 @@ export class GettingStartedPage extends EditorPane {
 		if (mediaMoved && this.editorInput?.selectedStep) {
 			this.buildMediaComponent(this.editorInput.selectedStep, true);
 		}
-		this.revealStackedStep();
-		this.updatePanelForWalkthrough();
+		if (mediaMoved || wasStacked !== this.isStackedLayout()) {
+			this.revealStackedStep();
+		}
 		// --- End Positron ---
 
 		this.categoriesPageScrollbar?.scanDomNode();
@@ -1809,9 +1813,6 @@ export class GettingStartedPage extends EditorPane {
 		this.positronReactRenderer.clear();
 		// --- End Positron ---
 		super.clearInput();
-		// --- Start Positron ---
-		this.updatePanelForWalkthrough();
-		// --- End Positron ---
 	}
 
 	private buildCategorySlide(categoryID: string, selectedStep?: string, preserveFocus?: boolean) {
@@ -1960,6 +1961,9 @@ export class GettingStartedPage extends EditorPane {
 		reset(this.stepsContent, categoryDescriptorComponent, stepListComponent, this.stepMediaComponent, categoryFooter);
 
 		const toExpand = category.steps.find(step => this.contextService.contextMatchesRules(step.when) && !step.done) ?? category.steps[0];
+		// --- Start Positron ---
+		this.userSelectedStep = false;
+		// --- End Positron ---
 		this.selectStep(selectedStep ?? toExpand.id, !selectedStep, preserveFocus);
 
 		this.detailsScrollbar.value?.scanDomNode();
@@ -2062,7 +2066,6 @@ export class GettingStartedPage extends EditorPane {
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = false);
 			// --- Start Positron ---
 			this.setSlideInert(false, true);
-			this.updatePanelForWalkthrough();
 			// --- End Positron ---
 		} else {
 			slideManager.classList.add('showDetails');
@@ -2082,7 +2085,6 @@ export class GettingStartedPage extends EditorPane {
 			this.container.querySelector('.gettingStartedSlideCategories')!.querySelectorAll('input').forEach(button => button.disabled = true);
 			// --- Start Positron ---
 			this.setSlideInert(true, false);
-			this.updatePanelForWalkthrough();
 			// --- End Positron ---
 		}
 	}
