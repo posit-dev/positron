@@ -10,8 +10,8 @@ import path from 'path';
  * The shared DuckDB runtime of the packaged build.
  *
  * Three extensions load DuckDB (`@duckdb/node-api`) from a forked worker. Each
- * one installs its own copy, so that a dev build and the per-folder `--cpu` rule
- * in build/npm/postinstall.ts keep working. Each copy carries a native library of
+ * one depends on its own copy (pnpm links one installed copy into each), so that a
+ * dev build keeps working. Each packaged copy would carry a native library of
  * about 110 MB, so the packaged build ships one shared copy instead. It leaves the
  * per-extension copies out, and stages the copy of `DUCKDB_SOURCE_EXTENSION` in
  * the shared `extensions/node_modules`. Node resolution from the
@@ -39,8 +39,11 @@ export const DUCKDB_SOURCE_EXTENSION = 'positron-duckdb';
  */
 export const DUCKDB_RUNTIME_PACKAGES: readonly string[] = ['@duckdb', 'detect-libc'];
 
+/** The DuckDB package that each extension depends on directly. */
+const NODE_API_PACKAGE = '@duckdb/node-api';
+
 /** The packages whose versions must match, because one copy serves every extension. */
-const VERSIONED_PACKAGES = ['@duckdb/node-api', '@duckdb/node-bindings'];
+const VERSIONED_PACKAGES = [NODE_API_PACKAGE, '@duckdb/node-bindings'];
 
 const BINDINGS_PREFIX = 'node-bindings-';
 
@@ -54,9 +57,45 @@ export function isDuckdbRuntimeFile(relativePath: string): boolean {
 	return DUCKDB_RUNTIME_PACKAGES.some(pkg => normalizedPath.startsWith(`node_modules/${pkg}/`));
 }
 
+/**
+ * The `node_modules` directory that `pkg` resolves in, as Node resolves it from
+ * the package in `packageDir`: the one of the real location of that package, or
+ * of its nearest ancestor that has `pkg`. Undefined when `pkg` does not resolve.
+ */
+function resolveFrom(packageDir: string, pkg: string): string | undefined {
+	if (!fs.existsSync(packageDir)) {
+		return undefined;
+	}
+	for (let dir = fs.realpathSync(packageDir); ; dir = path.dirname(dir)) {
+		const nodeModulesDir = path.join(dir, 'node_modules');
+		if (fs.existsSync(path.join(nodeModulesDir, pkg, 'package.json'))) {
+			return nodeModulesDir;
+		}
+		if (path.dirname(dir) === dir) {
+			return undefined;
+		}
+	}
+}
+
 function readVersion(nodeModulesDir: string, pkg: string): string | undefined {
 	const manifestPath = path.join(nodeModulesDir, pkg, 'package.json');
 	return fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')).version : undefined;
+}
+
+/**
+ * The installed version of `pkg` in the source extension in `extensionDir`.
+ * Only `@duckdb/node-api` is a direct dependency of the extension. With pnpm,
+ * the other packages are not linked into the extension's `node_modules`: they
+ * are next to the real `@duckdb/node-api` in pnpm's store, so they are resolved
+ * from there, as Node does at run time.
+ */
+function readExtensionVersion(extensionDir: string, pkg: string): string | undefined {
+	const nodeModulesDir = path.join(extensionDir, 'node_modules');
+	if (pkg === NODE_API_PACKAGE) {
+		return readVersion(nodeModulesDir, pkg);
+	}
+	const resolvedIn = resolveFrom(path.join(nodeModulesDir, NODE_API_PACKAGE), pkg);
+	return resolvedIn && readVersion(resolvedIn, pkg);
 }
 
 /**
@@ -68,13 +107,13 @@ export function assertDuckdbVersionsMatch(extensionsRoot: string): void {
 	for (const pkg of VERSIONED_PACKAGES) {
 		const versions = [...DUCKDB_EXTENSIONS].map(extensionName => ({
 			extensionName,
-			version: readVersion(path.join(extensionsRoot, extensionName, 'node_modules'), pkg)
+			version: readExtensionVersion(path.join(extensionsRoot, extensionName), pkg)
 		}));
 
 		if (versions.some(v => v.version === undefined) || new Set(versions.map(v => v.version)).size !== 1) {
 			const details = versions.map(v => `${v.extensionName}: ${v.version ?? 'not installed'}`).join(', ');
 			throw new Error(`The extensions that share DuckDB must install the same version of ${pkg} (${details}). `
-				+ 'Pin the same exact version in each package.json and run npm install.');
+				+ 'Pin the same exact version in each package.json and run pnpm install.');
 		}
 	}
 }

@@ -4,12 +4,12 @@
 # ============================================================================
 #
 # WHAT THIS DOES:
-# Finds files created by npm postinstall scripts that aren't cached.
+# Finds files created by pnpm install (and the postinstall scripts it runs) that aren't cached.
 # If these files aren't cached, they'll be missing when cache hits on next run,
 # causing mysterious test failures.
 #
 # THE PROBLEM WE'RE SOLVING:
-# npm install runs postinstall scripts that can:
+# pnpm install runs postinstall scripts (the root's and each workspace member's) that can:
 # • Download binaries (Ark, Kallichore, pet)
 # • Generate files (Python bytecode, vendored packages)
 # • Build native modules (node-gyp)
@@ -17,9 +17,9 @@
 # If these artifacts aren't in cache-paths.sh, they vanish when caches hit!
 #
 # HOW IT WORKS:
-# 1. Workflow captures file tree BEFORE npm install → before.txt
-# 2. Workflow runs npm install (postinstall scripts run)
-# 3. Workflow captures file tree AFTER npm install → after.txt
+# 1. Workflow captures file tree BEFORE pnpm install → before.txt
+# 2. Workflow runs pnpm install (postinstall scripts run)
+# 3. Workflow captures file tree AFTER pnpm install → after.txt
 # 4. This script diffs them and checks against cache-paths.sh
 # 5. Reports any files that should probably be cached
 #
@@ -34,7 +34,7 @@
 #
 # Option A - Add to cache (if tests need these files):
 #   • Core/build paths: Edit .github/cache-scripts/cache-paths.sh
-#   • Volatile extensions: Edit build/npm/dirs.ts (volatileExtensions array)
+#   • Volatile extensions: Edit .github/cache-scripts/volatile-extensions.sh
 #   • Stable extensions: Already cached automatically!
 #   • Verify: Run .github/cache-scripts/verify-cache-paths.sh
 #
@@ -64,7 +64,7 @@ fi
 echo "🔍 Checking for uncached postinstall artifacts..."
 
 # ============================================================================
-# SECTION 2: Find Files Added by npm install
+# SECTION 2: Find Files Added by pnpm install
 # ============================================================================
 # Compare before/after snapshots to see what postinstall scripts created.
 # Exclude the npm download cache (.npm-cache) -- it is always cached and huge.
@@ -166,24 +166,22 @@ done
 # on a cache-hit test run, so a missing copy costs at most a rebuild, not a broken
 # run (contrast ai-lib/node_modules, which ships a runtime import). This turns a
 # silent blanket exclusion into a reviewed allowlist.
-# TODO(#15065 follow-up): confirm none are needed on cache-hit runs, then either
-# cache them in cache-paths.sh or leave here with this rationale.
+# Since the move to pnpm, cache-paths.sh generates NPM_CORE_PATHS from dirs.ts,
+# so these are cached too; the entries stay as a reviewed fallback.
 NM_ALLOWLIST=(
 	"build/rspack/node_modules"
 	"build/vite/node_modules"
-	"build/npm/gyp/node_modules"
-	# test/e2e is commented out in build/npm/dirs.ts, so the checked job never
-	# installs it; its deps are e2e-only and never loaded on a cache-hit unit run.
-	# If e2e install is ever added to a job running this check, cache it instead.
+	# test/e2e is a separate pnpm install root (see build/npm/dirs.ts); its deps
+	# are e2e-only and never loaded on a cache-hit unit run.
 	"test/e2e/node_modules"
 )
 
 # Enumerate node_modules dirs from the FILESYSTEM, not the before/after diff:
 # the workflow builds both snapshots with `grep -v "node_modules/"`, so the diff
-# never contains them. npm install has just run when this check fires, so the real
+# never contains them. pnpm install has just run when this check fires, so the real
 # tree is on disk. Take outermost node_modules only (-not -path '*/node_modules/*'
 # drops nested ones -- if the outer dir is covered so are they). Prune tool-managed
-# trees that aren't npm-install output (absent in the unit job; pruned defensively
+# trees that aren't install output (absent in the unit job; pruned defensively
 # in case this check is reused in a job that has them).
 # Test seam: NM_DIRS_OVERRIDE supplies the dir list (newline-separated) instead
 # of scanning the filesystem, so coverage/allowlist logic is unit-testable. Set
@@ -257,7 +255,7 @@ if [[ $UNCACHED_COUNT -gt 0 ]]; then
 	# Found uncached files - show detailed warning with actionable instructions
 
 	echo ""
-	echo "❌ ERROR: npm install created $UNCACHED_COUNT files outside node_modules/"
+	echo "❌ ERROR: pnpm install created $UNCACHED_COUNT files outside node_modules/"
 	echo ""
 	echo "These files are NOT cached and will be MISSING on cache-hit runs, which is"
 	echo "most runs. A build artifact absent on a cache hit breaks the build long after"
@@ -274,16 +272,16 @@ if [[ $UNCACHED_COUNT -gt 0 ]]; then
 	echo ""
 	echo "   For core/build/test paths:"
 	echo "     → Edit .github/cache-scripts/cache-paths.sh"
-	echo "       Add to NPM_CORE_PATHS or BUILTINS_PATHS section"
+	echo "       Add to NPM_CORE_ARTIFACT_PATHS or BUILTINS_PATHS section"
 	echo ""
 	echo "   For extension paths:"
-	echo "     → Volatile extensions (python/assistant/r):"
-	echo "       Edit build/npm/dirs.ts → Add to volatileExtensions array"
+	echo "     → Volatile extensions (python/r):"
+	echo "       Edit .github/cache-scripts/volatile-extensions.sh"
 	echo "       Entire directory will be cached automatically"
 	echo ""
 	echo "     → Stable extensions:"
 	echo "       Already cached automatically! No action needed."
-	echo "       All extension directories not in volatileExtensions are cached"
+	echo "       All extension directories not in volatile-extensions.sh are cached"
 	echo ""
 	echo "   Verify your changes:"
 	echo "     → Run: .github/cache-scripts/verify-cache-paths.sh"
@@ -306,7 +304,7 @@ if [[ $UNCACHED_NM_COUNT -gt 0 ]]; then
 	# Found node_modules dirs that no cache path covers (the #15065 failure mode).
 
 	echo ""
-	echo "❌ ERROR: npm install created $UNCACHED_NM_COUNT node_modules dir(s) that no cache covers"
+	echo "❌ ERROR: pnpm install created $UNCACHED_NM_COUNT node_modules dir(s) that no cache covers"
 	echo ""
 	echo "A workspace/submodule node_modules that isn't under a cache-paths.sh entry is"
 	echo "restored EMPTY on a cache hit. If any cached build output imports from it at"
@@ -320,7 +318,8 @@ if [[ $UNCACHED_NM_COUNT -gt 0 ]]; then
 	echo "ACTION REQUIRED: Choose one of the following:"
 	echo ""
 	echo "✅ Option A: Cache it (if anything imports from it at build OR runtime)"
-	echo "     → Add the dir to NPM_CORE_PATHS in .github/cache-scripts/cache-paths.sh"
+	echo "     → Add the dir to build/npm/dirs.ts (a workspace member) or NPM_CORE_ARTIFACT_PATHS"
+	echo "       in .github/cache-scripts/cache-paths.sh"
 	echo "       (for a submodule-hosted dir, confirm the submodule gitlink is in the key)"
 	echo ""
 	echo "❌ Option B: Accept it (build-tool deps only, never loaded on a cache-hit run)"
@@ -337,7 +336,7 @@ if [[ $UNCACHED_COUNT -gt 0 || $UNCACHED_NM_COUNT -gt 0 ]]; then
 		{
 			echo "## ❌ Uncached Postinstall Artifacts Detected"
 			echo ""
-			echo "npm install produced artifacts that aren't cached and will be missing on cache-hit runs:"
+			echo "pnpm install produced artifacts that aren't cached and will be missing on cache-hit runs:"
 			echo "- **$UNCACHED_COUNT** file(s) outside node_modules/"
 			echo "- **$UNCACHED_NM_COUNT** uncached node_modules dir(s)"
 			echo ""

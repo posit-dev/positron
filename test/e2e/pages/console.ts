@@ -434,6 +434,14 @@ export class Console {
 		await this.code.driver.currentPage.getByLabel('Interrupt execution').click();
 	}
 
+	async interruptIfBusy() {
+		// Scoped to the console: the Viewer action bar can show a button with the same label.
+		const interruptButton = this.code.driver.currentPage.locator('.positron-console').getByLabel('Interrupt execution');
+		if (await interruptButton.isVisible()) {
+			await interruptButton.click();
+		}
+	}
+
 	async expectSuggestionListCount(count: number): Promise<void> {
 		await test.step(`Expect console suggestion list count to be ${count}`, async () => {
 			await expect(this.suggestionList).toHaveCount(count, { timeout: 15000 });

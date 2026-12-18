@@ -1835,8 +1835,8 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 		}
 		if (plotUri) {
 			try {
-				// writeImage requires base64, while SVG plot URIs are URL-encoded.
-				await this._clipboardService.writeImage(toBase64ImageDataUrl(plotUri));
+				// writeImageDataUri requires base64, while SVG plot URIs are URL-encoded.
+				await this._clipboardService.writeImageDataUri(toBase64ImageDataUrl(plotUri));
 			} catch (error) {
 				throw new Error(error.message);
 			}
@@ -1889,9 +1889,9 @@ export class PositronPlotsService extends Disposable implements IPositronPlotsSe
 			// Only a picked resolution is stored; the default follows the screen the dialog opens on.
 			resolution: this._storageService.getNumber(CopyResolutionStorageKey, StorageScope.PROFILE),
 			onResolutionChange: resolution => this._storageService.store(CopyResolutionStorageKey, resolution, StorageScope.PROFILE, StorageTarget.USER),
-			// writeImage requires base64, while SVG plot URIs are URL-encoded.
+			// writeImageDataUri requires base64, while SVG plot URIs are URL-encoded.
 			onCopy: async uri => {
-				await this._clipboardService.writeImage(toBase64ImageDataUrl(uri));
+				await this._clipboardService.writeImageDataUri(toBase64ImageDataUrl(uri));
 				this._notificationService.info(localize('positronPlots.plotCopied', 'Plot copied to clipboard.'));
 			},
 			container,

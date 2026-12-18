@@ -2356,7 +2356,7 @@ describe('Positron - RuntimeSessionService', () => {
 		it('leaves no entry under the old runtime ID when validation changes it', async () => {
 			const validatedRuntimeId = 'validated-runtime-id';
 			manager.setValidateMetadata(async (metadata: ILanguageRuntimeMetadata) =>
-				({ ...metadata, runtimeId: validatedRuntimeId }));
+			({ ...metadata, runtimeId: validatedRuntimeId }));
 			try {
 				const started = async (id: Promise<string>) => {
 					const timer = timeout(1000);

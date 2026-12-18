@@ -21,7 +21,6 @@
 			"@webgpu/types",
 			"semver",
 			"trusted-types",
-			"winreg",
 			"wicg-file-system-access",
 			"vitest/globals"
 		]

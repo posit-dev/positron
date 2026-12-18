@@ -40,7 +40,7 @@ import { ITunnelService } from '../../../../platform/tunnel/common/tunnel.js';
 import { WebviewPortMappingManager } from '../../../../platform/webview/common/webviewPortMapping.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
-import { decodeAuthority, webviewGenericCspSource, webviewRootResourceAuthority } from '../common/webview.js';
+import { decodeAuthority, webviewGenericCspSource, webviewMouseActivityEvent, webviewRootResourceAuthority } from '../common/webview.js';
 import { loadLocalResource, WebviewResourceResponse } from './resourceLoading.js';
 import { WebviewThemeDataProvider } from './themeing.js';
 import { areWebviewContentOptionsEqual, IWebviewElement, WebviewContentOptions, WebviewExtensionDescription, WebviewInitInfo, WebviewMessageReceivedEvent, WebviewOptions } from './webview.js';
@@ -107,8 +107,10 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 	private _windowId: number | undefined = undefined;
 	private get window() { return typeof this._windowId === 'number' ? getWindowById(this._windowId)?.window : undefined; }
 
-	private _encodedWebviewOriginPromise?: Promise<string>;
 	private _encodedWebviewOrigin: string | undefined;
+	private readonly _mountDisposables = this._register(new DisposableStore());
+	/** The element passed to the latest `mountTo`, which holds the iframe once its pending mount attaches it. */
+	private _mountContainer: HTMLElement | undefined;
 
 	protected get platform(): string { return 'browser'; }
 
@@ -187,6 +189,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 
 	public extension: WebviewExtensionDescription | undefined;
 	private readonly _options: WebviewOptions;
+	public get options(): WebviewOptions { return this._options; }
 
 	constructor(
 		initInfo: WebviewInitInfo,
@@ -284,6 +287,10 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 			this._onDidWheel.fire(event);
 		}));
 
+		this._register(this.on('did-mouse-move', ({ screenX, screenY }) => {
+			this.window?.dispatchEvent(new CustomEvent(webviewMouseActivityEvent, { detail: { screenX, screenY } }));
+		}));
+
 		this._register(this.on('did-find', ({ didFind }) => {
 			this._hasFindResult.fire(didFind);
 		}));
@@ -318,6 +325,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 			]);
 			contextMenuService.showContextMenu({
 				menuId: MenuId.WebviewContext,
+				getActions: this._options.getContextMenuActions,
 				menuActionOptions: { shouldForwardArgs: true },
 				contextKeyService,
 				getActionsContext: (): WebviewActionContext => ({ ...data.context, webview: this.providedViewType }),
@@ -414,6 +422,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 
 		this.element?.remove();
 		this._element = undefined;
+		this._mountContainer = undefined;
 
 		this.resetHostChannel();
 		this._mountId = undefined;
@@ -493,7 +502,14 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		element.sandbox.add('allow-modals');
 		// --- End Positron ---
 
-		const allowRules = ['cross-origin-isolated', 'autoplay', 'local-network-access'];
+		const allowRules = ['cross-origin-isolated', 'autoplay'];
+		if (options.allowFullscreen) {
+			allowRules.push('fullscreen');
+		}
+		const supportedFeatures = (element as HTMLIFrameElement & { featurePolicy?: { features(): string[] } }).featurePolicy?.features();
+		if (supportedFeatures?.includes('local-network-access')) {
+			allowRules.push('local-network-access');
+		}
 		if (!isFirefox) {
 			allowRules.push('clipboard-read', 'clipboard-write');
 		}
@@ -555,17 +571,32 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		this.element!.setAttribute('src', `${this.webviewContentEndpoint(encodedWebviewOrigin)}/${fileName}?${queryString}`);
 	}
 
+	protected hashParentOrigin(parentOrigin: string): Promise<string> {
+		return parentOriginHash(parentOrigin, this.origin);
+	}
+
 	public mountTo(element: HTMLElement, targetWindow: CodeWindow) {
 		if (!this.element) {
 			return;
 		}
 
+		this._mountDisposables.clear();
+		this.element.remove();
+		this._mountContainer = element;
 		this._windowId = targetWindow.vscodeWindowId;
 		this._mountId = generateUuid();
-		this._encodedWebviewOriginPromise = parentOriginHash(targetWindow.origin, this.origin).then(id => this._encodedWebviewOrigin = id);
-		this._encodedWebviewOriginPromise.then(encodedWebviewOrigin => {
-			if (!this._disposed) {
+		const mountId = this._mountId;
+		const originPromise = this.hashParentOrigin(targetWindow.origin).then(id => {
+			if (this._mountId === mountId) {
+				this._encodedWebviewOrigin = id;
+			}
+			return id;
+		});
+		originPromise.then(encodedWebviewOrigin => {
+			if (!this._disposed && this._mountId === mountId) {
 				this._initElement(encodedWebviewOrigin, this.extension, this._options, targetWindow);
+				this.perfMark('mounted');
+				element.appendChild(this.element!);
 			}
 		});
 		this._registerMessageHandler(targetWindow);
@@ -575,21 +606,18 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		}
 
 		for (const eventName of [EventType.MOUSE_DOWN, EventType.MOUSE_MOVE, EventType.DROP]) {
-			this._register(addDisposableListener(element, eventName, () => {
+			this._mountDisposables.add(addDisposableListener(element, eventName, () => {
 				this._stopBlockingIframeDragEvents();
 			}));
 		}
 
 		for (const node of [element, targetWindow]) {
-			this._register(addDisposableListener(node, EventType.DRAG_END, () => {
+			this._mountDisposables.add(addDisposableListener(node, EventType.DRAG_END, () => {
 				this._stopBlockingIframeDragEvents();
 			}));
 		}
 
 		element.id = this.id; // This is used by aria-flow for accessibility order
-
-		this.perfMark('mounted');
-		element.appendChild(this.element);
 	}
 
 	private resetHostChannel(): void {
@@ -738,10 +766,16 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 	}
 
 	public reinitializeAfterDismount(): void {
+		// The iframe has no parent until a pending mount attaches it, so remount into the mount's container instead.
+		const container = this._mountContainer;
+		if (!container) {
+			return;
+		}
+
 		this._state = new WebviewState.Initializing([]);
 		this.resetHostChannel();
 
-		this.mountTo(this.element!.parentElement!, getWindow(this.element));
+		this.mountTo(container, getWindow(container));
 		this.style();
 		this.reload();
 	}
@@ -802,6 +836,8 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 				allowMultipleAPIAcquire: !!this._content.options.allowMultipleAPIAcquire,
 				allowScripts: allowScripts,
 				allowForms: this._content.options.allowForms ?? allowScripts, // For back compat, we allow forms by default when scripts are enabled
+				includeHorizontalScrollbarInContentHeight: this._options.includeHorizontalScrollbarInContentHeight,
+				allowFullscreen: !!this._options.allowFullscreen,
 			},
 			state: this._content.state,
 			cspSource: webviewGenericCspSource,

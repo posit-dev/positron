@@ -6,13 +6,13 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import es from 'event-stream';
+import { merge } from './streams.ts';
 import vfs from 'vinyl-fs';
 import * as ext from './extensions.ts';
 import ansiColors from 'ansi-colors';
 import rename from 'gulp-rename';
 import fancyLog from 'fancy-log';
-import { Stream } from 'stream';
+import { Readable, Stream } from 'stream';
 import type { IExtensionDefinition } from './builtInExtensions.ts';
 
 const root = path.dirname(path.dirname(import.meta.dirname));
@@ -82,7 +82,7 @@ export function getBootstrapExtensionStream(extension: IExtensionDefinition) {
 	// if the extension exists on disk, use those files instead of downloading anew
 	if (isUpToDate(extension)) {
 		log('[extensions]', `${extension.name}@${extension.version} up to date`, ansiColors.green('✔︎'));
-		return es.merge(vfs.src([`**/${getExtensionName(extension)}`], { cwd: path.join(getBootstrapDir()), dot: true }));
+		return merge(vfs.src([`**/${getExtensionName(extension)}`], { cwd: path.join(getBootstrapDir()), dot: true }));
 	}
 	return getExtensionDownloadStream(extension);
 }
@@ -110,7 +110,7 @@ function syncMarketplaceExtension(extension: IExtensionDefinition): Stream {
 	const source = ansiColors.blue(galleryServiceUrl ? '[marketplace]' : '[github]');
 	if (isUpToDate(extension)) {
 		log(source, `${extension.name}@${extension.version}`, ansiColors.green('✔︎'));
-		return es.readArray([]);
+		return Readable.from([]);
 	}
 
 	return getExtensionDownloadStream(extension)
@@ -124,14 +124,14 @@ function syncExtension(extension: IExtensionDefinition, controlState: 'disabled'
 
 		if (!platforms.has(process.platform)) {
 			log(ansiColors.gray('[skip]'), `${extension.name}@${extension.version}: Platform '${process.platform}' not supported: [${extension.platforms}]`, ansiColors.green('✔︎'));
-			return es.readArray([]);
+			return Readable.from([]);
 		}
 	}
 
 	switch (controlState) {
 		case 'disabled':
 			log(ansiColors.blue('[disabled]'), ansiColors.gray(extension.name));
-			return es.readArray([]);
+			return Readable.from([]);
 
 		case 'marketplace':
 			return syncMarketplaceExtension(extension);
@@ -139,15 +139,15 @@ function syncExtension(extension: IExtensionDefinition, controlState: 'disabled'
 		default:
 			if (!fs.existsSync(controlState)) {
 				log(ansiColors.red(`Error: Bootstrap extension '${extension.name}' is configured to run from '${controlState}' but that path does not exist.`));
-				return es.readArray([]);
+				return Readable.from([]);
 
 			} else if (!fs.existsSync(path.join(controlState, 'package.json'))) {
 				log(ansiColors.red(`Error: Bootstrap extension '${extension.name}' is configured to run from '${controlState}' but there is no 'package.json' file in that directory.`));
-				return es.readArray([]);
+				return Readable.from([]);
 			}
 
 			log(ansiColors.blue('[local]'), `${extension.name}: ${ansiColors.cyan(controlState)}`, ansiColors.green('✔︎'));
-			return es.readArray([]);
+			return Readable.from([]);
 	}
 }
 
@@ -193,7 +193,7 @@ export function getBootstrapExtensions(): Promise<void> {
 	writeControlFile(control);
 
 	return new Promise((resolve, reject) => {
-		es.merge(streams)
+		merge(streams)
 			.on('error', reject)
 			.on('end', resolve);
 	});

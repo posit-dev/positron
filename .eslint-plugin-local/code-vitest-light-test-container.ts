@@ -3,8 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as eslint from 'eslint';
-import type * as estree from 'estree';
+import type { Context, CreateRule, ESTree, RuleMeta, Visitor } from '@oxlint/plugins';
 
 const HEAVY_PRESET = /^with(Workbench|Notebook|NotebookEditor|React|Contribution)Services$/;
 
@@ -14,9 +13,9 @@ const HEAVY_PRESET = /^with(Workbench|Notebook|NotebookEditor|React|Contribution
  * (~7s of import per file); Bare and Runtime tests should import
  * createLightTestContainer() from lightTestContainer.js instead.
  */
-export default new class VitestLightTestContainer implements eslint.Rule.RuleModule {
+export default new class VitestLightTestContainer implements CreateRule {
 
-	readonly meta: eslint.Rule.RuleMetaData = {
+	readonly meta: RuleMeta = {
 		type: 'problem',
 		messages: {
 			useLight: 'This file uses no heavy preset (Workbench, Notebook, NotebookEditor, React, Contribution). ' +
@@ -25,17 +24,17 @@ export default new class VitestLightTestContainer implements eslint.Rule.RuleMod
 		schema: false,
 	};
 
-	create(context: eslint.Rule.RuleContext): eslint.Rule.RuleListener {
-		const imports: estree.ImportDeclaration[] = [];
+	create(context: Context): Visitor {
+		const imports: ESTree.ImportDeclaration[] = [];
 		let usesHeavyPreset = false;
 
 		return {
-			ImportDeclaration: (node: estree.ImportDeclaration) => {
+			ImportDeclaration: (node: ESTree.ImportDeclaration) => {
 				if (typeof node.source.value === 'string' && node.source.value.endsWith('/positronTestContainer.js')) {
 					imports.push(node);
 				}
 			},
-			['CallExpression > MemberExpression.callee > Identifier.property']: (node: estree.Identifier) => {
+			['CallExpression > MemberExpression.callee > Identifier.property']: (node: ESTree.IdentifierName) => {
 				if (HEAVY_PRESET.test(node.name)) {
 					usesHeavyPreset = true;
 				}

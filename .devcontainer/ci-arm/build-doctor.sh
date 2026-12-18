@@ -3,6 +3,7 @@
 #   build-doctor.sh            one-shot (used by post-start.sh on container start)
 #   build-doctor.sh --watch    live panel: redraws when state changes, any key = refresh, q = quit
 set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 WS="${WORKSPACE_FOLDER:-$(cd "$(dirname "$0")/../.." && pwd)}"
 STATE="$WS/.build/.ci-arm-state"
 QA_TMP="${TMPDIR:-/tmp}"; QA_TMP="${QA_TMP%/}"
@@ -25,13 +26,12 @@ fi
 SERVER_ERR=/tmp/positron-server.err     # written by start-server.sh on a failed start
 DESKTOP_ERR=/tmp/positron-electron.err  # written by launch-electron.sh on a failed launch
 
-sha() { [ -f "$1" ] && sha256sum "$1" | awk '{print $1}' || echo "missing"; }
-# Root deps check: a root-lockfile-only sha (like the e2e check below) misses drift from an
-# extension's own package.json/package-lock.json, since each dir in build/npm/dirs.ts is installed
-# separately and doesn't touch the root package-lock.json. installStateHash.ts's isUpToDate() is the
-# same read-only check npm's own postinstall hook trusts, hashing every dir in dirs.ts - reuse it
-# here instead of re-deriving (and getting wrong) that logic in bash. ~200ms; fine for a 3s poll.
-root_deps_ok() { node -e "import('$WS/build/npm/installStateHash.ts').then(m => process.exit(m.isUpToDate() ? 0 : 1))" 2>/dev/null; }
+# Deps checks: compare deps-hash.sh's fingerprints with the ones mark-build-state.sh recorded after
+# the last install. The root one covers the root pnpm-lock.yaml (which covers every extension) and
+# the lockfiles of build/ and remote/; the e2e one covers test/e2e's. A few sha256sums; fine for a
+# 3s poll.
+root_deps_ok() { [ "$("$HERE/deps-hash.sh" root 2>/dev/null)" = "$(cat "$STATE/deps.sha" 2>/dev/null)" ]; }
+e2e_deps_ok()  { [ "$("$HERE/deps-hash.sh" e2e 2>/dev/null)" = "$(cat "$STATE/e2e-deps.sha" 2>/dev/null)" ]; }
 tcp() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
 human_dur() { # seconds -> compact "3d 4h" / "2h 5m" / "12m" / "9s"
   local s=$1
@@ -144,10 +144,10 @@ render() {
   else
     build_ok=1
     [ -f "$STATE/complete" ] || { build_ok=0; actions+=("Cold build never completed → run 'Positron CI: Rebuild'."); }
-    [ -d "$WS/out" ]        || { build_ok=0; actions+=("No compiled output (out/) → start the watcher ('npm run watch') or run 'Positron CI: Rebuild'."); }
+    [ -d "$WS/out" ]        || { build_ok=0; actions+=("No compiled output (out/) → start the watcher ('pnpm run watch') or run 'Positron CI: Rebuild'."); }
     [ -e "$WS/.build/electron" ] || { build_ok=0; actions+=("Electron not set up → run 'Positron CI: Rebuild'."); }
     root_deps_ok || { build_ok=0; actions+=("Root deps changed → run 'Positron CI: Reinstall deps'."); }
-    [ "$(sha "$WS/test/e2e/package-lock.json")" = "$(cat "$STATE/e2e-deps.sha" 2>/dev/null)" ] || { build_ok=0; actions+=("test/e2e deps changed → run 'Positron CI: Reinstall e2e deps'."); }
+    e2e_deps_ok || { build_ok=0; actions+=("test/e2e deps changed → run 'Positron CI: Reinstall e2e deps'."); }
     if [ "$build_ok" -eq 1 ]; then
       printf '  %s✓%s %-*s%s%s%s\n' "$G" "$RST" "$NAMEW" "Build" "$DIM" "$last_build" "$RST"
     else
@@ -246,12 +246,12 @@ sig() {
   busy_interps && s+=J || s+=j
   # Build readiness inputs (the same ones the Build row checks): fold them in so the panel redraws
   # the moment a watch/build produces out/ or the deps come back into (or drift out of) sync - not
-  # only when the completion marker is re-stamped. `npm run watch` creates out/ without touching the
+  # only when the completion marker is re-stamped. `pnpm run watch` creates out/ without touching the
   # marker, so without these bits the Build row stayed stale until a manual refresh.
   [ -d "$WS/out" ] && s+=O || s+=o
   [ -e "$WS/.build/electron" ] && s+=L || s+=l
   root_deps_ok && s+=M || s+=m
-  [ "$(sha "$WS/test/e2e/package-lock.json")" = "$(cat "$STATE/e2e-deps.sha" 2>/dev/null)" ] && s+=2 || s+=z
+  e2e_deps_ok && s+=2 || s+=z
   # Build-marker mtime: Reinstall deps / Rebuild rewrite it (mark-build-state.sh), so the Build
   # card redraws when they finish — Reinstall never runs post-create.sh, so the B bit alone misses it.
   [ -f "$STATE/complete" ] && s+="C$(stat -c %Y "$STATE/complete" 2>/dev/null)" || s+=c

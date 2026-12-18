@@ -59,7 +59,7 @@ run, so it must end in an offer, not a report:
 
 ```bash
 PW_TRACE_SNAPSHOTS=aria \
-	npx playwright test <spec> --project e2e-electron --grep '<test name>'
+	pnpm exec playwright test <spec> --project e2e-electron --grep '<test name>'
 ```
 
 Run it in the background (Bash `run_in_background: true`) and tail the log.

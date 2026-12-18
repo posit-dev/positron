@@ -132,22 +132,22 @@ See `references/common-mistakes.md` for detailed gotchas with code examples.
 
 ```bash
 # Run specific test file
-npx playwright test <test-name>.test.ts --project e2e-electron
+pnpm exec playwright test <test-name>.test.ts --project e2e-electron
 
 # Run all tests in a category
-npx playwright test test/e2e/tests/<category>/
+pnpm exec playwright test test/e2e/tests/<category>/
 
 # Run with specific tags
-npx playwright test --grep @:critical
+pnpm exec playwright test --grep @:critical
 
 # Run in headed mode (see browser)
-npx playwright test --headed
+pnpm exec playwright test --headed
 
 # Run with debug mode
-npx playwright test --debug
+pnpm exec playwright test --debug
 
 # Show test report
-npx playwright show-report
+pnpm exec playwright show-report
 ```
 
 ## Progressive Documentation

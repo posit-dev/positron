@@ -20,6 +20,10 @@ test.describe('Positron Notebooks: Search & Replace', {
 		const notebookPath = path.join('workspaces', 'pokemon', 'pokemon.ipynb');
 		await notebooksPositron.openNotebook(notebookPath);
 
+		// Opening the notebook starts a kernel. Let it finish starting, since a
+		// kernel can't shut down mid-start and the cleanup waits for it to exit.
+		await notebooksPositron.kernel.expectAutoStartedKernelToBeReady();
+
 		// open search and search for 'import'
 		await notebooksPositron.search('import');
 		await notebooksPositron.expectSearchCountToBe({ current: 1, total: 4 });

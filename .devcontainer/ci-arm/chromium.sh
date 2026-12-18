@@ -10,7 +10,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # layout silently stops matching after an upgrade.
 CHROME="$(cd "$REPO_ROOT" && node -e 'process.stdout.write(require("playwright").chromium.executablePath())' 2>/dev/null || true)"
 if [ -z "$CHROME" ] || [ ! -x "$CHROME" ]; then
-  echo "chromium.sh: no Playwright Chromium under ~/.cache/ms-playwright — run 'npm exec -- playwright install chromium'." >&2
+  echo "chromium.sh: no Playwright Chromium under ~/.cache/ms-playwright — run 'pnpm exec playwright install chromium'." >&2
   exit 1
 fi
 exec "$CHROME" "$@"

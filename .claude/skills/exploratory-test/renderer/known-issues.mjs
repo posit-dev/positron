@@ -18,7 +18,7 @@
 //     it searches unauthenticated, which allows 10 searches a minute. A rate
 //     limit is waited out and retried; a search that still fails exits 1, so
 //     it cannot pass for no matches.
-//   node known-issues.mjs --view <number> [--repo posit-dev/positron]
+//   node known-issues.mjs --view <number | owner/name#number> [--repo posit-dev/positron]
 //     prints an issue or PR with its state, body and comments. The explorer
 //     has no `gh` login in CI, so this is how it reads one; it works without
 //     a token, like --search.
@@ -31,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const DEFAULT_REPO = 'posit-dev/positron';
+// Issues the team keeps off the public repo live here; a PR can fix one.
+const SIBLING_REPOS = { 'posit-dev/positron': ['posit-dev/positron-builds'] };
 // Mentions past this many are noise for a brief, and cost the explorer reading time.
 const MAX_MENTIONS = 20;
 const MAX_REFS = 10;
@@ -49,46 +51,105 @@ const SEVERITY_RANK = { major: 0, moderate: 1, minor: 2 };
  * (`Fixes #12`, `closes posit-dev/positron#12`, or a full issue URL), and the
  * ones that do not close it (`Addresses #12`, `Implements #12`). `Part of`
  * and `toward` are left out: they name an umbrella issue, not this PR's work.
- * Refs to other repos are left out: the run cannot check them. With
- * `closingOnly`, only the keywords that close the issue (fix, close, resolve).
+ * A closing ref to a sibling repo counts (see `siblingRefs`); other repos are
+ * left out: the run cannot check them. With `closingOnly`, only the keywords
+ * that close the issue (fix, close, resolve).
  */
 export function closingRefs(body, repo = DEFAULT_REPO, { closingOnly = false } = {}) {
-	const text = String(body ?? '');
-	const out = new Set();
+	return [...closingTargets(body, repo, { closingOnly }).keys()];
+}
+
+/**
+ * The numbers whose issue is in a sibling repo, as number to repo. Only a
+ * closing ref names one: a sibling issue or PR the body only mentions is not
+ * this PR's work. A number named both ways goes by `betterTarget`.
+ */
+export function siblingRefs(body, repo = DEFAULT_REPO) {
+	const all = closingTargets(body, repo);
+	for (const [n, t] of referencedTargets(body, repo)) {
+		if (betterTarget(t, all.get(n), repo)) { all.set(n, t); }
+	}
+	return new Map([...all].filter(([, t]) => t.repo !== repo).map(([n, t]) => [n, t.repo]));
+}
+
+// A markdown link to an issue or PR counts as its URL, so `[#12](.../positron-builds/issues/12)` is not positron #12.
+const MD_LINK = /\[[^\]]*\]\((https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+[^)\s]*)\)/g;
+
+function closingTargets(body, repo, { closingOnly = false } = {}) {
+	const text = String(body ?? '').replace(MD_LINK, '$1');
+	const out = new Map();
 	const ref = String.raw`(?:#\d+|[\w.-]+\/[\w.-]+#\d+|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)`;
 	const verbs = String.raw`fix(?:e[sd])?|close[sd]?|resolve[sd]?` + (closingOnly ? '' : String.raw`|address(?:e[sd])?|implement(?:s|ed)?`);
 	const re = new RegExp(String.raw`\b(?:${verbs})\b:?\s+(${ref}(?:(?:\s*,\s*|\s+and\s+)${ref})*)`, 'gi');
+	const siblings = SIBLING_REPOS[repo.toLowerCase()] ?? [];
 	for (const m of text.matchAll(re)) {
 		for (const r of m[1].matchAll(new RegExp(ref, 'g'))) {
-			const n = sameRepoNumber(r[0], repo);
-			if (n) { out.add(n); }
+			addTarget(out, refTarget(r[0], repo, siblings), repo);
 		}
 	}
-	return [...out];
+	return out;
 }
 
 /** Every same-repo issue or PR number a body names, closing or not. */
 export function referencedNumbers(body, repo = DEFAULT_REPO) {
-	const text = String(body ?? '').replace(/```[\s\S]*?```/g, '');
-	const out = new Set();
+	return [...referencedTargets(body, repo).keys()];
+}
+
+function referencedTargets(body, repo) {
+	const text = String(body ?? '').replace(/```[\s\S]*?```/g, '').replace(MD_LINK, '$1');
+	const out = new Map();
 	for (const m of text.matchAll(/(?<![\w&/])#(\d+)\b|\b[\w.-]+\/[\w.-]+#\d+\b|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+/g)) {
-		const n = sameRepoNumber(m[0], repo);
-		if (n) { out.add(n); }
+		addTarget(out, refTarget(m[0], repo), repo);
 	}
-	return [...out];
+	return out;
+}
+
+function addTarget(out, t, repo) {
+	if (t && betterTarget(t, out.get(t.n), repo)) { out.set(t.n, t); }
+}
+
+/**
+ * Whether ref `a` names its number better than `b`: a ref with its repo
+ * spelled out beats a bare `#N`, which may mean either repo; then `repo` wins.
+ */
+function betterTarget(a, b, repo) {
+	if (!b) { return true; }
+	if (a.explicit !== b.explicit) { return a.explicit; }
+	return a.repo === repo && b.repo !== repo;
+}
+
+/** The issue's repo when it is not `repo`, from its URL, else null. */
+export function otherRepo(issue, repo = DEFAULT_REPO) {
+	const m = /github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\//.exec(issue?.url ?? '');
+	return m && m[1].toLowerCase() !== repo.toLowerCase() ? m[1] : null;
+}
+
+/** `#12`, or `posit-dev/positron-builds#12` for an issue in another repo, so GitHub links the right one. */
+export function issueRef(issue, repo = DEFAULT_REPO) {
+	const other = otherRepo(issue, repo);
+	return `${other ?? ''}#${Number(issue.number)}`;
 }
 
 function sameRepoNumber(ref, repo) {
+	return refTarget(ref, repo)?.n ?? null;
+}
+
+/** The ref's number and repo, when it is `repo` or one of `siblings`; else null. `explicit`: the ref names its repo. */
+function refTarget(ref, repo, siblings = []) {
+	const pick = (owner, n) => {
+		const r = [repo, ...siblings].find(x => x.toLowerCase() === owner.toLowerCase());
+		return r ? { n: Number(n), repo: r, explicit: true } : null;
+	};
 	const url = /github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)/.exec(ref);
 	if (url) {
-		return url[1].toLowerCase() === repo.toLowerCase() ? Number(url[2]) : null;
+		return pick(url[1], url[2]);
 	}
 	const full = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
 	if (full) {
-		return full[1].toLowerCase() === repo.toLowerCase() ? Number(full[2]) : null;
+		return pick(full[1], full[2]);
 	}
 	const bare = /#(\d+)/.exec(ref);
-	return bare ? Number(bare[1]) : null;
+	return bare ? { n: Number(bare[1]), repo, explicit: false } : null;
 }
 
 // Positron's issue template opens on these; they say nothing about the bug.
@@ -197,7 +258,8 @@ export function buildKnownIssuesBrief(data, { file } = {}) {
 	if (!issues.length) {
 		return '';
 	}
-	const line = i => `- #${i.number} (${i.state}): ${JSON.stringify(i.title ?? '')}`;
+	// `#N` stays the handle the ledger uses; the repo is named so the explorer reads the right issue.
+	const line = i => `- #${i.number} (${i.state}${otherRepo(i) ? `, in ${otherRepo(i)}` : ''}): ${JSON.stringify(i.title ?? '')}`;
 	const fixes = issues.filter(i => i.relation === 'fixes');
 	const linked = issues.filter(i => i.relation !== 'fixes');
 	return [
@@ -337,8 +399,8 @@ export function knownIssueOutcomes(data, coverage, severities = new Map(), known
 /** The run-log line for each KNOWN match on a fix or a closed linked issue. */
 export function knownFixLines(ki) {
 	return (ki?.knownFixes ?? []).map(({ n, issue }) => issue.relation === 'fixes'
-		? `Finding ${n} matches #${issue.number}, which this PR fixes; the explorer may have missed a fix that didn't hold.`
-		: `Finding ${n} matches #${issue.number}, which is closed; the explorer may have missed a regression.`);
+		? `Finding ${n} matches ${issueRef(issue)}, which this PR fixes; the explorer may have missed a fix that didn't hold.`
+		: `Finding ${n} matches ${issueRef(issue)}, which is closed; the explorer may have missed a regression.`);
 }
 
 function push(map, key, value) {
@@ -416,14 +478,17 @@ export async function fetchKnownIssues(pr, repo = DEFAULT_REPO, { auth = token()
 	const fixes = new Set(closingRefs(pull.body, repo));
 	const closes = new Set(closingRefs(pull.body, repo, { closingOnly: true }));
 	const refs = referencedNumbers(pull.body, repo).filter(n => n !== pr);
+	const siblings = siblingRefs(pull.body, repo);
 	const q = encodeURIComponent(`repo:${repo} is:issue ${pr}`);
 	const search = await github(`/search/issues?q=${q}&per_page=${MAX_MENTIONS}`, auth);
 	const found = new Map((search.items ?? []).filter(i => !i.pull_request).map(i => [i.number, i]));
-	for (const n of [...new Set([...fixes, ...refs])].filter(n => !found.has(n)).slice(0, MAX_REFS)) {
+	for (const n of [...new Set([...fixes, ...refs])].filter(n => !found.has(n) || siblings.has(n)).slice(0, MAX_REFS)) {
 		try {
-			found.set(n, await github(`/repos/${repo}/issues/${n}`, auth));
+			found.set(n, await github(`/repos/${siblings.get(n) ?? repo}/issues/${n}`, auth));
 		} catch (err) {
-			console.warn(`known-issues: skipped #${n}: ${err.message}`);
+			console.warn(`known-issues: skipped ${siblings.get(n) ?? repo}#${n}: ${err.message}`);
+			// Else a same-numbered issue here from the search would be taken for the fix.
+			if (siblings.has(n)) { found.delete(n); }
 		}
 	}
 	const issues = [...found.values()]
@@ -559,15 +624,17 @@ async function main() {
 	const pr = Number(values.pr);
 	const repo = values.repo || DEFAULT_REPO;
 	if (values.view !== undefined) {
-		const n = Number(String(values.view).replace(/^#/, ''));
+		// `owner/name#N`, as the brief names an issue in another repo, reads it there.
+		const [, viewRepo, num] = /^(?:([\w.-]+\/[\w.-]+)#|#)?(.*)$/.exec(String(values.view));
+		const n = Number(num);
 		if (!Number.isInteger(n) || n <= 0) {
-			console.error('usage: known-issues.mjs --view <number> [--repo <owner/name>]');
+			console.error('usage: known-issues.mjs --view <number | owner/name#number> [--repo <owner/name>]');
 			process.exit(2);
 		}
 		try {
-			console.log(await viewIssue(n, repo));
+			console.log(await viewIssue(n, viewRepo || repo));
 		} catch (err) {
-			console.error(`known-issues: could not read #${n}: ${err.message}`);
+			console.error(`known-issues: could not read ${viewRepo || repo}#${n}: ${err.message}`);
 			process.exit(1);
 		}
 		return;
@@ -582,7 +649,7 @@ async function main() {
 		return;
 	}
 	if (!values.out || !Number.isInteger(pr) || pr <= 0) {
-		console.error('usage: known-issues.mjs --pr <number> --out <file> [--repo <owner/name>]\n       known-issues.mjs --search "<terms>" [--repo <owner/name>]\n       known-issues.mjs --view <number> [--repo <owner/name>]');
+		console.error('usage: known-issues.mjs --pr <number> --out <file> [--repo <owner/name>]\n       known-issues.mjs --search "<terms>" [--repo <owner/name>]\n       known-issues.mjs --view <number | owner/name#number> [--repo <owner/name>]');
 		process.exit(2);
 	}
 	let data;

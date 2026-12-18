@@ -12,7 +12,7 @@ import { createServer as doCreateServer, IServerAPI } from './remoteExtensionHos
 import { parseArgs, ErrorReporter } from '../../platform/environment/node/argv.js';
 import { join, dirname } from '../../base/common/path.js';
 import { performance } from 'perf_hooks';
-import { agentHostBridgeConnectionTokenEnvironmentVariable, serverOptions } from './serverEnvironmentService.js';
+import { serverOptions } from './serverEnvironmentService.js';
 import product from '../../platform/product/common/product.js';
 import * as perf from '../../base/common/performance.js';
 
@@ -39,8 +39,8 @@ const errorReporter: ErrorReporter = {
 	}
 };
 
-const agentHostBridgeConnectionToken = process.env[agentHostBridgeConnectionTokenEnvironmentVariable];
-delete process.env[agentHostBridgeConnectionTokenEnvironmentVariable];
+// CLIs set this for servers that predate agent host discovery through the endpoint registry; keep it from child processes.
+delete process.env['VSCODE_AGENT_HOST_BRIDGE_CONNECTION_TOKEN'];
 
 // --- Start PWB ---
 function parse(): ServerParsedArgs {
@@ -85,6 +85,6 @@ export function spawnCli(args = parse()) {
  */
 // --- Start PWB ---
 export function createServer(address: string | net.AddressInfo | null, args = parse()): Promise<IServerAPI> {
-	return doCreateServer(address, args, createDirs(args), agentHostBridgeConnectionToken);
+	return doCreateServer(address, args, createDirs(args));
 	// --- End PWB ---
 }

@@ -1,5 +1,5 @@
 name: "Restore Build Caches"
-description: "Restores caches for npm dependencies and built-in extensions. Works on both Linux and Windows."
+description: "Restores caches for the pnpm-installed dependencies and built-in extensions. Works on both Linux and Windows."
 
 # Platform-Agnostic Design:
 # This action automatically detects the platform (Linux/Windows) and uses appropriate
@@ -15,6 +15,11 @@ description: "Restores caches for npm dependencies and built-in extensions. Work
 #
 # The paths are loaded at runtime via the "Load cache paths" step below,
 # eliminating the need to manually sync multiple files.
+#
+# The cache names (npm-core, npm-extensions-*) and outputs predate the move to
+# pnpm and are kept so the workflows that use this action don't change. A single
+# `pnpm install --frozen-lockfile` installs everything, so run it when ANY of the
+# three npm caches misses (scripts/install-npm-parallel.sh does).
 
 inputs:
   distro:
@@ -47,10 +52,10 @@ outputs:
     description: "Whether npm core dependencies cache was restored"
     value: ${{ (steps.cache-npm-core-retry.outputs.cache-hit || steps.cache-npm-core.outputs.cache-hit) == 'true' && 'true' || 'false' }}
   cache-npm-extensions-volatile-hit:
-    description: "Whether npm volatile extensions cache (python, assistant, r) was restored"
+    description: "Whether npm volatile extensions cache (python, r) was restored"
     value: ${{ (steps.cache-npm-extensions-volatile-retry.outputs.cache-hit || steps.cache-npm-extensions-volatile.outputs.cache-hit) == 'true' && 'true' || 'false' }}
   cache-npm-extensions-stable-hit:
-    description: "Whether npm stable extensions cache (all except python, assistant, r) was restored"
+    description: "Whether npm stable extensions cache (all except python, r) was restored"
     value: ${{ (steps.cache-npm-extensions-stable-retry.outputs.cache-hit || steps.cache-npm-extensions-stable.outputs.cache-hit) == 'true' && 'true' || 'false' }}
   cache-builtins-hit:
     description: "Whether built-in extensions cache was restored"
@@ -59,13 +64,13 @@ outputs:
     description: "Whether Playwright browsers cache was restored"
     value: ${{ steps.cache-playwright.outputs.cache-hit == 'true' && 'true' || 'false' }}
   extensions-volatile-hash:
-    description: "Generated hash for volatile extensions (python, assistant, r)"
+    description: "Generated hash for volatile extensions (python, r)"
     value: ${{ steps.extensions-volatile-hash.outputs.hash }}
   extensions-stable-hash:
-    description: "Generated hash for stable extensions (all except python, assistant, r)"
+    description: "Generated hash for stable extensions (all except python, r)"
     value: ${{ steps.extensions-stable-hash.outputs.hash }}
   package-locks-hash:
-    description: "Computed hash of all package-lock.json files (for DRY cache key generation)"
+    description: "Computed hash of the pnpm lockfiles and install scripts (for DRY cache key generation)"
     value: ${{ steps.package-locks-hash.outputs.hash }}
   node-version:
     description: "Detected Node.js major version (e.g., 22)"
@@ -179,10 +184,10 @@ runs:
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.cache-paths.outputs.npm-core-paths }}
-        key: npm-core-v7-node${{ steps.node-version.outputs.version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.package-locks-hash.outputs.hash }}
+        key: npm-core-v8-node${{ steps.node-version.outputs.version }}-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.package-locks-hash.outputs.hash }}
 
     # A large download can fail mid-way ("The server is busy"), which reads as a miss and
-    # forces a full npm install. Retry once; on a real miss this is only a quick key lookup.
+    # forces a full pnpm install. Retry once; on a real miss this is only a quick key lookup.
     # Each retry reuses the key its first attempt looked up, so the two can't drift apart.
     - name: Retry npm core dependencies cache restore
       if: ${{ inputs.restore-npm-core == 'true' && steps.cache-npm-core.outputs.cache-hit != 'true' }}
@@ -200,7 +205,7 @@ runs:
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.cache-paths.outputs.npm-extensions-volatile-paths }}
-        key: npm-extensions-volatile-v1-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.extensions-volatile-hash.outputs.hash }}
+        key: npm-extensions-volatile-v2-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.extensions-volatile-hash.outputs.hash }}
 
     - name: Retry npm volatile extensions cache restore
       if: ${{ inputs.restore-npm-extensions == 'true' && steps.cache-npm-extensions-volatile.outputs.cache-hit != 'true' }}
@@ -218,7 +223,7 @@ runs:
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.cache-paths.outputs.npm-extensions-stable-paths }}
-        key: npm-extensions-stable-v7-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.extensions-stable-hash.outputs.hash }}
+        key: npm-extensions-stable-v8-${{ runner.os }}-${{ steps.distro.outputs.distro }}-${{ steps.extensions-stable-hash.outputs.hash }}
 
     - name: Retry npm stable extensions cache restore
       if: ${{ inputs.restore-npm-extensions == 'true' && steps.cache-npm-extensions-stable.outputs.cache-hit != 'true' }}
@@ -228,17 +233,6 @@ runs:
       with:
         path: ${{ steps.cache-paths.outputs.npm-extensions-stable-paths }}
         key: ${{ steps.cache-npm-extensions-stable.outputs.cache-primary-key }}
-
-    # Warn-only for now: reports a stable cache whose node_modules don't match their lockfiles,
-    # or whose install outputs are missing, without changing what the job does.
-    - name: Check npm stable extensions cache (warn-only)
-      if: ${{ inputs.restore-npm-extensions == 'true' && (steps.cache-npm-extensions-stable-retry.outputs.cache-hit || steps.cache-npm-extensions-stable.outputs.cache-hit) == 'true' }}
-      continue-on-error: true
-      shell: bash
-      run: |
-        if ! node build/npm/verify-stable-cache.ts; then
-          echo "::warning title=stable-cache-check::The restored stable extensions cache failed its check (see this step's log). Warn-only: the job continues as before."
-        fi
 
     - name: Restore built-in extensions cache
       if: ${{ inputs.restore-builtins == 'true' }}
@@ -287,7 +281,7 @@ runs:
         }
 
         # Check each cache type for partial hits
-        check_partial "${{ steps.cache-npm-core-retry.outputs.cache-hit || steps.cache-npm-core.outputs.cache-hit }}" ".npm-cache" "npm-core-partial"
+        check_partial "${{ steps.cache-npm-core-retry.outputs.cache-hit || steps.cache-npm-core.outputs.cache-hit }}" "node_modules" "npm-core-partial"
         check_partial "${{ steps.cache-npm-extensions-volatile-retry.outputs.cache-hit || steps.cache-npm-extensions-volatile.outputs.cache-hit }}" "extensions/positron-python" "npm-extensions-volatile-partial"
         check_partial "${{ steps.cache-npm-extensions-stable-retry.outputs.cache-hit || steps.cache-npm-extensions-stable.outputs.cache-hit }}" "extensions/positron-duckdb" "npm-extensions-stable-partial"
         check_partial "${{ steps.cache-builtins.outputs.cache-hit }}" ".build/builtInExtensions" "builtins-partial"

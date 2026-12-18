@@ -41,7 +41,7 @@ import { isICommandActionToggleInfo } from '../../../../platform/action/common/a
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { mainWindow } from '../../../../base/browser/window.js';
-import { ActivityBarPosition } from '../../../services/layout/browser/layoutService.js';
+import { ActivityBarPosition, isCompactMenuInTitlebar } from '../../../services/layout/browser/layoutService.js';
 // --- Start Positron ---
 import { isNewUIEnabled } from '../../../services/positronNewUI/common/newUIStartup.js';
 // --- End Positron ---
@@ -56,6 +56,7 @@ export abstract class MenubarControl extends Disposable {
 		'window.enableMenuBarMnemonics',
 		'window.customMenuBarAltFocus',
 		'workbench.sideBar.location',
+		'workbench.activityBar.location',
 		'window.nativeTabs'
 	];
 
@@ -216,7 +217,7 @@ export abstract class MenubarControl extends Disposable {
 		}
 	}
 
-	private get menubarHidden(): boolean {
+	protected get menubarHidden(): boolean {
 		return isMacintosh && isNative ? false : getMenuBarVisibility(this.configurationService) === 'hidden';
 	}
 
@@ -428,8 +429,12 @@ export class CustomMenubarControl extends MenubarControl {
 		}
 	}
 
-	private get currentMenubarVisibility(): MenuBarVisibility {
+	protected get currentMenubarVisibility(): MenuBarVisibility {
 		return getMenuBarVisibility(this.configurationService);
+	}
+
+	protected override get menubarHidden(): boolean {
+		return this.currentMenubarVisibility === 'hidden';
 	}
 
 	private get currentDisableMenuBarAltFocus(): boolean {
@@ -475,12 +480,18 @@ export class CustomMenubarControl extends MenubarControl {
 		return enableMenuBarMnemonics && (!isWeb || isFullscreen(mainWindow));
 	}
 
-	private get currentCompactMenuMode(): IMenuDirection | undefined {
+	/** The direction the compact menu opens in, or `undefined` for a menu bar that is not compact. */
+	protected get currentCompactMenuMode(): IMenuDirection | undefined {
 		if (this.currentMenubarVisibility !== 'compact') {
 			return undefined;
 		}
 
-		// Menu bar lives in activity bar and should flow based on its location
+		// Menu bar lives in the title bar when the activity bar is at the top, bottom or hidden
+		if (isCompactMenuInTitlebar(this.configurationService)) {
+			return { horizontal: HorizontalDirection.Right, vertical: VerticalDirection.Below };
+		}
+
+		// Otherwise menu bar lives in activity bar and should flow based on its location
 		const currentSidebarLocation = this.configurationService.getValue<string>('workbench.sideBar.location');
 		const horizontalDirection = currentSidebarLocation === 'right' ? HorizontalDirection.Left : HorizontalDirection.Right;
 

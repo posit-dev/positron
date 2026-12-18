@@ -15,7 +15,7 @@ import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/c
 import { ContextKeyExpr, ContextKeyExpression, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ACCOUNTS_ACTIVITY_ID, GLOBAL_ACTIVITY_ID } from '../../../common/activity.js';
 import { IAction } from '../../../../base/common/actions.js';
-import { IsMainWindowFullscreenContext, IsCompactTitleBarContext, TitleBarStyleContext, TitleBarVisibleContext } from '../../../common/contextkeys.js';
+import { IsMainWindowFullscreenContext, IsCompactTitleBarContext, IsSessionsWindowContext, TitleBarStyleContext, TitleBarVisibleContext } from '../../../common/contextkeys.js';
 import { CustomTitleBarVisibility, TitleBarSetting, TitlebarStyle } from '../../../../platform/window/common/window.js';
 import { NotificationsPosition, NotificationsSettings } from '../../../common/notifications.js';
 
@@ -136,22 +136,25 @@ class ToggleCustomTitleBar extends Action2 {
 				{
 					id: MenuId.MenubarAppearanceMenu,
 					order: 6,
-					when: ContextKeyExpr.or(
-						ContextKeyExpr.and(
-							ContextKeyExpr.equals(TitleBarStyleContext.key, TitlebarStyle.NATIVE),
+					when: ContextKeyExpr.and(
+						IsSessionsWindowContext.negate(),
+						ContextKeyExpr.or(
 							ContextKeyExpr.and(
-								ContextKeyExpr.equals('config.workbench.layoutControl.enabled', false),
-								ContextKeyExpr.equals('config.window.commandCenter', false),
-								// --- Start Positron ---
-								// Positron owns workbench.editor.editorActionsLocation via the Editor Action
-								// Toolbar, so this clause no longer participates in the visibility logic.
-								// ContextKeyExpr.notEquals('config.workbench.editor.editorActionsLocation', 'titleBar'),
-								// --- End Positron ---
-								ContextKeyExpr.notEquals('config.workbench.activityBar.location', 'top'),
-								ContextKeyExpr.notEquals('config.workbench.activityBar.location', 'bottom')
-							)?.negate()
-						),
-						IsMainWindowFullscreenContext
+								ContextKeyExpr.equals(TitleBarStyleContext.key, TitlebarStyle.NATIVE),
+								ContextKeyExpr.and(
+									ContextKeyExpr.equals('config.workbench.layoutControl.enabled', false),
+									ContextKeyExpr.equals('config.window.commandCenter', false),
+									// --- Start Positron ---
+									// Positron owns workbench.editor.editorActionsLocation via the Editor Action
+									// Toolbar, so this clause no longer participates in the visibility logic.
+									// ContextKeyExpr.notEquals('config.workbench.editor.editorActionsLocation', 'titleBar'),
+									// --- End Positron ---
+									ContextKeyExpr.notEquals('config.workbench.activityBar.location', 'top'),
+									ContextKeyExpr.notEquals('config.workbench.activityBar.location', 'bottom')
+								)?.negate()
+							),
+							IsMainWindowFullscreenContext
+						)
 					),
 					group: '2_workbench_layout'
 				},

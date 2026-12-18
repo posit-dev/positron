@@ -69,6 +69,27 @@ const kInitialDialogBoxState: DialogBoxState = {
 };
 
 /**
+ * Clamps a dialog box position on one axis so the box stays inside the gutters.
+ * @param position The wanted left or top.
+ * @param containerSize The container's width or height.
+ * @param boxSize The box's measured width or height.
+ * @returns The position, moved inside the gutters. The leading gutter wins when the box does not fit.
+ */
+function clampToGutter(position: number, containerSize: number, boxSize: number) {
+	return Math.max(Math.min(Math.max(position, kGutter), containerSize - boxSize - kGutter), kGutter);
+}
+
+/**
+ * Centers a dialog box on one axis, but no closer to the leading edge than the gutter.
+ * @param containerSize The container's width or height.
+ * @param boxSize The box's measured width or height.
+ * @returns The left or top that centers the box.
+ */
+function centerInGutter(containerSize: number, boxSize: number) {
+	return Math.max(containerSize / 2 - boxSize / 2, kGutter);
+}
+
+/**
  * PositronDynamicModalDialog component. A modal dialog that uses flex column layout with three zones:
  * a fixed-height title bar, a variable-height content area (children) that grows/shrinks between
  * min and max height constraints, and a fixed-height action bar.
@@ -108,8 +129,12 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 	// Center the dialog box on initial mount. On a later width change, keep the current position but
 	// clamp it to keep the dialog on screen. useLayoutEffect ensures the position is applied before
 	// the browser paints, avoiding a visible flash at 0,0.
+	//
+	// Position math uses the box's measured size, not props.width: in a window narrower than
+	// props.width, the CSS cap below makes the box narrower than the prop says.
 	useLayoutEffect(() => {
 		setDialogBoxState(prevDialogBoxState => {
+			const effectiveWidth = dialogBoxRef.current.offsetWidth;
 			const effectiveHeight = dialogBoxRef.current.offsetHeight;
 
 			// On initial mount, center the dialog box.
@@ -117,22 +142,16 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 				hasBeenPositioned.current = true;
 				return {
 					...prevDialogBoxState,
-					left: Math.max(dialogContainerRef.current.clientWidth / 2 - props.width / 2, kGutter),
-					top: Math.max(dialogContainerRef.current.clientHeight / 2 - effectiveHeight / 2, kGutter),
+					left: centerInGutter(dialogContainerRef.current.clientWidth, effectiveWidth),
+					top: centerInGutter(dialogContainerRef.current.clientHeight, effectiveHeight),
 				};
 			}
 
 			// On subsequent renders, keep the current position but clamp to stay on screen.
 			return {
 				...prevDialogBoxState,
-				left: Math.min(
-					Math.max(prevDialogBoxState.left, kGutter),
-					dialogContainerRef.current.clientWidth - props.width - kGutter
-				),
-				top: Math.min(
-					Math.max(prevDialogBoxState.top, kGutter),
-					dialogContainerRef.current.clientHeight - effectiveHeight - kGutter
-				),
+				left: clampToGutter(prevDialogBoxState.left, dialogContainerRef.current.clientWidth, effectiveWidth),
+				top: clampToGutter(prevDialogBoxState.top, dialogContainerRef.current.clientHeight, effectiveHeight),
 			};
 		});
 	}, [props.width]);
@@ -205,37 +224,34 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 		disposableStore.add(props.renderer.onResize(e => {
 			// Update the dialog box state.
 			setDialogBoxState(prevDialogBoxState => {
+				const effectiveWidth = dialogBoxRef.current.offsetWidth;
 				const effectiveHeight = dialogBoxRef.current.offsetHeight;
 
-				// Update the dialog box state, making sure that it remains on screen.
-				const result: DialogBoxState = {
+				// Center the dialog box again, even one the user dragged. Keeping a dragged position
+				// leaves a dialog that a narrow window pushed to the left gutter stuck there after the
+				// window widens.
+				return {
 					...prevDialogBoxState,
-					left: prevDialogBoxState.left + props.width <= dialogContainerRef.current.clientWidth ?
-						prevDialogBoxState.left :
-						Math.max(dialogContainerRef.current.clientWidth - props.width - kGutter, kGutter),
-					top: prevDialogBoxState.top + effectiveHeight <= dialogContainerRef.current.clientHeight ?
-						prevDialogBoxState.top :
-						Math.max(dialogContainerRef.current.clientHeight - effectiveHeight - kGutter, kGutter)
+					left: centerInGutter(dialogContainerRef.current.clientWidth, effectiveWidth),
+					top: centerInGutter(dialogContainerRef.current.clientHeight, effectiveHeight),
 				};
-
-				// Return the updated dialog box state.
-				return result;
 			});
 		}));
 
 		// Return the clean up for our event handlers.
 		return () => disposableStore.dispose();
-	}, [props.renderer, props.onCancel, props.width, props]);
+	}, [props.renderer, props.onCancel, props]);
 
 	// Start drag handler.
 	const startDragHandler = () => {
 		// Update the dialog box state.
 		setDialogBoxState(prevDialogBoxState => {
+			const effectiveWidth = dialogBoxRef.current.offsetWidth;
 			const effectiveHeight = dialogBoxRef.current.offsetHeight;
 
 			// If the dialog box cannot be moved because it is pinned at the left or pinned at the top,
 			// do not enter dragging mode.
-			if (prevDialogBoxState.left + props.width >= dialogContainerRef.current.clientWidth ||
+			if (prevDialogBoxState.left + effectiveWidth >= dialogContainerRef.current.clientWidth ||
 				prevDialogBoxState.top + effectiveHeight >= dialogContainerRef.current.clientHeight) {
 				return prevDialogBoxState;
 			}
@@ -267,14 +283,15 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 			return prevDialogBoxState;
 		}
 
+		const effectiveWidth = dialogBoxRef.current.offsetWidth;
 		const effectiveHeight = dialogBoxRef.current.offsetHeight;
 
 		// Update the dialog box state.
 		const result: DialogBoxState = {
 			...prevDialogBoxState,
 			dragging,
-			left: Math.min(Math.max(prevDialogBoxState.dragOffsetLeft + x, kGutter), dialogContainerRef.current.clientWidth - props.width - kGutter),
-			top: Math.min(Math.max(prevDialogBoxState.dragOffsetTop + y, kGutter), dialogContainerRef.current.clientHeight - effectiveHeight - kGutter)
+			left: clampToGutter(prevDialogBoxState.dragOffsetLeft + x, dialogContainerRef.current.clientWidth, effectiveWidth),
+			top: clampToGutter(prevDialogBoxState.dragOffsetTop + y, dialogContainerRef.current.clientHeight, effectiveHeight)
 		};
 
 		// Return the updated dialog box state.
@@ -315,6 +332,9 @@ export const PositronDynamicModalDialog = (props: PositronDynamicModalDialogProp
 					// Keep the whole box, footer included, inside the gutter on a short window. The
 					// content area is the flex item that gives up the height, and it scrolls.
 					maxHeight: `calc(100% - ${kGutter * 2}px)`,
+					// The same in a narrow window, such as at high zoom: the box gets narrower than
+					// props.width rather than running past the right edge (#15483).
+					maxWidth: `calc(100% - ${kGutter * 2}px)`,
 				}}
 				tabIndex={-1}
 				// On web, BrowserWindow (window.ts) calls preventDefault() on every wheel event that
