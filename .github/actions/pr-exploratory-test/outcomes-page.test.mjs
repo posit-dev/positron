@@ -54,7 +54,7 @@ test('the headline gives findings fixed before merging out of those with a known
 	assert.match(text(html), /Does \/explore change what lands on main\? Developers fixed 8 of 12 findings \(67%\) before merging ?, and another 1 after merging\./);
 	assert.match(html, /Developers fixed <span class="metric">8 of 12 findings \(67%\) before merging<\/span>, and another 1 after merging\./);
 	assert.match(render([row('fixed-later'), row('fixed-later'), row('not-fixed')]), /Developers fixed <span class="metric">0 of 3 findings \(0%\) before merging<\/span>, and another 2 after merging\./);
-	assert.match(render([row('fixed-in-pr'), row('pending')]), /Developers fixed <span class="metric">1 of 1 finding \(100%\) before merging<\/span>, and another 0 after merging\./);
+	assert.match(render([row('fixed-in-pr'), row('pending')]), /Developers fixed <span class="metric">1 of 1 finding \(100%\) before merging<\/span>\./);
 	assert.match(text(render([row('pending')])), /No PRs with findings have merged yet\./);
 });
 
@@ -612,7 +612,7 @@ test('the trend joins every week with a % into one line across version changes, 
 
 test('a week\'s panel gives its rate beside all three severities, the excluded count and the skill; at rest it shows the latest settled week', () => {
 	const trend = section(weeklyView('all').body, 'trend-h');
-	assert.match(trend, /<div class="readout" aria-live="polite"><div class="wr" id="wr-2026-09-07" data-week="2026-09-07" hidden>/);
+	assert.match(trend, /<div class="readout"><div class="wr" id="wr-2026-09-07" data-week="2026-09-07" hidden>/);
 	const sep7 = readout(trend, '2026-09-07');
 	assert.match(text(sep7), /^ ?Week of Sep 7 Findings &rarr; PRs still open v1\.8 67% 2 of 3 fixed before merge 0 excluded from fix rate Major 1 of 2 Moderate - Minor 1 of 1 $/);
 	assert.match(sep7, /<div class="wh"><b class="wt">Week of Sep 7<\/b><a class="wf"[^>]*>Findings<span aria-hidden="true"> &rarr;<\/span><\/a><span class="wchip off">PRs still open<\/span><span class="wm mono">v1\.8<\/span><\/div>/);
@@ -668,8 +668,8 @@ test('By skill version lists the newest version first with when it ran, its coun
 	assert.match(text(section(render([row('pending')]), 'ver-h')), /By skill version v1\.9 ~ no known outcomes yet/);
 });
 
-test('By skill version puts runs with no recorded version last as Not recorded, and a version whose weeks are all settling just says so', () => {
-	const rows = [...weekly, at('not-fixed', '2026-09-08', { skillVersion: null, run: '9', pr: 9 }), at('fixed-in-pr', '2026-10-06', { skillVersion: null, run: '9', pr: 9 }),
+test('By skill version puts runs with no recorded version (null or empty) last as one Not recorded row, and a version whose weeks are all settling just says so', () => {
+	const rows = [...weekly, at('not-fixed', '2026-09-08', { skillVersion: '', run: '9', pr: 9 }), at('fixed-in-pr', '2026-10-06', { skillVersion: null, run: '9', pr: 9 }),
 		...[...Array(3)].map(() => at('pending', '2026-10-13', { skillVersion: '2.0', run: '10', pr: 10 })), at('fixed-in-pr', '2026-10-13', { skillVersion: '2.0', run: '10', pr: 10 })];
 	const view = renderView(rows, { now: '2026-10-14', range: resolveRange('all', rows.map(r => r.postedAt.slice(0, 10)), '2026-10-14') });
 	const ver = section(view.body, 'ver-h');
@@ -694,7 +694,7 @@ test('clicking a week pins it, and its panel\'s Findings link filters Evidence t
 	const { body } = weeklyView('all');
 	const ev = section(body, 'ev-h');
 	assert.equal([...ev.matchAll(/<div class="finding" id="f\d+" data-week="2026-09-07">/g)].length, 3);
-	assert.match(ev, /<button type="button" class="week-chip" aria-label="Show every week" hidden><span class="wl"><\/span><span aria-hidden="true">&times;<\/span><\/button>/);
+	assert.match(ev, /<button type="button" class="week-chip" hidden><span class="wl"><\/span><span class="vh">, show every week<\/span><span aria-hidden="true">&times;<\/span><\/button>/);
 	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
 	assert.match(script, /if \(weekOfEl\(t\)\) \{ const w = weekOfEl\(t\)\.dataset\.week; pin\(w === pinned \? null : w\); \}/);
 	assert.match(script, /else if \(t\.closest\('\.wf'\)\) \{ e\.preventDefault\(\); showInEvidence\(t\.closest\('\.wf'\)\.dataset\.week\); \}/);
@@ -709,9 +709,16 @@ test('clicking a week pins it, and its panel\'s Findings link filters Evidence t
 	assert.match(script, /week-chip/);
 });
 
+test('Expand all and its label act only on the findings the filters show, and opening a finding does not re-measure the bar', () => {
+	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
+	assert.match(script, /const findings = \(\) => \$\$\('\.group:not\(\[hidden\]\) \.finding:not\(\[hidden\]\) \.row'\);/);
+	assert.match(script, /chip\.querySelector\('\.wl'\)\.textContent = w \? 'Week of ' \+ day\(w\) : ''; \}\n\tsync\(\);\n\};/);
+	assert.match(script, /if \(open && b\.matches\('\.acc'\)\) \{ fitBar\(\); placeLabels\(\); \}/);
+});
+
 test('a week click widens a range that starts after it, and the filters count only that week, with a line when none match', () => {
 	const script = render([row('fixed-in-pr')]).match(/<script>([\s\S]*?)<\/script>/g).join('');
-	assert.match(script, /if \(w < current\.from\) \{ apply\(w \+ '\.\.' \+ current\.to, true\); \}/);
+	assert.match(script, /if \(current\.key !== 'all' && w < current\.from\) \{ apply\(w \+ '\.\.' \+ current\.to, true\); \}/);
 	assert.match(script, /b\.textContent = w \? b\.dataset\.all\.replace\(\/\\d\+\$\/, seen\[b\.dataset\.filter\] \?\? 0\)/);
 	// Fixed in the PR and Fixed later share the Fixed button, so their counts add up.
 	assert.match(script, /seen\[g\.dataset\.group\] = \(seen\[g\.dataset\.group\] \?\? 0\) \+ n;/);
@@ -773,7 +780,7 @@ test('resolveRange: presets end on the generated date, all time spans the runs, 
 test('the range filters findings by run date and everything recalculates', () => {
 	const view = renderView(spread, { now: '2026-10-14', range: resolveRange('30d', [], '2026-10-14') });
 	const t = text(view.head + view.body);
-	assert.match(t, /Developers fixed 1 of 2 findings \(50%\) before merging ?, and another 0 after merging\./);
+	assert.match(t, /Developers fixed 1 of 2 findings \(50%\) before merging ?\./);
 	assert.match(t, /All 2 Fixed 1 Not fixed 1 Expand all/);
 	assert.doesNotMatch(t, /PR open \d|Fixed after merge \d/);
 	assert.match(text(view.label), /^ ?Sep 15 - Oct 14, 2026 ?$/);

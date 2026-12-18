@@ -126,7 +126,7 @@ function header(s) {
 	const noun = s.counted === 1 ? 'finding' : 'findings';
 	const headline = !s.total ? 'No /explore findings in this date range.'
 		: !s.counted ? 'No PRs with findings have merged yet.'
-			: `Developers fixed <span class="metric">${inPr} of ${s.counted} ${noun} (${pct(inPr, s.counted)}) before merging</span>, and another ${s.counts['fixed-later']} after merging.`;
+			: `Developers fixed <span class="metric">${inPr} of ${s.counted} ${noun} (${pct(inPr, s.counted)}) before merging</span>${s.counts['fixed-later'] ? `, and another ${s.counts['fixed-later']} after merging` : ''}.`;
 	return `<div class="lede"><h1>Does /explore change what lands on main?</h1><p class="headline">${headline}</p></div>`;
 }
 
@@ -255,7 +255,7 @@ function trendSection(weeks) {
 		const dot = k ? `<span class="dot${w.settling ? ' open' : ''}" style="top:${y(w.s)}px;--r:${r}px"></span><span class="guide" style="top:${below}px;height:${Math.round((TREND.top + TREND.h - below) * 100) / 100}px"></span>` : '';
 		return `<button type="button" class="wk${w === rest ? ' sel' : ''}" style="${style}" data-week="${w.week}" aria-label="Week of ${day(w.week)}: ${said}${w.settling ? ', PRs still open' : ''}" aria-pressed="false" aria-describedby="wr-${w.week}">${dot}${under}</button>`;
 	}).join('');
-	const readout = rest ? `<div class="readout" aria-live="polite">${live.map(w => weekReadout(w, w === rest)).join('')}</div>` : '';
+	const readout = rest ? `<div class="readout">${live.map(w => weekReadout(w, w === rest)).join('')}</div>` : '';
 	return `<section aria-labelledby="trend-h">
 <div class="h2-row trend-row"><h2 id="trend-h" class="big">Effectiveness over time</h2><span class="sub">% fixed before merging${SEP}${day(weeks[0].week)} &ndash; ${day(weeks.at(-1).week)}</span></div>
 <div class="trend" style="height:${TREND.top + TREND.h + TREND.under}px"><div class="ty" aria-hidden="true">${axis}</div><div class="plot">${band}${grid}`
@@ -314,7 +314,7 @@ function severityRows(own) {
 function versionRows(own, range, weeks, newest) {
 	const settling = new Set(weeks.filter(w => w.settling).map(w => w.week));
 	const by = new Map();
-	own.forEach(r => by.set(r.skillVersion ?? null, [...(by.get(r.skillVersion ?? null) ?? []), r]));
+	own.forEach(r => by.set(r.skillVersion || null, [...(by.get(r.skillVersion || null) ?? []), r]));
 	const versions = [...by].sort(([a], [b]) => cmpVersion(a, b));
 	const rows = versions.map(([v, list]) => {
 		const s = summarize(list);
@@ -413,7 +413,7 @@ function evidence(own, s) {
 	const counts = { fixed: s.fixed, filed: s.counts['filed-issue'], 'wont-fix': s.counts['wont-fix'], not: s.counts['not-fixed'], 'didnt-ship': s.counts['didnt-ship'], 'on-main': s.counts['on-main'], open: s.counts.pending, 'cant-tell': s.counts['cant-tell'] };
 	const filters = [`<button type="button" class="filter" data-filter="all" aria-pressed="true">All ${s.total}</button>`,
 	...FILTERS.filter(([k]) => counts[k]).map(([k, label]) => `<button type="button" class="filter" data-filter="${k}" aria-pressed="false">${label} ${counts[k]}</button>`)].join('');
-	const controls = `<div class="controls"><div role="group" aria-label="Filter by outcome">${filters}<button type="button" class="week-chip" aria-label="Show every week" hidden><span class="wl"></span><span aria-hidden="true">&times;</span></button></div><button type="button" class="toggle-all">Expand all</button></div>`;
+	const controls = `<div class="controls"><div role="group" aria-label="Filter by outcome">${filters}<button type="button" class="week-chip" hidden><span class="wl"></span><span class="vh">, show every week</span><span aria-hidden="true">&times;</span></button></div><button type="button" class="toggle-all">Expand all</button></div>`;
 	return accordion('ev', 'Evidence', plural(s.total, 'finding'), `${controls}\n<p class="ev-none" hidden>No findings match.</p>\n${groups}`, ' id="evidence"');
 }
 
@@ -438,7 +438,7 @@ export function renderView(rows, { range }) {
 	const s = summarize(inRange);
 	// The chart can reach back before the range, so it reads every finding up to the range's end.
 	const weeks = trendWeeks(rows.filter(r => !r.dupOf && r.postedAt && r.postedAt.slice(0, 10) <= range.to), range);
-	const newest = rows.map(r => r.skillVersion ?? null).filter(v => v !== null).sort(cmpVersion)[0];
+	const newest = rows.map(r => r.skillVersion || null).filter(v => v !== null).sort(cmpVersion)[0];
 	const body = s.total ? [weeks.some(w => w.rows.length) ? trendSection(weeks) : '', `<div class="accordion">\n${allBar(s)}\n${severityRows(own)}\n${versionRows(own, range, weeks, newest)}\n${prRows(own)}\n${evidence(own, s)}\n</div>`] : [];
 	return { label: rangeText(range), head: header(s), body: body.filter(Boolean).join('\n') };
 }
@@ -608,7 +608,8 @@ code.chip{background:#ECE9E2;border:0}
 const SCRIPT = `
 const data = JSON.parse($('#rows').textContent);
 const dates = data.rows.map(r => r.postedAt?.slice(0, 10)).filter(Boolean).sort();
-const findings = () => $$('.finding .row');
+// Only the findings the outcome and week filters show.
+const findings = () => $$('.group:not([hidden]) .finding:not([hidden]) .row');
 const card = $('#pr-card');
 // Sections the reader opened or closed, kept across range changes; the rest follow each view's default.
 const chosen = {};
@@ -617,10 +618,10 @@ let allPrs = false;
 let anchor = null;
 let openTimer;
 let closeTimer;
-// A section opened after the page drew can only now measure its bar.
-const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; if (open) { fitBar(); placeLabels(); } };
+// A section opened after the page drew can only now measure its bar; a finding row has no bar.
+const setOpen = (b, open) => { b.setAttribute('aria-expanded', open); const sign = b.querySelector('.sign'); if (sign) { sign.textContent = open ? '\\u2212' : '+'; } document.getElementById(b.getAttribute('aria-controls')).hidden = !open; if (open && b.matches('.acc')) { fitBar(); placeLabels(); } };
 const toggle = (b, open) => { chosen[b.getAttribute('aria-controls')] = open; setOpen(b, open); };
-const sync = () => { $('.toggle-all').textContent = findings().some(b => b.getAttribute('aria-expanded') === 'true') ? 'Collapse all' : 'Expand all'; };
+const sync = () => { const t = $('.toggle-all'); if (t) { t.textContent = findings().some(b => b.getAttribute('aria-expanded') === 'true') ? 'Collapse all' : 'Expand all'; } };
 // Evidence shows one outcome group, or all, and optionally one week's findings.
 let shown = 'all';
 let week = null;
@@ -649,6 +650,7 @@ const filter = (key = shown, w = week) => {
 	if (none) { none.hidden = $$('.group').some(g => !g.hidden); }
 	const chip = $('.week-chip');
 	if (chip) { chip.hidden = !w; chip.querySelector('.wl').textContent = w ? 'Week of ' + day(w) : ''; }
+	sync();
 };
 // With nothing pinned, the hovered or focused week fills the readout and the other dots fade; at rest it shows the
 // latest settled week. A pinned week holds the readout, and hovering another week only grows its dot.
@@ -683,8 +685,8 @@ const pin = w => {
 };
 const showInEvidence = w => {
 	hideWeek();
-	// A week that starts before the range widens it, so Evidence holds the whole week.
-	if (w < current.from) { apply(w + '..' + current.to, true); }
+	// A week that starts before the range widens it, so Evidence holds the whole week. All time already holds every finding.
+	if (current.key !== 'all' && w < current.from) { apply(w + '..' + current.to, true); }
 	toggle($('#ev-h .acc'), true);
 	filter('all', w);
 	$('#evidence').scrollIntoView({ block: 'start' });
