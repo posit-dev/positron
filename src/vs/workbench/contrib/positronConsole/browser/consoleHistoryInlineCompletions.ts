@@ -3,22 +3,36 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { Codicon } from '../../../../base/common/codicons.js';
+import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../base/common/map.js';
 import { isDefined } from '../../../../base/common/types.js';
 import { ICodeEditor, isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
 import { Range } from '../../../../editor/common/core/range.js';
+import { TextEdit } from '../../../../editor/common/core/edits/textEdit.js';
+import { StringText } from '../../../../editor/common/core/text/abstractText.js';
 import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
+import { InlineCompletionContextKeys } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionContextKeys.js';
 import { InlineCompletionsController } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
+import { InlineCompletionsModel } from '../../../../editor/contrib/inlineCompletions/browser/model/inlineCompletionsModel.js';
 import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from '../../../../editor/contrib/inlineCompletions/browser/model/positronInlineCompletions.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { PositronConsoleInput } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { IPositronConsoleInstance, PositronConsoleState } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import { IPositronConsoleInstance, IPositronConsoleService, PositronConsoleState } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { inlineSuggestionsDelaySettingId, inlineSuggestionsMaxLinesSettingId, inlineSuggestionsMinCharactersSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../services/positronConsole/browser/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../services/positronHistory/common/executionHistoryService.js';
 import { isForegroundDebugSession } from '../../debug/common/debug.js';
@@ -45,8 +59,45 @@ export interface IHistorySuggestionOptions {
 	/** The time to wait after typing stops before suggesting, in milliseconds */
 	readonly delayMs: number;
 
-	/** The time the Console's session started, in milliseconds since the Epoch; inputs run since then are suggested first */
-	readonly sessionStart: number;
+	/** The ID of the Console's session; inputs it has run are suggested first, unless they are spent */
+	readonly sessionId: string;
+
+	/** When the session's current process started, in milliseconds since the Epoch */
+	readonly sessionStart: number | undefined;
+
+	/** Inputs, without trailing whitespace, never to suggest */
+	readonly hidden: ReadonlySet<string>;
+}
+
+/** The storage key of the inputs never to suggest, by language */
+const HIDDEN_SUGGESTIONS_STORAGE_KEY = 'positron.console.hiddenSuggestions';
+
+/** The most inputs kept hidden per language; the oldest are dropped first */
+const MAX_HIDDEN_SUGGESTIONS = 500;
+
+/**
+ * Gets the inputs never to suggest in a language.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language.
+ * @returns The inputs, without trailing whitespace, oldest hidden first.
+ */
+export function getHiddenSuggestions(storageService: IStorageService, languageId: string): string[] {
+	return storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {})[languageId] ?? [];
+}
+
+/**
+ * Stops suggesting an input in a language.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language.
+ * @param input The input.
+ */
+export function hideSuggestion(storageService: IStorageService, languageId: string, input: string) {
+	const all = storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {});
+	const trimmed = input.trimEnd();
+	all[languageId] = [...(all[languageId] ?? []).filter(hidden => hidden !== trimmed), trimmed].slice(-MAX_HIDDEN_SUGGESTIONS);
+	storageService.store(HIDDEN_SUGGESTIONS_STORAGE_KEY, all, StorageScope.PROFILE, StorageTarget.MACHINE);
 }
 
 /**
@@ -82,17 +133,18 @@ export function registerHistoryInlineCompletionsProvider(
 					EndOfLinePreference.LF
 				);
 				const options = getOptions();
+				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(input.trimEnd()));
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
-					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart);
+					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionId, options.sessionStart));
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
-						suggestions = await findFileStatements(prefix, options.maxLines, token);
+						suggestions = visible(await findFileStatements(prefix, options.maxLines, token));
 					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the
 					// next command, and keep suggesting it as its start is typed.
-					const next = findNextInput(getEntries(), Date.now(), options.maxLines);
-					suggestions = next?.startsWith(prefix) ? [next] : [];
+					const next = findNextInput(getEntries(), Date.now(), options.maxLines, options.sessionId, options.sessionStart);
+					suggestions = next?.startsWith(prefix) ? visible([next]) : [];
 				}
 				if (suggestions.length === 0) {
 					return undefined;
@@ -131,9 +183,18 @@ export function getLanguageInputEntries(
 /**
  * Suggests inline completions in a Console input from the Console language's
  * input history and from open files, and suggests the next command when the
- * input is empty and ready.
+ * input is empty and the prompt has been ready for the suggestion delay.
  */
 export class ConsoleInlineSuggestions extends Disposable {
+	/** Whether the prompt has been ready for the suggestion delay */
+	private _promptIdle = false;
+
+	/** Marks the prompt idle once it has been ready for the suggestion delay */
+	private readonly _idleScheduler = this._register(new RunOnceScheduler(() => {
+		this._promptIdle = true;
+		this.suggestNextCommand();
+	}, 0));
+
 	/**
 	 * Constructor.
 	 *
@@ -151,8 +212,11 @@ export class ConsoleInlineSuggestions extends Disposable {
 		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IModelService private readonly _modelService: IModelService,
+		@IStorageService private readonly _storageService: IStorageService,
 	) {
 		super();
+
+		PositronConsoleInput.bindTo(_editor.contextKeyService).set(true);
 
 		const model = _editor.getModel();
 		if (model) {
@@ -167,7 +231,8 @@ export class ConsoleInlineSuggestions extends Disposable {
 
 		// Suggestions are otherwise requested only as the user types.
 		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
-		this._register(_consoleInstance.onDidChangeState(() => this.suggestNextCommand()));
+		this._register(_consoleInstance.onDidChangeState(() => this.updatePromptIdle()));
+		this.updatePromptIdle();
 	}
 
 	/**
@@ -194,12 +259,14 @@ export class ConsoleInlineSuggestions extends Disposable {
 	getOptions(): IHistorySuggestionOptions {
 		const config = this._configurationService;
 		return {
-			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true,
+			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true && this._promptIdle,
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
 			delayMs: config.getValue<number>(inlineSuggestionsDelaySettingId),
-			sessionStart: this._consoleInstance.sessionMetadata.createdTimestamp,
+			sessionId: this._consoleInstance.sessionId,
+			sessionStart: this._executionHistoryService.getSessionStart(this._consoleInstance.runtimeMetadata.languageId, this._consoleInstance.sessionId),
+			hidden: new Set(getHiddenSuggestions(this._storageService, this._consoleInstance.runtimeMetadata.languageId)),
 		};
 	}
 
@@ -236,15 +303,132 @@ export class ConsoleInlineSuggestions extends Disposable {
 	}
 
 	/**
+	 * Restarts the wait for the prompt to be idle when the Console becomes
+	 * ready, and stops it otherwise.
+	 */
+	private updatePromptIdle() {
+		this._promptIdle = false;
+		if (this._consoleInstance.state === PositronConsoleState.Ready) {
+			this._idleScheduler.schedule(this.getOptions().delayMs);
+		} else {
+			this._idleScheduler.cancel();
+		}
+	}
+
+	/**
 	 * Asks for an inline suggestion of the next command when the focused
-	 * input is empty and the Console is ready.
+	 * input is empty and the prompt is idle.
 	 */
 	private suggestNextCommand() {
-		if (this._consoleInstance.state === PositronConsoleState.Ready &&
+		if (this._promptIdle &&
 			this._editor.hasTextFocus() &&
 			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
 			this._editor.getModel()?.getValueLength() === 0) {
-			InlineCompletionsController.get(this._editor)?.model.get()?.trigger();
+			// noDelay makes the model fetch again even if it is already active.
+			InlineCompletionsController.get(this._editor)?.model.get()?.trigger(undefined, { noDelay: true });
 		}
 	}
 }
+
+/**
+ * Gets the full input that the shown inline suggestion would produce if
+ * accepted.
+ *
+ * @param model The inline completions model.
+ * @returns The input, with LF line endings; undefined when no suggestion is shown.
+ */
+export function getShownSuggestion(model: InlineCompletionsModel): string | undefined {
+	const action = model.state.get()?.inlineSuggestion?.action;
+	if (action?.kind !== 'edit') {
+		return undefined;
+	}
+	return new TextEdit([action.textReplacement])
+		.apply(new StringText(model.textModel.getValue(EndOfLinePreference.LF)))
+		.replace(/\r\n?/g, '\n');
+}
+
+/**
+ * Stops suggesting the input that the shown inline suggestion would produce,
+ * and dismisses the suggestion.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language to stop suggesting the input in.
+ * @param model The inline completions model.
+ */
+export function hideShownSuggestion(storageService: IStorageService, languageId: string, model: InlineCompletionsModel) {
+	const suggestion = getShownSuggestion(model);
+	if (suggestion !== undefined) {
+		hideSuggestion(storageService, languageId, suggestion);
+		model.stop();
+	}
+}
+
+/** The menu opened from the gear in the Console's inline suggestion toolbar */
+const consoleInlineSuggestionMenu = new MenuId('PositronConsoleInlineSuggestion');
+
+MenuRegistry.appendMenuItem(MenuId.InlineSuggestionToolbar, {
+	submenu: consoleInlineSuggestionMenu,
+	title: localize('positron.console.inlineSuggestionSettings', "Suggestion Settings"),
+	icon: Codicon.gear,
+	group: 'primary',
+	order: 100,
+	when: PositronConsoleInput,
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.configureHistorySuggestions',
+			title: localize2('positron.console.configureHistorySuggestions', "Configure History Suggestions"),
+			f1: false,
+			menu: { id: consoleInlineSuggestionMenu, order: 1 },
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		return accessor.get(IPreferencesService).openSettings({ query: `@id:${inlineSuggestionsSettingId}` });
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.hideSuggestion',
+			title: localize2('positron.console.hideSuggestion', "Don't Suggest This Again"),
+			f1: false,
+			menu: { id: consoleInlineSuggestionMenu, order: 2 },
+			// The palette would take focus from the input, which dismisses the
+			// suggestion, so this is offered by key instead.
+			keybinding: {
+				primary: KeyMod.Shift | KeyCode.Delete,
+				when: ContextKeyExpr.and(PositronConsoleInput, InlineCompletionContextKeys.inlineSuggestionVisible),
+				weight: KeybindingWeight.WorkbenchContrib,
+			},
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		const instance = accessor.get(IPositronConsoleService).activePositronConsoleInstance;
+		const editor = instance?.codeEditor;
+		const model = editor && InlineCompletionsController.get(editor)?.model.get();
+		if (instance && editor && model) {
+			hideShownSuggestion(accessor.get(IStorageService), instance.runtimeMetadata.languageId, model);
+			editor.focus();
+		}
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.clearHiddenSuggestions',
+			title: localize2('positron.console.clearHiddenSuggestions', "Clear Hidden Suggestions"),
+			category: localize2('positron.console.category', "Console"),
+			f1: true,
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		accessor.get(IStorageService).remove(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE);
+	}
+});

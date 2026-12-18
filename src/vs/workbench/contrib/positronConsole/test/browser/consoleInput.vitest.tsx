@@ -107,7 +107,7 @@ describe('ConsoleInput focus', () => {
 		// The editor's view needs IUserInteractionService for its DOM focus tracker. Use the real
 		// implementation so it follows jsdom focus and blur events.
 		.stub(IUserInteractionService, new UserInteractionService())
-		.stub(IExecutionHistoryService, { getSessionInputEntries: () => [] })
+		.stub(IExecutionHistoryService, { getSessionInputEntries: () => [], getSessionStart: () => undefined })
 		.stub(IPositronConsoleService, {
 			get positronConsoleInstances() { return activeInstance ? [activeInstance] : []; },
 			get activePositronConsoleInstance() { return activeInstance; },
@@ -240,7 +240,7 @@ describe('ConsoleInput parameter hints', () => {
 	const ctx = createTestContainer()
 		.withReactServices()
 		.stub(IUserInteractionService, new UserInteractionService())
-		.stub(IExecutionHistoryService, { getSessionInputEntries: () => [] })
+		.stub(IExecutionHistoryService, { getSessionInputEntries: () => [], getSessionStart: () => undefined })
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
