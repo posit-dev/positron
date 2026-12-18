@@ -480,7 +480,7 @@ configurationRegistry.registerConfiguration({
 		[inlineSuggestionsDelaySettingId]: {
 			order: 15,
 			type: 'integer',
-			default: 50,
+			default: 100,
 			minimum: 50,
 			maximum: 5000,
 			markdownDescription: localize('positron.console.inlineSuggestionsDelay', "The time to wait, in milliseconds, after you stop typing in the Console before inline suggestions are shown."),

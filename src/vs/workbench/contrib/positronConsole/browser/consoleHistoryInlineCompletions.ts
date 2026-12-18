@@ -5,21 +5,29 @@
 
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { Codicon } from '../../../../base/common/codicons.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../base/common/map.js';
 import { isDefined } from '../../../../base/common/types.js';
 import { ICodeEditor, isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
 import { Range } from '../../../../editor/common/core/range.js';
+import { TextEdit } from '../../../../editor/common/core/edits/textEdit.js';
+import { StringText } from '../../../../editor/common/core/text/abstractText.js';
 import { EndOfLinePreference, ITextModel } from '../../../../editor/common/model.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { InlineCompletionsController } from '../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
 import { CONSOLE_HISTORY_INLINE_COMPLETIONS_GROUP_ID } from '../../../../editor/contrib/inlineCompletions/browser/model/positronInlineCompletions.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { PositronConsoleInput } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { IPositronConsoleInstance, PositronConsoleState } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import { IPositronConsoleInstance, IPositronConsoleService, PositronConsoleState } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { inlineSuggestionsDelaySettingId, inlineSuggestionsMaxLinesSettingId, inlineSuggestionsMinCharactersSettingId, inlineSuggestionsSettingId, suggestNextCommandSettingId } from '../../../services/positronConsole/browser/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../services/positronHistory/common/executionHistoryService.js';
 import { isForegroundDebugSession } from '../../debug/common/debug.js';
@@ -167,6 +175,8 @@ export class ConsoleInlineSuggestions extends Disposable {
 	) {
 		super();
 
+		PositronConsoleInput.bindTo(_editor.contextKeyService).set(true);
+
 		const model = _editor.getModel();
 		if (model) {
 			this._register(registerHistoryInlineCompletionsProvider(
@@ -278,3 +288,77 @@ export class ConsoleInlineSuggestions extends Disposable {
 		}
 	}
 }
+
+/**
+ * Gets the full input that the inline suggestion shown in an editor would
+ * produce if accepted.
+ *
+ * @param editor The editor.
+ * @returns The input, with LF line endings; undefined when no suggestion is shown.
+ */
+export function getShownSuggestion(editor: ICodeEditor): string | undefined {
+	const model = editor.getModel();
+	const action = InlineCompletionsController.get(editor)?.model.get()?.state.get()?.inlineSuggestion?.action;
+	if (!model || action?.kind !== 'edit') {
+		return undefined;
+	}
+	return new TextEdit([action.textReplacement])
+		.apply(new StringText(model.getValue(EndOfLinePreference.LF)))
+		.replace(/\r\n?/g, '\n');
+}
+
+/** The menu opened from the gear in the Console's inline suggestion toolbar */
+const consoleInlineSuggestionMenu = new MenuId('PositronConsoleInlineSuggestion');
+
+MenuRegistry.appendMenuItem(MenuId.InlineSuggestionToolbar, {
+	submenu: consoleInlineSuggestionMenu,
+	title: localize('positron.console.inlineSuggestionSettings', "Suggestion Settings"),
+	icon: Codicon.gear,
+	group: 'primary',
+	order: 100,
+	when: PositronConsoleInput,
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.hideHistorySuggestions',
+			title: localize2('positron.console.hideHistorySuggestions', "Hide History Suggestions"),
+			f1: false,
+			menu: { id: consoleInlineSuggestionMenu, order: 1 },
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		return accessor.get(IPreferencesService).openSettings({ query: `@id:${inlineSuggestionsSettingId}` });
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.removeHistorySuggestion',
+			title: localize2('positron.console.removeHistorySuggestion', "Remove This Suggestion"),
+			f1: false,
+			menu: { id: consoleInlineSuggestionMenu, order: 2 },
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		const instance = accessor.get(IPositronConsoleService).activePositronConsoleInstance;
+		const editor = instance?.codeEditor;
+		const suggestion = editor && getShownSuggestion(editor);
+		if (!instance || !editor || suggestion === undefined) {
+			return;
+		}
+		const executionHistoryService = accessor.get(IExecutionHistoryService);
+		const languageId = instance.runtimeMetadata.languageId;
+		for (const entry of executionHistoryService.getInputEntries(languageId)) {
+			if (entry.input.trimEnd() === suggestion) {
+				executionHistoryService.deleteInputEntry(languageId, entry.when, entry.input);
+			}
+		}
+		InlineCompletionsController.get(editor)?.model.get()?.stop();
+		editor.focus();
+	}
+});

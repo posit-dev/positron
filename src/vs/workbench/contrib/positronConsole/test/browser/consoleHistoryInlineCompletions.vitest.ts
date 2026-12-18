@@ -14,6 +14,7 @@ import { createTextModel } from '../../../../../editor/test/common/testTextModel
 import { IModelService } from '../../../../../editor/common/services/model.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
@@ -133,7 +134,7 @@ describe('ConsoleInlineSuggestions', () => {
 		const inputModel = store.add(createTextModel('', 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
 		const textModels = models.map(uri => store.add(createTextModel('', 'r', undefined, uri)));
 		const suggestions = store.add(new ConsoleInlineSuggestions(
-			stubInterface<ICodeEditor>({ getModel: () => inputModel, onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
+			stubInterface<ICodeEditor>({ getModel: () => inputModel, contextKeyService: new MockContextKeyService(), onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
 			consoleInstance,
 			() => suggesting,
 			new TestConfigurationService({

@@ -60,6 +60,7 @@ function createConsoleInstance(sessionId: string, overrides: Partial<IPositronCo
 		sessionMetadata: stubInterface<IPositronConsoleInstance['sessionMetadata']>({
 			sessionId,
 			sessionMode: LanguageRuntimeSessionMode.Console,
+			createdTimestamp: 0,
 		}),
 		runtimeMetadata: stubInterface<IPositronConsoleInstance['runtimeMetadata']>({ languageId: 'r' }),
 		attachedRuntimeSession: undefined,

@@ -23,6 +23,9 @@ import { RenderedContentHover } from './contentHoverRendered.js';
 import { isMousePositionWithinElement } from './hoverUtils.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
+// --- Start Positron ---
+import { InlineSuggestionHintsContentWidget } from '../../inlineCompletions/browser/hintsWidget/inlineCompletionsHintsWidget.js';
+// --- End Positron ---
 
 export class ContentHoverWidgetWrapper extends Disposable implements IHoverWidget {
 
@@ -309,7 +312,13 @@ export class ContentHoverWidgetWrapper extends Disposable implements IHoverWidge
 	private _onMouseLeave(e: MouseEvent): void {
 		const editorDomNode = this._editor.getDomNode();
 		const isMousePositionOutsideOfEditor = !editorDomNode || !isMousePositionWithinElement(editorDomNode, e.x, e.y);
-		if (isMousePositionOutsideOfEditor) {
+		// --- Start Positron ---
+		// Keep the hover while a dropdown in its inline suggestion toolbar is
+		// open; a native menu, or one outside a small editor such as the
+		// Console input, takes the mouse out of the editor.
+		// if (isMousePositionOutsideOfEditor) {
+		if (isMousePositionOutsideOfEditor && !InlineSuggestionHintsContentWidget.dropDownVisible) {
+			// --- End Positron ---
 			this.hide();
 		}
 	}
