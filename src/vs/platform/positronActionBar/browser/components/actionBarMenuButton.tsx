@@ -30,6 +30,7 @@ interface ActionBarMenuButtonProps {
 	readonly iconFontSize?: number;
 	readonly label?: string;
 	readonly ariaLabel?: string;
+	readonly dataTestId?: string;
 	readonly dropdownAriaLabel?: string;
 	readonly maxTextWidth?: number;
 	readonly align?: 'left' | 'right';

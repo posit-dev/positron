@@ -9,6 +9,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
+import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 
 /**
  * The right actions from the action bar's latest render, with their overflow menu items.
@@ -33,7 +34,9 @@ vi.mock('../../../../../platform/positronActionBar/browser/positronDynamicAction
 	};
 });
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IPositronConsoleService, PositronConsoleState, SessionAttachMode } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
 import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
@@ -56,6 +59,21 @@ describe('ActionBar', () => {
 	// Disposes emitters created for busy sessions.
 	const disposables = new DisposableStore();
 	afterEach(() => disposables.clear());
+
+	/**
+	 * The items of the session submenu in the overflow menu, from the latest render.
+	 */
+	function sessionMenuEntries() {
+		const submenu = renderedActions.rightActions.find(action => action.overflowContextMenuSubmenu)?.overflowContextMenuSubmenu;
+		return (submenu?.entries() ?? []).filter(entry => entry instanceof CustomContextMenuItem);
+	}
+
+	/**
+	 * The command, label, and disabled state of each session submenu item.
+	 */
+	function sessionMenuItems() {
+		return sessionMenuEntries().map(entry => ({ commandId: entry.options.commandId, label: entry.options.label, disabled: entry.options.disabled }));
+	}
 
 	// Adds a busy, attached console session whose runtime is executing a
 	// command. Returns a callback that fires the runtime's Busy state change,
@@ -113,6 +131,7 @@ describe('ActionBar', () => {
 		const instance = new TestPositronConsoleInstance(sessionId, 'Python', sessionMetadata, runtimeMetadata);
 		const idleSession = stubInterface<ILanguageRuntimeSession>({
 			sessionId,
+			checkSuspend: vi.fn(),
 			getRuntimeState: () => RuntimeState.Idle,
 			onDidChangeRuntimeState: Event.None,
 			onDidReceiveRuntimeClientEvent: Event.None,
@@ -223,6 +242,7 @@ describe('ActionBar', () => {
 		const runtimeStateEmitter = disposables.add(new Emitter<RuntimeState>());
 		instance.attachRuntimeSession(stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'starting',
+			checkSuspend: undefined,
 			getRuntimeState: () => RuntimeState.Idle,
 			onDidChangeRuntimeState: runtimeStateEmitter.event,
 			onDidReceiveRuntimeClientEvent: Event.None,
@@ -245,7 +265,7 @@ describe('ActionBar', () => {
 				?.overflowContextMenuItem?.disabled ?? false;
 			return {
 				restartButton: screen.getByRole('button', { name: /Restart/ }).matches(':disabled'),
-				restartMenuItem: overflowMenuItemDisabled('positron.restartRuntime'),
+				restartMenuItem: sessionMenuItems().find(item => item.commandId === 'positron.restartRuntime')?.disabled ?? false,
 				deleteButton: screen.getByRole('button', { name: 'Delete Session' }).matches(':disabled'),
 				deleteMenuItem: overflowMenuItemDisabled('positron.trashSession'),
 			};
@@ -269,6 +289,63 @@ describe('ActionBar', () => {
 			    "restartButton": true,
 			    "restartMenuItem": true,
 			  },
+			}
+		`);
+	});
+
+	it('offers Shut Down and Suspend under Restart, and Resume once suspended', () => {
+		const configurationService = ctx.get(IConfigurationService) as TestConfigurationService;
+		configurationService.setUserConfiguration(SUSPEND_ENABLED_SETTING, true);
+		onTestFinished(() => configurationService.setUserConfiguration(SUSPEND_ENABLED_SETTING, false));
+		const executeCommand = vi.spyOn(ctx.reactServices.commandService, 'executeCommand').mockResolvedValue(undefined);
+		const instance = addIdleConsoleInstance('suspendable');
+
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+		const whileReady = sessionMenuItems();
+		sessionMenuEntries().find(entry => entry.options.label === 'Suspend')!.options.onSelected({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
+		act(() => instance.setState(PositronConsoleState.Suspended));
+
+		expect(executeCommand).toHaveBeenCalledWith(SUSPEND_SESSION_COMMAND_ID, 'suspendable');
+		expect({ whileReady, whileSuspended: sessionMenuItems() }).toMatchInlineSnapshot(`
+			{
+			  "whileReady": [
+			    {
+			      "commandId": "positron.restartRuntime",
+			      "disabled": false,
+			      "label": "Restart Python",
+			    },
+			    {
+			      "commandId": "positron.shutdownRuntime",
+			      "disabled": false,
+			      "label": "Shut Down",
+			    },
+			    {
+			      "commandId": "workbench.action.language.runtime.suspendSession",
+			      "disabled": false,
+			      "label": "Suspend",
+			    },
+			  ],
+			  "whileSuspended": [
+			    {
+			      "commandId": "positron.restartRuntime",
+			      "disabled": false,
+			      "label": "Restart Python",
+			    },
+			    {
+			      "commandId": "positron.shutdownRuntime",
+			      "disabled": true,
+			      "label": "Shut Down",
+			    },
+			    {
+			      "commandId": "workbench.action.language.runtime.resumeSession",
+			      "disabled": false,
+			      "label": "Resume",
+			    },
+			  ],
 			}
 		`);
 	});

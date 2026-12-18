@@ -12,6 +12,7 @@ import { MouseEvent, useEffect, useState } from 'react';
 // Other dependencies.
 import { localize } from '../../../../../nls.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
+import { IAction, toAction } from '../../../../../base/common/actions.js';
 import { CurrentWorkingDirectory } from './currentWorkingDirectory.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
@@ -22,9 +23,11 @@ import { IConfigurationChangeEvent } from '../../../../../platform/configuration
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { IsDevelopmentContext } from '../../../../../platform/contextkey/common/contextkeys.js';
 import { UiFrontendEvent } from '../../../../services/languageRuntime/common/positronUiComm.js';
-import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeSession, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 import { ActionBarButton } from '../../../../../platform/positronActionBar/browser/components/actionBarButton.js';
+import { ActionBarMenuButton } from '../../../../../platform/positronActionBar/browser/components/actionBarMenuButton.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { PositronActionBarContextProvider } from '../../../../../platform/positronActionBar/browser/positronActionBarContext.js';
@@ -35,6 +38,7 @@ import { PositronDynamicActionBar, DynamicActionBarAction, DEFAULT_ACTION_BAR_BU
  */
 const kPaddingLeft = 8;
 const kPaddingRight = 8;
+const kSplitButtonWidth = 44;
 
 /**
  * ActionBarProps interface.
@@ -62,6 +66,10 @@ const positronToggleWordWrap = localize('positronToggleWordWrap', "Toggle Word W
 const positronClearConsole = localize('positronClearConsole', "Clear Console");
 const positronOpenInEditor = localize('positronOpenInEditor', "Open in Editor");
 const positronDeleteSession = localize('positronDeleteSession', "Delete Session");
+const positronShutDownSession = localize('positronShutDownSession', "Shut Down");
+const positronSuspendSession = localize('positronSuspendSession', "Suspend");
+const positronResumeSession = localize('positronResumeSession', "Resume");
+const positronMoreSessionActions = localize('positronMoreSessionActions', "More Session Actions");
 
 /**
  * Provides a localized label for the given runtime state. Only the transient
@@ -502,27 +510,63 @@ export const ActionBar = (props: ActionBarProps) => {
 	const restartDisabled = !canShutdown || restarting;
 	const deleteDisabled = !(canShutdown || canStart);
 
-	// Restart action.
+	// Restart action, with the other session lifecycle actions in its dropdown.
+	const sessionActions = (): IAction[] => {
+		const session = activePositronConsoleInstance?.attachedRuntimeSession;
+		const suspended = consoleState === PositronConsoleState.Suspended;
+		const actions = [
+			toAction({
+				id: 'positron.restartRuntime',
+				label: positronRestartSession,
+				enabled: !restartDisabled,
+				run: restartConsoleHandler
+			}),
+			toAction({
+				id: 'positron.shutdownRuntime',
+				label: positronShutDownSession,
+				enabled: canShutdown && !suspended,
+				run: () => session?.shutdown(RuntimeExitReason.Shutdown)
+			})
+		];
+		if (session?.checkSuspend &&
+			services.configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) === true) {
+			const commandId = suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID;
+			actions.push(toAction({
+				id: commandId,
+				label: suspended ? positronResumeSession : positronSuspendSession,
+				enabled: suspended || consoleState === PositronConsoleState.Ready,
+				run: () => services.commandService.executeCommand(commandId, session.sessionId)
+			}));
+		}
+		return actions;
+	};
 	rightActions.push({
-		fixedWidth: DEFAULT_ACTION_BAR_BUTTON_WIDTH,
+		fixedWidth: kSplitButtonWidth,
 		separator: true,
 		component: (
-			<ActionBarButton
+			<ActionBarMenuButton
+				actions={sessionActions}
 				align='right'
 				ariaLabel={positronRestartSession}
 				dataTestId='restart-session'
 				disabled={restartDisabled}
+				dropdownAriaLabel={positronMoreSessionActions}
+				dropdownIndicator='enabled-split'
+				dropdownTooltip={positronMoreSessionActions}
 				icon={ThemeIcon.fromId('refresh')}
-				tooltip={(positronRestartSession)}
+				tooltip={positronRestartSession}
 				onPressed={restartConsoleHandler}
 			/>
 		),
-		overflowContextMenuItem: {
-			commandId: 'positron.restartRuntime',
-			disabled: restartDisabled,
+		overflowContextMenuSubmenu: {
 			icon: 'refresh',
-			label: positronRestartSession,
-			onSelected: restartConsoleHandler
+			label: activePositronConsoleInstance?.runtimeMetadata.languageName ?? localize('positronSession', "Session"),
+			entries: () => sessionActions().map(action => new CustomContextMenuItem({
+				commandId: action.id,
+				label: action.label,
+				disabled: !action.enabled,
+				onSelected: () => action.run()
+			}))
 		}
 	});
 

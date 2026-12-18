@@ -1579,6 +1579,18 @@ describe('Positron - RuntimeSessionService', () => {
 			).toBe(undefined);
 		});
 
+		it('does not bring a session that is shutting down to the foreground', async () => {
+			const sessionA = await startConsole(runtime);
+			const sessionB = await startConsole(anotherRuntime);
+			runtimeSessionService.foregroundSession = sessionA;
+
+			sessionB.setRuntimeState(RuntimeState.Exiting);
+			runtimeSessionService.foregroundSession = sessionB;
+
+			expect(runtimeSessionService.foregroundSession).toBe(sessionA);
+			sessionB.setRuntimeState(RuntimeState.Exited);
+		});
+
 		it('is cleared when the console session is deleted', async () => {
 			const session = await startConsole(runtime);
 			runtimeSessionService.foregroundSession = session;
@@ -2922,6 +2934,28 @@ describe('Positron - RuntimeSessionService', () => {
 				runtimeId: resumed?.runtimeMetadata.runtimeId,
 				resumed: resumed?.getRuntimeState() !== RuntimeState.Suspended,
 			}).toEqual({ sessionId: session.sessionId, notebookSession: session.sessionId, runtimeId: anotherRuntime.runtimeId, resumed: true });
+		});
+
+		it('restores a session without registering its runtime when its interpreter is no longer installed', async () => {
+			const gone = { ...runtime, runtimeId: 'gone', runtimePath: '/gone/R' };
+			const installed = { ...runtime, runtimeId: 'installed', runtimePath: '/installed/R' };
+			vi.spyOn(runtimeSessionService, 'isInterpreterMissing').mockImplementation(async r => r === gone);
+			const consoleMetadata = (sessionId: string): IRuntimeSessionMetadata => ({
+				sessionId, sessionMode: LanguageRuntimeSessionMode.Console, notebookUri: undefined,
+				createdTimestamp: 0, startReason: '', owner: 'user',
+			});
+
+			await runtimeSessionService.restoreRuntimeSession(gone, consoleMetadata('gone-session'), 'gone', true, false);
+			await runtimeSessionService.restoreRuntimeSession(installed, consoleMetadata('installed-session'), 'installed', true, false);
+			ctx.disposables.add(runtimeSessionService.getSession('gone-session')!);
+			ctx.disposables.add(runtimeSessionService.getSession('installed-session')!);
+
+			const languageRuntimeService = ctx.instantiationService.get(ILanguageRuntimeService);
+			expect({
+				restored: runtimeSessionService.getSession('gone-session')?.getRuntimeState(),
+				goneRegistered: !!languageRuntimeService.getRegisteredRuntime('gone'),
+				installedRegistered: !!languageRuntimeService.getRegisteredRuntime('installed'),
+			}).toEqual({ restored: RuntimeState.Suspended, goneRegistered: false, installedRegistered: true });
 		});
 
 		it('keeps a suspended session as it was when it cannot be restored with another interpreter', async () => {

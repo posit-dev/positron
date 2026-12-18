@@ -1033,23 +1033,14 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		createConsole: boolean,
 		activate: boolean,
 		takeForegroundIfEmpty = true): Promise<void> {
-		// See if we are already starting the requested session. If we
-		// are, return the promise that resolves when the session is ready to
-		// use. This makes it possible for multiple requests to start the same
-		// session to be coalesced.
-		const sessionMapKey = getSessionMapKey(
-			sessionMetadata.sessionMode, runtimeMetadata.runtimeId, sessionMetadata.notebookUri);
-		if (sessionMetadata.sessionMode === LanguageRuntimeSessionMode.Notebook) {
-			const startingSession = this._startingSessionsBySessionMapKey.get(sessionMapKey);
-			if (startingSession && !startingSession.promise.isSettled) {
-				return startingSession.promise.p.then(() => { });
-			}
-		}
-
-		// Ensure that the runtime is registered.
+		// Ensure that the runtime is registered, unless its interpreter is no
+		// longer installed, which would offer it to start new sessions.
 		const languageRuntime = this._languageRuntimeService.getRegisteredRuntime(
 			runtimeMetadata.runtimeId);
-		if (!languageRuntime) {
+		if (!languageRuntime && await this.isInterpreterMissing(runtimeMetadata)) {
+			this._logService.info(`[Reconnect ${sessionMetadata.sessionId}]: ` +
+				`Not registering runtime ${runtimeMetadata.runtimeName}; its interpreter is no longer installed`);
+		} else if (!languageRuntime) {
 			this._logService.debug(`[Reconnect ${sessionMetadata.sessionId}]: ` +
 				`Registering runtime ${runtimeMetadata.runtimeName}`);
 			try {
@@ -1060,6 +1051,19 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 				this._logService.info(`[Reconnect ${sessionMetadata.sessionId}]: ` +
 					`Could not register runtime ${runtimeMetadata.runtimeName}; ` +
 					`reconnecting anyway: ${err instanceof Error ? err.message : String(err)}`);
+			}
+		}
+
+		// See if we are already starting the requested session. If we
+		// are, return the promise that resolves when the session is ready to
+		// use. This makes it possible for multiple requests to start the same
+		// session to be coalesced.
+		const sessionMapKey = getSessionMapKey(
+			sessionMetadata.sessionMode, runtimeMetadata.runtimeId, sessionMetadata.notebookUri);
+		if (sessionMetadata.sessionMode === LanguageRuntimeSessionMode.Notebook) {
+			const startingSession = this._startingSessionsBySessionMapKey.get(sessionMapKey);
+			if (startingSession && !startingSession.promise.isSettled) {
+				return startingSession.promise.p.then(() => { });
 			}
 		}
 
@@ -1168,6 +1172,12 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		// Check if the session is already the foreground session
 		if (session && session.sessionId === this._foregroundSessionId) {
 			return; // No change, don't update or fire events
+		}
+
+		// A session that is shutting down can't serve the foreground.
+		if (session?.getRuntimeState() === RuntimeState.Exiting) {
+			this._logService.debug(`Not bringing ${formatLanguageRuntimeSession(session)} to the foreground; it is shutting down`);
+			return;
 		}
 
 		this._foregroundSessionId = session?.sessionId;
