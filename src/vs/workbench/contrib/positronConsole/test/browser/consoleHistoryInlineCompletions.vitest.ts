@@ -15,6 +15,7 @@ import { IModelService } from '../../../../../editor/common/services/model.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MockContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { InMemoryStorageService } from '../../../../../platform/storage/common/storage.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
@@ -26,7 +27,7 @@ import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positron
 import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
 import { CellUri } from '../../../notebook/common/notebookCommon.js';
-import { ConsoleInlineSuggestions, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
+import { ConsoleInlineSuggestions, hideSuggestion, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
 import { findFileStatements } from '../../browser/consoleFileStatements.js';
 
 vi.mock('../../browser/consoleFileStatements.js', () => ({ findFileStatements: vi.fn(async () => []) }));
@@ -49,21 +50,21 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 	const summary = { when: Date.now(), input: 'summary(mtcars)' };
 	const entries = [fit, summary, fit, summary, fit, summary, fit];
 
-	function setup(text: string, suggestNextCommand = true) {
+	function setup(text: string, suggestNextCommand = true, hidden: ReadonlySet<string> = new Set()) {
 		const languageFeatures = new LanguageFeaturesService();
 		const model = store.add(createTextModel(text, 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
 		store.add(registerHistoryInlineCompletionsProvider(
 			languageFeatures,
 			model,
 			() => entries,
-			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionStart: 0 }),
+			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionStart: 0, hidden }),
 			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
 		));
 		return { languageFeatures, model };
 	}
 
-	async function provide(text: string, position: Position, suggestNextCommand?: boolean) {
-		const { languageFeatures, model } = setup(text, suggestNextCommand);
+	async function provide(text: string, position: Position, suggestNextCommand?: boolean, hidden?: ReadonlySet<string>) {
+		const { languageFeatures, model } = setup(text, suggestNextCommand, hidden);
 		const [provider] = languageFeatures.inlineCompletionsProvider.all(model);
 		return provider.provideInlineCompletions(model, position, context, CancellationToken.None);
 	}
@@ -97,6 +98,16 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 
 	it('does not suggest the next command when that is turned off', async () => {
 		expect(await provide('', new Position(1, 1), false)).toBeUndefined();
+	});
+
+	it('does not suggest hidden inputs from history, open files, or as the next command', async () => {
+		const hidden = new Set(['summary(mtcars)', 'summary(iris)']);
+		const results = await Promise.all([
+			provide('summ', new Position(1, 5), true, hidden),
+			provide('summary(i', new Position(1, 10), true, hidden),
+			provide('', new Position(1, 1), true, hidden),
+		]);
+		expect(results).toEqual([undefined, undefined, undefined]);
 	});
 
 	it('applies only to its own model', () => {
@@ -133,6 +144,7 @@ describe('ConsoleInlineSuggestions', () => {
 		};
 		const inputModel = store.add(createTextModel('', 'r', undefined, URI.from({ scheme: 'inmemory', path: '/repl-r-1' })));
 		const textModels = models.map(uri => store.add(createTextModel('', 'r', undefined, uri)));
+		const storageService = store.add(new InMemoryStorageService());
 		const suggestions = store.add(new ConsoleInlineSuggestions(
 			stubInterface<ICodeEditor>({ getModel: () => inputModel, contextKeyService: new MockContextKeyService(), onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
 			consoleInstance,
@@ -156,8 +168,9 @@ describe('ConsoleInlineSuggestions', () => {
 			stubInterface<IExecutionHistoryService>({ getInputEntries: () => entries }),
 			languageFeatures,
 			stubInterface<IModelService>({ getModels: () => textModels }),
+			storageService,
 		));
-		return Object.assign(suggestions, { runCode: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>()), setState });
+		return Object.assign(suggestions, { runCode: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>()), setState, storageService });
 	}
 
 	it('reads its options from the Console settings', () => {
@@ -168,7 +181,16 @@ describe('ConsoleInlineSuggestions', () => {
 			minPrefixLength: 2,
 			delayMs: 100,
 			sessionStart: 42,
+			hidden: new Set(),
 		});
+	});
+
+	it('hides inputs of its own language, once each, without trailing whitespace', () => {
+		const suggestions = setup();
+		hideSuggestion(suggestions.storageService, 'r', 'x <- 1\n');
+		hideSuggestion(suggestions.storageService, 'python', 'y = 2');
+		hideSuggestion(suggestions.storageService, 'r', 'x <- 1');
+		expect([...suggestions.getOptions().hidden]).toEqual(['x <- 1']);
 	});
 
 	describe('next command', () => {

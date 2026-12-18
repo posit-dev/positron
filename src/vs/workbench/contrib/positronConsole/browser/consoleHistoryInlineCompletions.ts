@@ -24,6 +24,7 @@ import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../plat
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { PositronConsoleInput } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
@@ -56,6 +57,40 @@ export interface IHistorySuggestionOptions {
 
 	/** The time the Console's session started, in milliseconds since the Epoch; inputs run since then are suggested first */
 	readonly sessionStart: number;
+
+	/** Inputs, without trailing whitespace, never to suggest */
+	readonly hidden: ReadonlySet<string>;
+}
+
+/** The storage key of the inputs never to suggest, by language */
+const HIDDEN_SUGGESTIONS_STORAGE_KEY = 'positron.console.hiddenSuggestions';
+
+/** The most inputs kept hidden per language; the oldest are dropped first */
+const MAX_HIDDEN_SUGGESTIONS = 500;
+
+/**
+ * Gets the inputs never to suggest in a language.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language.
+ * @returns The inputs, without trailing whitespace, oldest hidden first.
+ */
+export function getHiddenSuggestions(storageService: IStorageService, languageId: string): string[] {
+	return storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {})[languageId] ?? [];
+}
+
+/**
+ * Stops suggesting an input in a language.
+ *
+ * @param storageService The storage service.
+ * @param languageId The language.
+ * @param input The input.
+ */
+export function hideSuggestion(storageService: IStorageService, languageId: string, input: string) {
+	const all = storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {});
+	const trimmed = input.trimEnd();
+	all[languageId] = [...(all[languageId] ?? []).filter(hidden => hidden !== trimmed), trimmed].slice(-MAX_HIDDEN_SUGGESTIONS);
+	storageService.store(HIDDEN_SUGGESTIONS_STORAGE_KEY, all, StorageScope.PROFILE, StorageTarget.MACHINE);
 }
 
 /**
@@ -91,17 +126,18 @@ export function registerHistoryInlineCompletionsProvider(
 					EndOfLinePreference.LF
 				);
 				const options = getOptions();
+				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(input.trimEnd()));
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
-					suggestions = findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart);
+					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart));
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
-						suggestions = await findFileStatements(prefix, options.maxLines, token);
+						suggestions = visible(await findFileStatements(prefix, options.maxLines, token));
 					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the
 					// next command, and keep suggesting it as its start is typed.
 					const next = findNextInput(getEntries(), Date.now(), options.maxLines);
-					suggestions = next?.startsWith(prefix) ? [next] : [];
+					suggestions = next?.startsWith(prefix) ? visible([next]) : [];
 				}
 				if (suggestions.length === 0) {
 					return undefined;
@@ -172,6 +208,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 		@IExecutionHistoryService private readonly _executionHistoryService: IExecutionHistoryService,
 		@ILanguageFeaturesService private readonly _languageFeaturesService: ILanguageFeaturesService,
 		@IModelService private readonly _modelService: IModelService,
+		@IStorageService private readonly _storageService: IStorageService,
 	) {
 		super();
 
@@ -226,6 +263,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
 			delayMs: config.getValue<number>(inlineSuggestionsDelaySettingId),
 			sessionStart: this._consoleInstance.sessionMetadata.createdTimestamp,
+			hidden: new Set(getHiddenSuggestions(this._storageService, this._consoleInstance.runtimeMetadata.languageId)),
 		};
 	}
 
@@ -337,8 +375,8 @@ registerAction2(class extends Action2 {
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.action.positronConsole.removeHistorySuggestion',
-			title: localize2('positron.console.removeHistorySuggestion', "Remove This Suggestion"),
+			id: 'workbench.action.positronConsole.hideSuggestion',
+			title: localize2('positron.console.hideSuggestion', "Don't Suggest This Again"),
 			f1: false,
 			menu: { id: consoleInlineSuggestionMenu, order: 2 },
 		});
@@ -351,14 +389,23 @@ registerAction2(class extends Action2 {
 		if (!instance || !editor || suggestion === undefined) {
 			return;
 		}
-		const executionHistoryService = accessor.get(IExecutionHistoryService);
-		const languageId = instance.runtimeMetadata.languageId;
-		for (const entry of executionHistoryService.getInputEntries(languageId)) {
-			if (entry.input.trimEnd() === suggestion) {
-				executionHistoryService.deleteInputEntry(languageId, entry.when, entry.input);
-			}
-		}
+		hideSuggestion(accessor.get(IStorageService), instance.runtimeMetadata.languageId, suggestion);
 		InlineCompletionsController.get(editor)?.model.get()?.stop();
 		editor.focus();
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.positronConsole.clearHiddenSuggestions',
+			title: localize2('positron.console.clearHiddenSuggestions', "Clear Hidden Suggestions"),
+			category: localize2('positron.console.category', "Console"),
+			f1: true,
+		});
+	}
+
+	run(accessor: ServicesAccessor) {
+		accessor.get(IStorageService).remove(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE);
 	}
 });
