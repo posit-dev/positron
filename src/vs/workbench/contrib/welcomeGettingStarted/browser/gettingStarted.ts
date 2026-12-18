@@ -91,8 +91,9 @@ import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
 // --- Start Positron ---
 import './media/positronGettingStarted.css';
 import { PositronReactRenderer } from '../../../../base/browser/positronReactRenderer.js';
-import { mainWindow } from '../../../../base/browser/window.js';
-import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
+import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
+import { WalkthroughPanel } from './positronWalkthroughPanel.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { createPositronWelcomePage } from './positronWelcomePage/positronWelcomePage.js';
 import { EnvironmentHealthLanguage } from './positronWelcomePage/environmentHealth.js';
@@ -248,6 +249,7 @@ export class GettingStartedPage extends EditorPane {
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
 		// --- Start Positron ---
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
+		@IPaneCompositePartService private readonly paneCompositeService: IPaneCompositePartService,
 		@ILifecycleService private readonly lifecycleService: ILifecycleService,
 		// Asking for this here is what decides when the environment checks first
 		// run: nothing else in the window requests the service, so a user who
@@ -406,11 +408,8 @@ export class GettingStartedPage extends EditorPane {
 				this.layout(this.lastLayoutSize);
 			}
 		});
-		this._register(this.layoutService.onDidChangePartVisibility(e => {
-			if (e.partId === Parts.PANEL_PART && e.visible && this.walkthroughPanel === 'hidden') {
-				this.walkthroughPanel = 'released';
-			}
-		}));
+		this.walkthroughPanel = this._register(new WalkthroughPanel(this.layoutService, this.paneCompositeService));
+		this._register(this.lifecycleService.onBeforeShutdown(() => this.walkthroughPanel.showBeforeShutdown()));
 		// --- End Positron ---
 	}
 
@@ -934,8 +933,7 @@ export class GettingStartedPage extends EditorPane {
 		}
 	}
 
-	// 'released' means the panel came back by other means, so it is left alone.
-	private walkthroughPanel: 'untouched' | 'hidden' | 'released' = 'untouched';
+	private readonly walkthroughPanel: WalkthroughPanel;
 	private lastLayoutSize: Dimension | undefined;
 
 	private isShowingWalkthrough(): boolean {
@@ -950,26 +948,9 @@ export class GettingStartedPage extends EditorPane {
 
 	// Gives the stacked layout the height of the bottom panel while a walkthrough shows.
 	private updatePanelForWalkthrough() {
-		const showing = this.isShowingWalkthrough();
-		if (showing && this.isStackedLayout()) {
-			// Before the editor part has its size, the grid would remember a full-height panel.
-			// The panel is in the main window only, so a walkthrough in another window gains nothing.
-			const editorLaidOut = this.window === mainWindow && this.layoutService.isVisible(Parts.EDITOR_PART, mainWindow) && this.layoutService.getSize(Parts.EDITOR_PART).height > 0;
-			if (this.walkthroughPanel === 'untouched' && editorLaidOut && this.layoutService.isVisible(Parts.PANEL_PART)) {
-				this.walkthroughPanel = 'hidden';
-				this.layoutService.setPartHidden(true, Parts.PANEL_PART);
-				this.detailsPageScrollbar?.setScrollPosition({ scrollTop: 0 });
-				this.revealStackedStep();
-			}
-			return;
-		}
-		if (showing && this.walkthroughPanel !== 'hidden') {
-			return;
-		}
-		const restore = this.walkthroughPanel === 'hidden' && !this.layoutService.isVisible(Parts.PANEL_PART);
-		this.walkthroughPanel = 'untouched';
-		if (restore) {
-			this.layoutService.setPartHidden(false, Parts.PANEL_PART);
+		if (this.walkthroughPanel.update(this.isShowingWalkthrough(), this.isStackedLayout(), this.window)) {
+			this.detailsPageScrollbar?.setScrollPosition({ scrollTop: 0 });
+			this.revealStackedStep();
 		}
 	}
 	// --- End Positron ---
@@ -1063,6 +1044,14 @@ export class GettingStartedPage extends EditorPane {
 		this.stepsContent = $('.gettingStartedDetailsContent', {});
 
 		this.detailsPageScrollbar = this._register(new DomScrollableElement(this.stepsContent, { className: 'full-height-scrollable', vertical: ScrollbarVisibility.Hidden }));
+		// --- Start Positron ---
+		// Focus scrolls the page natively and can move the selected step's content out of view.
+		this._register(addDisposableListener(this.stepsContent, 'focusin', e => {
+			if (e.target === this.selectedStepElement()) {
+				this.revealStackedStep();
+			}
+		}));
+		// --- End Positron ---
 		this.categoriesPageScrollbar = this._register(new DomScrollableElement(this.categoriesSlide, { className: 'full-height-scrollable categoriesScrollbar', vertical: ScrollbarVisibility.Hidden }));
 
 		this.stepsSlide.appendChild(this.detailsPageScrollbar.getDomNode());
@@ -1572,6 +1561,14 @@ export class GettingStartedPage extends EditorPane {
 		this.gettingStartedList.value?.layout(size);
 		this.recentlyOpenedList.value?.layout(size);
 
+		// --- Start Positron ---
+		// Removed the height-constrained class that hides the header so that product name and logo are always visible
+		this.container.classList.toggle('width-constrained', size.width <= 400);
+		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
+		// A move disposes the media, so the upstream build below is skipped and the media is built once, after it.
+		const mediaMoved = this.placeStepMedia();
+		// --- End Positron ---
+
 		if (this.editorInput?.selectedStep && this.currentMediaType) {
 			this.mediaDisposables.clear();
 			this.stepDisposables.clear();
@@ -1581,10 +1578,7 @@ export class GettingStartedPage extends EditorPane {
 		this.layoutMarkdown?.();
 
 		// --- Start Positron ---
-		// Removed the height-constrained class that hides the header so that product name and logo are always visible
-		this.container.classList.toggle('width-constrained', size.width <= 400);
-		this.container.classList.toggle('width-semi-constrained', size.width <= 950);
-		if (this.placeStepMedia() && this.editorInput?.selectedStep) {
+		if (mediaMoved && this.editorInput?.selectedStep) {
 			this.buildMediaComponent(this.editorInput.selectedStep, true);
 		}
 		this.revealStackedStep();

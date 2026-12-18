@@ -91,6 +91,28 @@ test.describe('Welcome Page', { tag: [tags.WELCOME, tags.WEB] }, () => {
 		await welcome.expectHiddenSlideToBeInert('welcome');
 	});
 
+	test('Verify a walkthrough in a narrow editor shows the step content and hides the bottom panel', async function ({ app, hotKeys, runCommand }) {
+		const { welcome, layouts } = app.workbench;
+		const previousSize = await app.code.driver.resizeWindow({ width: 1200, height: 800 });
+
+		try {
+			await welcome.expectPageToBeVisible();
+			await expect(layouts.panelContent).toBeVisible();
+			await openWalkthrough(app, runCommand);
+
+			await welcome.expectWalkthroughStepContentInView('Positron has multiple panes');
+			await expect(layouts.panelContent).not.toBeVisible();
+
+			await welcome.selectWalkthroughStep('Search built-in extensions');
+			await welcome.expectWalkthroughStepContentInView('Positron already includes several extensions');
+
+			await hotKeys.closeAllEditors();
+			await expect(layouts.panelContent).toBeVisible();
+		} finally {
+			await app.code.driver.resizeWindow(previousSize);
+		}
+	});
+
 	test('Verify Tab does not reach a walkthrough opened earlier, which would shift the page', async function ({ app, hotKeys, runCommand }) {
 		const { welcome } = app.workbench;
 
