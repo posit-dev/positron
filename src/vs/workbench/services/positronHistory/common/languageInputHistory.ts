@@ -95,7 +95,8 @@ export class LanguageInputHistory extends Disposable {
 				const entry: IInputHistoryEntry = {
 					when: when,
 					input: languageRuntimeMessageInput.code,
-					debug: getForegroundDebugState(this._contextKeyService)
+					debug: getForegroundDebugState(this._contextKeyService),
+					sessionId: session.sessionId
 				};
 				this._pendingEntries.push(entry);
 				running = { parentId: languageRuntimeMessageInput.parent_id, entry };

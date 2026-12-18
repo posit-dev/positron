@@ -24,7 +24,6 @@ import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/c
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
-import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
 import { CellUri } from '../../../notebook/common/notebookCommon.js';
 import { ConsoleInlineSuggestions, hideSuggestion, registerHistoryInlineCompletionsProvider } from '../../browser/consoleHistoryInlineCompletions.js';
@@ -57,7 +56,7 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 			languageFeatures,
 			model,
 			() => entries,
-			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionStart: 0, hidden }),
+			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionId: 's1', hidden }),
 			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
 		));
 		return { languageFeatures, model };
@@ -136,7 +135,7 @@ describe('ConsoleInlineSuggestions', () => {
 			onDidChangeState: onDidChangeState.event,
 			onDidExecuteCode: onDidExecuteCode.event,
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
-			sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ createdTimestamp: 42 }),
+			sessionId: 's1',
 		});
 		const setState = (newState: PositronConsoleState) => {
 			currentState = newState;
@@ -180,7 +179,7 @@ describe('ConsoleInlineSuggestions', () => {
 			includeFiles: true,
 			minPrefixLength: 2,
 			delayMs: 100,
-			sessionStart: 42,
+			sessionId: 's1',
 			hidden: new Set(),
 		});
 	});

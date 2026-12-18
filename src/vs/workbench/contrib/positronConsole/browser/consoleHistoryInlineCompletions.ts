@@ -55,8 +55,8 @@ export interface IHistorySuggestionOptions {
 	/** The time to wait after typing stops before suggesting, in milliseconds */
 	readonly delayMs: number;
 
-	/** The time the Console's session started, in milliseconds since the Epoch; inputs run since then are suggested first */
-	readonly sessionStart: number;
+	/** The ID of the Console's session; inputs it has run are suggested first, unless they are spent */
+	readonly sessionId: string;
 
 	/** Inputs, without trailing whitespace, never to suggest */
 	readonly hidden: ReadonlySet<string>;
@@ -129,14 +129,14 @@ export function registerHistoryInlineCompletionsProvider(
 				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(input.trimEnd()));
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
-					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionStart));
+					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionId));
 					if (suggestions.length === 0 && options.includeFiles && !prefix.includes('\n')) {
 						suggestions = visible(await findFileStatements(prefix, options.maxLines, token));
 					}
 				} else if (options.suggestNextCommand) {
 					// Until enough is typed to search history, suggest only the
 					// next command, and keep suggesting it as its start is typed.
-					const next = findNextInput(getEntries(), Date.now(), options.maxLines);
+					const next = findNextInput(getEntries(), Date.now(), options.maxLines, options.sessionId);
 					suggestions = next?.startsWith(prefix) ? visible([next]) : [];
 				}
 				if (suggestions.length === 0) {
@@ -262,7 +262,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
 			delayMs: config.getValue<number>(inlineSuggestionsDelaySettingId),
-			sessionStart: this._consoleInstance.sessionMetadata.createdTimestamp,
+			sessionId: this._consoleInstance.sessionId,
 			hidden: new Set(getHiddenSuggestions(this._storageService, this._consoleInstance.runtimeMetadata.languageId)),
 		};
 	}

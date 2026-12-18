@@ -998,6 +998,11 @@ describe('ExecutionHistoryService', () => {
 			return executionHistoryService.getInputEntries('test').map(entry => [entry.input, entry.failed]);
 		}
 
+		it('records the session that ran each input', () => {
+			run(startSession(), 'exec-1', 'fit()', false);
+			expect(executionHistoryService.getInputEntries('test').map(entry => entry.sessionId)).toEqual(['test-session-errors']);
+		});
+
 		it('marks the entries whose run raised an error', () => {
 			const session = startSession();
 			run(session, 'exec-1', 'summry(m)', true);

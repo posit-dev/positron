@@ -16,6 +16,13 @@ function entry(input: string, daysAgo: number) {
 }
 
 /**
+ * Marks entries as run in a session.
+ */
+function inSession<T extends IInputHistoryEntry | IInputHistoryEntry[]>(entries: T, sessionId: string): T {
+	return (Array.isArray(entries) ? entries.map(e => ({ ...e, sessionId })) : { ...entries, sessionId }) as T;
+}
+
+/**
  * Builds entries for runs of the given inputs, a minute apart, ending now.
  */
 function runs(...inputs: string[]): IInputHistoryEntry[] {
@@ -49,11 +56,29 @@ describe('findHistorySuggestions', () => {
 
 	test('prefers entries run in the session over more frequent older ones', () => {
 		const entries = [
-			entry('View(a)', 1),
-			entry('View(a)', 1),
-			entry('View(b)', 0),
+			inSession(entry('View(a)', 1), 'old'),
+			inSession(entry('View(a)', 1), 'old'),
+			inSession(entry('View(b)', 0), 'now'),
 		];
-		expect(findHistorySuggestions(entries, 'View(', NOW, 3, NOW - DAY / 2)).toEqual(['View(b)', 'View(a)']);
+		expect(findHistorySuggestions(entries, 'View(', NOW, 3, 'now')).toEqual(['View(b)', 'View(a)']);
+	});
+
+	test('puts last an input the session has run that earlier sessions ran once', () => {
+		const entries = [
+			...inSession(runs('library(dplyr)', 'library(ggplot2)'), 'a'),
+			...inSession(runs('library(dplyr)'), 'b'),
+			...inSession(runs('library(dplyr)'), 'now'),
+		];
+		expect(findHistorySuggestions(entries, 'library(', NOW, 3, 'now')).toEqual(['library(ggplot2)', 'library(dplyr)']);
+	});
+
+	test('keeps first an input the session has run that earlier sessions ran repeatedly', () => {
+		const entries = [
+			...inSession(runs('head(df)', 'head(df)', 'hist(x)'), 'a'),
+			...inSession(runs('head(df)', 'head(df)'), 'b'),
+			...inSession(runs('head(df)'), 'now'),
+		];
+		expect(findHistorySuggestions(entries, 'h', NOW, 3, 'now')).toEqual(['head(df)', 'hist(x)']);
 	});
 
 	test('prefers recent entries over many stale ones', () => {
@@ -92,6 +117,26 @@ describe('findNextInput', () => {
 	test('suggests the input that usually follows the most recent one', () => {
 		const entries = runs('load()', 'test()', 'load()', 'test()', 'load()', 'check()', 'load()', 'test()', 'load()');
 		expect(findNextInput(entries, NOW, 3)).toBe('test()');
+	});
+
+	test('does not suggest an input the session has run that earlier sessions ran once', () => {
+		const entries = runs('setwd(d)', 'library(dplyr)', 'setwd(d)', 'library(dplyr)', 'setwd(d)', 'library(dplyr)', 'library(dplyr)', 'setwd(d)')
+			.map((e, i) => ({ ...e, sessionId: ['a', 'a', 'b', 'b', 'c', 'c', 'now', 'now'][i] }));
+		expect([findNextInput(entries, NOW, 3), findNextInput(entries, NOW, 3, 'now')]).toEqual(['library(dplyr)', undefined]);
+	});
+
+	test('suggests what follows the most recent inputs when the last one has no usual follower', () => {
+		const loops = ['load()', 'plot(df)', 'fit()', 'clean()', 'plot(df)', 'summary(df)'];
+		const history = [...loops, ...loops, ...loops];
+		expect([
+			findNextInput(runs(...history, 'load()', 'plot(df)'), NOW, 3),
+			findNextInput(runs(...history, 'clean()', 'plot(df)'), NOW, 3),
+		]).toEqual(['fit()', 'summary(df)']);
+	});
+
+	test('falls back to the last input when the most recent inputs have not run in sequence', () => {
+		const entries = runs('a()', 'plot(df)', 'fit()', 'b()', 'plot(df)', 'fit()', 'c()', 'plot(df)', 'fit()', 'd()', 'plot(df)');
+		expect(findNextInput(entries, NOW, 3)).toBe('fit()');
 	});
 
 	test('does not suggest an input that has followed fewer than three times', () => {

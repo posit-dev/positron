@@ -136,6 +136,9 @@ export interface IInputHistoryEntry {
 
 	/** Whether running the code raised an error */
 	failed?: boolean;
+
+	/** The ID of the session that ran the code */
+	sessionId?: string;
 }
 
 /**
