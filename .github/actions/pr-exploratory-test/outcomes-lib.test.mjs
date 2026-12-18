@@ -245,8 +245,12 @@ test('issueOf names an issue\'s state the way the page shows it', () => {
 	assert.equal(at('closed', 'duplicate').state, 'closed');
 });
 
-test('decideOutcome: no paths unless an issue says yes; unclear beats pending', () => {
+test('decideOutcome: no paths unless an issue says yes or the merged PR says no; unclear beats pending', () => {
 	assert.equal(decideOutcome({ ...base, hasPaths: false }).outcome, 'no-paths');
+	assert.deepEqual(decideOutcome({ ...base, hasPaths: false, prCheck: no('pr (whole) abc') }), { outcome: 'not-fixed', decidedBy: 'merged-no-fix', evidence: 'pr (whole) abc: unrelated' });
+	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { ...no('pr (whole) abc'), cut: true } }).outcome, 'no-paths');
+	assert.equal(decideOutcome({ ...base, hasPaths: false, prCheck: { answer: 'unclear', reason: 'cut', source: 'pr (whole) abc' } }).outcome, 'no-paths');
+	assert.equal(decideOutcome({ ...base, prState: 'open', hasPaths: false, prCheck: no('pr abc') }).outcome, 'pending');
 	assert.equal(decideOutcome({ ...base, hasPaths: false, laterChecks: [yes('issue #9')] }).outcome, 'filed-issue');
 	assert.equal(decideOutcome({ ...base, prCheck: { answer: 'unclear', reason: 'model failed: x', source: 'commit abc' } }).outcome, 'unclear');
 });
@@ -374,10 +378,11 @@ test('buildCheckPrompt says which files the diff covers, which named ones did no
 	assert.match(buildCheckPrompt({ finding, kind: 'diff', text: 'D', before: 'B\n[diff cut at 1 of 9 characters]' }), /was cut/);
 });
 
-test('extractPaths finds a bare file name in the repo when exactly one file has it', () => {
-	const files = ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/c/dup.ts'];
+test('extractPaths finds a bare file name in the repo when exactly one file has it, or the ones the PR changed when several do', () => {
+	const files = ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/c/dup.ts', 'src/d/dup.ts'];
 	const finding = { cause: 'Throws at `runtimeSession.ts:684`, also in `dup.ts` and `missing.ts`.' };
 	assert.deepEqual(extractPaths(finding, files), ['src/a/runtimeSession.ts']);
+	assert.deepEqual(extractPaths(finding, files, ['src/b/dup.ts', 'src/d/dup.ts', 'README.md']), ['src/a/runtimeSession.ts', 'src/b/dup.ts', 'src/d/dup.ts']);
 	assert.deepEqual(extractPaths(finding), []);
 });
 
