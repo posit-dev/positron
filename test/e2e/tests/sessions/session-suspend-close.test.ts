@@ -84,7 +84,7 @@ test.describe('Sessions: Suspend on close', {
 		expect(await shutdownAction(app)).toBe('ask');
 	});
 
-	test('R - Don\'t Save ends the sessions', { tag: [tags.ARK] }, async function ({ app, sessions, userDataDir }) {
+	test('R - Don\'t Save with Don\'t Show Again ends the sessions and remembers the choice', { tag: [tags.ARK] }, async function ({ app, sessions, userDataDir }) {
 		const { console, dynamicModals } = app.workbench;
 		await app.workbench.userSettings.set({ 'kernelSupervisor.shutdownAction': 'ask' }, { keepOpen: false });
 		await sessions.start('r');
@@ -92,6 +92,7 @@ test.describe('Sessions: Suspend on close', {
 
 		await quit(app);
 		await dynamicModals.expectToBeVisible(PROMPT_TITLE);
+		await dynamicModals.dialogBox.getByRole('checkbox').click();
 		await dynamicModals.clickButton('Don\'t Save');
 		await waitForExit(app, userDataDir);
 
@@ -110,13 +111,14 @@ test.describe('Sessions: Suspend on close', {
 			await dynamicModals.expectToBeVisible(PROMPT_TITLE);
 			await dynamicModals.clickButton('Save Sessions');
 			await waitForExit(app, userDataDir);
-			expect(await shutdownAction(app)).toBe('suspend');
+			expect(await shutdownAction(app)).toBe('ask');
 
 			await app.restart();
 			const { variables } = app.workbench;
 
 			await expect(app.code.driver.currentPage.locator(ACTIVE_CONSOLE_INSTANCE).getByText(/resumed\.$/)).toBeVisible({ timeout: 60000 });
 			await variables.expectVariableToBe('x', '42');
+			await app.workbench.sessions.expectSessionCountToBe(1);
 			await app.workbench.console.executeCode('R', 'cat(x + 1)');
 			await app.workbench.console.waitForConsoleContents('43');
 		});
@@ -134,6 +136,7 @@ test.describe('Sessions: Suspend on close', {
 
 		await expect(app.code.driver.currentPage.locator(ACTIVE_CONSOLE_INSTANCE).getByText(/resumed\.$/)).toBeVisible({ timeout: 60000 });
 		await variables.expectVariableToBe('x', '42');
+		await app.workbench.sessions.expectSessionCountToBe(1);
 		await console.executeCode('Python', 'print(x + 1)');
 		await console.waitForConsoleContents('43');
 	});

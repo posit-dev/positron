@@ -257,6 +257,9 @@ export class KCApi implements PositronSupervisorApi {
 	 * used to hold operations until we're online */
 	private _started: Barrier = new Barrier();
 
+	/** The shutdown action last given to the server, which may differ from the setting when it is `ask`. */
+	private _shutdownAction?: 'exit' | 'suspend';
+
 	/**
 	 * If we're currently starting, this is the promise that resolves when the
 	 * server is online.
@@ -1494,10 +1497,11 @@ export class KCApi implements PositronSupervisorApi {
 	 * desktop servers take it from the settings; web servers are configured
 	 * by their host.
 	 *
-	 * @param action The action, if the setting may not have reached this
-	 *   extension host yet.
+	 * @param action The action, if it answers an `ask` setting or the setting
+	 *   may not have reached this extension host yet.
 	 */
 	async updateShutdownAction(action = this.serverShutdownAction()) {
+		this._shutdownAction = action;
 		const config = vscode.workspace.getConfiguration('kernelSupervisor');
 		if (vscode.env.uiKind === vscode.UIKind.Web || !config.get<boolean>('suspend.enabled', true) ||
 			!this._started.isOpen()) {
@@ -2102,7 +2106,7 @@ export class KCApi implements PositronSupervisorApi {
 			// Bound the wait since the extension host is being torn down and we
 			// cannot block the application's exit indefinitely.
 			await this._api.api.shutdownServer(
-				{ suspend: this.serverShutdownAction() === 'suspend' }, { timeout: 2000 });
+				{ suspend: (this._shutdownAction ?? this.serverShutdownAction()) === 'suspend' }, { timeout: 2000 });
 			this.log('Requested Kallichore server shutdown on quit');
 		} catch (err) {
 			// Not fatal; the server's idle-shutdown timeout is the backstop.

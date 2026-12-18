@@ -1131,7 +1131,7 @@ export class Sessions {
 	 * @param sessionIdOrName - the id or name of the session
 	 * @param expectedStatus - the expected status of the session: 'active', 'idle', or 'disconnected'
 	 */
-	async expectStatusToBe(sessionIdOrName: string, expectedStatus: 'active' | 'starting' | 'idle' | 'disconnected' | 'exited', options?: { timeout?: number }) {
+	async expectStatusToBe(sessionIdOrName: string, expectedStatus: 'active' | 'starting' | 'idle' | 'disconnected' | 'exited' | 'suspended', options?: { timeout?: number }) {
 		const timeout = options?.timeout || 30000;
 
 		await test.step(`Verify ${sessionIdOrName} session status: ${expectedStatus}`, async () => {

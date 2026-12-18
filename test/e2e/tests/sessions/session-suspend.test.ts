@@ -16,11 +16,19 @@ test.use({
  */
 async function suspend(app: Application) {
 	await test.step('Suspend', async () => {
-		const page = app.code.driver.currentPage;
 		await app.workbench.quickaccess.runCommand('workbench.action.language.runtime.suspendActiveSession');
-		await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).locator('.runtime-suspend')).toContainText('is suspended', { timeout: 60000 });
-		await expect(page.getByText('This session is suspended.')).toBeVisible();
+		await expectSuspended(app);
 	});
+}
+
+/**
+ * Waits for the foreground session to show as suspended. The console and
+ * Variables messages change once the saved session's details load.
+ */
+async function expectSuspended(app: Application) {
+	const page = app.code.driver.currentPage;
+	await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).locator('.runtime-suspend')).toContainText(/(is|was) suspended/, { timeout: 60000 });
+	await expect(page.getByText(/^This session is suspended\.$|suspended objects? \(/)).toBeVisible();
 }
 
 /**
@@ -39,12 +47,15 @@ async function suspendAndResume(app: Application) {
 	});
 }
 
+const INACTIVE_CONSOLE_SETTING = 'kernelSupervisor.suspend.inactiveConsoleSeconds';
+
 test.describe('Sessions: Suspend', {
 	tag: [tags.SESSIONS, tags.CONSOLE, tags.VARIABLES]
 }, () => {
 
-	test.afterEach(async ({ sessions }) => {
+	test.afterEach(async ({ sessions, settings }) => {
 		await sessions.deleteAll();
+		await settings.remove([INACTIVE_CONSOLE_SETTING]);
 	});
 
 	test('R - Suspend and resume keeps variables', { tag: [tags.ARK] }, async function ({ app, sessions }) {
@@ -99,5 +110,38 @@ test.describe('Sessions: Suspend', {
 		await variables.expectVariableToNotExist('x');
 		await console.executeCode('Python', "print('x' in globals())");
 		await console.waitForConsoleContents('False');
+	});
+
+	test('Python - Objects that cannot be saved are dropped', { tag: [tags.PYTHON] }, async function ({ app, sessions }) {
+		const { console, variables } = app.workbench;
+		await sessions.start('python');
+		await console.executeCode('Python', 'import tempfile; x = 42; f = tempfile.TemporaryFile()');
+		await variables.expectVariableToBe('x', '42');
+
+		await suspendAndResume(app);
+
+		await variables.expectVariableToBe('x', '42');
+		await variables.expectVariableToNotExist('f');
+		await console.executeCode('Python', "print('f' in globals())");
+		await console.waitForConsoleContents('False');
+	});
+
+	test('Python - An inactive background console is suspended', { tag: [tags.PYTHON, tags.ARK] }, async function ({ app, sessions, settings }) {
+		const { console, variables } = app.workbench;
+		await settings.set({ [INACTIVE_CONSOLE_SETTING]: 2 });
+		const python = await sessions.start('python');
+		await console.executeCode('Python', 'x = 42');
+		const r = await sessions.start('r');
+
+		await sessions.expectStatusToBe(python.id, 'suspended', { timeout: 60000 });
+		await sessions.expectStatusToBe(r.id, 'idle');
+
+		await test.step('Resume the suspended console', async () => {
+			await settings.remove([INACTIVE_CONSOLE_SETTING]);
+			await sessions.select(python.id);
+			await app.code.driver.currentPage.locator(ACTIVE_CONSOLE_INSTANCE).locator('.runtime-suspend').getByRole('button', { name: 'Resume' }).click();
+			await sessions.expectStatusToBe(python.id, 'idle', { timeout: 60000 });
+			await variables.expectVariableToBe('x', '42');
+		});
 	});
 });
