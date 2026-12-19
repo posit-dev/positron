@@ -19,7 +19,7 @@ type ExtensionMessage =
 	| { readonly type: 'findClose' }
 	// --- Start Positron ---
 	| { readonly type: 'print' };
-	// --- End Positron ---
+// --- End Positron ---
 
 type Destination = string | unknown[];
 

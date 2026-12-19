@@ -30,7 +30,7 @@ type ExtensionMessage =
 	| { readonly type: 'findClose' }
 	// --- Start Positron ---
 	| { readonly type: 'print' };
-	// --- End Positron ---
+// --- End Positron ---
 
 // Quick input shows one prompt at a time, so a new one would close the one shown, e.g. in a diff of
 // two encrypted versions
