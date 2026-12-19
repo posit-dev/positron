@@ -16,7 +16,10 @@ type ExtensionMessage =
 	| { readonly type: 'goToPage'; readonly page: string }
 	| { readonly type: 'goToSection'; readonly index: number }
 	| { readonly type: 'find'; readonly query: string; readonly again: boolean; readonly previous: boolean }
-	| { readonly type: 'findClose' };
+	| { readonly type: 'findClose' }
+	// --- Start Positron ---
+	| { readonly type: 'print' };
+	// --- End Positron ---
 
 type Destination = string | unknown[];
 
@@ -183,8 +186,48 @@ window.addEventListener('message', ({ data }: MessageEvent<ExtensionMessage>) =>
 		case 'findClose':
 			eventBus.dispatch('findbarclose', { source: null });
 			break;
+		// --- Start Positron ---
+		case 'print':
+			void print();
+			break;
+		// --- End Positron ---
 	}
 });
+
+// --- Start Positron ---
+const printContainer = document.body.appendChild(document.createElement('div'));
+printContainer.id = 'printContainer';
+let printing = false;
+
+/**
+ * Prints the document. The viewer only draws the pages in view, so draw every page to an image at
+ * 150 DPI, the resolution pdf.js prints at.
+ */
+async function print(): Promise<void> {
+	const pdfDocument = viewer.pdfDocument;
+	if (!pdfDocument || printing) {
+		return;
+	}
+	printing = true;
+	try {
+		for (let number = 1; number <= pdfDocument.numPages; number++) {
+			const page = await pdfDocument.getPage(number);
+			const viewport = page.getViewport({ scale: 150 / 72 });
+			const canvas = document.createElement('canvas');
+			canvas.width = viewport.width;
+			canvas.height = viewport.height;
+			await page.render({ canvas, viewport, intent: 'print' }).promise;
+			const image = printContainer.appendChild(document.createElement('img'));
+			image.src = canvas.toDataURL();
+			await image.decode();
+		}
+		window.print();
+	} finally {
+		printContainer.replaceChildren();
+		printing = false;
+	}
+}
+// --- End Positron ---
 
 // Zoom with Ctrl or Cmd and the mouse wheel, which is also what pinching on a trackpad sends
 container.addEventListener('wheel', event => {

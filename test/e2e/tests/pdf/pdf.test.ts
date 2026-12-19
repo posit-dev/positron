@@ -30,4 +30,20 @@ test.describe('PDF Viewer', {
 		expect(filenames.length).toBe(0);
 	});
 
+	// No @:win: the print path opens a native OS dialog that hangs the Windows worker
+	test('Can print PDF file', async function ({ openDataFile, page }) {
+		await openDataFile('data-files/pdf/sample-local-pdf.pdf');
+
+		const pdfFrame = getPdfFrame(page);
+		await expect(pdfFrame.locator('span', { hasText: 'Sample PDF' })).toBeVisible({ timeout: 30000 });
+
+		// The real print opens a dialog that blocks the renderer; record the pages it would print instead
+		await pdfFrame.locator('html').evaluate(html => {
+			window.print = () => { html.dataset.printedPages = String(html.querySelectorAll('#printContainer img').length); };
+		});
+		await page.getByRole('button', { name: 'Print...', exact: true }).click();
+
+		await expect(pdfFrame.locator('html')).toHaveAttribute('data-printed-pages', '3');
+	});
+
 });

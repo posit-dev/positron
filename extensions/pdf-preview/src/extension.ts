@@ -27,7 +27,10 @@ type ExtensionMessage =
 	| { readonly type: 'goToPage'; readonly page: string }
 	| { readonly type: 'goToSection'; readonly index: number }
 	| { readonly type: 'find'; readonly query: string; readonly again: boolean; readonly previous: boolean }
-	| { readonly type: 'findClose' };
+	| { readonly type: 'findClose' }
+	// --- Start Positron ---
+	| { readonly type: 'print' };
+	// --- End Positron ---
 
 // Quick input shows one prompt at a time, so a new one would close the one shown, e.g. in a diff of
 // two encrypted versions
@@ -69,6 +72,9 @@ class PdfPreviewManager implements vscode.CustomReadonlyEditorProvider {
 			'pdfPreview.findNext': preview => findAgain(preview, false),
 			'pdfPreview.findPrevious': preview => findAgain(preview, true),
 			'pdfPreview.saveAs': () => vscode.commands.executeCommand('workbench.action.files.saveAs'),
+			// --- Start Positron ---
+			'pdfPreview.print': preview => preview.post({ type: 'print' }),
+			// --- End Positron ---
 		};
 		subscriptions.push(
 			this._pageEntry,
