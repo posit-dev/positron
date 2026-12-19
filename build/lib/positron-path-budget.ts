@@ -106,7 +106,6 @@ export const DEFAULT_EXTENSION_FILE_COUNT_BUDGET = 100;
  */
 export const EXTENSION_FILE_COUNT_BUDGETS: ReadonlyMap<string, number> = new Map([
 	['positron-python', 3_450], // 3,121; 2,833 on darwin-arm64
-	['positron-pdf-server', 450], // 403
 	['node_modules', 345], // 312, with the shared DuckDB runtime (#14265)
 	['markdown-language-features', 205], // 186
 	['mermaid-markdown-features', 140], // 128 (1.149 merge: the webviews share one webview-out folder)

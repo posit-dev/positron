@@ -352,7 +352,7 @@ export function TracingFixture() {
 		// context creation, so that chunk (covering app startup and `beforeAll`) is
 		// reused and exported as the first test's trace. We deliberately open here at
 		// setup rather than re-opening in teardown: a test that leaves a blocking
-		// native dialog (e.g. the PDF print preview) would hang startTracing() in
+		// native dialog (e.g. a print preview) would hang startTracing() in
 		// teardown. The try/finally still ensures we export even when `use()` rejects.
 		await app.startTracing(testInfo.titlePath.join(' › '));
 		try {

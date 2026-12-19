@@ -273,7 +273,6 @@ build/lib/test/fixtures/resolve-esm.mjs
 extensions/next-edit-suggestions/server/language-server.js
 extensions/positron-ipywidgets/renderer/esbuild.js
 extensions/positron-ipywidgets/renderer/src/reactable/reactable-py.esm.js
-extensions/positron-pdf-server/keyboard-forwarder.js
 extensions/positron-proxy/resources/webview-events.js
 extensions/positron-python/.eslintplugin/no-bad-gdpr-comment.js
 extensions/positron-python/.prettierrc.js

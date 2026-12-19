@@ -1,3 +1,0 @@
-# Build artifacts copied from node_modules during build
-pdfjs-dist/
-pdfjs-temp.zip
