@@ -423,6 +423,20 @@ suite('Python Runtime Session', () => {
             });
         });
 
+        test('Names the exception when the kernel log ends with one', async () => {
+            (fs.readFileSync as sinon.SinonStub).returns(
+                'Kernel crashed\r\nTraceback (most recent call last):\r\n  File "crash.py", line 2, in <module>\r\nRuntimeError: simulated kernel failure\r\n\r\n',
+            );
+
+            await exitWith(1, positron.RuntimeExitReason.Error);
+
+            sinon.assert.calledOnceWithExactly(
+                showErrorMessageStub,
+                'Python 3.12.0 exited unexpectedly with error: RuntimeError: simulated kernel failure',
+                'Open Logs',
+            );
+        });
+
         // These exits are not crashes. The user asked for them, or core already reports them
         // (a forced quit during a restart, a failed start).
         [

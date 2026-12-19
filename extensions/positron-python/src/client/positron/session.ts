@@ -1102,10 +1102,11 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         const logFilePath = kernel.getKernelLogFile();
 
         if (fs.existsSync(logFilePath)) {
-            const lines = fs.readFileSync(logFilePath, 'utf8').split('\n');
-            // last line of logs before generated log tail
-            const lastLine = lines.length - 3;
-            const logFileContent = lines.slice(lastLine - 1, lastLine).join('\n');
+            const lines = fs
+                .readFileSync(logFilePath, 'utf8')
+                .split(/\r?\n/)
+                .filter((line) => line.trim().length > 0);
+            const logFileContent = lines.length > 0 ? lines[lines.length - 1] : '';
 
             // see if obvious error, otherwise use generic text to logs
             const regex = /^(\w*Error|Exception)\b/m;
