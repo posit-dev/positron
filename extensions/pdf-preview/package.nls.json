@@ -11,5 +11,6 @@
 	"command.find": "Find",
 	"command.findNext": "Find Next",
 	"command.findPrevious": "Find Previous",
-	"command.saveAs": "Save As..."
+	"command.saveAs": "Save As...",
+	"command.print": "Print..."
 }
