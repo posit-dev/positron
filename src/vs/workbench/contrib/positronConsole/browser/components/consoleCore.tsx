@@ -26,8 +26,16 @@ import { VerticalSplitter, VerticalSplitterResizeParams } from '../../../../../b
 // Constants.
 const ACTION_BAR_HEIGHT = 28;
 const MINIMUM_CONSOLE_TAB_LIST_WIDTH = 60;
+const COMPACT_CONSOLE_TAB_LIST_WIDTH = 32;
 const MINIMUM_CONSOLE_PANE_WIDTH = 120;
 const CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY = 'positron.console.tabListWidth';
+
+/**
+ * Snaps a tab list narrower than its minimum to the compact, icons-only width. A width of 0 means
+ * the view has not been laid out yet, and is left alone.
+ */
+const snapTabListWidth = (width: number) =>
+	width > 0 && width < MINIMUM_CONSOLE_TAB_LIST_WIDTH ? COMPACT_CONSOLE_TAB_LIST_WIDTH : width;
 
 // ConsoleCoreProps interface.
 interface ConsoleCoreProps {
@@ -81,11 +89,11 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 
 		// Initialize the width for the console pane and console tab list if it hasn't been
 		if (consoleWidth === 0) {
-			// Restore the width the user last chose, as far as it fits
+			// Restore the width the user last chose, as far as it fits. A compact tab list stays compact.
 			const storedWidth = services.storageService.getNumber(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, StorageScope.PROFILE);
-			const initialTabListWidth = storedWidth === undefined ?
+			const initialTabListWidth = snapTabListWidth(storedWidth === undefined ?
 				DEFAULT_CONSOLE_TAB_LIST_WIDTH :
-				Math.max(Math.min(storedWidth, props.width - MINIMUM_CONSOLE_PANE_WIDTH), MINIMUM_CONSOLE_TAB_LIST_WIDTH);
+				Math.max(Math.min(storedWidth, props.width - MINIMUM_CONSOLE_PANE_WIDTH), Math.min(storedWidth, MINIMUM_CONSOLE_TAB_LIST_WIDTH)));
 			setConsoleTabListWidth(initialTabListWidth);
 			// Allocate the remaining width to the console pane
 			setConsolePaneWidth(props.width - initialTabListWidth);
@@ -94,8 +102,9 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 			setConsolePaneWidth(props.width - consoleTabListWidth);
 		} else if (props.width < consoleWidth) {
 			const newConsolePaneWidth = props.width - consoleTabListWidth;
-			// Decrease the console pane width first as long as we have not hit the minimum width
-			if (newConsolePaneWidth >= MINIMUM_CONSOLE_PANE_WIDTH) {
+			// Decrease the console pane width first as long as we have not hit the minimum width,
+			// or if the tab list is compact and has no width to give up.
+			if (newConsolePaneWidth >= MINIMUM_CONSOLE_PANE_WIDTH || consoleTabListWidth < MINIMUM_CONSOLE_TAB_LIST_WIDTH) {
 				setConsolePaneWidth(newConsolePaneWidth);
 			} else {
 				// Decrease the tab list width when the console pane can no longer be decreased in width
@@ -112,8 +121,9 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 	 * @returns A VerticalSplitterResizeParams containing the resize parameters.
 	 */
 	const handleBeginResize = (): VerticalSplitterResizeParams => ({
-		minimumWidth: MINIMUM_CONSOLE_PANE_WIDTH,
-		maximumWidth: props.width - MINIMUM_CONSOLE_TAB_LIST_WIDTH,
+		// A pane already below its minimum keeps its width on a click on the sash.
+		minimumWidth: Math.min(MINIMUM_CONSOLE_PANE_WIDTH, consolePaneWidth),
+		maximumWidth: props.width - COMPACT_CONSOLE_TAB_LIST_WIDTH,
 		startingWidth: consolePaneWidth,
 	});
 
@@ -123,9 +133,10 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 	 */
 	const handleResize = (newConsolePaneWidth: number) => {
 		// Adjust the column widths.
-		setConsolePaneWidth(newConsolePaneWidth);
-		setConsoleTabListWidth(props.width - newConsolePaneWidth);
-		services.storageService.store(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, props.width - newConsolePaneWidth, StorageScope.PROFILE, StorageTarget.USER);
+		const newTabListWidth = snapTabListWidth(props.width - newConsolePaneWidth);
+		setConsolePaneWidth(props.width - newTabListWidth);
+		setConsoleTabListWidth(newTabListWidth);
+		services.storageService.store(CONSOLE_TAB_LIST_WIDTH_STORAGE_KEY, newTabListWidth, StorageScope.PROFILE, StorageTarget.USER);
 	};
 
 	// If there are no console instances, render the empty console and return.
@@ -171,7 +182,11 @@ export const ConsoleCore = (props: ConsoleCoreProps) => {
 				/>
 			}
 			{positronConsoleContext.consoleTabListVisible && consoleTabListWidth > 0 &&
-				<ConsoleTabList height={props.height} width={consoleTabListWidth} />
+				<ConsoleTabList
+					compact={consoleTabListWidth < MINIMUM_CONSOLE_TAB_LIST_WIDTH}
+					height={props.height}
+					width={consoleTabListWidth}
+				/>
 			}
 		</div>
 	);

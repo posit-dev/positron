@@ -32,12 +32,13 @@ vi.mock('../../browser/positronConsoleContext.js', () => ({
 }));
 
 /**
- * Mock the console's parts. These tests observe only when console instances mount and how wide
- * the tab list is.
+ * Mock the console's parts. These tests observe only when console instances mount, how wide the
+ * tab list is, and whether it is compact.
  */
 vi.mock('../../browser/components/actionBar.js', () => ({ ActionBar: () => null }));
 vi.mock('../../browser/components/consoleTabList.js', () => ({
-	ConsoleTabList: ({ width }: { width: number }) => <div data-testid='console-tab-list' style={{ width }} />,
+	ConsoleTabList: ({ compact, width }: { compact?: boolean; width: number }) =>
+		<div data-compact={compact} data-testid='console-tab-list' style={{ width }} />,
 }));
 vi.mock('../../browser/components/consoleInstance.js', async () => {
 	const { useEffect } = await import('react');
@@ -130,5 +131,102 @@ describe('ConsoleCore', () => {
 		renderConsoleCore(300);
 
 		expect(screen.getByTestId('console-tab-list')).toHaveStyle({ width: '180px' });
+	});
+
+	describe('compact tab list', () => {
+		beforeEach(() => {
+			consoleContext.positronConsoleInstances = [
+				stubInterface<IPositronConsoleInstance>({ sessionId: 'r' }),
+				stubInterface<IPositronConsoleInstance>({ sessionId: 'python' }),
+			];
+		});
+
+		/**
+		 * Drags the splitter sash horizontally. A positive distance narrows the tab list.
+		 */
+		async function dragSash(distance: number) {
+			await dragSplitter(500, 500 + distance);
+		}
+
+		function tabList() {
+			const element = screen.getByTestId('console-tab-list');
+			return { width: Number.parseFloat(element.style.width), compact: element.dataset.compact === 'true' };
+		}
+
+		function consoleCore(width: number) {
+			return <ConsoleCore height={400} reactComponentContainer={reactComponentContainer} width={width} />;
+		}
+
+		// A 600px console starts with a 120px tab list.
+		it('snaps to the compact width when dragged below the minimum, and back out again', async () => {
+			rtl.render(consoleCore(600));
+
+			await dragSash(60);
+			const atMinimum = tabList();
+			await dragSash(1);
+			const belowMinimum = tabList();
+			await dragSash(-40);
+			const draggedBack = tabList();
+
+			expect({ atMinimum, belowMinimum, draggedBack }).toEqual({
+				atMinimum: { width: 60, compact: false },
+				belowMinimum: { width: 32, compact: true },
+				draggedBack: { width: 72, compact: false },
+			});
+		});
+
+		// The view renders with no width before its first layout, and a fifth of a narrow side bar
+		// is below the minimum.
+		it('starts at the compact width in a narrow console', () => {
+			const { rerender } = rtl.render(consoleCore(0));
+
+			rerender(consoleCore(260));
+
+			expect(tabList()).toEqual({ width: 32, compact: true });
+		});
+
+		it('stays compact when the console is resized', async () => {
+			const { rerender } = rtl.render(consoleCore(600));
+			await dragSash(100);
+
+			rerender(consoleCore(140));
+			const shrunk = tabList();
+			rerender(consoleCore(800));
+			const grown = tabList();
+
+			expect({ shrunk, grown }).toEqual({
+				shrunk: { width: 32, compact: true },
+				grown: { width: 32, compact: true },
+			});
+		});
+
+		it('does not switch to compact on a click on the sash in a narrow console', async () => {
+			const { rerender } = rtl.render(consoleCore(600));
+			await dragSash(60);
+			rerender(consoleCore(170));
+
+			await dragSash(0);
+
+			expect(tabList()).toEqual({ width: 60, compact: false });
+		});
+
+		it('restores a compact tab list as compact, and a narrower detailed one at its minimum', async () => {
+			const first = rtl.render(consoleCore(600));
+			await dragSash(100);
+			first.unmount();
+			const second = rtl.render(consoleCore(600));
+			const compact = tabList();
+
+			// Widen the compact tab list to 80px, then restore it where only 50px fit beside the console.
+			await dragSash(-48);
+			second.unmount();
+			rtl.render(consoleCore(170));
+			const detailed = tabList();
+
+			expect({ compact, detailed }).toEqual({
+				compact: { width: 32, compact: true },
+				detailed: { width: 60, compact: false },
+			});
+		});
 	});
 });
