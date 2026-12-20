@@ -9,6 +9,10 @@
 import * as vscode from 'vscode';
 import * as positron from 'positron';
 import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as https from 'https';
+import * as os from 'os';
+import * as path from 'path';
 import Log from './common/logger';
 import { getVSCodeProductJson, getVSCodeServerConfig } from './serverConfig';
 import SSHTransport from './ssh/sshTransport';
@@ -47,6 +51,59 @@ export class ServerInstallError extends Error {
 }
 
 const DEFAULT_DOWNLOAD_URL_TEMPLATE = 'https://cdn.posit.co/positron/${quality}/reh/${arch-long}/positron-reh-${os}-${arch}-${version}.tar.gz';
+
+export function buildServerDownloadUrl(template: string, quality: string, version: string, commit: string, osName: string, arch: string, archLong: string, release?: string): string {
+	return template
+		.replace(/\$\{quality\}/g, () => quality)
+		.replace(/\$\{version\}/g, () => version)
+		.replace(/\$\{commit\}/g, () => commit)
+		.replace(/\$\{os\}/g, () => osName)
+		.replace(/\$\{arch\}/g, () => arch)
+		.replace(/\$\{arch-long\}/g, () => archLong)
+		.replace(/\$\{release\}/g, () => release ?? '');
+}
+
+function downloadFile(url: string, destPath: string, logger: Log, redirectCount = 0): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const request = https.get(url, response => {
+			const statusCode = response.statusCode ?? 0;
+			const location = response.headers.location;
+			if (statusCode >= 300 && statusCode < 400 && location) {
+				response.resume();
+				if (redirectCount >= 5) {
+					reject(new Error('Too many redirects while downloading the Positron server'));
+					return;
+				}
+				logger.trace(`Following server download redirect ${redirectCount + 1}/5`);
+				try {
+					const redirectUrl = new URL(location, url).toString();
+					downloadFile(redirectUrl, destPath, logger, redirectCount + 1).then(resolve, reject);
+				} catch (error) {
+					reject(error);
+				}
+				return;
+			}
+			if (statusCode !== 200) {
+				response.resume();
+				reject(new Error(`Failed to download the Positron server: HTTP ${statusCode}`));
+				return;
+			}
+
+			const output = fs.createWriteStream(destPath);
+			response.on('error', error => {
+				output.destroy();
+				reject(error);
+			});
+			output.on('error', error => {
+				response.destroy();
+				reject(error);
+			});
+			output.on('finish', () => resolve());
+			response.pipe(output);
+		});
+		request.on('error', reject);
+	});
+}
 
 /** Display names for the environments a remote host can be identified as. */
 const SSH_ENVIRONMENT_LABELS: Record<SshEnvironment, string> = {
@@ -258,7 +315,51 @@ export async function installCodeServer(conn: SSHTransport, serverDownloadUrlTem
 		throw new ServerInstallError(`Failed parsing install script output`);
 	}
 
-	const exitCode = parseInt(resultMap.exitCode, 10);
+	let exitCode = parseInt(resultMap.exitCode, 10);
+	if (exitCode === 67 && conn.uploadFile && platform !== 'windows') {
+		const localTarball = path.join(os.tmpdir(), `positron-reh-${scriptId}.tar.gz`);
+		try {
+			const downloadUrl = buildServerDownloadUrl(
+				installOptions.serverDownloadUrlTemplate,
+				installOptions.quality,
+				installOptions.version,
+				installOptions.commit,
+				resultMap.platform,
+				resultMap.serverArch,
+				resultMap.arch,
+				installOptions.release
+			);
+			logger.info('Remote server download failed; downloading locally and uploading over SSH');
+			await downloadFile(downloadUrl, localTarball, logger);
+
+			const remoteHome = (await conn.exec('echo $HOME')).stdout.trim();
+			if (!remoteHome) {
+				throw new ServerInstallError('Could not determine the remote home directory for the server upload');
+			}
+			const dataDir = installOptions.serverDataFolderName.startsWith('/')
+				? installOptions.serverDataFolderName
+				: `${remoteHome}/${installOptions.serverDataFolderName}`;
+			const serverDir = `${dataDir}/bin/${installOptions.commit}`;
+			const quotedServerDir = `'${serverDir.replace(/'/g, `'\\''`)}'`;
+			await conn.exec(`mkdir -p ${quotedServerDir}`);
+			await conn.uploadFile(localTarball, `${serverDir}/vscode-server.tar.gz`);
+			await conn.exec(`cd ${quotedServerDir} && tar -xf vscode-server.tar.gz --strip-components 1 && rm vscode-server.tar.gz`);
+		} finally {
+			fs.rmSync(localTarball, { force: true });
+		}
+
+		const retryScript = generateBashInstallScript(installOptions);
+		commandOutput = await conn.exec(`bash -c '${retryScript.replace(/'/g, `'\\''`)}'`);
+		const retryResultMap = parseServerInstallOutput(commandOutput.stdout, scriptId);
+		if (!retryResultMap) {
+			throw new ServerInstallError(`Failed parsing install script output`);
+		}
+		Object.assign(resultMap, retryResultMap);
+		exitCode = parseInt(resultMap.exitCode, 10);
+	}
+	if (exitCode === 67 && !conn.uploadFile) {
+		throw new ServerInstallError('The remote host could not download the Positron server, and the SSH transport cannot push a local copy. Install the server manually or use a transport with file upload support.');
+	}
 	if (exitCode === 66) {
 		throw new ServerInstallError(
 			`There is no available Positron server with version ${installOptions.version} for ${resultMap.platform} ${resultMap.arch}.`
@@ -366,6 +467,7 @@ print_install_results_and_exit() {
 	echo "logFile==$SERVER_LOGFILE=="
 	echo "osReleaseId==$OS_RELEASE_ID=="
 	echo "arch==$ARCH=="
+	echo "serverArch==$SERVER_ARCH=="
 	echo "platform==$PLATFORM=="
 	echo "tmpDir==$TMP_DIR=="
 	echo "serverCommit==$SERVER_COMMIT=="
@@ -485,7 +587,7 @@ if [[ ! -f $SERVER_SCRIPT ]]; then
 
 	if (( $? > 0 )); then
 		echo "Error downloading server from $SERVER_DOWNLOAD_URL"
-		print_install_results_and_exit 66
+		print_install_results_and_exit 67
 	fi
 
 	tar -xf vscode-server.tar.gz --strip-components 1
