@@ -24,7 +24,7 @@ import { RedshiftClient } from './redshiftClient.js';
 // System schemas hidden from the tree in both families.
 const SYSTEM_SCHEMAS = ['pg_catalog', 'information_schema', 'pg_toast', 'pg_internal', 'catalog_history'];
 const SYSTEM_SCHEMAS_SQL = SYSTEM_SCHEMAS.map(s => `'${s}'`).join(', ');
-const TEMP_SCHEMA_FILTER_SQL = `LEFT(schema_name, 8) <> 'pg_temp_' AND LEFT(schema_name, 13) <> 'pg_toast_temp_'`;
+const TEMP_SCHEMA_FILTER_SQL = `LEFT(schema_name, 8) <> 'pg_temp_' AND LEFT(schema_name, 14) <> 'pg_toast_temp_'`;
 
 /**
  * The capability a table/view/column node needs to open itself in the Data Explorer. Implemented by
