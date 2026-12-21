@@ -8,6 +8,10 @@ import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-di
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './index.css';
 
+// --- Start Positron ---
+// Inline PDFs in notebooks (`positronWebviewPreloadsService.ts`) also load this script and its
+// styles. They depend on the element ids and the messages used here, so update them together.
+// --- End Positron ---
 type ExtensionMessage =
 	| { readonly type: 'load'; readonly data: Uint8Array }
 	| { readonly type: 'message'; readonly text: string; readonly load?: number }
