@@ -7,7 +7,7 @@ import * as path from 'path';
 import { ITerminalManager } from '../../common/application/types';
 // --- Start Positron ---
 // import { pathExists } from '../../common/platform/fs-paths';
-import { copyFile, pathExists, remove } from '../../common/platform/fs-paths';
+import { copyFile, pathExists } from '../../common/platform/fs-paths';
 // --- End Positron ---
 import { _SCRIPTS_DIR } from '../../common/process/internal/scripts/constants';
 import { identifyShellFromShellPath } from '../../common/terminal/shellDetectors/baseShellDetector';
@@ -24,10 +24,6 @@ import { traceVerbose } from '../../logging';
 import { PythonEnvType } from '../../pythonEnvironments/base/info';
 import { ITerminalDeactivateService } from '../types';
 
-// --- Start Positron ---
-const ShellFolderNames = ['bash', 'fish', 'powershell', 'zsh'];
-// --- End Positron ---
-
 /**
  * This is a list of shells which support shell integration:
  * https://code.visualstudio.com/docs/terminal/shell-integration
@@ -43,10 +39,6 @@ const ShellIntegrationShells = [
 @injectable()
 export class TerminalDeactivateService implements ITerminalDeactivateService {
     private readonly envVarScript = path.join(_SCRIPTS_DIR, 'printEnvVariablesToFile.py');
-
-    // --- Start Positron ---
-    private savedEnvVarsRemoval: Promise<void> | undefined;
-    // --- End Positron ---
 
     // --- Start Positron ---
     // constructor(
@@ -74,8 +66,6 @@ export class TerminalDeactivateService implements ITerminalDeactivateService {
         // folder can be inside a signed or read-only app bundle. Copy the
         // script to global storage so that both files are written there.
         const scriptName = this.getScriptName(shellType);
-        this.savedEnvVarsRemoval ??= this.removeSavedEnvVars();
-        await this.savedEnvVarsRemoval;
         await copyFile(
             path.join(_SCRIPTS_DIR, 'deactivate', this.getShellFolderName(shellType), scriptName),
             path.join(location, scriptName),
@@ -127,17 +117,6 @@ export class TerminalDeactivateService implements ITerminalDeactivateService {
     }
 
     // --- Start Positron ---
-    /**
-     * Removes every shell's saved envVars.txt. Runs once per session, before the first script.
-     * Older versions saved the whole environment there, and a shell that doesn't get a venv
-     * terminal again would keep that copy. It also makes sure the wait for the new file doesn't
-     * return early because of an old one.
-     */
-    private async removeSavedEnvVars(): Promise<void> {
-        const deactivateDir = path.join(this.context.globalStorageUri.fsPath, 'deactivate');
-        await Promise.all(ShellFolderNames.map((folder) => remove(path.join(deactivateDir, folder, 'envVars.txt'))));
-    }
-
     private getScriptName(shellType: TerminalShellType): string {
         switch (shellType) {
             case TerminalShellType.powershell:
