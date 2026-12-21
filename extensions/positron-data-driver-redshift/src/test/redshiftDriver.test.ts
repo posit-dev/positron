@@ -7,7 +7,7 @@ import * as assert from 'assert';
 import * as positron from 'positron';
 import { RedshiftConnection, RedshiftConnectionConfig } from '../redshiftConnection.js';
 import { defaultPgClientFactory, PgClientFactory, RedshiftClient, RedshiftFieldConfig } from '../redshiftClient.js';
-import { createDatabaseNode, createSchemaNode } from '../redshiftNodes.js';
+import { createDatabaseNode, createSchemaNode, createSchemasGroupNode } from '../redshiftNodes.js';
 import {
 	describeRedshiftEndpoint,
 	iamTargetFromParams,
@@ -153,6 +153,22 @@ suite('Redshift Driver Tests', () => {
 		assert.strictEqual(roots[0].name, 'Schemas');
 
 		await conn.disconnect();
+	});
+
+	test('Schemas group excludes PostgreSQL temporary schemas', async () => {
+		let schemaQuery = '';
+		const client = createMockClient(sql => {
+			if (sql.includes('information_schema.schemata')) {
+				schemaQuery = sql;
+				return { rows: [{ schema_name: 'public' }] };
+			}
+			return { rows: [] };
+		});
+
+		const schemas = await createSchemasGroupNode(client, noopHost).getChildren!();
+		assert.deepStrictEqual(schemas.map(schema => schema.name), ['public']);
+		assert.ok(schemaQuery.includes("LEFT(schema_name, 8) <> 'pg_temp_'"));
+		assert.ok(schemaQuery.includes("LEFT(schema_name, 14) <> 'pg_toast_temp_'"));
 	});
 
 	test('Schemas group with no user schemas returns no children', async () => {
