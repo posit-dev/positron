@@ -104,6 +104,25 @@ while IFS= read -r workspace; do
 	[ -f "$lockfile" ] && LOCKFILES+=("$lockfile")
 done < <(git grep -l -E '^[[:space:]]*-[[:space:]].*ai-lib/packages/' -- '*pnpm-workspace.yaml' ':!ai-lib')
 
+# Stop if a lockfile takes an ai-lib package from the npm registry. ai-lib
+# packages depend on each other with `*`, which pnpm resolves from the registry
+# unless pnpm-workspace.yaml overrides the name to the workspace's package. A
+# package ai-lib has just added has no override yet, and an unrelated package
+# of the same name may exist on npm.
+check_no_registry_siblings() {
+	local lockfile=$1 manifest name pattern
+	for manifest in "$SUBMODULE"/packages/*/package.json; do
+		[ -f "$manifest" ] || continue
+		name=$(jq -r '.name // empty' "$manifest")
+		[ -n "$name" ] || continue
+		# Registry packages are keyed "<name>@<version>:", quoted when scoped.
+		pattern="^  '?$(printf '%s' "$name" | sed 's/[][\.*^$+?(){}|]/\\&/g')@[0-9]"
+		if grep -q -E "$pattern" "$lockfile"; then
+			die "$lockfile takes '$name' from the npm registry, not from $SUBMODULE. Add $(dirname "$manifest") to the packages and '$name: workspace:*' to the overrides in $(dirname "$lockfile")/pnpm-workspace.yaml, then run this again. Don't commit what is staged."
+		fi
+	done
+}
+
 if [ -n "$TARGET" ]; then
 	git -C "$SUBMODULE" fetch --quiet origin "$TARGET"
 else
@@ -131,6 +150,7 @@ else
 	for lockfile in ${LOCKFILES[@]+"${LOCKFILES[@]}"}; do
 		echo "Refreshing $lockfile" >&2
 		(cd "$(dirname "$lockfile")" && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts >&2)
+		check_no_registry_siblings "$lockfile"
 		git add "$lockfile"
 	done
 fi

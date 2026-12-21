@@ -139,6 +139,23 @@ git -C "$POSITRON" reset -q --hard
 git -C "$POSITRON" checkout -q main
 git -C "$POSITRON" submodule update -q
 
+# --- An ai-lib package locked from the npm registry stops the bump ---
+# There is no registry to resolve from here, so a stand-in pnpm writes the
+# entry a registry resolution leaves in the lockfile.
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+printf "packages:\n\n  ai-config@9.9.9:\n    resolution: {integrity: sha512-x}\n" >> pnpm-lock.yaml
+EOF
+chmod +x "$TMP/bin/pnpm"
+ailib_commit "$WITH_DEP" "3 as const" "One more change (#16)" >/dev/null
+PATH="$TMP/bin:$PATH" run
+assert_eq "registry package: fails" "1" "$?"
+assert_eq "registry package: says why" "1" "$(grep -c "takes 'ai-config' from the npm registry" "$TMP/stderr")"
+assert_eq "registry package: lockfile not staged" "" "$(git -C "$POSITRON" diff --cached --name-only -- pnpm-lock.yaml)"
+git -C "$POSITRON" reset -q --hard
+git -C "$POSITRON" submodule update -q
+
 # --- Output paths are relative to where the script runs ---
 mkdir -p "$POSITRON/sub"
 (cd "$POSITRON/sub" && "$SCRIPT" --summary rel.json 2>/dev/null)
