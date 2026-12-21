@@ -106,7 +106,7 @@ export function positronWorkbenchInstantiationService(
 	instantiationService.stub(IPositronIPyWidgetsService, disposables.add(instantiationService.createInstance(PositronIPyWidgetsService)));
 	// No views are registered here, so no view has a container.
 	instantiationService.stub(IViewDescriptorService, { getViewContainerByViewId: () => null, getViewContainerLocation: () => null });
-	instantiationService.stub(IPositronConsoleService, new TestPositronConsoleService());
+	instantiationService.stub(IPositronConsoleService, disposables.add(new TestPositronConsoleService()));
 	instantiationService.stub(IPositronPlotsService, disposables.add(instantiationService.createInstance(PositronPlotsService)));
 	instantiationService.stub(IQuartoExecutionManager, disposables.add(instantiationService.createInstance(QuartoExecutionManager)));
 	instantiationService.stub(IPositronVariablesService, disposables.add(instantiationService.createInstance(PositronVariablesService)));

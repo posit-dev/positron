@@ -14,6 +14,7 @@ import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../runti
 import { ILanguageRuntimeMetadata, RuntimeCodeExecutionMode, RuntimeErrorBehavior } from '../../../languageRuntime/common/languageRuntimeService.js';
 import { IConsoleCodeAttribution, ILanguageRuntimeCodeExecutedEvent } from '../../common/positronConsoleCodeExecution.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { ConsoleLinkProviderRegistry } from '../../common/consoleLinkProviderRegistry.js';
 
 // Create the decorator for the Positron console service (used in dependency injection).
 export const IPositronConsoleService = createDecorator<IPositronConsoleService>('positronConsoleService');
@@ -142,6 +143,11 @@ export interface IPositronConsoleService {
 	 * The onDidChangeConsoleWidth event.
 	 */
 	readonly onDidChangeConsoleWidth: Event<number>;
+
+	/**
+	 * The link providers that extensions register for console output.
+	 */
+	readonly consoleLinkProviders: ConsoleLinkProviderRegistry;
 
 	/**
 	 * Placeholder that gets called to "initialize" the PositronConsoleService.
