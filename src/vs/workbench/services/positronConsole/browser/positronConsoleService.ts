@@ -3276,6 +3276,10 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param attachMode A value which indicates the attachment mode for the session.
 	 */
 	attachRuntimeSession(session: ILanguageRuntimeSession, attachMode: SessionAttachMode) {
+		// A session that resumes with another interpreter has a new object.
+		if (this._session && this._session !== session && this.runtimeAttached) {
+			this.detachRuntime();
+		}
 		// Is this the same session we're currently attached to?
 		if (this._session && this._session.sessionId === session.sessionId) {
 			if (this.runtimeAttached) {

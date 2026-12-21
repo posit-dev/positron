@@ -334,6 +334,7 @@ export class PythonRuntimeManager implements IPythonRuntimeManager, Disposable {
                 (s) =>
                     (s.runtimeMetadata.extraRuntimeData as PythonRuntimeExtraData).pythonPath === pythonPath &&
                     (keepRuntimeId === undefined || s.runtimeMetadata.runtimeId !== keepRuntimeId) &&
+                    s.getRuntimeState() !== positron.RuntimeState.Suspended &&
                     s.getRuntimeState() !== positron.RuntimeState.Exited,
             );
             if (toShutdown.length > 0) {
