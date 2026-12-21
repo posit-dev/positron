@@ -62,7 +62,7 @@ export async function fetchTables(client: IOdbcQueryClient, systemSchemaPatterns
 		schema: optionalString(row['TABLE_SCHEM']),
 		name: String(row['TABLE_NAME'] ?? ''),
 		kind: /view/i.test(String(row['TABLE_TYPE'] ?? '')) ? 'view' as const : 'table' as const,
-	})).filter(ref => ref.name.length > 0 && !(ref.schema && systemSchemaPatterns.some(pattern => pattern.test(ref.schema!))));
+	})).filter(ref => ref.name.length > 0 && !(ref.schema !== undefined && systemSchemaPatterns.some(pattern => pattern.test(ref.schema))));
 }
 
 /** Coerces an ODBC catalog value to a string, treating null and empty as "not applicable". */
