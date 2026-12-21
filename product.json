@@ -306,8 +306,8 @@
 		},
 		{
 			"name": "GitHub.vscode-pull-request-github",
-			"version": "0.172.0",
-			"sha256": "d9d33f849416dab4aefdc5553bc89d02b193f8610e59a49b4cd61a5a0b2d5107",
+			"version": "0.174.0",
+			"sha256": "d777b9c7d59bc1e34a93366633ac254a4299110df3fa77eb4e5fa3ba2d49ed5f",
 			"repo": "https://github.com/Microsoft/vscode-pull-request-github",
 			"metadata": {
 				"publisherId": {
@@ -320,8 +320,8 @@
 		},
 		{
 			"name": "posit.assistant",
-			"version": "1.16.1",
-			"sha256": "b5e0cd5279f56f16619946727cf03ee3952dd66f70de8fd8ff165c94de9fba46",
+			"version": "1.17.0",
+			"sha256": "f7b8d4bce4fe1a4b053680320d82bb6bdc03998cae9744be41087ec3ef0f0c2a",
 			"metadata": {
 				"publisherId": "090804ff-7eb2-4fbd-bb61-583e34f2b070",
 				"displayName": "Posit Assistant"
