@@ -7,10 +7,10 @@
  * Builds the SQL analyzer's WebAssembly module from the Rust crate in `sql-analyzer/`.
  *
  * The built module is committed at `resources/sql-analyzer.wasm` rather than produced during
- * `pnpm install`. It is one platform independent artifact, so unlike a native binary there is
+ * `npm install`. It is one platform independent artifact, so unlike a native binary there is
  * nothing per-platform to resolve, and committing it keeps a Rust toolchain off the list of
  * things a Positron build needs. The cost is that it has to be rebuilt deliberately: run
- * `pnpm run build-analyzer` after changing anything under `sql-analyzer/`, and commit the result.
+ * `npm run build-analyzer` after changing anything under `sql-analyzer/`, and commit the result.
  *
  * It is committed through Git LFS (see `.gitattributes`), so that each rebuild is not added to
  * the history every clone downloads. Building therefore needs git-lfs installed: without it, git
@@ -131,7 +131,7 @@ if (process.argv.includes('--check')) {
 	const recorded = fs.existsSync(fingerprintFile) ? fs.readFileSync(fingerprintFile, 'utf8') : '';
 	if (recorded !== fingerprint()) {
 		fail(`${path.relative(extensionDir, committed)} is out of date with the crate, or was changed`
-			+ ` without it. Run \`pnpm run build-analyzer\` in extensions/positron-sql and commit the`
+			+ ` without it. Run \`npm run build-analyzer\` in extensions/positron-sql and commit the`
 			+ ` module and ${path.relative(extensionDir, fingerprintFile)}.`);
 	}
 	console.log('The committed SQL analyzer matches the crate.');
