@@ -96,8 +96,7 @@
 			{
 				"command": "pdfPreview.print",
 				"title": "%command.print%",
-				"category": "%command.category%",
-				"icon": "$(positron-print)"
+				"category": "%command.category%"
 			}
 		],
 		"menus": {
@@ -167,7 +166,7 @@
 				{
 					"command": "pdfPreview.print",
 					"when": "activeCustomEditorId == 'vscode.pdfPreview'",
-					"group": "navigation@14"
+					"group": "1_pdfPreview@1"
 				}
 			]
 		},
