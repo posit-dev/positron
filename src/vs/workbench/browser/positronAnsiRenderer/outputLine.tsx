@@ -15,6 +15,12 @@ export interface OutputLineProps {
 	readonly outputLine: ANSIOutputLine;
 
 	/**
+	 * Whether links from extensions were applied to the line. Its runs then flow as inline
+	 * text, so the line wraps as it did before the links split its runs.
+	 */
+	readonly hasLinks?: boolean;
+
+	/**
 	 * Called when the mouse enters the line.
 	 */
 	readonly onMouseEnter?: () => void;
@@ -33,7 +39,7 @@ export const OutputLine = (props: OutputLineProps) => {
 
 	// Render.
 	return (
-		<div onMouseEnter={props.onMouseEnter}>
+		<div className={props.hasLinks ? 'output-line-with-links' : undefined} onMouseEnter={props.onMouseEnter}>
 			{props.outputLine.outputRuns.map(outputRun =>
 				<OutputRun key={outputRun.id} outputRun={outputRun} />
 			)}

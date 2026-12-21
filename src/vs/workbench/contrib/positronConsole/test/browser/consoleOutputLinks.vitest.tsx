@@ -96,6 +96,20 @@ describe('Console output links', () => {
 		expect(await screen.findByRole('link')).toHaveTextContent(/^alpha$/);
 	});
 
+	it('marks a linked line so that its split runs wrap as inline text', async () => {
+		register(alphaProvider());
+		const user = userEvent.setup();
+
+		const { container } = renderLines('tar_target(alpha)');
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the class is what keeps the wrap unchanged; the line has no role or name
+		expect(container.querySelector('.output-line-with-links')).not.toBeInTheDocument();
+		await user.hover(screen.getByText('tar_target(alpha)'));
+		expect(await screen.findByRole('link')).toBeInTheDocument();
+
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the class is what keeps the wrap unchanged; the line has no role or name
+		expect(container.querySelector('.output-line-with-links')).toContainElement(screen.getByRole('link'));
+	});
+
 	it('asks once per line while its text is unchanged', async () => {
 		const provider = vi.fn(alphaProvider());
 		register(provider);

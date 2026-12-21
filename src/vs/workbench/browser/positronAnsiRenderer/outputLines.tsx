@@ -41,6 +41,7 @@ export const OutputLines = (props: OutputLinesProps) => {
 				return (
 					<OutputLine
 						key={outputLine.id}
+						hasLinks={links !== undefined}
 						outputLine={links ? applyOutputLineLinks(outputLine, links) : outputLine}
 						onMouseEnter={props.onMouseEnterLine && (() => props.onMouseEnterLine?.(outputLine))}
 					/>
