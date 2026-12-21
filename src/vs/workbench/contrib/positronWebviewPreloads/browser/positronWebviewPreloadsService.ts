@@ -503,6 +503,8 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 	body { margin: 0; padding: 0; position: relative; width: ${width}; max-width: 100%; height: ${height}px; }
 	#open-with { position: absolute; top: 8px; right: 16px; z-index: 1; border: none; border-radius: 2px; padding: 4px 8px; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 	#open-with:hover { background: var(--vscode-button-secondaryHoverBackground); }
+	/* An outline on the container would be behind the pages */
+	body:has(#viewerContainer:focus-visible)::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--vscode-focusBorder); pointer-events: none; }
 </style>
 </head>
 <body>
