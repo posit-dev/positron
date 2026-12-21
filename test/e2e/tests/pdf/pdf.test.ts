@@ -15,10 +15,10 @@ function getPdfFrame(page: Page): FrameLocator {
 }
 
 test.describe('PDF Viewer', {
-	tag: [tags.WEB, tags.PDF]
+	tag: [tags.WEB, tags.WIN, tags.PDF]
 }, () => {
 
-	test('Can open and close PDF file', { tag: [tags.WIN] }, async function ({ openDataFile, page, app }) {
+	test('Can open and close PDF file', async function ({ openDataFile, page, app }) {
 		await openDataFile('data-files/pdf/sample-local-pdf.pdf');
 
 		const sampleText = getPdfFrame(page).locator('span', { hasText: 'Sample PDF' });
@@ -30,8 +30,7 @@ test.describe('PDF Viewer', {
 		expect(filenames.length).toBe(0);
 	});
 
-	// No @:win: the print path opens a native OS dialog that hangs the Windows worker
-	test('Can print PDF file', async function ({ openDataFile, page }) {
+	test('Can print PDF file', async function ({ openDataFile, page, app }) {
 		await openDataFile('data-files/pdf/sample-local-pdf.pdf');
 
 		const pdfFrame = getPdfFrame(page);
@@ -41,7 +40,7 @@ test.describe('PDF Viewer', {
 		await pdfFrame.locator('html').evaluate(html => {
 			window.print = () => { html.dataset.printedPages = String(html.querySelectorAll('#printContainer img').length); };
 		});
-		await page.getByRole('button', { name: 'Print...', exact: true }).click();
+		await app.workbench.quickaccess.runCommand('pdfPreview.print');
 
 		await expect(pdfFrame.locator('html')).toHaveAttribute('data-printed-pages', '3');
 	});
