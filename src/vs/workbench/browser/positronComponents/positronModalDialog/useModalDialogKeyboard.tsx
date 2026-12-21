@@ -59,6 +59,12 @@ function isTabbable(element: HTMLElement): boolean {
 }
 
 /**
+ * Elements that act on Enter themselves. The dialog listens in the capture phase, so it has to leave
+ * the key alone while one of these has focus, or the element never sees it.
+ */
+const handlesEnterSelector = 'textarea,button,a[href]';
+
+/**
  * Whatever supplies keydown events to the dialog. A modal renderer fires window-level keydowns
  * through an event of this shape, so a dialog component does not need to know which renderer it is
  * mounted in.
@@ -108,14 +114,15 @@ export interface IModalDialogKeyboardOptions {
 	 * When true, the dialog owns Enter and this hook leaves the key alone. Set it when the dialog
 	 * already has something that acts on Enter, such as a <form> with a submit button, so that one
 	 * keystroke does not both submit the form and click the default button. Defaults to false,
-	 * where Enter clicks the first default button in the dialog.
+	 * where Enter clicks the first default button in the dialog, unless focus is on an element that
+	 * acts on Enter itself, such as a button.
 	 */
 	readonly enterHandledByCaller?: boolean;
 }
 
 /**
- * Gives a modal dialog its keyboard behavior: Escape cancels, Enter activates the default button,
- * and Tab cycles without leaving the dialog.
+ * Gives a modal dialog its keyboard behavior: Escape cancels, Enter activates the default button
+ * unless the focused element acts on Enter itself, and Tab cycles without leaving the dialog.
  *
  * A native <dialog> provides all three, but only while it is opened with showModal(), which puts it
  * in the browser's top layer and buries everything Positron needs to raise above a dialog. Positron
@@ -160,8 +167,8 @@ export function useModalDialogKeyboard(options: IModalDialogKeyboardOptions): vo
 			// Handle the event.
 			switch (e.key) {
 				// Enter clicks the first default button that is not disabled, if there is one. This is
-				// here for PositronModalDialog, which has no <form>, so Enter pressed anywhere but on
-				// a button does nothing on its own. A dialog with a form sets enterHandledByCaller and
+				// here for PositronModalDialog, which has no <form>, so Enter pressed in a text input
+				// does nothing on its own. A dialog with a form sets enterHandledByCaller and
 				// lets its submit button take the key, so this whole case can go once that is the only
 				// kind of dialog left.
 				case 'Enter': {
@@ -175,9 +182,8 @@ export function useModalDialogKeyboard(options: IModalDialogKeyboardOptions): vo
 						return;
 					}
 
-					// If the active element is a text area, return.
-					const activeElement = DOM.getDocument(dialogBox).activeElement;
-					if (DOM.isHTMLTextAreaElement(activeElement)) {
+					// Leave Enter to a focused element that acts on it, such as a drop-down or Cancel.
+					if (DOM.getDocument(dialogBox).activeElement?.matches(handlesEnterSelector)) {
 						return;
 					}
 
