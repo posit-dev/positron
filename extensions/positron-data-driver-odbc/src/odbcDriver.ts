@@ -407,25 +407,27 @@ function createDriver(
 	 * named directly by the driver and connection-string mechanisms but only indirectly by a DSN --
 	 * a DSN names itself, so its driver has to be looked up in the discovered configuration.
 	 */
-	const dialectFor = (mechanismId: string, params: positron.DataConnectionParameterValues) => {
+	const profileFor = (mechanismId: string, params: positron.DataConnectionParameterValues): OdbcDatabaseProfile | undefined => {
 		if (options.profile !== undefined) {
-			return options.profile.dialect;
+			return options.profile;
 		}
 		switch (mechanismId) {
 			case DSN_MECHANISM_ID: {
 				const dsn = options.config.dsns.find(candidate => candidate.name === params.dsn);
-				return resolveDialect(dsn?.driverName);
+				return findDatabaseProfile(dsn?.driverName);
 			}
 			case DRIVER_MECHANISM_ID:
-				return resolveDialect(asString(params.odbcDriver) ?? options.odbcDrivers[0]?.name);
+				return findDatabaseProfile(asString(params.odbcDriver) ?? options.odbcDrivers[0]?.name);
 			default: {
 				const target = describeConnectionTarget(asString(params.connectionString) ?? '');
 				// A pasted string may name a driver directly, or a DSN whose driver we can look up.
 				const dsn = options.config.dsns.find(candidate => candidate.name === target.dsnName);
-				return resolveDialect(target.driverName ?? dsn?.driverName);
+				return findDatabaseProfile(target.driverName ?? dsn?.driverName);
 			}
 		}
 	};
+	const dialectFor = (mechanismId: string, params: positron.DataConnectionParameterValues) =>
+		profileFor(mechanismId, params)?.dialect ?? resolveDialect(undefined);
 
 	return {
 		id: options.id,
@@ -444,7 +446,8 @@ function createDriver(
 				connectionString,
 				dialectFor(mechanismId, params),
 				dataExplorerHandler,
-				logger
+				logger,
+				profileFor(mechanismId, params)?.systemSchemaPatterns
 			);
 			await connection.connect();
 			return connection;
