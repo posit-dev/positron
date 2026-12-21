@@ -80,7 +80,7 @@ suite('fetchTables', () => {
 			],
 		});
 
-		assert.deepStrictEqual(await fetchTables(client, [/^pg_temp_\\d+$/i, /^pg_toast_temp_\\d+$/i]), [
+		assert.deepStrictEqual(await fetchTables(client, [/^pg_temp_\d+$/i, /^pg_toast_temp_\d+$/i]), [
 			{ catalog: 'db', schema: 'pg_temp_custom', name: 'user_table', kind: 'table' },
 			{ catalog: 'db', schema: 'public', name: 'orders', kind: 'table' },
 		]);
