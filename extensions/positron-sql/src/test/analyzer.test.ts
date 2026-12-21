@@ -176,7 +176,7 @@ suite('SqlAnalyzer', () => {
 		fs.writeFileSync(pointer, 'version https://git-lfs.github.com/spec/v1\n'
 			+ `oid sha256:${'0'.repeat(64)}\nsize 1988114\n`);
 		try {
-			assert.throws(() => SqlAnalyzer.load(pointer, STRICT_LOG), /Git LFS pointer.*npm install/s);
+			assert.throws(() => SqlAnalyzer.load(pointer, STRICT_LOG), /Git LFS pointer.*pnpm install/s);
 		} finally {
 			fs.rmSync(directory, { recursive: true, force: true });
 		}

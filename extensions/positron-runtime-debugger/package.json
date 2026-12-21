@@ -42,7 +42,7 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "pnpm run compile"
   },
   "dependencies": {
     "@vscode/debugprotocol": "^1.68.0"

@@ -85,8 +85,8 @@ function listAllSpecs(listJsonPath) {
 	} else {
 		try {
 			raw = execFileSync(
-				'npx',
-				['playwright', 'test', '--list', '--project', 'e2e-electron', '--reporter=json'],
+				'pnpm',
+				['exec', 'playwright', 'test', '--list', '--project', 'e2e-electron', '--reporter=json'],
 				{ encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
 			);
 		} catch (e) {

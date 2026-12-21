@@ -68,7 +68,7 @@
 				"label": "Positron CI: Report",
 				"detail": "Serves the last run's trace/report at http://localhost:9323",
 				"type": "shell",
-				"command": "npx playwright show-report --host 0.0.0.0",
+				"command": "pnpm exec playwright show-report --host 0.0.0.0",
 				"presentation": { "panel": "dedicated", "reveal": "silent", "focus": false },
 				"problemMatcher": []
 			},
@@ -98,7 +98,7 @@
 			},
 			{
 				"label": "Positron CI: Reinstall deps",
-				"detail": "After a pull/branch-switch changed the root package-lock.json.",
+				"detail": "After a pull/branch-switch changed the root pnpm-lock.yaml.",
 				"type": "shell",
 				"command": "./.devcontainer/ci-arm/reinstall-deps.sh root",
 				"presentation": { "panel": "dedicated", "reveal": "always", "focus": false },
@@ -106,7 +106,7 @@
 			},
 			{
 				"label": "Positron CI: Reinstall e2e deps",
-				"detail": "After a pull/branch-switch changed test/e2e/package-lock.json (the Doctor flags e2e-deps drift separately from root deps).",
+				"detail": "After a pull/branch-switch changed test/e2e/pnpm-lock.yaml (the Doctor flags e2e-deps drift separately from root deps).",
 				"type": "shell",
 				"command": "./.devcontainer/ci-arm/reinstall-deps.sh e2e",
 				"presentation": { "panel": "dedicated", "reveal": "always", "focus": false },
@@ -157,7 +157,7 @@
 				"label": "Positron CI: Prelaunch deps",
 				"detail": "Bootstraps Positron's build deps before debugging (repo's preLaunch.ts). No-op once built.",
 				"type": "shell",
-				"command": "npm run prelaunch",
+				"command": "pnpm run prelaunch",
 				"options": { "env": { "VSCODE_DEV": "1" } },
 				"presentation": { "reveal": "silent", "close": true },
 				"problemMatcher": []
@@ -167,9 +167,9 @@
 				// recompiles src -> out so a running debug session picks up your changes after a window
 				// reload. Long-running (no exit), so it's isBackground and shown in its own panel.
 				"label": "Positron CI: Watch (src)",
-				"detail": "Recompile src -> out on save (npm run watch). Leave running; reload the Positron window after 'Finished compilation' to pick up edits.",
+				"detail": "Recompile src -> out on save (pnpm run watch). Leave running; reload the Positron window after 'Finished compilation' to pick up edits.",
 				"type": "shell",
-				"command": "npm run watch",
+				"command": "pnpm run watch",
 				"isBackground": true,
 				"presentation": { "panel": "dedicated", "reveal": "always", "focus": false },
 				"problemMatcher": []

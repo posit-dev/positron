@@ -18,7 +18,7 @@
   "scripts": {
     "compile": "tsc -p tsconfig.json",
     "watch": "tsc -w -p tsconfig.json",
-    "prepare": "npm run compile"
+    "prepare": "pnpm run compile"
   },
   "dependencies": {
     "@duckdb/node-api": "1.5.5-r.3"

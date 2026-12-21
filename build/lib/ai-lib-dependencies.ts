@@ -105,7 +105,7 @@ export function getAiLibServerModules(packageNames: string[] = AI_LIB_SERVER_PAC
 			if (optional) {
 				continue;
 			}
-			throw new Error(`Cannot resolve ai-lib dependency '${name}' from ${fromDir}. Run 'npm install' first.`);
+			throw new Error(`Cannot resolve ai-lib dependency '${name}' from ${fromDir}. Run 'pnpm install' first.`);
 		}
 
 		const source = toRepoRelative(moduleDir);

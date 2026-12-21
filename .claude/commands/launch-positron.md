@@ -3,8 +3,8 @@
 Follow this exact sequence.
 
 Step 1 is worktree preflight. It matters when `node_modules` was copied or
-partially restored rather than installed by `npm install` (a worktree seeded
-from another checkout, an interrupted copy). `npm install` then reports "up to
+partially restored rather than installed by `pnpm install` (a worktree seeded
+from another checkout, an interrupted copy). `pnpm install` then reports "up to
 date" because the package directories exist, and the build fails later with
 the unhelpful `Error: tsgo exited with code 1` right after a line claiming
 `0 errors`.
@@ -14,7 +14,7 @@ the unhelpful `Error: tsgo exited with code 1` right after a line claiming
 
 	```bash
 	node node_modules/@typescript/native/bin/tsc --version
-	[ -d ai-lib/packages/ai-config/dist ] || npm run build:ai-lib
+	[ -d ai-lib/packages/ai-config/dist ] || pnpm run build:ai-lib
 	```
 
 	Expected: `Version 7.x.x`. If the first command throws instead, the
@@ -22,25 +22,25 @@ the unhelpful `Error: tsgo exited with code 1` right after a line claiming
 	reinstall, then re-run the check:
 
 	```bash
-	rm -rf node_modules/@typescript/typescript-<platform>-<arch> && npm install
+	rm -rf node_modules/@typescript/typescript-<platform>-<arch> && pnpm install
 	```
 
 2. Check if daemons are running:
 
 	```bash
-	npm run build-ps
+	pnpm run build-ps
 	```
 
 3. If daemons are missing or `stopped`, start them in background:
 
 	```bash
-	npm run build-start
+	pnpm run build-start
 	```
 
 4. Wait for daemons to finish compiling WITHOUT errors:
 
 	```bash
-	npm run build-check
+	pnpm run build-check
 	```
 
 5. If `build-check` reports errors, do not trust them until you have re-run the
@@ -49,7 +49,7 @@ the unhelpful `Error: tsgo exited with code 1` right after a line claiming
    daemon and re-check:
 
 	```bash
-	npx deemon -- --kill npm run <daemon> && npx deemon -- --detach npm run <daemon> && npm run build-check
+	pnpm exec deemon --kill -- pnpm run <daemon> && pnpm exec deemon --detach -- pnpm run <daemon> && pnpm run build-check
 	```
 
 	Only errors that survive the restart are real. Fix them before launching.

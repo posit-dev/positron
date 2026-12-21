@@ -1,5 +1,10 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+# Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+# ---------------------------------------------------------------------------------------------
+
 d-ts:
-  cp src/positron-supervisor.d.ts ../positron-r/src/positron-supervisor.d.ts
-  cp src/positron-supervisor.d.ts ../positron-reticulate/src/positron-supervisor.d.ts
-  cp src/positron-supervisor.d.ts ../positron-python/src/client/positron-supervisor.d.ts
-  npx prettier --config ../positron-python/.prettierrc.js --write ../positron-python/src/client/positron-supervisor.d.ts
+	cp src/positron-supervisor.d.ts ../positron-r/src/positron-supervisor.d.ts
+	cp src/positron-supervisor.d.ts ../positron-reticulate/src/positron-supervisor.d.ts
+	cp src/positron-supervisor.d.ts ../positron-python/src/client/positron-supervisor.d.ts
+	pnpm --dir ../positron-python exec prettier --write src/client/positron-supervisor.d.ts

@@ -9,7 +9,7 @@
 // Checks each config listed in the root tsconfig.json: vitest.tsconfig.json for
 // src/, and a tsconfig.vitest.json in test/e2e and each extension with Vitest files.
 //
-// Usage: npm run test:positron:check-ts
+// Usage: pnpm run test:positron:check-ts
 
 import fs from 'fs';
 import { parse } from 'jsonc-parser';

@@ -55,7 +55,7 @@ fi
 # Check if the container is running
 if ! docker ps | grep -q "test"; then
   echo "Error: test container is not running!"
-  echo "Start with: npm run arm:start"
+  echo "Start with: pnpm run arm:start"
   exit 1
 fi
 

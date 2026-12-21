@@ -193,7 +193,7 @@ export class PositConnect {
 		}
 		throw new Error(
 			`Could not resolve the Connect container id. Set CONNECT_CONTAINER_ID, ` +
-			`or run 'npm run connect:start' to write ${LOCAL_CONTAINER_ID_FILE}.`
+			`or run 'pnpm run connect:start' to write ${LOCAL_CONTAINER_ID_FILE}.`
 		);
 	}
 

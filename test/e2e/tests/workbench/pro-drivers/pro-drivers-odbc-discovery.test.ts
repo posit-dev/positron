@@ -217,7 +217,7 @@ test.describe('Workbench: Posit Pro Drivers', {
 
 		// Posit publishes `rstudio-drivers` for el9 x86_64 but not el9 aarch64 (the aarch64 repo
 		// carries only posit-chronicle). CI's Rocky lane is x86_64 so it runs there; this only bites
-		// a local `npm run pwb -- --os=rocky9` on Apple Silicon, where it would otherwise fail with a
+		// a local `pnpm run pwb --os=rocky9` on Apple Silicon, where it would otherwise fail with a
 		// bare "Unable to find a match" from dnf. The sles build is x86_64-only too, but the openSUSE
 		// container is always amd64 (Workbench has no arm64 openSUSE package at all), so it cannot
 		// reach this.

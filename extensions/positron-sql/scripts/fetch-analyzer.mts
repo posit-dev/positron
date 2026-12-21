@@ -24,7 +24,7 @@
  * from there the next time the pointer names it. CI caches that directory, so its jobs do not each
  * spend the repository's LFS bandwidth on the same object.
  *
- * Run by the root postinstall on every `npm install`, and by CI when a cached `node_modules`
+ * Run by the root postinstall on every `pnpm install`, and by CI when a cached `node_modules`
  * means no install runs. Exits non-zero when the module cannot be had, which the postinstall reports
  * as a warning, so an install without network access still completes.
  */
