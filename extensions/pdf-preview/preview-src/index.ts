@@ -197,11 +197,14 @@ window.addEventListener('message', ({ data }: MessageEvent<ExtensionMessage>) =>
 // --- Start Positron ---
 const printContainer = document.body.appendChild(document.createElement('div'));
 printContainer.id = 'printContainer';
+// The content security policy blocks inline styles, but not constructed style sheets
+const printStyle = new CSSStyleSheet();
+document.adoptedStyleSheets.push(printStyle);
 let printing = false;
 
 /**
  * Prints the document. The viewer only draws the pages in view, so draw every page to an image at
- * 150 DPI, the resolution pdf.js prints at.
+ * 150 DPI, the resolution pdf.js prints at. The paper has the size of the first page.
  */
 async function print(): Promise<void> {
 	const pdfDocument = viewer.pdfDocument;
@@ -210,23 +213,48 @@ async function print(): Promise<void> {
 	}
 	printing = true;
 	try {
+		const canvas = document.createElement('canvas');
 		for (let number = 1; number <= pdfDocument.numPages; number++) {
 			const page = await pdfDocument.getPage(number);
+			if (number === 1) {
+				const { width, height } = page.getViewport({ scale: 1 });
+				printStyle.replaceSync(`@page { size: ${width}pt ${height}pt; margin: 0; }`);
+			}
 			const viewport = page.getViewport({ scale: 150 / 72 });
-			const canvas = document.createElement('canvas');
 			canvas.width = viewport.width;
 			canvas.height = viewport.height;
 			await page.render({ canvas, viewport, intent: 'print' }).promise;
-			const image = printContainer.appendChild(document.createElement('img'));
-			image.src = canvas.toDataURL();
-			await image.decode();
+			page.cleanup();
+			await addPrintImage(canvas);
 		}
 		window.print();
-	} finally {
-		printContainer.replaceChildren();
-		printing = false;
+	} catch (error) {
+		endPrint();
+		throw error;
 	}
 }
+
+async function addPrintImage(canvas: HTMLCanvasElement): Promise<void> {
+	const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+	if (!blob) {
+		throw new Error('Unable to draw the page for printing');
+	}
+	const image = printContainer.appendChild(document.createElement('img'));
+	image.src = URL.createObjectURL(blob);
+	try {
+		await image.decode();
+	} finally {
+		URL.revokeObjectURL(image.src);
+	}
+}
+
+function endPrint(): void {
+	printContainer.replaceChildren();
+	printing = false;
+}
+
+// In some browsers, `window.print()` returns before the pages are printed
+window.addEventListener('afterprint', endPrint);
 // --- End Positron ---
 
 // Zoom with Ctrl or Cmd and the mouse wheel, which is also what pinching on a trackpad sends
