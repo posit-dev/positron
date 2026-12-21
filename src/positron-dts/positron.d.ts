@@ -4170,6 +4170,19 @@ declare module 'positron' {
 		export function emitPerfMark(name: string): void;
 
 		/**
+		 * The language IDs that have a runtime provider: every `languageRuntimes`
+		 * contribution, whether or not its extension has activated, plus any
+		 * language with a registered runtime.
+		 */
+		export const languageIds: readonly string[];
+
+		/**
+		 * An event that fires when {@link languageIds} changes, carrying the
+		 * new language IDs.
+		 */
+		export const onDidChangeLanguageIds: vscode.Event<readonly string[]>;
+
+		/**
 		 * An event that fires when a new runtime is registered.
 		 */
 		export const onDidRegisterRuntime: vscode.Event<LanguageRuntimeMetadata>;
