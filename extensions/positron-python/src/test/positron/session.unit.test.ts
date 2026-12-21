@@ -166,6 +166,8 @@ suite('Python Runtime Session', () => {
             onDidReceiveRuntimeMessage: () => ({ dispose() {} }),
             onDidEndSession: () => ({ dispose() {} }),
             onDidUpdateResourceUsage: () => ({ dispose() {} }),
+            onDidChangeSuspendProgress: () => ({ dispose() {} }),
+            onDidChangeRestoreProgress: () => ({ dispose() {} }),
             start: () => Promise.resolve({} as positron.LanguageRuntimeInfo),
         });
 
