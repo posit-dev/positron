@@ -33,7 +33,7 @@ The script fetches the tags into `refs/vscode-python/*` (kept for `apply.sh`) an
 
 Positron bundles the extension with `esbuild.mts` and `esbuild.browser.mts`, not upstream's webpack. Look for changes that need a matching change there:
 - `git diff refs/vscode-python/START refs/vscode-python/END -- build/webpack`. `apply.sh` leaves this folder out. Port new entry points and externals.
-- A new constructor parameter without `@inject` in an `@injectable()` class that the container creates. esbuild doesn't emit decorator metadata, so Inversify can't infer the type in release builds. Development builds and unit tests use `tsc` and don't show the problem.
+- A new constructor parameter without `@inject` in an `@injectable()` class that the container creates. esbuild doesn't emit decorator metadata, so Inversify can't infer the type in release builds or after `build-fast`. The watch daemons and unit tests use TypeScript's own output and don't show the problem.
 
 For each change, find the Positron callers of what it changes, especially in `src/client/positron/`. Then put it in one of these groups:
 

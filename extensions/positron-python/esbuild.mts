@@ -39,9 +39,6 @@ run({
 	srcDir,
 	outdir: outDir,
 	additionalOptions: {
-		// esbuild hoists imports, so extension.ts's own `require('reflect-metadata')` runs after the
-		// decorators that need it.
-		inject: ['reflect-metadata'],
 		plugins: [tasClientPlugin],
 		logOverride: {
 			'import-is-undefined': 'error',
