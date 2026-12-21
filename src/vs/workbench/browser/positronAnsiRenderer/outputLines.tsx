@@ -22,9 +22,9 @@ export interface OutputLinesProps {
 	readonly linksByLineId?: ReadonlyMap<string, readonly IOutputLineLink[]>;
 
 	/**
-	 * Called when the mouse enters a line. The Console uses it to ask extensions for links.
+	 * Called when the mouse enters a line or moves over it. The Console uses it to ask extensions for links.
 	 */
-	readonly onMouseEnterLine?: (outputLine: ANSIOutputLine) => void;
+	readonly onMouseOverLine?: (outputLine: ANSIOutputLine) => void;
 
 	/**
 	 * Called when the mouse leaves a line.
@@ -48,8 +48,8 @@ export const OutputLines = (props: OutputLinesProps) => {
 						key={outputLine.id}
 						linkedRuns={links ? applyOutputLineLinks(outputLine, links) : undefined}
 						outputLine={outputLine}
-						onMouseEnter={props.onMouseEnterLine && (() => props.onMouseEnterLine?.(outputLine))}
 						onMouseLeave={props.onMouseLeaveLine && (() => props.onMouseLeaveLine?.(outputLine))}
+						onMouseOverLine={props.onMouseOverLine && (() => props.onMouseOverLine?.(outputLine))}
 					/>
 				);
 			})}

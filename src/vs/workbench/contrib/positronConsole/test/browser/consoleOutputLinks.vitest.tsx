@@ -75,6 +75,22 @@ describe('Console output links', () => {
 		expect(screen.queryByRole('link')).not.toBeInTheDocument();
 	});
 
+	it('links a line that appeared under a still mouse when the mouse moves', async () => {
+		register(alphaProvider());
+
+		renderLines('tar_target(alpha)');
+		const text = screen.getByText('tar_target(alpha)');
+		// When a new line replaces the element under a still mouse, the browser sends a mouseover
+		// from the old element with no mouseout. React does not turn that into a mouseenter.
+		// eslint-disable-next-line testing-library/prefer-user-event -- user-event cannot send a mouseover with no mouseout
+		fireEvent.mouseOver(text, { relatedTarget: text.parentElement });
+		expect(screen.queryByRole('link')).not.toBeInTheDocument();
+		// eslint-disable-next-line testing-library/prefer-user-event -- user-event would send the mouseenter that this test leaves out
+		fireEvent.mouseMove(text);
+
+		expect(await screen.findByRole('link')).toHaveTextContent(/^alpha$/);
+	});
+
 	it('makes no resolve call on hover without a provider', async () => {
 		const resolve = vi.spyOn(registry(), 'resolve');
 		const user = userEvent.setup();
@@ -223,6 +239,37 @@ describe('Console output links', () => {
 		fireEvent.focus(anchor);
 
 		expect(showDelayedHover).toHaveBeenCalledWith({ content: 'Go to alpha', target: anchor }, {});
+	});
+
+	/** Focuses a link and returns it with the stub hover that the focus showed. */
+	async function focusLink() {
+		register(alphaProvider());
+		const hover = { isDisposed: false, dispose: vi.fn() };
+		vi.spyOn(ctx.get(IHoverService), 'showDelayedHover').mockReturnValue(hover);
+		const user = userEvent.setup();
+
+		const { unmount } = renderLines('tar_target(alpha)');
+		await user.hover(screen.getByText('tar_target(alpha)'));
+		const anchor = await screen.findByRole('link');
+		fireEvent.focus(anchor);
+		expect(hover.dispose).not.toHaveBeenCalled();
+		return { anchor, hover, unmount };
+	}
+
+	it('hides the tooltip when keyboard focus leaves the link', async () => {
+		const { anchor, hover } = await focusLink();
+
+		fireEvent.blur(anchor);
+
+		expect(hover.dispose).toHaveBeenCalled();
+	});
+
+	it('hides the tooltip when the focused link goes away', async () => {
+		const { hover, unmount } = await focusLink();
+
+		unmount();
+
+		expect(hover.dispose).toHaveBeenCalled();
 	});
 
 	it('asks again after the line text changes', async () => {

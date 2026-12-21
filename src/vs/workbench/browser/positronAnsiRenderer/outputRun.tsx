@@ -7,11 +7,12 @@
 import './outputRun.css';
 
 // React.
-import { CSSProperties, MouseEvent, useEffect, useRef } from 'react';
+import { CSSProperties, FocusEvent, MouseEvent, useEffect, useRef } from 'react';
 
 // Other dependencies.
 import { localize } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
+import { IDisposable } from '../../../base/common/lifecycle.js';
 import { Schemas } from '../../../base/common/network.js';
 import * as platform from '../../../base/common/platform.js';
 import { toLocalResource } from '../../../base/common/resources.js';
@@ -73,14 +74,30 @@ export const OutputRun = (props: OutputRunProps) => {
 
 	// Show the hyperlink's tooltip, if it has one, as a hover.
 	const hyperlinkRef = useRef<HTMLAnchorElement>(null);
+	const focusHoverRef = useRef<IDisposable | undefined>(undefined);
 	const tooltip = props.outputRun.hyperlink?.tooltip;
 	useEffect(() => {
 		if (!tooltip || !hyperlinkRef.current) {
 			return;
 		}
 		const hover = services.hoverService.setupDelayedHover(hyperlinkRef.current, { content: tooltip });
-		return () => hover.dispose();
+		return () => {
+			hover.dispose();
+			hideFocusHover();
+		};
 	}, [services.hoverService, tooltip]);
+
+	// The hover service hides a hover when the mouse moves away, but not when focus does, so
+	// the hover that focus shows is hidden here.
+	const showFocusHover = (e: FocusEvent<HTMLElement>) => {
+		if (tooltip) {
+			focusHoverRef.current = services.hoverService.showDelayedHover({ content: tooltip, target: e.currentTarget }, {});
+		}
+	};
+	const hideFocusHover = () => {
+		focusHoverRef.current?.dispose();
+		focusHoverRef.current = undefined;
+	};
 
 	/**
 	 * Builds the hyperlink URL for the output run.
@@ -240,8 +257,9 @@ export const OutputRun = (props: OutputRunProps) => {
 				// A drag selects the link's text instead of dragging the link.
 				draggable={false}
 				href='#'
+				onBlur={hideFocusHover}
 				onClick={hyperlinkClickHandler}
-				onFocus={tooltip ? e => services.hoverService.showDelayedHover({ content: tooltip, target: e.currentTarget }, {}) : undefined}
+				onFocus={showFocusHover}
 			>
 				<span className='output-run' style={computeOutputRunStyle(props.outputRun.format)}>
 					{props.outputRun.text}

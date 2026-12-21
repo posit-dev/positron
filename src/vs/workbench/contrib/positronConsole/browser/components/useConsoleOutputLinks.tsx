@@ -30,8 +30,8 @@ export interface IConsoleOutputLinks {
 	/** The links for each line, keyed by line id. */
 	readonly linksByLineId: ReadonlyMap<string, readonly IOutputLineLink[]>;
 
-	/** Resolves the links in a line when the mouse enters it. Undefined when links are off. */
-	readonly onMouseEnterLine: ((outputLine: ANSIOutputLine) => void) | undefined;
+	/** Resolves the links in a line when the mouse enters it or moves over it. Undefined when links are off. */
+	readonly onMouseOverLine: ((outputLine: ANSIOutputLine) => void) | undefined;
 
 	/** Tracks the mouse leaving a line. Undefined when links are off. */
 	readonly onMouseLeaveLine: ((outputLine: ANSIOutputLine) => void) | undefined;
@@ -181,10 +181,10 @@ export function useConsoleOutputLinks(
 	});
 
 	if (!resolveLine) {
-		return { linksByLineId: NO_LINKS, onMouseEnterLine: undefined, onMouseLeaveLine: undefined };
+		return { linksByLineId: NO_LINKS, onMouseOverLine: undefined, onMouseLeaveLine: undefined };
 	}
 
-	const onMouseEnterLine = (outputLine: ANSIOutputLine) => {
+	const onMouseOverLine = (outputLine: ANSIOutputLine) => {
 		hoveredLineIdRef.current = outputLine.id;
 		resolveLine(outputLine);
 	};
@@ -195,7 +195,7 @@ export function useConsoleOutputLinks(
 	};
 
 	if (!current?.size) {
-		return { linksByLineId: NO_LINKS, onMouseEnterLine, onMouseLeaveLine };
+		return { linksByLineId: NO_LINKS, onMouseOverLine, onMouseLeaveLine };
 	}
 	const linksByLineId = new Map<string, readonly IOutputLineLink[]>();
 	for (const outputLine of outputLines) {
@@ -204,5 +204,5 @@ export function useConsoleOutputLinks(
 			linksByLineId.set(outputLine.id, line.links);
 		}
 	}
-	return { linksByLineId: linksByLineId.size ? linksByLineId : NO_LINKS, onMouseEnterLine, onMouseLeaveLine };
+	return { linksByLineId: linksByLineId.size ? linksByLineId : NO_LINKS, onMouseOverLine, onMouseLeaveLine };
 }

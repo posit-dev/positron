@@ -21,9 +21,9 @@ export interface OutputLineProps {
 	readonly linkedRuns?: readonly ILinkedOutputRun[];
 
 	/**
-	 * Called when the mouse enters the line.
+	 * Called when the mouse enters the line or moves over it.
 	 */
-	readonly onMouseEnter?: () => void;
+	readonly onMouseOverLine?: () => void;
 
 	/**
 	 * Called when the mouse leaves the line.
@@ -44,7 +44,9 @@ export const OutputLine = (props: OutputLineProps) => {
 
 	// Render.
 	return (
-		<div onMouseEnter={props.onMouseEnter} onMouseLeave={props.onMouseLeave}>
+		// React can miss the mouseenter of a line that appears under a still mouse, so a move
+		// counts as entering too.
+		<div onMouseEnter={props.onMouseOverLine} onMouseLeave={props.onMouseLeave} onMouseMove={props.onMouseOverLine}>
 			{props.linkedRuns
 				? props.linkedRuns.map(({ outputRun, pieces }) => pieces
 					// A run split by links stays one box with the run's format, so the line

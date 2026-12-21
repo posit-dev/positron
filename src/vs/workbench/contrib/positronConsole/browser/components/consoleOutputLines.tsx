@@ -26,8 +26,8 @@ export interface ConsoleOutputLinesProps {
  * @returns The rendered component.
  */
 export const ConsoleOutputLines = (props: ConsoleOutputLinesProps) => {
-	const { linksByLineId, onMouseEnterLine, onMouseLeaveLine } = useConsoleOutputLinks(props.outputLines, props.linkSource);
+	const { linksByLineId, onMouseOverLine, onMouseLeaveLine } = useConsoleOutputLinks(props.outputLines, props.linkSource);
 
 	// Render.
-	return <OutputLines linksByLineId={linksByLineId} outputLines={props.outputLines} onMouseEnterLine={onMouseEnterLine} onMouseLeaveLine={onMouseLeaveLine} />;
+	return <OutputLines linksByLineId={linksByLineId} outputLines={props.outputLines} onMouseLeaveLine={onMouseLeaveLine} onMouseOverLine={onMouseOverLine} />;
 };
