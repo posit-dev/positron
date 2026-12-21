@@ -24,6 +24,7 @@ import { RedshiftClient } from './redshiftClient.js';
 // System schemas hidden from the tree in both families.
 const SYSTEM_SCHEMAS = ['pg_catalog', 'information_schema', 'pg_toast', 'pg_internal', 'catalog_history'];
 const SYSTEM_SCHEMAS_SQL = SYSTEM_SCHEMAS.map(s => `'${s}'`).join(', ');
+const TEMP_SCHEMA_FILTER_SQL = `LEFT(schema_name, 8) <> 'pg_temp_' AND LEFT(schema_name, 13) <> 'pg_toast_temp_'`;
 
 /**
  * The capability a table/view/column node needs to open itself in the Data Explorer. Implemented by
@@ -50,7 +51,7 @@ export function createSchemasGroupNode(client: RedshiftClient, host: IRedshiftPr
 		kind: positron.DataConnectionNodeKind.GroupSchemas,
 		async getChildren() {
 			const result = await client.query(
-				`SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN (${SYSTEM_SCHEMAS_SQL}) ORDER BY schema_name`
+				`SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN (${SYSTEM_SCHEMAS_SQL}) AND ${TEMP_SCHEMA_FILTER_SQL} ORDER BY schema_name`
 			);
 			return result.rows.map(row => createSchemaNode(client, host, row.schema_name));
 		},
@@ -150,7 +151,7 @@ function createCrossDatabaseSchemasGroupNode(client: RedshiftClient, host: IReds
 		kind: positron.DataConnectionNodeKind.GroupSchemas,
 		async getChildren() {
 			const result = await client.query(
-				`SELECT schema_name FROM SVV_ALL_SCHEMAS WHERE database_name = $1 AND schema_name NOT IN (${SYSTEM_SCHEMAS_SQL}) ORDER BY schema_name`,
+				`SELECT schema_name FROM SVV_ALL_SCHEMAS WHERE database_name = $1 AND schema_name NOT IN (${SYSTEM_SCHEMAS_SQL}) AND ${TEMP_SCHEMA_FILTER_SQL} ORDER BY schema_name`,
 				[database]
 			);
 			return result.rows.map(row => createCrossDatabaseSchemaNode(client, host, database, row.schema_name));
