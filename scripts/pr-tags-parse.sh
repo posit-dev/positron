@@ -457,7 +457,7 @@ TAGS="$(union_csv_tags "$TAGS" "")"
 count_lane_tests() {
 	local project="$1" regex listing
 	regex="$(pw_tags_regex "$project" "$TAGS")" || return 0
-	listing="$(cd "$SCRIPT_DIR/.." && npx playwright test --list --project "$project" --reporter=list ${regex:+--grep "$regex"} 2>/dev/null || true)"
+	listing="$(cd "$SCRIPT_DIR/.." && pnpm exec playwright test --list --project "$project" --reporter=list ${regex:+--grep "$regex"} 2>/dev/null || true)"
 	parse_list_total "$listing"
 }
 

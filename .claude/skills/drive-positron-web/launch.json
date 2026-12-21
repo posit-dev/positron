@@ -9,7 +9,7 @@
 			"runtimeExecutable": "bash",
 			"runtimeArgs": [
 				"-c",
-				"cd REPO_PATH && npm run e2e-start-server"
+				"cd REPO_PATH && pnpm run e2e-start-server"
 			],
 			"port": 8080
 		},

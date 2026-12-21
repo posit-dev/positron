@@ -766,6 +766,17 @@ export interface IPackageVulnerability {
 }
 
 /**
+ * Options for ILanguageRuntimePackageManager.getPackageMetadata().
+ */
+export interface IPackageMetadataOptions {
+	/**
+	 * The caller needs the external sources as they are now: query them
+	 * again instead of answering from a cache the package manager keeps.
+	 */
+	forceRefresh?: boolean;
+}
+
+/**
  * Represents a package to install or update, with an optional version.
  */
 export interface IPackageSpec {
@@ -879,11 +890,13 @@ export interface ILanguageRuntimePackageManager {
 	 * the basic package list quickly while metadata loads in the background.
 	 * @param packageNames Array of package names to fetch metadata for
 	 * @param token Optional cancellation token
+	 * @param options Optional settings for this fetch
 	 * @returns Map of package name (lowercase) to partial package metadata, or undefined if not supported
 	 */
 	getPackageMetadata?(
 		packageNames: string[],
 		token?: CancellationToken,
+		options?: IPackageMetadataOptions,
 	): Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
 
 	/**

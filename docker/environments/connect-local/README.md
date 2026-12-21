@@ -35,22 +35,22 @@ No `/etc/hosts` entry is needed: with-connect publishes Connect on
 
 ```bash
 # Bring Connect up and bootstrap the API token (writes ./.tokens/connect_bootstrap_token)
-npm run connect:start
+pnpm run connect:start
 
 # Run the tests (electron)
-npx playwright test --project e2e-connect test/e2e/tests/connect/
+pnpm exec playwright test --project e2e-connect test/e2e/tests/connect/
 
 # Check status / print the token
-npm run connect:status
-npm run connect:token
+pnpm run connect:status
+pnpm run connect:token
 
 # Stop and remove the container
-npm run connect:stop
+pnpm run connect:stop
 ```
 
 Connect is **ephemeral**: every `connect:start` begins from a clean slate, so the
 bootstrapped key rotates each run. Pin the Connect version with `CONNECT_VERSION`
-(e.g. `CONNECT_VERSION=preview npm run connect:start`) or a full image ref with
+(e.g. `CONNECT_VERSION=preview pnpm run connect:start`) or a full image ref with
 `CONNECT_IMAGE`.
 
 ## How the token is resolved

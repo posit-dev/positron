@@ -1588,6 +1588,17 @@ declare module 'positron' {
 	}
 
 	/**
+	 * Options for LanguageRuntimePackageManager.getPackageMetadata().
+	 */
+	export interface PackageMetadataOptions {
+		/**
+		 * The caller needs the external sources as they are now: query them
+		 * again instead of answering from a cache the package manager keeps.
+		 */
+		forceRefresh?: boolean;
+	}
+
+	/**
 	 * Interface for package management functionality.
 	 *
 	 * Provides package management operations for a language runtime session.
@@ -1648,11 +1659,13 @@ declare module 'positron' {
 		 * the basic package list quickly while metadata loads in the background.
 		 * @param packageNames Array of package names to fetch metadata for
 		 * @param token Optional cancellation token
+		 * @param options Optional settings for this fetch
 		 * @returns Map of package name (lowercase) to partial package metadata
 		 */
 		getPackageMetadata?(
 			packageNames: string[],
 			token?: vscode.CancellationToken,
+			options?: PackageMetadataOptions,
 		): Thenable<Map<string, Partial<LanguageRuntimePackage>>>;
 
 		/**

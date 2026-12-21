@@ -168,7 +168,7 @@ export async function getIpykernelBundle(
 
     for (const path of paths) {
         if (!(await fs.pathExists(path))) {
-            // This shouldn't happen. Did something go wrong during `npm install`?
+            // This shouldn't happen. Did something go wrong during `pnpm install`?
             traceWarn(`ipykernel bundle path does not exist: ${path}`);
             return { disabledReason: `bundle path does not exist: ${path}` };
         }

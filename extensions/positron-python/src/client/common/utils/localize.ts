@@ -746,9 +746,3 @@ export namespace PythonLocator {
         'Python Locator failed to start on Windows. This might be due to missing system dependencies such as the Microsoft Visual C++ Redistributable.',
     );
 }
-
-// --- Start Positron ---
-export namespace Console {
-    export const consoleExitGeneric = l10n.t('Console exited unexpectedly. View logs for more info.');
-}
-// --- End Positron ---

@@ -962,6 +962,7 @@ export class RSession implements positron.LanguageRuntimeSession, vscode.Disposa
 
 		// Invalidate addins/templates cache since new package may have them
 		this.invalidatePackageResourceCaches();
+		this._packageManager?.resetRepositoryIndex();
 
 		pkgInst = await this.packageVersion(pkgName, minimumVersion, true);
 		compatible = pkgInst?.compatible ?? false;

@@ -49,7 +49,7 @@ wb_k8s_ensure_cluster() {
 	local network
 	network="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' test)"
 	if wb_k8s_cluster_exists; then
-		# A cluster from before `npm run pwb -- down` has volumes that no longer exist.
+		# A cluster from before `pnpm run pwb down` has volumes that no longer exist.
 		if [ "$(docker inspect -f '{{.State.Running}}' "$WB_K8S_NODE" 2>/dev/null)" != true ]; then
 			k3d cluster start "$WB_K8S_CLUSTER" >/dev/null
 		fi

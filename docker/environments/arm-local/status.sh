@@ -9,7 +9,7 @@ echo ""
 if ! docker ps --format "{{.Names}}" | grep -qE "^(test|postgres)$"; then
     echo "Containers: None running"
     echo ""
-    echo "Start with: npm run arm:start"
+    echo "Start with: pnpm run arm:start"
     exit 0
 fi
 
@@ -34,7 +34,7 @@ if docker ps --format "{{.Names}}" | grep -q "^test$"; then
         fi
     else
         echo "  Repo: Not cloned yet"
-        echo "  Run: npm run arm:connect"
+        echo "  Run: pnpm run arm:connect"
     fi
 
     # Check if Xvfb is running

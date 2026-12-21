@@ -35,7 +35,6 @@ import { ILanguageServerOutputChannel } from '../activation/types';
 import { IWorkspaceService } from '../common/application/types';
 import { IInterpreterService } from '../interpreter/contracts';
 import { showErrorMessage } from '../common/vscodeApis/windowApis';
-import { Console } from '../common/utils/localize';
 import { Architecture } from '../common/utils/platform';
 import { getIpykernelBundle, IpykernelBundle } from './ipykernel';
 import { getActiveInterpreterConfigTarget, resolveInterpreterWithRetry, whenTimeout } from './util';
@@ -1019,7 +1018,13 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         });
         kernel.onDidEndSession(async (exit) => {
             this._exitEmitter.fire(exit);
-            if (exit.exit_code !== 0) {
+            // Show this only for crashes. The user asked for the other exits
+            // (restart, shutdown), or core already reports them (forced
+            // quits, failed starts).
+            if (
+                exit.exit_code !== 0 &&
+                (exit.reason === positron.RuntimeExitReason.Error || exit.reason === positron.RuntimeExitReason.Unknown)
+            ) {
                 await this.showExitMessageWithLogs(kernel);
             }
         });
@@ -1097,10 +1102,11 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         const logFilePath = kernel.getKernelLogFile();
 
         if (fs.existsSync(logFilePath)) {
-            const lines = fs.readFileSync(logFilePath, 'utf8').split('\n');
-            // last line of logs before generated log tail
-            const lastLine = lines.length - 3;
-            const logFileContent = lines.slice(lastLine - 1, lastLine).join('\n');
+            const lines = fs
+                .readFileSync(logFilePath, 'utf8')
+                .split(/\r?\n/)
+                .filter((line) => line.trim().length > 0);
+            const logFileContent = lines.length > 0 ? lines[lines.length - 1] : '';
 
             // see if obvious error, otherwise use generic text to logs
             const regex = /^(\w*Error|Exception)\b/m;
@@ -1110,7 +1116,10 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
                       kernel.runtimeMetadata.runtimeName,
                       logFileContent,
                   )
-                : Console.consoleExitGeneric;
+                : vscode.l10n.t(
+                      '{0} exited unexpectedly. View logs for more info.',
+                      kernel.runtimeMetadata.runtimeName,
+                  );
 
             const res = await showErrorMessage(errortext, vscode.l10n.t('Open Logs'));
             if (res) {

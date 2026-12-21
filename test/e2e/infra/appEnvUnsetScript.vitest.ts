@@ -12,7 +12,7 @@ describe('app-env-unset script', () => {
 	const value = 'fake-value-123456';
 
 	function run(args: string[]): { stdout: string; stderr: string } {
-		const result = spawnSync('npx', ['tsx', script, ...args], {
+		const result = spawnSync('pnpm', ['exec', 'tsx', script, ...args], {
 			env: { ...process.env, FAKE_SCAN_TEST_KEY: value, FAKE_KEPT_KEY: value },
 			encoding: 'utf8',
 		});

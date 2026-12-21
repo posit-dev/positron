@@ -47,6 +47,11 @@ export class PositronActionBarHoverManager extends Disposable implements IHoverM
 	private _lastHoverWidget?: IHoverWidget;
 
 	/**
+	 * Gets or sets the target of the pending or visible hover.
+	 */
+	private _target?: HTMLElement;
+
+	/**
 	 * Gets a value which indicates whether the hover is instantly hovering.
 	 * @returns A value which indicates whether the hover is instantly hovering.
 	 */
@@ -99,6 +104,7 @@ export class PositronActionBarHoverManager extends Disposable implements IHoverM
 			this._lastHoverWidget.dispose();
 			this._lastHoverWidget = undefined;
 		}
+		this._target = undefined;
 
 		// Call the base class's dispose method.
 		super.dispose();
@@ -128,6 +134,11 @@ export class PositronActionBarHoverManager extends Disposable implements IHoverM
 		 * @param skipFadeInAnimation A value which indicates whether to skip fade in animation.
 		 */
 		const showHover = (content: string, skipFadeInAnimation: boolean) => {
+			// Do not show a hover for a target that left the document while the hover was pending.
+			if (!target.isConnected) {
+				return;
+			}
+
 			// Show the hover and set the last hover widget.
 			this._lastHoverWidget = this._hoverService.showInstantHover({
 				content,
@@ -155,6 +166,9 @@ export class PositronActionBarHoverManager extends Disposable implements IHoverM
 			}
 		}
 
+		// Remember the target, so hideHover(target) can tell whether this hover belongs to it.
+		this._target = target;
+
 		// If a hover was recently shown, show the hover immediately and skip the fade in animation.
 		// If not, schedule the hover for display with fade in animation.
 		if (this.isInstantlyHovering) {
@@ -178,8 +192,15 @@ export class PositronActionBarHoverManager extends Disposable implements IHoverM
 
 	/**
 	 * Hides the hover.
+	 * @param target When given, hides the hover only if it belongs to this target.
 	 */
-	public hideHover(): void {
+	public hideHover(target?: HTMLElement): void {
+		// If the hover belongs to another target, leave it.
+		if (target && target !== this._target) {
+			return;
+		}
+		this._target = undefined;
+
 		// Clear pending timeout.
 		if (this._timeout) {
 			clearTimeout(this._timeout);

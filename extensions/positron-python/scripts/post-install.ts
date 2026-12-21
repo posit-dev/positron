@@ -6,6 +6,6 @@
 const { execSync } = require('child_process');
 
 // Install or update the PET server binary
-execSync('npm run install-pet', {
+execSync('pnpm run install-pet', {
     stdio: 'inherit',
 });

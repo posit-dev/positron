@@ -87,7 +87,12 @@ export class TerminalDeactivateService implements ITerminalDeactivateService {
             this.envVarScript,
             outputFile,
         ]);
-        terminal.sendText(command);
+        // --- Start Positron ---
+        // A leading space keeps the command out of shell history in fish, and in bash and zsh
+        // when they're set up to ignore such commands (HISTCONTROL=ignorespace, HIST_IGNORE_SPACE).
+        // terminal.sendText(command);
+        terminal.sendText(` ${command}`);
+        // --- End Positron ---
         await waitForCondition(checkIfFileHasBeenCreated, 30_000, `"${outputFile}" file not created`);
         traceVerbose(`Time taken to get env vars using terminal is ${stopWatch.elapsedTime}ms`);
     }

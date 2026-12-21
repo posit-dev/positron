@@ -700,7 +700,7 @@ if [ -n "${CREDENTIALS}" ]; then
     if [ -f "/tmp/configure-datasources.sh" ]; then
         if /tmp/configure-datasources.sh "${CREDENTIALS}"; then
             CREDENTIALS_OK=true
-            # Record success so a later 'npm run pwb -- status' can show it too.
+            # Record success so a later 'pnpm run pwb status' can show it too.
             printf '%s\n' "${CREDENTIALS}" > /var/lib/wb-local-credentials 2>/dev/null || true
         else
             log_error "Failed to configure data source: ${CREDENTIALS}"

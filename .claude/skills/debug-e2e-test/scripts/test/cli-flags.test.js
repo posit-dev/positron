@@ -51,11 +51,11 @@ function flagsCitedIn(section, scriptName) {
 	// Only count flags inside backticks -- code spans are the reliable citation.
 	// One span can hold several (`--triage-id <id> --init --test-key <key>`), so
 	// scan each in full. A span naming a *different* command documents that
-	// command, not this one (`npx playwright test --list`, `checkpoint.js --init`).
+	// command, not this one (`pnpm exec playwright test --list`, `checkpoint.js --init`).
 	const cited = new Set();
 	for (const [, span] of section.matchAll(/`([^`]*)`/g)) {
 		const otherCommand = [...span.matchAll(/([a-z][a-z-]*\.js)/g)].some(m => m[1] !== scriptName)
-			|| /\b(npx|npm|git|gh)\b/.test(span);
+			|| /\b(npx|npm|pnpm|git|gh)\b/.test(span);
 		if (otherCommand) { continue; }
 		for (const flag of span.matchAll(/--([a-z][a-z-]*)/g)) { cited.add(flag[1]); }
 	}

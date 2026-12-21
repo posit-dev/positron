@@ -2,7 +2,7 @@
 # Starts Positron Web for browser automation, waits for an HTTP response, and
 # prints one JSON line containing the connection details.
 #
-# `npm run e2e-start-server` returns when the port binds, before cold-start
+# `pnpm run e2e-start-server` returns when the port binds, before cold-start
 # downloads and extension installation finish. Polling the URL provides the
 # readiness guarantee that callers need.
 #
