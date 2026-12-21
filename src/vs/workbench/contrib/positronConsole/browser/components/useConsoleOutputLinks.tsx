@@ -32,6 +32,9 @@ export interface IConsoleOutputLinks {
 
 	/** Resolves the links in a line when the mouse enters it. Undefined when links are off. */
 	readonly onMouseEnterLine: ((outputLine: ANSIOutputLine) => void) | undefined;
+
+	/** Tracks the mouse leaving a line. Undefined when links are off. */
+	readonly onMouseLeaveLine: ((outputLine: ANSIOutputLine) => void) | undefined;
 }
 
 /**
@@ -94,7 +97,7 @@ function withoutDetectedUrls(text: string, links: readonly IConsoleLink[]): read
  *
  * Output lines can change in place (for example, a progress bar rewritten with `\r`), so each
  * result is kept with the text it was resolved for and used only while the line still has
- * that text.
+ * that text. When the text of the line under the mouse changes, the line is resolved again.
  *
  * @param outputLines The output lines.
  * @param linkSource The session that wrote the lines, or undefined to resolve no links.
@@ -128,15 +131,14 @@ export function useConsoleOutputLinks(
 		};
 	}, [version]);
 
-	if (!linkSource) {
-		return { linksByLineId: NO_LINKS, onMouseEnterLine: undefined };
-	}
-	const { sessionId, languageId } = linkSource;
+	// The id of the line under the mouse.
+	const hoveredLineIdRef = useRef<string | undefined>(undefined);
+
 	const current = resolved.version === version ? resolved.lines : undefined;
 
-	const onMouseEnterLine = (outputLine: ANSIOutputLine) => {
+	const resolveLine = linkSource && ((outputLine: ANSIOutputLine) => {
 		const cts = ctsRef.current;
-		if (!cts || !registry.hasProvider(languageId)) {
+		if (!cts || !registry.hasProvider(linkSource.languageId)) {
 			return;
 		}
 		const text = lineText(outputLine);
@@ -147,7 +149,7 @@ export function useConsoleOutputLinks(
 		const pending = pendingRef.current;
 		pending.set(outputLine.id, text);
 		const requestVersion = version;
-		registry.resolve({ sessionId, languageId, line: text }, cts.token).then(links => {
+		registry.resolve({ sessionId: linkSource.sessionId, languageId: linkSource.languageId, line: text }, cts.token).then(links => {
 			if (cts.token.isCancellationRequested || pending.get(outputLine.id) !== text) {
 				return;
 			}
@@ -163,10 +165,37 @@ export function useConsoleOutputLinks(
 			}
 			services.logService.error('Failed to resolve console links.', error);
 		});
+	});
+
+	// The mouse does not enter a line again when its text changes under the mouse, so resolve
+	// the hovered line after each render. resolveLine does nothing while the text is the same.
+	useEffect(() => {
+		const hoveredLineId = hoveredLineIdRef.current;
+		if (!resolveLine || hoveredLineId === undefined) {
+			return;
+		}
+		const hoveredLine = outputLines.find(outputLine => outputLine.id === hoveredLineId);
+		if (hoveredLine) {
+			resolveLine(hoveredLine);
+		}
+	});
+
+	if (!resolveLine) {
+		return { linksByLineId: NO_LINKS, onMouseEnterLine: undefined, onMouseLeaveLine: undefined };
+	}
+
+	const onMouseEnterLine = (outputLine: ANSIOutputLine) => {
+		hoveredLineIdRef.current = outputLine.id;
+		resolveLine(outputLine);
+	};
+	const onMouseLeaveLine = (outputLine: ANSIOutputLine) => {
+		if (hoveredLineIdRef.current === outputLine.id) {
+			hoveredLineIdRef.current = undefined;
+		}
 	};
 
 	if (!current?.size) {
-		return { linksByLineId: NO_LINKS, onMouseEnterLine };
+		return { linksByLineId: NO_LINKS, onMouseEnterLine, onMouseLeaveLine };
 	}
 	const linksByLineId = new Map<string, readonly IOutputLineLink[]>();
 	for (const outputLine of outputLines) {
@@ -175,5 +204,5 @@ export function useConsoleOutputLinks(
 			linksByLineId.set(outputLine.id, line.links);
 		}
 	}
-	return { linksByLineId: linksByLineId.size ? linksByLineId : NO_LINKS, onMouseEnterLine };
+	return { linksByLineId: linksByLineId.size ? linksByLineId : NO_LINKS, onMouseEnterLine, onMouseLeaveLine };
 }

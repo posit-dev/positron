@@ -7,7 +7,8 @@
 import './outputLine.css';
 
 // Other dependencies.
-import { OutputRun } from './outputRun.js';
+import { ILinkedOutputRun } from './outputLineLinks.js';
+import { computeOutputRunStyle, OutputRun } from './outputRun.js';
 import { ANSIOutputLine } from '../../../base/common/ansiOutput.js';
 
 // OutputLineProps interface.
@@ -15,15 +16,19 @@ export interface OutputLineProps {
 	readonly outputLine: ANSIOutputLine;
 
 	/**
-	 * Whether links from extensions were applied to the line. Its runs then flow as inline
-	 * text, so the line wraps as it did before the links split its runs.
+	 * The line's runs with links from extensions applied, or undefined for no links.
 	 */
-	readonly hasLinks?: boolean;
+	readonly linkedRuns?: readonly ILinkedOutputRun[];
 
 	/**
 	 * Called when the mouse enters the line.
 	 */
 	readonly onMouseEnter?: () => void;
+
+	/**
+	 * Called when the mouse leaves the line.
+	 */
+	readonly onMouseLeave?: () => void;
 }
 
 /**
@@ -39,10 +44,20 @@ export const OutputLine = (props: OutputLineProps) => {
 
 	// Render.
 	return (
-		<div className={props.hasLinks ? 'output-line-with-links' : undefined} onMouseEnter={props.onMouseEnter}>
-			{props.outputLine.outputRuns.map(outputRun =>
-				<OutputRun key={outputRun.id} outputRun={outputRun} />
-			)}
+		<div onMouseEnter={props.onMouseEnter} onMouseLeave={props.onMouseLeave}>
+			{props.linkedRuns
+				? props.linkedRuns.map(({ outputRun, pieces }) => pieces
+					// A run split by links stays one box with the run's format, so the line
+					// wraps and looks as it did before the split.
+					? <span key={outputRun.id} className='output-run output-run-split' style={computeOutputRunStyle(outputRun.format)}>
+						{pieces.map(piece => <OutputRun key={piece.id} outputRun={piece} />)}
+					</span>
+					: <OutputRun key={outputRun.id} outputRun={outputRun} />
+				)
+				: props.outputLine.outputRuns.map(outputRun =>
+					<OutputRun key={outputRun.id} outputRun={outputRun} />
+				)
+			}
 		</div>
 	);
 };

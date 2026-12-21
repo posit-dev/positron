@@ -20,31 +20,49 @@ export interface IOutputLineLink {
 }
 
 /**
+ * An output run, and the pieces that links split it into.
+ */
+export interface ILinkedOutputRun {
+	/** The output run. */
+	readonly outputRun: ANSIOutputRun;
+
+	/**
+	 * The pieces of the run's text, in order. The linked pieces have a hyperlink. A piece has
+	 * no format of its own; it shows the run's format. Undefined when no link touches the run.
+	 */
+	readonly pieces?: readonly ANSIOutputRun[];
+}
+
+/**
  * Splits an output line's runs at link boundaries and gives the linked pieces a hyperlink.
- * Each piece keeps its run's format. Runs that already have a hyperlink (OSC 8) keep it.
+ * Runs that already have a hyperlink (OSC 8) keep it and are not split.
  *
  * @param outputLine The output line.
  * @param links The links, sorted by start, not overlapping, and within the line's text.
- * @returns The input line when there are no links; otherwise a new line.
+ * @returns Each of the line's runs, with its pieces when a link touches it.
  */
-export function applyOutputLineLinks(outputLine: ANSIOutputLine, links: readonly IOutputLineLink[]): ANSIOutputLine {
-	if (!links.length) {
-		return outputLine;
-	}
-
-	const outputRuns: ANSIOutputRun[] = [];
+export function applyOutputLineLinks(outputLine: ANSIOutputLine, links: readonly IOutputLineLink[]): readonly ILinkedOutputRun[] {
+	const linkedRuns: ILinkedOutputRun[] = [];
 	let runStart = 0;
 	let linkIndex = 0;
 
-	for (const run of outputLine.outputRuns) {
-		const runEnd = runStart + run.text.length;
+	for (const outputRun of outputLine.outputRuns) {
+		const runEnd = runStart + outputRun.text.length;
 
-		if (run.hyperlink || !run.text.length) {
-			outputRuns.push(run);
+		// Skip links that end at or before the start of the run.
+		while (linkIndex < links.length && links[linkIndex].startIndex + links[linkIndex].length <= runStart) {
+			linkIndex++;
+		}
+
+		if (outputRun.hyperlink || !outputRun.text.length || linkIndex === links.length || links[linkIndex].startIndex >= runEnd) {
+			linkedRuns.push({ outputRun });
 			runStart = runEnd;
 			continue;
 		}
 
+		// Build the pieces explicitly. A run from ANSIOutput is a class instance whose fields
+		// are getters, so spreading it would drop them.
+		const pieces: ANSIOutputRun[] = [];
 		let cursor = runStart;
 		while (cursor < runEnd) {
 			// Skip links that end at or before the cursor.
@@ -58,19 +76,19 @@ export function applyOutputLineLinks(outputLine: ANSIOutputLine, links: readonly
 				? Math.min(runEnd, link.startIndex + link.length)
 				: Math.min(runEnd, link?.startIndex ?? runEnd);
 
-			outputRuns.push({
-				...run,
-				id: `${run.id}:${cursor}`,
-				text: run.text.slice(cursor - runStart, pieceEnd - runStart),
+			pieces.push({
+				id: `${outputRun.id}:${cursor}`,
+				text: outputRun.text.slice(cursor - runStart, pieceEnd - runStart),
 				hyperlink: inLink ? toHyperlink(link) : undefined,
 			});
 			cursor = pieceEnd;
 		}
 
+		linkedRuns.push({ outputRun, pieces });
 		runStart = runEnd;
 	}
 
-	return { ...outputLine, outputRuns };
+	return linkedRuns;
 }
 
 function toHyperlink(link: IOutputLineLink): ANSIHyperlink {

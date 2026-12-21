@@ -25,6 +25,11 @@ export interface OutputLinesProps {
 	 * Called when the mouse enters a line. The Console uses it to ask extensions for links.
 	 */
 	readonly onMouseEnterLine?: (outputLine: ANSIOutputLine) => void;
+
+	/**
+	 * Called when the mouse leaves a line.
+	 */
+	readonly onMouseLeaveLine?: (outputLine: ANSIOutputLine) => void;
 }
 
 /**
@@ -41,9 +46,10 @@ export const OutputLines = (props: OutputLinesProps) => {
 				return (
 					<OutputLine
 						key={outputLine.id}
-						hasLinks={links !== undefined}
-						outputLine={links ? applyOutputLineLinks(outputLine, links) : outputLine}
+						linkedRuns={links ? applyOutputLineLinks(outputLine, links) : undefined}
+						outputLine={outputLine}
 						onMouseEnter={props.onMouseEnterLine && (() => props.onMouseEnterLine?.(outputLine))}
+						onMouseLeave={props.onMouseLeaveLine && (() => props.onMouseLeaveLine?.(outputLine))}
 					/>
 				);
 			})}

@@ -5,7 +5,7 @@
 
 import { act, fireEvent, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { ANSIOutputLine } from '../../../../../base/common/ansiOutput.js';
+import { ANSIOutput, ANSIOutputLine } from '../../../../../base/common/ansiOutput.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -96,18 +96,26 @@ describe('Console output links', () => {
 		expect(await screen.findByRole('link')).toHaveTextContent(/^alpha$/);
 	});
 
-	it('marks a linked line so that its split runs wrap as inline text', async () => {
+	it('keeps the ANSI format of every run in a linked line', async () => {
 		register(alphaProvider());
 		const user = userEvent.setup();
 
-		const { container } = renderLines('tar_target(alpha)');
-		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the class is what keeps the wrap unchanged; the line has no role or name
-		expect(container.querySelector('.output-line-with-links')).not.toBeInTheDocument();
-		await user.hover(screen.getByText('tar_target(alpha)'));
-		expect(await screen.findByRole('link')).toBeInTheDocument();
+		rtl.render(<ConsoleOutputLines
+			linkSource={LINK_SOURCE}
+			outputLines={ANSIOutput.processOutput('\x1b[38;2;205;49;49mERROR\x1b[0m \x1b[1mtar_target(alpha)\x1b[0m')}
+		/>);
+		const red = { color: '#cd3131' };
+		const bold = { fontWeight: 'bold' };
+		expect(screen.getByText('ERROR')).toHaveStyle(red);
+		expect(screen.getByText('tar_target(alpha)')).toHaveStyle(bold);
 
-		// eslint-disable-next-line eslint-js/no-restricted-syntax -- the class is what keeps the wrap unchanged; the line has no role or name
-		expect(container.querySelector('.output-line-with-links')).toContainElement(screen.getByRole('link'));
+		await user.hover(screen.getByText('ERROR'));
+		const anchor = await screen.findByRole('link');
+
+		expect(screen.getByText('ERROR')).toHaveStyle(red);
+		const splitRun = anchor.closest('.output-run-split');
+		expect(splitRun).toHaveTextContent(/^tar_target\(alpha\)$/);
+		expect(splitRun).toHaveStyle(bold);
 	});
 
 	it('styles a provider link to keep the text color and underline only on hover', async () => {
@@ -143,6 +151,29 @@ describe('Console output links', () => {
 		await user.click(await screen.findByRole('link'));
 
 		expect(openedUri().toString()).toBe(TARGET.with({ fragment: '12,3' }).toString());
+	});
+
+	it('lets a drag select the link text without opening the link', async () => {
+		register(alphaProvider());
+		const user = userEvent.setup();
+
+		renderLines('tar_target(alpha)');
+		await user.hover(screen.getByText('tar_target(alpha)'));
+		const anchor = await screen.findByRole('link');
+		expect(anchor).toHaveAttribute('draggable', 'false');
+		const open = vi.mocked(ctx.get(IOpenerService).open);
+		const openCalls = open.mock.calls.length;
+
+		// Press at the start of the link's text, drag to its end, and release.
+		await user.pointer([
+			{ keys: '[MouseLeft>]', target: anchor, offset: 0 },
+			{ offset: 5 },
+			{ keys: '[/MouseLeft]' },
+		]);
+
+		expect(document.getSelection()?.toString()).toBe('alpha');
+		expect(open).toHaveBeenCalledTimes(openCalls);
+		document.getSelection()?.removeAllRanges();
 	});
 
 	it('opens a target whose path has a percent sign', async () => {
@@ -209,6 +240,30 @@ describe('Console output links', () => {
 		expect(await screen.findByRole('link')).toHaveTextContent(/^alpha$/);
 	});
 
+	it('asks again when the text of the hovered line changes', async () => {
+		register(alphaProvider());
+		const user = userEvent.setup();
+
+		const { rerender } = renderLines('Progress 20%');
+		await user.hover(screen.getByText('Progress 20%'));
+		rerender(<ConsoleOutputLines linkSource={LINK_SOURCE} outputLines={[outputLine('Progress 100% alpha')]} />);
+
+		expect(await screen.findByRole('link')).toHaveTextContent(/^alpha$/);
+	});
+
+	it('does not ask about a changed line after the mouse leaves it', async () => {
+		const provider = vi.fn(alphaProvider());
+		register(provider);
+		const user = userEvent.setup();
+
+		const { rerender } = renderLines('Progress 20%');
+		await user.hover(screen.getByText('Progress 20%'));
+		await user.unhover(screen.getByText('Progress 20%'));
+		rerender(<ConsoleOutputLines linkSource={LINK_SOURCE} outputLines={[outputLine('Progress 100% alpha')]} />);
+
+		expect(provider).toHaveBeenCalledTimes(1);
+	});
+
 	it('drops a response that arrives after the line text changed', async () => {
 		const pending = new DeferredPromise<readonly IConsoleLink[]>();
 		register(() => pending.p);
@@ -216,6 +271,7 @@ describe('Console output links', () => {
 
 		const { rerender } = renderLines('alpha 1');
 		await user.hover(screen.getByText('alpha 1'));
+		await user.unhover(screen.getByText('alpha 1'));
 		rerender(<ConsoleOutputLines linkSource={LINK_SOURCE} outputLines={[outputLine('alpha 12')]} />);
 		await act(async () => {
 			await pending.complete([{ startIndex: 0, length: 5, target: TARGET }]);

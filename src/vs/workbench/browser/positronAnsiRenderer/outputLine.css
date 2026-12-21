@@ -4,10 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 /*
- * Output runs are inline blocks (see outputRun.css), and an inline block wraps as one unit.
- * Links from extensions split a run into pieces when the mouse enters the line, so each piece
- * would wrap on its own and the text would move. Inline pieces wrap like the unsplit run did.
+ * Output runs are inline blocks (see outputRun.css). Links from extensions split a run into
+ * pieces inside one such box. Inline pieces flow inside it as the unsplit text did, so the
+ * line wraps the same with and without links.
  */
-.output-line-with-links .output-run {
+.output-run-split .output-run {
 	display: inline;
 }

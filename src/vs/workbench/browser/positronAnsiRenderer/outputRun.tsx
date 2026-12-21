@@ -15,7 +15,7 @@ import { URI } from '../../../base/common/uri.js';
 import { Schemas } from '../../../base/common/network.js';
 import * as platform from '../../../base/common/platform.js';
 import { toLocalResource } from '../../../base/common/resources.js';
-import { ANSIOutputRun } from '../../../base/common/ansiOutput.js';
+import { ANSIFormat, ANSIOutputRun } from '../../../base/common/ansiOutput.js';
 import { ansiCSSPropertiesToCamelCase, computeAnsiStyles, resolveAnsiColor } from '../../../base/common/ansiStyles.js';
 import { OutputRunWithLinks } from '../../contrib/positronConsole/browser/components/outputRunWithLinks.js';
 import { usePositronReactServicesContext } from '../../../base/browser/positronReactRendererContext.js';
@@ -27,6 +27,35 @@ const numberRegex = /^\d+$/;
 const fileURLThatNeedsASlash = /^(file:\/\/)([a-zA-Z]:)/;
 const fileURLWithLine = /^(file:\/\/\/.+):(\d+)$/;
 const fileURLWithLineAndColumn = /^(file:\/\/\/.+):(\d+):(\d+)$/;
+
+/**
+ * Computes the CSS properties for an output run's format.
+ * @param format The format, or undefined for none.
+ * @returns The CSS properties.
+ */
+export function computeOutputRunStyle(format: ANSIFormat | undefined): CSSProperties {
+	if (!format) {
+		return {};
+	}
+	const css: CSSProperties = {};
+
+	// Apply styles.
+	if (format.styles) {
+		Object.assign(css, ansiCSSPropertiesToCamelCase(computeAnsiStyles(format.styles)));
+	}
+
+	// Apply foreground color.
+	if (format.foregroundColor) {
+		css.color = resolveAnsiColor(format.foregroundColor);
+	}
+
+	// Apply background color.
+	if (format.backgroundColor) {
+		css.background = resolveAnsiColor(format.backgroundColor);
+	}
+
+	return css;
+}
 
 // OutputRunProps interface.
 export interface OutputRunProps {
@@ -157,6 +186,18 @@ export const OutputRun = (props: OutputRunProps) => {
 		e.preventDefault();
 		e.stopPropagation();
 
+		// A drag that selects the link's text ends with a click. Keep the selection and do not
+		// open the link.
+		const anchor = e.currentTarget;
+		const selection = anchor.ownerDocument.getSelection();
+		if (selection && !selection.isCollapsed) {
+			for (let i = 0; i < selection.rangeCount; i++) {
+				if (selection.getRangeAt(i).intersectsNode(anchor)) {
+					return;
+				}
+			}
+		}
+
 		// Build the hyperlink URL. If there is one, open it.
 		const url = buildHyperlinkURL();
 		if (url) {
@@ -170,40 +211,13 @@ export const OutputRun = (props: OutputRunProps) => {
 		}
 	};
 
-	// Computes the CSS properties for an output run.
-	const computeCSSProperties = (outputRun: ANSIOutputRun): CSSProperties => {
-		if (!outputRun.format) {
-			return {};
-		}
-		const css: CSSProperties = {};
-
-		// Apply styles.
-		if (outputRun.format.styles) {
-			Object.assign(css, ansiCSSPropertiesToCamelCase(
-				computeAnsiStyles(outputRun.format.styles)
-			));
-		}
-
-		// Apply foreground color.
-		if (outputRun.format.foregroundColor) {
-			css.color = resolveAnsiColor(outputRun.format.foregroundColor);
-		}
-
-		// Apply background color.
-		if (outputRun.format.backgroundColor) {
-			css.background = resolveAnsiColor(outputRun.format.backgroundColor);
-		}
-
-		return css;
-	};
-
 	// Render.
 	if (!props.outputRun.hyperlink) {
 		// No OSC 8 hyperlink. Do a cheap scan for http.
 		if (props.outputRun.text.indexOf('http') === -1) {
 			// There's no link in this text; we can render it directly.
 			return (
-				<span className='output-run' style={computeCSSProperties(props.outputRun)}>
+				<span className='output-run' style={computeOutputRunStyle(props.outputRun.format)}>
 					{props.outputRun.text}
 				</span>
 			);
@@ -212,7 +226,7 @@ export const OutputRun = (props: OutputRunProps) => {
 			// more expensive (currently uses a regex), so we only do it if the
 			// text contains http.
 			return (
-				<span className='output-run' style={computeCSSProperties(props.outputRun)}>
+				<span className='output-run' style={computeOutputRunStyle(props.outputRun.format)}>
 					<OutputRunWithLinks text={props.outputRun.text} />
 				</span>
 			);
@@ -223,11 +237,13 @@ export const OutputRun = (props: OutputRunProps) => {
 				ref={hyperlinkRef}
 				aria-description={tooltip}
 				className={props.outputRun.hyperlink.keepsTextStyle ? 'output-run-hyperlink output-run-hyperlink-subtle' : 'output-run-hyperlink'}
+				// A drag selects the link's text instead of dragging the link.
+				draggable={false}
 				href='#'
 				onClick={hyperlinkClickHandler}
 				onFocus={tooltip ? e => services.hoverService.showDelayedHover({ content: tooltip, target: e.currentTarget }, {}) : undefined}
 			>
-				<span className='output-run' style={computeCSSProperties(props.outputRun)}>
+				<span className='output-run' style={computeOutputRunStyle(props.outputRun.format)}>
 					{props.outputRun.text}
 				</span>
 			</a>
