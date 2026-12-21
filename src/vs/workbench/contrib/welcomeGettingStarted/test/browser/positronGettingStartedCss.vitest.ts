@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+/* eslint-disable local/code-import-patterns -- this test reads the stylesheet with Node APIs. */
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from '../../../../../base/common/path.js';
@@ -22,7 +23,7 @@ function stepMediaStyle(containerClasses: string, mediaClasses = ''): Record<str
 				</div></div>
 			</div></div>
 		</div></div></div>`;
-	// eslint-disable-next-line no-restricted-syntax
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	const media = document.querySelector('.getting-started-media')!;
 	const declarations: Record<string, string> = {};
 	for (const match of css.matchAll(/(?<selector>[^{}]+)\{(?<body>[^{}]*)\}/g)) {

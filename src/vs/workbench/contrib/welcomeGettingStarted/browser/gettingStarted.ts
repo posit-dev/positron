@@ -795,6 +795,9 @@ export class GettingStartedPage extends EditorPane {
 			}
 			// Some walkthroughs (Quarto) give their steps an empty markdown file on purpose.
 			this.stepMediaComponent.classList.toggle('empty', /<vertically-centered>\s*<\/vertically-centered>/.test(rawHTML));
+			// The reveal in selectStep ran before the empty state was known.
+			this.detailsPageScrollbar?.scanDomNode();
+			this.revealStackedStep();
 			// --- End Positron ---
 			this.webview.setHtml(rawHTML);
 
@@ -928,7 +931,7 @@ export class GettingStartedPage extends EditorPane {
 	}
 
 	private selectedStepElement(): HTMLElement | null {
-		// eslint-disable-next-line no-restricted-syntax
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
 		return this.stepsContent.querySelector<HTMLElement>(`[data-step-id="${this.editorInput?.selectedStep}"]`);
 	}
 
@@ -2037,7 +2040,11 @@ export class GettingStartedPage extends EditorPane {
 			if (e.affectsSome(contextKeysToWatch) && this.currentWalkthrough && this.editorInput) {
 				buildStepList();
 				this.registerDispatchListeners();
-				this.selectStep(this.editorInput.selectedStep, false);
+				// --- Start Positron ---
+				// Keep the open-at-title state; without it this call scrolls the page to the step.
+				// this.selectStep(this.editorInput.selectedStep, false);
+				this.selectStep(this.editorInput.selectedStep, false, undefined, this.openedAtTitle);
+				// --- End Positron ---
 			}
 		}));
 
