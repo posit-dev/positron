@@ -15,7 +15,9 @@ export interface IHoverManager {
 	showHover(target: HTMLElement, content?: string | (() => string | undefined)): void;
 
 	/**
-	 * Hides the hover if it was visible.
+	 * Hides the hover if it was visible, and cancels a hover waiting to be shown.
+	 * @param target When given, hides the hover only if it belongs to this target, so a control
+	 * that goes away does not hide the hover of another control now under the pointer.
 	 */
-	hideHover(): void;
+	hideHover(target?: HTMLElement): void;
 }

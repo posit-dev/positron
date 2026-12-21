@@ -157,6 +157,7 @@
   "src/vs/platform/extensionManagement/node/positronBootstrapExtensionsInitializer.ts": ["@:extensions"],
   "src/vs/platform/extensions/": [],
   "src/vs/platform/extensions/common/positronExtensionValidator.ts": ["@:extensions"],
+  "src/vs/platform/hover/": [],
   "src/vs/platform/markers/": ["@:problems"],
   "src/vs/platform/policy/": [],
   "src/vs/platform/policy/common/adminPolicyService.ts": ["@:workbench"],

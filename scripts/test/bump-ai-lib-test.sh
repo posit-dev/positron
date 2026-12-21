@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/bump-ai-lib.sh. A local ai-lib repo stands in for
-# posit-dev/ai-lib and a small pnpm workspace stands in for positron, with
-# ai-lib's packages as members, so this needs no network.
+# posit-dev/ai-lib and a small superproject stands in for positron, with the
+# ai-lib packages in its pnpm workspace. The only dependencies are between
+# those packages, so this needs no network.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$(cd "$HERE/.." && pwd)/bump-ai-lib.sh"
@@ -25,23 +26,17 @@ assert_eq() {
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
-# Run pnpm at the version positron pins, without asking to download it.
-PNPM_PIN=$(jq -r .packageManager "$HERE/../../package.json")
-export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-
-# The ai-lib stand-in: a package with a version and a contract version, which
-# depends on a sibling package at the same version. pnpm locks a workspace
-# package by link, so it's the sibling's version range that makes a version
-# bump show up in the lockfile.
+# The ai-lib stand-in: two packages, one with dependencies and a contract version.
 AILIB="$TMP/ai-lib"
 git init -q -b main "$AILIB"
 mkdir -p "$AILIB/packages/ai-provider-bridge/src" "$AILIB/packages/ai-config"
+printf '{ "name": "ai-config", "version": "1.0.0" }\n' > "$AILIB/packages/ai-config/package.json"
+NO_DEPS='{}'
+WITH_DEP='{ "ai-config": "workspace:*" }'
 
-# ailib_commit <package version> <contract version> <subject>: echoes the new sha.
+# ailib_commit <dependencies json> <contract version> <subject>: echoes the new sha.
 ailib_commit() {
-	printf '{ "name": "ai-config", "version": "%s" }\n' "$1" \
-		> "$AILIB/packages/ai-config/package.json"
-	printf '{ "name": "ai-provider-bridge", "version": "%s", "dependencies": { "ai-config": "workspace:^%s" } }\n' "$1" "$1" \
+	printf '{ "name": "ai-provider-bridge", "version": "1.0.0", "dependencies": %s }\n' "$1" \
 		> "$AILIB/packages/ai-provider-bridge/package.json"
 	printf 'export const HEADLESS_CONTRACT_VERSION = %s;\n' "$2" \
 		> "$AILIB/packages/ai-provider-bridge/src/headless.ts"
@@ -50,19 +45,20 @@ ailib_commit() {
 	git -C "$AILIB" rev-parse HEAD
 }
 
-FIRST=$(ailib_commit 1.0.0 1 "Initial")
+FIRST=$(ailib_commit "$NO_DEPS" 1 "Initial")
 
 # The positron stand-in, with ai-lib at FIRST and a matching lockfile.
 POSITRON="$TMP/positron"
 git init -q -b main "$POSITRON"
 git -C "$POSITRON" -c protocol.file.allow=always submodule add -q "$AILIB" ai-lib
-printf '{ "name": "p", "version": "0.0.0", "private": true, "packageManager": "%s", "dependencies": { "ai-provider-bridge": "workspace:*" } }\n' \
-	"$PNPM_PIN" > "$POSITRON/package.json"
-printf 'packages:\n  - ai-lib/packages/*\n' > "$POSITRON/pnpm-workspace.yaml"
-(cd "$POSITRON" && pnpm install --lockfile-only --ignore-scripts --loglevel=error >/dev/null)
-# A lockfile that has nothing to do with ai-lib.
+printf '{ "name": "p", "version": "0.0.0" }\n' > "$POSITRON/package.json"
+printf 'packages:\n  - ai-lib/packages/ai-config\n  - ai-lib/packages/ai-provider-bridge\n' \
+	> "$POSITRON/pnpm-workspace.yaml"
+(cd "$POSITRON" && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts >/dev/null)
+# A workspace and lockfile that have nothing to do with ai-lib.
 mkdir -p "$POSITRON/other"
 printf "lockfileVersion: '9.0'\n" > "$POSITRON/other/pnpm-lock.yaml"
+printf '# ai-lib/packages/ are not in this workspace\npackages: []\n' > "$POSITRON/other/pnpm-workspace.yaml"
 printf '{ "name": "other" }\n' > "$POSITRON/other/package.json"
 git -C "$POSITRON" add -A
 git -C "$POSITRON" commit -q -m "Add ai-lib"
@@ -80,8 +76,8 @@ assert_eq "already at latest: exits 0" "0" "$?"
 assert_eq "already at latest: not changed" "false" "$(summary .changed)"
 assert_eq "already at latest: nothing staged" "" "$(git -C "$POSITRON" diff --cached --name-only)"
 
-# --- A bump with no package or contract change ---
-SECOND=$(ailib_commit 1.0.0 1 "Fix a thing (#12)")
+# --- A bump with no dependency or contract change ---
+SECOND=$(ailib_commit "$NO_DEPS" 1 "Fix a thing (#12)")
 run
 assert_eq "plain bump: pointer staged" "$SECOND" "$(git -C "$POSITRON" ls-files -s ai-lib | awk '{ print $2 }')"
 assert_eq "plain bump: no lockfiles" "0" "$(summary '.lockfiles | length')"
@@ -92,12 +88,14 @@ grep -q '^No lockfile changes.$' "$TMP/body.md"
 assert_eq "plain bump: body says no lockfile changes" "0" "$?"
 git -C "$POSITRON" commit -q -m "Bump ai-lib"
 
-# --- A bump that changes the package version and the contract version ---
-THIRD=$(ailib_commit 1.1.0 2 "Bump the contract (#13)")
-FOURTH=$(ailib_commit 1.1.0 2 "Direct commit without a PR")
+# --- A bump that changes a package's dependencies and the contract version ---
+THIRD=$(ailib_commit "$WITH_DEP" 2 "Bump the contract (#13)")
+FOURTH=$(ailib_commit "$WITH_DEP" 2 "Direct commit without a PR")
 run
 assert_eq "contract bump: pointer staged" "$FOURTH" "$(git -C "$POSITRON" ls-files -s ai-lib | awk '{ print $2 }')"
 assert_eq "contract bump: lockfile staged" "pnpm-lock.yaml" "$(git -C "$POSITRON" diff --cached --name-only -- pnpm-lock.yaml)"
+(cd "$POSITRON" && pnpm install --lockfile-only --frozen-lockfile --ignore-scripts >/dev/null 2>&1)
+assert_eq "contract bump: frozen-lockfile install accepts the lockfile" "0" "$?"
 assert_eq "contract bump: lockfile listed" "pnpm-lock.yaml" "$(summary '.lockfiles | join(",")')"
 assert_eq "contract bump: contract versions" "1 2 true" "$(summary '.contractVersion | "\(.old) \(.new) \(.changed)"')"
 assert_eq "contract bump: commits newest first" "null 13" "$(summary '[.commits[].pr] | map(tostring) | join(" ")')"
@@ -120,7 +118,7 @@ git -C "$POSITRON" reset -q --hard
 git -C "$POSITRON" submodule update -q
 
 # --- Subjects can't mention people or close positron issues; tags are set ---
-ailib_commit 1.1.0 "3 as const" 'Bump @ai-sdk, Fixes #42, keep `code` (#14)' >/dev/null
+ailib_commit "$WITH_DEP" "3 as const" 'Bump @ai-sdk, Fixes #42, keep `code` (#14)' >/dev/null
 run
 assert_eq "subject: wrapped in a code span" "- posit-dev/ai-lib#14 \`Bump @ai-sdk, Fixes #42, keep 'code'\`" "$(grep '#14' "$TMP/body.md")"
 assert_eq "tags: assistant and workbench" "@:assistant @:workbench" "$(tail -1 "$TMP/body.md")"
@@ -129,16 +127,33 @@ git -C "$POSITRON" commit -q -m "Bump ai-lib a third time"
 
 # --- A bump branch behind main only lists its own lockfile changes ---
 git -C "$POSITRON" branch bot
-printf "lockfileVersion: '9.0'\n# changed\n" > "$POSITRON/other/pnpm-lock.yaml"
-printf '# changed on main\n' >> "$POSITRON/pnpm-lock.yaml"
+printf '# changed\n' >> "$POSITRON/other/pnpm-lock.yaml"
+printf '# changed\n' >> "$POSITRON/pnpm-lock.yaml"
 git -C "$POSITRON" commit -q -am "Unrelated lockfile changes on main"
 git -C "$POSITRON" checkout -q bot
-ailib_commit 1.1.0 "3 as const" "Another change (#15)" >/dev/null
+ailib_commit "$WITH_DEP" "3 as const" "Another change (#15)" >/dev/null
 run --base main
 assert_eq "behind main: bumped" "true" "$(summary .changed)"
 assert_eq "behind main: main's lockfile changes not listed" "0" "$(summary '.lockfiles | length')"
 git -C "$POSITRON" reset -q --hard
 git -C "$POSITRON" checkout -q main
+git -C "$POSITRON" submodule update -q
+
+# --- An ai-lib package locked from the npm registry stops the bump ---
+# There is no registry to resolve from here, so a stand-in pnpm writes the
+# entry a registry resolution leaves in the lockfile.
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+printf "packages:\n\n  ai-config@9.9.9:\n    resolution: {integrity: sha512-x}\n" >> pnpm-lock.yaml
+EOF
+chmod +x "$TMP/bin/pnpm"
+ailib_commit "$WITH_DEP" "3 as const" "One more change (#16)" >/dev/null
+PATH="$TMP/bin:$PATH" run
+assert_eq "registry package: fails" "1" "$?"
+assert_eq "registry package: says why" "1" "$(grep -c "takes 'ai-config' from the npm registry" "$TMP/stderr")"
+assert_eq "registry package: lockfile not staged" "" "$(git -C "$POSITRON" diff --cached --name-only -- pnpm-lock.yaml)"
+git -C "$POSITRON" reset -q --hard
 git -C "$POSITRON" submodule update -q
 
 # --- Output paths are relative to where the script runs ---
