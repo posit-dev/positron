@@ -7,7 +7,7 @@
 import './outputRun.css';
 
 // React.
-import { CSSProperties, MouseEvent } from 'react';
+import { CSSProperties, MouseEvent, useEffect, useRef } from 'react';
 
 // Other dependencies.
 import { localize } from '../../../nls.js';
@@ -41,6 +41,17 @@ export interface OutputRunProps {
 export const OutputRun = (props: OutputRunProps) => {
 	// Context hooks.
 	const services = usePositronReactServicesContext();
+
+	// Show the hyperlink's tooltip, if it has one, as a hover.
+	const hyperlinkRef = useRef<HTMLAnchorElement>(null);
+	const tooltip = props.outputRun.hyperlink?.tooltip;
+	useEffect(() => {
+		if (!tooltip || !hyperlinkRef.current) {
+			return;
+		}
+		const hover = services.hoverService.setupDelayedHover(hyperlinkRef.current, { content: tooltip });
+		return () => hover.dispose();
+	}, [services.hoverService, tooltip]);
 
 	/**
 	 * Builds the hyperlink URL for the output run.
@@ -208,7 +219,14 @@ export const OutputRun = (props: OutputRunProps) => {
 		}
 	} else {
 		return (
-			<a className='output-run-hyperlink' href='#' onClick={hyperlinkClickHandler}>
+			<a
+				ref={hyperlinkRef}
+				aria-description={tooltip}
+				className='output-run-hyperlink'
+				href='#'
+				onClick={hyperlinkClickHandler}
+				onFocus={tooltip ? e => services.hoverService.showDelayedHover({ content: tooltip, target: e.currentTarget }, {}) : undefined}
+			>
 				<span className='output-run' style={computeCSSProperties(props.outputRun)}>
 					{props.outputRun.text}
 				</span>

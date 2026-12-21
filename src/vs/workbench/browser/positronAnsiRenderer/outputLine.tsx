@@ -13,6 +13,11 @@ import { ANSIOutputLine } from '../../../base/common/ansiOutput.js';
 // OutputLineProps interface.
 export interface OutputLineProps {
 	readonly outputLine: ANSIOutputLine;
+
+	/**
+	 * Called when the mouse enters the line.
+	 */
+	readonly onMouseEnter?: () => void;
 }
 
 /**
@@ -28,7 +33,7 @@ export const OutputLine = (props: OutputLineProps) => {
 
 	// Render.
 	return (
-		<div>
+		<div onMouseEnter={props.onMouseEnter}>
 			{props.outputLine.outputRuns.map(outputRun =>
 				<OutputRun key={outputRun.id} outputRun={outputRun} />
 			)}

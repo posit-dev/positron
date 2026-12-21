@@ -126,6 +126,11 @@ export interface ANSIHyperlink {
 	 * Gets the params.
 	 */
 	readonly params?: Map<string, string>;
+
+	/**
+	 * Gets the tooltip, shown on hover. Set only for links an extension contributes.
+	 */
+	readonly tooltip?: string;
 }
 
 /**
