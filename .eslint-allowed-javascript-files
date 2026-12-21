@@ -288,16 +288,7 @@ extensions/positron-python/build/releaseCompatibility/prepare.js
 extensions/positron-python/build/releaseCompatibility/run.js
 extensions/positron-python/build/releaseCompatibility/selfTest.js
 extensions/positron-python/build/util.js
-extensions/positron-python/build/webpack/common.js
-extensions/positron-python/build/webpack/loaders/externalizeDependencies.js
-extensions/positron-python/build/webpack/loaders/jsonloader.js
-extensions/positron-python/build/webpack/loaders/remarkLoader.js
-extensions/positron-python/build/webpack/webpack.extension.browser.config.js
-extensions/positron-python/build/webpack/webpack.extension.config.js
-extensions/positron-python/build/webpack/webpack.extension.dependencies.config.js
 extensions/positron-python/eslint.config.mjs
-extensions/positron-python/extension-browser.webpack.config.js
-extensions/positron-python/extension.webpack.config.js
 extensions/positron-python/gulpfile.js
 extensions/positron-python/resources/js/@jupyter-widgets/html-manager/dist/embed-amd.js
 extensions/positron-python/resources/js/jupyter-matplotlib/dist/index.js
