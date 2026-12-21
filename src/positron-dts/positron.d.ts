@@ -1592,8 +1592,8 @@ declare module 'positron' {
 	 */
 	export interface PackageMetadataOptions {
 		/**
-		 * The user asked for a refresh: query the external sources again
-		 * instead of answering from a cache the package manager keeps.
+		 * The caller needs the external sources as they are now: query them
+		 * again instead of answering from a cache the package manager keeps.
 		 */
 		forceRefresh?: boolean;
 	}

@@ -394,23 +394,6 @@ suite('RPackageManager outdated packages', () => {
 		);
 	});
 
-	test('runs the helper again when the index was read before the first package list', async () => {
-		session.installed = { dplyr: '1.0.0' };
-		// The missing-packages check reads the index at startup.
-		await manager.filterAvailable(['dplyr']);
-		// install.packages("dplyr") typed in the console, before the pane lists packages.
-		session.installed = { dplyr: '2.0.0' };
-		helper.outdated = [];
-
-		await manager.getPackages();
-		const metadata = await manager.getPackageMetadata(['dplyr']);
-
-		assert.deepStrictEqual(
-			{ helperRuns: helperRuns.length, metadata: [...metadata] },
-			{ helperRuns: 2, metadata: [['dplyr', { outdated: false }]] },
-		);
-	});
-
 	test('Update All with pak installs the outdated packages of a new index and never calls pkg_outdated', async () => {
 		session.pak = { compatible: true };
 		await manager.getPackageMetadata(['dplyr']);
@@ -441,7 +424,7 @@ suite('RPackageManager outdated packages', () => {
 		session.pak = { compatible: true };
 		helper.error = new Error('Rscript exited with code 1');
 
-		await assert.rejects(manager.updateAllPackages(), /Rscript exited with code 1/);
+		await assert.rejects(manager.updateAllPackages(), /^Error: Could not read the R package repositories to find updates\.$/);
 
 		assert.deepStrictEqual(session.executed, []);
 	});

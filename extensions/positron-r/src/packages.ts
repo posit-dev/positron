@@ -7,6 +7,7 @@ import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
 import { resolveRRepositoryUrl } from './packageRepository';
+import { LOGGER } from './extension';
 import { RMetadataExtra } from './r-installation';
 import { RRepositoryIndex } from './repositoryIndex';
 import { RSession } from './session';
@@ -56,7 +57,6 @@ export class RPackageManager {
 
 		// The console, renv or a failed install can change packages: the outdated list is then stale.
 		const signature = JSON.stringify(result.map(pkg => [pkg.id, pkg.version, pkg.environmentVersion]));
-		// The first list counts as a change: the missing-packages check can read the index before it.
 		if (this._installedSignature !== signature) {
 			this._repositoryIndex.reset();
 		}
@@ -69,8 +69,9 @@ export class RPackageManager {
 	 * A helper R process runs `utils::old.packages()` against the repositories
 	 * the installer uses, so the session never waits on the network and the
 	 * version comparison keeps R's `numeric_version` semantics.
-	 * Rejects when the check failed, so that "not known" is never reported
-	 * as "not outdated".
+	 * Rejects when the check failed, so that "not known" is not reported as
+	 * "not outdated". When only some repositories can be reached, packages
+	 * from the others are reported as not outdated, as `old.packages()` does.
 	 * @param packageNames Names of installed R packages to look up
 	 * @param token Optional cancellation token
 	 * @param options Set `forceRefresh` to read the repositories again
@@ -250,7 +251,7 @@ export class RPackageManager {
 
 			if (method === 'pak') {
 				// It installs, so read the repositories again rather than trust the cached list.
-				const outdated = await raceCancellation(this._repositoryIndex.outdated(true, true), token);
+				const outdated = await this._outdatedForUpdateAll(token);
 				if (outdated.size > 0) {
 					const pkgVector = this._formatRVector([...outdated.keys()]);
 					await this._execute(`pak::pkg_install(${pkgVector}, ask = FALSE)`, token);
@@ -264,6 +265,18 @@ export class RPackageManager {
 		}
 
 		this._invalidateCaches();
+	}
+
+	private async _outdatedForUpdateAll(token?: vscode.CancellationToken): Promise<Map<string, string>> {
+		try {
+			return await raceCancellation(this._repositoryIndex.outdated(true, true), token);
+		} catch (err) {
+			if (err instanceof vscode.CancellationError) {
+				throw err;
+			}
+			LOGGER.warn(`Update All could not list outdated R packages: ${err}`);
+			throw new Error(vscode.l10n.t('Could not read the R package repositories to find updates.'));
+		}
 	}
 
 	/**

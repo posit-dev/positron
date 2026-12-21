@@ -106,7 +106,7 @@ suite('Outdated packages', () => {
 		const libsVector = libs.map(lib => JSON.stringify(path.join(root, lib).replace(/\\/g, '/')));
 		await session.evaluate(`local({
 			if (!exists(".test_lib_paths", envir = globalenv())) assign(".test_lib_paths", .libPaths(), envir = globalenv())
-			options(repos = c(${reposVector.join(', ')}))
+			options(repos = c(${reposVector.join(', ')}), pkgType = "source")
 			.libPaths(c(${libsVector.join(', ')}, get(".test_lib_paths", envir = globalenv())))
 			TRUE
 		})`);

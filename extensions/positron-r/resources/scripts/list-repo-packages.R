@@ -10,6 +10,7 @@
 # tab-separated records between a header line and an end line:
 #
 #   positron-repo-index<TAB>1
+#   warning<TAB><message>                      a repository could not be read
 #   available<TAB><package>                    every package the repositories offer
 #   outdated<TAB><package><TAB><repos version>   installed packages with a newer version
 #   outdated-error<TAB><message>               the outdated check failed
@@ -33,7 +34,15 @@ if (isTRUE(cfg$pak)) {
 }
 repos <- repos[repos != "@CRAN@"]
 
-ap <- utils::available.packages(contriburl = utils::contrib.url(repos, type = cfg$type))
+# A repository that cannot be reached gives a warning and a partial index.
+repo_warnings <- character()
+ap <- withCallingHandlers(
+  utils::available.packages(contriburl = utils::contrib.url(repos, type = cfg$type)),
+  warning = function(w) {
+    repo_warnings <<- c(repo_warnings, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
 
 outdated_error <- NULL
 old <- tryCatch(
@@ -53,10 +62,15 @@ old <- tryCatch(
   }
 )
 
+one_line <- function(text) gsub("[\t\r\n]+", " ", text)
+
 writeLines(c(
+  # A site profile can print without a final newline: keep the header on its own line.
+  "",
   "positron-repo-index\t1",
+  sprintf("warning\t%s", one_line(repo_warnings)),
   sprintf("available\t%s", unique(rownames(ap))),
   if (!is.null(old)) sprintf("outdated\t%s\t%s", old[, "Package"], old[, "ReposVer"]),
-  if (!is.null(outdated_error)) sprintf("outdated-error\t%s", gsub("[\t\r\n]+", " ", outdated_error)),
+  if (!is.null(outdated_error)) sprintf("outdated-error\t%s", one_line(outdated_error)),
   "positron-repo-index-end"
 ))

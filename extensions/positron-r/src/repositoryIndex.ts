@@ -49,6 +49,8 @@ export interface RepositoryIndex {
 	outdated: Map<string, string>;
 	/** Why `outdated` is not known, when the check failed. */
 	outdatedError?: string;
+	/** What R warned about while it read the repositories, e.g. one that cannot be reached. */
+	warnings?: string[];
 }
 
 interface IndexState {
@@ -82,6 +84,8 @@ export function parseRepositoryIndex(stdout: string): RepositoryIndex {
 			index.outdated.set(fields[0], fields[1]);
 		} else if (kind === 'outdated-error' && fields.length === 1) {
 			index.outdatedError = fields[0];
+		} else if (kind === 'warning' && fields.length === 1) {
+			(index.warnings ??= []).push(fields[0]);
 		} else {
 			throw new Error(`Unexpected line in the repository index: ${JSON.stringify(line)}`);
 		}
@@ -175,6 +179,9 @@ export class RRepositoryIndex {
 		try {
 			const stdout = await this._runHelper(config.rscript, config.env, `c(${config.config}, list(pak = ${usePak ? 'TRUE' : 'FALSE'}))`);
 			const index = parseRepositoryIndex(stdout);
+			for (const warning of index.warnings ?? []) {
+				LOGGER.warn(`Warning while reading R repositories: ${warning}`);
+			}
 			if (index.packages.size === 0) {
 				// Unreachable repositories give an empty index, not an error.
 				index.outdatedError ??= 'The repositories offered no packages';

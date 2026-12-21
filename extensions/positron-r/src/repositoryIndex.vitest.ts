@@ -12,6 +12,7 @@ const MINUTE_MS = 60 * 1000;
 
 function helperOutput(available: string[], outdated: Array<[string, string]> = []): string {
 	return [
+		'',
 		'positron-repo-index\t1',
 		...available.map(name => `available\t${name}`),
 		...outdated.map(([name, version]) => `outdated\t${name}\t${version}`),
@@ -61,6 +62,22 @@ describe('parseRepositoryIndex', () => {
 		expect(parseRepositoryIndex(stdout)).toEqual({
 			packages: new Set(['dplyr']),
 			outdated: new Map([['dplyr', '2.0.0']]),
+		});
+	});
+
+	it('reads the index when a site profile printed without a final newline', () => {
+		const stdout = 'Site profile loaded' + helperOutput(['dplyr']);
+
+		expect(parseRepositoryIndex(stdout)).toEqual({ packages: new Set(['dplyr']), outdated: new Map() });
+	});
+
+	it('keeps the warnings about repositories that could not be read', () => {
+		const stdout = 'positron-repo-index\t1\nwarning\tunable to access index for repository https://bioc.example\navailable\tdplyr\npositron-repo-index-end\n';
+
+		expect(parseRepositoryIndex(stdout)).toEqual({
+			packages: new Set(['dplyr']),
+			outdated: new Map(),
+			warnings: ['unable to access index for repository https://bioc.example'],
 		});
 	});
 
